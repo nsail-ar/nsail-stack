@@ -42,7 +42,8 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         return string.Equals(Normalize(file), Normalize(options.Solution), StringComparison.OrdinalIgnoreCase);
     }
 
-    // The pure walk over a change: Everything builds all (null); outside Roots seeds nothing when it is Markdown, else is unprovable (null); a file
+    // The pure walk over a change: Everything builds all (null); Unbuilt seeds nothing; under an Owners folder seeds its
+    // project (null when the solution does not list it); outside Roots seeds nothing when it is Markdown, else is unprovable (null); a file
     // with no owning project is prose when it is Markdown, else unprovable (null); an owner the
     // solution does not list is unprovable too. The solution itself, when its change only adds projects
     // (`added`), seeds those projects: a new kit builds itself and what references it, not the whole solution.
@@ -60,6 +61,14 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             }
             var name = Path.GetFileName(file);
             if (options.Everything.Any(e => e.Contains('/') ? file.Equals(e, StringComparison.OrdinalIgnoreCase) : FileSystemName.MatchesSimpleExpression(e, name))) return null;
+            if (options.Unbuilt.Any(u => InPath(file, u))) continue;
+            if (OwnerFolder(file) is { } owned)
+            {
+                var project = Normalize(owned);
+                if (!inSolution.Contains(project)) return null;
+                seeds.Add(project);
+                continue;
+            }
             var documentation = file.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
             if (options.Roots.Count > 0 && !options.Roots.Any(r => file.StartsWith(r.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase)))
             {
@@ -94,6 +103,22 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             foreach (var d in dependents.GetValueOrDefault(p) ?? []) queue.Enqueue(d);
         }
         return affected.Order(StringComparer.Ordinal).ToList();
+    }
+
+    // The project of the longest Owners folder holding the file.
+    string? OwnerFolder(string file)
+    {
+        return options.Owners.Where(o => InPath(file, o.Key.Replace('\\', '/').TrimEnd('/')))
+            .OrderByDescending(o => o.Key.Length).Select(o => o.Value).FirstOrDefault();
+    }
+
+    // A folder holds the file below it; a pattern with a wildcard matches the whole path.
+    static bool InPath(string file, string path)
+    {
+        path = path.Replace('\\', '/');
+        return path.Contains('*')
+            ? FileSystemName.MatchesSimpleExpression(path, file, ignoreCase: true)
+            : file.StartsWith(path.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
     }
 
     // The project file in the nearest folder above the changed file.
