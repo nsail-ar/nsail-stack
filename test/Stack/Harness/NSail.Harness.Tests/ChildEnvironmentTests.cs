@@ -161,6 +161,22 @@ public class ChildEnvironmentTests
         return Context(runCodeAs, runCodeAs);
     }
 
+    // A value may hand on a setting of the host's own configuration; one the host does not hold resolves to nothing.
+    [Fact]
+    public async Task AValueTakesASettingOfTheHostsOwnConfiguration()
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        var ctx = new JobContext(null!, null!, new Dictionary<string, Workspace>(), new Seats(null), options, [], NullLoggerFactory.Instance, new BuildLeases(1))
+        {
+            Configured = key => key == "Telemetry:Authorization" ? "Basic abc" : null,
+        };
+
+        Assert.Equal("Basic abc", await ctx.Resolve("${config:Telemetry:Authorization}"));
+        Assert.Equal("x Basic abc y", await ctx.Resolve("x ${config:Telemetry:Authorization} y"));
+        Assert.Null(await ctx.Resolve("${config:Telemetry:Missing}"));
+        Assert.Equal("plain", await ctx.Resolve("plain"));
+    }
+
     static JobContext Context(string? runCodeAs, string? seats)
     {
         var options = new HarnessOptions { RunCodeAs = runCodeAs, Repositories = [new RepositoryOptions { Name = "acme/app" }] };

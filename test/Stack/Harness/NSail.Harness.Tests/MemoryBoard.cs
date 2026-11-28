@@ -182,6 +182,14 @@ sealed class MemoryBoard : IBoard
         return Task.CompletedTask;
     }
 
+    // The versions the board holds, by name.
+    public HashSet<string> Versions { get; } = [];
+
+    public Task<bool> HasVersion(string version, CancellationToken ct = default)
+    {
+        return Task.FromResult(Versions.Contains(version));
+    }
+
     public Task<IReadOnlyList<FiledStory>> Labelled(string label, CancellationToken ct = default)
     {
         return Task.FromResult<IReadOnlyList<FiledStory>>(Cards.Where(c => c.Value.Labels.Contains(label))

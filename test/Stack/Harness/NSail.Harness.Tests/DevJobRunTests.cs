@@ -179,6 +179,11 @@ public class DevJobRunTests : IDisposable
             throw new NotSupportedException();
         }
 
+        public Task CreateRelease(string tag, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
         public Task<string?> NewestTag(string prefix, CancellationToken ct = default)
         {
             throw new NotSupportedException();

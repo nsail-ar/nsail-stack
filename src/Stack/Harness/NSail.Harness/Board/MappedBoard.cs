@@ -163,6 +163,11 @@ public sealed class MappedBoard(IBoard board, IReadOnlyDictionary<string, string
         return board.VersionClosed(version, ct);
     }
 
+    public Task<bool> HasVersion(string version, CancellationToken ct = default)
+    {
+        return board.HasVersion(version, ct);
+    }
+
     public Task SetVersion(int story, string version, CancellationToken ct = default)
     {
         return board.SetVersion(story, version, ct);

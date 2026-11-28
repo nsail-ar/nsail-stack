@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+namespace NSail.Harness.Tests;
+
+// The version a cut ships: read from the product's tags and the commits that reach it, never typed.
+public class ReleaseVersionTests
+{
+    static Task<string> Next(string[] tags, string[] subjects, params string[] onBoard)
+    {
+        return ReleaseVersion.Next("web", tags, subjects, "app", tag => Task.FromResult(onBoard.Contains(tag)));
+    }
+
+    [Fact]
+    public async Task TheFirstReleaseIsZeroOneZero()
+    {
+        Assert.Equal("0.1.0", await Next([], ["feat: a shop"]));
+        // Another product's tags are not this one's.
+        Assert.Equal("0.1.0", await Next(["api/v3.2.0", "webhooks/v1.0.0"], ["fix: a typo"]));
+    }
+
+    [Fact]
+    public async Task OnlyRepairsIsAPatch()
+    {
+        Assert.Equal("1.2.4", await Next(["web/v1.2.3"], ["fix: the total rounds", "chore: bump", "docs: feat: not a type"]));
+        Assert.Equal("1.2.4", await Next(["web/v1.2.3"], []));
+    }
+
+    [Fact]
+    public async Task AFeatIsAMinor()
+    {
+        Assert.Equal("1.3.0", await Next(["web/v1.2.3"], ["fix: the total rounds", "feat: a cart"]));
+        Assert.Equal("1.3.0", await Next(["web/v1.2.3"], ["feat(cart): coupons"]));
+        Assert.Equal("1.3.0", await Next(["web/v1.2.3"], ["feat!: prices in cents"]));
+        // The type is the whole word.
+        Assert.Equal("1.2.4", await Next(["web/v1.2.3"], ["feature flags tidied", "features: a list"]));
+    }
+
+    // A story's commit is titled `{key}#{n}: {type}: ...`: the type is read past the story's name.
+    [Fact]
+    public async Task TheStorysNameComesOffBeforeTheTypeIsRead()
+    {
+        Assert.Equal("1.3.0", await Next(["web/v1.2.3"], ["app#412: feat: a cart"]));
+        Assert.Equal("1.2.4", await Next(["web/v1.2.3"], ["app#412: fix: the total rounds"]));
+        // Only this board's stories are named so.
+        Assert.Equal("1.2.4", await Next(["web/v1.2.3"], ["other#412: feat: a cart", "app#x: feat: a cart"]));
+    }
+
+    [Fact]
+    public async Task TheNewestTagIsTheHighestNumberNotTheLastString()
+    {
+        string[] tags = ["web/v0.9.0", "web/v0.10.0", "web/v0.2.11", "web/latest", "web/v0.11", "api/v7.0.0"];
+
+        Assert.Equal("web/v0.10.0", ReleaseVersion.Last("web", tags));
+        Assert.Equal("0.10.1", await Next(tags, ["fix: the total rounds"]));
+        Assert.Equal("0.11.0", await Next(tags, ["feat: a cart"]));
+        Assert.Null(ReleaseVersion.Last("web", ["api/v7.0.0"]));
+    }
+
+    // A number a tag holds or the board's version names is never cut again: the patch walks past it.
+    [Fact]
+    public async Task AClaimedNumberIsWalkedPast()
+    {
+        Assert.Equal("1.2.6", await Next(["web/v1.2.3"], ["fix: the total rounds"], "web/v1.2.4", "web/v1.2.5"));
+        Assert.Equal("1.3.1", await Next(["web/v1.2.3"], ["feat: a cart"], "web/v1.3.0"));
+        // The first release too, when the board already named it.
+        Assert.Equal("0.1.1", await Next([], [], "web/v0.1.0"));
+        // Another product's version of the same number claims nothing here.
+        Assert.Equal("1.2.4", await Next(["web/v1.2.3"], [], "api/v1.2.4"));
+
+        var unclaimed = await ReleaseVersion.Unclaimed("web", "1.2.4", ["web/v1.2.4", "web/v1.2.5"], tag => Task.FromResult(tag == "web/v1.2.6"));
+
+        Assert.Equal("1.2.7", unclaimed);
+    }
+}

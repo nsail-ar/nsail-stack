@@ -119,6 +119,11 @@ public class MappedBoardTests
         {
             throw new NotSupportedException();
         }
+
+        public Task<bool> HasVersion(string version, CancellationToken ct = default)
+        {
+            return Task.FromResult(version == "web/v1.2.0");
+        }
     }
 
     static readonly Dictionary<string, string> Columns = new() { [Stages.InProgress] = "Doing", [Stages.Ready] = "To do" };
@@ -147,6 +152,16 @@ public class MappedBoardTests
         Assert.Equal("harness", story.Author);
         Assert.Contains("area:sales", story.Labels);
         Assert.Contains(NSail.Harness.Labels.P1, story.Labels);
+    }
+
+    // A version's name is the release's tag on every board: it is asked as it is.
+    [Fact]
+    public async Task AVersionIsAskedOfTheBoardItMaps()
+    {
+        var board = new MappedBoard(new TeamBoard(), Columns, Tags);
+
+        Assert.True(await board.HasVersion("web/v1.2.0"));
+        Assert.False(await board.HasVersion("web/v1.2.1"));
     }
 
     [Fact]

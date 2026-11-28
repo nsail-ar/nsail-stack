@@ -327,6 +327,20 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         return await run.Dotnet(["test", project, "--configuration", options.Configuration, "--no-build", "--verbosity", "normal", .. narrowed]);
     }
 
+    public async Task<ShellResult> Publish(string dir, string project, string version, string output, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)
+    {
+        var run = new Run(dir, env, DateTimeOffset.UtcNow + timeout, log, ct, runAs);
+        if (!File.Exists(Path.Combine(dir, project))) return run.Fail($"No project at {project}.");
+        if (await run.Dotnet(["restore", project, .. options.RestoreArgs]) is { ExitCode: not 0 } restore) return restore;
+        return await run.Dotnet(PublishArgs(project, version, output));
+    }
+
+    // The version is given as a property, which outranks whatever the project or its environment says.
+    internal string[] PublishArgs(string project, string version, string output)
+    {
+        return ["publish", project, "--configuration", options.Configuration, "--output", output, "--no-restore", $"-p:Version={version}", $"-p:InformationalVersion={version}", Nodes];
+    }
+
     string Nodes => $"-maxcpucount:{buildNodes.ToString(CultureInfo.InvariantCulture)}";
 
     // A solution filter over these projects, beside the solution: MSBuild resolves each one's own

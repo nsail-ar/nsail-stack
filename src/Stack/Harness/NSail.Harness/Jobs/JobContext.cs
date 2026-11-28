@@ -190,6 +190,25 @@ public sealed class JobContext(
         return env;
     }
 
+    // The host's own configuration by key (`Telemetry:Authorization`), for a value that hands the
+    // machine's setting on (an image built with what its builder runs with). None: nothing resolves.
+    public Func<string, string?>? Configured { get; init; }
+
+    // One configured value with its references resolved: `${config:KEY}` the host's configuration,
+    // then VariableReferences'. Null when one of them resolves to nothing.
+    public Task<string?> Resolve(string value, CancellationToken ct = default)
+    {
+        var text = value;
+        foreach (var m in ConfigReference.Matches(value).Reverse())
+        {
+            if (Configured?.Invoke(m.Groups[1].Value) is not { Length: > 0 } configured) return Task.FromResult<string?>(null);
+            text = text[..m.Index] + configured + text[(m.Index + m.Length)..];
+        }
+        return VariableReferences.Resolve(text, RepositoryVariable, ct);
+    }
+
+    static readonly System.Text.RegularExpressions.Regex ConfigReference = new(@"\$\{config:([^}]+)\}", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     // A variable the default repository holds; nothing when the token may not read it.
     async Task<string?> RepositoryVariable(string name, CancellationToken ct)
     {

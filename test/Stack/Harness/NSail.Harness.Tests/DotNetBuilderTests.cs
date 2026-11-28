@@ -192,6 +192,16 @@ public class DotNetBuilderTests
         File.WriteAllText(full, text);
     }
 
+    // A release's publish is told its version as properties, which outrank the project's own.
+    [Fact]
+    public void APublishCarriesTheVersionItShips()
+    {
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.sln" }, 4);
+
+        Assert.Equal(["publish", "src/App/App.csproj", "--configuration", "Release", "--output", "/work/publish/app", "--no-restore", "-p:Version=1.4.0", "-p:InformationalVersion=1.4.0", "-maxcpucount:4"],
+            builder.PublishArgs("src/App/App.csproj", "1.4.0", "/work/publish/app"));
+    }
+
     [Fact]
     public void APathIsNormalized()
     {
