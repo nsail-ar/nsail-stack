@@ -41,12 +41,14 @@ public class PassFailureTests
     }
 
     [Fact]
-    public void ASweepNeverReleasesAnotherInstancesLockOrAStartingOne()
+    public void ASweepReleasesThisMachinesDeadLocksAndNeverAnotherMachinesOrAStartingOne()
     {
         var now = DateTimeOffset.UtcNow;
         var mine = new LockHolder("box", "j", "Dev", now, "aaaa");
 
-        Assert.Null(HarnessLoop.SweepReason(mine with { Instance = "bbbb" }, "box", "aaaa", false, now));
+        // An earlier run of this machine left it: nothing of that run is alive to hold it.
+        Assert.NotNull(HarnessLoop.SweepReason(mine with { Instance = "bbbb" }, "box", "aaaa", false, now));
+        Assert.Null(HarnessLoop.SweepReason(mine with { Machine = "other", Instance = "bbbb" }, "box", "aaaa", false, now));
         Assert.Null(HarnessLoop.SweepReason(mine, "box", "aaaa", true, now));
         Assert.NotNull(HarnessLoop.SweepReason(mine, "box", "aaaa", false, now));
         Assert.NotNull(HarnessLoop.SweepReason(mine with { Instance = "bbbb", At = now.AddHours(-6) }, "box", "aaaa", false, now));

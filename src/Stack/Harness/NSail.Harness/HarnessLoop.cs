@@ -402,8 +402,9 @@ public sealed class HarnessLoop(
         }
     }
 
-    // Locks nobody holds any more. This instance's that no running or starting job owns died with
-    // their job; anyone's past five hours outlived the longest job any harness runs.
+    // Locks nobody holds any more. This machine's that no running or starting job of this run owns died
+    // with their job, in this run or an earlier one; anyone's past five hours outlived the longest job
+    // any harness runs.
     async Task SweepLocks(CancellationToken ct)
     {
         foreach (var n in (await locks.Holders(ct)).Keys)
@@ -458,7 +459,10 @@ public sealed class HarnessLoop(
 
     internal static string? SweepReason(LockHolder h, string machine, string instance, bool owned, DateTimeOffset now)
     {
-        if (h.Machine == machine && h.Instance == instance && !owned) return "its job died with an earlier run";
+        // A machine runs one harness: a lock an earlier run of this machine took is no job's now, however
+        // that run ended (a stop that was cut before its jobs let go leaves them behind).
+        if (h.Machine == machine && h.Instance != instance) return "left by an earlier run of this machine";
+        if (h.Machine == machine && !owned) return "its job died with an earlier run";
         if (now - h.At > TimeSpan.FromHours(5)) return $"held by {h.Machine} for over five hours";
         return null;
     }
