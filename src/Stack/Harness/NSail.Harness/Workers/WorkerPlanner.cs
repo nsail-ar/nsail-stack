@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Board;
+using NSail.Harness.Jobs;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
 
@@ -244,7 +245,7 @@ public static class WorkerPlanner
                 }
                 else if (board.DueReleases.Contains(wf))
                 {
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", "the day's cut", wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.DaysCut, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
                 }
                 break;
             case WorkKind.Watch when board.DueWatches.Contains(w.Name):

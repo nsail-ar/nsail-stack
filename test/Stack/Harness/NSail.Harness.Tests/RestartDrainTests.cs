@@ -24,6 +24,21 @@ public class RestartDrainTests
         Assert.Equal(Now, HarnessLoop.DrainEnd([(Now.AddMinutes(-300), TimeSpan.FromMinutes(240))], Now));
     }
 
+    // A product's cut runs under one lock across the fleet, named by the product, however it was planned.
+    [Fact]
+    public void ACutIsLockedByItsProductAndNothingElseIs()
+    {
+        var cut = new WorkItem(WorkKind.Release, null, null, "release", "the day's cut", "release-web.yml", ProductName: "Web");
+        var fix = cut with { Story = 12, Why = "the red fix #12 merged" };
+        var check = new WorkItem(WorkKind.Release, null, null, "release", "a hand", "suite:integration", ProductName: "Integration");
+
+        Assert.Equal("release-web", HarnessLoop.CutOf(cut));
+        Assert.Equal("release-web", HarnessLoop.CutOf(fix));
+        Assert.Equal("release-integration", HarnessLoop.CutOf(check));
+        Assert.Null(HarnessLoop.CutOf(new WorkItem(WorkKind.Gate, 12, 34, "gate", "no gate at this head")));
+        Assert.Null(HarnessLoop.CutOf(new WorkItem(WorkKind.Ship, null, null, "release", "web/v1 published", "release-web.yml", ProductName: "Web", Tag: "web/v1")));
+    }
+
     [Fact]
     public void ADrainStillStartsWhatEndsBeforeItAndNothingThatWouldOutlastIt()
     {

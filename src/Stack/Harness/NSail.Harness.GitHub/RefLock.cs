@@ -16,10 +16,20 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
 {
     string Name(int story)
     {
-        return $"locks/{key}-{story}";
+        return Name(story.ToString(CultureInfo.InvariantCulture));
     }
 
-    public async Task<bool> TryAcquire(int story, LockHolder holder, CancellationToken ct = default)
+    string Name(string what)
+    {
+        return $"locks/{key}-{what}";
+    }
+
+    public Task<bool> TryAcquire(int story, LockHolder holder, CancellationToken ct = default)
+    {
+        return TryAcquire(story.ToString(CultureInfo.InvariantCulture), holder, ct);
+    }
+
+    public async Task<bool> TryAcquire(string story, LockHolder holder, CancellationToken ct = default)
     {
         var main = await gh.Get($"repos/{repo}/git/ref/heads/{defaultBranch}", ct);
         var tag = await gh.Send(HttpMethod.Post, $"repos/{repo}/git/tags", new
@@ -53,7 +63,48 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
         }
     }
 
-    public async Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default)
+    public Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default)
+    {
+        return Release(story.ToString(CultureInfo.InvariantCulture), owner, ct);
+    }
+
+    async Task<LockHolder?> Holder(string story, CancellationToken ct)
+    {
+        try
+        {
+            var r = await gh.Get($"repos/{repo}/git/ref/{Name(story)}", ct);
+            return await HolderAt(r.GetProperty("object"), ct);
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
+    // The locks that are no story's: every ref under the key whose name is not a number.
+    public async Task<IReadOnlyDictionary<string, LockHolder>> Named(CancellationToken ct = default)
+    {
+        var named = new Dictionary<string, LockHolder>();
+        List<JsonElement> refs;
+        try
+        {
+            refs = await gh.GetAll($"repos/{repo}/git/matching-refs/locks/{key}-", ct: ct);
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
+        {
+            return named;
+        }
+        foreach (var r in refs)
+        {
+            var name = r.GetProperty("ref").GetString() ?? "";
+            var prefix = $"refs/locks/{key}-";
+            if (!name.StartsWith(prefix, StringComparison.Ordinal) || int.TryParse(name[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out _)) continue;
+            named[name[prefix.Length..]] = await HolderAt(r.GetProperty("object"), ct);
+        }
+        return named;
+    }
+
+    public async Task<bool> Release(string story, LockHolder owner, CancellationToken ct = default)
     {
         try
         {

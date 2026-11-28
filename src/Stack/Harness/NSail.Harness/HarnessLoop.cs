@@ -93,6 +93,8 @@ public sealed class HarnessLoop(
     // Until when a limited pass or a job's limited ending holds every pass; under _gate, as a job ends on its own task.
     DateTimeOffset? _limitedUntil;
     volatile bool _restarting;
+    // The cuts whose lock a start is taking: the sweep must not read one as dead before its job runs.
+    readonly ConcurrentDictionary<string, string> _cutting = new();
     // The pause a restart holds while it drains; under _gate.
     string? _restartReason;
     // A restart's drain: the latest moment a job running when it was asked may still end at, and a
@@ -414,6 +416,26 @@ public sealed class HarnessLoop(
                 log.LogWarning("#{Story}: lock released — {Why}", n, why);
             }
         }
+    }
+
+    // A cut's lock no job holds any more: this machine's own with no cut of that product running or
+    // starting (it died with its job, in this run or an earlier one: a machine runs one harness), and
+    // anyone's past five hours.
+    async Task SweepCutLocks(CancellationToken ct)
+    {
+        foreach (var (name, h) in await locks.Named(ct))
+        {
+            var owned = _cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name);
+            var why = h.Machine == options.Value.Machine && !owned ? "its cut died with an earlier job of this machine"
+                : DateTimeOffset.UtcNow - h.At > TimeSpan.FromHours(5) ? $"held by {h.Machine} for over five hours" : null;
+            if (why is not null && await locks.Release(name, h, ct)) log.LogWarning("{Lock}: lock released — {Why}", name, why);
+        }
+    }
+
+    // The fleet-wide lock a product's cut runs under, whoever planned or sent it.
+    internal static string? CutOf(WorkItem item)
+    {
+        return item.Kind == WorkKind.Release && item.Product is { } product ? $"release-{product}" : null;
     }
 
     internal static string? SweepReason(LockHolder h, string machine, string instance, bool owned, DateTimeOffset now)
@@ -793,6 +815,7 @@ public sealed class HarnessLoop(
             {
                 call = PassCall.Locks;
                 await SweepLocks(stop);
+                await SweepCutLocks(stop);
                 call = PassCall.Closed;
                 await SweepClosed(stop);
                 call = PassCall.Chores;
@@ -1080,8 +1103,33 @@ public sealed class HarnessLoop(
                 return null;
             }
 
+            // A product's cut is one harness's at a time, a hand's or a plan's: the lock is a ref, which
+            // the code host creates atomically, so two machines that both read the cut as due do not both run it.
+            if (CutOf(item) is { } cut)
+            {
+                _cutting[cut] = id;
+                var mine = false;
+                try
+                {
+                    mine = await locks.TryAcquire(cut, new LockHolder(o.Machine, id, item.Kind.ToString(), DateTimeOffset.UtcNow, _instance), ct);
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested)
+                {
+                    log.LogWarning(e, "{Item}: its lock could not be taken", item);
+                }
+                if (!mine)
+                {
+                    _cutting.TryRemove(new KeyValuePair<string, string>(cut, id));
+                    log.LogInformation("{Item}: another harness holds this cut — skipped", item);
+                    if (held) await Quietly(() => locks.Release(story!.Value, holder!, CancellationToken.None), "lock release");
+                    workspace.Give(slot);
+                    return null;
+                }
+            }
+
             running = new RunningJob(id, item, slot, DateTimeOffset.UtcNow, jobs.LogPath(item, DateTimeOffset.UtcNow));
             _running[id] = running;
+            if (CutOf(item) is { } taken) _cutting.TryRemove(new KeyValuePair<string, string>(taken, id));
         }
         finally
         {
@@ -1110,6 +1158,7 @@ public sealed class HarnessLoop(
             log.LogError(e, "#{Story}: bookkeeping failed at the start of {Item} — released", story, item);
             _running.TryRemove(id, out _);
             if (story is { } sl) await Quietly(() => locks.Release(sl, new LockHolder(o.Machine, id, item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"#{sl} lock release");
+            if (CutOf(item) is { } cl) await Quietly(() => locks.Release(cl, new LockHolder(o.Machine, id, item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"{cl} lock release");
             workspace.Give(slot);
             return null;
         }
@@ -1275,6 +1324,7 @@ public sealed class HarnessLoop(
         finally
         {
             if (story is { } n) await Quietly(() => locks.Release(n, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"#{n} lock release");
+            if (CutOf(running.Item) is { } cut) await Quietly(() => locks.Release(cut, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"{cut} lock release");
             leases.ReleaseHolder(JobContext.HolderOf(running.Item));
             workspace.Give(running.Slot);
             _running.TryRemove(running.Id, out _);

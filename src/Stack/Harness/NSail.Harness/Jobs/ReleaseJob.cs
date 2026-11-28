@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
+using NSail.Harness.Workers;
 
 namespace NSail.Harness.Jobs;
 
@@ -29,6 +30,9 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 {
     public WorkItem Item { get; } = item;
 
+    // What a planned cut of the round says of itself: a hand's and a red fix's say otherwise.
+    public const string DaysCut = "the day's cut";
+
     // How many release branches of a product are kept; older ones are deleted when a new one opens.
     const int BranchesKept = 3;
 
@@ -42,6 +46,14 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
         await ctx.Workspace.Fetch(dir, prune: true, $"+refs/tags/{p}/*:refs/tags/{p}/*", $"+refs/heads/{BranchPrefix(p)}*:refs/remotes/origin/{BranchPrefix(p)}*");
         var head = await Shell.Git(dir, "rev-parse", "HEAD");
+        // The plan this cut came from may be older than another harness's cut of the same round, ended
+        // since: under the lock, the round's cut is read again before anything is claimed.
+        if (Item.Story is null && Item.Why == DaysCut && step.Worker.When.Schedule is { } schedule
+            && Conditions.LastFiring(schedule, DateTimeOffset.UtcNow) is { } fired
+            && StatusMark.LastAt(await ctx.Repo.Statuses(ct: ct), Markers.CutContext(p)) is { } tried && tried >= fired)
+        {
+            return new JobOutcome($"{p}'s cut of this round was already tried — nothing to do", Idle: true);
+        }
         // What the cut needs is read before anything is claimed or marked: a cut that only waited
         // leaves the day due.
         string? at = null;
