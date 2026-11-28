@@ -59,12 +59,7 @@ public static class HarnessServices
         services.AddSingleton(sp => new JobStats(sp.GetRequiredService<HarnessOptions>().WorkRoot, log: Log<JobStats>(sp)));
         services.AddSingleton(sp => new OpsLedger(sp.GetRequiredService<HarnessOptions>().WorkRoot, sp.GetRequiredService<JobHistory>(), Log<OpsLedger>(sp)));
         services.AddSingleton(sp => new HarnessState(sp.GetRequiredService<HarnessOptions>().WorkRoot, Log<HarnessState>(sp)));
-        // A gate that runs no database test (the repository's Build names Integration) shares nothing with a suite.
-        services.AddSingleton(sp =>
-        {
-            var o = sp.GetRequiredService<HarnessOptions>();
-            return new BuildLeases(o.Builds, gatesApart: o.DefaultRepository.Build is not { Integration.Count: > 0 });
-        });
+        services.AddSingleton(sp => new BuildLeases(sp.GetRequiredService<HarnessOptions>().Builds));
         services.AddSingleton(sp =>
         {
             var o = sp.GetRequiredService<HarnessOptions>();
