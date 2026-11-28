@@ -173,23 +173,21 @@ public class BuildLeasesTests
         Assert.Equal(1, leases.Held);
     }
 
-    // A gate that runs no database test does not wait for a suite, nor a suite for it.
+    // A gate's build starves a suite's browser timing even where the gate opens no database.
     [Fact]
-    public async Task AGateThatSharesNothingWithASuiteTakesItsTurnBesideIt()
+    public async Task AGateWaitsForASuiteWhateverTheBuildNames()
     {
-        var leases = new BuildLeases(2, gatesApart: false);
+        var leases = new BuildLeases(2);
+        var suite = await leases.Acquire("release-integration", 5, BuildTurn.Suite, default).WaitAsync(Soon);
+        var gate = leases.Acquire("gate-7", 0, BuildTurn.Gate, default);
+        var lane = await leases.Acquire("story-1", 9, BuildTurn.Lane, default).WaitAsync(Soon);
 
-        var suite = await leases.Acquire("release-integration", 0, BuildTurn.Suite, default).WaitAsync(Soon);
-        var gate = await leases.Acquire("gate-7", 5, BuildTurn.Gate, default).WaitAsync(Soon);
-        Assert.Equal(2, leases.Held);
+        Assert.True(leases.Waits("gate-7"));
+        Assert.False(gate.IsCompleted);
+        leases.Release(lane.Id);
+        Assert.False(gate.IsCompleted);
         leases.Release(suite.Id);
-        leases.Release(gate.Id);
-
-        var apart = new BuildLeases(2);
-        await apart.Acquire("release-integration", 0, BuildTurn.Suite, default).WaitAsync(Soon);
-        var held = apart.Acquire("gate-7", 5, BuildTurn.Gate, default);
-        Assert.True(apart.Waits("gate-7"));
-        Assert.False(held.IsCompleted);
+        Assert.Equal("gate-7", (await gate.WaitAsync(Soon)).Holder);
     }
 
     [Fact]
