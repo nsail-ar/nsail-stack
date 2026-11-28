@@ -532,6 +532,29 @@ public sealed class HarnessLoop(
         return StatusMark.Newest(marks, Markers.SuiteContext(needs.ToLowerInvariant())) is { Ok: true } said && said.At >= fired;
     }
 
+    // A red fix's cut that has nowhere to go where its check last stood green asks for the check on
+    // main's head (ReleaseJob, Markers.AskedContext), and no schedule would bring it there. Until the
+    // check has spoken since the ask, the cut waits (Waiting, by red story) and the check is what
+    // runs (Checks, by release key) unless another harness holds it.
+    internal static (IReadOnlySet<string> Checks, IReadOnlySet<int> Waiting) AwaitedChecks(
+        IReadOnlyList<ReleaseCandidate> fixes, IReadOnlyList<Worker> workers, IReadOnlyList<StatusMark> marks, DateTimeOffset now)
+    {
+        var checks = new HashSet<string>();
+        var waiting = new HashSet<int>();
+        foreach (var fix in fixes)
+        {
+            if (workers.FirstOrDefault(w => w.Kind == WorkKind.Release && w.Options.ReleaseKey == fix.Workflow)?.Options.Needs is not { } needs) continue;
+            var n = needs.ToLowerInvariant();
+            if (StatusMark.LastAt(marks, Markers.AskedContext(n)) is not { } asked) continue;
+            if (StatusMark.LastAt(marks, Markers.SuiteContext(n)) is { } answered && answered >= asked) continue;
+            waiting.Add(fix.Story);
+            if (CutHeld(marks, n, DateTimeOffset.MinValue, now)) continue;
+            var check = workers.FirstOrDefault(w => w.Kind == WorkKind.Release && string.Equals(w.Options.Product, needs, StringComparison.OrdinalIgnoreCase));
+            if (check?.Options.ReleaseKey is { } key) checks.Add(key);
+        }
+        return (checks, waiting);
+    }
+
     // A harness holds the cut while its newest claim since the firing is unreleased and was renewed inside the lapse.
     internal static bool CutHeld(IReadOnlyList<StatusMark> marks, string product, DateTimeOffset fired, DateTimeOffset now)
     {
@@ -803,8 +826,11 @@ public sealed class HarnessLoop(
             await SayOrphans(read, stop);
             var unjudged = await reader.ReadUnjudged(read.Issues, marks, stop);
             call = PassCall.Planning;
+            var (awaited, waiting) = AwaitedChecks(read.Releases, _workers, marks, DateTimeOffset.UtcNow);
             var snapshot = read with
             {
+                Releases = read.Releases.Where(r => !waiting.Contains(r.Story)).ToList(),
+                AwaitedChecks = awaited,
                 DueReleases = DueReleases(marks, DateTimeOffset.UtcNow),
                 DueWatches = DueWatches(DateTimeOffset.UtcNow),
                 MainGated = MainGatedOf(marks, DateTimeOffset.UtcNow, MainPendingFor(_workers)),

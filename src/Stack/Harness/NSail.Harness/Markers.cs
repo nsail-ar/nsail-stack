@@ -38,6 +38,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // A claim not renewed for this long belongs to a harness that died.
     public static readonly TimeSpan ClaimLapse = ClaimBeat * 3;
 
+    // A cut's ask for a check's verdict on main's head, left on that head: a red fix's cut that has
+    // nowhere to go where the check last stood green (HarnessLoop.AwaitedChecks).
+    public static string AskedContext(string product)
+    {
+        return $"harness/suite/{product}/asked";
+    }
+
     public static string HeldContext(string product)
     {
         return $"harness/cut/{product}/held";
