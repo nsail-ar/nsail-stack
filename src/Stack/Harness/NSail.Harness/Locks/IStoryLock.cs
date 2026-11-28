@@ -17,4 +17,10 @@ public interface IStoryLock
 
     // Every story held, with the machine that holds it.
     Task<IReadOnlyDictionary<int, string>> Holders(CancellationToken ct = default);
+
+    // A lock that is no story's, by name: a product's cut (`release-web`), one harness's at a time
+    // across the fleet. Taken, released and listed as a story's is.
+    Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default);
+    Task<bool> Release(string name, LockHolder owner, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<string, LockHolder>> Named(CancellationToken ct = default);
 }

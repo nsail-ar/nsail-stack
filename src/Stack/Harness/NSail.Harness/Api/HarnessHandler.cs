@@ -89,7 +89,7 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
 
     public Task Handle(RestartHarness message, CancellationToken cancellationToken = default)
     {
-        loop.Restart(string.IsNullOrWhiteSpace(message.Why) ? "a deploy" : message.Why);
+        loop.Restart(string.IsNullOrWhiteSpace(message.Why) ? "a deploy" : message.Why, message.Within is { } minutes ? TimeSpan.FromMinutes(minutes) : null);
         return Task.CompletedTask;
     }
 

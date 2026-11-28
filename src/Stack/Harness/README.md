@@ -357,7 +357,7 @@ the files it leaves.
   death (`RedQuestion`, `RedRulingRefused`), as is one that ends `done` naming no fix the release can carry
   (`DoneNamesNoFix`, `DoneFixNotThere`). A builder's `wall.md` (something outside the story must change first) ends the round as `Walled`, an event configurable under `On` like the others: the story goes to Backlog wearing `blocked`, and a blocker the wall names (`blocked by #N`) is linked so the rule that lifts `blocked` on its blockers lifts it; a wall that names none waits for a hand. A red story's wall goes the way of its question, with no hold. An `elsewhere.md` (the change has to land in another repository first) ends as `Reanalyze`: the story goes to the analyst with no hold, which splits it into that repository's half and blocks the rest, so no hand rules it. With a PR of the story open the next round is planned from the PR, not by the analyst, so an `elsewhere.md` that pushed nothing there counts as a voyage, and a second in a row is `stalled`. A `handoff.md` with work pushed ends as `HandedOff` and the next voyage takes it. One with nothing pushed moved nothing: if it names a blocker it ends as `Walled`, and otherwise it counts as a voyage, so a second in a row goes to the analyst instead of a third builder reading the same note. A `pr.md` with nothing pushed on an open PR counts as one too (`HarnessTexts.NothingPushed`). None of these, nor a voyage that died, counts when it pushed nothing on an open PR whose head on the code host is neither the one the round was planned on nor the one it checked out: another hand moved it, so the round says so with no voyage marker (`HarnessTexts.HeadMoved`, after a hand-off's own words) and the gate judges the new head.
 - **No state of its own.** A verdict lives on what it judged: the gate, a product's suite, the day's
-  cut and the QA drain are commit statuses on main (`harness/gate`, `harness/suite/{product}`, `harness/cut/{product}`, ...); a cut at work is held by `harness/cut/{product}/held`, renewed while it runs and let go with its verdict (or when it throws), and it lapses when a dead harness stops renewing it (`Markers.ClaimLapse`);
+  cut and the QA drain are commit statuses on main (`harness/gate`, `harness/suite/{product}`, `harness/cut/{product}`, ...); a cut at work is held by `harness/cut/{product}/held`, renewed while it runs and let go with its verdict (or when it throws), and it lapses when a dead harness stops renewing it (`Markers.ClaimLapse`); what makes a cut one harness's across the fleet is a lock taken before it starts, a ref the code host creates atomically (`refs/locks/{key}-release-{product}`, `HarnessLoop.CutOf`): a planned cut, a red fix's and a hand's all take it, so any machine whose Release workers are on may cut, two never cut one product at once, and under the lock a planned cut reads again whether its round was already tried; a lock whose machine no longer runs that cut, or one older than five hours, is swept;
   a dead voyage, an analysis without a verdict and a broken job are comments with a marker on the
   story. A gate or review marker on a PR, and a voyage, analysis-died, broke or QA-bug marker on a story, counts only as a whole HTML comment on its own line, written
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,
@@ -400,6 +400,13 @@ the files it leaves.
   provider (its limit or a 5xx), or on a failed shared step, is not counted; a PR the reviewer lands closes its story's lead time (first job to merged).
 - **Locks** are the board's labels plus a story lock (a git ref per story on GitHub), created
   atomically, so any number of harnesses can share one board.
+- **A slot is kept for what it last built** (`Lanes/Workspace.cs`, `HarnessLoop.SlotOf`). A slot is never wiped, so its
+  `bin` and `obj` serve the next build only as far as that build is near the last one there. A builder keeps its
+  story's slot, and that story's gate runs in it, going straight to the PR's head (`Workspace.Prepare` with a commit)
+  and merging main on top, so only what main brought is new. Main's own builds (its gate, a cut and its suite, the
+  integration run) keep a slot that follows main, and a second one when two run at once; a gate of a PR no builder made
+  on the machine runs on main's, its branch on top. Anything else is a guest of whichever slot nobody keeps, or the
+  one left alone the longest. What each slot is kept for is in `slots.json` under the work root, read again at the start.
 - **A job's processes die with the harness** (`Lanes/ProcessGroup.cs`): a restart never leaves a
   build writing in a slot the next job is handed. On Windows that is a job object; off Windows
   there is none, and the guarantee is the service unit's `KillMode=control-group` (systemd's
@@ -416,7 +423,7 @@ the files it leaves.
   its lock label and lock come off and a Dev with no PR goes back to Ready. A job that meets it while the host
   stops ends as `stopped`, and pauses nothing. The pause is no hand's: every pass starts by running the step again and the first
   that succeeds lifts it, with nothing to clean; a hand's pause (`POST pause`) is never lifted that way,
-  a restart forgets the pause, and one draining for a restart is not lifted. A restart once asked stands: a resume
+  a restart forgets the pause, and one draining for a restart is not lifted. A restart's drain does not stop the line: it lasts as long as the jobs running when it was asked may (each has its own limit), and until then the harness still starts what is due to end before them (a gate, a review), never a job that would outlast them; `Within` (minutes, on the request) is a hand's bound, past which what still runs is cut as on any stop. A restart once asked stands: a resume
   lifts a hand's pause, the shared step's and the quota wall, and the harness still stops when the last job ends. A job's own failure (any other exception) still says `harness:broke`
   on its story and the second in a row stalls it.
 - **By hand under the work root** (`Harness:WorkRoot`): anything that touches the mirror or a slot runs as the harness's user,
