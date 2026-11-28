@@ -30,7 +30,8 @@ namespace NSail.Harness.Jobs;
 // suite of its own) runs on main's head with no branch, its red files the same story under the
 // check's name, and its green — nothing ships to say so — closes that story once the head holds the
 // fix. A worker that Needs a check cuts where the check's newest verdict stands green, wherever main
-// has moved to since, and waits while there is none.
+// has moved to since, and waits while there is none; a red fix's cut that green is no place for
+// asks for the check on main's head, and the loop runs it (HarnessLoop.AwaitedChecks).
 public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 {
     public WorkItem Item { get; } = item;
@@ -79,7 +80,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         JobOutcome outcome;
         try
         {
-            outcome = await Cut(p, product, step, dir, at ?? head, slot, w, logPath, ct);
+            outcome = await Cut(p, product, step, dir, at ?? head, head, slot, w, logPath, ct);
         }
         catch
         {
@@ -121,7 +122,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         await beat;
     }
 
-    async Task<JobOutcome> Cut(string p, string product, JobStep step, string dir, string head, int slot, StreamWriter w, string logPath, CancellationToken ct)
+    async Task<JobOutcome> Cut(string p, string product, JobStep step, string dir, string head, string main, int slot, StreamWriter w, string logPath, CancellationToken ct)
     {
         var marks = await ctx.Repo.Statuses(ct: ct);
         // The last release is the newest one published: a tag whose cut died before publishing holds
@@ -132,6 +133,16 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         // A check presses nothing: no branch carries its fix, no paths make it worth running.
         var check = step.Worker.Workflow is null;
         if (Item.Story is { } red && HasSuite(step) && !check && await FixOnBranch(p, product, red, dir, step, w, logPath, ct) is { } carried) return carried;
+
+        // A red fix that goes the whole way runs where the check stands green. A green older than the
+        // fix would judge a commit without it, and one the suite already went red on has nothing new
+        // to say: the cut asks for the check on main's head and waits for it.
+        if (Item is { Story: { } story, Sha: { } fix } && step.Worker.Needs is { } needs && head != main
+            && (!await ctx.Repo.Holds(head, fix, ct) || StatusMark.Newest(marks, Markers.SuiteContext(p)) is { Ok: false } stood && stood.Sha == head))
+        {
+            await ctx.Repo.SetStatus(main, Markers.AskedContext(needs.ToLowerInvariant()), "success", $"asked by {p}'s cut of #{story}'s fix on {ctx.Options.Machine}", ct);
+            return new JobOutcome($"{needs}'s green at {head[..8]} is no place to cut the fix of #{story} — asked for its verdict on main's head", Idle: true);
+        }
 
         if (step.Worker.Needs is not null && await Shell.Git(dir, "rev-parse", "HEAD") != head)
         {
