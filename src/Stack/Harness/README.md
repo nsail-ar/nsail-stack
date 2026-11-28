@@ -152,7 +152,7 @@ the files it leaves.
     `Image` is the `Project` to publish (the host project, `{Product}` its name), the `Dockerfile` whose build context is
     that published output, the image's `Name` without its tag (`{product}` the lowercase product; the tag is the version),
     `Args` (build args; a value may hold `{version}` and `{project}`, the project file's name), `Secrets` (BuildKit secrets
-    by id, each a variable reference read when the image is built and given to that process alone) and `Also` (further
+    by id, each a variable reference, `${config:KEY}` for a setting of the host's own configuration among them, read when the image is built and given to that process alone) and `Also` (further
     images of the same version, each with its `Dockerfile`, `Name`, `Args` and `Secrets`, built from the checkout at the
     cut's sha). Such a cut goes in one order: the version (`Jobs/ReleaseVersion.cs` — 0.1.0 first; then a minor when a
     `feat` is among the commits that reach the product's `Paths` since its newest tag, else a patch; a number a tag or a

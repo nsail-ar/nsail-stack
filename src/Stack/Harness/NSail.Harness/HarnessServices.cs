@@ -83,6 +83,7 @@ public static class HarnessServices
                 sp.GetRequiredService<BuildLeases>())
             {
                 LogSources = sp.GetServices<Watching.ILogSource>().ToList(),
+                Configured = key => configuration[key],
                 Pressure = sp.GetRequiredService<IPressure>(),
             };
         });

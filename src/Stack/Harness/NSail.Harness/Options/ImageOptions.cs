@@ -17,7 +17,7 @@ public class ImageBuildOptions
     public Dictionary<string, string> Args { get; set; } = [];
 
     // BuildKit secrets by id; each value is a variable reference (`${env:NAME}`, `${file:PATH}`,
-    // `${vars:NAME}`) read when the image is built and given to that one process. One that resolves
+    // `${vars:NAME}`, or `${config:KEY}` the host's own configuration) read when the image is built and given to that one process. One that resolves
     // to nothing fails the cut: an image never ships missing a setting.
     public Dictionary<string, string> Secrets { get; set; } = [];
 }
