@@ -41,11 +41,6 @@ public static class Setup
 
     public static void UseBaseWebApp(this WebApplication app)
     {
-        if (app.Environment.IsDevelopment())
-        {
-            app.UseWebAssemblyDebugging();
-        }
-
         app.UseRequestLanguage();
         app.UseAntiforgery();
 

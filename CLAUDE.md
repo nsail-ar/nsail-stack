@@ -1,6 +1,6 @@
 # NSail Stack
 
-A framework for modular monoliths on .NET 10: messaging, data, security, and the Blazor and
+A framework for modular monoliths on .NET 11: messaging, data, security, and the Blazor and
 React clients, with Roslyn source generation deriving the endpoints, wiring and typed clients
 from each message. Products build on it from the NuGet packages this repository publishes; the
 Stack names no product and references none.

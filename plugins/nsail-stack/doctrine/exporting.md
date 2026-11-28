@@ -69,7 +69,7 @@ instead would be the same answer from a value that may be tailored per machine, 
 between the two is a file that opens as one column.
 
 **`.xlsx` is MiniExcel (Apache-2.0).** It is the one candidate whose writer pulls rows from an
-`IAsyncEnumerable` instead of building the workbook in memory first, and on `net10.0` it carries no
+`IAsyncEnumerable` instead of building the workbook in memory first, and on `net11.0` it carries no
 transitive dependency — which matters because the grid that offers the export runs in a browser.
 **Its `FastMode` is not used despite the name**: it buffers the sheet to seek a dimension back into
 it, so what it costs grows with the list. And **its `Culture` is not set**, which makes it print

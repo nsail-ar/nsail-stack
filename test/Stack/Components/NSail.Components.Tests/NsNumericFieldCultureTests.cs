@@ -42,11 +42,11 @@ public sealed class NsNumericFieldCultureTests : BunitContext, IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("0,5", 0.5)]
-    [InlineData("-0,25", -0.25)]
-    [InlineData("-1,75", -1.75)]
-    [InlineData("1,67", 1.67)]
-    public async Task A_figure_typed_with_the_decimal_comma_arrives_as_the_fraction(string typed, double expected)
+    [InlineData("0,5", "0.5")]
+    [InlineData("-0,25", "-0.25")]
+    [InlineData("-1,75", "-1.75")]
+    [InlineData("1,67", "1.67")]
+    public async Task A_figure_typed_with_the_decimal_comma_arrives_as_the_fraction(string typed, string expected)
     {
         decimal? read = null;
 
@@ -56,7 +56,7 @@ public sealed class NsNumericFieldCultureTests : BunitContext, IAsyncLifetime
 
         await cut.InvokeAsync(() => cut.Find("input").Input(typed));
 
-        Assert.Equal((decimal)expected, read);
+        Assert.Equal(decimal.Parse(expected, CultureInfo.InvariantCulture), read);
     }
 
     // The other half of the round trip: what the field puts back on screen is the same
@@ -125,11 +125,11 @@ public sealed class NsNumericFieldCultureTests : BunitContext, IAsyncLifetime
     /// and -225 dioptres rode to the taller. The dot is the separator key there is, so a figure
     /// box reads it as one, and the box still writes the reader's comma back.</summary>
     [Theory]
-    [InlineData("-2.25", -2.25)]
-    [InlineData("0.75", 0.75)]
-    [InlineData("-0.5", -0.5)]
-    [InlineData("1.6667", 1.6667)]
-    public async Task A_figure_typed_with_the_keypads_dot_arrives_as_the_fraction(string typed, double expected)
+    [InlineData("-2.25", "-2.25")]
+    [InlineData("0.75", "0.75")]
+    [InlineData("-0.5", "-0.5")]
+    [InlineData("1.6667", "1.6667")]
+    public async Task A_figure_typed_with_the_keypads_dot_arrives_as_the_fraction(string typed, string expected)
     {
         decimal? read = null;
 
@@ -139,7 +139,7 @@ public sealed class NsNumericFieldCultureTests : BunitContext, IAsyncLifetime
 
         await cut.InvokeAsync(() => cut.Find("input").Input(typed));
 
-        Assert.Equal((decimal)expected, read);
+        Assert.Equal(decimal.Parse(expected, CultureInfo.InvariantCulture), read);
     }
 
     // Both keys reach the same figure, which is the whole point: whichever the receta is typed

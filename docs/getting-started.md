@@ -4,7 +4,7 @@ A small project tracker — projects that own a list of tasks — built from the
 nuget.org, with a Blazor WebAssembly client and, from npm, a React one over the same messages
 (step 9). It takes four projects and no hand-written wiring.
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), PostgreSQL on `localhost`
+You need the [.NET 11 SDK](https://dotnet.microsoft.com/download), PostgreSQL on `localhost`
 (user `postgres`; the password, if your server asks for one, in `PGPASSWORD`) and the EF Core
 tools (`dotnet tool install -g dotnet-ef`).
 
@@ -28,7 +28,7 @@ entities; the host never references a screen except to serve it.
 <Project>
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Acme.Tasks</RootNamespace>

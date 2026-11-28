@@ -120,18 +120,12 @@ public static class Setup
             services.AddSingleton(new TenantRoster(tenancy));
 
             // The setting the row policies compare against is written once per connection open
-            // (TenantSession), so the two tuning switches that make a connection outlive the
-            // scope that wrote it are the leak those policies exist to close, and both are
-            // refused at startup rather than written down as things to remember: multiplexing
-            // hands one physical connection to several scopes in turn, and No Reset On Close
-            // returns a connection to the pool without the DISCARD ALL that clears the setting.
+            // (TenantSession), so a tuning switch that makes a connection outlive the scope that
+            // wrote it is the leak those policies exist to close, and it is refused at startup
+            // rather than written down as a thing to remember: No Reset On Close returns a
+            // connection to the pool without the DISCARD ALL that clears the setting. Npgsql
+            // itself refuses a Multiplexing key, the other such switch.
             var npgsql = new NpgsqlConnectionStringBuilder(connectionString);
-
-            if (npgsql.Multiplexing)
-            {
-                throw new InvalidOperationException(
-                    $"Tenancy:Mode is {tenancy.Mode}, whose wall is the tenant column, and the connection string turns Npgsql multiplexing on. The tenant reaches Postgres as a session setting written per connection, so a connection shared between scopes would carry one tenant's answer into another's queries.");
-            }
 
             if (npgsql.NoResetOnClose)
             {

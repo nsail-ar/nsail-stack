@@ -13,7 +13,7 @@
 	     <PackageReference Include="NSail.TypeScriptGenerator" Version="…" PrivateAssets="all" /> -->
 
 	<PropertyGroup>
-		<_TypeScriptTool Condition="'$(_TypeScriptTool)' == ''">$(MSBuildThisFileDirectory)../tools/net10.0/any/NSail.TypeScriptGenerator.dll</_TypeScriptTool>
+		<_TypeScriptTool Condition="'$(_TypeScriptTool)' == ''">$(MSBuildThisFileDirectory)../tools/net11.0/any/NSail.TypeScriptGenerator.dll</_TypeScriptTool>
 	</PropertyGroup>
 
 	<Target Name="GenerateTypeScript"
