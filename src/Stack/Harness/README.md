@@ -309,7 +309,8 @@ the files it leaves.
 - **Capacity is per resource, per machine**: agents, builds, browsers (`Agents`, `Builds`,
   `Browsers`). The plan is walked in order and every item whose resources are free is taken; a
   worker's `Max` caps its own jobs at once, its `DailyCap` one story's in a day. Past the agent's quota wall (a refused run) only the agents stop.
-  A release's suite (a cut, a red fix's re-run) holds its build turn alone against the gates
+  Where the repository's `Build` names `Integration`, a gate runs no database test, shares nothing with a suite, and the two take build turns side by side. Otherwise a
+  release's suite (a cut, a red fix's re-run) holds its build turn alone against the gates
   (`BuildTurn`): both draw on the machine's one Postgres, and a gate's clock starts at its turn. No
   gate is granted while a suite holds or awaits a turn, a suite waits only for the turns gates
   already hold, and a lane's turn is never held back for either.

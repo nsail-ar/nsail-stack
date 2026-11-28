@@ -7,10 +7,12 @@ namespace NSail.Harness.Planning;
 // holds an agent slot for its whole voyage but a build turn only while a `dotnet` compiles (a
 // run's or a watch's build, not its app), so the CPU is rationed where it is spent. When a turn frees, it goes to the WAITER OF
 // HIGHEST PRIORITY (the lowest rank, the planner's order), never to the one that asked first.
-// A release's suite holds its turn alone against the gates: both draw on the machine's one
-// Postgres, and a gate's clock starts at its turn. No gate is granted while a suite holds or awaits
-// a turn, and a suite waits only for the turns gates already hold. Lanes are never held back.
-public sealed class BuildLeases(int limit)
+// Where a gate runs the tests that open the machine's one Postgres, a release's suite holds its turn
+// alone against the gates (gatesApart): both draw on that database, and a gate's clock starts at its
+// turn. No gate is granted while a suite holds or awaits a turn, and a suite waits only for the turns
+// gates already hold. Where the gate leaves those tests to a suite (the repository's Build names
+// Integration), the two share nothing and take turns like anyone else. Lanes are never held back.
+public sealed class BuildLeases(int limit, bool gatesApart = true)
 {
 
     sealed record Waiter(int Rank, long Seq, string Holder, BuildTurn Turn, TaskCompletionSource<BuildLease> Grant);
@@ -138,6 +140,7 @@ public sealed class BuildLeases(int limit)
 
     bool Grantable(Waiter w)
     {
+        if (!gatesApart) return true;
         return w.Turn switch
         {
             BuildTurn.Gate => !_held.Values.Any(h => h.Turn == BuildTurn.Suite) && !_waiting.Any(x => x.Turn == BuildTurn.Suite),
