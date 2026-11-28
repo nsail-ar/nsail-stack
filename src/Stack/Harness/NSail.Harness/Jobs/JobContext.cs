@@ -55,6 +55,12 @@ public sealed class JobContext(
     // How the default repository builds and tests, when it says (Repositories[].Build).
     public IBuilder? Builder { get; } = Builders.For(options.DefaultRepository.Build, options.BuildNodes);
 
+    // How a repository builds and tests, when its Build says.
+    public IBuilder? BuilderOf(IRepository repository)
+    {
+        return Repos.IsDefault(repository.Name) ? Builder : Builders.For(Repos.OptionsOf(repository).Build, Options.BuildNodes);
+    }
+
     // What a job runs: its worker's seat (with the worker's prompt layered after the seat's), command,
     // minutes (its type's when unset) and variables.
     public JobStep StepOf(WorkItem item)

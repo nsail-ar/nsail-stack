@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# What the work in this checkout affects since its merge-base with the default branch, uncommitted
+# work included, as the gate would build and test it. Put on a lane's PATH by the harness, beside the
+# dotnet doorman. It asks the harness, which reads the slot of the job this lane is
+# (HARNESS_HOLDER), never a path sent from here, and writes the gate's two solution filters into it.
+# Prints the path to build, then the path to test (the integration projects left out): a filter, or
+# the solution itself when nothing narrower can be proven. With nothing to build it prints nothing,
+# says so and exits zero; with no test the gate runs, it prints the one line.
+#   dotnet build "$(affected | sed -n 1p)"
+set -u
+
+[ -n "${HARNESS_URL:-}" ] && [ -n "${HARNESS_HOLDER:-}" ] || { echo "affected: no harness here (HARNESS_URL, HARNESS_HOLDER)" >&2; exit 2; }
+top="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "affected: not inside a checkout" >&2; exit 2; }
+
+# The repository by its name, owner/name, read off the checkout's own remote.
+origin="$(git -C "$top" remote get-url origin 2>/dev/null || true)"
+origin="${origin%/}"
+origin="${origin%.git}"
+name="$(printf '%s' "$origin" | sed -E 's#^.*[:/]([^/:]+/[^/:]+)$#\1#')"
+repository=""
+[ -n "$origin" ] && [ "$name" != "$origin" ] && repository=",\"repository\":\"$name\""
+
+answer="$(curl -sS --max-time 600 -X POST -H "Content-Type: application/json" -H "X-Harness-Token: ${HARNESS_LEASE_TOKEN:-}" \
+  -d"{\"holder\":\"${HARNESS_HOLDER}\"$repository}" -w '\n%{http_code}' "$HARNESS_URL/api/harness/affected" 2>&1)" || {
+  echo "affected: the harness did not answer ($HARNESS_URL): $answer" >&2
+  exit 1
+}
+code="${answer##*$'\n'}"
+body="${answer%$'\n'*}"
+[ "$code" = 200 ] || { echo "affected: the harness refused ($code): $body" >&2; exit 1; }
+
+field() {
+  printf '%s' "$body" | grep -o "\"$1\":\(\"[^\"]*\"\|[0-9]*\)" | head -1 | sed -E "s/^\"$1\"://; s/^\"//; s/\"$//"
+}
+build="$(field build)"
+test="$(field test)"
+projects="$(field projects)"
+of="$(field of)"
+integration="$(field integration)"
+
+if [ -z "$build" ]; then
+  echo "affected: nothing a project builds changed — nothing to build" >&2
+  exit 0
+fi
+whole=""
+[ "$projects" = "$of" ] && whole=" (the whole solution)"
+echo "affected: ${projects:-?} of ${of:-?} projects$whole" >&2
+[ "${integration:-0}" -gt 0 ] 2>/dev/null && echo "affected: ${integration} integration test project(s) built, run by the integration suite and not here" >&2
+[ -n "$test" ] || echo "affected: no test project the gate runs is affected" >&2
+printf '%s\n' "$top/$build"
+[ -n "$test" ] && printf '%s\n' "$top/$test"
+exit 0

@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+namespace NSail.Harness.Api;
+
+// A checkout's work since its merge-base with the default branch, uncommitted work included, as the
+// gate builds and tests it. Paths are relative to the checkout.
+public sealed class AffectedWork
+{
+    // What to build: a solution filter, or the solution itself when nothing narrower can be proven;
+    // none when nothing a project builds changed.
+    public string? Build { get; init; }
+
+    // What to test: a solution filter over the affected test projects the gate runs, the integration
+    // ones left out; none when no such project is affected.
+    public string? Test { get; init; }
+
+    // The projects built, of the solution's.
+    public int Projects { get; init; }
+    public int Of { get; init; }
+
+    // Affected integration test projects: built, and run by the integration suite, not here.
+    public int Integration { get; init; }
+}
