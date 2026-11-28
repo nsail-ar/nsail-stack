@@ -59,9 +59,10 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 
     const string BuildFilterName = "affected.slnf";
     const string TestFilterName = "affected-tests.slnf";
+    const string IntegrationFilterName = "affected-integration.slnf";
 
-    // The two filters as the checkout holds them, repository-relative: written, never a change.
-    IReadOnlyList<string> Written => [.. new[] { BuildFilterName, TestFilterName }.Select(n => Normalize(Path.Combine(Path.GetDirectoryName(options.Solution) ?? "", n)))];
+    // The filters as the checkout holds them, repository-relative: written, never a change.
+    IReadOnlyList<string> Written => [.. new[] { BuildFilterName, TestFilterName, IntegrationFilterName }.Select(n => Normalize(Path.Combine(Path.GetDirectoryName(options.Solution) ?? "", n)))];
 
     bool IsSolution(string file)
     {
@@ -305,6 +306,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         {
             Build = affected is null ? Normalize(options.Solution) : Filter(dir, BuildFilterName, projects),
             Test = tests.Count == 0 ? null : Filter(dir, TestFilterName, tests),
+            IntegrationTest = integration.Count == 0 ? null : Filter(dir, IntegrationFilterName, integration),
             Projects = projects.Count,
             Of = all.Count,
             Integration = integration.Count,

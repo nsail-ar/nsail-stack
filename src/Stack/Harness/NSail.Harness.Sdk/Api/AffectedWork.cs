@@ -15,10 +15,15 @@ public sealed class AffectedWork
     // ones left out; none when no such project is affected.
     public string? Test { get; init; }
 
+    // What the builder runs before it pushes, since no gate does: a solution filter over the affected
+    // integration test projects (the database suites); none when no such project is affected.
+    public string? IntegrationTest { get; init; }
+
     // The projects built, of the solution's.
     public int Projects { get; init; }
     public int Of { get; init; }
 
-    // Affected integration test projects: built, and run by the integration suite, not here.
+    // Affected integration test projects: the builder's to run before it pushes, the integration
+    // suite's after.
     public int Integration { get; init; }
 }

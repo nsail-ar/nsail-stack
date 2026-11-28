@@ -37,15 +37,29 @@ public sealed class AffectedShimTests : IDisposable
     public async Task ItPrintsWhatToBuildThenWhatToTestUnderTheCheckout()
     {
         var top = await Checkout("https://github.com/acme/app.git");
-        _answer = (200, """{"build":"affected.slnf","test":"affected-tests.slnf","projects":3,"of":9,"integration":1}""");
+        _answer = (200, """{"build":"affected.slnf","test":"affected-tests.slnf","integrationTest":"affected-integration.slnf","projects":3,"of":9,"integration":1}""");
 
         var (exit, output, error) = await Shim(Path.Combine(top, "src"));
 
         Assert.Equal(0, exit);
-        Assert.Equal([$"{top}/affected.slnf", $"{top}/affected-tests.slnf"], output);
+        Assert.Equal([$"{top}/affected.slnf", $"{top}/affected-tests.slnf", $"{top}/affected-integration.slnf"], output);
         Assert.Contains("3 of 9 projects", error, StringComparison.Ordinal);
-        Assert.Contains("1 integration test project(s)", error, StringComparison.Ordinal);
+        Assert.Contains("1 integration test project(s), line 3: yours to run before you push", error, StringComparison.Ordinal);
         Assert.Equal("""{"holder":"dev-7","repository":"acme/app"}""", _asked);
+    }
+
+    // Each line keeps its meaning: with only database suites affected, the gate's tests are an empty line 2.
+    [FactOn("unix")]
+    public async Task OnlyDatabaseSuitesLeaveLineTwoEmpty()
+    {
+        var top = await Checkout("https://github.com/acme/app.git");
+        _answer = (200, """{"build":"affected.slnf","test":null,"integrationTest":"affected-integration.slnf","projects":2,"of":9,"integration":1}""");
+
+        var (exit, output, error) = await Shim(top);
+
+        Assert.Equal(0, exit);
+        Assert.Equal([$"{top}/affected.slnf", "", $"{top}/affected-integration.slnf"], output);
+        Assert.Contains("no test project the gate runs is affected", error, StringComparison.Ordinal);
     }
 
     [FactOn("unix")]
@@ -109,7 +123,8 @@ public sealed class AffectedShimTests : IDisposable
         var output = p.StandardOutput.ReadToEndAsync();
         var error = p.StandardError.ReadToEndAsync();
         await p.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(60)).Token);
-        return (p.ExitCode, [.. (await output).Split('\n', StringSplitOptions.RemoveEmptyEntries)], await error);
+        var text = await output;
+        return (p.ExitCode, text.Length == 0 ? [] : [.. text.TrimEnd('\n').Split('\n')], await error);
     }
 
     async Task Serve()

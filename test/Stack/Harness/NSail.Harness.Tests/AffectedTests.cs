@@ -76,6 +76,23 @@ public sealed class AffectedTests : IDisposable
         Assert.DoesNotContain(KitDataTests, File.ReadAllText(Path.Combine(dir, "affected-tests.slnf")));
     }
 
+    // No gate runs a database suite any more: the builder runs the affected ones before it pushes,
+    // from a third filter of their own.
+    [Fact]
+    public async Task TheAffectedDatabaseSuitesAreTheirOwnFilter()
+    {
+        var dir = await Clone(await Origin(), Path.Combine(_root, "slot"));
+        Write(dir, "src/Kit/Thing.cs", "class Thing { int x; }");
+
+        var work = await new DotNetBuilder(Build, 4).Work(dir, await Head(dir));
+        var suites = File.ReadAllText(Path.Combine(dir, "affected-integration.slnf"));
+
+        Assert.Equal("affected-integration.slnf", work.IntegrationTest);
+        Assert.Contains($"\"{KitDataTests}\"", suites);
+        Assert.DoesNotContain(KitTests, suites);
+        Assert.Equal("", (await Shell.Git(dir, "status", "--porcelain", "--", "*.slnf")).Trim());
+    }
+
     [Fact]
     public async Task CommittedWorkOnTheBranchCountsAndTheFiltersNeverRideACommit()
     {
@@ -88,7 +105,7 @@ public sealed class AffectedTests : IDisposable
         var first = await builder.Work(dir, mergeBase);
         var again = await builder.Work(dir, mergeBase);
 
-        Assert.Equal((1, (string?)null), (first.Projects, first.Test));
+        Assert.Equal((1, (string?)null, (string?)null), (first.Projects, first.Test, first.IntegrationTest));
         Assert.Equal("affected.slnf", again.Build);
         Assert.Equal(1, again.Projects);
         Assert.Equal("", (await Shell.Git(dir, "status", "--porcelain")).Trim());
@@ -121,6 +138,7 @@ public sealed class AffectedTests : IDisposable
 
         Assert.Equal(Solution, unprovable.Build);
         Assert.Equal("affected-tests.slnf", unprovable.Test);
+        Assert.Equal("affected-integration.slnf", unprovable.IntegrationTest);
         Assert.Equal((4, 4, 1), (unprovable.Projects, unprovable.Of, unprovable.Integration));
         Assert.Equal(Solution, unread.Build);
     }

@@ -15,7 +15,8 @@ public interface IBuilder
 
     // A checkout's work since base, its uncommitted work included, as the gate builds and tests it:
     // the gate's two solution filters written into the checkout, the solution itself to build when
-    // nothing narrower can be proven. A lane's builder asks it through the `affected` shim.
+    // nothing narrower can be proven, and a third over the affected integration test projects, which
+    // the builder runs before it pushes. A lane's builder asks it through the `affected` shim.
     Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default);
 
     // Restore, build what the change affects, test the affected test projects; as runAs when it is set.
