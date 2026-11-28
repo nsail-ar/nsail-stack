@@ -52,6 +52,47 @@ public class WorkerOptionsTests
         Assert.Contains("not its own", Problem([.. cut, ("Workers:r:Needs", "web")]));
     }
 
+    static readonly (string, string)[] Cut =
+    [
+        ("Repositories:0:Name", "acme/app"), ("Repositories:0:Build:Solution", "S.sln"),
+        ("Workers:r:Type", "Release"), ("Workers:r:Product", "Web"), ("Workers:r:Workflow", "release-web.yml"), ("Workers:r:Paths", "web.paths"),
+        ("Workers:r:Suite", "test/{Product}.E2E/{Product}.E2E.csproj"), ("Workers:r:When:Schedule:Start", "0 2 * * *"),
+    ];
+
+    static readonly (string, string)[] Image =
+    [
+        ("Workers:r:Image:Project", "src/{Product}/Acme.{Product}.csproj"), ("Workers:r:Image:Dockerfile", "deploy/Dockerfile"), ("Workers:r:Image:Name", "registry.example/acme/{product}"),
+    ];
+
+    // A cut's image is whole or the start refuses it: what to publish, how to build it, what to call it.
+    [Fact]
+    public void AnImageNamesItsProjectItsDockerfileAndItsName()
+    {
+        Assert.Contains("an Image needs a Project", Problem([.. Cut, Image[1], Image[2]]));
+        Assert.Contains("an Image needs a Dockerfile", Problem([.. Cut, Image[0], Image[2]]));
+        Assert.Contains("an Image needs a Name", Problem([.. Cut, Image[0], Image[1]]));
+        Assert.Contains("Image:Also:0 needs a Dockerfile and a Name", Problem([.. Cut, .. Image, ("Workers:r:Image:Also:0:Name", "registry.example/acme/agent")]));
+        Assert.Contains("TokenFile needs a Host and a User", Problem([.. Cut, .. Image, ("Registry:TokenFile", "/run/keys/registry"), ("Registry:Host", "registry.example")]));
+
+        var worker = Assert.Single(Worker.Compile(Bind([.. Cut, .. Image,
+            ("Workers:r:Image:Args:VERSION", "{version}"), ("Workers:r:Image:Secrets:PACKAGES_TOKEN", "${file:/run/keys/packages}"),
+            ("Workers:r:Image:Also:0:Name", "registry.example/acme/agent"), ("Workers:r:Image:Also:0:Dockerfile", "deploy/agent.Dockerfile"),
+            ("Registry:TokenFile", "/run/keys/registry"), ("Registry:Host", "registry.example"), ("Registry:User", "acme-bot")])));
+        var image = worker.Options.Image!;
+        Assert.Equal(("deploy/Dockerfile", "{version}", "${file:/run/keys/packages}", "deploy/agent.Dockerfile"),
+            (image.Dockerfile, image.Args["VERSION"], image.Secrets["PACKAGES_TOKEN"], Assert.Single(image.Also).Dockerfile));
+    }
+
+    // A check cuts nothing, so it ships no image; nor does a cut whose suite is the integration tests.
+    [Fact]
+    public void ACheckHasNoImage()
+    {
+        (string, string)[] integration = [("Repositories:0:Build:Integration:0", "Acme.Data.Testing"), ("Workers:r:Integration", "true")];
+
+        Assert.Contains("a check cuts nothing", Problem([.. Cut.Where(s => s.Item1 is not ("Workers:r:Workflow" or "Workers:r:Paths")), .. Image]));
+        Assert.Contains("a check cuts nothing", Problem([.. Cut.Where(s => s.Item1 != "Workers:r:Suite"), .. integration, .. Image]));
+    }
+
     [Fact]
     public void AnAgentWorkerNeedsASeat()
     {

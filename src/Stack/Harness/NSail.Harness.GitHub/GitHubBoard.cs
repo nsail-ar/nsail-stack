@@ -412,6 +412,11 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         return await Milestone(version, ct) is { Closed: true };
     }
 
+    public async Task<bool> HasVersion(string version, CancellationToken ct = default)
+    {
+        return await Milestone(version, ct) is not null;
+    }
+
     public async Task SetVersion(int story, string version, CancellationToken ct = default)
     {
         var number = (await Milestone(version, ct))?.Number ?? await OpenMilestone(version, ct);

@@ -22,4 +22,7 @@ public interface IBuilder
 
     // One test project (a browser suite) built and run, its tests narrowed by the filter.
     Task<ShellResult> Suite(string dir, string project, string? filter, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);
+
+    // One host project published at a version into the output folder: what a release's image is built from.
+    Task<ShellResult> Publish(string dir, string project, string version, string output, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);
 }

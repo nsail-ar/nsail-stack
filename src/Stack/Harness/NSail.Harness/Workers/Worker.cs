@@ -127,6 +127,22 @@ public sealed class Worker
                 else if (!o.Workers.Values.Any(r => string.Equals(r.Type, "Release", StringComparison.OrdinalIgnoreCase) && string.Equals(r.Product, needs, StringComparison.OrdinalIgnoreCase)))
                     yield return $"{where}: Needs names {needs}, and no Release worker has that Product";
             }
+            if (w.Image is { } image)
+            {
+                // A check cuts nothing, so it has no image to ship.
+                if (w.Integration || string.IsNullOrWhiteSpace(w.Workflow)) yield return $"{where}: an Image needs a Workflow and no Integration — a check cuts nothing";
+                foreach (var (field, value) in new[] { ("Project", image.Project), ("Dockerfile", image.Dockerfile), ("Name", image.Name) })
+                {
+                    if (string.IsNullOrWhiteSpace(value)) yield return $"{where}: an Image needs a {field}";
+                }
+                foreach (var (also, n) in image.Also.Select((a, n) => (a, n)))
+                {
+                    if (string.IsNullOrWhiteSpace(also.Dockerfile) || string.IsNullOrWhiteSpace(also.Name)) yield return $"{where}: Image:Also:{n} needs a Dockerfile and a Name";
+                }
+                if (o.Repositories.FirstOrDefault(r => r.Label is null)?.Build is null) yield return $"{where}: an Image is published by the repository's Build, and it names none";
+                if (!string.IsNullOrWhiteSpace(o.Registry.TokenFile) && (string.IsNullOrWhiteSpace(o.Registry.Host) || string.IsNullOrWhiteSpace(o.Registry.User)))
+                    yield return $"{where}: an Image is pushed to Harness:Registry, whose TokenFile needs a Host and a User beside it";
+            }
         }
         if (w.Max is < 0) yield return $"{where}: Max can't be negative";
         if (f.Pr is { } pr && !PrValues.Contains(pr)) yield return $"{where}: Filter Pr is one of {string.Join(", ", PrValues)}";

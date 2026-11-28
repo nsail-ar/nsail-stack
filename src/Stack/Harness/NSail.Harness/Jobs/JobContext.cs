@@ -190,6 +190,13 @@ public sealed class JobContext(
         return env;
     }
 
+    // One configured value with its references resolved (VariableReferences); null when one of them
+    // resolves to nothing.
+    public Task<string?> Resolve(string value, CancellationToken ct = default)
+    {
+        return VariableReferences.Resolve(value, RepositoryVariable, ct);
+    }
+
     // A variable the default repository holds; nothing when the token may not read it.
     async Task<string?> RepositoryVariable(string name, CancellationToken ct)
     {

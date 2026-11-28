@@ -84,6 +84,10 @@ public interface IRepository
     // The published releases, newest first: a tag pushed by a cut that died before publishing is not one.
     Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default);
 
+    // Publishes the release of a tag the remote already holds, named as the tag, its notes written
+    // by the code host. One already published is left as it is.
+    Task CreateRelease(string tag, CancellationToken ct = default);
+
     // The newest tag whose name starts with the prefix, by its commit's date; null with none.
     Task<string?> NewestTag(string prefix, CancellationToken ct = default);
 

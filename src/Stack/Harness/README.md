@@ -146,7 +146,27 @@ the files it leaves.
     published: every story its commits name ships in its version (a milestone), every Merged story
     whose PRs the tag holds (or, with no PR of its own, the commits its analysis named) moves to Released — but for another
     product's red-suite story, which ships with its own product's cut — and the closed version says it was walked. A tag never
-    published is no release, so a cut that died never reads as the last one. A Test walks one story with its seat in a fresh browser
+    published is no release, so a cut that died never reads as the last one. A Release that names its `Image` cuts by itself
+    where the machine's `Registry` (`Host`, `User`, `TokenFile`: a file holding the token that may push) is set and the file
+    is there and not empty; anywhere else its `Workflow` is pressed as with no `Image`, and the job's log says why. The
+    `Image` is the `Project` to publish (the host project, `{Product}` its name), the `Dockerfile` whose build context is
+    that published output, the image's `Name` without its tag (`{product}` the lowercase product; the tag is the version),
+    `Args` (build args; a value may hold `{version}` and `{project}`, the project file's name), `Secrets` (BuildKit secrets
+    by id, each a variable reference read when the image is built and given to that process alone) and `Also` (further
+    images of the same version, each with its `Dockerfile`, `Name`, `Args` and `Secrets`, built from the checkout at the
+    cut's sha). Such a cut goes in one order: the version (`Jobs/ReleaseVersion.cs` — 0.1.0 first; then a minor when a
+    `feat` is among the commits that reach the product's `Paths` since its newest tag, else a patch; a number a tag or a
+    version of the board already claims is walked past), the suite with that version in its build (`Version` and
+    `InformationalVersion` in its environment), the project published once at it (`publish/{product}` under the work root,
+    under a build turn, as `RunCodeAs` when it is set), each image built and then pushed (docker runs as the harness
+    user, never as `RunCodeAs`), the annotated tag `{product}/v{version}` at the cut's sha, the
+    release's page. The first step that fails fails the cut and nothing after it runs — no tag whose image did not push — and
+    so does a secret that resolves to nothing. A tag already on the cut's sha stands; on another commit it fails the cut.
+    The token is read at the login, which takes it on its standard input: it is no lane's variable and no argument, and
+    the login is kept in a docker configuration of the cut's own, removed when the cut ends — so the builds read the
+    machine's own docker configuration, and the login and the pushes reach the daemon at its default address. A red fix
+    on its release branch is cut the same way at the branch's tip; the last green of a red suite is always the
+    workflow's (its build is not on the machine); a check takes no `Image`. A Test walks one story with its seat in a fresh browser
     (its `Mcp` servers; `Tools` adds what the walker may call): the harness lays down the story, its
     PRs, and which build each of `Products` runs (the newest `Live.Tag`, or
     a tenant's `Live.Header`) — a story its tenant does not run yet is not walked, and is asked again
@@ -281,7 +301,7 @@ the files it leaves.
     code, gets `GH_TOKEN` only where its `Variables` list it; any other lane step keeps it. With `RunCodeAs` set (a Linux
     account), that step — its `Command` or the builder's own `dotnet` — starts as the account through `sudo -n -H -u`,
     so the code reads neither the harness user's files nor the harness process's environment; it needs what `RunAs` below
-    needs (the same sudoers shape, `setsid`, `pkill`, and write access to the slots and `gate/` under the work root).
+    needs (the same sudoers shape, `setsid`, `pkill`, and write access to the slots, `gate/` and a publishing cut's `publish/` under the work root).
     Unset, the step runs as the harness user. Windows ignores it. `RunCodeAs` and `Claude:RunAs` name the same account,
     or neither names one: the seats and these steps build in the same slots, and a build sets the time of a file only if it
     owns it (MSBuild's `Touch`, error MSB3374), which no ACL grants, so two accounts there fail the start. What the account
