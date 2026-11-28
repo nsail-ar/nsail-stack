@@ -342,6 +342,18 @@ the files it leaves.
   gives it back before its app starts; a `dotnet` that compiles nothing goes straight through, and
   one started under a held turn (an E2E fixture publishing its host) rides it. `BuildNodes` (default
   4) is how wide each build runs.
+  Beside it, `affected` tells a lane what its work affects, as the gate reckons it: everything since
+  the checkout's merge-base with the default branch, uncommitted work included. It asks the
+  harness (`POST affected`, the lease token), which finds the checkout from the holder alone: the
+  slot of the running job `HARNESS_HOLDER` names, in the repository the checkout's remote names, and
+  never a path the caller sends. The answer is solution filters written into that slot
+  (`affected.slnf`, `affected-tests.slnf`, `affected-integration.slnf`, hidden from commits by the
+  clone's exclude list). Line 1 is the path to build, the solution itself when nothing narrower can
+  be proven; line 2 the path to test as the gate does, without the integration projects; line 3,
+  when any is affected, the integration test projects, which the builder runs before it pushes
+  since no gate runs them (the integration suite runs them after). Line 2 is empty when only line 3
+  has anything. With nothing a project builds changed, it prints nothing and exits zero. A
+  repository whose `Build` is unset has no answer.
   While the kernel reports the machine saturated (`/proc/pressure` over the last minute: memory
   `full` at or over `Pressure:MemoryFull`, default 10, or CPU `some` at or over `Pressure:CpuSome`,
   default 80) no new job of any kind starts, the jobs running go on, and the plan's notes give the

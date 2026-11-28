@@ -12,7 +12,7 @@ namespace NSail.Harness.Api;
 
 // The harness's API: what it shows of itself and the switches a hand flips.
 [Injectable]
-public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, JobHistory history, JobStats stats, BuildLeases leases, LoadSamples load, Agents.IAgent agent, Repositories.RepositorySet repos, Lanes.IPressure pressure) :
+public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, JobHistory history, JobStats stats, BuildLeases leases, LoadSamples load, Agents.IAgent agent, Repositories.RepositorySet repos, Lanes.IPressure pressure, Jobs.JobContext ctx) :
     IHandler<GetStatus, HarnessStatus>,
     IHandler<ListJobs, JobsView>,
     IHandler<GetStats, HarnessStatsView>,
@@ -23,7 +23,8 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
     IHandler<TakeNewStories>,
     IHandler<RunJob, string>,
     IHandler<AcquireBuildLease, Guid>,
-    IHandler<ReleaseBuildLease>
+    IHandler<ReleaseBuildLease>,
+    IHandler<GetAffected, AffectedWork>
 {
     public Task<HarnessStatus> Handle(GetStatus message, CancellationToken cancellationToken = default)
     {
@@ -138,5 +139,37 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
     {
         if (!leases.Release(message.Id)) throw (BusinessException)BusinessProblem.NotFound("BuildLease", message.Id);
         return Task.CompletedTask;
+    }
+
+    // The checkout is the slot the harness gave the running job that holder names, in the repository
+    // named: the caller names, and the harness alone decides where that is. A base that cannot be read
+    // proves nothing narrower, so the whole solution builds.
+    public async Task<AffectedWork> Handle(GetAffected message, CancellationToken cancellationToken = default)
+    {
+        var jobs = loop.Running.Where(j => Jobs.JobContext.HolderOf(j.Item) == message.Holder).ToList();
+        if (jobs.Count == 0) throw (BusinessException)BusinessProblem.NotFound("RunningJob", message.Holder);
+        if (jobs.Count > 1) throw (BusinessException)BusinessProblem.InvalidState($"{jobs.Count} running jobs hold as {message.Holder}");
+        var repo = message.Repository is null ? ctx.Repo
+            : ctx.Repos.All.FirstOrDefault(r => r.Name == message.Repository) ?? throw (BusinessException)BusinessProblem.NotFound("Repository", message.Repository);
+        var builder = ctx.BuilderOf(repo)
+            ?? throw (BusinessException)BusinessProblem.RuleViolation("harness.affected.build", $"{repo.Name} names no Build: what it affects is not the harness's to say.");
+        var workspace = ctx.WorkspaceOf(repo);
+        var dir = workspace.SlotPath(jobs[0].Slot);
+        if (!Directory.Exists(dir)) throw (BusinessException)BusinessProblem.InvalidState($"slot {jobs[0].Slot} holds no checkout of {repo.Name}");
+        return await builder.Work(dir, await MergeBase(workspace, dir), cancellationToken);
+    }
+
+    static async Task<string> MergeBase(Lanes.Workspace workspace, string dir)
+    {
+        try
+        {
+            var tip = await workspace.RemoteTip(dir);
+            var found = await Lanes.Shell.Run("git", ["merge-base", "HEAD", tip], dir, stdoutOnly: true);
+            return found.ExitCode == 0 ? found.Output.Trim() : "";
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return "";
+        }
     }
 }

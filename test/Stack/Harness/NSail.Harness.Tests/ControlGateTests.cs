@@ -111,7 +111,7 @@ public class ControlGateTests
     public void EveryMessageOfTheSdkNeedsTheControlTokenUnlessItSaysOtherwise()
     {
         var open = new[] { typeof(GetStatus), typeof(ListJobs), typeof(GetStats) };
-        var lease = new[] { typeof(AcquireBuildLease), typeof(ReleaseBuildLease) };
+        var lease = new[] { typeof(AcquireBuildLease), typeof(ReleaseBuildLease), typeof(GetAffected) };
         var messages = typeof(RunJob).Assembly.GetTypes().Where(t => t.Namespace == typeof(RunJob).Namespace && t.GetCustomAttributes(typeof(NSail.Messaging.Annotations.HttpAttribute), false).Length > 0).ToList();
         Assert.True(messages.Count >= 11);
         foreach (var m in messages)
