@@ -9,14 +9,13 @@ What a test proves in NSail, and which layer owes it.
 Each layer proves one kind of truth. A test in the wrong layer proves nothing twice.
 
 **Where each layer runs.** The gate (a PR's, and main's) runs only what needs no database: the
-Stack unit tests, Shared/bUnit, the app tests that touch no Postgres and `Architecture.Tests`
-but its one database sweep. Everything that runs against real Postgres (every test project on
-`NSail.Data.Testing`: the kit handler harnesses, the apps' web and scenario tests, the migration
-script sweep) runs on main with the browser suites at each release cut, twice a day, and a product is cut
-from the last commit where both are green. What is slow runs at the cut, and the cut runs often
-enough that a red points at half a day of commits; the gate stays the build and the fast tests
-(Leonardo, 2026-11-28). The gate still builds the
-integration projects a change touches, so a compile error stays the PR's. **A builder runs, before
+Stack unit tests, Shared/bUnit, the app tests that touch no Postgres and `Architecture.Tests`.
+Everything that runs against real Postgres (every test project on `NSail.Data.Testing`: the kit
+handler harnesses, the apps' web and scenario tests, the migration script sweep) runs on main with
+the browser suites at each release cut, twice a day, and a product is cut from the last commit
+where both are green. What is slow runs at the cut, and the cut runs often enough that a red
+points at half a day of commits; the gate stays the build and the fast tests. The gate still
+builds the integration projects a change touches, so a compile error stays the PR's. **A builder runs, before
 its push, the Postgres suites of the kits and apps its change touches**, as it runs the E2E of what
 it touched: the cut's run is the net, not the first time a new handler test runs. One red there
 holds every product's cut of that round, as a failed browser suite holds its own.
