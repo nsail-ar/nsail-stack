@@ -400,6 +400,13 @@ the files it leaves.
   provider (its limit or a 5xx), or on a failed shared step, is not counted; a PR the reviewer lands closes its story's lead time (first job to merged).
 - **Locks** are the board's labels plus a story lock (a git ref per story on GitHub), created
   atomically, so any number of harnesses can share one board.
+- **A slot is kept for what it last built** (`Lanes/Workspace.cs`, `HarnessLoop.SlotOf`). A slot is never wiped, so its
+  `bin` and `obj` serve the next build only as far as that build is near the last one there. A builder keeps its
+  story's slot, and that story's gate runs in it, going straight to the PR's head (`Workspace.Prepare` with a commit)
+  and merging main on top, so only what main brought is new. Main's own builds (its gate, a cut and its suite, the
+  integration run) keep a slot that follows main, and a second one when two run at once; a gate of a PR no builder made
+  on the machine runs on main's, its branch on top. Anything else is a guest of whichever slot nobody keeps, or the
+  one left alone the longest. What each slot is kept for is in `slots.json` under the work root, read again at the start.
 - **A job's processes die with the harness** (`Lanes/ProcessGroup.cs`): a restart never leaves a
   build writing in a slot the next job is handed. On Windows that is a job object; off Windows
   there is none, and the guarantee is the service unit's `KillMode=control-group` (systemd's

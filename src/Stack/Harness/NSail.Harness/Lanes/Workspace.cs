@@ -2,12 +2,15 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Text;
+using System.Text.Json;
 
 namespace NSail.Harness.Lanes;
 
 // One bare clone per machine and a fixed set of worktree slots on it. A slot is reused
 // job after job and only reset, never wiped: what git ignores (bin, obj) stays warm for the
-// next build, the way a runner's `clean: false` checkout did.
+// next build, the way a runner's `clean: false` checkout did. Warm only pays where the next build is
+// near the last one, so a slot is kept for what it last built (a story's work, main's own): a job
+// takes the slot kept for it when that slot is free, and the kept slots are remembered across runs.
 public sealed class Workspace
 {
     readonly string _root;
@@ -17,7 +20,10 @@ public sealed class Workspace
     readonly string _email;
     readonly string _branch;
     readonly SemaphoreSlim _git = new(1);
-    readonly Queue<int> _free;
+    // Free slots, the one given back longest ago first.
+    readonly List<int> _free;
+    // What each slot is kept for, by the key its last keeper gave (`slots.json` beside the slots).
+    readonly Dictionary<int, string> _kept = [];
 
     // The clone reaches its remote through this credential helper (none: the remote is open), and the
     // commits the harness makes in it carry this identity.
@@ -29,8 +35,9 @@ public sealed class Workspace
         _name = commitName;
         _email = commitEmail;
         _branch = defaultBranch;
-        _free = new Queue<int>(Enumerable.Range(1, slots));
+        _free = [.. Enumerable.Range(1, slots)];
         Directory.CreateDirectory(_root);
+        ReadKept(slots);
     }
 
     string Bare => Path.Combine(_root, "repo.git");
@@ -86,26 +93,91 @@ public sealed class Workspace
         return Path.Combine(_root, $"slot-{slot}");
     }
 
-    public int? Take()
+    // A free slot for a job. warm names what the job would find built, best first (its story's slot,
+    // main's): the first free slot kept for one of them is taken. With none, keep says whether the job
+    // makes a slot its own: it takes one under the first warm key no slot holds yet. A job that keeps
+    // nothing is a guest of the slot it gets, and leaves it to whoever it was kept for.
+    public int? Take(IReadOnlyList<string>? warm = null, bool keep = false)
     {
         lock (_free)
         {
-            return _free.Count > 0 ? _free.Dequeue() : null;
+            if (Pick(_free, _kept, warm ?? [], keep) is not var (slot, key)) return null;
+            _free.Remove(slot);
+            if (key is not null && _kept.GetValueOrDefault(slot) != key)
+            {
+                _kept[slot] = key;
+                WriteKept();
+            }
+            return slot;
         }
+    }
+
+    // The slot to take and the key it becomes kept for (null: as it was). Free slots come oldest first.
+    internal static (int Slot, string? Key)? Pick(IReadOnlyList<int> free, IReadOnlyDictionary<int, string> kept, IReadOnlyList<string> warm, bool keep)
+    {
+        if (free.Count == 0) return null;
+        foreach (var key in warm)
+        {
+            foreach (var slot in free)
+            {
+                if (kept.GetValueOrDefault(slot) == key) return (slot, null);
+            }
+        }
+        var mine = keep ? warm.FirstOrDefault(k => !kept.Values.Contains(k)) : null;
+        // A slot nobody keeps goes first; then the kept one left alone the longest.
+        foreach (var slot in free)
+        {
+            if (!kept.ContainsKey(slot)) return (slot, mine);
+        }
+        return (free[0], mine);
     }
 
     public void Give(int slot)
     {
         lock (_free)
         {
-            _free.Enqueue(slot);
+            _free.Add(slot);
         }
     }
 
-    // A slot at the default branch's tip, clean of everything git tracks or does not ignore.
-    public Task<string> Prepare(int slot)
+    string KeptPath => Path.Combine(_root, "slots.json");
+
+    void ReadKept(int slots)
     {
-        return PrepareAt(SlotPath(slot));
+        try
+        {
+            if (!File.Exists(KeptPath)) return;
+            foreach (var (slot, key) in JsonSerializer.Deserialize<Dictionary<int, string>>(File.ReadAllText(KeptPath)) ?? [])
+            {
+                if (slot >= 1 && slot <= slots) _kept[slot] = key;
+            }
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // A torn or unreadable file only costs warmth: every slot starts kept for nothing.
+            _kept.Clear();
+        }
+    }
+
+    // Under _free.
+    void WriteKept()
+    {
+        try
+        {
+            File.WriteAllText(KeptPath, JsonSerializer.Serialize(_kept));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Remembered in memory for this run.
+        }
+    }
+
+    // A slot at the default branch's tip, clean of everything git tracks or does not ignore. With a
+    // commit, the slot goes straight to it instead: a slot that already holds that work is not taken to
+    // the tip and back, which would touch every file the two differ in and build them again.
+    public Task<string> Prepare(int slot, string? commit = null)
+    {
+        return PrepareAt(SlotPath(slot), commit);
     }
 
     // The doctrine a reviewer judges against: the default branch's tree beside the PR head it reads.
@@ -189,7 +261,7 @@ public sealed class Workspace
     }
 
     // A step that throws here is the machine's, not the job's: it says which, as a WorkspaceFault.
-    async Task<string> PrepareAt(string path)
+    async Task<string> PrepareAt(string path, string? commit = null)
     {
         var step = "clone";
         try
@@ -227,9 +299,10 @@ public sealed class Workspace
             step = "checkout";
             await Shell.Run("git", ["merge", "--abort"], dir);
             await Shell.Run("git", ["rebase", "--abort"], dir);
-            await Shell.Git(dir, "checkout", "-q", "--detach", "-f", Tip);
+            var at = commit ?? Tip;
+            await Shell.Git(dir, "checkout", "-q", "--detach", "-f", at);
             step = "reset";
-            await Shell.Git(dir, "reset", "--hard", "-q", Tip);
+            await Shell.Git(dir, "reset", "--hard", "-q", at);
             step = "clean";
             await Shell.Git(dir, "clean", "-ffd", "-q");
             return dir;

@@ -432,6 +432,24 @@ public sealed class HarnessLoop(
         }
     }
 
+    // The slot a job would find warm, and whether it keeps one. A builder keeps its story's, and that
+    // story's gate runs where the builder built; a gate of a PR no builder made here runs on main's,
+    // its branch on top. Main's own builds (its gate, a cut and its suite, the integration run) keep a
+    // slot that follows main, and a second one for two of them at once. Everything else is a guest.
+    internal static (IReadOnlyList<string> Warm, bool Keep) SlotOf(WorkItem item)
+    {
+        return item.Kind switch
+        {
+            WorkKind.Dev when item.Story is { } n => ([$"story:{n}"], true),
+            WorkKind.Gate when item.Story is { } n => ([$"story:{n}", MainSlot, MainSlot2], false),
+            WorkKind.Main or WorkKind.Release => ([MainSlot, MainSlot2], true),
+            _ => ([], false),
+        };
+    }
+
+    const string MainSlot = "main";
+    const string MainSlot2 = "main-2";
+
     // The fleet-wide lock a product's cut runs under, whoever planned or sent it.
     internal static string? CutOf(WorkItem item)
     {
@@ -1043,7 +1061,8 @@ public sealed class HarnessLoop(
         var o = options.Value;
         // A QA drain is no story's: it holds the browser, not a story lock.
         var story = item.Story;
-        if (workspace.Take() is not { } slot) return null;
+        var (warm, keep) = SlotOf(item);
+        if (workspace.Take(warm, keep) is not { } slot) return null;
         var id = $"{DateTimeOffset.UtcNow:MMddHHmmss}-{JobContext.HolderOf(item)}";
         if (story is { } sn && !_starting.TryAdd(sn, id))
         {
