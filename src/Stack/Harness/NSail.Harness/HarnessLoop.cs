@@ -95,6 +95,10 @@ public sealed class HarnessLoop(
     volatile bool _restarting;
     // The pause a restart holds while it drains; under _gate.
     string? _restartReason;
+    // A restart's drain: the latest moment a job running when it was asked may still end at, and a
+    // hand's bound past which what runs is cut.
+    DateTimeOffset? _drainBy;
+    DateTimeOffset? _cutAt;
     DateTimeOffset? _pausedSince = state.PausedSince;
     bool _orphansSaid;
     bool _restartPause;
@@ -232,15 +236,21 @@ public sealed class HarnessLoop(
         log.LogInformation("resumed: the shared step passes again");
     }
 
-    // A deploy's restart: nothing new starts, and the host stops by itself the moment the last job
-    // ends, for whatever supervises it (systemd, the SCM) to start the binary now in place. Nobody
-    // has to come back and finish it.
-    public void Restart(string why)
+    // A deploy's restart: the host stops by itself the moment the last job ends, for whatever
+    // supervises it (systemd, the SCM) to start the binary now in place. Nobody has to come back and
+    // finish it. The drain lasts as long as the jobs running now may (each has its own limit), and
+    // meanwhile the line does not stand: what is due to end before them still starts (DrainTakes).
+    // within is a hand's bound: past it, what still runs is cut as on any stop.
+    public void Restart(string why, TimeSpan? within = null)
     {
+        var now = DateTimeOffset.UtcNow;
+        var by = DrainEnd(_running.Values.Select(r => (r.Started, LimitOf(r.Item))), now);
         _restarting = true;
         lock (_gate)
         {
-            _restartReason = $"restart: {why}";
+            _drainBy = _drainBy is { } known && known > by ? known : by;
+            if (within is { } bound) _cutAt = _cutAt is { } cut && cut < now + bound ? cut : now + bound;
+            _restartReason = $"restart: {why} — draining until {_drainBy:HH:mm} UTC{(_cutAt is { } at ? $", cut at {at:HH:mm}" : "")}; only what ends before starts";
             if (_paused is null)
             {
                 _paused = _restartReason;
@@ -252,9 +262,53 @@ public sealed class HarnessLoop(
         StopIfDrained();
     }
 
+    // When the jobs running at a restart's asking may end at the latest: each one's start plus its limit.
+    internal static DateTimeOffset DrainEnd(IEnumerable<(DateTimeOffset Started, TimeSpan Limit)> running, DateTimeOffset now)
+    {
+        return running.Select(r => r.Started + r.Limit).Append(now).Max();
+    }
+
+    // How long a job of this item may run: its worker's minutes, twice for main's gate (MainGateJob.Timeout).
+    // An item no worker stands behind (a walk of a published release) is short.
+    TimeSpan LimitOf(WorkItem item)
+    {
+        if (item.Worker is not { } name || !options.Value.Workers.ContainsKey(name)) return TimeSpan.FromMinutes(10);
+        var minutes = jobs.StepOf(item).Minutes;
+        return TimeSpan.FromMinutes(item.Kind == WorkKind.Main ? minutes * 2 : minutes);
+    }
+
+    // Whether the only thing holding new work is a restart's drain, and until when it lasts.
+    DateTimeOffset? Draining
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _restarting && _restartPause && !_sharedPause ? _drainBy : null;
+            }
+        }
+    }
+
+    // What a drain still starts: a job whose whole limit fits before the drain's end. A wait in line
+    // for a build turn is not in a limit, so a job that stands in one can outlast the drain a little.
+    internal static bool DrainTakes(DateTimeOffset now, TimeSpan limit, DateTimeOffset drainBy)
+    {
+        return now + limit <= drainBy;
+    }
+
     void StopIfDrained()
     {
-        if (!_restarting || !_running.IsEmpty) return;
+        if (!_restarting) return;
+        DateTimeOffset? cut;
+        lock (_gate) cut = _cutAt;
+        if (!_running.IsEmpty && cut is { } at && DateTimeOffset.UtcNow >= at)
+        {
+            log.LogWarning("the restart's bound passed with {Running} job(s) running — cutting them for the restart", _running.Count);
+            Environment.ExitCode = 75;
+            lifetime.StopApplication();
+            return;
+        }
+        if (!_running.IsEmpty) return;
         log.LogWarning("drained — stopping for the restart");
         // Not zero: a supervisor that restarts only on failure restarts this too.
         Environment.ExitCode = 75;
@@ -728,7 +782,12 @@ public sealed class HarnessLoop(
             var stood = NoteStill(plan, started);
             // Past the agent's quota wall only the agents stop: gates, builds and releases go on.
             if (AgentsOffUntil is not null) limits = limits with { Agents = 0 };
-            var take = Paused is null && !saturated ? Capacity.Pick(runnable, InUse(), limits, WorkerMax(), RunningByWorker()) : [];
+            // A restart's drain still takes what ends before the jobs it waits for; any other pause takes nothing.
+            var drainBy = Draining;
+            StopIfDrained();
+            if (drainBy is { } by) runnable = runnable.Where(i => DrainTakes(DateTimeOffset.UtcNow, LimitOf(i), by));
+            var open = Paused is null || drainBy is not null;
+            var take = open && !saturated ? Capacity.Pick(runnable, InUse(), limits, WorkerMax(), RunningByWorker()) : [];
             var startedNow = new List<string>();
             if (o.Mode == HarnessMode.Live)
             {
@@ -740,7 +799,7 @@ public sealed class HarnessLoop(
                 await BoardChores.Do(board, ChoresToDo(plan, take), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts.Signature, log, stop);
                 if (stood) await SayStill(plan, snapshot, o, stop);
                 call = PassCall.Start;
-                if (Paused is null)
+                if (open)
                 {
                     foreach (var item in take)
                     {

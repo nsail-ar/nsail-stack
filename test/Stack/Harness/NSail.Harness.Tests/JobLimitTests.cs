@@ -423,7 +423,7 @@ public sealed class JobLimitTests : IDisposable
         _loop.Restart("a deploy");
         _loop.Resume();
 
-        Assert.Equal("restart: a deploy", _loop.Paused);
+        Assert.StartsWith("restart: a deploy — draining until ", _loop.Paused);
         Assert.Equal(0, _lifetime.Stops);
 
         job.Done.SetResult();
@@ -444,7 +444,7 @@ public sealed class JobLimitTests : IDisposable
         _loop.Restart("a deploy");
         _loop.Resume();
 
-        Assert.Equal("restart: a deploy", _loop.Paused);
+        Assert.StartsWith("restart: a deploy — draining until ", _loop.Paused);
         job.Done.SetResult();
         await sailing;
         Assert.Equal(1, _lifetime.Stops);
