@@ -385,8 +385,7 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
     [Theory]
     [InlineData("help", ".ns-help button", ".mud-popover-open")]
     [InlineData("menu", ".mud-menu button", ".mud-popover-open")]
-    [InlineData("expander", ".ns-expander-toggle", ".ns-expander-open")]
-    public async Task AnOpenThing_WearsTheMarkTheLayerHoldsEscapeFor(string inner, string trigger, string mark)
+    public async Task AnOpenThing_WearsTheMarkTheLayerHoldsEscapeForWhereverTheCursorIs(string inner, string trigger, string mark)
     {
         var cut = Render(inner);
 
@@ -395,6 +394,19 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
         await cut.Find(trigger).ClickAsync(new MouseEventArgs());
 
         Assert.NotEmpty(cut.FindAll(mark));
+    }
+
+    // An expander hears only a key pressed inside it, so its mark holds the key around the cursor.
+    [Fact]
+    public async Task AnOpenExpander_WearsTheMarkTheLayerHoldsEscapeForAroundTheCursor()
+    {
+        var cut = Render("expander");
+
+        Assert.Empty(cut.FindAll(".ns-expander-open"));
+
+        await cut.Find(".ns-expander-toggle").ClickAsync(new MouseEventArgs());
+
+        Assert.NotEmpty(cut.FindAll(".ns-expander-open"));
     }
 
     [Theory]

@@ -666,16 +666,19 @@
     // (ui/menus.md). Asked on the keydown, before any of them has closed: a lookup's list closes
     // on the key up, the others on the next turn. Open anywhere -- a popover (a lookup's list, a
     // menu, a dropdown, a help bubble), a hosted dialog, the camera -- because a list a pointer
-    // opened keeps the cursor on its trigger, outside it. Covering the page -- a routed modal and
-    // a drawer standing over it (the app's map below its breakpoint, an overlay aside), whose
-    // backdrop is shown -- because a click on the backdrop leaves the cursor on the body and the
-    // hamburger keeps it on the bar: the page under them is out of reach either way. Around the
+    // opened keeps the cursor on its trigger, outside it. Covering the page -- a routed modal, a
+    // drawer standing over it (the app's map below its breakpoint, an overlay aside) whose
+    // backdrop is shown, and the companion region below its breakpoint, where it is fixed over the
+    // whole frame -- because a click on the backdrop leaves the cursor on the body, the hamburger
+    // keeps it on the bar, and a window narrowed past the breakpoint leaves it on the page: the
+    // page under them is out of reach either way. Around the
     // cursor -- a surface that owns the key (NsCloseOnEscape writes the mark) and an open
     // expander -- because those hear only a key pressed inside them, and a docked aside leaves
     // the page beside it in reach. The docked map is the frame's and not the page's, so a key
     // pressed in it is no page's either.
     const ESCAPE_OPEN = ".mud-popover-open, .mud-dialog, .ns-dialog, .ns-camera";
     const ESCAPE_COVER = ".mud-drawer-overlay--open";
+    const ESCAPE_FIXED = ".ns-companion";
     const ESCAPE_AROUND = "[data-ns-escape], .ns-expander-open, .mud-dialog, .mud-popover, .ns-nav-drawer";
 
     function escaped(e) {
@@ -685,6 +688,11 @@
         // The vendor renders a drawer's backdrop at every width and shows it by media query, so
         // only a drawn one covers anything.
         if (Array.from(document.querySelectorAll(ESCAPE_COVER)).some(el => el.getClientRects().length > 0))
+            return true;
+
+        // The companion stands in flow beside the page and covers it only where ns-mud.css fixes
+        // it over the frame.
+        if (Array.from(document.querySelectorAll(ESCAPE_FIXED)).some(el => getComputedStyle(el).position === "fixed"))
             return true;
 
         return e.target instanceof Element && e.target.closest(ESCAPE_AROUND) !== null;

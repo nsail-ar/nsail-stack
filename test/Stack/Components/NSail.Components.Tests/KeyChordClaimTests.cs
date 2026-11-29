@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.RegularExpressions;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -353,10 +354,26 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
 
         Assert.Contains("querySelectorAll(ESCAPE_COVER)).some(el => el.getClientRects().length > 0)", layer, StringComparison.Ordinal);
 
-        foreach (var mark in new[] { "[data-ns-escape]", ".mud-popover-open", ".mud-popover", ".mud-dialog", ".ns-dialog", ".ns-camera", ".ns-expander-open", ".ns-nav-drawer", ".mud-drawer-overlay--open" })
+        Assert.Contains("querySelectorAll(ESCAPE_FIXED)).some(el => getComputedStyle(el).position === \"fixed\")", layer, StringComparison.Ordinal);
+
+        foreach (var mark in new[] { "[data-ns-escape]", ".mud-popover-open", ".mud-popover", ".mud-dialog", ".ns-dialog", ".ns-camera", ".ns-expander-open", ".ns-nav-drawer", ".mud-drawer-overlay--open", ".ns-companion" })
         {
             Assert.Contains(mark, layer, StringComparison.Ordinal);
         }
+    }
+
+    // The layer reads the companion as covering the page by its computed position, so the one
+    // rule that fixes it over the frame is the fact the read stands on: below the breakpoint, and
+    // only there.
+    [Fact]
+    public void TheCompanion_IsFixedOverTheFrame_OnlyBelowItsBreakpoint()
+    {
+        var css = Regex.Replace(ReadSource("src/Stack/Components/NSail.Components.Mud/wwwroot/ns-mud.css"), @"/\*.*?\*/", "", RegexOptions.Singleline);
+
+        var fixedRule = Regex.Match(css, @"@media \(max-width: 959\.98px\)\s*\{\s*\.ns-companion\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;");
+        Assert.True(fixedRule.Success, "ns-mud.css no longer fixes .ns-companion over the frame below md");
+
+        Assert.Single(Regex.Matches(css, @"\.ns-companion\s*\{[^}]*position:\s*fixed"));
     }
 
     // A control on a page declaring Esc publishes it like every other claim: the layer presses it
