@@ -216,16 +216,26 @@ public class TenancySeamTests : IDisposable
         Assert.Null(descriptor.ImplementationType);
     }
 
-    // The tenant reaches Postgres as a setting written once per connection open, so either
-    // switch that lets a connection outlive the scope that wrote it would carry one tenant's
-    // answer into another's queries: multiplexing hands one physical connection to several
-    // scopes in turn, and No Reset On Close returns a pooled connection without the DISCARD ALL
-    // that clears the setting. The seam refuses the composition rather than documenting the
-    // constraint.
+    // Multiplexing would hand one physical connection to several scopes in turn, each carrying
+    // the tenant setting the last one wrote. Npgsql refuses the key itself; this holds the seam
+    // to that, should the key come back.
+    [Fact]
+    public void AMultiplexedConnectionIsRefusedWhereTheRowsAreATenants()
+    {
+        var tenancy = new TenancyOptions { Mode = TenancyMode.SingleDb, Product = "sample", Cell = "cell" };
+
+        var refusal = Assert.ThrowsAny<Exception>(() => new ServiceCollection()
+            .AddDataAccess<SeamDbContext>($"{Install};Multiplexing=true", tenancy));
+
+        Assert.Contains("multiplexing", refusal.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The tenant reaches Postgres as a setting written once per connection open, so a switch
+    // that lets a connection outlive the scope that wrote it would carry one tenant's answer
+    // into another's queries: No Reset On Close returns a pooled connection without the
+    // DISCARD ALL that clears the setting. The seam refuses the composition rather than
+    // documenting the constraint.
     [Theory]
-    [InlineData("Multiplexing=true", "multiplexing", TenancyMode.SingleDb, true)]
-    [InlineData("Multiplexing=true", "multiplexing", TenancyMode.None, false)]
-    [InlineData("Multiplexing=true", "multiplexing", TenancyMode.MultiDb, false)]
     [InlineData("No Reset On Close=true", "No Reset On Close", TenancyMode.SingleDb, true)]
     [InlineData("No Reset On Close=true", "No Reset On Close", TenancyMode.None, false)]
     [InlineData("No Reset On Close=true", "No Reset On Close", TenancyMode.MultiDb, false)]

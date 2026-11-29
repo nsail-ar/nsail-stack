@@ -161,7 +161,7 @@ fails at: its own log line, then the `Problem` JSON, which needs no renderer. Pi
 (`NSail.Telemetry`) and no product wires anything: traces, metrics and logs leave a server
 host on one OTLP exporter, over one resource, so a request's logs carry its trace's `traceId`.
 Instrumented: ASP.NET Core, EF Core, HttpClient, NSail's own Mediator span, and **Blazor's
-own** — .NET 10 ships it on the sources/meters `Microsoft.AspNetCore.Components`,
+own** — .NET 11 ships it on the sources/meters `Microsoft.AspNetCore.Components`,
 `.Components.Lifecycle` and `.Components.Server.Circuits`, so there is nothing to install,
 only to subscribe.
 

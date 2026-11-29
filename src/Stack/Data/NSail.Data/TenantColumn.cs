@@ -430,16 +430,19 @@ static class TenantColumn
         }
     }
 
-    static List<IMutableProperty> Led(IMutableProperty? tenant, IReadOnlyList<IMutableProperty> properties)
+    // Generic because a key's and a foreign key's columns are properties, and an index's may also
+    // be complex properties.
+    static List<T> Led<T>(T? tenant, IReadOnlyList<T> properties)
+        where T : class, IMutablePropertyBase
     {
-        var led = tenant is null ? new List<IMutableProperty>() : new List<IMutableProperty> { tenant };
+        var led = tenant is null ? new List<T>() : new List<T> { tenant };
 
         led.AddRange(properties);
 
         return led;
     }
 
-    static bool Leads(IReadOnlyList<IMutableProperty> properties, IReadOnlyList<IMutableProperty> prefix)
+    static bool Leads(IReadOnlyList<IMutablePropertyBase> properties, IReadOnlyList<IMutablePropertyBase> prefix)
     {
         return properties.Count >= prefix.Count
             && prefix.Select((property, position) => properties[position] == property).All(match => match);

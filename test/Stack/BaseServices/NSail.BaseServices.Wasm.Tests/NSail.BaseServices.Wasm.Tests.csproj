@@ -20,7 +20,7 @@
 
     <!-- No reference to the project under test: what this suite judges is the csproj graph as
          text, and referencing NSail.BaseServices.Wasm would put a browser-only project in a
-         net10.0 test host for nothing. -->
+         net11.0 test host for nothing. -->
 
     <ItemGroup>
         <Using Include="Xunit" />

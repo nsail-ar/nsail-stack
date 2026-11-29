@@ -3,6 +3,10 @@
 	<PropertyGroup>
 		<OutputType>Library</OutputType>
 		<RootNamespace>NSail.Telemetry</RootNamespace>
+		<!-- The Web SDK registers its hot-reload browser client as a JS module of every Debug
+		     build, and a library serves no endpoint for it: the static web assets refuse the
+		     build. The app that hosts this library carries its own. -->
+		<EnableHotReloadInRuntimeConfigDevFile>false</EnableHotReloadInRuntimeConfigDevFile>
 	</PropertyGroup>
 
 	<ItemGroup>

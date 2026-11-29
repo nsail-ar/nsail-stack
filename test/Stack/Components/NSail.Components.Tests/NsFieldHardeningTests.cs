@@ -73,13 +73,13 @@ public sealed class NsFieldHardeningTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() => cut.Find("input").Input("999999999"));
 
         Assert.NotEmpty(cut.FindAll(".mud-input-error"));
-        Assert.False(cut.Instance.Context.Validate());
+        Assert.False(await cut.Instance.Context.ValidateAsync());
 
         await cut.InvokeAsync(cut.Instance.Rebind);
 
         Assert.Same(field, cut.FindComponent<NsDurationField<TimeSpan?>>().Instance);
         Assert.Empty(cut.FindAll(".mud-input-error"));
-        Assert.True(cut.Instance.Context.Validate());
+        Assert.True(await cut.Instance.Context.ValidateAsync());
     }
 
     [Fact]
