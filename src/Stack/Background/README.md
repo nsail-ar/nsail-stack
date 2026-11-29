@@ -86,7 +86,11 @@ The runners read three things from the host:
 - The session is `Session.System()` with no organization, party or memberships, so ids travel in
   the messages the job sends.
 - A pass holds a Postgres advisory lock per job and tenant, on a connection of its own, until the
-  pass ends (an abandoned one, until it does). The key names the job by its full type name, so two
+  pass ends (an abandoned one, until it does). That connection comes from the pool the job's own
+  work rents from, so at most half the connection string's `Maximum Pool Size` passes hold a
+  lock on one pool at once and the rest wait their turn inside their budget: each holder keeps
+  a connection for its work, and passes that start together cannot take the pool between their
+  locks. The cap is the host's; the runner never raises it. The key names the job by its full type name, so two
   kits' jobs of one simple name are two jobs; config, logs and metrics keep the simple name. A
   second replica over the same database skips a pass that overlaps it: counted `skipped`, not
   failed, and the job is not overdue for it. The lock fences overlap only — replicas tick on their
