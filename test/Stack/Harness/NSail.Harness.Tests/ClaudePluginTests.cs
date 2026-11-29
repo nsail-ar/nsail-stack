@@ -17,13 +17,14 @@ public class ClaudePluginTests : IDisposable
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }
 
-    // A stand-in `claude` that records each call and fails the ones whose arguments contain `failing`.
+    // A stand-in `claude` that records each call and fails the ones whose arguments contain `failing`,
+    // saying why on its last line.
     ClaudeAgent Agent(string failing, out string calls)
     {
         Directory.CreateDirectory(_root);
         calls = Path.Combine(_root, "calls.txt");
         var script = Path.Combine(_root, "claude");
-        Executable.Write(script, $"#!/bin/sh\necho \"$*\" >> '{calls}'\ncase \"$*\" in *{failing}*) exit 3;; -p*) cat >/dev/null;; esac\nexit 0\n");
+        Executable.Write(script, $"#!/bin/sh\necho \"$*\" >> '{calls}'\ncase \"$*\" in *{failing}*) echo 'source path does not exist'; exit 3;; -p*) cat >/dev/null;; esac\nexit 0\n");
         return new ClaudeAgent(new ClaudeOptions { Command = script, Plugins = ["nsail-stack@market", "nsail-crew@market"] }, Path.Combine(_root, "config"));
     }
 
@@ -41,7 +42,7 @@ public class ClaudePluginTests : IDisposable
 
         var broke = await Assert.ThrowsAsync<InvalidOperationException>(() => agent.Run(Run(), CancellationToken.None));
 
-        Assert.Contains("nsail-crew@market", broke.Message);
+        Assert.Equal("plugin nsail-crew@market did not install (exit 3: source path does not exist); the agent was not started", broke.Message);
         Assert.Contains("nsail-crew@market did not install", File.ReadAllText(Path.Combine(_root, "log.txt")));
         var lines = File.ReadAllLines(calls);
         Assert.DoesNotContain(lines, l => l.StartsWith("-p"));
@@ -55,7 +56,7 @@ public class ClaudePluginTests : IDisposable
 
         var broke = await Assert.ThrowsAsync<InvalidOperationException>(() => agent.Run(Run(), CancellationToken.None));
 
-        Assert.Contains("/doctrine was not added", broke.Message);
+        Assert.Equal("marketplace /doctrine was not added (exit 3: source path does not exist); the agent was not started", broke.Message);
         Assert.Single(File.ReadAllLines(calls));
     }
 
