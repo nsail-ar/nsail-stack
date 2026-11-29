@@ -134,6 +134,9 @@ public static class WorkerPlanner
                 foreach (var i in stories)
                 {
                     if (taken.Contains(i.Number) || Busy(i, flight, options)) continue;
+                    // A lock held is a job, whatever it wears: a gate puts no label on its story, and a
+                    // pick the lock then refuses would spend the turn another story could take.
+                    if (board.LockHolders.ContainsKey(i.Number)) continue;
                     var owned = andon.Count > 0 && release.Contains(i.Number);
                     if (w.Kind == WorkKind.Dev && board.UnjudgedFixes.Contains(i.Number)) continue;
                     var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup, lands: andon.Count == 0 || owned);

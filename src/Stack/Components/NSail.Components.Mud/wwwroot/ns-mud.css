@@ -2482,7 +2482,10 @@ div.mud-input-slot.mud-input-root::placeholder {
 
    A BOX WIDER THAN THE FIELD is the reading this refuses: it could only be drawn over the field
    beside it, and a message occluding a control the user is being asked to fix answers worse
-   than the clip it replaces.
+   than the clip it replaces. So a word longer than the field — an address, a path, the one
+   example a hint exists to show — breaks inside the field's own column rather than run past its
+   edge into the field beside it or the panel's clip. An ordinary sentence still breaks only
+   between words: anywhere is the last resort of a word that cannot fit, not a new place to break.
 
    NOTHING IS SPENT WHILE THE FIELD IS CLEAN: MudBlazor renders the helper container only when
    there IS text to show (measured, not assumed — NsReservedGeometryTests pins both DOMs), so
@@ -2493,6 +2496,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-field-helper {
     display: block;
     margin-top: 3px;
+    overflow-wrap: anywhere;
 }
 
 /* The refusal's words for anything that cannot see them (NsFieldHelper): the field's input
