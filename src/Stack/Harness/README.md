@@ -47,7 +47,12 @@ the files it leaves.
     the one that moves main: its red is its round, whatever part of main's red it already fixes; a head carries one verdict, whichever
     harness gates it: a gate re-reads the PR's thread when it starts and again before it writes, and when another harness
     judged the head meanwhile (green or red; waiting on main is none) it stands down with no comment, no status and no
-    event, a line in its log alone, and a green at a head outlasts any later red there (`Markers.GateAt`); a gate that broke on infrastructure — git, the provider, the disk — writes
+    event, a line in its log alone, and a green at a head outlasts any later red there (`Markers.GateAt`); a green is of the
+    main its gate merged, which its marker names: before a merge, when main has since changed a project the head changes or
+    builds on, or the head a project that change builds on (`IBuilder.Meets`; two changes that only share a dependent do not
+    meet, and one that cannot be proven narrower than everything does), the green has lapsed — the PR says so
+    (`harness:gate:lapsed:<sha>:<main>`), the clean read stands as an approval, and the head is gated again on today's main
+    and lands with no second read; a gate that broke on infrastructure — git, the provider, the disk — writes
     no verdict and no status, only an unmarked comment, and the head is gated again after the backoff,
     and so does the first gate at a head that runs out its clock while the machine is saturated (its
     comment carries `harness:gate:saturated:<sha>`, which is no verdict); any other run that passed its `Minutes` with

@@ -141,7 +141,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         if (result.ExitCode == 0)
         {
-            return await Verdict(prNumber, sha, green: true, ctx.Texts.GateGreen, null, "green", new JobOutcome("green"), log, ct);
+            return await Verdict(prNumber, sha, green: true, ctx.Texts.GateGreen, null, "green", new JobOutcome("green"), log, ct, main);
         }
         var failures = FailureSet(result.Output, dir);
         if (result.TimedOut && failures.Count == 0) return await OutOfTime(prNumber, sha, result.Output, log, ct);
@@ -188,12 +188,12 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // The verdict, unless the head already carries one: then the run's outcome is the drop.
-    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct)
+    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null)
     {
         if (Dropped(await Bodies(pr, ct), pr, sha, word, log) is { } dropped) return dropped;
         var body = HarnessTexts.Fill(ctx.Texts.GateVerdict, ("word", green ? "green" : "red"), ("sha", sha[..8]), ("text", text))
             + (detail is null ? "" : $"\n\n```\n{detail}\n```")
-            + $"\n\n{ctx.Texts.Signature}\n{Markers.Gate(green, sha)}";
+            + $"\n\n{ctx.Texts.Signature}\n{Markers.Gate(green, sha, main)}";
         await ctx.Repo.Comment(pr, body);
         try
         {

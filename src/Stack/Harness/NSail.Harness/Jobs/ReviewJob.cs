@@ -45,6 +45,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
             if (await HeldBy(approved, ct) is { } product) return new JobOutcome($"approved — {product}'s release still holds its merge", Idle: true);
+            if (await Lapsed(prNumber, sha, () => ctx.Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"approved — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
             return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct)).Outcome(null);
         }
 
@@ -150,8 +151,10 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
         // A red release holds every merge but its fix's: the clean read stands as an approval.
         var holder = kind == "clean" && Step.Worker.Merge ? await HeldBy(n, ct) : null;
+        // So does a green that lapsed: the head is gated again and lands with no second read.
+        var moved = kind == "clean" && Step.Worker.Merge && holder is null && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
         // The marker counts rounds; the body is what people read.
-        var body = ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd() + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || holder is not null) ? "approved" : kind, sha);
+        var body = ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd() + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || holder is not null || moved is not null) ? "approved" : kind, sha);
         await ctx.Repo.Comment(prNumber, body);
 
         // What a narrow read saw out of its scope stays in that comment, on the record: it is not
@@ -200,6 +203,12 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             await ctx.Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
             return new Ending("clean — approved, a hand merges", "Approved");
         }
+        if (moved is not null)
+        {
+            await ctx.Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.ApprovedLapsed, ("pr", prNumber)), ct);
+            await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeLapsed, ("pr", prNumber)), Seat));
+            return new Ending("clean — approved, main moved under its gate: gated again", "Approved");
+        }
         return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct);
     }
 
@@ -231,6 +240,47 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
         await board.Comment(story, JobContext.Signed(what, Seat));
         return new Ending("landed", "Clean");
+    }
+
+    // A green is of the main its gate merged. Before a merge, when the default branch has since
+    // changed a project the head changes or builds on (or the head one that change builds on), the
+    // green has lapsed: said on the PR, and the head is gated again. What moved elsewhere leaves it
+    // standing, since nothing the gate judged reads it. The main it lapsed at, or null.
+    async Task<string?> Lapsed(int pr, string sha, Func<Task<string>> checkout, ILogger log, CancellationToken ct)
+    {
+        if (!ctx.Options.Gate || !ctx.Repos.IsDefault(ctx.Repo.Name) || ctx.Builder is not { } builder) return null;
+        var bodies = ctx.Markers.Bodies(await ctx.Repo.Thread(pr, ct), await ctx.Repo.Login(ct));
+        if (Markers.GatedOn(bodies, sha) is not { } gated) return null;
+        var dir = await checkout();
+        var main = await ctx.Workspace.RemoteTip(dir);
+        if (main == gated) return null;
+
+        await Shell.Git(dir, "checkout", "-q", "--detach", "-f", sha);
+        bool? meets = null;
+        if ((await Shell.Run("git", ["merge", "--no-edit", "-q", main], dir, ct: ct)).ExitCode == 0)
+        {
+            meets = await builder.Meets(dir, gated, main, ct);
+        }
+        else
+        {
+            await Shell.Run("git", ["merge", "--abort"], dir);
+        }
+        await Shell.Git(dir, "checkout", "-q", "--detach", "-f", sha);
+        if (meets == false) return null;
+
+        log.LogInformation("PR #{Pr}: green on {Gated} lapsed at {Sha} — main is {Main}", pr, gated[..Math.Min(8, gated.Length)], sha[..Math.Min(8, sha.Length)], main[..8]);
+        var text = HarnessTexts.Fill(ctx.Texts.GateLapsed, ("gated", gated[..Math.Min(8, gated.Length)]), ("main", main[..8]));
+        await ctx.Repo.Comment(pr, HarnessTexts.Fill(ctx.Texts.GateVerdict, ("word", "lapsed"), ("sha", sha[..Math.Min(8, sha.Length)]), ("text", text))
+            + $"\n\n{ctx.Texts.Signature}\n{Markers.GateLapsed(sha, main)}");
+        try
+        {
+            await ctx.Repo.SetStatus(sha, Markers.GateContext, "pending", $"main moved under its gate at {main[..8]}: gated again", ct);
+        }
+        catch (ProviderException e)
+        {
+            log.LogDebug("no gate status on {Sha}: {Error}", sha[..Math.Min(8, sha.Length)], e.Message);
+        }
+        return main;
     }
 
     // The product whose red release holds this PR's merge: only the default repository's branch is
