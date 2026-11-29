@@ -260,7 +260,7 @@ the files it leaves.
     the pill, `harness.jobs{outcome=provider}`), its outcome `rate limited — <call>, retry in <wait>`,
     `provider failed — <status> <call>`, `provider failed — timed out <call>` or
     `provider failed — connection lost <call>`. A bare 403 or a 404 is
-    an answer, and breaks. A job the host's stop cancels is not a break either: its result is `stopped`
+    an answer, and breaks. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
     (`harness.jobs{outcome=stopped}`), nothing is said on its story, and the story goes back as a
     break's does. Nor is a job whose workspace this machine cannot prepare (`Workspace.Prepare`: the
     shared clone's branch sweep or `worktree add`, the slot's checkout, reset or clean, and the reset of
@@ -509,7 +509,7 @@ is read last, so it outranks the command line.
 
 The API is the Sdk's messages, under `/api/harness/` — browsable at `/scalar`, described at
 `/openapi/v1.json`: the status and last pass, the jobs and build turns, pause/resume/wake,
-new stories on or off (`status` also says what runs: `Version`, the harness's build, and `HostVersion`, its host's), a job sent by hand (`POST runs {"kind":"Dev","story":N}`), the build
+new stories on or off (`status` also says what runs: `Version`, the harness's build, and `HostVersion`, its host's), a job sent by hand (`POST runs {"kind":"Dev","story":N}`), one running job stopped by hand (`POST runs/{id}/stop`: cancelled as the host's stop cancels it, result `stopped`, outcome `stopped by a hand at HH:mm UTC`, its story back as a break puts it with no `stalled` and no round counted, its lock released, what it committed pushed; an id not running is a 404 and nothing else is touched), the build
 turns the lanes' shim takes and gives back, and the crew's count (`stats?range=`). For a browser:
 `GET /` is the status page (`?range=24h|7d|30d`: the crew's jobs by role as plain SVG, their
 outcomes and times, the agent's quota and the rework, then what runs, ten rows of the plan and of
