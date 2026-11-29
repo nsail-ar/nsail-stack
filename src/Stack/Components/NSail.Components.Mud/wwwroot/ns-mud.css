@@ -4082,6 +4082,18 @@ div.mud-input-slot.mud-input-root::placeholder {
     border-radius: var(--mud-default-borderradius);
 }
 
+/* A line a reader copies: the text's own colour on the raised surface the brand sets for
+   either theme, so it reads on the chapter's ground in light and dark. */
+.ns-markdown code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 0.9em;
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+    background-color: var(--mud-palette-background-gray);
+    border: 1px solid var(--mud-palette-lines-default);
+    overflow-wrap: anywhere;
+}
+
 .ns-markdown table {
     border-collapse: collapse;
     margin: 0 0 0.75em;

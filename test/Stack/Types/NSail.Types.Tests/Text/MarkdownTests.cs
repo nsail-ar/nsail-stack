@@ -298,4 +298,56 @@ public sealed class MarkdownTests
         Assert.Equal(["setup", "setup-1", "setup-2"], slugs);
         Assert.All(slugs, slug => Assert.Contains($"id=\"{slug}\"", html, StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void ToHtml_draws_a_code_span_in_a_document()
+    {
+        var html = Markdown.ToHtml("Escaneá `RB-2140`", MarkdownOptions.Document);
+
+        Assert.Equal($"<p>{System.Net.WebUtility.HtmlEncode("Escaneá")} <code>RB-2140</code></p>", html);
+    }
+
+    [Theory]
+    [InlineData("agregale ` --kiosk-printing`", "<p>agregale <code> --kiosk-printing</code></p>")]
+    [InlineData("` x `", "<p><code>x</code></p>")]
+    [InlineData("`  `", "<p><code>  </code></p>")]
+    [InlineData("``a ` b``", "<p><code>a ` b</code></p>")]
+    public void ToHtml_strips_one_space_from_a_code_span_only_when_both_ends_carry_one(string markdown, string expected)
+    {
+        Assert.Equal(expected, Markdown.ToHtml(markdown, MarkdownOptions.Document));
+    }
+
+    [Theory]
+    [InlineData("`**no**`", "<p><code>**no**</code></p>")]
+    [InlineData("`*no*`", "<p><code>*no*</code></p>")]
+    [InlineData("`[a](https://x.com)`", "<p><code>[a](https://x.com)</code></p>")]
+    [InlineData("`![a](a.png)`", "<p><code>![a](a.png)</code></p>")]
+    [InlineData("`<b>`", "<p><code>&lt;b&gt;</code></p>")]
+    [InlineData("**`x`** and `*` *y*", "<p><strong><code>x</code></strong> and <code>*</code> <em>y</em></p>")]
+    public void ToHtml_reads_nothing_inside_a_code_span_as_markup(string markdown, string expected)
+    {
+        Assert.Equal(expected, Markdown.ToHtml(markdown, MarkdownOptions.Document));
+    }
+
+    [Theory]
+    [InlineData("a ` b", "<p>a ` b</p>")]
+    [InlineData("``a` b", "<p>``a` b</p>")]
+    [InlineData("a ` b `c`", "<p>a <code>b</code>c`</p>")]
+    public void ToHtml_leaves_a_backtick_with_no_partner_as_the_literal_character(string markdown, string expected)
+    {
+        Assert.Equal(expected, Markdown.ToHtml(markdown, MarkdownOptions.Document));
+    }
+
+    [Fact]
+    public void Prose_text_and_slugs_keep_the_backticks_their_author_typed()
+    {
+        Assert.Equal("<p>run `--kiosk-printing` <em>now</em></p>", Markdown.ToHtml("run `--kiosk-printing` *now*"));
+        Assert.Equal("run `--kiosk-printing`", Markdown.ToText("run `--kiosk-printing`", MarkdownStyle.Plain).TrimEnd('\n'));
+
+        var source = "## Usar `--kiosk-printing`";
+
+        Assert.Equal(Markdown.Slug("Usar `--kiosk-printing`"), Markdown.Headings(source)[0].Slug);
+        Assert.Equal("Usar `--kiosk-printing`", Markdown.Headings(source)[0].Text);
+        Assert.Contains($"id=\"{Markdown.Headings(source)[0].Slug}\"", Markdown.ToHtml(source, MarkdownOptions.Document), StringComparison.Ordinal);
+    }
 }
