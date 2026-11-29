@@ -19,6 +19,10 @@ public sealed record PlannerOptions(bool Gate = false)
     public string SuiteRedPrefix { get; init; } = "Regression red on main (";
     public string MainRedPrefix { get; init; } = "CI red on main";
 
+    // Every product a Release worker of the fleet names, enabled on this machine or not: a red
+    // release holds the merges of every harness, the ones that cut nothing included.
+    public IReadOnlyCollection<string> ReleaseProducts { get; init; } = [];
+
     public string SuiteRedTitleOf(string product)
     {
         return HarnessTexts.Fill(SuiteRedTitle, ("product", product));
