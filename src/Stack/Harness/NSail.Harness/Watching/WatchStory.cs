@@ -66,6 +66,10 @@ public static partial class WatchStory
             var left = g.Sample.RateLimitRemaining is { } r ? Inv($", with `{r}` calls left on its rate limit") : "";
             s.AppendLine(Inv($"On the newest line the provider answered `{status}`{call}{left}."));
         }
+        else if (g.Sample.ProviderCall is { } c)
+        {
+            s.AppendLine($"On the newest line the provider did not answer; the call it failed on was `{Span(c)}`.");
+        }
         s.AppendLine();
         s.AppendLine("## Acceptance Criteria").AppendLine();
         s.AppendLine("- [ ] AC1 — When the path that logged this runs again, it does not fail; the cause is fixed, never the log line silenced or lowered.");
