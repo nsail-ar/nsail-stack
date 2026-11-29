@@ -43,7 +43,8 @@ the files it leaves.
     `Solution` itself, when its change only adds projects — their entries, configurations, nesting and new solution
     folders, `DotNetBuilder.AddedOnly` — seeds those projects instead of building it all, so a new kit builds itself and
     what references it; a PR
-    red only where main's own gate is red waits for main to move: no round owes it; a head carries one verdict, whichever
+    red only where main's own gate is red waits for main to move: no round owes it — except the red-main story's own PR,
+    the one that moves main: its red is its round, whatever part of main's red it already fixes; a head carries one verdict, whichever
     harness gates it: a gate re-reads the PR's thread when it starts and again before it writes, and when another harness
     judged the head meanwhile (green or red; waiting on main is none) it stands down with no comment, no status and no
     event, a line in its log alone, and a green at a head outlasts any later red there (`Markers.GateAt`); a gate that broke on infrastructure — git, the provider, the disk — writes
