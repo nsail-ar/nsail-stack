@@ -53,6 +53,75 @@ public class BuildLeasesTests
     }
 
     [Fact]
+    public async Task AWaiterPastTheBoundIsGrantedBeforeANewerGateOfBetterRank()
+    {
+        var leases = new BuildLeases(1);
+        var t0 = DateTimeOffset.UtcNow;
+        var held = await leases.Acquire("holder", 1, BuildTurn.Gate, default, t0);
+        var lane = leases.Acquire("rest", 9, BuildTurn.Lane, default, t0);
+        var later = t0 + BuildLeases.Aged + TimeSpan.FromMinutes(1);
+        var gate = leases.Acquire("gate", 1, BuildTurn.Gate, default, later);
+
+        leases.Release(held.Id, later);
+
+        Assert.Equal("rest", (await lane.WaitAsync(Soon)).Holder);
+        Assert.False(gate.IsCompleted);
+    }
+
+    [Fact]
+    public async Task UnderTheBoundTheBetterRankStillGoesFirst()
+    {
+        var leases = new BuildLeases(1);
+        var t0 = DateTimeOffset.UtcNow;
+        var held = await leases.Acquire("holder", 1, BuildTurn.Gate, default, t0);
+        var lane = leases.Acquire("rest", 9, BuildTurn.Lane, default, t0);
+        var later = t0 + BuildLeases.Aged - TimeSpan.FromMinutes(1);
+        var gate = leases.Acquire("gate", 1, BuildTurn.Gate, default, later);
+
+        leases.Release(held.Id, later);
+
+        Assert.Equal("gate", (await gate.WaitAsync(Soon)).Holder);
+        Assert.False(lane.IsCompleted);
+    }
+
+    [Fact]
+    public async Task AgedWaitersGoOldestFirst()
+    {
+        var leases = new BuildLeases(1);
+        var t0 = DateTimeOffset.UtcNow;
+        var held = await leases.Acquire("holder", 1, default);
+        var younger = leases.Acquire("younger", 3, BuildTurn.Lane, default, t0 + TimeSpan.FromMinutes(5));
+        var older = leases.Acquire("older", 9, BuildTurn.Lane, default, t0);
+
+        leases.Release(held.Id, t0 + BuildLeases.Aged + TimeSpan.FromMinutes(10));
+
+        Assert.Equal("older", (await older.WaitAsync(Soon)).Holder);
+        Assert.False(younger.IsCompleted);
+    }
+
+    [Fact]
+    public async Task ASuiteIsStillAloneAgainstGatesWithAnAgedLaneInLine()
+    {
+        var leases = new BuildLeases(2);
+        var t0 = DateTimeOffset.UtcNow;
+        var gateHeld = await leases.Acquire("gate-held", 1, BuildTurn.Gate, default, t0);
+        var laneHeld = await leases.Acquire("lane-held", 5, BuildTurn.Lane, default, t0);
+        var suite = leases.Acquire("release-optical", 5, BuildTurn.Suite, default, t0);
+        var gate = leases.Acquire("gate", 1, BuildTurn.Gate, default, t0);
+        var lane = leases.Acquire("rest", 9, BuildTurn.Lane, default, t0);
+        var later = t0 + BuildLeases.Aged + TimeSpan.FromMinutes(5);
+
+        leases.Release(laneHeld.Id, later);
+        Assert.Equal("rest", (await lane.WaitAsync(Soon)).Holder);
+        Assert.False(suite.IsCompleted);
+        Assert.False(gate.IsCompleted);
+
+        leases.Release(gateHeld.Id, later);
+        Assert.Equal("release-optical", (await suite.WaitAsync(Soon)).Holder);
+        Assert.False(gate.IsCompleted);
+    }
+
+    [Fact]
     public async Task ACancelledWaitLeavesTheLineAndTakesNothing()
     {
         var leases = new BuildLeases(1);

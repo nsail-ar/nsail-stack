@@ -339,6 +339,10 @@ the files it leaves.
   main's: one started there would wait the whole suite out holding its story's lock and a slot. The
   gate stays in the plan for a machine with no suite running, and the plan's notes say why
   (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back.
+  A freed turn goes to the most urgent waiter (the planner's rank, then arrival), except that one in line
+  longer than `BuildLeases.Aged` goes before every waiter that has not, oldest first, so a lane of the
+  lowest rank is not starved by a line of gates. Aging reorders who is next, never what the suite's rule
+  lets be granted beside what.
   A build turn whose holder died returns to the line once older than the longest step the machine's
   enabled workers run (a main gate counts twice its minutes) plus ten.
   A lane waits for a build turn at every `dotnet` that compiles (`build`, `test`, `publish`,
