@@ -15,9 +15,14 @@ public class WorkspaceTests : IDisposable
 
     public void Dispose()
     {
-        if (!Directory.Exists(_root)) return;
-        foreach (var f in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
-        Directory.Delete(_root, true);
+        if (Directory.Exists(_root)) DeleteTree(_root);
+    }
+
+    // Git writes its objects read-only, and Windows refuses to delete a read-only file.
+    static void DeleteTree(string dir)
+    {
+        foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+        Directory.Delete(dir, true);
     }
 
     async Task<Workspace> Warm()
@@ -132,7 +137,7 @@ public class WorkspaceTests : IDisposable
     public async Task AFetchThatFailsIsTheSharedStepNamingIt()
     {
         var ws = await Warm();
-        Directory.Delete(Remote, recursive: true);
+        DeleteTree(Remote);
 
         var fault = await Assert.ThrowsAsync<SharedStepException>(() => ws.Prepare(1));
 
@@ -220,7 +225,7 @@ public class WorkspaceTests : IDisposable
     public async Task AFailedMirrorFetchIsTheSharedStepsAndItsProbeRunsItAgain()
     {
         var ws = await Warm();
-        Directory.Delete(Remote, recursive: true);
+        DeleteTree(Remote);
 
         var e = await Assert.ThrowsAsync<SharedStepException>(() => ws.Prepare(1));
         await Assert.ThrowsAsync<InvalidOperationException>(e.Probe);
