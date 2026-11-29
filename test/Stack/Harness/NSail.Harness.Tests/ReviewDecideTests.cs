@@ -58,7 +58,7 @@ public class ReviewDecideTests : IDisposable
         }
     }
 
-    (ReviewJob Job, Repo Repo, MemoryBoard Board) Arrange(string title = "a story", WorkerOptions? worker = null)
+    (ReviewJob Job, Repo Repo, MemoryBoard Board) Arrange(string title = "a story", WorkerOptions? worker = null, bool gate = false)
     {
         Directory.CreateDirectory(_root);
         var options = new HarnessOptions
@@ -66,8 +66,14 @@ public class ReviewDecideTests : IDisposable
             WorkRoot = Path.Combine(_root, "work"),
             Repositories = [new RepositoryOptions { Name = "acme/app" }],
             Seats = { ["vigia"] = new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = "review" } },
-            Workers = { ["review"] = worker ?? new WorkerOptions { Type = "Review", Seat = "vigia" } },
+            Workers =
+            {
+                ["review"] = worker ?? new WorkerOptions { Type = "Review", Seat = "vigia" },
+                // Cut on another machine of the fleet: its red holds this one's merges all the same.
+                ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Enabled = false },
+            },
         };
+        if (gate) options.Workers["verify-pr"] = new WorkerOptions { Type = "Verify" };
         var repo = new Repo(Path.Combine(_root, "remote.git"));
         var board = new MemoryBoard();
         board.Add(1, title: title, stage: Stages.InProgress, labels: [Labels.Review, Labels.Claimed]);
@@ -200,6 +206,89 @@ public class ReviewDecideTests : IDisposable
         Assert.Empty(repo.Merges);
         Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
     }
+    const string ShopRed = "Regression red on main (Shop)";
+
+    [Fact]
+    public async Task ARedReleaseHoldsTheMergeOfACleanReadAndSaysSo()
+    {
+        var (job, repo, board) = Arrange();
+        board.Add(9, title: ShopRed, stage: Stages.InProgress);
+
+        var ending = await Decide(job, "VERDICT: clean\nAll good.");
+
+        Assert.Equal("Approved", ending.Event);
+        Assert.Empty(repo.Merges);
+        Assert.Equal([(Sha, Markers.ReviewContext, "success")], repo.Statuses);
+        Assert.Contains($"harness:review:approved:{Sha}", repo.Said[0].Body);
+        Assert.Contains("Shop's release is red", Assert.Single(board.Cards[1].Comments).Body);
+        Assert.Equal(Stages.InProgress, board.Cards[1].Stage);
+        Assert.DoesNotContain(Labels.Review, board.Cards[1].Labels);
+    }
+
+    [Theory]
+    [InlineData(ShopRed)]
+    [InlineData("CI red on main")]
+    public async Task TheReleasesOwnFixMergesUnderItsRed(string title)
+    {
+        var (job, repo, board) = Arrange(title);
+        board.Add(9, title: ShopRed, stage: Stages.InProgress);
+
+        var ending = await Decide(job, "VERDICT: clean\nAll good.");
+
+        Assert.Equal("Clean", ending.Event);
+        Assert.Equal([7], repo.Merges);
+    }
+
+    [Theory]
+    [InlineData("Released", "Regression red on main (Shop)")]
+    [InlineData("QA", "Regression red on main (Shop)")]
+    [InlineData("In-Progress", "Regression red on main (Nobody's)")]
+    public async Task ARedThatShippedOrNamesNoProductOfTheFleetHoldsNothing(string stage, string title)
+    {
+        var (job, repo, board) = Arrange();
+        board.Add(9, title: title, stage: stage);
+
+        var ending = await Decide(job, "VERDICT: clean\nAll good.");
+
+        Assert.Equal("Clean", ending.Event);
+        Assert.Equal([7], repo.Merges);
+    }
+
+    // The head as a held merge left it: gated green, read clean, approved.
+    static void Approve(Repo repo)
+    {
+        repo.Before.Add(new PrNote(DateTimeOffset.UtcNow.AddHours(-1), $"<!-- harness:gate:green:{Sha} -->", "bot"));
+        repo.Before.Add(new PrNote(DateTimeOffset.UtcNow.AddMinutes(-30), $"All good.\n\n<!-- harness:review:approved:{Sha} -->", "bot"));
+    }
+
+    [Fact]
+    public async Task AnApprovedHeadLandsWithNoSecondReadOnceNothingHoldsIt()
+    {
+        var (job, repo, board) = Arrange(gate: true);
+        Approve(repo);
+
+        var outcome = await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+
+        Assert.Equal("Clean", outcome.Event);
+        Assert.Equal([7], repo.Merges);
+        Assert.Empty(repo.Said);
+        Assert.Contains("Merged: PR #7", Assert.Single(board.Cards[1].Comments).Body);
+    }
+
+    [Fact]
+    public async Task AnApprovedHeadGoesOnWaitingWhileTheReleaseIsRed()
+    {
+        var (job, repo, board) = Arrange(gate: true);
+        Approve(repo);
+        board.Add(9, title: ShopRed, stage: Stages.InProgress);
+
+        var outcome = await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+
+        Assert.True(outcome.Idle);
+        Assert.Empty(repo.Merges);
+        Assert.Empty(board.Cards[1].Comments);
+    }
+
     [Fact]
     public async Task CleanFromAWorkerThatDoesNotMergeMarksTheHeadAndLeavesTheMergeToAHand()
     {

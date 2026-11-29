@@ -7,10 +7,12 @@ using NSail.Harness.Workers;
 namespace NSail.Harness.Planning;
 
 // The release andon. A product whose cut failed has an open red story (the one the Release worker
-// files when its suite is red); until that story ships, the release takes the whole harness: the
-// planner starts only the red story's analysis, build and PR work, a red main's, main's gate and the
-// product's own cut. Jobs already running finish. A hand lifts it by closing the story or moving it
-// to Released, or its product published a release after the fix merged (ShippedFixes).
+// files when its suite is red); until that story ships, the release holds the merges to the default
+// branch: a clean read is approved and waits, so the branch a broken release is fixed on moves only
+// by its fix (the red story's own merge and a red main's). The line itself runs on, and the
+// release's work (the red story's analysis, build and PR work, a red main's, main's gate and the
+// product's own cut) takes the first turn. A hand lifts it by closing the story or moving it to
+// Released, or its product published a release after the fix merged (ShippedFixes).
 public static class ReleaseAndon
 {
     // The tier above `bug`: the most urgent turn there is.
@@ -19,11 +21,13 @@ public static class ReleaseAndon
     // A story out of these has shipped (or is past it): its red no longer holds the line.
     static readonly string[] Shipped = [Stages.Released, Stages.Qa, Stages.Closed];
 
-    // The products lit now, one per Release worker whose product has an open red story that has not shipped.
+    // The products lit now, one per product a Release worker names (here or on another machine of
+    // the fleet) that has an open red story that has not shipped.
     public static IReadOnlyList<Andon> Read(IReadOnlyList<Issue> issues, IReadOnlySet<int> shipped, IReadOnlyList<Worker> workers, PlannerOptions options)
     {
         var lit = new List<Andon>();
-        foreach (var product in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null).Select(w => w.Options.Product!).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var product in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null).Select(w => w.Options.Product!)
+            .Concat(options.ReleaseProducts).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var title = options.SuiteRedTitleOf(product);
             if (issues.Where(i => i.Title == title && !Shipped.Contains(i.Stage) && !shipped.Contains(i.Number)).OrderBy(i => i.Number).FirstOrDefault() is { } story)
@@ -32,6 +36,28 @@ public static class ReleaseAndon
             }
         }
         return lit;
+    }
+
+    // The product whose red release holds this story's merge, read off the board as it stands now
+    // (a read takes long enough for an andon to light or lift under it); null when nothing holds it:
+    // no release is red, or the story is the release's own. A fix its product already published
+    // holds a little longer than the planner says, until the walk moves its story.
+    public static async Task<string?> HoldsMerge(IBoard board, HarnessOptions options, int? story, CancellationToken ct = default)
+    {
+        var texts = options.Texts;
+        var slot = texts.SuiteRedTitle.IndexOf("{product}", StringComparison.Ordinal);
+        var red = await board.OpenTitled(slot < 0 ? texts.SuiteRedTitle : texts.SuiteRedTitle[..slot], ct);
+        if (red.Count == 0) return null;
+        if (story is { } own && (red.Any(r => r.Number == own) || texts.IsRed((await board.Story(own, ct)).Title))) return null;
+        var products = options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null)
+            .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var r in red.OrderBy(r => r.Number))
+        {
+            if (products.FirstOrDefault(p => r.Title == HarnessTexts.Fill(texts.SuiteRedTitle, ("product", p))) is not { } product) continue;
+            var stage = await board.StageOf(r.Number, ct);
+            if (!Shipped.Contains(stage)) return product;
+        }
+        return null;
     }
 
     // The stories whose work is the release's: each lit product's red story and a red main's, which

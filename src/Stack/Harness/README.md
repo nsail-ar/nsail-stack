@@ -362,11 +362,19 @@ the files it leaves.
   (`Readings.Pressure`).
 - **The release andon** (`Planning/ReleaseAndon.cs`). A product's failed cut leaves its one open red
   story (`Regression red on main ({product})`, Texts `SuiteRedTitle`); while that story is out of
-  Released, QA and Closed, the release takes the whole harness. The plan holds only: that story's
-  analysis, build, PR rounds, gate, review and merge (and a red main's story, which may be what keeps
-  the suite red); main's gate; the product's own cut (the day's, or the red fix's on its release
-  branch) and the walk of its published release. No other story, PR, QA walk, Watch or cut starts, a
-  `bug` included, and the WIP limit does not hold the release's stories. Jobs already running finish.
+  Released, QA and Closed, the release holds the merges to the default repository's branch: the
+  branch a broken release is fixed on moves only by its fix. A clean read of any other PR ends
+  `Approved` (the reviewer's marker and status on the head, a line on the story, Texts `MergeHeld`)
+  and waits; once nothing holds it the same reviewer lands it with no second read, if the head has
+  not moved. The red story's own merge and a red main's are never held. The hold is the fleet's: it
+  is read off the board against every product a Release worker names, enabled on the machine or not
+  (`PlannerOptions.ReleaseProducts`), and read again when a read ends (`ReleaseAndon.HoldsMerge`).
+  The line runs on (analysis, builds, gates, reads, walks, other products' cuts) and the release's
+  own work takes the first turn: that story's analysis, build, PR rounds, gate, review and merge
+  (and a red main's story, which may be what keeps the suite red); main's gate; the product's own
+  cut (the day's, or the red fix's on its release branch) and the walk of its published release.
+  The WIP limit does not hold the release's stories; it holds the line as ever, and the approved
+  PRs that wait count in it.
   A check (a Release with a suite and no `Workflow`) lights it the same way under its own `Product`; it ships
   nothing, so its story is closed by its own first green run on a head that holds the fix's merge, and its
   run goes again when that fix merges. While its newest verdict is red or older than the day's firing, no cut
@@ -376,9 +384,7 @@ the files it leaves.
   start of a story the andon would take — it is the operator's switch. The status page shows the
   product, since when and what it waits for (`/status` carries it as `Last.Plan.Andon`). A lit andon
   with none of the release's work planned or running waits on something outside the harness (a hand,
-  a publication), and holding the line then buys the release nothing: past `HarnessLoop.AndonStill` the
-  line runs behind it — every worker is planned again, the release's work still the most urgent turn the
-  moment there is any — and it says so once: a warning in the log (it is a call to a person, and nothing of the harness fails), the status page (`AndonStillSince` on
+  a publication): past `HarnessLoop.AndonStill` it says so once: a warning in the log (it is a call to a person, and nothing of the harness fails), the status page (`AndonStillSince` on
   `/status`) and a comment on the red story (`HarnessTexts.AndonStill`), which is left unsaid while that
   product's cut runs on the code host. Main's gate, the release's while an andon is lit, is no sign that the
   release moves: every merge of the line moves main. The andon stays lit; nothing unsticks it but what it waits for. It lifts when

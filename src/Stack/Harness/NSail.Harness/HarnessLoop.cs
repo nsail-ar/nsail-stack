@@ -669,12 +669,6 @@ public sealed class HarnessLoop(
         get { lock (_gate) return _stillSince; }
     }
 
-    // Whether the lit andon has stood still long enough for the line to run behind it.
-    bool AndonOpen(DateTimeOffset now)
-    {
-        return AndonStillSince is { } since && now - since >= AndonStill;
-    }
-
     // True on the pass a stand-still goes past AndonStill, once for each.
     bool NoteStill(Plan plan, DateTimeOffset now)
     {
@@ -843,7 +837,7 @@ public sealed class HarnessLoop(
             var conditions = _workers.SelectMany(w => w.Options.When.Use.Select(u => o.Conditions[u]).Append(w.Options.When));
             var down = await Down(conditions.SelectMany(c => c.Reachable).Distinct(), stop);
             if (down.Count > 0) log.LogWarning("{Down} not answering: the workers that need it wait", string.Join(", ", down));
-            var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, _workers, PlannerOptionsOf(o), w => WhenHolds(w, o, down), AndonOpen(started)), jobs.Pressure.Read(), o.Pressure);
+            var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, _workers, PlannerOptionsOf(o), w => WhenHolds(w, o, down)), jobs.Pressure.Read(), o.Pressure);
             _stalled = snapshot.Issues.Count(i => i.Has(Labels.Stalled));
             Unsettle(snapshot.Issues);
             Planned(plan.Items, started);
@@ -1083,6 +1077,8 @@ public sealed class HarnessLoop(
             SuiteRedTitle = suite,
             SuiteRedPrefix = slot < 0 ? suite : suite[..slot],
             MainRedPrefix = o.Texts.MainRedTitle,
+            ReleaseProducts = o.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null)
+                .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
         };
     }
 

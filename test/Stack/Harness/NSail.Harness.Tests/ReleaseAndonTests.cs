@@ -8,8 +8,9 @@ using NSail.Harness.Workers;
 
 namespace NSail.Harness.Tests;
 
-// A product whose cut failed has an open red story; until it ships, the release takes the whole
-// harness: only its fix, main's gate and its own cut are planned.
+// A product whose cut failed has an open red story; until it ships, the release's own work (its
+// fix, main's gate, its own cut) takes the first turn and the line runs behind it. What it holds is
+// the merges, which is the reviewer's to do (ReviewDecideTests).
 public class ReleaseAndonTests
 {
     const string ShopRed = "Regression red on main (Shop)";
@@ -31,20 +32,20 @@ public class ReleaseAndonTests
     }
 
     [Fact]
-    public void AFailedCutMakesThePlanReleaseOnly()
+    public void AFailedCutPutsTheReleasesWorkFirstAndTheLineRunsBehindIt()
     {
         var plan = SampleWorkers.Plan(Lit().Due("release-clinic.yml").Due("release-shop.yml").Build(), Options());
 
         var lit = Assert.Single(plan.Andon);
         Assert.Equal("Shop", lit.Product);
         Assert.Equal(1, lit.Story);
-        Assert.NotEmpty(plan.Items);
-        Assert.All(plan.Items, i => Assert.Equal(ReleaseAndon.Tier, i.Tier));
-        Assert.Contains(plan.Items, i => i.Kind == WorkKind.Dev && i.Story == 1);
-        Assert.Contains(plan.Items, i => i.Kind == WorkKind.Release && i.Product == "shop");
-        Assert.DoesNotContain(plan.Items, i => i.Story is 2 or 3 or 4 or 5 or 6 or 7 or 8);
-        Assert.DoesNotContain(plan.Items, i => i.Kind == WorkKind.Release && i.Product != "shop");
-        Assert.DoesNotContain(plan.Items, i => i.Kind is WorkKind.Qa or WorkKind.Watch);
+        Assert.Equal(ReleaseAndon.Tier, Assert.Single(plan.Items, i => i.Kind == WorkKind.Dev && i.Story == 1).Tier);
+        Assert.Equal(ReleaseAndon.Tier, Assert.Single(plan.Items, i => i.Kind == WorkKind.Release && i.Product == "shop").Tier);
+        Assert.Contains(plan.Items, i => i.Story == 2);
+        Assert.Contains(plan.Items, i => i.Story == 8 && i.Kind == WorkKind.Analyze);
+        Assert.Contains(plan.Items, i => i.Kind == WorkKind.Release && i.Product == "clinic");
+        Assert.All(plan.Items.Where(i => i.Story is not (null or 1)), i => Assert.NotEqual(ReleaseAndon.Tier, i.Tier));
+        Assert.Contains(plan.Notes, n => n.Contains("no merge to", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -57,7 +58,7 @@ public class ReleaseAndonTests
         Assert.Contains(analyze.Items, i => i.Kind == WorkKind.Analyze && i.Story == 1);
         Assert.Contains(pr.Items, i => i.Kind == WorkKind.Dev && i.Pr == 10);
         Assert.Contains(read.Items, i => i.Kind == WorkKind.Review && i.Pr == 10);
-        Assert.All(new[] { analyze, pr, read }.SelectMany(p => p.Items), i => Assert.Equal(1, i.Story));
+        Assert.All(new[] { analyze, pr, read }.SelectMany(p => p.Items), i => Assert.Equal(i.Story == 1, i.Tier == ReleaseAndon.Tier));
     }
 
     [Fact]
@@ -116,7 +117,8 @@ public class ReleaseAndonTests
         var plan = SampleWorkers.Plan(full.Build(), Options(wip: 2));
 
         Assert.Contains(plan.Items, i => i.Kind == WorkKind.Dev && i.Story == 1);
-        Assert.DoesNotContain(plan.Notes, n => n.Contains("no new story starts", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Items, i => i.Story is 2 or 3);
+        Assert.Contains(plan.Notes, n => n.Contains("no new story starts", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -250,7 +252,7 @@ public class ReleaseAndonTests
     {
         var plan = SampleWorkers.Plan(Lit().Published("clinic", "clinic/v2.0.0").Build(), Options());
 
-        Assert.DoesNotContain(plan.Items, i => i.Kind == WorkKind.Ship);
+        Assert.NotEqual(ReleaseAndon.Tier, Assert.Single(plan.Items, i => i.Kind == WorkKind.Ship).Tier);
     }
 
     [Fact]
@@ -261,7 +263,7 @@ public class ReleaseAndonTests
 
         Assert.Contains("builder", Assert.Single(plan.Andon).Waits, StringComparison.Ordinal);
         Assert.Contains("`ruling`", Assert.Single(held.Andon).Waits, StringComparison.Ordinal);
-        Assert.Empty(held.Items);
+        Assert.DoesNotContain(held.Items, i => i.Story == 1);
     }
 
     [Fact]
@@ -287,33 +289,30 @@ public class ReleaseAndonTests
     }
 
     [Fact]
-    public void AnAndonThatStoodStillLetsTheLineRunBehindIt()
+    public void AnAndonNothingCanWorkLeavesTheLineRunning()
     {
-        var held = SampleWorkers.Plan(Stuck().Build(), Options());
-        var open = WorkerPlanner.Make(Stuck().Build(), SampleWorkers.Workers, Options(), open: true);
+        var plan = SampleWorkers.Plan(Stuck().Build(), Options());
 
-        Assert.Empty(held.Items);
-        Assert.Single(open.Andon);
-        Assert.Equal([2, 3, 4], open.Items.Select(i => i.Story!.Value).Order());
-        Assert.DoesNotContain(open.Items, i => i.Tier == ReleaseAndon.Tier);
-        Assert.Contains(open.Notes, n => n.Contains("the line runs behind it", StringComparison.Ordinal));
+        Assert.Single(plan.Andon);
+        Assert.Equal([2, 3, 4], plan.Items.Select(i => i.Story!.Value).Order());
+        Assert.DoesNotContain(plan.Items, i => i.Tier == ReleaseAndon.Tier);
     }
 
     [Fact]
-    public void BehindAnOpenAndonTheReleasesWorkIsStillTheMostUrgent()
+    public void BesideTheLineTheReleasesWorkIsTheMostUrgent()
     {
-        var plan = WorkerPlanner.Make(Lit().Build(), SampleWorkers.Workers, Options(), open: true);
+        var plan = SampleWorkers.Plan(Lit().Build(), Options());
 
         Assert.Equal(ReleaseAndon.Tier, Assert.Single(plan.Items, i => i.Story == 1).Tier);
         Assert.Contains(plan.Items, i => i.Story == 2 && i.Tier != ReleaseAndon.Tier);
     }
 
     [Fact]
-    public void TheWipLimitHoldsTheLineBehindAnOpenAndonAsItDoesWithNone()
+    public void TheWipLimitHoldsTheLineBehindAnAndonAsItDoesWithNone()
     {
         var board = Stuck().Story(5, "In-Progress").Pr(5, 50).Story(6, "In-Progress").Pr(6, 60).Build();
 
-        var plan = WorkerPlanner.Make(board, SampleWorkers.Workers, Options(wip: 2), open: true);
+        var plan = SampleWorkers.Plan(board, Options(wip: 2));
 
         Assert.DoesNotContain(plan.Items, i => i.Story is 2 or 3);
         Assert.Contains(plan.Items, i => i.Story == 4);
@@ -324,7 +323,7 @@ public class ReleaseAndonTests
     public void TheLinesOwnWorkAndMainsGateAreNoSignThatTheReleaseMoves()
     {
         var now = DateTimeOffset.UtcNow;
-        var open = WorkerPlanner.Make(Stuck().Build(), SampleWorkers.Workers, Options(), open: true);
+        var open = SampleWorkers.Plan(Stuck().Build(), Options());
         var gate = new WorkItem(WorkKind.Main, null, null, ReleaseAndon.Tier, "main moved");
         var cut = new WorkItem(WorkKind.Release, null, null, ReleaseAndon.Tier, "the day's cut", "release-shop.yml");
 
@@ -333,6 +332,46 @@ public class ReleaseAndonTests
         Assert.False(HarnessLoop.OfTheRelease(gate));
         Assert.True(HarnessLoop.OfTheRelease(cut));
         Assert.False(HarnessLoop.OfTheRelease(open.Items[0]));
+    }
+
+    // The reviewer read it clean while the release was red: the head stands approved.
+    static Fixture Approved(Fixture board)
+    {
+        return board.Story(20, "In-Progress").Pr(20, 200, word: "approved", gate: CiState.Green);
+    }
+
+    [Fact]
+    public void AnApprovedHeadWaitsWhileTheReleaseIsRedAndLandsOnceItShips()
+    {
+        var lit = SampleWorkers.Plan(Approved(Lit()).Build(), Options());
+        var lifted = SampleWorkers.Plan(Approved(Lit("QA")).Build(), Options());
+
+        Assert.DoesNotContain(lit.Items, i => i.Story == 20);
+        var lands = Assert.Single(lifted.Items, i => i.Story == 20);
+        Assert.Equal(WorkKind.Review, lands.Kind);
+        Assert.Equal(200, lands.Pr);
+        Assert.Equal(WorkerPlanner.Lands, lands.Why);
+    }
+
+    [Fact]
+    public void AnApprovedHeadInAnotherRepositoryIsNotThisReviewersToLand()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(20, "In-Progress").Pr(20, 200, word: "approved", repo: "acme/other").Build(), Options());
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 20);
+    }
+
+    [Fact]
+    public void AMachineThatCutsNothingSeesTheFleetsRedRelease()
+    {
+        var workers = SampleWorkers.Workers.Where(w => w.Kind != WorkKind.Release).ToList();
+        var blind = WorkerPlanner.Make(Approved(Lit()).Build(), workers, Options());
+        var told = WorkerPlanner.Make(Approved(Lit()).Build(), workers, Options() with { ReleaseProducts = ["Shop"] });
+
+        Assert.Empty(blind.Andon);
+        Assert.Equal("Shop", Assert.Single(told.Andon).Product);
+        Assert.DoesNotContain(told.Items, i => i.Story == 20);
+        Assert.Equal(ReleaseAndon.Tier, Assert.Single(told.Items, i => i.Story == 1).Tier);
     }
 
     [Fact]
