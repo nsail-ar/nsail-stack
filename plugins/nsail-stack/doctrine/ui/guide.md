@@ -94,12 +94,14 @@ Weight orders them, so the two land beside each other in the index anyway.
 
 **The grammar is `Markdown.ToHtml`'s with `MarkdownOptions.Document`** — headings 1–6,
 blockquote, ordered and unordered lists, paragraphs, bold and italic, a link, **an image**
-(`![alt](file.png)`, resolved against the chapter's own folder) and **a pipe table** (a header
-row over a `|---|` rule). There is no lazy continuation: a list item is one physical line, and a
+(`![alt](file.png)`, resolved against the chapter's own folder), **a pipe table** (a header
+row over a `|---|` rule) and **an inline code span** (`` `--kiosk-printing` ``, read as CommonMark
+reads it: nothing inside is markup, and `.ns-markdown` draws it monospace) — the line a reader
+copies is written as code, so the copy carries no backtick. There is no lazy continuation: a list item is one physical line, and a
 second line under a bullet ends the list and starts a paragraph — `GuideChapterFileTests`
 enforces this over every chapter `GuideShelf` knows, in every language it ships.
 Everything else passes through as literal text, HTML-encoded. `MarkdownOptions.Prose` — the
-default, and what every channel on the send path renders with — admits neither image nor table,
+default, and what every channel on the send path renders with — admits no image, table or code span,
 so the same source read by a WhatsApp body is exactly the text its author typed.
 
 **A chapter names another chapter by its own address** — `[Cobertura](/guide/coverage)`,

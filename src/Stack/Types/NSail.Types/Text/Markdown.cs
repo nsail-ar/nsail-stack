@@ -10,7 +10,7 @@ namespace NSail.Text;
 
 /// <summary>Renders a closed subset of markdown — headings (1-6), blockquote, ordered and
 /// unordered lists, paragraphs, inline bold/italic and a link — to HTML or to text, plus the
-/// images and pipe tables a MarkdownOptions admits. Nothing else: code fences and everything
+/// images, pipe tables and inline code spans a MarkdownOptions admits. Nothing else: code fences and everything
 /// an option did not open are not recognized and pass through as literal text. Source text is
 /// HTML-encoded before any tag is added, so the input never needs to be trusted, and a link or
 /// an image whose scheme is not one of the few allowed stays literal text.</summary>
@@ -469,6 +469,12 @@ public static class Markdown
                 .Replace(Release.ToString(), string.Empty, StringComparison.Ordinal);
         }
 
+        // A code span first: what it holds is its author's literal text, never markup.
+        if (options.CodeSpans)
+        {
+            rendered = CodeSpans(rendered, held, html);
+        }
+
         if (options.Images)
         {
             rendered = Image.Replace(rendered, match => Set(held, RenderImage(match, html, options)));
@@ -484,6 +490,83 @@ public static class Markdown
         }
 
         return rendered;
+    }
+
+    // CommonMark's code span: a run of backticks closes on the next run of exactly its length,
+    // and one space is stripped from each end when both ends carry one and the content is not
+    // all spaces. A run with no partner on the line stays the literal backticks it is.
+    static string CodeSpans(string text, List<string> held, bool html)
+    {
+        if (!text.Contains('`', StringComparison.Ordinal))
+        {
+            return text;
+        }
+
+        var result = new StringBuilder(text.Length);
+        var index = 0;
+
+        while (index < text.Length)
+        {
+            if (text[index] != '`')
+            {
+                result.Append(text[index]);
+                index++;
+                continue;
+            }
+
+            var length = RunLength(text, index);
+            var contentStart = index + length;
+            var close = contentStart;
+
+            while (close < text.Length)
+            {
+                if (text[close] != '`')
+                {
+                    close++;
+                    continue;
+                }
+
+                var run = RunLength(text, close);
+
+                if (run == length)
+                {
+                    break;
+                }
+
+                close += run;
+            }
+
+            if (close >= text.Length)
+            {
+                result.Append(text, index, length);
+                index = contentStart;
+                continue;
+            }
+
+            var content = text[contentStart..close];
+
+            if (content.Length >= 2 && content[0] == ' ' && content[^1] == ' ' && content.AsSpan().ContainsAnyExcept(' '))
+            {
+                content = content[1..^1];
+            }
+
+            result.Append(Set(held, html ? $"<code>{content}</code>" : content));
+            index = close + length;
+        }
+
+        return result.ToString();
+    }
+
+    static int RunLength(string text, int start)
+    {
+        var end = start;
+
+        while (end < text.Length && text[end] == '`')
+        {
+            end++;
+        }
+
+        return end - start;
     }
 
     static string Set(List<string> held, string rendered)

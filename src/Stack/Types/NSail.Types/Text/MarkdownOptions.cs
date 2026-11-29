@@ -13,11 +13,15 @@ public sealed record MarkdownOptions
     /// else — the grammar every channel on the send path reads.</summary>
     public static MarkdownOptions Prose { get; } = new();
 
-    /// <summary>Prose plus images, tables and an id on every heading: a guide chapter, a page
-    /// of content.</summary>
-    public static MarkdownOptions Document { get; } = new() { Images = true, Tables = true, Anchors = true, AppLinks = true };
+    /// <summary>Prose plus images, tables, inline code spans and an id on every heading: a guide
+    /// chapter, a page of content.</summary>
+    public static MarkdownOptions Document { get; } = new() { Images = true, Tables = true, CodeSpans = true, Anchors = true, AppLinks = true };
 
     public bool Images { get; init; }
+
+    /// <summary>Whether text between backticks is a code span — drawn as code, its content never
+    /// read as markup. A wire read as text keeps the backticks its author typed.</summary>
+    public bool CodeSpans { get; init; }
 
     /// <summary>Whether an address rooted at the app — "/guide/accounting" — or a bare
     /// fragment naming a section of the document being drawn — "#el-qr" — is a link. A
