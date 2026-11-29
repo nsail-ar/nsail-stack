@@ -318,9 +318,12 @@ character, so it answers from a scan box too.
 
 **Only the key nothing else answers** (`escaped`, read on the keydown, before anything has
 closed). Open anywhere: a popover (a lookup's list, a menu, a dropdown, a help bubble), a hosted
-dialog, the camera — a menu the pointer opened keeps the cursor on its trigger, outside its list.
-Around the cursor: a wrapper that owns the key (`NsCloseOnEscape` writes `data-ns-escape` while
-it does, never on Main), an open expander, the app's map. **A control standing inside any of
+dialog, a routed modal, the camera — a menu the pointer opened keeps the cursor on its trigger,
+outside its list. Covering the page: a drawer whose backdrop is drawn (an overlay aside, the app's
+map below its breakpoint) — a click on a modal's backdrop leaves the cursor on the body and the
+hamburger keeps it on the bar, and the page under either is out of reach. Around the cursor: a
+wrapper that owns the key (`NsCloseOnEscape` writes `data-ns-escape` while it does, never on
+Main), an open expander, the docked map. **A control standing inside any of
 those is never the page's** (`chordTarget`), so a surface's X is not pressed after the surface
 closed itself, and a docked aside's own key stays the aside's when the cursor is in it while the
 page beside it keeps its own. A page that declares nothing on Esc does nothing on it.
