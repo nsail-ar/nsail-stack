@@ -112,6 +112,7 @@ palette.
 | `NsSignedIn` | `anonymous?` (drawn when nobody is signed in); the content is drawn only once the session is read and signed in, and nothing from a failed read (wrap `useSession()` in `NsLoad` to draw the failure) |
 | `NsForm` + `useForm` | `form`, `onSubmit`, `onReload?` (offered only for a `Conflict`); `NsSaved` shows the saved state, which `form.reset(value, { keepSaved: true })` keeps over the re-read of what was just sent |
 | `NsField` | `name`, `multiline?`, `autoFocus?`, `label?` (a string key); input, label and bounds come from the descriptor |
+| `NsSelect` | `name`, `options` (`{ value, text }`, the text data in hand, never a sentence), `label?` (a string key); a form member drawn in `NsField`'s box, with an empty first option while the member is nullable or unset |
 | `NsTable` | `model`, `rows`, `columns`, `rowKey`, `onRowClick?` (rows also open from Enter and Space), `actions?`, `empty?` (a key), `ungrouped?` (columns shown without digit grouping, for numbers that are identifiers) |
 | `NsPager` | `page` (`pageIndex`, `pageSize`, `totalCount`), `onPage` |
 | `NsSearch` | `field`, `value`, `onSearch`, `delay?` (300 ms) |

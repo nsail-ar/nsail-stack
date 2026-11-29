@@ -9,6 +9,7 @@ import FormHelperText from "@mui/material/FormHelperText";
 import TextField from "@mui/material/TextField";
 import { memberOf, type Field, useStrings } from "@nsail/stack";
 import { useFormContext } from "./form";
+import { refusals } from "./refusals";
 
 export interface NsFieldProps<T> {
   name: keyof T & string;
@@ -59,15 +60,7 @@ export function NsField<T>({ name, multiline = false, autoFocus, label }: NsFiel
     set(raw === "" ? (field.nullable ? null : undefined) : raw);
   }
 
-  const helper = invalid ? (
-    <span id={`${id}-issues`}>
-      {issues.map((issue, index) => (
-        <span key={index} style={{ display: "block" }}>
-          {strings.issue(issue)}
-        </span>
-      ))}
-    </span>
-  ) : undefined;
+  const helper = refusals(id, issues, strings);
 
   if (field.kind === "boolean") {
     return (
