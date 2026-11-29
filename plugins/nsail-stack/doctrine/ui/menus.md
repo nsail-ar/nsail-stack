@@ -187,7 +187,11 @@ opens a list of withheld rows is a button that does nothing.
   yield holds there exactly as on a routed surface, and the open state reported up is the second
   bar. **A menu the pointer opened is the one exception**: the vendor
   publishes no open state to bind the stop to and a flag of the house's own would drift from it,
-  so its Escape closes the list and still reaches the surface behind.
+  so its Escape closes the list and still reaches the surface behind. **On a page** the layer in
+  `ns.js` presses a control declaring Esc only when nothing is open and no wrapper around the
+  cursor owns the key, so an open list, menu or bubble — the pointer's menu included — keeps the
+  key from the page's own cancel ([cases: shell](../intentional-ui-cases-shell.md), *Esc on a
+  page*).
 - **An outside click is already the vendor's**, through the overlay it draws for an open menu;
   the house adds nothing there.
 - **`Disabled` is the menu offered and not yet answerable**, for a list with nothing to say YET
