@@ -267,4 +267,14 @@ static class Harness
 
         Assert.True(met, $"the instruments did not reach the expected reading within {_bound.TotalSeconds} seconds.");
     }
+
+    /// <summary>The same bounded start-and-stop, until the job's passes are counted. A job files
+    /// its signal inside its pass, before the pass has ended: a stop on the signal races that end,
+    /// and a pass the stop catches still running is abandoned and counted nowhere — the runner's
+    /// contract, not the subject of a test that asserts what was counted. Such a test waits for
+    /// the count.</summary>
+    public static Task Run(ServiceProvider provider, Meters meters, string job, int passes)
+    {
+        return Run(provider, () => meters.Passes(job, BackgroundJobMetrics.Succeeded) + meters.Passes(job, BackgroundJobMetrics.Failed) >= passes);
+    }
 }

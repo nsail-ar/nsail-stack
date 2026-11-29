@@ -6,7 +6,7 @@ using System.Xml.Linq;
 namespace NSail.BaseServices.Wasm.Tests;
 
 /// <summary>The Stack's csproj graph as text. A rule about what a browser DOWNLOADS cannot be
-/// read off a loaded assembly: the test host runs on net10.0 and resolves its own closure, so
+/// read off a loaded assembly: the test host runs on net11.0 and resolves its own closure, so
 /// the only place the client's closure exists is the project files themselves.</summary>
 internal static class ProjectGraph
 {

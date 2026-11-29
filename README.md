@@ -11,7 +11,7 @@
 [![CI](https://github.com/nsail-ar/nsail-stack/actions/workflows/ci.yml/badge.svg)](https://github.com/nsail-ar/nsail-stack/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A framework for modular monoliths on .NET 10. You declare an operation once, as a message, and
+A framework for modular monoliths on .NET 11. You declare an operation once, as a message, and
 the Stack derives the rest of it: the HTTP endpoint, the dependency-injection wiring, the typed
 client a Blazor page sends it through, the TypeScript a React client imports, and the permission
 it demands. Data runs on EF Core over PostgreSQL; the UI is Blazor components (MudBlazor
@@ -237,7 +237,7 @@ client and a React client over it — built from the Stack alone. It touches eve
 form draws and every way a save is refused: client validation, server validation, not found, and
 a concurrency conflict.
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), Node.js with npm, and a
+You need the [.NET 11 SDK](https://dotnet.microsoft.com/download), Node.js with npm, and a
 PostgreSQL server on `localhost` (user `postgres`, password in `PGPASSWORD`).
 
 ```bash

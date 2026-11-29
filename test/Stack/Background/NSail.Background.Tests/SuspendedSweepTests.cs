@@ -92,7 +92,7 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
 
         await using var provider = Build(new Swept(), signal);
 
-        await Harness.Run(provider, signal.Reached);
+        await Harness.Run(provider, meters, nameof(SuspendableJob), passes: 1);
 
         meters.Poll();
 

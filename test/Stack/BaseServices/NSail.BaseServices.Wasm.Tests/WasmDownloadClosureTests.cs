@@ -32,8 +32,6 @@ public sealed class WasmDownloadClosureTests
     {
         ["Microsoft.AspNetCore.Components.WebAssembly"] = "WebAssemblyHostBuilder — what makes a client a Wasm client, and which every client declares itself",
         ["Microsoft.Extensions.Http"] = "the HttpClient factory AddHttpClients registers the generated senders on",
-        ["Microsoft.Extensions.DependencyInjection.Abstractions"] = "IServiceCollection, which every AddX extension takes",
-        ["Microsoft.Extensions.Logging.Abstractions"] = "the only place a drained AfterCommit failure has to go",
     };
 
     [Fact]

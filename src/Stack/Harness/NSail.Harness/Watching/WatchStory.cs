@@ -66,6 +66,14 @@ public static partial class WatchStory
             var left = g.Sample.RateLimitRemaining is { } r ? Inv($", with `{r}` calls left on its rate limit") : "";
             s.AppendLine(Inv($"On the newest line the provider answered `{status}`{call}{left}."));
         }
+        else if (g.Sample.ProviderCall is { } c)
+        {
+            // A pass's phase rides every failure it logs, its own planning's too: only a provider's
+            // failure with no status says the provider did not answer.
+            s.AppendLine(NoAnswer(g.ExceptionType)
+                ? $"On the newest line the provider did not answer; the call it failed on was `{Span(c)}`."
+                : $"On the newest line the pass failed in `{Span(c)}`.");
+        }
         s.AppendLine();
         s.AppendLine("## Acceptance Criteria").AppendLine();
         s.AppendLine("- [ ] AC1 — When the path that logged this runs again, it does not fail; the cause is fixed, never the log line silenced or lowered.");
@@ -102,6 +110,11 @@ public static partial class WatchStory
     {
         if (g.Sample.StackTrace is not { Length: > 0 } stack) return null;
         return Untrusted.Fence(string.Join('\n', (g.ExceptionType is { } type ? [type] : Array.Empty<string>()).Concat(stack.Split('\n').Take(StackLines).Select(l => l.TrimEnd()))));
+    }
+
+    static bool NoAnswer(string? exceptionType)
+    {
+        return exceptionType == typeof(ProviderTimeoutException).FullName || exceptionType == typeof(ProviderTransportException).FullName;
     }
 
     static string Times(int n)

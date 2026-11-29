@@ -110,7 +110,8 @@ Under `SingleDb`, a cell that declares a roster (either key) answers 404 to a sl
 plants nothing; one that declares none serves every well-formed slug.
 
 `Connection` and `Rows` are derived from `Mode`, never written. Under `SingleDb` the connection
-string may not set Npgsql `Multiplexing` or `No Reset On Close`; startup refuses both.
+string may not set Npgsql `No Reset On Close`; startup refuses it (Npgsql itself refuses a
+`Multiplexing` key).
 
 **Registrations**
 
