@@ -864,6 +864,12 @@ public sealed class HarnessLoop(
             Unsettle(snapshot.Issues);
             Planned(plan.Items, started);
             var runnable = plan.Items.Where(i => !BackedOff(i) && !WalkedSinceCut(i, snapshot.LastCutAt) && !Settled(i, snapshot.Issues) && (TakeNew || !StartsStory(i)));
+            var runningItems = _running.Values.Select(r => r.Item).ToList();
+            if (plan.Items.Any(i => HeldBySuite(i, runningItems, _workers)))
+            {
+                runnable = runnable.Where(i => !HeldBySuite(i, runningItems, _workers));
+                plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
+            }
             NoteAndon(plan.Andon);
             var stood = NoteStill(plan, started);
             // Past the agent's quota wall only the agents stop: gates, builds and releases go on.
@@ -874,6 +880,12 @@ public sealed class HarnessLoop(
             if (drainBy is { } by) runnable = runnable.Where(i => DrainTakes(DateTimeOffset.UtcNow, LimitOf(i), by));
             var open = Paused is null || drainBy is not null;
             var take = open && !saturated ? Capacity.Pick(runnable, InUse(), limits, WorkerMax(), RunningByWorker()) : [];
+            // A suite this pass starts holds the gates it would start beside it, as a running one does.
+            if (take.Any(i => HeldBySuite(i, take, _workers)))
+            {
+                take = take.Where(i => !HeldBySuite(i, take, _workers)).ToList();
+                if (!plan.Notes.Contains(GatesElsewhere)) plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
+            }
             var startedNow = new List<string>();
             if (o.Mode == HarnessMode.Live)
             {
@@ -916,6 +928,26 @@ public sealed class HarnessLoop(
     {
         if (o.Saturated(reading) is not { } why) return (plan, false);
         return (plan with { Notes = [.. plan.Notes, $"machine saturated ({why}) — no new job starts"] }, true);
+    }
+
+    // A machine whose release suite runs starts no gate, a PR's or main's: a gate is granted no build
+    // turn while a suite holds or awaits one (BuildLeases), so one started here would wait the whole
+    // suite out holding its story's lock and a slot, while a machine with no suite gates it at once.
+    // The gate stays in the plan for those machines. A suite job is a release whose worker runs a
+    // suite, a command or the integration check (ReleaseJob.HasSuite, the step that takes
+    // BuildTurn.Suite); a cut that only presses a workflow ends in seconds and holds nothing back.
+    internal const string GatesElsewhere = "a suite holds the build turns here — gates go to another machine";
+
+    internal static bool HeldBySuite(WorkItem item, IEnumerable<WorkItem> beside, IReadOnlyList<Worker> workers)
+    {
+        return item.Kind is WorkKind.Gate or WorkKind.Main && beside.Any(b => RunsSuite(b, workers));
+    }
+
+    internal static bool RunsSuite(WorkItem item, IReadOnlyList<Worker> workers)
+    {
+        return item.Kind == WorkKind.Release
+            && workers.FirstOrDefault(w => w.Name == item.Worker)?.Options is { } o
+            && (o.Command is not null || o.Suite is not null || o.Integration);
     }
 
     // The Starting chores of the items that fit this pass: an item not started (paused, over capacity,

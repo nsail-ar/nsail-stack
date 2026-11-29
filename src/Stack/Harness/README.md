@@ -334,7 +334,11 @@ the files it leaves.
   (`BuildTurn`), whatever the repository's `Build` names: its browser timing bounds assume a machine
   no full build is starving, and a gate's clock starts at its turn. No
   gate is granted while a suite holds or awaits a turn, a suite waits only for the turns gates
-  already hold, and a lane's turn is never held back for either.
+  already hold, and a lane's turn is never held back for either. So a machine whose release suite
+  runs (a cut with a `Suite`, a `Command` or the `Integration` check) starts no gate, a PR's or
+  main's: one started there would wait the whole suite out holding its story's lock and a slot. The
+  gate stays in the plan for a machine with no suite running, and the plan's notes say why
+  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back.
   A build turn whose holder died returns to the line once older than the longest step the machine's
   enabled workers run (a main gate counts twice its minutes) plus ten.
   A lane waits for a build turn at every `dotnet` that compiles (`build`, `test`, `publish`,
