@@ -122,9 +122,17 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return run;
     }
 
-    public static string Gate(bool green, string sha)
+    // A green names the main it merged: it is that main's green (GateLapsed).
+    public static string Gate(bool green, string sha, string? main = null)
     {
-        return $"<!-- harness:gate:{(green ? "green" : "red")}:{sha} -->";
+        return $"<!-- harness:gate:{(green ? "green" : "red")}:{sha}{(main is null ? "" : $":{main}")} -->";
+    }
+
+    // A green whose main has since changed what the head changes or builds on: no verdict stands at
+    // the head, and it is gated again before it merges.
+    public static string GateLapsed(string sha, string main)
+    {
+        return $"<!-- harness:gate:lapsed:{sha}:{main} -->";
     }
 
     // A head red only where main is red: no round owes it, and it is gated again once main moves.
@@ -171,45 +179,91 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // The gate's verdict at a head: a green once written, else the last one written. A head judges once,
     // so a later red at a green head (another harness's run that read the thread before the green) is no
     // verdict. A head waiting on main reads pending while main is still the head it waited on (none known: still).
+    // A lapse takes every verdict before it: the head is judged anew.
     public static CiState? GateAt(IEnumerable<string> bodies, string sha, string? main = null)
     {
         CiState? word = null;
+        var green = false;
         foreach (var body in bodies)
         {
             foreach (Match m in GateMatches(body))
             {
                 if (m.Groups[2].Value != sha) continue;
-                if (m.Groups[1].Value == "green") return CiState.Green;
-                word = m.Groups[1].Value switch
+                switch (m.Groups[1].Value)
                 {
-                    "red" => CiState.Red,
-                    "waits" when main is null || main == m.Groups[3].Value => CiState.Pending,
-                    _ => null,
-                };
+                    case "lapsed":
+                        green = false;
+                        word = null;
+                        break;
+                    case "green":
+                        green = true;
+                        break;
+                    case "red" when !green:
+                        word = CiState.Red;
+                        break;
+                    case "waits" when !green:
+                        word = main is null || main == m.Groups[3].Value ? CiState.Pending : null;
+                        break;
+                }
             }
         }
-        return word;
+        return green ? CiState.Green : word;
     }
 
     // The green or red a head already carries, waiting on main aside: a gate that finds one stands down.
     public static CiState? VerdictAt(IEnumerable<string> bodies, string sha)
     {
         CiState? word = null;
+        var green = false;
         foreach (var body in bodies)
         {
             foreach (Match m in GateMatches(body))
             {
-                if (m.Groups[2].Value != sha || m.Groups[1].Value == "waits") continue;
-                if (m.Groups[1].Value == "green") return CiState.Green;
-                word = CiState.Red;
+                if (m.Groups[2].Value != sha) continue;
+                switch (m.Groups[1].Value)
+                {
+                    case "lapsed":
+                        green = false;
+                        word = null;
+                        break;
+                    case "green":
+                        green = true;
+                        break;
+                    case "red" when !green:
+                        word = CiState.Red;
+                        break;
+                }
             }
         }
-        return word;
+        return green ? CiState.Green : word;
+    }
+
+    // The main the head's standing green merged; null with no green standing, or one that names none.
+    public static string? GatedOn(IEnumerable<string> bodies, string sha)
+    {
+        string? on = null;
+        var green = false;
+        foreach (var body in bodies)
+        {
+            foreach (Match m in GateMatches(body))
+            {
+                if (m.Groups[2].Value != sha) continue;
+                if (m.Groups[1].Value == "lapsed")
+                {
+                    (green, on) = (false, null);
+                }
+                else if (m.Groups[1].Value == "green" && !green)
+                {
+                    (green, on) = (true, m.Groups[3].Success ? m.Groups[3].Value : null);
+                }
+            }
+        }
+        return on;
     }
 
     static MatchCollection GateMatches(string body)
     {
-        return Regex.Matches(body, @"^<!-- harness:gate:(green|red|waits):([0-9a-f]+)(?::([0-9a-f]+))? -->[ \t]*\r?$", RegexOptions.Multiline);
+        return Regex.Matches(body, @"^<!-- harness:gate:(green|red|waits|lapsed):([0-9a-f]+)(?::([0-9a-f]+))? -->[ \t]*\r?$", RegexOptions.Multiline);
     }
 
     // The reviewer's last word at a head (clean, approved: clean from a reviewer that does not merge,

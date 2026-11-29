@@ -31,9 +31,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     {
         if (string.IsNullOrWhiteSpace(baseSha)) return null;
         if ((await Shell.Run("git", ["cat-file", "-e", $"{baseSha}^{{commit}}"], dir, ct: ct)).ExitCode != 0) return null;
-        var diff = await Shell.Run("git", uncommitted ? ["diff", "--name-only", baseSha] : ["diff", "--name-only", baseSha, "HEAD"], dir, ct: ct, stdoutOnly: uncommitted);
-        if (diff.ExitCode != 0) return null;
-        var changed = Files(diff.Output).ToList();
+        if (await Changed(dir, uncommitted ? [baseSha] : [baseSha, "HEAD"], ct) is not { } changed) return null;
         if (uncommitted)
         {
             var untracked = await Shell.Run("git", ["ls-files", "--others", "--exclude-standard"], dir, ct: ct, stdoutOnly: true);
@@ -42,14 +40,37 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             if (changed.Count == 0) return [];
         }
         if (changed.Count == 0) return null;
+        return Closure(changed, Projects(dir), p => File.Exists(Path.Combine(dir, p)), p => References(dir, p), await Added(dir, baseSha, changed, ct));
+    }
+
+    // The files a diff names; null when git cannot say.
+    static async Task<List<string>?> Changed(string dir, string[] range, CancellationToken ct)
+    {
+        var diff = await Shell.Run("git", ["diff", "--name-only", .. range], dir, ct: ct, stdoutOnly: true);
+        return diff.ExitCode == 0 ? Files(diff.Output).ToList() : null;
+    }
+
+    // The projects a change to the solution only added since base; null when it did more, or did not change it.
+    async Task<IReadOnlyList<string>?> Added(string dir, string baseSha, IReadOnlyList<string> changed, CancellationToken ct)
+    {
+        if (!changed.Any(IsSolution)) return null;
+        var before = await Shell.Run("git", ["show", $"{baseSha}:{Normalize(options.Solution)}"], dir, ct: ct, stdoutOnly: true);
+        return before.ExitCode == 0 ? AddedOnly(before.Output, await File.ReadAllTextAsync(Path.Combine(dir, options.Solution), ct), Path.GetDirectoryName(options.Solution) ?? "") : null;
+    }
+
+    // The head's own work is the diff since `to`, the default branch's is from..to, and both are read
+    // on the merged tree's project graph. Two changes that only share a dependent do not meet.
+    public async Task<bool?> Meets(string dir, string from, string to, CancellationToken ct = default)
+    {
+        if (await Changed(dir, [to, "HEAD"], ct) is not { } own || await Changed(dir, [from, to], ct) is not { } mains) return null;
+        if (own.Count == 0 || mains.Count == 0) return false;
         var solution = Projects(dir);
-        IReadOnlyList<string>? added = null;
-        if (changed.Any(IsSolution))
-        {
-            var before = await Shell.Run("git", ["show", $"{baseSha}:{Normalize(options.Solution)}"], dir, ct: ct, stdoutOnly: true);
-            if (before.ExitCode == 0) added = AddedOnly(before.Output, await File.ReadAllTextAsync(Path.Combine(dir, options.Solution), ct), Path.GetDirectoryName(options.Solution) ?? "");
-        }
-        return Closure(changed, solution, p => File.Exists(Path.Combine(dir, p)), p => References(dir, p), added);
+        var ownSeeds = Seeds(own, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, to, own, ct));
+        var mainSeeds = Seeds(mains, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, from, mains, ct));
+        if (ownSeeds is { Count: 0 } || mainSeeds is { Count: 0 }) return false;
+        if (ownSeeds is null || mainSeeds is null) return null;
+        var dependents = Dependents(solution, p => References(dir, p));
+        return Reach(ownSeeds, dependents).Overlaps(mainSeeds) || Reach(mainSeeds, dependents).Overlaps(ownSeeds);
     }
 
     static IEnumerable<string> Files(string output)
@@ -75,6 +96,15 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     // solution does not list is unprovable too. The solution itself, when its change only adds projects
     // (`added`), seeds those projects: a new kit builds itself and what references it, not the whole solution.
     internal IReadOnlyList<string>? Closure(IReadOnlyList<string> changed, IReadOnlyList<string> solution, Func<string, bool> exists, Func<string, IEnumerable<string>> references, IReadOnlyList<string>? added = null)
+    {
+        if (Seeds(changed, solution, exists, added) is not { } seeds) return null;
+        if (seeds.Count == 0) return [];
+        return Reach(seeds, Dependents(solution, references)).Order(StringComparer.Ordinal).ToList();
+    }
+
+    // The projects a change touches itself, before what builds on them; null when it cannot be
+    // proven narrower than everything.
+    HashSet<string>? Seeds(IReadOnlyList<string> changed, IReadOnlyList<string> solution, Func<string, bool> exists, IReadOnlyList<string>? added)
     {
         var inSolution = solution.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var seeds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -111,8 +141,12 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             if (!inSolution.Contains(owner)) return null;
             seeds.Add(owner);
         }
-        if (seeds.Count == 0) return [];
+        return seeds;
+    }
 
+    // Each project's direct dependents in the solution.
+    static Dictionary<string, List<string>> Dependents(IReadOnlyList<string> solution, Func<string, IEnumerable<string>> references)
+    {
         var dependents = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var project in solution)
         {
@@ -122,6 +156,12 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 list.Add(project);
             }
         }
+        return dependents;
+    }
+
+    // The seeds and everything that builds on them.
+    static HashSet<string> Reach(IEnumerable<string> seeds, Dictionary<string, List<string>> dependents)
+    {
         var affected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var queue = new Queue<string>(seeds);
         while (queue.TryDequeue(out var p))
@@ -129,7 +169,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             if (!affected.Add(p)) continue;
             foreach (var d in dependents.GetValueOrDefault(p) ?? []) queue.Enqueue(d);
         }
-        return affected.Order(StringComparer.Ordinal).ToList();
+        return affected;
     }
 
     // The project of the longest Owners folder holding the file.

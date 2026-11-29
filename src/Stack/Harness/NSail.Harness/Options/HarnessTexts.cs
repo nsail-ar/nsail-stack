@@ -35,6 +35,8 @@ public sealed class HarnessTexts
     public string Approved { get; set; } = "Clean read: PR #{pr} waits for a hand's merge";
     public string ApprovedHeld { get; set; } = "Clean read: PR #{pr} waits for {product}'s release";
     public string MergeHeld { get; set; } = "PR #{pr} read clean. {product}'s release is red, and until its cut ships nothing merges but its fix: this one lands by itself then.";
+    public string ApprovedLapsed { get; set; } = "Clean read: PR #{pr} is gated again on today's main";
+    public string MergeLapsed { get; set; } = "PR #{pr} read clean. `main` moved under its gate, in what the PR changes or builds on: it is gated again on today's `main` and lands by itself when green.";
     public string StillOpen { get; set; } = "Still open for this story: {prs}. Back to **Ready** instead of Merged: the story rides main only when none is left.";
 
     public string JobBroke { get; set; } = "The harness's {kind} job broke ({error}) on {machine}: it is tried once more. A second break in a row goes to `stalled`.";
@@ -57,6 +59,7 @@ public sealed class HarnessTexts
     public string GateRed { get; set; } = "{why}. That is the next round's work:";
     public string GateRedTests { get; set; } = "build or tests red";
     public string GateUnreadable { get; set; } = "a project or the solution of this PR could not be read, so nothing was built or tested";
+    public string GateLapsed { get; set; } = "it was green on `main` at `{gated}`, and `main` (now `{main}`) has since changed what this PR changes or builds on. That green no longer stands: it is gated again before it merges.";
     public string GateWaits { get; set; } = "red only where `main` is red at `{main}`: not this PR's round. It is gated again once `main` moves.";
     public string GateTimedOut { get; set; } = "passed the {minutes} min";
     public string GateSaturated { get; set; } = "it passed the {minutes} min while the machine was saturated: {reading}";

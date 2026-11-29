@@ -13,6 +13,11 @@ public interface IBuilder
     // can be proven (no base, build configuration changed), empty when nothing builds.
     Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, CancellationToken ct = default);
 
+    // A checkout that is a head merged with `to`: whether its own work and what the default branch
+    // brought from..to meet, one having changed a project the other changed or builds on. Null when
+    // it cannot be proven either way.
+    Task<bool?> Meets(string dir, string from, string to, CancellationToken ct = default);
+
     // A checkout's work since base, its uncommitted work included, as the gate builds and tests it:
     // the gate's two solution filters written into the checkout, the solution itself to build when
     // nothing narrower can be proven, and a third over the affected integration test projects, which
