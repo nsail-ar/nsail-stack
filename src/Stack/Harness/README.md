@@ -251,9 +251,10 @@ the files it leaves.
     within the client's timeout throws `ProviderTimeoutException`, a `ProviderException` with no status,
     never a cancellation: only the caller's own token is a stop. A call whose connection is lost on its
     last attempt (a write's only one, an upload's) throws `ProviderTransportException`, likewise with no
-    status. A pass that fails on either logs `pass failed — nothing started` with the phase it
-    failed in as `ProviderCall`, the field a failure with a status carries, and the story filed for it
-    names that call. A job that ends on
+    status. A pass that fails with no status, on either or in its own planning, logs `pass failed —
+    nothing started` with the phase it failed in as `ProviderCall`, the field a failure with a status
+    carries, and the story filed for it names that phase; it says the provider did not answer only for
+    those two. A job that ends on
     the provider's limit (a `ProviderException` with its `RetryAfter`), on a 5xx or on a timed-out or
     lost call is not a break: nothing
     is said on its story and nothing counts toward `stalled`; its lock label and lock come off and a Dev

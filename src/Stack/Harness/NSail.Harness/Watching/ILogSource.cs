@@ -16,8 +16,8 @@ public interface ILogSource
 
 // One error line: the service that logged it, the logger (Source) and the message template it
 // logged, the exception it carried, the cell it ran in, and where to read it whole. A failed pass's
-// line also carries the call it made and, when the provider answered, the status it got and the
-// calls its rate limit still allowed.
+// line also carries the phase it failed in (the call it made, or its own planning) and, when the
+// provider answered, the status it got and the calls its rate limit still allowed.
 public sealed record LoggedError(
     DateTimeOffset At,
     string Service,

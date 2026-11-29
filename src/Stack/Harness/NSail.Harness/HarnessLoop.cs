@@ -946,8 +946,8 @@ public sealed class HarnessLoop(
     }
 
     // A failed read starts nothing: a half board reads as an empty queue. A failure with no status (a
-    // request that timed out or lost its connection) logs the bare template with the call beside it,
-    // which tells a write cut mid-send from a read cut on every attempt. What the provider answered rides
+    // request that timed out or lost its connection, or a fault in the pass's own planning) logs the
+    // bare template with the pass's phase beside it, which bounds where to look. What the provider answered rides
     // the record as numbers and enums, the only kinds the log scrubber lets through: the call, the
     // status, the calls left, and what a 2xx that failed named (ProviderException.Answered) beside
     // the template, which stays as it is so the watch's grouping of the record does not move. The
