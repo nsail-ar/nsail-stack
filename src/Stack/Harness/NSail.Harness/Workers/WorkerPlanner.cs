@@ -25,24 +25,25 @@ public static class WorkerPlanner
 {
     const string Executed = "Executed";
 
+    // What a read says of itself when its head was already read clean and only its merge waited.
+    public const string Lands = "approved, nothing holds its merge";
+
     // What a check says of itself when a cut asked for it.
     public const string AwaitedCheck = "a red fix's cut waits for it";
 
-    public static Plan Make(BoardSnapshot board, IReadOnlyList<Worker> workers, PlannerOptions options, Func<Worker, bool>? may = null, bool open = false)
+    public static Plan Make(BoardSnapshot board, IReadOnlyList<Worker> workers, PlannerOptions options, Func<Worker, bool>? may = null)
     {
         may ??= _ => true;
         var chores = new List<Chore>();
         var notes = new List<string>();
         var issues = Planner.ReleaseStaleLocks(board, options, chores, notes);
-        // A failed cut holds the harness: only the release's own work is planned below, unless it stood still.
+        // A failed cut holds the merges, not the line: the release's own work goes first below, and a
+        // clean read of anything else is approved and lands once the cut ships (ReviewJob).
         var andon = ReleaseAndon.Read(issues, board.ShippedFixes, workers, options);
         var release = ReleaseAndon.Stories(issues, andon, options);
-        var held = andon.Count > 0 && !open;
         foreach (var a in andon)
         {
-            notes.Add(open
-                ? $"release andon ({a.Product}): it stands still, so the line runs behind it — waits for {a.Waits}"
-                : $"release andon ({a.Product}): nothing but the release starts until its cut ships — waits for {a.Waits}");
+            notes.Add($"release andon ({a.Product}): no merge to {board.Repo}'s default branch but its fix's until its cut ships — waits for {a.Waits}");
         }
         var lookup = new StoryLookup(issues, board.Prs, board.MergedStories, board.AwaitingRelease);
         var flight = board.Flight;
@@ -85,7 +86,7 @@ public static class WorkerPlanner
         var wip = prsByStory.Keys.Where(n => issues.FirstOrDefault(i => i.Number == n) is { } i && Planner.HoldOf(i, options) is not (Labels.Ruling or Labels.Blocked or Labels.Hand or Labels.Stalled or Labels.Unwalkable))
             .Union(flight.DevStories).Distinct().Count();
         var full = options.WipLimit > 0 && wip >= options.WipLimit;
-        var limit = full && !held ? notes.Count : -1;
+        var limit = full ? notes.Count : -1;
         int? next = null;
         if (limit >= 0) notes.Add($"{wip} stories under way (limit {options.WipLimit}): no new story starts until one closes");
 
@@ -100,14 +101,13 @@ public static class WorkerPlanner
             .SelectMany(i => i.Labels.Where(l => l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal)))
             .ToHashSet();
 
-        // A lit andon goes before everything, a bug included: only the release's own work is planned, and
-        // the WIP limit does not hold it. With none lit, a bug goes first: the workers on their own (a
-        // release, main's gate) wait behind it, and the WIP limit does not hold it.
+        // A lit andon's own work goes before everything, a bug included, and the WIP limit does not
+        // hold it. A bug goes next: the workers on their own (a release, main's gate) wait behind it,
+        // and the WIP limit does not hold it.
         Sweep(i => i.Has(Labels.Bug), bug: true);
         foreach (var w in workers.Where(w => w.Kind is not null && !w.OverStories && may(w)))
         {
-            items.AddRange(OnItsOwn(w, board, issues, options).Where(item => !held || Owned(item))
-                .Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item));
+            items.AddRange(OnItsOwn(w, board, issues, options).Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item));
         }
         // A red main's or red suite's story is swept with the p1 ones, whatever its labels, and the WIP
         // limit does not hold it; the limit's note names the first story it holds.
@@ -135,9 +135,8 @@ public static class WorkerPlanner
                 {
                     if (taken.Contains(i.Number) || Busy(i, flight, options)) continue;
                     var owned = andon.Count > 0 && release.Contains(i.Number);
-                    if (held && !owned) continue;
                     if (w.Kind == WorkKind.Dev && board.UnjudgedFixes.Contains(i.Number)) continue;
-                    var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup);
+                    var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup, lands: andon.Count == 0 || owned);
                     if (!w.Takes(i, w.Filter.Pr == "open" ? pr : null, state, lookup)) continue;
                     if (holding && !owned && !Red(i, options))
                     {
@@ -188,7 +187,9 @@ public static class WorkerPlanner
 
     // The PR a story's PR work is about: the first open one nobody here is already reading that the
     // worker takes; none taken, the first unread one stands for the story's state.
-    static (StoryPr?, string?) Deciding(Issue i, Worker w, List<StoryPr>? prs, BoardSnapshot board, PlannerOptions options, StoryLookup lookup)
+    // lands: no red release holds this story's merge. A head its reviewer read clean and could not
+    // merge is that reviewer's again then (unread, to its filter): it lands with no second read.
+    static (StoryPr?, string?) Deciding(Issue i, Worker w, List<StoryPr>? prs, BoardSnapshot board, PlannerOptions options, StoryLookup lookup, bool lands)
     {
         var free = (prs ?? []).Where(p => p.Repo != board.Repo || !board.Flight.ReviewPrs.Contains(p.Number)).ToList();
         if (free.Count == 0) return (null, null);
@@ -197,6 +198,7 @@ public static class WorkerPlanner
             foreach (var p in free)
             {
                 var s = StateOf(p, board, options);
+                if (s == "approved" && lands && p.Repo == board.Repo && w is { Kind: WorkKind.Review, Options.Merge: true }) s = "unread";
                 if (w.Takes(i, p, s, lookup)) return (p, s);
             }
         }
@@ -283,7 +285,7 @@ public static class WorkerPlanner
             return w.Kind switch
             {
                 WorkKind.Gate => new WorkItem(WorkKind.Gate, i.Number, pr.Number, bug ? "bug" : red ? "red" : "gate", "no gate at this head", Worker: w.Name),
-                WorkKind.Review => new WorkItem(WorkKind.Review, i.Number, pr.Number, bug ? "bug" : red ? "red" : "review", "green, unread", Worker: w.Name),
+                WorkKind.Review => new WorkItem(WorkKind.Review, i.Number, pr.Number, bug ? "bug" : red ? "red" : "review", pr.Word == "approved" ? Lands : "green, unread", Worker: w.Name),
                 _ => new WorkItem(w.Kind!.Value, i.Number, pr.Number, bug ? "bug" : red ? "red" : "round", state switch
                 {
                     "red" when home && options.Gate => $"round ({where}: gate red)",

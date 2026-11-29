@@ -122,7 +122,7 @@ public sealed class AwaitedCheckTests : IDisposable
         Assert.Equal(WorkerPlanner.AwaitedCheck, check.Why);
         Assert.Null(check.Story);
         Assert.Equal(ReleaseAndon.Tier, check.Tier);
-        Assert.DoesNotContain(plan.Items, i => i.Story == 2);
+        Assert.Contains(plan.Items, i => i.Story == 2 && i.Tier != ReleaseAndon.Tier);
     }
 
     [Fact]

@@ -38,6 +38,16 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var sha = pr.HeadSha;
         var n = ctx.Names.StoryOf(pr.Title, head);
 
+        // A head already read clean, whose merge a red release held: it lands with no second read, or
+        // goes on waiting.
+        if (Step.Worker.Merge && n is { } approved
+            && ctx.Markers.ReviewAt(ctx.Markers.Bodies(await ctx.Repo.Thread(prNumber, ct), await ctx.Repo.Login(ct)), sha) == "approved"
+            && await CiAt(head, sha, pr, ct) == CiState.Green)
+        {
+            if (await HeldBy(approved, ct) is { } product) return new JobOutcome($"approved — {product}'s release still holds its merge", Idle: true);
+            return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct)).Outcome(null);
+        }
+
         if (n is { } s0) await board.AddLabels(s0, Labels.Review);
 
         var started = DateTimeOffset.UtcNow;
@@ -138,8 +148,10 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             return new Ending("no verdict — stalled", Failed: true);
         }
 
+        // A red release holds every merge but its fix's: the clean read stands as an approval.
+        var holder = kind == "clean" && Step.Worker.Merge ? await HeldBy(n, ct) : null;
         // The marker counts rounds; the body is what people read.
-        var body = ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd() + "\n\n" + ctx.Markers.Review(kind == "clean" && !Step.Worker.Merge ? "approved" : kind, sha);
+        var body = ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd() + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || holder is not null) ? "approved" : kind, sha);
         await ctx.Repo.Comment(prNumber, body);
 
         // What a narrow read saw out of its scope stays in that comment, on the record: it is not
@@ -177,6 +189,12 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var now = await ctx.Repo.Pr(prNumber, ct);
         await board.RemoveLabel(story, Labels.Review);
         if (now.HeadSha != sha) return "clean, but the head moved during the read";
+        if (holder is not null)
+        {
+            await ctx.Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.ApprovedHeld, ("pr", prNumber), ("product", holder)), ct);
+            await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeHeld, ("pr", prNumber), ("product", holder)), Seat));
+            return new Ending($"clean — approved, {holder}'s release holds its merge", "Approved");
+        }
         if (!Step.Worker.Merge)
         {
             await ctx.Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
@@ -213,6 +231,13 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
         await board.Comment(story, JobContext.Signed(what, Seat));
         return new Ending("landed", "Clean");
+    }
+
+    // The product whose red release holds this PR's merge: only the default repository's branch is
+    // the one a release is cut from.
+    async Task<string?> HeldBy(int? story, CancellationToken ct)
+    {
+        return ctx.Repos.IsDefault(ctx.Repo.Name) ? await ReleaseAndon.HoldsMerge(ctx.Board, ctx.Options, story, ct) : null;
     }
 
     async Task Stall(int story, string why, ILogger log, CancellationToken ct)

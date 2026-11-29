@@ -314,8 +314,10 @@ public class PlannerTests
             .Story(2, "In-Progress").Pr(2, 20)
             .Story(3, "Ready", title: "Regression red on main (Shop)");
 
-        // A red suite story lights the andon: the release is all that is planned.
-        Assert.Equal(["dev #3 (red)"], Lines(f));
+        // A red suite story lights the andon: its work takes the turn above every other.
+        var plan = SampleWorkers.Plan(f.Build());
+        Assert.Equal(ReleaseAndon.Tier, Assert.Single(plan.Items, i => i.Story == 3).Tier);
+        Assert.All(plan.Items.Where(i => i.Story != 3), i => Assert.True(Planner.Rank(ReleaseAndon.Tier) < Planner.Rank(i.Tier)));
     }
 
     [Fact]

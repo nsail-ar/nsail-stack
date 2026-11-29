@@ -74,13 +74,15 @@ public class WorkerPlannerTests
     [Fact]
     public void TheRedStoryJumpsEveryQueue()
     {
-        // A red suite story lights the andon: it is the only story planned.
+        // A red suite story lights the andon: its work takes the turn above every other.
         var f = new Fixture()
             .Story(1, "Ready", "p1")
             .Story(2, "In-Progress").Pr(2, 20)
             .Story(3, "Ready", "p1", title: "Regression red on main (Shop)");
 
-        Assert.Equal(["dev #3 (red)"], Lines(f));
+        var plan = Plan(f);
+        Assert.Equal(ReleaseAndon.Tier, Assert.Single(plan.Items, i => i.Story == 3).Tier);
+        Assert.All(plan.Items.Where(i => i.Story != 3), i => Assert.True(Planner.Rank(ReleaseAndon.Tier) < Planner.Rank(i.Tier)));
     }
 
     [Fact]
@@ -342,9 +344,17 @@ public class OrphanTests
     }
 
     [Fact]
-    public void AnApprovedPrWaitsForAHandsMergeAndNoRoundOrReviewTakesIt()
+    public void AnApprovedPrWaitsForAHandsMergeWhereTheReviewerDoesNotMerge()
     {
-        Assert.Empty(Plan(new Fixture().Story(2, "In-Progress").Pr(2, 20, word: "approved")).Items);
+        var o = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "harness-settings.json"))
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Harness:Workers:review:Merge"] = "false" }).Build()
+            .GetSection(HarnessOptions.Section).Get<HarnessOptions>()!;
+        var approved = new Fixture().Story(2, "In-Progress").Pr(2, 20, word: "approved");
+
+        Assert.Empty(WorkerPlanner.Make(approved.Build(), Worker.Compile(o), new PlannerOptions()).Items);
+        // A reviewer that merges approved it only because a red release held the merge: it lands now.
+        Assert.Equal(WorkerPlanner.Lands, Assert.Single(Plan(approved).Items).Why);
         Assert.NotEmpty(Plan(new Fixture().Story(2, "In-Progress").Pr(2, 20, word: "findings")).Items);
     }
 }
