@@ -191,7 +191,7 @@ opens a list of withheld rows is a button that does nothing.
   `ns.js` presses a control declaring Esc only when nothing is open and no wrapper around the
   cursor owns the key, so an open list, menu or bubble — the pointer's menu included — keeps the
   key from the page's own cancel ([cases: shell](../intentional-ui-cases-shell.md), *Esc on a
-  page*).
+  page presses the page's own cancel*).
 - **An outside click is already the vendor's**, through the overlay it draws for an open menu;
   the house adds nothing there.
 - **`Disabled` is the menu offered and not yet answerable**, for a list with nothing to say YET
