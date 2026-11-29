@@ -307,6 +307,30 @@ declaration covering every grid in the house — and the row that answers is the
 was made in (`chordTarget` asks the grid row before the form around it): every row publishes the
 same key, so anything else would press the last row's.
 
+## Esc on a page presses the page's own cancel
+
+Esc is the house's close, and a surface answers it itself (*The exit, and the dialog that ends in
+Cerrar*, in [cases: controls](intentional-ui-cases-controls.md)). A routed page on Main has no
+surface to close, so the key is its Cancel — the platform dialogs' and WAI-ARIA's dialog
+pattern's reading of Esc — and `ns.js` presses the control on the page that declares
+`NsKeys.Close` (`Esc` in `CHORDS`), a kiosk's Descartar asking its own confirmation as its click
+does. It writes no character, so it answers from a scan box too.
+
+**Only the key nothing else answers** (`escaped`, read on the keydown, before anything has
+closed). Open anywhere: a popover (a lookup's list, a menu, a dropdown, a help bubble), a hosted
+dialog, a routed modal, the camera — a menu the pointer opened keeps the cursor on its trigger,
+outside its list. Covering the page: a drawer whose backdrop is drawn (an overlay aside, the app's
+map below its breakpoint) and the companion region below its breakpoint, where it is fixed over
+the frame — a click on a modal's backdrop leaves the cursor on the body, the hamburger keeps it on
+the bar and a window narrowed past the breakpoint leaves it on the page, and the page under any of
+them is out of reach. Around the cursor: a wrapper that owns the key (`NsCloseOnEscape` writes
+`data-ns-escape` while it does, never on Main), an open expander, the docked map.
+
+**A control standing inside an around-the-cursor wrapper is never the page's** (`chordTarget`),
+so a surface's X is not pressed after the surface closed itself, and a docked aside's own key
+stays the aside's when the cursor is in it while the page beside it keeps its own. A page that
+declares nothing on Esc does nothing on it.
+
 ## The grid's arrows move the cursor; Left and Right are the caret's
 
 Beside the Enter policy and for its reason — which row the cursor is on is a property of the

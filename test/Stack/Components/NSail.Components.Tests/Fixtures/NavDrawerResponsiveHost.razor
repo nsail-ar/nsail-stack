@@ -1,0 +1,29 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using MudBlazor
+
+@* The app's map as NsMainLayout mounts it: its variant, anchor, breakpoint and clip. *@
+<MudLayout>
+    <MudDrawer @bind-Open="DrawerIsOpen"
+               Variant="DrawerVariant.Responsive"
+               Anchor="Anchor.Start"
+               Breakpoint="Breakpoint.Md"
+               ClipMode="DrawerClipMode.Never"
+               Class="ns-nav-drawer">
+        <span>Map</span>
+    </MudDrawer>
+</MudLayout>
+
+@code {
+
+    public bool DrawerIsOpen { get; set; } = true;
+
+    public void OpenDrawer()
+    {
+        DrawerIsOpen = true;
+        StateHasChanged();
+    }
+}

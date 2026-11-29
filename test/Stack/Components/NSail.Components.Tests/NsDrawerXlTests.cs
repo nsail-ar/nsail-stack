@@ -233,4 +233,31 @@ public sealed class NsDrawerXlTests : BunitContext, IAsyncLifetime
         // The X is still the reachable exit even when docked/full.
         Assert.Single(host.FindAll(".drawer-close"));
     }
+
+    // A drawer that covers the page holds Escape for it in ns.js, read from the open backdrop the
+    // vendor draws: an overlay aside, and the app's map, whose backdrop is shown below its
+    // breakpoint.
+    [Fact]
+    public void AnOverlayAside_DrawsAnOpenBackdrop()
+    {
+        var host = Render<NsDrawerHost>(p => p
+            .Add(x => x.RouteTable, BuildRouteTable())
+            .Add(x => x.Mode, NsDrawerMode.Overlay));
+
+        Assert.Single(host.FindAll(".mud-drawer-overlay--open"));
+    }
+
+    // Whether the backdrop is SHOWN is the vendor's media query, which bUnit has no layout to
+    // read: this pins the open mark ns.js looks for, and the viewport is only the service the
+    // responsive drawer asks for. That it is drawn below the breakpoint alone is the browser's.
+    [Fact]
+    public async Task TheOpenMap_WearsAnOpenBackdrop()
+    {
+        Services.AddScoped<IBrowserViewportService>(_ => new FixedBreakpointViewportService(Breakpoint.Sm));
+
+        var host = Render<NavDrawerResponsiveHost>();
+        await host.InvokeAsync(host.Instance.OpenDrawer);
+
+        Assert.Single(host.FindAll(".mud-drawer-overlay--open"));
+    }
 }

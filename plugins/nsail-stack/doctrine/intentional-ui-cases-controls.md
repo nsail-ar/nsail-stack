@@ -66,6 +66,10 @@ around the title row and the content), through that same `Close()`. Nothing to a
 nothing edited, an `Untracked` form, a save that took — and both close at once, the key the
 vendor's as before.
 
+**On a page there is no surface to close**, so Esc presses the page's own control declaring
+`NsKeys.Close` — and only once nothing above answers it ([cases: shell](intentional-ui-cases-shell.md),
+*Esc on a page presses the page's own cancel*).
+
 ## Main acts and the footer
 
 The footer rule in its crispest form: facturar is important — big, at the bottom, with text —

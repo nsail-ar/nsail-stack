@@ -641,10 +641,11 @@
     // listeners above -- first on the path, so no handler between the focus and the document can
     // cost a chord its answer.
     //
-    // Escape is NOT here: a routed overlay answers it itself (NsCloseOnEscape) and a hosted
-    // dialog through the vendor's own CloseOnEscapeKey, both already closing through the guard
-    // the X goes through. A close still DECLARES the chord, for the badge and for
-    // aria-keyshortcuts; one dispatcher asking it again would close the surface twice.
+    // Escape is here for a PAGE alone, and only for the key nothing else answers (ESCAPED): a
+    // routed overlay answers it itself (NsCloseOnEscape) and a hosted dialog through the
+    // vendor's own CloseOnEscapeKey, both through the guard the X goes through, so the close
+    // they draw declares the chord for the badge and aria-keyshortcuts and is never pressed
+    // from here -- that would close the surface twice.
     //
     // `character` is the WCAG 2.1.4 question and not the modifier one: a chord typed as a
     // character must not act while somebody is writing one, which is "/" and "?" -- while F2
@@ -657,8 +658,45 @@
         { chord: "/", key: "/", modified: false, character: true },
         { chord: "?", key: "?", modified: false, character: true },
         { chord: "F2", key: "f2", modified: false, character: false },
-        { chord: "F3", key: "f3", modified: false, character: false }
+        { chord: "F3", key: "f3", modified: false, character: false },
+        { chord: "Esc", key: "escape", modified: false, character: false }
     ];
+
+    // ESCAPED: what answers Escape before a page does, the innermost open thing winning it
+    // (ui/menus.md). Asked on the keydown, before any of them has closed: a lookup's list closes
+    // on the key up, the others on the next turn. Open anywhere -- a popover (a lookup's list, a
+    // menu, a dropdown, a help bubble), a hosted dialog, the camera -- because a list a pointer
+    // opened keeps the cursor on its trigger, outside it. Covering the page -- a routed modal, a
+    // drawer standing over it (the app's map below its breakpoint, an overlay aside) whose
+    // backdrop is shown, and the companion region below its breakpoint, where it is fixed over the
+    // whole frame -- because a click on the backdrop leaves the cursor on the body, the hamburger
+    // keeps it on the bar, and a window narrowed past the breakpoint leaves it on the page: the
+    // page under them is out of reach either way. Around the
+    // cursor -- a surface that owns the key (NsCloseOnEscape writes the mark) and an open
+    // expander -- because those hear only a key pressed inside them, and a docked aside leaves
+    // the page beside it in reach. The docked map is the frame's and not the page's, so a key
+    // pressed in it is no page's either.
+    const ESCAPE_OPEN = ".mud-popover-open, .mud-dialog, .ns-dialog, .ns-camera";
+    const ESCAPE_COVER = ".mud-drawer-overlay--open";
+    const ESCAPE_FIXED = ".ns-companion";
+    const ESCAPE_AROUND = "[data-ns-escape], .ns-expander-open, .mud-dialog, .mud-popover, .ns-nav-drawer";
+
+    function escaped(e) {
+        if (document.querySelector(ESCAPE_OPEN))
+            return true;
+
+        // The vendor renders a drawer's backdrop at every width and shows it by media query, so
+        // only a drawn one covers anything.
+        if (Array.from(document.querySelectorAll(ESCAPE_COVER)).some(el => el.getClientRects().length > 0))
+            return true;
+
+        // The companion stands in flow beside the page and covers it only where ns-mud.css fixes
+        // it over the frame.
+        if (Array.from(document.querySelectorAll(ESCAPE_FIXED)).some(el => getComputedStyle(el).position === "fixed"))
+            return true;
+
+        return e.target instanceof Element && e.target.closest(ESCAPE_AROUND) !== null;
+    }
 
     // Which chord a keystroke is, or nothing. Cmd counts as Ctrl: the chord is written in the
     // one spelling the badge draws, and a Mac's hand reaches for the key in its own place.
@@ -713,8 +751,11 @@
     }
 
     function chordTarget(chord) {
+        // A page's Escape is a control of the page's own, never one standing in a surface that
+        // answers the key itself.
         const declared = Array.from(document.querySelectorAll("[data-ns-keys]"))
-            .filter(el => (el.getAttribute("data-ns-keys") || "").split(" ").includes(chord) && live(el));
+            .filter(el => (el.getAttribute("data-ns-keys") || "").split(" ").includes(chord) && live(el))
+            .filter(el => chord !== "Esc" || el.closest(ESCAPE_AROUND) === null);
 
         const focused = document.activeElement;
         const closest = focused && typeof focused.closest === "function" ? selector => focused.closest(selector) : () => null;
@@ -1005,6 +1046,9 @@
             e.preventDefault();
 
         if (CHORDS.find(c => c.chord === chord).character && typing())
+            return;
+
+        if (chord === "Esc" && escaped(e))
             return;
 
         const target = chordTarget(chord);

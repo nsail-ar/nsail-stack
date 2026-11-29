@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.RegularExpressions;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -334,15 +335,56 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
     {
         var layer = ReadKeyboardLayer();
 
-        foreach (var chord in new[] { NsKeys.Submit, NsKeys.Save, NsKeys.Palette, NsKeys.Search, NsKeys.Help, NsKeys.Find, NsKeys.Edit })
+        foreach (var chord in new[] { NsKeys.Submit, NsKeys.Save, NsKeys.Palette, NsKeys.Search, NsKeys.Help, NsKeys.Find, NsKeys.Edit, NsKeys.Close })
         {
             Assert.Contains($"chord: \"{chord}\"", layer, StringComparison.Ordinal);
         }
+    }
 
-        // Escape is the one claim that is declared and never dispatched: the surfaces answer it
-        // themselves, through the guard the X goes through, and a second dispatcher would close
-        // them twice.
-        Assert.DoesNotContain($"chord: \"{NsKeys.Close}\"", layer, StringComparison.Ordinal);
+    // Escape is dispatched for a page alone: a surface answers it itself, through the guard the X
+    // goes through, so the layer holds the key for whatever answers it first and never presses a
+    // close standing in one -- that would close the surface twice (nsail#4601).
+    [Fact]
+    public void TheKeyboardLayer_LeavesEscapeToWhateverAnswersItFirst()
+    {
+        var layer = ReadKeyboardLayer();
+
+        Assert.Contains("chord === \"Esc\" && escaped(e)", layer, StringComparison.Ordinal);
+        Assert.Contains("chord !== \"Esc\" || el.closest(ESCAPE_AROUND) === null", layer, StringComparison.Ordinal);
+
+        Assert.Contains("querySelectorAll(ESCAPE_COVER)).some(el => el.getClientRects().length > 0)", layer, StringComparison.Ordinal);
+
+        Assert.Contains("querySelectorAll(ESCAPE_FIXED)).some(el => getComputedStyle(el).position === \"fixed\")", layer, StringComparison.Ordinal);
+
+        foreach (var mark in new[] { "[data-ns-escape]", ".mud-popover-open", ".mud-popover", ".mud-dialog", ".ns-dialog", ".ns-camera", ".ns-expander-open", ".ns-nav-drawer", ".mud-drawer-overlay--open", ".ns-companion" })
+        {
+            Assert.Contains(mark, layer, StringComparison.Ordinal);
+        }
+    }
+
+    // The layer reads the companion as covering the page by its computed position, so the one
+    // rule that fixes it over the frame is the fact the read stands on: below the breakpoint, and
+    // only there.
+    [Fact]
+    public void TheCompanion_IsFixedOverTheFrame_OnlyBelowItsBreakpoint()
+    {
+        var css = Regex.Replace(ReadSource("src/Stack/Components/NSail.Components.Mud/wwwroot/ns-mud.css"), @"/\*.*?\*/", "", RegexOptions.Singleline);
+
+        var fixedRule = Regex.Match(css, @"@media \(max-width: 959\.98px\)\s*\{\s*\.ns-companion\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;");
+        Assert.True(fixedRule.Success, "ns-mud.css no longer fixes .ns-companion over the frame below md");
+
+        Assert.Single(Regex.Matches(css, @"\.ns-companion\s*\{[^}]*position:\s*fixed"));
+    }
+
+    // A control on a page declaring Esc publishes it like every other claim: the layer presses it
+    // when nothing on screen answers the key first.
+    [Fact]
+    public void AControlDeclaringClose_PublishesIt()
+    {
+        var host = Render<PageCancelHost>();
+
+        Assert.Equal(NsKeys.Close, Claim(host, "button.discard"));
+        Assert.Equal("Escape", Announced(host, "button.discard"));
     }
 
     // Enter in the map's box presses the first entry shown, and a command entry's control is a
@@ -370,6 +412,9 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         {
             Assert.Contains($"chord: \"{chord}\", key: \"{chord.ToLowerInvariant()}\", modified: false, character: false", layer, StringComparison.Ordinal);
         }
+
+        // Esc writes no character either, so it answers from a scan box or a search field.
+        Assert.Contains($"chord: \"{NsKeys.Close}\", key: \"escape\", modified: false, character: false", layer, StringComparison.Ordinal);
     }
 
     static string ReadStylesheet()

@@ -65,7 +65,8 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   under the box in its helper line — in the refusal's place when one stands — never a toast, and
   the box stays typeable; the next keystroke clears it. The camera is a modal: the cursor lands
   on its close button, stays inside, and Escape closes it before any surface behind
-  (`EscapeHolds`); every way out — a read, a close, a failure — hands the cursor back to the box.
+  (`EscapeHolds`) and before a page's own Esc control (`.ns-camera`, read by `ns.js`); every way
+  out — a read, a close, a failure — hands the cursor back to the box.
   Two hands place it then, the vendor's trap handing it back to the button that opened the camera
   and the field's own, so the field's waits for the render that removed the camera and is the
   last. The camera is stopped by the field's id, never by its video, because a stop must still
