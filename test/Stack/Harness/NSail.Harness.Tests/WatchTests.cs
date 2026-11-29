@@ -359,4 +359,38 @@ public class WatchTests
         Assert.StartsWith("telemetry(stack): pass failed — nothing started", title);
         Assert.EndsWith("… (GitHubException)", title);
     }
+
+    [Fact]
+    public void APassFailedWithNoAnswerNamesItsCallInItsStory()
+    {
+        var answer = JsonDocument.Parse($$"""
+            {"hits":[{"_timestamp":1793942052263069,"body":"{{HarnessLoop.FailedBare}}",
+              "service_name":"harness","instrumentation_library_name":"NSail.Harness.HarnessLoop","exception_type":"NSail.Harness.ProviderTransportException",
+              "exception_stacktrace":"   at X","nsail_tenant":"dev1","severity":"Error","providercall":"Chores"}]}
+            """).RootElement;
+
+        var line = Assert.Single(OpenObserveLogSource.Rows(answer, "https://logs.example", new OpenObserveOptions()));
+        var body = WatchStory.Body(Assert.Single(ErrorGroup.Of([line])), prod: false, again: null);
+
+        Assert.Equal("Chores", line.ProviderCall);
+        Assert.Null(line.ProviderStatus);
+        Assert.Contains("the provider did not answer; the call it failed on was `Chores`", body);
+        Assert.DoesNotContain("the provider answered", body);
+    }
+
+    [Fact]
+    public void APassFailedOutsideAProviderCallNamesItsPhaseAndNoProvider()
+    {
+        var answer = JsonDocument.Parse($$"""
+            {"hits":[{"_timestamp":1793942052263069,"body":"{{HarnessLoop.FailedBare}}",
+              "service_name":"harness","instrumentation_library_name":"NSail.Harness.HarnessLoop","exception_type":"System.Collections.Generic.KeyNotFoundException",
+              "exception_stacktrace":"   at X","nsail_tenant":"dev1","severity":"Error","providercall":"Planning"}]}
+            """).RootElement;
+
+        var line = Assert.Single(OpenObserveLogSource.Rows(answer, "https://logs.example", new OpenObserveOptions()));
+        var body = WatchStory.Body(Assert.Single(ErrorGroup.Of([line])), prod: false, again: null);
+
+        Assert.Contains("On the newest line the pass failed in `Planning`.", body);
+        Assert.DoesNotContain("provider", body);
+    }
 }
