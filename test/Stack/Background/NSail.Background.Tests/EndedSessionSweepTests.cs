@@ -78,7 +78,7 @@ public sealed class EndedSessionSweepTests : IAsyncLifetime
 
         await using var provider = Build(signal, logs);
 
-        await Harness.Run(provider, signal.Reached);
+        await Harness.Run(provider, meters, nameof(EndedSessionJob), passes: 1);
 
         meters.Poll();
 

@@ -86,7 +86,7 @@ public sealed class JobMetricsTests
             Job<MeteredJob>(services, signal);
         });
 
-        await Harness.Run(provider, signal.Reached);
+        await Harness.Run(provider, meters, nameof(MeteredJob), passes: 2);
 
         meters.Poll();
 
@@ -159,7 +159,7 @@ public sealed class JobMetricsTests
             Job<MeteredJob>(services, signal, new Metered { Throws = true });
         });
 
-        await Harness.Run(provider, signal.Reached);
+        await Harness.Run(provider, meters, nameof(MeteredJob), passes: 1);
 
         meters.Poll();
 
@@ -200,7 +200,7 @@ public sealed class JobMetricsTests
             Job<MeteredJob>(services, signal);
         });
 
-        await Harness.Run(provider, signal.Reached);
+        await Harness.Run(provider, meters, nameof(MeteredJob), passes: 1);
 
         meters.Poll();
 
@@ -221,7 +221,7 @@ public sealed class JobMetricsTests
             Job<MeteredInstallJob>(services, signal);
         });
 
-        await Harness.Run(provider, signal.Reached);
+        await Harness.Run(provider, meters, nameof(MeteredInstallJob), passes: 1);
 
         meters.Poll();
 

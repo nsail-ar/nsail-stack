@@ -275,7 +275,7 @@ public sealed class JobLockTests : IAsyncLifetime
 
         await using (var warm = BuildStore(new Signal()))
         {
-            await Harness.Run(warm, warm.GetRequiredService<Signal>().Reached);
+            await Harness.Run(warm, meters, nameof(StoreJob), passes: 1);
         }
 
         await Harness.Terminate(_database);
@@ -285,7 +285,7 @@ public sealed class JobLockTests : IAsyncLifetime
 
         await using var provider = BuildStore(signal, logs);
 
-        await Harness.Run(provider, signal.Reached);
+        await Harness.Run(provider, meters, nameof(StoreJob), passes: 2);
 
         meters.Poll();
 
