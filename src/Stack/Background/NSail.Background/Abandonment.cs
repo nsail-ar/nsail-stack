@@ -45,7 +45,7 @@ static class Abandonment
             .ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
     }
 
-    // The lock is freed even when the scope faults on dispose: it rides a connection of its own.
+    // The lock is freed even when the scope faults on dispose: it rides a connection apart from it.
     static async ValueTask Dispose(AsyncServiceScope scope, IAsyncDisposable? held)
     {
         try

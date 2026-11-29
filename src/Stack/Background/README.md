@@ -85,14 +85,12 @@ The runners read three things from the host:
   process.
 - The session is `Session.System()` with no organization, party or memberships, so ids travel in
   the messages the job sends.
-- A pass holds a Postgres advisory lock per job and tenant, on a connection of its own, until the
-  pass ends (an abandoned one, until it does). That connection comes from the pool the job's own
-  work rents from, so at most half the connection string's `Maximum Pool Size` passes hold a
-  lock on one pool at once and the rest wait their turn inside their budget: each holder keeps
-  a connection for its work, and passes that start together cannot take the pool between their
-  locks. The cap is the host's; the runner never raises it. The key names the job by its full type name, so two
-  kits' jobs of one simple name are two jobs; config, logs and metrics keep the simple name. A
-  second replica over the same database skips a pass that overlaps it: counted `skipped`, not
+- A pass holds a Postgres advisory lock per job and tenant until the pass ends (an abandoned one,
+  until it does). The runner's locks share one connection per connection string (`AdvisoryLocks`)
+  while any is held, so however many jobs a host composes, its locks cost one connection of the
+  pool its jobs draw from and never the connections the jobs wait for. The key names the job by
+  its full type name, so two kits' jobs of one simple name are two jobs; config, logs and metrics
+  keep the simple name. A second replica over the same database skips a pass that overlaps it: counted `skipped`, not
   failed, and the job is not overdue for it. The lock fences overlap only — replicas tick on their
   own clocks, so a job still runs once per replica per interval. Install-wide work under a
   per-tenant connection locks on the cluster's maintenance database, under a key of the cell's
@@ -101,7 +99,9 @@ The runners read three things from the host:
   a job like any other, so a tenant's drain runs on one replica at a time and a sibling yields its
   pass. A pooled session the server already ended (a restart, a terminate) does not cost the pass:
   Npgsql empties the pool when that session breaks, and the lock asks once more on a fresh one.
-  Any other failure, or a second one, fails the pass at Error.
+  Any other failure, or a second one, fails the pass at Error. The locks a session held die with
+  it, so every pass holding one on the runner's shared session when it ends is unfenced until it
+  ends.
 
 **Deferred work** (`DeferredWork`):
 
