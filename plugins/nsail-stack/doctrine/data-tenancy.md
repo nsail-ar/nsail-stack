@@ -787,7 +787,12 @@ reads nothing and cannot write at all.
 - **A pass holds a lock, so two replicas never run one together.** The runner takes a Postgres
   advisory lock per job and tenant (`AdvisoryLock`, the one `FirstTouch` uses) on a connection of
   its own, inside the pass's budget and held until the pass ends — an abandoned pass keeps its
-  scope **and** its lock until it does. The key names the job by its full type name: a lock key
+  scope **and** its lock until it does. That connection is rented from the pool the job's work
+  rents from, so at most half the connection string's `Maximum Pool Size` passes hold a lock on
+  one pool at once, and the next waits inside its budget: without the bound, jobs that
+  outnumber the pool and tick together each hold a lock connection while waiting for a second,
+  and every pass times out. The cap stays the host's — it bounds what a cell takes of a
+  shared server. The key names the job by its full type name: a lock key
   identifies its resource, and two kits' `CleanupJob`s are two resources; `JobTimeouts`, the log
   lines and the metrics keep the simple name. A runner that cannot take it yields the pass:
   counted `skipped`, neither ok nor failed, and the job reads as completed for the overdue clock,
