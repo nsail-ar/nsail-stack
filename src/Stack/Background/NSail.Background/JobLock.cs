@@ -7,33 +7,35 @@ using NSail.Data;
 namespace NSail.Background;
 
 // The advisory lock a pass holds, on the job's store. The job shares its scope's DbContext and
-// its transactions, so the lock rides a connection of its own (AdvisoryLock).
+// its transactions, so the lock rides a connection apart from it, and one the runner's passes
+// share (AdvisoryLocks): a connection held per pass would let the runner alone exhaust a capped
+// pool, every lock holding the connection its own job waits for.
 static class JobLock
 {
     // Null where the lock is held elsewhere. A store that is not Postgres has no such lock to
     // take and is answered as a single instance, which is all it can be. The key names the job
     // by its full name: two kits' jobs of one simple name are not siblings.
-    public static async Task<IAsyncDisposable?> TryTake(DbContext? db, Type job, string tenant, CancellationToken cancellationToken)
+    public static async Task<IAsyncDisposable?> TryTake(AdvisoryLocks locks, DbContext? db, Type job, string tenant, CancellationToken cancellationToken)
     {
         if (db is null || !db.Database.IsNpgsql() || db.Database.GetConnectionString() is not { } connectionString)
         {
             return NoLock.Instance;
         }
 
-        return await AdvisoryLock.TryTake(connectionString, Name(job) + "\n" + tenant, cancellationToken).ConfigureAwait(false);
+        return await locks.TryTake(connectionString, Name(job) + "\n" + tenant, cancellationToken).ConfigureAwait(false);
     }
 
     // Install-wide work under a per-tenant connection: the DbContext cannot be asked for, so the
     // lock sits on the maintenance database the roster is read from. That database is the
     // cluster's, so the key carries the cell's prefix and the job's full name.
-    public static async Task<IAsyncDisposable?> TryTakeOnCluster(TenantDatabases? databases, Type job, CancellationToken cancellationToken)
+    public static async Task<IAsyncDisposable?> TryTakeOnCluster(AdvisoryLocks locks, TenantDatabases? databases, Type job, CancellationToken cancellationToken)
     {
         if (databases is null)
         {
             return NoLock.Instance;
         }
 
-        return await AdvisoryLock.TryTake(databases.MaintenanceConnection, databases.CellPrefix + Name(job), cancellationToken).ConfigureAwait(false);
+        return await locks.TryTake(databases.MaintenanceConnection, databases.CellPrefix + Name(job), cancellationToken).ConfigureAwait(false);
     }
 
     static string Name(Type job)

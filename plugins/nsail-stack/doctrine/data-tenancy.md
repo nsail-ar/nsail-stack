@@ -785,10 +785,12 @@ reads nothing and cannot write at all.
   feed (A suspended tenant's requests, above). It is not a failed pass and not a pass: a
   failure is the job's problem, a suspension is the install's answer about the customer.
 - **A pass holds a lock, so two replicas never run one together.** The runner takes a Postgres
-  advisory lock per job and tenant (`AdvisoryLock`, the one `FirstTouch` uses) on a connection of
-  its own, inside the pass's budget and held until the pass ends — an abandoned pass keeps its
-  scope **and** its lock until it does. The key names the job by its full type name: a lock key
-  identifies its resource, and two kits' `CleanupJob`s are two resources; `JobTimeouts`, the log
+  advisory lock per job and tenant (`AdvisoryLocks`, under the keys `FirstTouch`'s `AdvisoryLock`
+  uses) on a session apart from the job's, inside the pass's budget and held until the pass ends.
+  The runner's locks share that session, one per connection string, because a connection held per
+  pass lets the runner alone exhaust a capped pool: every lock holds a connection its own job
+  waits for. An abandoned pass keeps its scope **and** its lock until it does. The key names the
+  job by its full type name: a lock key identifies its resource, and two kits' `CleanupJob`s are two resources; `JobTimeouts`, the log
   lines and the metrics keep the simple name. A runner that cannot take it yields the pass:
   counted `skipped`, neither ok nor failed, and the job reads as completed for the overdue clock,
   because a sibling is running it. It fences **overlap**, not repetition: replicas tick on their
@@ -799,19 +801,14 @@ reads nothing and cannot write at all.
   under a key of the cell's `{product}_{cell}_` prefix and the job's full name: a neighbouring
   cell or product on the server is not a sibling. The durable queue's drain is a job like any
   other: a tenant's drain runs on one replica at a time. A restart or an administrator's terminate
-  ends the sessions the pool holds idle and the pool hands one out, so when the lock's first
-  command learns its session was ended (`57P01`, `57P02`, a closed socket) it asks once more,
-  on a fresh session because Npgsql emptied the pool when that one broke (the session setting,
-  above). Once: any other failure, or a second one, is the server's answer and fails the pass at
-  Error. Under `SingleDb` a tenant's pass meets the ended session earlier, in the tenant setting
+  ends the session the runner's locks share as well as those the pool holds idle, so when a
+  lock's first command learns its session was ended (`57P01`, `57P02`, a closed socket) it asks
+  once more, on a fresh session because Npgsql emptied the pool when that one broke (the session
+  setting, above). Once: any other failure, or a second one, is the server's answer and fails the
+  pass at Error. The locks an ended session held die with it, so **every** pass holding one there
+  runs unfenced until it ends — the price of one session for a runner's locks, paid only when the
+  server ends it. Under `SingleDb` a tenant's pass meets the ended session earlier, in the tenant setting
   its state read writes, which recovers on its own (the session setting, above).
-- **Passes take turns per connection pool.** The lock's connection and the pass's own come from
-  one pool (the tenant's connection string), so a pass needs two of its slots. The runner admits
-  at most `Maximum Pool Size / 2` passes at once per connection string, never fewer than one, and
-  the rest wait before their budget starts: jobs that all tick together would otherwise fill the
-  pool with locks, each waiting for a connection none frees. The turn returns with the lock, or
-  when the pass is abandoned, so a hung job costs its scope and lock and nobody else's turn. The
-  cap is the host's and is never raised for the jobs. Cluster-locked passes are not gated.
 - **A job runs in the install's default language, and so does a deferred item.** No request sets
   a culture on a loop or on a queue's consumer, so the runner sets `Language:Default` as
   `UseRequestLanguage` does on a request; `LanguageProvider` then seeds itself with "es" instead

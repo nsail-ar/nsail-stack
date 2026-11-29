@@ -34,7 +34,9 @@ sealed class BackgroundJobRunner : BackgroundService
     // reaches the backend with the job cut out of it and no alert could name what broke.
     readonly JobMeter _meter = new();
 
-    readonly PoolGate _pools = new();
+    // Per runner, never per process: a session holds its locks reentrantly, so two runners on one
+    // session would not fence each other.
+    readonly AdvisoryLocks _locks = new();
 
     readonly IServiceScopeFactory _scopes;
     readonly BackgroundJobs _jobs;
@@ -236,7 +238,6 @@ sealed class BackgroundJobRunner : BackgroundService
 
         AsyncServiceScope? scope = null;
         IAsyncDisposable? held = null;
-        IAsyncDisposable? slot = null;
         var timeout = _options.TimeoutOf(jobType.Name);
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
@@ -271,38 +272,31 @@ sealed class BackgroundJobRunner : BackgroundService
                 }
             }
 
+            // The budget covers the lock too: a sick database must not stretch the pass.
+            budget.CancelAfter(timeout);
+
             // Install-wide work under a mode that connects per tenant has no install database:
             // resolving the DbContext there is what throws, so it is not asked for, and the
             // lock sits on the maintenance database the roster is read from.
             var lockable = tenant is not null
                 || scope.Value.ServiceProvider.GetService<TenancyOptions>() is not { Connection: TenancyScope.Tenant };
 
-            // Before the budget starts: a pass waiting for its pool's turn has not begun, and
-            // the wait must not eat the time its work is given.
-            if (lockable)
-            {
-                slot = await _pools.Enter(scope.Value.ServiceProvider.GetService<DbContext>(), stoppingToken).ConfigureAwait(false);
-            }
-
-            // The budget covers the lock too: a sick database must not stretch the pass.
-            budget.CancelAfter(timeout);
-
-            var taken = lockable
+            held = lockable
                 ? await JobLock.TryTake(
+                        _locks,
                         scope.Value.ServiceProvider.GetService<DbContext>(),
                         jobType,
                         tenant?.Slug ?? string.Empty,
                         budget.Token)
                     .ConfigureAwait(false)
                 : await JobLock.TryTakeOnCluster(
+                        _locks,
                         scope.Value.ServiceProvider.GetService<TenantDatabases>(),
                         jobType,
                         budget.Token)
                     .ConfigureAwait(false);
 
-            held = taken;
-
-            if (taken is null)
+            if (held is null)
             {
                 // A sibling is doing this pass: the job is not overdue and not failing, and the
                 // outcome is its own so an alert can tell a replica that yields from one that
@@ -424,13 +418,6 @@ sealed class BackgroundJobRunner : BackgroundService
                         jobType.Name,
                         tenant.Slug);
                 }
-            }
-
-            // The turn goes back with the lock, or at once when the pass is abandoned: a job that
-            // ignores its token must not hold the pool's other jobs out for as long as it hangs.
-            if (slot is not null)
-            {
-                await slot.DisposeAsync().ConfigureAwait(false);
             }
 
             if (succeeded is { } outcome)

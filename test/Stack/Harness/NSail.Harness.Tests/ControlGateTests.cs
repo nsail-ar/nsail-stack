@@ -46,7 +46,7 @@ public class ControlGateTests
 
     public static IEnumerable<object[]> ControlMessages()
     {
-        return new[] { typeof(RestartHarness), typeof(PauseHarness), typeof(ResumeHarness), typeof(WakeHarness), typeof(TakeNewStories), typeof(RunJob) }
+        return new[] { typeof(RestartHarness), typeof(PauseHarness), typeof(ResumeHarness), typeof(WakeHarness), typeof(TakeNewStories), typeof(RunJob), typeof(StopJob) }
             .Select(t => new object[] { t });
     }
 

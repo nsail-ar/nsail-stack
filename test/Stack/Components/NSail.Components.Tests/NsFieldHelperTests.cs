@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.RegularExpressions;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
@@ -121,5 +122,22 @@ public sealed class NsFieldHelperTests : BunitContext, IAsyncLifetime
         var hint = Assert.Single(cut.FindAll(".ns-field-helper"));
 
         Assert.Contains("Elegí un paciente primero", hint.TextContent, StringComparison.Ordinal);
+    }
+
+    /// <summary>A word longer than the field (an address, a path) breaks inside the field's own
+    /// column rather than run past its edge: the box never draws wider than the field, so the
+    /// word is what gives. bUnit lays nothing out, so the break is read off the shipped
+    /// stylesheet; a sentence of ordinary words still breaks only between them, so nothing
+    /// breaks every word or clamps the box.</summary>
+    [Fact]
+    public void AWordLongerThanTheFieldBreaksInsideItsColumn()
+    {
+        var css = Regex.Replace(HouseStylesheet.Read(), @"/\*.*?\*/", "", RegexOptions.Singleline);
+
+        var rule = Regex.Match(css, @"(?:^|\})\s*\.ns-field-helper\s*\{(?<body>[^}]*)\}");
+
+        Assert.True(rule.Success, "ns-mud.css no longer carries a rule for '.ns-field-helper'.");
+        Assert.Matches(@"overflow-wrap:\s*anywhere;", rule.Groups["body"].Value);
+        Assert.DoesNotMatch(@"word-break|white-space|overflow:|text-overflow|width", rule.Groups["body"].Value);
     }
 }

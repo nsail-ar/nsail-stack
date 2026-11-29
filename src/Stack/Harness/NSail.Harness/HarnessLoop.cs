@@ -87,6 +87,9 @@ public sealed class HarnessLoop(
     // The board's clock against this machine's: a touch this close after the ending is the ending's own actions.
     internal static readonly TimeSpan SettleSkew = TimeSpan.FromMinutes(1);
     readonly CancellationTokenSource _jobsStop = new();
+    // Each running job's own stop, linked to the host's, and the jobs a hand stopped with the moment it did.
+    readonly ConcurrentDictionary<string, CancellationTokenSource> _stops = new();
+    readonly ConcurrentDictionary<string, DateTimeOffset> _handStopped = new();
     Pass? _last;
     string? _paused = state.Paused;
     DateTimeOffset? _quotaUntil = state.QuotaUntil;
@@ -236,6 +239,25 @@ public sealed class HarnessLoop(
             Persist();
         }
         log.LogInformation("resumed: the shared step passes again");
+    }
+
+    // A hand's stop of one running job: it is cancelled as the host's stop cancels it, and ends as `stopped`
+    // with the moment said. False where no running job has that id.
+    public bool Stop(string id)
+    {
+        if (!_running.TryGetValue(id, out var running)) return false;
+        var now = DateTimeOffset.UtcNow;
+        _handStopped.TryAdd(id, now);
+        log.LogWarning("{Item} [{Id}] stopped by a hand at {At:HH:mm} UTC", running.Item, id, now);
+        try
+        {
+            _stops.GetOrAdd(id, _ => CancellationTokenSource.CreateLinkedTokenSource(_jobsStop.Token)).Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+        return true;
     }
 
     // A deploy's restart: the host stops by itself the moment the last job ends, for whatever
@@ -842,6 +864,12 @@ public sealed class HarnessLoop(
             Unsettle(snapshot.Issues);
             Planned(plan.Items, started);
             var runnable = plan.Items.Where(i => !BackedOff(i) && !WalkedSinceCut(i, snapshot.LastCutAt) && !Settled(i, snapshot.Issues) && (TakeNew || !StartsStory(i)));
+            var runningItems = _running.Values.Select(r => r.Item).ToList();
+            if (plan.Items.Any(i => HeldBySuite(i, runningItems, _workers)))
+            {
+                runnable = runnable.Where(i => !HeldBySuite(i, runningItems, _workers));
+                plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
+            }
             NoteAndon(plan.Andon);
             var stood = NoteStill(plan, started);
             // Past the agent's quota wall only the agents stop: gates, builds and releases go on.
@@ -852,6 +880,12 @@ public sealed class HarnessLoop(
             if (drainBy is { } by) runnable = runnable.Where(i => DrainTakes(DateTimeOffset.UtcNow, LimitOf(i), by));
             var open = Paused is null || drainBy is not null;
             var take = open && !saturated ? Capacity.Pick(runnable, InUse(), limits, WorkerMax(), RunningByWorker()) : [];
+            // A suite this pass starts holds the gates it would start beside it, as a running one does.
+            if (take.Any(i => HeldBySuite(i, take, _workers)))
+            {
+                take = take.Where(i => !HeldBySuite(i, take, _workers)).ToList();
+                if (!plan.Notes.Contains(GatesElsewhere)) plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
+            }
             var startedNow = new List<string>();
             if (o.Mode == HarnessMode.Live)
             {
@@ -894,6 +928,26 @@ public sealed class HarnessLoop(
     {
         if (o.Saturated(reading) is not { } why) return (plan, false);
         return (plan with { Notes = [.. plan.Notes, $"machine saturated ({why}) — no new job starts"] }, true);
+    }
+
+    // A machine whose release suite runs starts no gate, a PR's or main's: a gate is granted no build
+    // turn while a suite holds or awaits one (BuildLeases), so one started here would wait the whole
+    // suite out holding its story's lock and a slot, while a machine with no suite gates it at once.
+    // The gate stays in the plan for those machines. A suite job is a release whose worker runs a
+    // suite, a command or the integration check (ReleaseJob.HasSuite, the step that takes
+    // BuildTurn.Suite); a cut that only presses a workflow ends in seconds and holds nothing back.
+    internal const string GatesElsewhere = "a suite holds the build turns here — gates go to another machine";
+
+    internal static bool HeldBySuite(WorkItem item, IEnumerable<WorkItem> beside, IReadOnlyList<Worker> workers)
+    {
+        return item.Kind is WorkKind.Gate or WorkKind.Main && beside.Any(b => RunsSuite(b, workers));
+    }
+
+    internal static bool RunsSuite(WorkItem item, IReadOnlyList<Worker> workers)
+    {
+        return item.Kind == WorkKind.Release
+            && workers.FirstOrDefault(w => w.Name == item.Worker)?.Options is { } o
+            && (o.Command is not null || o.Suite is not null || o.Integration);
     }
 
     // The Starting chores of the items that fit this pass: an item not started (paused, over capacity,
@@ -1222,9 +1276,10 @@ public sealed class HarnessLoop(
         var stopped = false;
         var shared = false;
         var machine = false;
+        var stop = _stops.GetOrAdd(running.Id, _ => CancellationTokenSource.CreateLinkedTokenSource(_jobsStop.Token));
         try
         {
-            var result = await job.Run(running.Slot, running.LogPath, _jobsStop.Token);
+            var result = await job.Run(running.Slot, running.LogPath, stop.Token);
             outcome = result.Summary;
             ended = result;
             if (running.Item is { Kind: WorkKind.Qa, Story: { } walked })
@@ -1284,10 +1339,10 @@ public sealed class HarnessLoop(
         catch (SharedStepException e)
         {
             // A host that is stopping does not pause: the job ends as the stop it is.
-            if (_jobsStop.IsCancellationRequested)
+            if (stop.IsCancellationRequested)
             {
                 stopped = true;
-                outcome = "stopped with the host";
+                outcome = StopOutcome(running.Id);
             }
             else
             {
@@ -1302,11 +1357,11 @@ public sealed class HarnessLoop(
             }
         }
         // The host's stop is asked, not a fault: nothing is said on the story; it goes back as a break puts it.
-        catch (OperationCanceledException) when (_jobsStop.IsCancellationRequested)
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             stopped = true;
-            outcome = "stopped with the host";
-            log.LogInformation("{Item} stopped with the host", running.Item);
+            outcome = StopOutcome(running.Id);
+            log.LogInformation("{Item} {Outcome}", running.Item, outcome);
             if (story is { } n)
             {
                 await LockLabelOff(running.Item, n);
@@ -1345,7 +1400,7 @@ public sealed class HarnessLoop(
                 var o = options.Value;
                 var kind = running.Item.Kind.ToString().ToLowerInvariant();
                 var twice = false;
-                if (!_jobsStop.IsCancellationRequested)
+                if (!stop.IsCancellationRequested)
                 {
                     await Quietly(async () =>
                     {
@@ -1374,6 +1429,8 @@ public sealed class HarnessLoop(
             workspace.Give(running.Slot);
             _running.TryRemove(running.Id, out _);
             _sailing.TryRemove(running.Id, out _);
+            if (_stops.TryRemove(running.Id, out var done)) done.Dispose();
+            _handStopped.TryRemove(running.Id, out _);
         }
         var ending = provider ? ProviderResult : stopped ? StoppedResult : shared ? SharedResult : machine ? MachineResult : ended is null ? "broke" : ended.Quiet ? "quiet" : ended.Failed ? "failed" : "ok";
         metrics.JobEnded(running.Item.Kind.ToString().ToLowerInvariant(), ending is "broke" or ProviderResult or StoppedResult or SharedResult or MachineResult ? ending : "ok");
@@ -1390,6 +1447,11 @@ public sealed class HarnessLoop(
         log.LogInformation("✓ {Item} [{Id}]: {Outcome}", running.Item, running.Id, outcome);
         StopIfDrained();
         Wake();
+    }
+
+    string StopOutcome(string id)
+    {
+        return _handStopped.TryRemove(id, out var at) ? $"stopped by a hand at {at:HH:mm} UTC" : "stopped with the host";
     }
 
     // The head a round's PR stands at now, when it is no longer the one the pass planned the round on.

@@ -95,7 +95,7 @@ public sealed class AdvisoryLock : IAsyncDisposable
     // The server ended the session (57P01 an administrator's terminate, 57P02 a crash), or the
     // socket under it is already closed. Not NpgsqlException.IsTransient: that also answers a
     // timeout, which is a sick server and not a dead session.
-    static bool Ended(Exception exception)
+    internal static bool Ended(Exception exception)
     {
         return exception switch
         {
@@ -127,7 +127,7 @@ public sealed class AdvisoryLock : IAsyncDisposable
 
     // FNV-1a, not string.GetHashCode: .NET randomizes that one per process, and the whole
     // point of this key is that two processes asking for one thing ask for the same lock.
-    static long KeyOf(string key)
+    internal static long KeyOf(string key)
     {
         var hash = 14695981039346656037UL;
 

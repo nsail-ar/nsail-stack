@@ -253,13 +253,19 @@ public sealed class JobContext(
         return here;
     }
 
-    // The project's preparation commands, run in a fresh checkout before a seat starts there.
+    // The project's preparation commands, run in a fresh checkout before a seat starts there. One that
+    // fails is the machine's fault: the seat would start without what it prepares, on every story.
     public async Task Prepare(string dir, IDictionary<string, string> env, TextWriter log)
     {
         var here = CommandEnv(dir, env);
         foreach (var command in Options.Prepare)
         {
-            await Commands.Run(command, [], Options, dir, here, TimeSpan.FromMinutes(10), log);
+            var prepared = await Commands.Run(command, [], Options, dir, here, TimeSpan.FromMinutes(10), log);
+            if (prepared.Failure() is { } failure)
+            {
+                await log.WriteLineAsync($"prepare {command} failed ({failure})");
+                throw new WorkspaceFault($"prepare {command}", new InvalidOperationException(failure));
+            }
         }
     }
 
