@@ -10,6 +10,8 @@ using NSail.Harness.Watching;
 namespace NSail.Harness.Tests;
 
 // What a restart keeps (the pause, take-new, the quota wall) and what a torn state file costs (nothing).
+// In JobLimitTests' collection: a restart sets the process's Environment.ExitCode, which both classes set and read.
+[Collection(nameof(JobLimitTests))]
 public sealed class StateFileTests : IDisposable
 {
     readonly string _root = Directory.CreateTempSubdirectory("harness-state").FullName;

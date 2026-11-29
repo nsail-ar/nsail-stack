@@ -6,19 +6,27 @@ namespace NSail.Harness.Planning;
 // The turns for local builds, a machine's second scarce resource after the AI's requests. A lane
 // holds an agent slot for its whole voyage but a build turn only while a `dotnet` compiles (a
 // run's or a watch's build, not its app), so the CPU is rationed where it is spent. When a turn frees, it goes to the WAITER OF
-// HIGHEST PRIORITY (the lowest rank, the planner's order), never to the one that asked first.
+// HIGHEST PRIORITY (the lowest rank, the planner's order, then arrival), never to the one that asked first, except
+// that a holder waiting longer than Aged goes before every one that has not, oldest first: a lane of the lowest rank
+// is not starved by a steady line of gates while its seat burns its time. A holder's age runs from its first
+// unanswered ask, not from this one: a seat's shell cuts a `dotnet` that waits too long, and its retry keeps the age.
 // A release's suite holds its turn alone against the gates, whatever the repository's Build names: its
 // browser timing bounds assume a machine no full build is starving, and a gate's clock starts at its
 // turn. No gate is granted while a suite holds or awaits a turn, and a suite waits only for the turns
 // gates already hold. Lanes are never held back.
 public sealed class BuildLeases(int limit)
 {
+    // Shorter than a gate on a busy machine, so an aged waiter takes the next turn a gate frees.
+    public static readonly TimeSpan Aged = TimeSpan.FromMinutes(15);
 
-    sealed record Waiter(int Rank, long Seq, string Holder, BuildTurn Turn, TaskCompletionSource<BuildLease> Grant);
+    sealed record Waiter(int Rank, long Seq, DateTimeOffset At, string Holder, BuildTurn Turn, TaskCompletionSource<BuildLease> Grant);
 
     readonly Lock _gate = new();
     readonly List<Waiter> _waiting = [];
     readonly Dictionary<Guid, (BuildLease Lease, BuildTurn Turn)> _held = [];
+    // Since when each holder has asked without being granted: kept when a wait is cancelled, cleared by a grant or
+    // ReleaseHolder.
+    readonly Dictionary<string, DateTimeOffset> _since = [];
     long _seq;
 
     // A plan change moves it: a lower limit revokes nothing (turns held run out), a higher one
@@ -31,7 +39,7 @@ public sealed class BuildLeases(int limit)
             lock (_gate)
             {
                 _limit = Math.Max(1, value);
-                Grant();
+                Grant(DateTimeOffset.UtcNow);
             }
         }
     }
@@ -65,14 +73,16 @@ public sealed class BuildLeases(int limit)
     }
 
     // A lower rank is more urgent. Cancelling the wait gives up the place in line.
-    public async Task<BuildLease> Acquire(string holder, int rank, BuildTurn turn, CancellationToken ct)
+    public async Task<BuildLease> Acquire(string holder, int rank, BuildTurn turn, CancellationToken ct, DateTimeOffset? now = null)
     {
+        var at = now ?? DateTimeOffset.UtcNow;
         Waiter w;
         lock (_gate)
         {
-            w = new Waiter(rank, _seq++, holder, turn, new TaskCompletionSource<BuildLease>(TaskCreationOptions.RunContinuationsAsynchronously));
+            w = new Waiter(rank, _seq++, at, holder, turn, new TaskCompletionSource<BuildLease>(TaskCreationOptions.RunContinuationsAsynchronously));
+            _since.TryAdd(holder, at);
             _waiting.Add(w);
-            Grant();
+            Grant(at);
         }
 
         await using var reg = ct.Register(() =>
@@ -82,7 +92,7 @@ public sealed class BuildLeases(int limit)
                 if (_waiting.Remove(w))
                 {
                     w.Grant.TrySetCanceled(ct);
-                    Grant();
+                    Grant(DateTimeOffset.UtcNow);
                 }
             }
         });
@@ -90,7 +100,8 @@ public sealed class BuildLeases(int limit)
     }
 
     // A lane killed mid-build never gives its turn back: no job outlasts its step's minutes, so a
-    // turn older than the longest one is dead and goes back to the line.
+    // turn older than the longest one is dead and goes back to the line. A holder's age outlives its
+    // waits by Aged twice over at most: one that neither waits nor holds by then died without ReleaseHolder.
     public int Sweep(TimeSpan olderThan, DateTimeOffset? now = null)
     {
         var at = now ?? DateTimeOffset.UtcNow;
@@ -98,43 +109,55 @@ public sealed class BuildLeases(int limit)
         {
             var stale = _held.Values.Where(h => at - h.Lease.At > olderThan).Select(h => h.Lease.Id).ToList();
             foreach (var id in stale) _held.Remove(id);
-            if (stale.Count > 0) Grant();
+            var gone = _since.Where(e => at - e.Value > 2 * Aged && !_waiting.Any(w => w.Holder == e.Key) && !_held.Values.Any(h => h.Lease.Holder == e.Key))
+                .Select(e => e.Key).ToList();
+            foreach (var holder in gone) _since.Remove(holder);
+            if (stale.Count > 0) Grant(at);
             return stale.Count;
         }
     }
 
-    public int ReleaseHolder(string holder)
+    public int ReleaseHolder(string holder, DateTimeOffset? now = null)
     {
         lock (_gate)
         {
+            _since.Remove(holder);
             var gone = _held.Values.Where(h => h.Lease.Holder == holder).Select(h => h.Lease.Id).ToList();
             foreach (var id in gone) _held.Remove(id);
-            if (gone.Count > 0) Grant();
+            if (gone.Count > 0) Grant(now ?? DateTimeOffset.UtcNow);
             return gone.Count;
         }
     }
 
-    public bool Release(Guid id)
+    public bool Release(Guid id, DateTimeOffset? now = null)
     {
         lock (_gate)
         {
             var had = _held.Remove(id);
-            Grant();
+            Grant(now ?? DateTimeOffset.UtcNow);
             return had;
         }
     }
 
-    void Grant()
+    // Aging orders who is next; Grantable still decides what may be granted beside what.
+    void Grant(DateTimeOffset at)
     {
         while (_held.Count < _limit)
         {
-            var next = _waiting.OrderBy(x => x.Rank).ThenBy(x => x.Seq).FirstOrDefault(Grantable);
+            var next = _waiting.OrderBy(x => Order(x, at)).FirstOrDefault(Grantable);
             if (next is null) return;
             _waiting.Remove(next);
-            var lease = new BuildLease(Guid.NewGuid(), next.Holder, DateTimeOffset.UtcNow);
+            _since.Remove(next.Holder);
+            var lease = new BuildLease(Guid.NewGuid(), next.Holder, at);
             _held[lease.Id] = (lease, next.Turn);
             next.Grant.TrySetResult(lease);
         }
+    }
+
+    (int Aged, long Key, long Seq) Order(Waiter w, DateTimeOffset at)
+    {
+        var since = _since.GetValueOrDefault(w.Holder, w.At);
+        return at - since > Aged ? (0, since.UtcTicks, w.Seq) : (1, w.Rank, w.Seq);
     }
 
     bool Grantable(Waiter w)

@@ -34,6 +34,10 @@ sealed class BackgroundJobRunner : BackgroundService
     // reaches the backend with the job cut out of it and no alert could name what broke.
     readonly JobMeter _meter = new();
 
+    // Per runner, never per process: a session holds its locks reentrantly, so two runners on one
+    // session would not fence each other.
+    readonly AdvisoryLocks _locks = new();
+
     readonly IServiceScopeFactory _scopes;
     readonly BackgroundJobs _jobs;
     readonly ILogger<BackgroundJobRunner> _logger;
@@ -279,12 +283,14 @@ sealed class BackgroundJobRunner : BackgroundService
 
             held = lockable
                 ? await JobLock.TryTake(
+                        _locks,
                         scope.Value.ServiceProvider.GetService<DbContext>(),
                         jobType,
                         tenant?.Slug ?? string.Empty,
                         budget.Token)
                     .ConfigureAwait(false)
                 : await JobLock.TryTakeOnCluster(
+                        _locks,
                         scope.Value.ServiceProvider.GetService<TenantDatabases>(),
                         jobType,
                         budget.Token)

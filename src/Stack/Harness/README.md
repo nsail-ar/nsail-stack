@@ -260,11 +260,12 @@ the files it leaves.
     the pill, `harness.jobs{outcome=provider}`), its outcome `rate limited — <call>, retry in <wait>`,
     `provider failed — <status> <call>`, `provider failed — timed out <call>` or
     `provider failed — connection lost <call>`. A bare 403 or a 404 is
-    an answer, and breaks. A job the host's stop cancels is not a break either: its result is `stopped`
+    an answer, and breaks. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
     (`harness.jobs{outcome=stopped}`), nothing is said on its story, and the story goes back as a
     break's does. Nor is a job whose workspace this machine cannot prepare (`Workspace.Prepare`: the
     shared clone's branch sweep or `worktree add`, the slot's checkout, reset or clean, and the reset of
-    a job's dossier, out folder or run folder, `reset <folder>`; the mirror's
+    a job's dossier, out folder or run folder, `reset <folder>`; a `Harness:Prepare` command that exits
+    non-zero or times out, `prepare <command>`, before any seat or plugin install; the mirror's
     clone, config and fetch pause the harness instead, below), as the fault is the machine's and breaks every story its worker takes: nothing is said on
     any story or PR, the story goes back as a break's does, and that worker starts no job on this
     machine for the break's back-off, whatever the story; other workers, and the worker on other
@@ -333,7 +334,16 @@ the files it leaves.
   (`BuildTurn`), whatever the repository's `Build` names: its browser timing bounds assume a machine
   no full build is starving, and a gate's clock starts at its turn. No
   gate is granted while a suite holds or awaits a turn, a suite waits only for the turns gates
-  already hold, and a lane's turn is never held back for either.
+  already hold, and a lane's turn is never held back for either. So a machine whose release suite
+  runs (a cut with a `Suite`, a `Command` or the `Integration` check) starts no gate, a PR's or
+  main's: one started there would wait the whole suite out holding its story's lock and a slot. The
+  gate stays in the plan for a machine with no suite running, and the plan's notes say why
+  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back.
+  A freed turn goes to the most urgent waiter (the planner's rank, then arrival), except that one in line
+  longer than `BuildLeases.Aged` goes before every waiter that has not, oldest first, so a lane of the
+  lowest rank is not starved by a line of gates. A holder's age runs from its first unanswered ask, so a
+  `dotnet` its seat's shell cut and asked again keeps it; a grant or the job's end clears it. Aging
+  reorders who is next, never what the suite's rule lets be granted beside what.
   A build turn whose holder died returns to the line once older than the longest step the machine's
   enabled workers run (a main gate counts twice its minutes) plus ten.
   A lane waits for a build turn at every `dotnet` that compiles (`build`, `test`, `publish`,
@@ -508,7 +518,7 @@ is read last, so it outranks the command line.
 
 The API is the Sdk's messages, under `/api/harness/` — browsable at `/scalar`, described at
 `/openapi/v1.json`: the status and last pass, the jobs and build turns, pause/resume/wake,
-new stories on or off (`status` also says what runs: `Version`, the harness's build, and `HostVersion`, its host's), a job sent by hand (`POST runs {"kind":"Dev","story":N}`), the build
+new stories on or off (`status` also says what runs: `Version`, the harness's build, and `HostVersion`, its host's), a job sent by hand (`POST runs {"kind":"Dev","story":N}`), one running job stopped by hand (`POST runs/{id}/stop`: cancelled as the host's stop cancels it, result `stopped`, outcome `stopped by a hand at HH:mm UTC`, its story back as a break puts it with no `stalled` and no round counted, its lock released, what it committed pushed; an id not running is a 404 and nothing else is touched), the build
 turns the lanes' shim takes and gives back, and the crew's count (`stats?range=`). For a browser:
 `GET /` is the status page (`?range=24h|7d|30d`: the crew's jobs by role as plain SVG, their
 outcomes and times, the agent's quota and the rework, then what runs, ten rows of the plan and of

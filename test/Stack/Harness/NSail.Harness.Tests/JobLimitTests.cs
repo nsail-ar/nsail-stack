@@ -461,6 +461,58 @@ public sealed class JobLimitTests : IDisposable
         Assert.Equal(0, _lifetime.Stops);
     }
 
+    async Task<(Task<JobRecord> Ended, string Id)> Running(Waits job)
+    {
+        var id = $"job-{Guid.NewGuid():N}";
+        var running = new RunningJob(id, job.Item, 1, DateTimeOffset.UtcNow, Path.Combine(_root, $"{id}.log"));
+        Running()[id] = running;
+        var ended = Task.Run(async () =>
+        {
+            await _loop.Sail(job, running);
+            return _history.Jobs().Last(j => j.Id == id && j.Ended is not null);
+        });
+        await job.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        return (ended, id);
+    }
+
+    [Fact]
+    public async Task AHandStopsOneDevJobAndItsStoryGoesBackWithNothingSaidOrCounted()
+    {
+        var other = await Running(new Waits(new WorkItem(WorkKind.Dev, 7, null, "rest", "rest", Worker: "dev")));
+        _board.Add(7, stage: Stages.InProgress, labels: [Labels.Claimed]);
+        var (ended, id) = await Running(new Waits(Dev()));
+
+        Assert.True(_loop.Stop(id));
+        var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HarnessLoop.StoppedResult, record.Result);
+        Assert.StartsWith("stopped by a hand at ", record.Outcome);
+        Assert.EndsWith(" UTC", record.Outcome);
+        Assert.Empty(_board.Cards[Story].Comments);
+        Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
+        Assert.DoesNotContain(Labels.Claimed, _board.Cards[Story].Labels);
+        Assert.Equal(Stages.Ready, _board.Cards[Story].Stage);
+        Assert.Equal(new[] { Story }, _locks.Released);
+        Assert.False(_loop.Stop(id));
+        Assert.False(_loop.Stop("no-such-job"));
+        Assert.Contains(other.Id, Running().Keys);
+        Assert.False(other.Ended.IsCompleted);
+        Assert.True(_loop.Stop(other.Id));
+        await other.Ended.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public async Task AHandStopsAGateJobAndItsLockIsReleased()
+    {
+        var (ended, id) = await Running(new Waits(new WorkItem(WorkKind.Gate, Story, 9, "gate", "no gate at this head", Worker: "verify-pr")));
+
+        Assert.True(_loop.Stop(id));
+        var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HarnessLoop.StoppedResult, record.Result);
+        Assert.Equal(new[] { Story }, _locks.Released);
+    }
+
     ConcurrentDictionary<string, RunningJob> Running()
     {
         return (ConcurrentDictionary<string, RunningJob>)typeof(HarnessLoop).GetField("_running", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(_loop)!;

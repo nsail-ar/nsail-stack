@@ -22,6 +22,7 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
     IHandler<WakeHarness>,
     IHandler<TakeNewStories>,
     IHandler<RunJob, string>,
+    IHandler<StopJob>,
     IHandler<AcquireBuildLease, Guid>,
     IHandler<ReleaseBuildLease>,
     IHandler<GetAffected, AffectedWork>
@@ -128,6 +129,12 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
             throw (BusinessException)BusinessProblem.RuleViolation("harness.run.fork", "A PR whose head lives in another repository is never gated or reviewed.");
         }
         return await loop.Force(item) ?? throw (BusinessException)BusinessProblem.InvalidState("no free slot, or the story is locked");
+    }
+
+    public Task Handle(StopJob message, CancellationToken cancellationToken = default)
+    {
+        if (!loop.Stop(message.Id)) throw (BusinessException)BusinessProblem.NotFound("RunningJob", message.Id);
+        return Task.CompletedTask;
     }
 
     public async Task<Guid> Handle(AcquireBuildLease message, CancellationToken cancellationToken = default)
