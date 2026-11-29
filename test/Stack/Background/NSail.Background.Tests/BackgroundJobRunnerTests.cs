@@ -181,6 +181,7 @@ public sealed class BackgroundJobRunnerTests
         typeof(double), typeof(decimal), typeof(char), typeof(string), typeof(object),
         typeof(Guid), typeof(DateTime), typeof(TimeSpan), typeof(DateTimeOffset), typeof(Uri),
     ];
+
     [Fact]
     public async Task A_job_runs_again_on_its_next_tick()
     {

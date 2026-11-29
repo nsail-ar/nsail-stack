@@ -88,9 +88,9 @@ The runners read three things from the host:
 - A pass holds a Postgres advisory lock per job and tenant until the pass ends (an abandoned one,
   until it does). The runner's locks share one connection per connection string (`AdvisoryLocks`)
   while any is held, so however many jobs a host composes, its locks cost one connection of the
-  pool its jobs draw from and never the connections the jobs wait for. The key names the job by its full type name, so two
-  kits' jobs of one simple name are two jobs; config, logs and metrics keep the simple name. A
-  second replica over the same database skips a pass that overlaps it: counted `skipped`, not
+  pool its jobs draw from and never the connections the jobs wait for. The key names the job by
+  its full type name, so two kits' jobs of one simple name are two jobs; config, logs and metrics
+  keep the simple name. A second replica over the same database skips a pass that overlaps it: counted `skipped`, not
   failed, and the job is not overdue for it. The lock fences overlap only — replicas tick on their
   own clocks, so a job still runs once per replica per interval. Install-wide work under a
   per-tenant connection locks on the cluster's maintenance database, under a key of the cell's
@@ -100,7 +100,8 @@ The runners read three things from the host:
   pass. A pooled session the server already ended (a restart, a terminate) does not cost the pass:
   Npgsql empties the pool when that session breaks, and the lock asks once more on a fresh one.
   Any other failure, or a second one, fails the pass at Error. The locks a session held die with
-  it, so a pass mid-flight when its session ends is unfenced until it ends.
+  it, so every pass holding one on the runner's shared session when it ends is unfenced until it
+  ends.
 
 **Deferred work** (`DeferredWork`):
 

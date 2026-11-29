@@ -47,6 +47,15 @@ public class GatePlannerTests
         Assert.Empty(Lines(new Fixture().Story(1, "In-Progress").Pr(1, 10, gate: CiState.Pending)));
     }
 
+    // A gate wears no label: another harness's is seen by its lock alone.
+    [Fact]
+    public void AStoryAnotherHarnessHoldsIsNotPlannedAndTheNextTakesItsTurn()
+    {
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10).Story(2, "In-Progress").Pr(2, 20).Story(3, "Ready").HeldBy(1, "sw").HeldBy(3, "sw");
+
+        Assert.Equal(["gate PR #20 (story #2)"], Lines(f));
+    }
+
     [Fact]
     public void AConflictGoesStraightToARoundWithoutAGate()
     {

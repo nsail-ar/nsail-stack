@@ -641,6 +641,11 @@ height, honest wrap, nothing laid out over anything — and the row it grows pay
   empty line open beside the very message it stepped aside for. It costs no movement either —
   `.mud-input-helper-text` and `Typo.caption` are the same `.75rem/1.66` box at the same 3px
   offset, so a one-line refusal lands exactly where the hint stood.
+- **A hint's word longer than its field breaks inside the field's column.** `.ns-field-helper`
+  is `overflow-wrap: anywhere`, so an address or a path — often the one example the hint exists
+  to show — reads whole inside the field rather than run past its edge into its neighbour or the
+  panel's clip; a sentence of ordinary words still breaks only between them. The box never
+  widens to hold the word: wider than the field is the reading the zone refuses.
 - **Whoever posts into the store words it from the same ladder.** `NsDataAnnotationsValidator`
   is not the only one: a component holding a model the form's own validator does not reach
   (`ProductTypeEditor`, a product type's tab) validates it itself and adds to a
