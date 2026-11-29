@@ -341,8 +341,9 @@ the files it leaves.
   (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back.
   A freed turn goes to the most urgent waiter (the planner's rank, then arrival), except that one in line
   longer than `BuildLeases.Aged` goes before every waiter that has not, oldest first, so a lane of the
-  lowest rank is not starved by a line of gates. Aging reorders who is next, never what the suite's rule
-  lets be granted beside what.
+  lowest rank is not starved by a line of gates. A holder's age runs from its first unanswered ask, so a
+  `dotnet` its seat's shell cut and asked again keeps it; a grant or the job's end clears it. Aging
+  reorders who is next, never what the suite's rule lets be granted beside what.
   A build turn whose holder died returns to the line once older than the longest step the machine's
   enabled workers run (a main gate counts twice its minutes) plus ten.
   A lane waits for a build turn at every `dotnet` that compiles (`build`, `test`, `publish`,
