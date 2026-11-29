@@ -34,6 +34,8 @@ sealed class BackgroundJobRunner : BackgroundService
     // reaches the backend with the job cut out of it and no alert could name what broke.
     readonly JobMeter _meter = new();
 
+    readonly PoolGate _pools = new();
+
     readonly IServiceScopeFactory _scopes;
     readonly BackgroundJobs _jobs;
     readonly ILogger<BackgroundJobRunner> _logger;
@@ -234,6 +236,7 @@ sealed class BackgroundJobRunner : BackgroundService
 
         AsyncServiceScope? scope = null;
         IAsyncDisposable? held = null;
+        IAsyncDisposable? slot = null;
         var timeout = _options.TimeoutOf(jobType.Name);
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
@@ -268,16 +271,24 @@ sealed class BackgroundJobRunner : BackgroundService
                 }
             }
 
-            // The budget covers the lock too: a sick database must not stretch the pass.
-            budget.CancelAfter(timeout);
-
             // Install-wide work under a mode that connects per tenant has no install database:
             // resolving the DbContext there is what throws, so it is not asked for, and the
             // lock sits on the maintenance database the roster is read from.
             var lockable = tenant is not null
                 || scope.Value.ServiceProvider.GetService<TenancyOptions>() is not { Connection: TenancyScope.Tenant };
 
-            held = lockable
+            // Before the budget starts: a pass waiting for its pool's turn has not begun, and
+            // the wait must not eat the time its work is given.
+            if (lockable)
+            {
+                slot = await _pools.Enter(scope.Value.ServiceProvider.GetService<DbContext>(), stoppingToken).ConfigureAwait(false);
+                held = slot;
+            }
+
+            // The budget covers the lock too: a sick database must not stretch the pass.
+            budget.CancelAfter(timeout);
+
+            var taken = lockable
                 ? await JobLock.TryTake(
                         scope.Value.ServiceProvider.GetService<DbContext>(),
                         jobType,
@@ -290,7 +301,12 @@ sealed class BackgroundJobRunner : BackgroundService
                         budget.Token)
                     .ConfigureAwait(false);
 
-            if (held is null)
+            if (taken is not null)
+            {
+                held = new PoolGate.Together(taken, slot);
+            }
+
+            if (taken is null)
             {
                 // A sibling is doing this pass: the job is not overdue and not failing, and the
                 // outcome is its own so an alert can tell a replica that yields from one that
