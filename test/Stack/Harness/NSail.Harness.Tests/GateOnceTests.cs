@@ -41,7 +41,7 @@ public class GateOnceTests
     }
 
     // One harness's gate job on the shared thread. Its machine has no workspace: a job that builds throws.
-    static (GateJob Job, DevJobRunTests.Lines Log) Gate(OneThread repo, string machine)
+    static (GateJob Job, DevJobRunTests.Lines Log) Gate(OneThread repo, string machine, string title = "a story")
     {
         var options = new HarnessOptions
         {
@@ -50,7 +50,9 @@ public class GateOnceTests
             Workers = { ["verify-pr"] = new WorkerOptions { Type = "Verify", Minutes = 45 } },
         };
         var log = new DevJobRunTests.Lines();
-        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace>(),
+        var board = new MemoryBoard();
+        board.Add(4237, title, stage: "In Progress");
+        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace>(),
             new NoAgent(), options, [], log, new BuildLeases(1))
         {
             Pressure = new FixedPressure(null),
@@ -61,6 +63,32 @@ public class GateOnceTests
     static Task<JobOutcome> Judge(GateJob job, ShellResult result, DevJobRunTests.Lines log)
     {
         return job.Judge(Pr, Sha, Main, "/w/slots/slot-1", result, log, CancellationToken.None);
+    }
+
+    // A red that is all main's own waits for main to move — but main moves by its red story's PR: that
+    // one's red is its round, or it would wait for itself while main holds a red it does not carry yet.
+    [Fact]
+    public async Task ARedOnlyWhereMainIsRedWaitsUnlessThePrIsTheFixOfThatRed()
+    {
+        const string main = "5ad5ad5ad5ad5ad5";
+        var red = new ShellResult(1, "  Failed NSail.A.T.One [57 ms]\n", TimedOut: false);
+        MainGateJob.FoundRed(main, GateJob.FailureSet(red.Output, "/w/slots/slot-1"));
+
+        var other = new OneThread();
+        var (waits, waitsLog) = Gate(other, "box-b");
+        var waited = await waits.Judge(Pr, Sha, main, "/w/slots/slot-1", red, waitsLog, CancellationToken.None);
+
+        Assert.True(waited.Idle);
+        Assert.Contains(Markers.GateWaits(Sha, main), Assert.Single(other.Said).Body);
+        Assert.Equal((Sha, "pending"), Assert.Single(other.Statuses));
+
+        var fix = new OneThread();
+        var (own, ownLog) = Gate(fix, "box-b", "CI red on main: NSail.A.T.Two");
+        var judged = await own.Judge(Pr, Sha, main, "/w/slots/slot-1", red, ownLog, CancellationToken.None);
+
+        Assert.True(judged.Failed);
+        Assert.Contains(Markers.Gate(false, Sha), Assert.Single(fix.Said).Body);
+        Assert.Equal((Sha, "failure"), Assert.Single(fix.Statuses));
     }
 
     [Fact]

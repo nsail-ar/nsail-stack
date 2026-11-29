@@ -120,6 +120,12 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return await Judge(prNumber, sha, main, dir, result, log, ct);
     }
 
+    // Whether the PR is the fix of a red main: its story is one main's gate filed.
+    async Task<bool> FixesMain(CancellationToken ct)
+    {
+        return Item.Story is { } story && (await ctx.Board.Story(story, ct)).Title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal);
+    }
+
     // What a run says of the head. A clock run out on a machine the kernel reports saturated is the
     // machine's, once per head: said as infrastructure (no verdict, no status) and gated again after
     // the backoff. Any other run out of time with nothing red is red by time alone (OutOfTime).
@@ -139,8 +145,10 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         var failures = FailureSet(result.Output, dir);
         if (result.TimedOut && failures.Count == 0) return await OutOfTime(prNumber, sha, result.Output, log, ct);
-        // A red that is all main's own is not the PR's round: it waits for main to move.
-        if (MainGateJob.RedAt(main) is { } mains && failures.Count > 0 && failures.IsSubsetOf(mains))
+        // A red that is all main's own is not the PR's round: it waits for main to move. The red-main
+        // story's own PR is the one that moves it: main's red is its work, whatever part of it the PR
+        // already carries, so its red is its round.
+        if (MainGateJob.RedAt(main) is { } mains && failures.Count > 0 && failures.IsSubsetOf(mains) && !await FixesMain(ct))
         {
             return await Waits(prNumber, sha, main, log, ct);
         }

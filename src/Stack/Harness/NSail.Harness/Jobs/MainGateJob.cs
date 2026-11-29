@@ -64,7 +64,7 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         if (ok) return await Green(head, dir, ct);
 
         var why = result.TimedOut ? "timed out" : "red";
-        Reds[head] = result.TimedOut ? new HashSet<string>() : GateJob.FailureSet(result.Output, dir);
+        FoundRed(head, result.TimedOut ? new HashSet<string>() : GateJob.FailureSet(result.Output, dir));
         await ReportRed(head, dir, green, why, GateJob.Failures(result.Output), logPath, ct);
         return new JobOutcome($"main {why} at {head[..8]}", Failed: true);
     }
@@ -131,6 +131,11 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
     internal static IReadOnlySet<string>? RedAt(string sha)
     {
         return Reds.TryGetValue(sha, out var failed) ? failed : null;
+    }
+
+    internal static void FoundRed(string sha, IReadOnlySet<string> failed)
+    {
+        Reds[sha] = failed;
     }
 
     internal async Task ReportRed(string head, string dir, string? since, string why, string failed, string logPath, CancellationToken ct)
