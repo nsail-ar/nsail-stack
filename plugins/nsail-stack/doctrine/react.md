@@ -193,6 +193,7 @@ is always a `BusinessError` carrying a `Problem`: the server's own when it sent 
 | `NsCard`, `NsToolbar` | ui | A section with an optional heading (`title`, `subtitle` keys), an `aside` and its `actions`; a row of controls that wraps instead of overflowing |
 | `NsList`, `NsListItem` | ui | Rows of data in hand (a device, an address — never a sentence typed in a page), opening by `href` or `onClick`, from the keyboard too, with an `aside` at the row's end |
 | `NsAlert`, `NsChip` | ui | A message that sits on the screen, its `text` a key, read out as it arrives only for an `error` or a `warning`; a state named by a key, its `severity` worn as an outline and as the fill when `solid` |
+| `NsSelect` | ui | A pick inside an `NsForm` over options the page hands it, as `{ value, text }` pairs — the text is data in hand (a product's name), never a sentence typed in a page — drawn in `NsField`'s box, labelled by the member's key (or `label`), with an empty first option while the member is nullable or unset and its refusals under it; a pick over an enum is `NsField`'s own |
 | `NsRadioGroup`, `NsEmpty` | ui | A segmented choice over an enum member, every value in sight and one always the answer; a region that arrived empty, said by a key with the act that fills it (`NsTable`'s empty answer) — never a read that failed, which is `NsLoad`'s |
 
 **The Stack's sentences are the Blazor catalog's.** `Strings` reads `Common.*`,
