@@ -351,7 +351,9 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Contains("chord === \"Esc\" && escaped(e)", layer, StringComparison.Ordinal);
         Assert.Contains("chord !== \"Esc\" || el.closest(ESCAPE_AROUND) === null", layer, StringComparison.Ordinal);
 
-        foreach (var mark in new[] { "[data-ns-escape]", ".mud-popover-open", ".mud-dialog", ".ns-camera", ".ns-expander-open" })
+        Assert.Contains("querySelectorAll(ESCAPE_COVER)).some(el => el.getClientRects().length > 0)", layer, StringComparison.Ordinal);
+
+        foreach (var mark in new[] { "[data-ns-escape]", ".mud-popover-open", ".mud-popover", ".mud-dialog", ".ns-dialog", ".ns-camera", ".ns-expander-open", ".ns-nav-drawer", ".mud-drawer-overlay--open" })
         {
             Assert.Contains(mark, layer, StringComparison.Ordinal);
         }
@@ -393,6 +395,9 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         {
             Assert.Contains($"chord: \"{chord}\", key: \"{chord.ToLowerInvariant()}\", modified: false, character: false", layer, StringComparison.Ordinal);
         }
+
+        // Esc writes no character either, so it answers from a scan box or a search field.
+        Assert.Contains($"chord: \"{NsKeys.Close}\", key: \"escape\", modified: false, character: false", layer, StringComparison.Ordinal);
     }
 
     static string ReadStylesheet()

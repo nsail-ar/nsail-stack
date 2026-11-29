@@ -239,13 +239,7 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
     [Fact]
     public async Task AnOpenLookupList_OnARoutedSurface_KeepsItsClose()
     {
-        var surface = new SurfaceContext(
-            Surfaces.Dialog,
-            Services.GetRequiredService<NavigationManager>(),
-            Services.GetRequiredService<RouteTable>(),
-            JSInterop.JSRuntime,
-            new SurfaceHistory(),
-            close: () => _closes++);
+        var surface = SurfaceNamed(Surfaces.Dialog);
         var cut = await OpenLookup(entries: true, reach: false, surface);
 
         await cut.Find("input").KeyDownAsync(Escape);
@@ -303,13 +297,7 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
     [Fact]
     public async Task OnARoutedSurface_OnlyTheSecondEscapeReachesItsClose()
     {
-        var surface = new SurfaceContext(
-            Surfaces.Dialog,
-            Services.GetRequiredService<NavigationManager>(),
-            Services.GetRequiredService<RouteTable>(),
-            JSInterop.JSRuntime,
-            new SurfaceHistory(),
-            close: () => _closes++);
+        var surface = SurfaceNamed(Surfaces.Dialog);
         var cut = Render<EscapeNestHost>(p => p
             .Add(x => x.Inner, "dropdown")
             .Add(x => x.DropdownOpen, true)
