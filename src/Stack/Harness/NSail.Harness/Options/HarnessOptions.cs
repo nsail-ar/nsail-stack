@@ -34,6 +34,9 @@ public sealed class HarnessOptions
     // `${env:NAME}` (this process's environment), `${file:PATH}` (a file's text).
     public Dictionary<string, string> Variables { get; set; } = [];
 
+    // Where a Release worker with an Image pushes it (RegistryOptions).
+    public RegistryOptions Registry { get; set; } = new();
+
     // Run in a fresh checkout before a seat starts there (a doctrine checkout, a tool restore).
     public List<CommandOptions> Prepare { get; set; } = [];
 

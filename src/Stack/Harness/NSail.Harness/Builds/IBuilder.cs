@@ -13,6 +13,12 @@ public interface IBuilder
     // can be proven (no base, build configuration changed), empty when nothing builds.
     Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, CancellationToken ct = default);
 
+    // A checkout's work since base, its uncommitted work included, as the gate builds and tests it:
+    // the gate's two solution filters written into the checkout, the solution itself to build when
+    // nothing narrower can be proven, and a third over the affected integration test projects, which
+    // the builder runs before it pushes. A lane's builder asks it through the `affected` shim.
+    Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default);
+
     // Restore, build what the change affects, test the affected test projects; as runAs when it is set.
     Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);
 
@@ -22,4 +28,7 @@ public interface IBuilder
 
     // One test project (a browser suite) built and run, its tests narrowed by the filter.
     Task<ShellResult> Suite(string dir, string project, string? filter, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);
+
+    // One host project published at a version into the output folder: what a release's image is built from.
+    Task<ShellResult> Publish(string dir, string project, string version, string output, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);
 }

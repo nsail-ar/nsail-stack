@@ -490,6 +490,18 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             .OrderByDescending(r => r.PublishedAt).ToList();
     }
 
+    public async Task CreateRelease(string tag, CancellationToken ct = default)
+    {
+        try
+        {
+            await gh.Send(HttpMethod.Post, $"repos/{repo}/releases", new { tag_name = tag, name = tag, generate_release_notes = true }, ct);
+        }
+        // GitHub refuses a second release of one tag: the first one stands.
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("already_exists", StringComparison.Ordinal))
+        {
+        }
+    }
+
     public async Task<string?> NewestTag(string prefix, CancellationToken ct = default)
     {
         // The query matches anywhere in the name: the prefix is checked here.

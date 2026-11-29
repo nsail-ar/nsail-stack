@@ -73,6 +73,34 @@ public class DotNetBuilderTests
         Assert.Null(Affected("src/Orphan/Orphan.cs"));
     }
 
+    static IReadOnlyList<string>? Owned(BuildOptions options, params string[] changed)
+    {
+        var builder = new DotNetBuilder(options, 4);
+        return builder.Closure(changed, Solution, Solution.ToHashSet().Contains, p => Refs.GetValueOrDefault(p) ?? []);
+    }
+
+    [Fact]
+    public void AFileUnderAnOwnersFolderSeedsItsProject()
+    {
+        var options = new BuildOptions { Solution = "S.sln", Roots = ["src", "test"], Owners = new() { ["web/client"] = "src/App/App.csproj", ["web/client/kit"] = "src/Kit/Kit.csproj" } };
+
+        Assert.Equal(["src/App/App.csproj", "test/App.E2E/App.E2E.csproj"], Owned(options, "web/client/page.ts"));
+        Assert.Equal(["src/App/App.csproj", "src/Kit/Kit.csproj", "test/App.E2E/App.E2E.csproj", "test/Kit.Tests/Kit.Tests.csproj"], Owned(options, "web/client/kit/x.ts"));
+        Assert.Null(Owned(options, "web/other/page.ts"));
+        Assert.Null(Owned(new BuildOptions { Solution = "S.sln", Owners = new() { ["web"] = "src/Gone/Gone.csproj" } }, "web/a.ts"));
+    }
+
+    [Fact]
+    public void AnUnbuiltPathBuildsNothingAndEverythingStillWins()
+    {
+        var options = new BuildOptions { Solution = "S.sln", Roots = ["src", "test"], Unbuilt = [".github/**", "assets", "src/App/*.png"], Owners = new() { ["src/App/static"] = "src/App/App.csproj" } };
+
+        Assert.Empty(Owned(options, ".github/workflows/x.yml", ".github/CODEOWNERS", "assets/logo.svg", "src/App/icon.png")!);
+        Assert.Equal(["src/App/App.csproj", "src/Kit/Kit.csproj", "test/App.E2E/App.E2E.csproj", "test/Kit.Tests/Kit.Tests.csproj"], Owned(options, ".github/x.yml", "src/Kit/A.cs"));
+        Assert.Null(Owned(new BuildOptions { Solution = "S.sln", Unbuilt = ["config/**"], Everything = ["*.props", "config/build.json"] }, "config/build.json"));
+        Assert.Null(Owned(options, "Directory.Build.props", ".github/x.yml"));
+    }
+
     [Fact]
     public void TheSolutionNamesItsProjectsInEitherFormat()
     {
@@ -190,6 +218,16 @@ public class DotNetBuilderTests
         var full = Path.Combine(dir, path);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         File.WriteAllText(full, text);
+    }
+
+    // A release's publish is told its version as properties, which outrank the project's own.
+    [Fact]
+    public void APublishCarriesTheVersionItShips()
+    {
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.sln" }, 4);
+
+        Assert.Equal(["publish", "src/App/App.csproj", "--configuration", "Release", "--output", "/work/publish/app", "--no-restore", "-p:Version=1.4.0", "-p:InformationalVersion=1.4.0", "-maxcpucount:4"],
+            builder.PublishArgs("src/App/App.csproj", "1.4.0", "/work/publish/app"));
     }
 
     [Fact]

@@ -85,6 +85,12 @@ public interface IBoard
         return Task.FromResult(false);
     }
 
+    // Whether the board holds a version of this name, shipped or not: its number is taken for good.
+    Task<bool> HasVersion(string version, CancellationToken ct = default)
+    {
+        return Task.FromResult(false);
+    }
+
     // The story ships in the version, which is opened if the board does not name it yet.
     Task SetVersion(int story, string version, CancellationToken ct = default)
     {

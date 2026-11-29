@@ -53,6 +53,10 @@ public sealed class WorkerOptions
     // schedule's firing, and it cuts at the sha that verdict stands on, wherever main has moved to.
     public string? Needs { get; set; }
 
+    // A Release that names its image cuts by itself where the machine may push (HarnessOptions.Registry):
+    // version, build, suite, image, tag, release page. Elsewhere its Workflow cuts, as with no Image.
+    public ImageOptions? Image { get; set; }
+
     // What a Release is known by among the cuts planned and running: its Workflow, or, for one that
     // presses nothing, a name of its own.
     public string? ReleaseKey => Workflow ?? (Product is null ? null : $"suite:{Product.ToLowerInvariant()}");

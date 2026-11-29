@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Board;
+using NSail.Harness.Jobs;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
 
@@ -23,6 +24,9 @@ namespace NSail.Harness.Workers;
 public static class WorkerPlanner
 {
     const string Executed = "Executed";
+
+    // What a check says of itself when a cut asked for it.
+    public const string AwaitedCheck = "a red fix's cut waits for it";
 
     public static Plan Make(BoardSnapshot board, IReadOnlyList<Worker> workers, PlannerOptions options, Func<Worker, bool>? may = null, bool open = false)
     {
@@ -102,8 +106,8 @@ public static class WorkerPlanner
         Sweep(i => i.Has(Labels.Bug), bug: true);
         foreach (var w in workers.Where(w => w.Kind is not null && !w.OverStories && may(w)))
         {
-            items.AddRange(OnItsOwn(w, board, issues, options).Where(item => !held || ReleaseAndon.Owns(item, andon))
-                .Select(item => andon.Count > 0 && ReleaseAndon.Owns(item, andon) ? item with { Tier = ReleaseAndon.Tier } : item));
+            items.AddRange(OnItsOwn(w, board, issues, options).Where(item => !held || Owned(item))
+                .Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item));
         }
         // A red main's or red suite's story is swept with the p1 ones, whatever its labels, and the WIP
         // limit does not hold it; the limit's note names the first story it holds.
@@ -111,6 +115,12 @@ public static class WorkerPlanner
         Sweep(i => !i.Has(Labels.Bug) && !i.Has(Labels.P1) && !Red(i, options), bug: false);
         if (limit >= 0 && next is { } waiting) notes[limit] += $" — #{waiting} would be next";
         return new Plan(items, chores, notes) { Andon = andon };
+
+        // The release's own: a lit product's cut or walk, main's gate, and the check a red fix's cut waits for.
+        bool Owned(WorkItem item)
+        {
+            return ReleaseAndon.Owns(item, andon) || item is { Kind: WorkKind.Release, Workflow: { } key } && board.AwaitedChecks.Contains(key);
+        }
 
         void Sweep(Func<Issue, bool> which, bool bug)
         {
@@ -230,8 +240,9 @@ public static class WorkerPlanner
         var flight = board.Flight;
         switch (w.Kind)
         {
-            // A worker's product: its newest release to walk, its red fix merged (a cut now), or its
-            // day's cut due. The walk moves only the board, so it goes while a cut runs.
+            // A worker's product: its newest release to walk, its red fix merged (a cut now), the check
+            // a red fix's cut waits for, or its day's cut due. The walk moves only the board, so it
+            // goes while a cut runs.
             case WorkKind.Release when w.Options.ReleaseKey is { } wf:
                 if (w.Options.Product is { } product && board.Unshipped.TryGetValue(product.ToLowerInvariant(), out var tag) && !flight.ShipTags.Contains(tag))
                 {
@@ -242,9 +253,13 @@ public static class WorkerPlanner
                 {
                     yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
                 }
+                else if (board.AwaitedChecks.Contains(wf))
+                {
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", AwaitedCheck, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                }
                 else if (board.DueReleases.Contains(wf))
                 {
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", "the day's cut", wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.DaysCut, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
                 }
                 break;
             case WorkKind.Watch when board.DueWatches.Contains(w.Name):

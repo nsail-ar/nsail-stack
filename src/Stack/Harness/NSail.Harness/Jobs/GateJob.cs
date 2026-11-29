@@ -84,12 +84,12 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     async Task<JobOutcome> Gate(int prNumber, string sha, int slot, string logPath, ILogger log, CancellationToken ct)
     {
-        var dir = await ctx.Workspace.Prepare(slot);
+        // Straight to the PR's head: in the slot its builder built it in, only what main brought is new.
+        var dir = await ctx.Workspace.Prepare(slot, sha);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
         await w.WriteLineAsync($"== gate PR #{prNumber} at {sha[..8]} on {ctx.Options.Machine} slot {slot}");
 
         var main = await Shell.Git(dir, "rev-parse", ctx.Workspace.Tip);
-        await Shell.Git(dir, "checkout", "-q", "--detach", "-f", sha);
         var merge = await Shell.Run("git", ["merge", "--no-edit", "-q", ctx.Workspace.Tip], dir, log: w);
         if (merge.ExitCode != 0)
         {

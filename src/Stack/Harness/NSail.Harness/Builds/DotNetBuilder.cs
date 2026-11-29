@@ -19,13 +19,28 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 {
     const string DotnetCli = "dotnet";
 
-    public async Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, CancellationToken ct = default)
+    public Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, CancellationToken ct = default)
+    {
+        return Affected(dir, baseSha, uncommitted: false, ct);
+    }
+
+    // Uncommitted: the working tree against base, and the files git does not track yet, instead of
+    // HEAD against base. A checkout that changed nothing then builds nothing; a gate's empty diff
+    // stays unprovable.
+    async Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, bool uncommitted, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(baseSha)) return null;
         if ((await Shell.Run("git", ["cat-file", "-e", $"{baseSha}^{{commit}}"], dir, ct: ct)).ExitCode != 0) return null;
-        var diff = await Shell.Run("git", ["diff", "--name-only", baseSha, "HEAD"], dir, ct: ct);
+        var diff = await Shell.Run("git", uncommitted ? ["diff", "--name-only", baseSha] : ["diff", "--name-only", baseSha, "HEAD"], dir, ct: ct, stdoutOnly: uncommitted);
         if (diff.ExitCode != 0) return null;
-        var changed = diff.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        var changed = Files(diff.Output).ToList();
+        if (uncommitted)
+        {
+            var untracked = await Shell.Run("git", ["ls-files", "--others", "--exclude-standard"], dir, ct: ct, stdoutOnly: true);
+            if (untracked.ExitCode != 0) return null;
+            changed.AddRange(Files(untracked.Output).Where(f => !Written.Contains(f, StringComparer.OrdinalIgnoreCase)));
+            if (changed.Count == 0) return [];
+        }
         if (changed.Count == 0) return null;
         var solution = Projects(dir);
         IReadOnlyList<string>? added = null;
@@ -37,12 +52,25 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         return Closure(changed, solution, p => File.Exists(Path.Combine(dir, p)), p => References(dir, p), added);
     }
 
+    static IEnumerable<string> Files(string output)
+    {
+        return output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
+    const string BuildFilterName = "affected.slnf";
+    const string TestFilterName = "affected-tests.slnf";
+    const string IntegrationFilterName = "affected-integration.slnf";
+
+    // The filters as the checkout holds them, repository-relative: written, never a change.
+    IReadOnlyList<string> Written => [.. new[] { BuildFilterName, TestFilterName, IntegrationFilterName }.Select(n => Normalize(Path.Combine(Path.GetDirectoryName(options.Solution) ?? "", n)))];
+
     bool IsSolution(string file)
     {
         return string.Equals(Normalize(file), Normalize(options.Solution), StringComparison.OrdinalIgnoreCase);
     }
 
-    // The pure walk over a change: Everything builds all (null); outside Roots seeds nothing when it is Markdown, else is unprovable (null); a file
+    // The pure walk over a change: Everything builds all (null); Unbuilt seeds nothing; under an Owners folder seeds its
+    // project (null when the solution does not list it); outside Roots seeds nothing when it is Markdown, else is unprovable (null); a file
     // with no owning project is prose when it is Markdown, else unprovable (null); an owner the
     // solution does not list is unprovable too. The solution itself, when its change only adds projects
     // (`added`), seeds those projects: a new kit builds itself and what references it, not the whole solution.
@@ -60,6 +88,14 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             }
             var name = Path.GetFileName(file);
             if (options.Everything.Any(e => e.Contains('/') ? file.Equals(e, StringComparison.OrdinalIgnoreCase) : FileSystemName.MatchesSimpleExpression(e, name))) return null;
+            if (options.Unbuilt.Any(u => InPath(file, u))) continue;
+            if (OwnerFolder(file) is { } owned)
+            {
+                var project = Normalize(owned);
+                if (!inSolution.Contains(project)) return null;
+                seeds.Add(project);
+                continue;
+            }
             var documentation = file.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
             if (options.Roots.Count > 0 && !options.Roots.Any(r => file.StartsWith(r.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase)))
             {
@@ -94,6 +130,22 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             foreach (var d in dependents.GetValueOrDefault(p) ?? []) queue.Enqueue(d);
         }
         return affected.Order(StringComparer.Ordinal).ToList();
+    }
+
+    // The project of the longest Owners folder holding the file.
+    string? OwnerFolder(string file)
+    {
+        return options.Owners.Where(o => InPath(file, o.Key.Replace('\\', '/').TrimEnd('/')))
+            .OrderByDescending(o => o.Key.Length).Select(o => o.Value).FirstOrDefault();
+    }
+
+    // A folder holds the file below it; a pattern with a wildcard matches the whole path.
+    static bool InPath(string file, string path)
+    {
+        path = path.Replace('\\', '/');
+        return path.Contains('*')
+            ? FileSystemName.MatchesSimpleExpression(path, file, ignoreCase: true)
+            : file.StartsWith(path.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
     }
 
     // The project file in the nearest folder above the changed file.
@@ -225,7 +277,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         var projects = affected ?? Projects(dir);
         run.Say($"Affected: {projects.Count} of {Projects(dir).Count} projects{(affected is null ? " (the whole solution)" : "")}:\n{string.Join('\n', projects)}");
 
-        var build = Filter(dir, "affected.slnf", projects);
+        var build = Filter(dir, BuildFilterName, projects);
         if (await run.Dotnet(["build", build, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } built) return built;
 
         var affectedTests = projects.Where(IsTest).ToList();
@@ -233,11 +285,43 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         var tests = affectedTests.Except(integration, StringComparer.OrdinalIgnoreCase).ToList();
         if (integration.Count > 0) run.Say($"Built and not run here, {integration.Count} integration test project(s) (they reference {string.Join(", ", options.Integration)}): the integration suite runs them.");
         if (tests.Count == 0) return run.Say(integration.Count > 0 ? "No test project the gate runs is affected by this change." : "No test project is affected by this change.");
-        var testFilter = Filter(dir, "affected-tests.slnf", tests);
+        var testFilter = Filter(dir, TestFilterName, tests);
         string[] filter = options.TestFilter is { } f ? ["--filter", f] : [];
         // Minimal still writes every failed test and each assembly's count; a line per passed test is
         // megabytes nobody reads.
         return await run.Dotnet(["test", testFilter, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. filter]);
+    }
+
+    public async Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default)
+    {
+        var all = Projects(dir);
+        var affected = await Affected(dir, baseSha, uncommitted: true, ct);
+        if (affected is { Count: 0 }) return new Api.AffectedWork { Of = all.Count };
+        await Hide(dir);
+        var projects = affected ?? all;
+        var affectedTests = projects.Where(IsTest).ToList();
+        var integration = IntegrationOf(affectedTests, p => Named(dir, p));
+        var tests = affectedTests.Except(integration, StringComparer.OrdinalIgnoreCase).ToList();
+        return new Api.AffectedWork
+        {
+            Build = affected is null ? Normalize(options.Solution) : Filter(dir, BuildFilterName, projects),
+            Test = tests.Count == 0 ? null : Filter(dir, TestFilterName, tests),
+            IntegrationTest = integration.Count == 0 ? null : Filter(dir, IntegrationFilterName, integration),
+            Projects = projects.Count,
+            Of = all.Count,
+            Integration = integration.Count,
+        };
+    }
+
+    // The filters never ride a commit: the clone's own exclude list hides them, as it hides a voyage's dossier.
+    async Task Hide(string dir)
+    {
+        var common = (await Shell.GitOut(dir, "rev-parse", "--git-common-dir")).Trim();
+        var exclude = Path.Combine(Path.IsPathRooted(common) ? common : Path.Combine(dir, common), "info", "exclude");
+        Directory.CreateDirectory(Path.GetDirectoryName(exclude)!);
+        var have = File.Exists(exclude) ? File.ReadAllLines(exclude) : [];
+        var lines = Written.Select(w => "/" + w).Where(l => !have.Contains(l)).ToList();
+        if (lines.Count > 0) await File.AppendAllLinesAsync(exclude, lines);
     }
 
     public async Task<ShellResult> Integration(string dir, string? filter, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)
@@ -325,6 +409,20 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         string[] narrowed = filter is null ? [] : ["--filter", filter];
         // Normal names each test as it passes: a suite cut by its timeout says where it stood.
         return await run.Dotnet(["test", project, "--configuration", options.Configuration, "--no-build", "--verbosity", "normal", .. narrowed]);
+    }
+
+    public async Task<ShellResult> Publish(string dir, string project, string version, string output, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)
+    {
+        var run = new Run(dir, env, DateTimeOffset.UtcNow + timeout, log, ct, runAs);
+        if (!File.Exists(Path.Combine(dir, project))) return run.Fail($"No project at {project}.");
+        if (await run.Dotnet(["restore", project, .. options.RestoreArgs]) is { ExitCode: not 0 } restore) return restore;
+        return await run.Dotnet(PublishArgs(project, version, output));
+    }
+
+    // The version is given as a property, which outranks whatever the project or its environment says.
+    internal string[] PublishArgs(string project, string version, string output)
+    {
+        return ["publish", project, "--configuration", options.Configuration, "--output", output, "--no-restore", $"-p:Version={version}", $"-p:InformationalVersion={version}", Nodes];
     }
 
     string Nodes => $"-maxcpucount:{buildNodes.ToString(CultureInfo.InvariantCulture)}";

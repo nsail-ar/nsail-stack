@@ -423,7 +423,7 @@ public sealed class JobLimitTests : IDisposable
         _loop.Restart("a deploy");
         _loop.Resume();
 
-        Assert.Equal("restart: a deploy", _loop.Paused);
+        Assert.StartsWith("restart: a deploy — draining until ", _loop.Paused);
         Assert.Equal(0, _lifetime.Stops);
 
         job.Done.SetResult();
@@ -444,7 +444,7 @@ public sealed class JobLimitTests : IDisposable
         _loop.Restart("a deploy");
         _loop.Resume();
 
-        Assert.Equal("restart: a deploy", _loop.Paused);
+        Assert.StartsWith("restart: a deploy — draining until ", _loop.Paused);
         job.Done.SetResult();
         await sailing;
         Assert.Equal(1, _lifetime.Stops);
@@ -536,6 +536,21 @@ public sealed class JobLimitTests : IDisposable
         {
             Released.Add(story);
             return Task.FromResult(true);
+        }
+
+        public Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default)
+        {
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> Release(string name, LockHolder owner, CancellationToken ct = default)
+        {
+            return Task.FromResult(true);
+        }
+
+        public Task<IReadOnlyDictionary<string, LockHolder>> Named(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyDictionary<string, LockHolder>>(new Dictionary<string, LockHolder>());
         }
 
         public Task<IReadOnlyDictionary<int, string>> Holders(CancellationToken ct = default)

@@ -7,9 +7,10 @@ namespace NSail.Harness.Planning;
 // holds an agent slot for its whole voyage but a build turn only while a `dotnet` compiles (a
 // run's or a watch's build, not its app), so the CPU is rationed where it is spent. When a turn frees, it goes to the WAITER OF
 // HIGHEST PRIORITY (the lowest rank, the planner's order), never to the one that asked first.
-// A release's suite holds its turn alone against the gates: both draw on the machine's one
-// Postgres, and a gate's clock starts at its turn. No gate is granted while a suite holds or awaits
-// a turn, and a suite waits only for the turns gates already hold. Lanes are never held back.
+// A release's suite holds its turn alone against the gates, whatever the repository's Build names: its
+// browser timing bounds assume a machine no full build is starving, and a gate's clock starts at its
+// turn. No gate is granted while a suite holds or awaits a turn, and a suite waits only for the turns
+// gates already hold. Lanes are never held back.
 public sealed class BuildLeases(int limit)
 {
 

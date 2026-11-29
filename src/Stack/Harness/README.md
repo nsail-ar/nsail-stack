@@ -38,7 +38,7 @@ the files it leaves.
     issues (the list API, never the search index), so labels stay free to edit.
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository
     says its `DefaultBranch`, and its `Build` (`Kind` DotNet: the solution, the `Roots` whose changes
-    seed projects (a non-Markdown change outside them builds it all), the `Everything` files that build it all (by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`), the `Tests` and their `TestFilter`, and `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run): the
+    seed projects (a non-Markdown change outside them builds it all), the `Everything` files that build it all (by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over both), the `Tests` and their `TestFilter`, and `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run): the
     gate builds and tests what a change affects through the solution's ProjectReference graph (the
     `Solution` itself, when its change only adds projects — their entries, configurations, nesting and new solution
     folders, `DotNetBuilder.AddedOnly` — seeds those projects instead of building it all, so a new kit builds itself and
@@ -130,7 +130,7 @@ the files it leaves.
     blockers, title, an epic started or with every child closed), `When` (schedule, CPU, memory, quota, reachable endpoints, named
     `Conditions`), `Max`, `Seat` (from `Seats`), a prompt layered after the seat's, `Command`,
     `Minutes`, `DailyCap`, `Setup`, `Variables` (a Release also its `Product`, `Workflow` and `Paths`, and a
-    `When.Schedule` with no End: its day's cut fires there; one with a suite and no `Workflow` is a check, which cuts nothing and needs no `Paths`, and a Release that `Needs` a check's `Product` cuts only where that check stands green), and `On` — per event, a list of actions (`MoveTo`, `AddLabel`,
+    `When.Schedule` with no End: its day's cut fires there; one with a suite and no `Workflow` is a check, which cuts nothing and needs no `Paths`, and a Release that `Needs` a check's `Product` cuts only where that check stands green; a red fix's cut that green does not hold, or whose suite already went red there, asks for the check on main's head and the check runs at once), and `On` — per event, a list of actions (`MoveTo`, `AddLabel`,
     `RemoveLabel`, `Comment` — `{report}` quotes what the job wrote —, `Close`) that replaces the type's; a
     comment signs as the worker's `Seat`. A story worker's job moves the board only through its
     events, at its end or while it runs (a Develop's `Started`, `Unfinished`, `Stalled`, `Landed`; a
@@ -146,7 +146,27 @@ the files it leaves.
     published: every story its commits name ships in its version (a milestone), every Merged story
     whose PRs the tag holds (or, with no PR of its own, the commits its analysis named) moves to Released — but for another
     product's red-suite story, which ships with its own product's cut — and the closed version says it was walked. A tag never
-    published is no release, so a cut that died never reads as the last one. A Test walks one story with its seat in a fresh browser
+    published is no release, so a cut that died never reads as the last one. A Release that names its `Image` cuts by itself
+    where the machine's `Registry` (`Host`, `User`, `TokenFile`: a file holding the token that may push) is set and the file
+    is there and not empty; anywhere else its `Workflow` is pressed as with no `Image`, and the job's log says why. The
+    `Image` is the `Project` to publish (the host project, `{Product}` its name), the `Dockerfile` whose build context is
+    that published output, the image's `Name` without its tag (`{product}` the lowercase product; the tag is the version),
+    `Args` (build args; a value may hold `{version}` and `{project}`, the project file's name), `Secrets` (BuildKit secrets
+    by id, each a variable reference, `${config:KEY}` for a setting of the host's own configuration among them, read when the image is built and given to that process alone) and `Also` (further
+    images of the same version, each with its `Dockerfile`, `Name`, `Args` and `Secrets`, built from the checkout at the
+    cut's sha). Such a cut goes in one order: the version (`Jobs/ReleaseVersion.cs` — 0.1.0 first; then a minor when a
+    `feat` is among the commits that reach the product's `Paths` since its newest tag, else a patch; a number a tag or a
+    version of the board already claims is walked past), the suite with that version in its build (`Version` and
+    `InformationalVersion` in its environment), the project published once at it (`publish/{product}` under the work root,
+    under a build turn, as `RunCodeAs` when it is set), each image built and then pushed (docker runs as the harness
+    user, never as `RunCodeAs`), the annotated tag `{product}/v{version}` at the cut's sha, the
+    release's page. The first step that fails fails the cut and nothing after it runs — no tag whose image did not push — and
+    so does a secret that resolves to nothing. A tag already on the cut's sha stands; on another commit it fails the cut.
+    The token is read at the login, which takes it on its standard input: it is no lane's variable and no argument, and
+    the login is kept in a docker configuration of the cut's own, removed when the cut ends — so the builds read the
+    machine's own docker configuration, and the login and the pushes reach the daemon at its default address. A red fix
+    on its release branch is cut the same way at the branch's tip; the last green of a red suite is always the
+    workflow's (its build is not on the machine); a check takes no `Image`. A Test walks one story with its seat in a fresh browser
     (its `Mcp` servers; `Tools` adds what the walker may call): the harness lays down the story, its
     PRs, and which build each of `Products` runs (the newest `Live.Tag`, or
     a tenant's `Live.Header`) — a story its tenant does not run yet is not walked, and is asked again
@@ -281,7 +301,7 @@ the files it leaves.
     code, gets `GH_TOKEN` only where its `Variables` list it; any other lane step keeps it. With `RunCodeAs` set (a Linux
     account), that step — its `Command` or the builder's own `dotnet` — starts as the account through `sudo -n -H -u`,
     so the code reads neither the harness user's files nor the harness process's environment; it needs what `RunAs` below
-    needs (the same sudoers shape, `setsid`, `pkill`, and write access to the slots and `gate/` under the work root).
+    needs (the same sudoers shape, `setsid`, `pkill`, and write access to the slots, `gate/` and a publishing cut's `publish/` under the work root).
     Unset, the step runs as the harness user. Windows ignores it. `RunCodeAs` and `Claude:RunAs` name the same account,
     or neither names one: the seats and these steps build in the same slots, and a build sets the time of a file only if it
     owns it (MSBuild's `Touch`, error MSB3374), which no ACL grants, so two accounts there fail the start. What the account
@@ -310,7 +330,8 @@ the files it leaves.
   `Browsers`). The plan is walked in order and every item whose resources are free is taken; a
   worker's `Max` caps its own jobs at once, its `DailyCap` one story's in a day. Past the agent's quota wall (a refused run) only the agents stop.
   A release's suite (a cut, a red fix's re-run) holds its build turn alone against the gates
-  (`BuildTurn`): both draw on the machine's one Postgres, and a gate's clock starts at its turn. No
+  (`BuildTurn`), whatever the repository's `Build` names: its browser timing bounds assume a machine
+  no full build is starving, and a gate's clock starts at its turn. No
   gate is granted while a suite holds or awaits a turn, a suite waits only for the turns gates
   already hold, and a lane's turn is never held back for either.
   A build turn whose holder died returns to the line once older than the longest step the machine's
@@ -321,6 +342,18 @@ the files it leaves.
   gives it back before its app starts; a `dotnet` that compiles nothing goes straight through, and
   one started under a held turn (an E2E fixture publishing its host) rides it. `BuildNodes` (default
   4) is how wide each build runs.
+  Beside it, `affected` tells a lane what its work affects, as the gate reckons it: everything since
+  the checkout's merge-base with the default branch, uncommitted work included. It asks the
+  harness (`POST affected`, the lease token), which finds the checkout from the holder alone: the
+  slot of the running job `HARNESS_HOLDER` names, in the repository the checkout's remote names, and
+  never a path the caller sends. The answer is solution filters written into that slot
+  (`affected.slnf`, `affected-tests.slnf`, `affected-integration.slnf`, hidden from commits by the
+  clone's exclude list). Line 1 is the path to build, the solution itself when nothing narrower can
+  be proven; line 2 the path to test as the gate does, without the integration projects; line 3,
+  when any is affected, the integration test projects, which the builder runs before it pushes
+  since no gate runs them (the integration suite runs them after). Line 2 is empty when only line 3
+  has anything. With nothing a project builds changed, it prints nothing and exits zero. A
+  repository whose `Build` is unset has no answer.
   While the kernel reports the machine saturated (`/proc/pressure` over the last minute: memory
   `full` at or over `Pressure:MemoryFull`, default 10, or CPU `some` at or over `Pressure:CpuSome`,
   default 80) no new job of any kind starts, the jobs running go on, and the plan's notes give the
@@ -357,7 +390,7 @@ the files it leaves.
   death (`RedQuestion`, `RedRulingRefused`), as is one that ends `done` naming no fix the release can carry
   (`DoneNamesNoFix`, `DoneFixNotThere`). A builder's `wall.md` (something outside the story must change first) ends the round as `Walled`, an event configurable under `On` like the others: the story goes to Backlog wearing `blocked`, and a blocker the wall names (`blocked by #N`) is linked so the rule that lifts `blocked` on its blockers lifts it; a wall that names none waits for a hand. A red story's wall goes the way of its question, with no hold. An `elsewhere.md` (the change has to land in another repository first) ends as `Reanalyze`: the story goes to the analyst with no hold, which splits it into that repository's half and blocks the rest, so no hand rules it. With a PR of the story open the next round is planned from the PR, not by the analyst, so an `elsewhere.md` that pushed nothing there counts as a voyage, and a second in a row is `stalled`. A `handoff.md` with work pushed ends as `HandedOff` and the next voyage takes it. One with nothing pushed moved nothing: if it names a blocker it ends as `Walled`, and otherwise it counts as a voyage, so a second in a row goes to the analyst instead of a third builder reading the same note. A `pr.md` with nothing pushed on an open PR counts as one too (`HarnessTexts.NothingPushed`). None of these, nor a voyage that died, counts when it pushed nothing on an open PR whose head on the code host is neither the one the round was planned on nor the one it checked out: another hand moved it, so the round says so with no voyage marker (`HarnessTexts.HeadMoved`, after a hand-off's own words) and the gate judges the new head.
 - **No state of its own.** A verdict lives on what it judged: the gate, a product's suite, the day's
-  cut and the QA drain are commit statuses on main (`harness/gate`, `harness/suite/{product}`, `harness/cut/{product}`, ...); a cut at work is held by `harness/cut/{product}/held`, renewed while it runs and let go with its verdict (or when it throws), and it lapses when a dead harness stops renewing it (`Markers.ClaimLapse`);
+  cut and the QA drain are commit statuses on main (`harness/gate`, `harness/suite/{product}`, `harness/cut/{product}`, ...); a cut at work is held by `harness/cut/{product}/held`, renewed while it runs and let go with its verdict (or when it throws), and it lapses when a dead harness stops renewing it (`Markers.ClaimLapse`); what makes a cut one harness's across the fleet is a lock taken before it starts, a ref the code host creates atomically (`refs/locks/{key}-release-{product}`, `HarnessLoop.CutOf`): a planned cut, a red fix's and a hand's all take it, so any machine whose Release workers are on may cut, two never cut one product at once, and under the lock a planned cut reads again whether its round was already tried; a lock whose machine no longer runs that cut, or one older than five hours, is swept;
   a dead voyage, an analysis without a verdict and a broken job are comments with a marker on the
   story. A gate or review marker on a PR, and a voyage, analysis-died, broke or QA-bug marker on a story, counts only as a whole HTML comment on its own line, written
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,
@@ -400,6 +433,13 @@ the files it leaves.
   provider (its limit or a 5xx), or on a failed shared step, is not counted; a PR the reviewer lands closes its story's lead time (first job to merged).
 - **Locks** are the board's labels plus a story lock (a git ref per story on GitHub), created
   atomically, so any number of harnesses can share one board.
+- **A slot is kept for what it last built** (`Lanes/Workspace.cs`, `HarnessLoop.SlotOf`). A slot is never wiped, so its
+  `bin` and `obj` serve the next build only as far as that build is near the last one there. A builder keeps its
+  story's slot, and that story's gate runs in it, going straight to the PR's head (`Workspace.Prepare` with a commit)
+  and merging main on top, so only what main brought is new. Main's own builds (its gate, a cut and its suite, the
+  integration run) keep a slot that follows main, and a second one when two run at once; a gate of a PR no builder made
+  on the machine runs on main's, its branch on top. Anything else is a guest of whichever slot nobody keeps, or the
+  one left alone the longest. What each slot is kept for is in `slots.json` under the work root, read again at the start.
 - **A job's processes die with the harness** (`Lanes/ProcessGroup.cs`): a restart never leaves a
   build writing in a slot the next job is handed. On Windows that is a job object; off Windows
   there is none, and the guarantee is the service unit's `KillMode=control-group` (systemd's
@@ -416,7 +456,7 @@ the files it leaves.
   its lock label and lock come off and a Dev with no PR goes back to Ready. A job that meets it while the host
   stops ends as `stopped`, and pauses nothing. The pause is no hand's: every pass starts by running the step again and the first
   that succeeds lifts it, with nothing to clean; a hand's pause (`POST pause`) is never lifted that way,
-  a restart forgets the pause, and one draining for a restart is not lifted. A restart once asked stands: a resume
+  a restart forgets the pause, and one draining for a restart is not lifted. A restart's drain does not stop the line: it lasts as long as the jobs running when it was asked may (each has its own limit), and until then the harness still starts what is due to end before them (a gate, a review), never a job that would outlast them; `Within` (minutes, on the request) is a hand's bound, past which what still runs is cut as on any stop. A restart once asked stands: a resume
   lifts a hand's pause, the shared step's and the quota wall, and the harness still stops when the last job ends. A job's own failure (any other exception) still says `harness:broke`
   on its story and the second in a row stalls it.
 - **By hand under the work root** (`Harness:WorkRoot`): anything that touches the mirror or a slot runs as the harness's user,

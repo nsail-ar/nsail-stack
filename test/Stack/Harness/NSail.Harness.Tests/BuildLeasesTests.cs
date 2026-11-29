@@ -173,6 +173,23 @@ public class BuildLeasesTests
         Assert.Equal(1, leases.Held);
     }
 
+    // A gate's build starves a suite's browser timing even where the gate opens no database.
+    [Fact]
+    public async Task AGateWaitsForASuiteWhateverTheBuildNames()
+    {
+        var leases = new BuildLeases(2);
+        var suite = await leases.Acquire("release-integration", 5, BuildTurn.Suite, default).WaitAsync(Soon);
+        var gate = leases.Acquire("gate-7", 0, BuildTurn.Gate, default);
+        var lane = await leases.Acquire("story-1", 9, BuildTurn.Lane, default).WaitAsync(Soon);
+
+        Assert.True(leases.Waits("gate-7"));
+        Assert.False(gate.IsCompleted);
+        leases.Release(lane.Id);
+        Assert.False(gate.IsCompleted);
+        leases.Release(suite.Id);
+        Assert.Equal("gate-7", (await gate.WaitAsync(Soon)).Holder);
+    }
+
     [Fact]
     public void AReleaseThatOpensNoBrowserTakesNoBrowserTurn()
     {
