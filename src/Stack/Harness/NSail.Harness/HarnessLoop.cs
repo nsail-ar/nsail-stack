@@ -945,12 +945,15 @@ public sealed class HarnessLoop(
             : $"provider failed — {call}";
     }
 
-    // A failed read starts nothing: a half board reads as an empty queue. A request that timed out or
-    // lost its connection lands here too, a provider failure with no status. What the provider answered rides
+    // A failed read starts nothing: a half board reads as an empty queue. A failure with no status (a
+    // request that timed out or lost its connection) logs the bare template with the call beside it,
+    // which tells a write cut mid-send from a read cut on every attempt. What the provider answered rides
     // the record as numbers and enums, the only kinds the log scrubber lets through: the call, the
     // status, the calls left, and what a 2xx that failed named (ProviderException.Answered) beside
     // the template, which stays as it is so the watch's grouping of the record does not move. The
     // body stays in the exception's message, which reaches the console and never the log store.
+    internal const string FailedBare = "pass failed — nothing started";
+
     internal const string FailedAnswered = "pass failed — nothing started: {ProviderCall} answered {ProviderStatus}, {RateLimitRemaining} calls left";
 
     // The record's state lists the template's values, then the answer's fields it does not name, then
@@ -984,7 +987,8 @@ public sealed class HarnessLoop(
         }
         else
         {
-            log.LogError(e, "pass failed — nothing started");
+            KeyValuePair<string, object?>[] values = [new("ProviderCall", call), new("{OriginalFormat}", FailedBare)];
+            log.Log(LogLevel.Error, default, values, e, (_, _) => FailedBare);
             metrics.Passed(failed: true);
         }
         return new Pass(started, DateTimeOffset.UtcNow - started, null, [], [], e.Message);

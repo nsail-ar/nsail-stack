@@ -15,7 +15,8 @@ namespace NSail.Harness.Tests;
 // A pass whose read fails starts nothing, and its record carries what the provider answered in the
 // only kinds the log scrubber lets reach the store: the status and the rate limit left as numbers,
 // the call as an enum, and what a failed 2xx GraphQL answer named as enums beside the template. The
-// provider's body stays in the exception's message, which never travels.
+// provider's body stays in the exception's message, which never travels. A pass that fails with no
+// status, a timeout or a lost connection, carries the call alone.
 [Collection(nameof(PassFailureTests))]
 public class PassFailureTests
 {
@@ -308,15 +309,18 @@ public class PassFailureTests
 
     [Theory]
     [MemberData(nameof(Timeouts))]
-    public void ATimeoutLogsAndCountsAsBeforeWithNoStatus(Exception timeout)
+    public void ATimeoutLogsItsPhaseAndCountsAsBeforeWithNoStatus(Exception timeout)
     {
         using var passes = new Passes();
 
-        var (pass, record) = Failed(timeout, PassCall.Statuses, passes.Metrics);
+        var (pass, record) = Failed(timeout, PassCall.Chores, passes.Metrics);
 
         Assert.Equal("pass failed — nothing started", record.Body);
         Assert.Equal(LogLevel.Error, record.Level);
-        Assert.DoesNotContain(record.Attributes, a => a.Key is "ProviderStatus" or "ProviderCall" or "RateLimitRemaining" || AnswerKeys.Contains(a.Key));
+        Assert.Equal(PassCall.Chores, record.Tag("ProviderCall"));
+        Assert.DoesNotContain(record.Attributes, a => a.Key is "ProviderStatus" or "RateLimitRemaining" || AnswerKeys.Contains(a.Key));
+        Assert.DoesNotContain("/repos/acme/app", record.Flattened, StringComparison.Ordinal);
+        Assert.DoesNotContain("timed out", record.Flattened, StringComparison.Ordinal);
         Assert.Empty(pass.Started);
         var counted = Assert.Single(passes.Seen);
         Assert.Equal("failed", counted.Outcome);
