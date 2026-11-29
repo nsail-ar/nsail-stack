@@ -99,8 +99,10 @@ The runners read three things from the host:
   Npgsql empties the pool when that session breaks, and the lock asks once more on a fresh one.
   Any other failure, or a second one, fails the pass at Error.
 - The lock's connection and the pass's own come from one pool, so the runner admits at most
-  `Maximum Pool Size / 2` passes at once per connection string (at least one), and the rest wait
-  their turn before their budget starts. Jobs may outnumber the pool's slots; the cap is never
+  `Maximum Pool Size / 2` passes at once per connection string (never fewer than one, so a pool of
+  one still starves: a pass needs two), and the rest wait their turn before their budget starts.
+  The turn goes back when the pass ends or is abandoned, so a job that ignores its token holds its
+  scope and lock, never the others' turns. Jobs may outnumber the pool's slots; the cap is never
   raised for them.
 
 **Deferred work** (`DeferredWork`):

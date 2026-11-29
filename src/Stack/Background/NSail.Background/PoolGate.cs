@@ -36,28 +36,6 @@ sealed class PoolGate
         return Math.Max(1, new NpgsqlConnectionStringBuilder(connectionString).MaxPoolSize / 2);
     }
 
-    // The lock first, then the slot: the next pass is admitted once this one's connections are back.
-    public sealed class Together(IAsyncDisposable? first, IAsyncDisposable? second) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync()
-        {
-            try
-            {
-                if (first is not null)
-                {
-                    await first.DisposeAsync().ConfigureAwait(false);
-                }
-            }
-            finally
-            {
-                if (second is not null)
-                {
-                    await second.DisposeAsync().ConfigureAwait(false);
-                }
-            }
-        }
-    }
-
     sealed class Lease(SemaphoreSlim gate) : IAsyncDisposable
     {
         int _released;

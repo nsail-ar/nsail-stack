@@ -805,6 +805,13 @@ reads nothing and cannot write at all.
   above). Once: any other failure, or a second one, is the server's answer and fails the pass at
   Error. Under `SingleDb` a tenant's pass meets the ended session earlier, in the tenant setting
   its state read writes, which recovers on its own (the session setting, above).
+- **Passes take turns per connection pool.** The lock's connection and the pass's own come from
+  one pool (the tenant's connection string), so a pass needs two of its slots. The runner admits
+  at most `Maximum Pool Size / 2` passes at once per connection string, never fewer than one, and
+  the rest wait before their budget starts: jobs that all tick together would otherwise fill the
+  pool with locks, each waiting for a connection none frees. The turn returns with the lock, or
+  when the pass is abandoned, so a hung job costs its scope and lock and nobody else's turn. The
+  cap is the host's and is never raised for the jobs. Cluster-locked passes are not gated.
 - **A job runs in the install's default language, and so does a deferred item.** No request sets
   a culture on a loop or on a queue's consumer, so the runner sets `Language:Default` as
   `UseRequestLanguage` does on a request; `LanguageProvider` then seeds itself with "es" instead

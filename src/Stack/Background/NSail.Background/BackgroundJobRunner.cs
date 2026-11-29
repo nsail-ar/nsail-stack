@@ -282,7 +282,6 @@ sealed class BackgroundJobRunner : BackgroundService
             if (lockable)
             {
                 slot = await _pools.Enter(scope.Value.ServiceProvider.GetService<DbContext>(), stoppingToken).ConfigureAwait(false);
-                held = slot;
             }
 
             // The budget covers the lock too: a sick database must not stretch the pass.
@@ -301,10 +300,7 @@ sealed class BackgroundJobRunner : BackgroundService
                         budget.Token)
                     .ConfigureAwait(false);
 
-            if (taken is not null)
-            {
-                held = new PoolGate.Together(taken, slot);
-            }
+            held = taken;
 
             if (taken is null)
             {
@@ -428,6 +424,13 @@ sealed class BackgroundJobRunner : BackgroundService
                         jobType.Name,
                         tenant.Slug);
                 }
+            }
+
+            // The turn goes back with the lock, or at once when the pass is abandoned: a job that
+            // ignores its token must not hold the pool's other jobs out for as long as it hangs.
+            if (slot is not null)
+            {
+                await slot.DisposeAsync().ConfigureAwait(false);
             }
 
             if (succeeded is { } outcome)
