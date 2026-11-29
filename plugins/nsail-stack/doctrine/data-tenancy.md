@@ -785,9 +785,11 @@ reads nothing and cannot write at all.
   feed (A suspended tenant's requests, above). It is not a failed pass and not a pass: a
   failure is the job's problem, a suspension is the install's answer about the customer.
 - **A pass holds a lock, so two replicas never run one together.** The runner takes a Postgres
-  advisory lock per job and tenant (`AdvisoryLock`, the one `FirstTouch` uses) on a connection of
-  its own, inside the pass's budget and held until the pass ends — an abandoned pass keeps its
-  scope **and** its lock until it does. The key names the job by its full type name: a lock key
+  advisory lock per job and tenant (`AdvisoryLocks`, under the keys `FirstTouch`'s `AdvisoryLock`
+  uses) on a session apart from the job's, inside the pass's budget and held until the pass ends.
+  The runner's locks share that session, one per connection string, because a connection held per
+  pass lets the runner alone exhaust a capped pool: every lock holds a connection its own job
+  waits for. An abandoned pass keeps its scope **and** its lock until it does. The key names the job by its full type name: a lock key
   identifies its resource, and two kits' `CleanupJob`s are two resources; `JobTimeouts`, the log
   lines and the metrics keep the simple name. A runner that cannot take it yields the pass:
   counted `skipped`, neither ok nor failed, and the job reads as completed for the overdue clock,
