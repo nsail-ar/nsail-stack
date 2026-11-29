@@ -1,0 +1,16 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using NSail.Components
+
+@* A page's own act on Esc, on the main surface: the discard a kiosk offers beside its scan box. *@
+<NsButton Icon="@NsIcons.Delete" Label="Descartar" Chord="@NsKeys.Close" Class="discard" OnClick="Discard" />
+
+@code {
+
+    static void Discard()
+    {
+    }
+}

@@ -35,11 +35,13 @@ public static class NsKeys
     /// chord the browser spends on its own Save dialog is not taken from it for nothing.</summary>
     public const string Save = "Ctrl+S";
 
-    /// <summary>Closes the surface. Answered by the surfaces themselves and not by the layer
-    /// in ns.js — a routed overlay by NsCloseOnEscape, a hosted dialog by the vendor's own
-    /// CloseOnEscapeKey and over unsaved changes by NsCloseOnEscape, which asks as the X does —
-    /// so what a close declares
-    /// here is read by the badge and by assistive technology, never dispatched.</summary>
+    /// <summary>Closes the surface, or cancels on a page. A surface answers it itself — a routed
+    /// overlay by NsCloseOnEscape, a hosted dialog by the vendor's own CloseOnEscapeKey and over
+    /// unsaved changes by NsCloseOnEscape, which asks as the X does — so the close it draws
+    /// declares the chord for the badge and assistive technology and is never pressed by the
+    /// layer in ns.js. On a page, where no surface answers, the layer presses the control that
+    /// declares it, once nothing open (a list, a menu, a dialog) answers the key first; a key
+    /// that writes no character, so it answers from inside a box too.</summary>
     public const string Close = "Esc";
 
     /// <summary>Lands the cursor in the page's search box. Offered beside <see cref="Find"/>,

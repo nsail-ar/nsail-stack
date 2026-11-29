@@ -354,4 +354,74 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
         Assert.DoesNotContain("Alpha", cut.Markup, StringComparison.Ordinal);
         Assert.Equal(1, _closes);
     }
+
+    // nsail#4601: a page's own Escape control answers only the key nothing else does, and ns.js
+    // tells which from the document alone, so what it reads is pinned here: the wrapper that
+    // owns the key wears its mark, and each open thing wears one while open.
+
+    // Null is the main surface, which has no name.
+    SurfaceContext SurfaceNamed(Surface? name)
+    {
+        return new SurfaceContext(
+            name,
+            Services.GetRequiredService<NavigationManager>(),
+            Services.GetRequiredService<RouteTable>(),
+            JSInterop.JSRuntime,
+            new SurfaceHistory(),
+            close: () => _closes++);
+    }
+
+    [Fact]
+    public void TheCompanionsWrapper_WearsTheMark()
+    {
+        Assert.Single(Render("other").FindAll("[data-ns-escape]"));
+    }
+
+    [Fact]
+    public void ARoutedSurfacesWrapper_WearsTheMark()
+    {
+        var cut = Render<EscapeNestHost>(p => p.Add(x => x.Surface, SurfaceNamed(Surfaces.Dialog)));
+
+        Assert.Single(cut.FindAll("[data-ns-escape]"));
+    }
+
+    // On Main the wrapper answers nothing, so the key pressed in it is the page's.
+    [Fact]
+    public void AWrapperOnMain_WearsNoMark()
+    {
+        var cut = Render<EscapeNestHost>(p => p.Add(x => x.Surface, SurfaceNamed(null)));
+
+        Assert.Empty(cut.FindAll("[data-ns-escape]"));
+    }
+
+    [Theory]
+    [InlineData("help", ".ns-help button", ".mud-popover-open")]
+    [InlineData("menu", ".mud-menu button", ".mud-popover-open")]
+    [InlineData("expander", ".ns-expander-toggle", ".ns-expander-open")]
+    public async Task AnOpenThing_WearsTheMarkTheLayerHoldsEscapeFor(string inner, string trigger, string mark)
+    {
+        var cut = Render(inner);
+
+        Assert.Empty(cut.FindAll(mark));
+
+        await cut.Find(trigger).ClickAsync(new MouseEventArgs());
+
+        Assert.NotEmpty(cut.FindAll(mark));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADropdown_WearsAnOpenPopover_WhileOpen(bool open)
+    {
+        Assert.Equal(open, Render("dropdown", dropdownOpen: open).FindAll(".mud-popover-open").Count > 0);
+    }
+
+    [Fact]
+    public async Task AnOpenLookupList_WearsAnOpenPopover()
+    {
+        var cut = await OpenLookup(entries: false, reach: false);
+
+        Assert.NotEmpty(cut.FindAll(".mud-popover-open"));
+    }
 }
