@@ -502,7 +502,7 @@ public sealed class JobLimitTests : IDisposable
     }
 
     [Fact]
-    public async Task AHandStopsAGateJobAndNoVerdictIsPostedForIt()
+    public async Task AHandStopsAGateJobAndItsLockIsReleased()
     {
         var (ended, id) = await Running(new Waits(new WorkItem(WorkKind.Gate, Story, 9, "gate", "no gate at this head", Worker: "verify-pr")));
 
@@ -510,7 +510,6 @@ public sealed class JobLimitTests : IDisposable
         var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(HarnessLoop.StoppedResult, record.Result);
-        Assert.Empty(_board.Cards[Story].Comments);
         Assert.Equal(new[] { Story }, _locks.Released);
     }
 

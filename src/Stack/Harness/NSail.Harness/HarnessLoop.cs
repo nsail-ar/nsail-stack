@@ -249,7 +249,14 @@ public sealed class HarnessLoop(
         var now = DateTimeOffset.UtcNow;
         _handStopped.TryAdd(id, now);
         log.LogWarning("{Item} [{Id}] stopped by a hand at {At:HH:mm} UTC", running.Item, id, now);
-        _stops.GetOrAdd(id, _ => CancellationTokenSource.CreateLinkedTokenSource(_jobsStop.Token)).Cancel();
+        try
+        {
+            _stops.GetOrAdd(id, _ => CancellationTokenSource.CreateLinkedTokenSource(_jobsStop.Token)).Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
         return true;
     }
 
@@ -1391,6 +1398,7 @@ public sealed class HarnessLoop(
             _running.TryRemove(running.Id, out _);
             _sailing.TryRemove(running.Id, out _);
             if (_stops.TryRemove(running.Id, out var done)) done.Dispose();
+            _handStopped.TryRemove(running.Id, out _);
         }
         var ending = provider ? ProviderResult : stopped ? StoppedResult : shared ? SharedResult : machine ? MachineResult : ended is null ? "broke" : ended.Quiet ? "quiet" : ended.Failed ? "failed" : "ok";
         metrics.JobEnded(running.Item.Kind.ToString().ToLowerInvariant(), ending is "broke" or ProviderResult or StoppedResult or SharedResult or MachineResult ? ending : "ok");

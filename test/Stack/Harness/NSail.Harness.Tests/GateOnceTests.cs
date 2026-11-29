@@ -81,6 +81,27 @@ public class GateOnceTests
         }
     }
 
+    // A hand's stop cancels the job's token: the failure that follows is the stop's, not the head's, so no
+    // verdict, no comment and no status are written at it — where the same failure on a live token says so.
+    [Fact]
+    public async Task AGateStoppedByAHandWritesNothingAtItsHead()
+    {
+        var live = new OneThread();
+        var (broken, _) = Gate(live, "box-b");
+        await Assert.ThrowsAnyAsync<Exception>(() => broken.Run(1, Path.GetTempFileName(), CancellationToken.None));
+        Assert.Single(live.Said);
+
+        var repo = new OneThread();
+        var (job, _) = Gate(repo, "box-b");
+        using var stopped = new CancellationTokenSource();
+        await stopped.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<Exception>(() => job.Run(1, Path.GetTempFileName(), stopped.Token));
+
+        Assert.Empty(repo.Said);
+        Assert.Empty(repo.Statuses);
+    }
+
     // Two boxes planned the same head before either judged it: the one that starts after the other's
     // green stands down; the one already building when the green lands drops its run out of time.
     [Fact]
