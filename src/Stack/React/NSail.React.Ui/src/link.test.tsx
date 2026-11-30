@@ -27,15 +27,45 @@ describe("NsLink", () => {
     expect(svg.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("keeps the fills a brand's mark hands it", async () => {
-    const mark = [
-      { d: "M0-960h480v480H0Z", fill: "#4285F4" },
-      { d: "M480-480h480v480H480Z", fill: "#34A853" },
-    ];
+  it("draws a brand's mark in the space it was drawn in, keeping its fills", async () => {
+    const mark = {
+      viewBox: "0 0 24 24",
+      paths: [
+        { d: "M0 0h12v12H0Z", fill: "#4285F4" },
+        { d: "M12 12h12v12H12Z", fill: "#34A853" },
+      ],
+    };
     const { host } = await draw(<NsLink href="/auth/google" text="Iam.SignIn.Google" icon={mark} variant="default" />, { catalog });
     const fills = [...host.querySelectorAll("a svg path")].map((path) => path.getAttribute("fill"));
 
+    expect(host.querySelector("a svg")!.getAttribute("viewBox")).toBe("0 0 24 24");
     expect(fills).toEqual(["#4285F4", "#34A853"]);
+  });
+
+  it("draws an address no door opens disabled and with no href, in every face", async () => {
+    const inert = ["", "javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,x", "vbscript:x", "java\tscript:alert(1)", "//evil.example", "/\\evil.example"];
+
+    for (const href of inert) {
+      for (const variant of ["inline", "default", "primary"] as const) {
+        const { host } = await draw(<NsLink href={href} text="Iam.SignIn.Google" variant={variant} />, { catalog });
+
+        expect(host.querySelector("[href]"), `${variant} ${JSON.stringify(href)}`).toBeNull();
+        expect(host.textContent).toBe("Ingresar con Google");
+        expect(host.querySelector("[aria-disabled='true'], button:disabled"), `${variant} ${JSON.stringify(href)}`).not.toBeNull();
+
+        await clear();
+      }
+    }
+  });
+
+  it("follows an address of the client, a fragment and the schemes a door opens", async () => {
+    for (const href of ["/account", "account", "#top", "https://accounts.example/o", "mailto:a@example.com", "tel:+541100000000", "otpauth://totp/x"]) {
+      const { host } = await draw(<NsLink href={href} text="Iam.SignIn.Google" />, { catalog });
+
+      expect(host.querySelector("a")!.getAttribute("href")).toBe(href);
+
+      await clear();
+    }
   });
 
   it("is an anchor in every face, so a press and the keyboard follow its href", async () => {
@@ -56,15 +86,15 @@ describe("NsLink", () => {
     const { host } = await draw(<NsLink href="/account" text="Iam.SignIn.Google" variant="primary" onNavigate={(href) => followed.push(href)} />, { catalog });
     const anchor = host.querySelector("a")!;
     const plain = new MouseEvent("click", { bubbles: true, cancelable: true });
-    const modified = new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true });
+    const modified = ["ctrlKey", "metaKey", "shiftKey", "altKey"].map((key) => new MouseEvent("click", { bubbles: true, cancelable: true, [key]: true }));
 
     await act(async () => {
       anchor.dispatchEvent(plain);
-      anchor.dispatchEvent(modified);
+      modified.forEach((event) => anchor.dispatchEvent(event));
     });
 
     expect(followed).toEqual(["/account"]);
     expect(plain.defaultPrevented).toBe(true);
-    expect(modified.defaultPrevented).toBe(false);
+    expect(modified.map((event) => event.defaultPrevented)).toEqual([false, false, false, false]);
   });
 });

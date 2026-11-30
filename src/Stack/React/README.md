@@ -122,8 +122,8 @@ palette.
 | `NsButton` | `text` (a key, never a sentence), `variant?` (`default`, `primary`, `danger`, `quiet`), `busy?`, `icon?` (a node drawn before the word; the progress takes its place while busy) |
 | `useConfirm` | `confirm(text, danger?)` resolves to a boolean; one native `<dialog>` hosted by `NsApp` |
 | `NsNavMenu` | `label` (a key naming the navigation), `entries` (`text` key, `href` from your route table, `icon?`), `current?` (the href the reader is on), `onNavigate?` (your router's navigate; a plain click is handed to it) |
-| `NsLink` | `href`, `text` (a key), `icon?` (a glyph), `variant?` (`inline`, `default`, `primary`), `onNavigate?` (your router's navigate; a plain click is handed to it) |
-| `NsIcon` | `icon`: a path on the 960 grid (`0 -960 960 960`), or `{ d, fill }` shapes for a mark with its own fills; `label?` (a key) when the glyph means something the text does not say |
+| `NsLink` | `href` (empty, a scheme other than `http`, `https`, `mailto`, `tel`, `otpauth`, or another host in disguise draws it disabled), `text` (a key), `icon?` (an `IconDrawing`), `variant?` (`inline`, `default`, `primary`), `onNavigate?` (your router's navigate; a plain click is handed to it) |
+| `NsIcon` | `icon`: a path on the 960 grid (`0 -960 960 960`), or a mark `{ viewBox, paths: [{ d, fill }] }` in the space it was drawn in (a brand's `0 0 24 24`), keeping its fills; `label?` (a key) when the glyph means something the text does not say |
 | `NsCard` | `title?`, `subtitle?` (keys), `aside?`, `actions?`, `children` |
 | `NsToolbar` | `children`: a row of controls that wraps |
 | `NsList` + `NsListItem` | `primary`, `secondary?` (data, not sentences), `icon?`, `aside?`, `href?` or `onClick?` |
