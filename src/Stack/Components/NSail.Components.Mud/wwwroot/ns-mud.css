@@ -4083,8 +4083,14 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* A line a reader copies: the text's own colour on the raised surface the brand sets for
-   either theme, so it reads on the chapter's ground in light and dark. */
+   either theme, so it reads on the chapter's ground in light and dark. An atomic inline box, so a
+   span that fits its column moves whole to the next line instead of breaking at its hyphens
+   (nowrap would overflow the column instead); capped at the column, so only one wider than
+   that breaks, inside its own box. */
 .ns-markdown code {
+    display: inline-block;
+    max-width: 100%;
+    box-sizing: border-box;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
     font-size: 0.9em;
     padding: 0.1em 0.35em;

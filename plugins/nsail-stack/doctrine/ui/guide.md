@@ -96,8 +96,9 @@ Weight orders them, so the two land beside each other in the index anyway.
 blockquote, ordered and unordered lists, paragraphs, bold and italic, a link, **an image**
 (`![alt](file.png)`, resolved against the chapter's own folder), **a pipe table** (a header
 row over a `|---|` rule) and **an inline code span** (`` `--kiosk-printing` ``, read as CommonMark
-reads it: nothing inside is markup, and `.ns-markdown` draws it monospace) — the line a reader
-copies is written as code, so the copy carries no backtick. There is no lazy continuation: a list item is one physical line, and a
+reads it: nothing inside is markup, and `.ns-markdown` draws it monospace, whole on one line
+when it fits the column and breaking inside its own box only when it does not) — the line a
+reader copies is written as code, so the copy carries no backtick and no line break at a hyphen. There is no lazy continuation: a list item is one physical line, and a
 second line under a bullet ends the list and starts a paragraph — `GuideChapterFileTests`
 enforces this over every chapter `GuideShelf` knows, in every language it ships.
 Everything else passes through as literal text, HTML-encoded. `MarkdownOptions.Prose` — the
