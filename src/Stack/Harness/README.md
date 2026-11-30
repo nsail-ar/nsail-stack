@@ -383,8 +383,8 @@ the files it leaves.
   A slot whose browser does not launch gets no build round (`Lanes/BrowserCheck.cs`). At start, with a
   Develop worker enabled, the harness launches Playwright's Chromium in each slot as a seat's suite would:
   as `Claude:RunAs`, with a builder seat's environment, through the newest `Microsoft.Playwright.dll` a
-  suite left in the slot's `bin` (its own CLI, headless, a blank page). A slot where none is built yet is
-  `unchecked` and holds nothing. A failed launch marks the slot `failed` with its last lines, logged once
+  suite left in the slot's `bin` (its own CLI, headless, a blank page). A slot where none is built and no launch has
+  failed is `unchecked` and holds nothing. A failed launch marks the slot `failed` with its last lines, logged once
   as an error. A Develop item whose free slots are all failed does not start: it is dropped before its
   `Starting` chores, so its story stays where it stood, unclaimed, with no comment and no voyage counted,
   and the plan's notes name the slots. A failed slot an item would take is checked again first (once a

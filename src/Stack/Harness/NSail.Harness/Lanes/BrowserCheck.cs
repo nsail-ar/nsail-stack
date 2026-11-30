@@ -31,8 +31,10 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
     // The reason a check last launched nothing, warned once.
     readonly ConcurrentDictionary<int, string> _why = new();
 
-    // The seat's environment, kept once built: it does not change between checks.
+    // The seat's environment, kept once built: it does not change between checks, and a pass and a forced
+    // round may check at once.
     IDictionary<string, string>? _env;
+    readonly SemaphoreSlim _envGate = new(1, 1);
 
     public Runner Run { get; init; } = (file, args, dir, env, account, ct) => Shell.Run(file, args, dir, env, Timeout, ct: ct, runAs: account);
 
@@ -89,7 +91,7 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         Dictionary<string, string> env;
         try
         {
-            env = new Dictionary<string, string>(_env ??= await seatEnv(ct)) { ["PLAYWRIGHT_DRIVER_SEARCH_PATH"] = at };
+            env = new Dictionary<string, string>(await SeatEnv(ct)) { ["PLAYWRIGHT_DRIVER_SEARCH_PATH"] = at };
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
@@ -110,6 +112,19 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         }
         if (ErrorOf(r) is not { } error) return new SlotBrowser { Slot = slot, State = SlotBrowser.Ok, At = now };
         return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = error, At = now };
+    }
+
+    async Task<IDictionary<string, string>> SeatEnv(CancellationToken ct)
+    {
+        await _envGate.WaitAsync(ct);
+        try
+        {
+            return _env ??= await seatEnv(ct);
+        }
+        finally
+        {
+            _envGate.Release();
+        }
     }
 
     // The suite whose runtime files sit in a library's folder, which `dotnet exec` loads it with.
