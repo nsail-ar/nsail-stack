@@ -28,6 +28,7 @@ public sealed class HarnessTexts
 
     public string ReviewNotGreen { get; set; } = "The review did not read PR #{pr}: its CI is not green ({ci}). Back to the queue.";
     public string ReviewNoVerdict { get; set; } = "The review of PR #{pr} died without a verdict — `stalled`: the analyst reads why.";
+    public string ReviewProviderEnded { get; set; } = "The review of PR #{pr} ended on the provider on {machine}: the agent's API {why}. It does not count toward `stalled`; the PR is read again on a later pass.";
     public string ReviewStoryCrack { get; set; } = "Reading PR #{pr}, the reviewer found a crack in the story's logic, not in the code. Back to Analyze to rule it; the branch `{branch}` stays.";
     public string ReviewFourthRead { get; set; } = "Fourth read with findings on PR #{pr} — `stalled` instead of another round: the analyst reads why it does not converge.";
     public string MergeRefused { get; set; } = "The review came back clean but PR #{pr} did not merge (the head moved after the review read it, a conflict with main, or the API down). Back to Ready: the next round brings main in and asks for a review again.";
@@ -46,6 +47,8 @@ public sealed class HarnessTexts
     public string AnalysisDied { get; set; } = "The analysis ended without a verdict on {machine}: it is sent again. A second in a row goes to `stalled` and `ruling`.";
 
     public string AnalysisDiedTwice { get; set; } = "The analysis died twice in a row without a verdict — `stalled` and `ruling`: it is not taken again until a hand looks. The log is in the harness ({machine}).";
+
+    public string AnalysisProviderEnded { get; set; } = "The analysis ended on the provider on {machine}: the agent's API {why}. It does not count toward `stalled` nor `ruling`; it is sent again on a later pass.";
 
     public string SplitInto { get; set; } = "Split into {parts}: the story is built through them from here on.";
     public string SplitHalfMade { get; set; } = "The split broke after filing {parts} ({error}) — `stalled` and `ruling`: a hand files what is missing, or closes what was filed and lifts both.";

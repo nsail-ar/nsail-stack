@@ -29,8 +29,9 @@ public class AnalyzeJobRunTests : IDisposable
         Directory.Delete(_root, true);
     }
 
-    // A seat that writes a Ready verdict and, when given, the paths its story's change must touch.
-    sealed class Analyst(string? protectedPaths, string verdict = "ready", string? labels = null) : IAgent
+    // A seat that writes a Ready verdict and, when given, the paths its story's change must touch; with
+    // no verdict it writes nothing and ends as `ended` says.
+    sealed class Analyst(string? protectedPaths, string? verdict = "ready", string? labels = null, AgentResult? ended = null) : IAgent
     {
         public string Prompt { get; private set; } = "";
 
@@ -47,6 +48,7 @@ public class AnalyzeJobRunTests : IDisposable
             Prompt = run.Prompt;
             var dir = Path.Combine(run.WorkDir, ".analysis");
             Reading?.Invoke(dir);
+            if (verdict is null) return ended ?? new AgentResult(1, false, null, false, null);
             await File.WriteAllTextAsync(Path.Combine(dir, "verdict.txt"), $"VERDICT: {verdict}\n", ct);
             await File.WriteAllTextAsync(Path.Combine(dir, "body.md"), "The shaped body.", ct);
             await File.WriteAllTextAsync(Path.Combine(dir, "comment.md"), "Claim, Done, Readers.", ct);
@@ -223,6 +225,65 @@ public class AnalyzeJobRunTests : IDisposable
         var (board, outcome) = await Run(new Analyst(null, "ruling"), "a story");
 
         Assert.Equal("Ruling", outcome.Event);
+    }
+
+    static Analyst Unanswered(int? status = null)
+    {
+        return new Analyst(null, null, ended: new AgentResult(1, false, null, false, "API Error: Request timed out.", new AgentApiFailure(status)));
+    }
+
+    static void DiedOnce(MemoryBoard board)
+    {
+        board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-20), $"The analysis ended without a verdict on box. — harness\n{Markers.AnalysisDied}", "harness"));
+    }
+
+    // A first death stands on the thread: an analysis its agent's API did not answer is not the second.
+    [Theory]
+    [InlineData(null, "did not answer")]
+    [InlineData(503, "answered 503")]
+    public async Task AnAnalysisTheAgentsApiDidNotAnswerIsNoDeathAndEndsOnTheProvider(int? status, string said)
+    {
+        MemoryBoard? board = null;
+
+        var e = await Assert.ThrowsAsync<AgentApiException>(() => Run(Unanswered(status), "a story", b =>
+        {
+            board = b;
+            DiedOnce(b);
+        }));
+
+        Assert.NotNull(HarnessLoop.ProviderWait(e));
+        Assert.DoesNotContain(Labels.Stalled, board!.Cards[1].Labels);
+        Assert.DoesNotContain(Labels.Ruling, board.Cards[1].Labels);
+        Assert.DoesNotContain(Labels.Analyzing, board.Cards[1].Labels);
+        Assert.Equal(Stages.Analyze, board.Cards[1].Stage);
+        var thread = board.Cards[1].Comments.Last().Body;
+        Assert.Contains("The analysis ended on the provider", thread);
+        Assert.Contains($"the agent's API {said}", thread);
+        Assert.DoesNotContain("without a verdict", thread);
+        Assert.DoesNotContain(Markers.AnalysisDied, thread);
+    }
+
+    [Fact]
+    public async Task AStalledStorysAnalysisTheAgentsApiDidNotAnswerTakesNoRuling()
+    {
+        MemoryBoard? board = null;
+
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(Unanswered(), "a story", b => board = b, Labels.Stalled));
+
+        Assert.DoesNotContain(Labels.Ruling, board!.Cards[1].Labels);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.AnalysisDied));
+    }
+
+    // Keeps: a seat that dies on its own, its API answering, is a death, and the second in a row stalls.
+    [Fact]
+    public async Task ASecondDeathWithTheApiAnsweringStillStallsAndRules()
+    {
+        var (board, outcome) = await Run(new Analyst(null, null), "a story", DiedOnce);
+
+        Assert.True(outcome.Failed);
+        Assert.Superset(new HashSet<string> { Labels.Stalled, Labels.Ruling }, board.Cards[1].Labels);
+        Assert.Contains("died twice in a row without a verdict", board.Cards[1].Comments.Last().Body);
+        Assert.Contains(Markers.AnalysisDied, board.Cards[1].Comments.Last().Body);
     }
 
     // What cannot be proven by a walk asks nobody a question: the story takes its own hold, not ruling's.

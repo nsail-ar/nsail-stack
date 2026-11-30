@@ -6,16 +6,19 @@ using NSail.Harness.Agents;
 
 namespace NSail.Harness.Claude;
 
-public sealed record StreamSignals(bool QuotaRefused, DateTimeOffset? QuotaUntil, string? Result, IReadOnlyList<UsageWindow> Usage)
+public sealed record StreamSignals(bool QuotaRefused, DateTimeOffset? QuotaUntil, string? Result, IReadOnlyList<UsageWindow> Usage, AgentApiFailure? ApiFailure = null)
 {
     // The usage wall reads only from the stream's own top-level objects — a rate-limit event
     // rejected, the API's usage_limit_reached, a result with status 429 — never from prose,
-    // since a story thread can quote "hit your weekly limit" (two false pauses did).
+    // since a story thread can quote "hit your weekly limit" (two false pauses did). So does the
+    // API's failure: a result that ended on the API (`terminal_reason` api_error) with no status
+    // (nothing answered) or a 5xx, or a 5xx status on its own. Any other status is an answer.
     public static StreamSignals Read(string output)
     {
         var refused = false;
         long resets = 0;
         string? result = null;
+        AgentApiFailure? failed = null;
         IReadOnlyList<UsageWindow> usage = [];
         foreach (var line in output.Split('\n'))
         {
@@ -49,12 +52,14 @@ public sealed record StreamSignals(bool QuotaRefused, DateTimeOffset? QuotaUntil
             }
             if (type == "result")
             {
-                if (o.TryGetProperty("api_error_status", out var s) && s.ValueKind == JsonValueKind.Number && s.GetInt32() == 429) refused = true;
+                int? status = o.TryGetProperty("api_error_status", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetInt32() : null;
+                if (status == 429) refused = true;
+                failed = status >= 500 || (status is null && Str(o, "terminal_reason") == "api_error") ? new AgentApiFailure(status) : null;
                 result = Str(o, "result") ?? result;
             }
         }
         DateTimeOffset? until = resets > 0 ? DateTimeOffset.FromUnixTimeSeconds(resets) : null;
-        return new StreamSignals(refused, until, result, usage);
+        return new StreamSignals(refused, until, result, usage, refused ? null : failed);
     }
 
     // The lines Read can act on, small enough to keep from any depth of a run.

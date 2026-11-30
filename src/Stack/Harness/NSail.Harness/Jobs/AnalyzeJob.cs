@@ -23,7 +23,8 @@ namespace NSail.Harness.Jobs;
 // another repository first -> those parts are filed beside it and it waits `blocked` on them (Elsewhere,
 // once per story; the same exceptions). A death with no verdict is
 // sent again on the next pass; the second in a row (or the first of a story that was already stalled)
-// stamps `stalled` and `ruling`, and it is not taken again.
+// stamps `stalled` and `ruling`, and it is not taken again. One the agent's API ended is no death: the
+// provider's, said on the story and sent again after the backoff.
 public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory history) : IJob
 {
     const string Out = ".analysis";
@@ -202,6 +203,15 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         }
 
         if (result.QuotaRefused) return "quota — no verdict, sent again after the wall";
+
+        // The agent's API ended the analysis, not the story: said with no death marker, so it neither
+        // counts toward `stalled` and `ruling` nor stalls a story already stalled, and the loop ends the
+        // job on the provider, to be sent again after the backoff.
+        if (result.ApiFailure is { } failure)
+        {
+            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.AnalysisProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said))} {ctx.Texts.Signature}");
+            throw new AgentApiException(failure, result.Result);
+        }
 
         // The second death in a row since a hand last lifted a hold is not sent a third time;
         // a story already stalled had its first death before this one.
