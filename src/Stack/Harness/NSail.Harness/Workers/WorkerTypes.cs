@@ -140,7 +140,7 @@ public static class WorkerTypes
         // bug since a hand last lifted a hold — a fix that did not hold waits for a hand. Unwalkable: the
         // story cannot be walked as it stands (it needs something nobody provided: an account, an
         // environment, a person, a payment), so it stays Released wearing `unwalkable` and the report
-        // says what a hand provides; the label off, it is walked again. NotLive: its tenant runs an older build, it stays for the next cut.
+        // says what a hand provides; the label off, it is walked again. NotLive: its tenant does not run it yet; nothing moves and it is asked again after QaJob.NotLiveRecheck.
         // Doubt: the walk could not be made for a reason outside the story (the tenant is down, the
         // tools failed); its report goes on the story, nothing moves and it is tried once more after
         // QaJob.DoubtRecheck. DoubtAgain is a second doubt since a hand last lifted a hold: the wall

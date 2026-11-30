@@ -17,12 +17,22 @@ public sealed class ProductOptions
     public LiveOptions Live { get; set; } = new();
 }
 
-// The build a tenant runs, as a tag of the repository: the newest tag starting with Tag, or — when
-// Header names one — the tag `{Tag}{value}` of that response header on the tenant's Url (a tenant
-// that cuts without deploying says its own build).
+// The build a tenant runs, as a tag of the repository: the tag `{Tag}{value}` of the response header
+// Header on the tenant's Url — what it serves, so a cut it has not rolled out yet is not taken for
+// it — or, a tenant that says nothing, the newest tag starting with Tag (the newest cut, not the
+// deploy). A tenant that tells its build only to a signed-in caller is asked after SignIn.
 public sealed class LiveOptions
 {
     public string Tag { get; set; } = "";
     public string? Header { get; set; }
     public string? Url { get; set; }
+    public LiveSignInOptions? SignIn { get; set; }
+}
+
+// The walker's sign-in posted before the build is read: Body is JSON, its `{user}` and `{password}`
+// the values of the product's UserVariable and PasswordVariable; the session it opens asks for the build.
+public sealed class LiveSignInOptions
+{
+    public string Url { get; set; } = "";
+    public string Body { get; set; } = "";
 }

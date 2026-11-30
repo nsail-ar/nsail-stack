@@ -17,7 +17,7 @@ namespace NSail.Harness.Jobs;
 // does not run yet is not walked. The verdict is the job's event; what each does on the board is the
 // worker's (WorkerTypes). A worker that names a Command instead runs it, and its command writes the
 // verdict to qa/verdicts/<story>.md under HARNESS_TEMP.
-public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history) : IJob
+public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, HttpMessageHandler? tenants = null) : IJob
 {
     public WorkItem Item { get; } = item;
 
@@ -52,18 +52,21 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history) : I
         var product = ProductOf(labels, ctx.Options.Products);
         if (product is null) return new JobOutcome("no product to walk it on (Harness:Products)", Idle: true);
         var merge = (await ctx.LandingOf(n, ct))?.Sha;
+        // The lane's environment carries the walker's sign-in, which a tenant that tells its build only to a signed-in caller is asked with.
+        var env = await ctx.LaneEnv(started.AddMinutes(step.Minutes), Item, step, ct);
         var live = new List<(string Key, ProductOptions Product, string? Tag, string Answer)>();
         foreach (var (key, p) in ctx.Options.Products)
         {
-            var tag = await LiveTag(dir, p, ct);
+            var (tag, why) = await LiveTag(dir, p, env, ct);
+            if (why is not null) await w.WriteLineAsync($"{p.Name} says no build: {why}");
             live.Add((key, p, tag, await LiveIn(dir, merge, tag)));
         }
         // A story of two products is live when both run it: the walker would find the other one missing and spend the walk saying so.
-        var behind = live.Where(l => l.Product == product || l.Product.Labels.Any(labels.Contains))
-            .FirstOrDefault(l => l.Answer == "no" || (l.Answer == "unknown" && l.Product.Live.Header is not null));
-        if (behind.Product is not null)
+        var behind = Behind(live.Select(l => (l.Product, l.Answer)), product, labels);
+        if (behind is not null)
         {
-            await w.WriteLineAsync($"{ctx.Names.Ref(n)} — not live on {behind.Product.Name} yet (it runs {behind.Tag ?? "nothing it says"}), not walked");
+            var tag = live.First(l => l.Product == behind).Tag;
+            await w.WriteLineAsync($"{ctx.Names.Ref(n)} — not live on {behind.Name} yet (it runs {tag ?? "nothing it says"}), not walked");
             return new JobOutcome($"walked: NotLive", Event: "NotLive", Report: "");
         }
         // The check above reads the product the board names; a walker goes where the story's thread sends it, and
@@ -103,14 +106,15 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history) : I
             await dossier.WriteStory(n, outDir, ct);
             await dossier.WritePrs(n, outDir, ct);
 
-            var env = await ctx.LaneEnv(started.AddMinutes(step.Minutes), Item, step, ct);
             await ctx.Prepare(dir, env, w);
             var mcp = Path.Combine(outDir, "mcp.json");
             await File.WriteAllTextAsync(mcp, McpConfig(step.Worker.Mcp, shots, ctx.Options.Products.Values.Select(p => p.Tenant)), ct);
 
-            var tenants = string.Join('\n', ctx.Options.Products.Values.Select(p =>
+            var accounts = string.Join('\n', ctx.Options.Products.Values.Select(p =>
                 $"{p.Name}: {p.Tenant} — user `{Value(env, p.UserVariable)}`, password `{Value(env, p.PasswordVariable)}`"));
-            var lives = string.Join('\n', live.Select(l => $"{l.Product.Name} test runs {l.Tag ?? "unknown"}: this story is in it: {l.Answer}"));
+            var lives = string.Join('\n', live.Select(l => l.Product.Live.Header is null
+                ? $"{l.Product.Name} test does not say which build it serves; its newest cut is {l.Tag ?? "unknown"}: this story is in it: {l.Answer}"
+                : $"{l.Product.Name} test runs {l.Tag ?? "unknown"}: this story is in it: {l.Answer}"));
             var seat = step.Agent ?? throw new InvalidOperationException($"{step.Worker} names no seat");
             var prompt = await SeatPrompt.Read(dir, seat, new Dictionary<string, string>
             {
@@ -118,7 +122,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history) : I
                 ["STORY"] = ctx.Names.Ref(n),
                 ["OUT"] = Out,
                 ["PRODUCT"] = product.Name,
-                ["TENANTS"] = tenants,
+                ["TENANTS"] = accounts,
                 ["LIVE"] = lives,
                 ["TREE"] = dir,
             }, ct);
@@ -335,25 +339,25 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history) : I
         return products.Values.FirstOrDefault(p => p.Labels.Any(labels.Contains)) ?? products.Values.FirstOrDefault(p => p.Default);
     }
 
-    // The tag naming the build a tenant runs: the newest of its prefix, or the one its header names.
-    async Task<string?> LiveTag(string dir, ProductOptions p, CancellationToken ct)
+    // The product among those the story names whose tenant does not run it: one whose build holds no
+    // merge of it, or one that serves a build it does not say. None: every one of them runs it.
+    internal static ProductOptions? Behind(IEnumerable<(ProductOptions Product, string Answer)> live, ProductOptions product, IReadOnlySet<string> labels)
     {
-        if (p.Live.Header is { } header)
+        return live.Where(l => l.Product == product || l.Product.Labels.Any(labels.Contains))
+            .FirstOrDefault(l => l.Answer == "no" || (l.Answer == "unknown" && l.Product.Live.Header is not null)).Product;
+    }
+
+    // The tag naming the build a tenant runs: the one its header names (what it serves), else the
+    // newest of its prefix; with none, why the tenant said none.
+    async Task<(string? Tag, string? Why)> LiveTag(string dir, ProductOptions p, IReadOnlyDictionary<string, string> env, CancellationToken ct)
+    {
+        if (p.Live.Header is not null)
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            try
-            {
-                using var response = await http.GetAsync(p.Live.Url ?? p.Tenant, HttpCompletionOption.ResponseHeadersRead, ct);
-                var build = response.Headers.TryGetValues(header, out var values) ? values.FirstOrDefault() : null;
-                return BuildRef(build, p.Live.Tag);
-            }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
-            {
-                return null;
-            }
+            var (build, why) = await TenantBuild.Read(p, env, tenants, ct);
+            return build is null ? (null, why) : BuildRef(build, p.Live.Tag) is { } tag ? (tag, null) : (null, $"it serves a local build ({build})");
         }
         var tags = await Shell.Run("git", ["tag", "-l", $"{p.Live.Tag}*", "--sort=-v:refname"], dir, ct: ct);
-        return tags.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+        return (tags.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault(), null);
     }
 
     // What a build a tenant names is in git: the commit its build metadata carries (`1.0.0+<sha>`),
