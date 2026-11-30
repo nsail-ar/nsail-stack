@@ -174,8 +174,13 @@ the files it leaves.
     on its release branch is cut the same way at the branch's tip; the last green of a red suite is always the
     workflow's (its build is not on the machine); a check takes no `Image`. A Test walks one story with its seat in a fresh browser
     (its `Mcp` servers; `Tools` adds what the walker may call): the harness lays down the story, its
-    PRs, and which build each of `Products` runs (the newest `Live.Tag`, or
-    a tenant's `Live.Header`) — a story its tenant does not run yet is not walked, and is asked again
+    PRs, and which build each of `Products` runs — the build its tenant serves, the tag `Live.Tag` plus the value
+    of its `Live.Header` on `Live.Url`, asked after the walker's own sign-in when `Live.SignIn` names one (`Url`, and a
+    JSON `Body` whose `{user}` and `{password}` are the product's `UserVariable` and `PasswordVariable`), since a
+    tenant tells its build only to a signed-in caller; a tenant that names no header is taken at the newest
+    `Live.Tag`, which is the newest cut and not what it serves, so a walk can reach it before its deploy. A tenant
+    that names a header and says no build (a failed sign-in, no answer) is not live, and the walk's log says why
+    — a story its tenant does not run yet is not walked, and is asked again
     after `QaJob.NotLiveRecheck` rather than at the next cut, because a deploy lands after its cut; a walker
     that found the tenant it was sent to behind (the thread's, not the board's) is not seated again on that
     story until one of the builds changes — and attaches
