@@ -15,7 +15,7 @@ the files it leaves.
 | `NSail.Harness` | the core: planner, loop, jobs, the API's handlers, and the seams every outside system plugs into — `IBoard`, `IRepository`, `IStoryLock`, `IAgent`, `ILaneEnvironment`, `ILogSource` |
 | `NSail.Harness.GitHub` | the `GitHub` provider: a board (issues, each in a column of a project), the code host and the story lock (`AddGitHub`) |
 | `NSail.Harness.Claude` | Claude Code as the seats' agent (`AddClaude`) |
-| `NSail.Harness.OpenObserve` | OpenObserve as the `OpenObserve` log source a Watch worker reads (`AddOpenObserve`; `OpenObserve:Endpoint`, `Organization`, `Stream`, and a reader's `Username`/`Password`, each also as a `...File`) |
+| `NSail.Harness.OpenObserve` | OpenObserve as the `OpenObserve` log source a Watch worker reads (`AddOpenObserve`; `OpenObserve:Endpoint`, `Organization`, `Stream`, and a reader's `Username`/`Password`, each also as a `...File`; a search unanswered within its client's timeout or cut off throws `ProviderTimeoutException` or `ProviderTransportException`) |
 | `NSail.Harness.Hosting` | what every host is, added to a plain `WebApplication`: `builder.AddHarness()` and `app.MapHarness()` (service or daemon, machine-local settings, the log file, the API and its reference, the status page) and the build-turn shim |
 
 - **The order** is the workers' (`Workers/WorkerPlanner.cs`, one pure function) with its tests over
@@ -257,7 +257,8 @@ the files it leaves.
     within the client's timeout throws `ProviderTimeoutException`, a `ProviderException` with no status,
     never a cancellation: only the caller's own token is a stop. A call whose connection is lost on its
     last attempt (a write's only one, an upload's) throws `ProviderTransportException`, likewise with no
-    status. A pass that fails with no status, on either or in its own planning, logs `pass failed —
+    status. The OpenObserve source's search keeps both: a watch whose log store does not answer, or
+    cuts it off, ends on the provider, as a GitHub call does. A pass that fails with no status, on either or in its own planning, logs `pass failed —
     nothing started` with the phase it failed in as `ProviderCall`, the field a failure with a status
     carries, and the story filed for it names that phase; it says the provider did not answer only for
     those two. A job that ends on

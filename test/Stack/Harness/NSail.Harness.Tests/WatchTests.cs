@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Diagnostics;
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSail.Harness.GitHub;
@@ -37,7 +40,7 @@ public class WatchTests
         {
             Repositories = [new RepositoryOptions { Name = "acme/app" }],
             Products = { ["optical"] = new ProductOptions { Name = "Optical", Labels = ["area:optical"] } },
-            Workers = { ["watch"] = new WorkerOptions { Type = "Watch", Source = "logs", MaxStories = max, Areas = { ["harness"] = "area:stack" } } },
+            Workers = { ["watch"] = new WorkerOptions { Type = "Watch", Source = source.Name, MaxStories = max, Areas = { ["harness"] = "area:stack" } } },
         };
         var names = o.Names();
         var repo = new GitHubRepository(null!, o.Repositories[0], names, "t");
@@ -392,5 +395,115 @@ public class WatchTests
 
         Assert.Contains("On the newest line the pass failed in `Planning`.", body);
         Assert.DoesNotContain("provider", body);
+    }
+
+    // OpenObserve's search behind a handler the test answers, on a client whose timeout is short.
+    internal sealed class Answers(Func<CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            return answer(ct);
+        }
+    }
+
+    internal static OpenObserveLogSource OpenObserve(Func<CancellationToken, Task<HttpResponseMessage>> answer)
+    {
+        var http = new HttpClient(new Answers(answer)) { Timeout = TimeSpan.FromMilliseconds(200) };
+        return new OpenObserveLogSource(http, new OpenObserveOptions { Endpoint = "https://logs.example" });
+    }
+
+    internal static async Task<HttpResponseMessage> NeverAnswers(CancellationToken ct)
+    {
+        await Task.Delay(Timeout.Infinite, ct);
+        throw new UnreachableException();
+    }
+
+    internal static Task<HttpResponseMessage> ConnectionLost(CancellationToken ct)
+    {
+        throw new HttpRequestException("The response ended prematurely.");
+    }
+
+    static Task<Exception> Search(OpenObserveLogSource source, CancellationToken ct = default)
+    {
+        return Assert.ThrowsAnyAsync<Exception>(() => source.Errors(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, 10, ct));
+    }
+
+    [Fact]
+    public async Task AnOpenObserveSearchNothingAnswersThrowsAProviderTimeout()
+    {
+        var e = await Search(OpenObserve(NeverAnswers));
+
+        Assert.IsType<ProviderTimeoutException>(e);
+        Assert.Null(((ProviderException)e).Status);
+        Assert.Contains("POST /api/default/_search", e.Message);
+        Assert.NotNull(HarnessLoop.ProviderWait(e));
+    }
+
+    [Fact]
+    public async Task AnOpenObserveConnectionLostThrowsAProviderTransport()
+    {
+        var e = await Search(OpenObserve(ConnectionLost));
+
+        Assert.IsType<ProviderTransportException>(e);
+        Assert.Null(((ProviderException)e).Status);
+        Assert.NotNull(HarnessLoop.ProviderWait(e));
+    }
+
+    [Fact]
+    public async Task ACancelledCallerStopsTheOpenObserveSearch()
+    {
+        using var stop = new CancellationTokenSource();
+        var started = new TaskCompletionSource();
+        var http = new HttpClient(new Answers(async ct =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new UnreachableException();
+        })) { Timeout = Timeout.InfiniteTimeSpan };
+        var source = new OpenObserveLogSource(http, new OpenObserveOptions { Endpoint = "https://logs.example" });
+
+        var searching = Search(source, stop.Token);
+        await started.Task;
+        await stop.CancelAsync();
+        var e = await searching;
+
+        Assert.IsAssignableFrom<OperationCanceledException>(e);
+    }
+
+    [Fact]
+    public async Task AnOpenObserveRefusalCarriesItsStatus()
+    {
+        var e = await Search(OpenObserve(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("down") })));
+
+        var refused = Assert.IsType<ProviderException>(e);
+        Assert.Equal(500, refused.Status);
+    }
+
+    [Fact]
+    public async Task ASourceThatDoesNotAnswerLeavesTheCursor()
+    {
+        var state = new WatchState(null);
+        var last = DateTimeOffset.UtcNow.AddHours(-2);
+        state.Read("watch", last);
+
+        await Assert.ThrowsAsync<ProviderTimeoutException>(() => Pass(new MemoryBoard(), OpenObserve(NeverAnswers), state));
+
+        Assert.Equal(last, state.ReadUntil("watch"));
+    }
+
+    [Fact]
+    public async Task AnOpenObserveAnswerIsFiledAsBefore()
+    {
+        var at = (DateTimeOffset.UtcNow.AddMinutes(-10) - DateTimeOffset.UnixEpoch).Ticks / 10;
+        var hits = $$"""
+            {"hits":[{"_timestamp":{{at}},"body":"Background job {Job} failed","service_name":"Optical","instrumentation_library_name":"NSail.Background.BackgroundJobRunner",
+              "exception_type":"System.InvalidOperationException","exception_stacktrace":"   at Somewhere.Run()","nsail_tenant":"optical-test","severity":"Error"}]}
+            """;
+        var board = new MemoryBoard();
+
+        var said = await Pass(board, OpenObserve(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(hits, Encoding.UTF8, "application/json") })));
+
+        Assert.StartsWith("filed #", said);
+        Assert.Single(board.Cards);
     }
 }

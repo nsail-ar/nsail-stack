@@ -32,14 +32,36 @@ public sealed class OpenObserveLogSource(HttpClient http, OpenObserveOptions opt
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{password}")));
         }
-        using var response = await http.SendAsync(request, ct);
-        var text = await response.Content.ReadAsStringAsync(ct);
+        var (response, text) = await Send(request, ct);
+        using var answered = response;
         if (!response.IsSuccessStatusCode)
         {
             throw new ProviderException($"OpenObserve search answered {(int)response.StatusCode}: {text[..Math.Min(300, text.Length)]}", (int)response.StatusCode);
         }
         using var json = JsonDocument.Parse(text);
         return Rows(json.RootElement, endpoint, options);
+    }
+
+    // The client's timeout cancels the call as the caller's stop does; only the caller's is a stop.
+    async Task<(HttpResponseMessage Response, string Text)> Send(HttpRequestMessage request, CancellationToken ct)
+    {
+        var call = $"{request.Method} {request.RequestUri?.PathAndQuery}";
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await http.SendAsync(request, ct);
+            return (response, await response.Content.ReadAsStringAsync(ct));
+        }
+        catch (TaskCanceledException e) when (!ct.IsCancellationRequested)
+        {
+            response?.Dispose();
+            throw new ProviderTimeoutException($"timed out {call}: {e.Message}", e);
+        }
+        catch (HttpRequestException e) when (!ct.IsCancellationRequested)
+        {
+            response?.Dispose();
+            throw new ProviderTransportException($"connection lost {call}: {e.Message}", e);
+        }
     }
 
     internal static IReadOnlyList<LoggedError> Rows(JsonElement answer, string endpoint, OpenObserveOptions options)
