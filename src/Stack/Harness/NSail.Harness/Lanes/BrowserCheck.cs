@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using System.Collections.Concurrent;
+using NSail.Harness.Api;
+
+namespace NSail.Harness.Lanes;
+
+// Whether Playwright's Chromium launches in a slot the way a seat's suite would launch it: as the seat's
+// account, with the seat's environment, through the Playwright library a suite of the slot built (the
+// newest `Microsoft.Playwright.dll` under a `bin`), whose own CLI launches the browser headless and
+// captures a blank page. A failed slot gets no build round (HarnessLoop.Place) until a check passes there
+// again; a slot with no library built yet is unchecked and holds nothing, and a check that launches nothing
+// keeps the last verdict one that launched gave. The check reports, it never installs.
+public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func<CancellationToken, Task<IDictionary<string, string>>> seatEnv, Func<string?> runAs, ILogger log)
+{
+    // How a check runs a command: the file, its arguments, its folder, its environment and account.
+    public delegate Task<ShellResult> Runner(string file, IReadOnlyList<string> args, string dir, IDictionary<string, string> env, string? runAs, CancellationToken ct);
+
+    public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
+
+    // The launch's last lines a failure keeps.
+    const int ErrorLines = 8;
+
+    const string Library = "Microsoft.Playwright.dll";
+
+    static readonly string[] Skipped = ["node_modules", "obj"];
+
+    readonly ConcurrentDictionary<int, SlotBrowser> _slots = new();
+
+    // The reason a check last launched nothing, warned once.
+    readonly ConcurrentDictionary<int, string> _why = new();
+
+    // The seat's environment, kept once built: it does not change between checks, and a pass and a forced
+    // round may check at once.
+    IDictionary<string, string>? _env;
+    readonly SemaphoreSlim _envGate = new(1, 1);
+
+    public Runner Run { get; init; } = (file, args, dir, env, account, ct) => Shell.Run(file, args, dir, env, Timeout, ct: ct, runAs: account);
+
+    public IReadOnlyList<SlotBrowser> Slots => [.. _slots.Values.OrderBy(s => s.Slot)];
+
+    public bool Failed(int slot)
+    {
+        return _slots.TryGetValue(slot, out var s) && s.State == SlotBrowser.Failed;
+    }
+
+    // Whether a build round may go on this slot: one checked ok stays so; any other is checked now.
+    public async Task<bool> Usable(int slot, CancellationToken ct = default)
+    {
+        if (_slots.TryGetValue(slot, out var s) && s.State == SlotBrowser.Ok) return true;
+        return (await Check(slot, ct)).State != SlotBrowser.Failed;
+    }
+
+    // A slot's check, kept for the status. A slot that turns failed is logged once, with its error; one
+    // that passes again is logged as fixed. One that launched nothing (no library built, no seat's
+    // environment, no process) proves nothing, so a failed slot stays failed: its browser lives in the
+    // seat's home, not in what the slot last built.
+    public async Task<SlotBrowser> Check(int slot, CancellationToken ct = default)
+    {
+        var result = await Launch(slot, ct);
+        var was = _slots.GetValueOrDefault(slot);
+        if (result is { State: SlotBrowser.Unchecked, Error: { } why } && _why.GetValueOrDefault(slot) != why)
+        {
+            _why[slot] = why;
+            log.LogWarning("slot {Slot}: the browser check could not launch anything, so it proves nothing: {Error}", slot, why);
+        }
+        if (result.State == SlotBrowser.Unchecked && was?.State == SlotBrowser.Failed) return was;
+        _slots[slot] = result;
+        if (result.State == SlotBrowser.Failed && was?.State != SlotBrowser.Failed)
+        {
+            log.LogError("slot {Slot}: Playwright's Chromium does not launch — no build round starts there until it does: {Error}", slot, result.Error);
+        }
+        else if (result.State == SlotBrowser.Ok && was?.State == SlotBrowser.Failed)
+        {
+            log.LogInformation("slot {Slot}: the browser check passes again — build rounds go there", slot);
+        }
+        return result;
+    }
+
+    async Task<SlotBrowser> Launch(int slot, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var dirs = slotDirs(slot).Where(Directory.Exists).ToList();
+        // The newest library that sits beside a suite's own runtime files.
+        var found = dirs.SelectMany(Libraries).OrderByDescending(File.GetLastWriteTimeUtc)
+            .Select(library => (Library: library, Suite: SuiteAt(Path.GetDirectoryName(library)!))).FirstOrDefault(f => f.Suite is not null);
+        if (found is not (var library, { } suite)) return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, At = now };
+        var at = Path.GetDirectoryName(library)!;
+
+        Dictionary<string, string> env;
+        try
+        {
+            env = new Dictionary<string, string>(await SeatEnv(ct)) { ["PLAYWRIGHT_DRIVER_SEARCH_PATH"] = at };
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            // Nothing was launched: the browser is neither proven nor refused.
+            return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, Error = $"the seat's environment: {e.Message}", At = now };
+        }
+        // The capture is thrown away: only the launch is the check.
+        var capture = OperatingSystem.IsWindows() ? Path.Combine(Path.GetTempPath(), $"browser-check-{slot}.png") : "/dev/null";
+        ShellResult r;
+        try
+        {
+            r = await Run("dotnet", ["exec", "--runtimeconfig", Path.Combine(at, $"{suite}.runtimeconfig.json"), "--depsfile", Path.Combine(at, $"{suite}.deps.json"),
+                library, "screenshot", "--browser", "chromium", "about:blank", capture], dirs[0], env, runAs(), ct);
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
+        {
+            return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, Error = $"dotnet did not start: {e.Message}", At = now };
+        }
+        if (ErrorOf(r) is not { } error) return new SlotBrowser { Slot = slot, State = SlotBrowser.Ok, At = now };
+        return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = error, At = now };
+    }
+
+    async Task<IDictionary<string, string>> SeatEnv(CancellationToken ct)
+    {
+        await _envGate.WaitAsync(ct);
+        try
+        {
+            return _env ??= await seatEnv(ct);
+        }
+        finally
+        {
+            _envGate.Release();
+        }
+    }
+
+    // The suite whose runtime files sit in a library's folder, which `dotnet exec` loads it with.
+    static string? SuiteAt(string at)
+    {
+        return Directory.EnumerateFiles(at, "*.deps.json").Select(f => Path.GetFileName(f)[..^".deps.json".Length])
+            .FirstOrDefault(n => File.Exists(Path.Combine(at, $"{n}.runtimeconfig.json")) && File.Exists(Path.Combine(at, $"{n}.dll")));
+    }
+
+    // The launch's last lines, without the banner Playwright draws around its advice; null when it launched.
+    internal static string? ErrorOf(ShellResult r)
+    {
+        return r.Failure(ErrorLines, l => !l.Any(c => c is >= '─' and <= '╿'));
+    }
+
+    // Every Playwright library a build left in a slot: under a `bin`, down to `bin/{configuration}/{framework}/{runtime}`,
+    // never in what git or npm keep.
+    static IEnumerable<string> Libraries(string root)
+    {
+        var pending = new Stack<(string Dir, int Depth, int InBin)>([(root, 0, -1)]);
+        while (pending.Count > 0)
+        {
+            var (dir, depth, inBin) = pending.Pop();
+            if (inBin >= 0 && File.Exists(Path.Combine(dir, Library))) yield return Path.Combine(dir, Library);
+            if (depth >= 12 || inBin >= 3) continue;
+            List<string> subs;
+            try
+            {
+                subs = Directory.EnumerateDirectories(dir).ToList();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+            foreach (var sub in subs)
+            {
+                var name = Path.GetFileName(sub);
+                if (name.StartsWith('.') || Skipped.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+                pending.Push((sub, depth + 1, inBin >= 0 ? inBin + 1 : string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase) ? 0 : -1));
+            }
+        }
+    }
+}

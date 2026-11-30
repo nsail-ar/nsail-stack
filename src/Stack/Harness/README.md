@@ -331,7 +331,8 @@ the files it leaves.
     and `u:<harness user>:rwx`), or a shared group with setgid folders and umask 002 for both (`umask=0002` in the sudoers rule).
     The harness user's sudoers rule for it carries the `SETENV` tag, `Defaults!<each command> !secure_path` (the seat keeps the
     machine's PATH), and allows `setsid` and `pkill` (a timeout kills the seat's session through sudo),
-    and `Claude:Command` is best given as an absolute path. `RunAs` covers the agent's runs and plugin installs, not a
+    and `Claude:Command` is best given as an absolute path. `RunAs` covers the agent's runs, plugin installs and the
+    slots' browser check (`setsid -w dotnet exec …`, under the same rule), not a
     worker's own `Command` or `Setup` (a step that runs a PR's code has `RunCodeAs`, above): those run as the harness user, so what a `Setup` installs for a seat
     goes where both accounts read it. Windows ignores `RunAs`. A seat's run loads only the built-in tools its access and
     its worker's `Tools` name (`ClaudeAgent.Loaded`): every other one is context paid on each turn and never called.
@@ -379,6 +380,21 @@ the files it leaves.
   reading (`machine saturated (memory full avg60 23.4 ≥ 10) — no new job starts`). A machine with no
   `/proc/pressure` (Windows, a kernel without PSI) holds nothing. `/status` carries the reading
   (`Readings.Pressure`).
+  A slot whose browser does not launch gets no build round (`Lanes/BrowserCheck.cs`). At start, with a
+  Develop worker enabled, the harness launches Playwright's Chromium in each slot as a seat's suite would:
+  as `Claude:RunAs`, with a builder seat's environment, through the newest `Microsoft.Playwright.dll` a
+  suite left in the slot's `bin` (its own CLI, headless, a blank page). A slot where none is built and no launch has
+  failed is `unchecked` and holds nothing. A failed launch marks the slot `failed` with its last lines, logged once
+  as an error. A Develop item whose free slots are all failed does not start: it is dropped before its
+  `Starting` chores, so its story stays where it stood, unclaimed, with no comment and no voyage counted,
+  and the plan's notes name the slots. A failed slot an item would take is checked again first (once a
+  pass, in `Live` only: `Debug` holds by the last check and launches nothing after the start's), so a slot
+  a hand fixed takes the next round with no restart. Other work still runs there. A check that could not
+  launch (the seat's environment failed, `dotnet` did not start) is `unchecked` with its reason, logged once
+  as a warning, and proves nothing: a failed slot stays failed until a launch passes, even when its `bin`
+  is gone (the browser lives in the seat's home). The seat's environment is built once. The
+  check reports and installs nothing: a hand fixes the box. `/status` carries each slot's check
+  (`Browsers`: `slot-4: failed — TargetClosedException: Process exited`).
 - **The release andon** (`Planning/ReleaseAndon.cs`). A product's failed cut leaves its one open red
   story (`Regression red on main ({product})`, Texts `SuiteRedTitle`); while that story is out of
   Released, QA and Closed, the release holds the merges to the default repository's branch: the
@@ -487,7 +503,7 @@ the files it leaves.
 - **By hand under the work root** (`Harness:WorkRoot`): anything that touches the mirror or a slot runs as the harness's user,
   never as root: a push from a slot writes the mirror's remote-tracking
   refs and reflogs, and root-owned files there make every fetch fail.
-- **Modes**: `Debug` reads and plans and starts nothing; `Live` acts. A forced job (`POST runs`) refuses in Debug, while paused and, for one that needs an agent, inside the quota wall.
+- **Modes**: `Debug` reads and plans and starts nothing (the start's `Setup` and browser check still run); `Live` acts. A forced job (`POST runs`) refuses in Debug, while paused, for one that needs an agent inside the quota wall and, for a Develop round, when every free slot fails its browser check, each checked again first.
 
 ## A host
 

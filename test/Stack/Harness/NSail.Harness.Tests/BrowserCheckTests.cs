@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using NSail.Harness.Api;
+using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+
+namespace NSail.Harness.Tests;
+
+// A slot's browser check: Chromium launched through the slot's own Playwright library as the seat, a
+// failed slot kept out of build rounds until a check passes there again, and the status that says so.
+public sealed class BrowserCheckTests : IDisposable
+{
+    const string Died = "TargetClosedException: Process exited";
+
+    readonly string _root = Directory.CreateTempSubdirectory("browser-check").FullName;
+    readonly Lines _log = new();
+    readonly List<(string File, IReadOnlyList<string> Args, string Dir, IDictionary<string, string> Env, string? RunAs, CancellationToken Ct)> _runs = [];
+    readonly Queue<ShellResult> _answers = new();
+
+    public void Dispose()
+    {
+        Directory.Delete(_root, true);
+    }
+
+    string Slot(int n)
+    {
+        return Path.Combine(_root, $"slot-{n}");
+    }
+
+    // A suite built in the slot: its bin carries the library, as `dotnet build` leaves it.
+    string Built(int n, string suite = "App.E2E", bool runtime = true, params string[] under)
+    {
+        var bin = Path.Combine([Slot(n), "test", suite, "bin", "Release", "net10.0", .. under]);
+        Directory.CreateDirectory(bin);
+        foreach (var file in runtime ? ["Microsoft.Playwright.dll", $"{suite}.dll", $"{suite}.deps.json", $"{suite}.runtimeconfig.json"] : new[] { "Microsoft.Playwright.dll" })
+        {
+            File.WriteAllText(Path.Combine(bin, file), "");
+        }
+        return bin;
+    }
+
+    BrowserCheck Check()
+    {
+        return new BrowserCheck(n => [Slot(n)], _ => Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string> { ["SEAT_ONLY"] = "1" }), () => "seat", _log)
+        {
+            Run = (file, args, dir, env, runAs, ct) =>
+            {
+                _runs.Add((file, args, dir, env, runAs, ct));
+                return Task.FromResult(_answers.Dequeue());
+            },
+        };
+    }
+
+    static ShellResult Launch(bool ok)
+    {
+        return ok
+            ? new ShellResult(0, "Navigating to about:blank\nCapturing screenshot into /dev/null\n", false)
+            : new ShellResult(1, $"Navigating to about:blank\n{Died}\n╔════╗\n║ Looks like Playwright was just installed ║\n╚════╝\n", false);
+    }
+
+    [Fact]
+    public async Task AFailedLaunchMarksTheSlotFailedWithItsLastLinesRunAsTheSeatThroughTheSlotsLibrary()
+    {
+        var bin = Built(4);
+        _answers.Enqueue(Launch(ok: false));
+
+        var check = Check();
+        var result = await check.Check(4);
+
+        Assert.Equal(SlotBrowser.Failed, result.State);
+        Assert.Contains(Died, result.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Looks like", result.Error, StringComparison.Ordinal);
+        Assert.True(check.Failed(4));
+
+        var run = Assert.Single(_runs);
+        Assert.Equal("dotnet", run.File);
+        Assert.Equal("seat", run.RunAs);
+        Assert.Equal("1", run.Env["SEAT_ONLY"]);
+        Assert.Equal(bin, run.Env["PLAYWRIGHT_DRIVER_SEARCH_PATH"]);
+        Assert.Contains(Path.Combine(bin, "Microsoft.Playwright.dll"), run.Args);
+        Assert.Contains(Path.Combine(bin, "App.E2E.runtimeconfig.json"), run.Args);
+        Assert.Equal(["screenshot", "--browser", "chromium"], run.Args.SkipWhile(a => a != "screenshot").Take(3));
+    }
+
+    [Fact]
+    public async Task ASlotWithNoLibraryBuiltIsUncheckedAndHoldsNothing()
+    {
+        Directory.CreateDirectory(Path.Combine(Slot(2), "node_modules", "x", "bin"));
+        File.WriteAllText(Path.Combine(Slot(2), "node_modules", "x", "bin", "Microsoft.Playwright.dll"), "");
+
+        var check = Check();
+
+        Assert.Equal(SlotBrowser.Unchecked, (await check.Check(2)).State);
+        Assert.True(await check.Usable(2));
+        Assert.Empty(_runs);
+    }
+
+    [Fact]
+    public async Task AFailedSlotIsLoggedOnceAndAPassingCheckGivesItBack()
+    {
+        Built(4);
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: true));
+        var check = Check();
+
+        await check.Check(4);
+        Assert.False(await check.Usable(4));
+        Assert.Single(_log.Errors);
+        Assert.Contains(Died, _log.Errors[0], StringComparison.Ordinal);
+
+        Assert.True(await check.Usable(4));
+        Assert.False(check.Failed(4));
+        Assert.Single(_log.Errors);
+        // An ok slot is not launched again.
+        Assert.True(await check.Usable(4));
+        Assert.Equal(3, _runs.Count);
+    }
+
+    static WorkItem Dev(int story)
+    {
+        return new WorkItem(WorkKind.Dev, story, null, "rest", "rest", Worker: "dev");
+    }
+
+    [Fact]
+    public async Task ARoundWithOnlyAFailedSlotFreeIsHeldAndItsStoryIsNotClaimed()
+    {
+        var dev = Dev(7);
+        var plan = new Plan([dev], [new Chore(ChoreKind.AddLabel, 7, Labels.Claimed, "dev: Starting")], []);
+
+        var (placed, held) = await HarnessLoop.Place([dev], ([4], new Dictionary<int, string>()), _ => Task.FromResult(false));
+
+        Assert.Empty(placed);
+        Assert.Equal([4], Assert.Single(held).Slots);
+        Assert.Empty(HarnessLoop.ChoresToDo(plan, placed));
+    }
+
+    [Fact]
+    public async Task ARoundGoesToAFreeSlotWhoseBrowserLaunchesAndOtherWorkStillTakesAFailedOne()
+    {
+        var gate = new WorkItem(WorkKind.Gate, 9, 90, "gate", "gate", Worker: "gate");
+        var asked = new List<int>();
+
+        var (placed, held) = await HarnessLoop.Place([Dev(7), gate], ([4, 5], new Dictionary<int, string>()), s =>
+        {
+            asked.Add(s);
+            return Task.FromResult(s != 4);
+        });
+
+        Assert.Equal([Dev(7), gate], placed);
+        Assert.Empty(held);
+        Assert.Equal([4, 5], asked);
+    }
+
+    [Fact]
+    public async Task AFailedSlotAHandFixedTakesTheNextRoundWithNoRestart()
+    {
+        Built(4);
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: true));
+        var check = Check();
+        await check.Check(4);
+
+        var first = await HarnessLoop.Place([Dev(7)], ([4], new Dictionary<int, string>()), s => check.Usable(s));
+        Assert.Empty(first.Placed);
+
+        var second = await HarnessLoop.Place([Dev(7)], ([4], new Dictionary<int, string>()), s => check.Usable(s));
+        Assert.Equal([Dev(7)], second.Placed);
+        Assert.Equal(3, _runs.Count);
+    }
+
+    [Fact]
+    public async Task ALibraryUnderARuntimeFolderIsFoundAndOneWithNoSuiteBesideItIsPassedOver()
+    {
+        var rid = Built(4, "Rid.E2E", under: "linux-x64");
+        var bare = Built(4, "Bare.E2E", runtime: false);
+        File.SetLastWriteTimeUtc(Path.Combine(rid, "Microsoft.Playwright.dll"), DateTime.UtcNow.AddHours(-1));
+        File.SetLastWriteTimeUtc(Path.Combine(bare, "Microsoft.Playwright.dll"), DateTime.UtcNow);
+        _answers.Enqueue(Launch(ok: true));
+
+        Assert.Equal(SlotBrowser.Ok, (await Check().Check(4)).State);
+        Assert.Contains(Path.Combine(rid, "Rid.E2E.deps.json"), Assert.Single(_runs).Args);
+    }
+
+    [Fact]
+    public async Task ACheckThatCouldNotLaunchSaysWhyOnceAndHoldsNothing()
+    {
+        Built(4);
+        var check = new BrowserCheck(n => [Slot(n)], _ => throw new InvalidOperationException("no seat"), () => "seat", _log);
+
+        var result = await check.Check(4);
+        await check.Check(4);
+
+        Assert.Equal(SlotBrowser.Unchecked, result.State);
+        Assert.Equal("slot-4: unchecked — the seat's environment: no seat", result.ToString());
+        Assert.Single(_log.Warnings);
+        Assert.True(await check.Usable(4));
+    }
+
+    [Fact]
+    public async Task InDebugAPassLaunchesNothingAndHoldsByTheLastCheck()
+    {
+        Built(4);
+        _answers.Enqueue(Launch(ok: false));
+        var check = Check();
+        await check.Check(4);
+
+        var (placed, held) = await HarnessLoop.Place([Dev(7)], ([4], new Dictionary<int, string>()), HarnessLoop.Usable(check, launch: false, CancellationToken.None));
+
+        Assert.Empty(placed);
+        Assert.Single(held);
+        Assert.Single(_runs);
+    }
+
+    [Fact]
+    public async Task ALivePassRechecksWithTheHostsStop()
+    {
+        Built(4);
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: true));
+        var check = Check();
+        await check.Check(4);
+        using var stop = new CancellationTokenSource();
+
+        var (placed, _) = await HarnessLoop.Place([Dev(7)], ([4], new Dictionary<int, string>()), HarnessLoop.Usable(check, launch: true, stop.Token));
+
+        Assert.Equal([Dev(7)], placed);
+        Assert.Equal(stop.Token, _runs[^1].Ct);
+    }
+
+    [Fact]
+    public async Task AFailedSlotWhoseLibraryIsGoneStaysFailed()
+    {
+        var bin = Built(4);
+        _answers.Enqueue(Launch(ok: false));
+        var check = Check();
+        await check.Check(4);
+        Directory.Delete(bin, true);
+
+        Assert.False(await check.Usable(4));
+        Assert.True(check.Failed(4));
+        Assert.Contains(Died, check.Slots.Single().Error, StringComparison.Ordinal);
+        Assert.Empty(_log.Infos);
+    }
+
+    [Fact]
+    public async Task ADotnetThatDoesNotStartProvesNothingAndAFailedSlotStaysFailed()
+    {
+        Built(4);
+        Built(5);
+        var check = new BrowserCheck(n => [Slot(n)], _ => Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string>()), () => "seat", _log)
+        {
+            Run = (_, _, _, _, _, _) => _answers.TryDequeue(out var r) ? Task.FromResult(r) : throw new System.ComponentModel.Win32Exception("No such file or directory"),
+        };
+        _answers.Enqueue(Launch(ok: false));
+        await check.Check(4);
+
+        var fresh = await check.Check(5);
+
+        Assert.Equal(SlotBrowser.Unchecked, fresh.State);
+        Assert.Contains("dotnet did not start", fresh.Error, StringComparison.Ordinal);
+        Assert.True(await check.Usable(5));
+        Assert.False(await check.Usable(4));
+        Assert.Contains(Died, check.Slots.Single(s => s.Slot == 4).Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheSeatsEnvironmentIsBuiltOnce()
+    {
+        Built(4);
+        Built(5);
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: true));
+        var built = 0;
+        var check = new BrowserCheck(n => [Slot(n)], _ =>
+        {
+            built++;
+            return Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string>());
+        }, () => "seat", _log)
+        {
+            Run = (_, _, _, _, _, _) => Task.FromResult(_answers.Dequeue()),
+        };
+
+        await check.Check(4);
+        await check.Check(5);
+        await check.Usable(4);
+
+        Assert.Equal(1, built);
+    }
+
+    [Fact]
+    public async Task AForcedRoundRechecksItsFailedSlotsAndNamesThemWhenTheyStillFail()
+    {
+        Built(4);
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: true));
+        var check = Check();
+        await check.Check(4);
+        var free = ((IReadOnlyList<int>)[4], (IReadOnlyDictionary<int, string>)new Dictionary<int, string>());
+
+        Assert.Equal($"no free slot whose browser launches (slot-4: failed — exit 1: Navigating to about:blank | {Died})", await HarnessLoop.HeldBy(check, Dev(7), free, CancellationToken.None));
+        Assert.Null(await HarnessLoop.HeldBy(check, new WorkItem(WorkKind.Gate, 9, 90, "gate", "gate"), free, CancellationToken.None));
+        Assert.Null(await HarnessLoop.HeldBy(check, Dev(7), free, CancellationToken.None));
+        Assert.Equal(3, _runs.Count);
+    }
+
+    [Fact]
+    public void AStartNeverTakesASlotItsCheckRefuses()
+    {
+        var workspace = new Workspace(Path.Combine(_root, "ws"), "https://example.com/acme/app.git", null, 2, "Gru", "gru@example.com");
+
+        Assert.Equal(2, workspace.Take(usable: s => s != 1));
+        Assert.Null(workspace.Take(usable: s => s != 1));
+        Assert.Equal(1, workspace.Take());
+    }
+
+    [Fact]
+    public void TheStatusCarriesEachSlotsCheck()
+    {
+        var status = new HarnessStatus
+        {
+            Repository = "acme/app",
+            Machine = "box",
+            Running = [],
+            Browsers = [new SlotBrowser { Slot = 3, State = SlotBrowser.Ok }, new SlotBrowser { Slot = 4, State = SlotBrowser.Failed, Error = Died }],
+        };
+
+        var json = JsonSerializer.Serialize(status, JsonSerializerOptions.Web);
+        var read = JsonSerializer.Deserialize<HarnessStatus>(json, JsonSerializerOptions.Web)!;
+
+        Assert.Contains("\"browsers\":[{\"slot\":3,\"state\":\"ok\"", json, StringComparison.Ordinal);
+        Assert.Equal(["slot-3: ok", $"slot-4: failed — {Died}"], read.Browsers.Select(b => b.ToString()));
+    }
+
+    sealed class Lines : ILogger
+    {
+        public List<string> Errors { get; } = [];
+        public List<string> Warnings { get; } = [];
+        public List<string> Infos { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
+
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error) Errors.Add(formatter(state, exception));
+            else if (logLevel == LogLevel.Warning) Warnings.Add(formatter(state, exception));
+            else if (logLevel == LogLevel.Information) Infos.Add(formatter(state, exception));
+        }
+    }
+}

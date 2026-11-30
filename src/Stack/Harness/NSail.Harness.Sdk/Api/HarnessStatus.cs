@@ -19,6 +19,9 @@ public sealed class HarnessStatus
     public MachineReadings? Readings { get; init; }
     public bool TakeNew { get; init; }
 
+    // Each slot's browser check, by slot: a failed one gets no build round until it passes again.
+    public IReadOnlyList<SlotBrowser> Browsers { get; init; } = [];
+
     // Since when a lit release andon has had nothing to start and nothing running.
     public DateTimeOffset? AndonStillSince { get; init; }
     public required IReadOnlyList<RunningJob> Running { get; init; }

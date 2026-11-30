@@ -17,7 +17,7 @@ namespace NSail.Harness;
 
 // Reads the board, plans, and starts what fits on this machine. A finished job wakes the next
 // pass; with nothing running and nothing to take, the board is read on a short poll. In Debug
-// it only plans and starts nothing.
+// it only plans and starts nothing (the start's Setup and browser check still run).
 public sealed class HarnessLoop(
     SnapshotReader reader,
     IBoard board,
@@ -111,6 +111,9 @@ public sealed class HarnessLoop(
     bool _sharedPause;
     Func<Task>? _sharedProbe;
     readonly IReadOnlyList<Worker> _workers = Worker.Compile(options.Value);
+
+    // Each slot's browser check: a slot whose Chromium does not launch gets no build round (Place).
+    public BrowserCheck Browsers { get; } = new(slot => [.. jobs.SlotDirs(slot)], ct => jobs.BuilderEnv(ct), () => jobs.Agent.RunsAs, log);
 
     // Workers whose Setup failed at this start.
     readonly ConcurrentDictionary<string, byte> _unready = new();
@@ -391,6 +394,7 @@ public sealed class HarnessLoop(
         log.LogInformation("workers: {Workers}", string.Join(", ", _workers.Select(w => w.Name)));
         stats.Begun(Version(), DateTimeOffset.UtcNow);
         await SetUp(stop);
+        await CheckBrowsers(stop);
 
         while (!stop.IsCancellationRequested)
         {
@@ -453,6 +457,81 @@ public sealed class HarnessLoop(
                 : DateTimeOffset.UtcNow - h.At > TimeSpan.FromHours(5) ? $"held by {h.Machine} for over five hours" : null;
             if (why is not null && await locks.Release(name, h, ct)) log.LogWarning("{Lock}: lock released — {Why}", name, why);
         }
+    }
+
+    // Once, at start: every slot's browser, when a worker builds stories here.
+    async Task CheckBrowsers(CancellationToken ct)
+    {
+        if (!_workers.Any(w => w.Kind == WorkKind.Dev)) return;
+        for (var slot = 1; slot <= workspace.Count; slot++)
+        {
+            try
+            {
+                await Browsers.Check(slot, ct);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                log.LogWarning(e, "slot {Slot}: the browser check could not run", slot);
+            }
+        }
+        log.LogInformation("browser checks: {Slots}", string.Join(", ", Browsers.Slots));
+    }
+
+    // A pass's own answer to whether a build round may go on a slot: a slot is checked at most once a pass.
+    // In Debug nothing is launched: the last check answers.
+    internal static Func<int, Task<bool>> Usable(BrowserCheck browsers, bool launch, CancellationToken stop)
+    {
+        if (!launch) return slot => Task.FromResult(!browsers.Failed(slot));
+        var known = new Dictionary<int, bool>();
+        return async slot =>
+        {
+            if (known.TryGetValue(slot, out var ok)) return ok;
+            return known[slot] = await browsers.Usable(slot, stop);
+        };
+    }
+
+    // The items that fit, walked as Start will take their slots: a build round (Dev) never goes on a slot
+    // whose browser check fails, and a failed slot it would have taken is checked again first, so a slot a
+    // hand fixed gets work with no restart. A round with only failed slots free is held: it does not
+    // start, so its story is not claimed and moves nowhere. An item with no free slot at all is left as it
+    // was (Start finds none).
+    internal static async Task<(List<WorkItem> Placed, List<(WorkItem Item, List<int> Slots)> Held)> Place(
+        IReadOnlyList<WorkItem> take, (IReadOnlyList<int> Free, IReadOnlyDictionary<int, string> Kept) slots, Func<int, Task<bool>> usable)
+    {
+        var free = slots.Free.ToList();
+        var kept = new Dictionary<int, string>(slots.Kept);
+        var placed = new List<WorkItem>();
+        var held = new List<(WorkItem, List<int>)>();
+        foreach (var item in take)
+        {
+            var (warm, keep) = SlotOf(item);
+            var refused = new List<int>();
+            (int Slot, string? Key)? chosen = null;
+            while (Workspace.Pick(free.Except(refused).ToList(), kept, warm, keep) is { } pick)
+            {
+                if (item.Kind != WorkKind.Dev || await usable(pick.Slot))
+                {
+                    chosen = pick;
+                    break;
+                }
+                refused.Add(pick.Slot);
+            }
+            if (chosen is { } c)
+            {
+                free.Remove(c.Slot);
+                if (c.Key is { } key) kept[c.Slot] = key;
+                placed.Add(item);
+            }
+            else if (refused.Count > 0)
+            {
+                held.Add((item, refused));
+            }
+            else
+            {
+                placed.Add(item);
+            }
+        }
+        return (placed, held);
     }
 
     // The slot a job would find warm, and whether it keeps one. A builder keeps its story's, and that
@@ -594,13 +673,25 @@ public sealed class HarnessLoop(
     }
 
     // A job a hand sends (POST api/harness/runs): it skips the workers' order, filters and the machine's
-    // limits, not the story's lock, Debug mode, a pause or the quota wall (for a job that needs an agent). It runs as the first enabled worker of its kind (a release: of its product).
-    public Task<string?> Force(WorkItem item)
+    // limits, not the story's lock, Debug mode, a pause, the quota wall (for a job that needs an agent) or,
+    // for a build round, the slots' browser check, which it runs again on a failed slot first. It runs as the first enabled worker of its kind (a release: of its product).
+    public async Task<string?> Force(WorkItem item, CancellationToken ct = default)
     {
         var worker = _workers.FirstOrDefault(w => w.Kind == item.Kind && (item.Kind != WorkKind.Release || string.Equals(w.Options.Product, item.ProductName, StringComparison.OrdinalIgnoreCase)))
             ?? throw new InvalidOperationException($"no worker runs {item.Kind}{(item.ProductName is { } p ? $" for {p}" : "")}");
         if (ForceRefusal(options.Value.Mode, Paused, AgentsOffUntil, item.Kind) is { } refusal) throw (BusinessException)BusinessProblem.InvalidState(refusal);
-        return Start(item with { Worker = worker.Name, Workflow = item.Workflow ?? worker.Options.ReleaseKey, Browserless = worker.Options.Integration }, CancellationToken.None);
+        if (await HeldBy(Browsers, item, workspace.Free(), ct) is { } held) throw (BusinessException)BusinessProblem.InvalidState(held);
+        return await Start(item with { Worker = worker.Name, Workflow = item.Workflow ?? worker.Options.ReleaseKey, Browserless = worker.Options.Integration }, CancellationToken.None);
+    }
+
+    // Why a forced item may not start for the slots' browser check: a build round whose free slots all
+    // fail it, each checked again first.
+    internal static async Task<string?> HeldBy(BrowserCheck browsers, WorkItem item, (IReadOnlyList<int> Free, IReadOnlyDictionary<int, string> Kept) slots, CancellationToken ct)
+    {
+        if (item.Kind != WorkKind.Dev) return null;
+        var (_, held) = await Place([item], slots, Usable(browsers, launch: true, ct));
+        if (held is not [var (_, failed)]) return null;
+        return $"no free slot whose browser launches ({string.Join(", ", browsers.Slots.Where(s => failed.Contains(s.Slot)))})";
     }
 
     internal static string? ForceRefusal(HarnessMode mode, string? paused, DateTimeOffset? wall, WorkKind kind)
@@ -886,6 +977,12 @@ public sealed class HarnessLoop(
                 take = take.Where(i => !HeldBySuite(i, take, _workers)).ToList();
                 if (!plan.Notes.Contains(GatesElsewhere)) plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
             }
+            var (placed, held) = await Place(take, workspace.Free(), Usable(Browsers, o.Mode == HarnessMode.Live, stop));
+            take = placed;
+            foreach (var (item, slots) in held)
+            {
+                plan = plan with { Notes = [.. plan.Notes, $"#{item.Story}: no free slot whose browser launches (slot {string.Join(", ", slots)} failed its check) — no build round starts"] };
+            }
             var startedNow = new List<string>();
             if (o.Mode == HarnessMode.Live)
             {
@@ -1146,7 +1243,7 @@ public sealed class HarnessLoop(
         // A QA drain is no story's: it holds the browser, not a story lock.
         var story = item.Story;
         var (warm, keep) = SlotOf(item);
-        if (workspace.Take(warm, keep) is not { } slot) return null;
+        if (workspace.Take(warm, keep, item.Kind == WorkKind.Dev ? s => !Browsers.Failed(s) : null) is not { } slot) return null;
         var id = $"{DateTimeOffset.UtcNow:MMddHHmmss}-{JobContext.HolderOf(item)}";
         if (story is { } sn && !_starting.TryAdd(sn, id))
         {

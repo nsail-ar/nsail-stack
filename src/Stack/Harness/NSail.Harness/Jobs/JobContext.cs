@@ -236,6 +236,22 @@ public sealed class JobContext(
         return env;
     }
 
+    // A slot's checkouts, the default repository's first: a seat's suite builds in whichever its story lives in.
+    public IEnumerable<string> SlotDirs(int slot)
+    {
+        return Repos.All.Select(r => workspaces[r.Name].SlotPath(slot));
+    }
+
+    // The environment a builder's seat gets, as its first Develop worker would give it, for what runs as it
+    // outside a job (BrowserCheck).
+    public async Task<IDictionary<string, string>> BuilderEnv(CancellationToken ct = default)
+    {
+        var dev = Options.Workers.FirstOrDefault(w => w.Value.Enabled && WorkerTypes.All.TryGetValue(w.Value.Type, out var t) && t.Kind == WorkKind.Dev).Key;
+        var item = new WorkItem(WorkKind.Dev, null, null, "check", "browser check", Worker: dev);
+        var step = dev is null ? null : StepOf(item);
+        return SeatEnv(await LaneEnv(DateTimeOffset.UtcNow + BrowserCheck.Timeout, item, step, ct));
+    }
+
     // A configured command in a checkout, with the step's arguments after its own; one that runs a
     // PR's or a branch's code starts as HarnessOptions.RunCodeAs.
     public Task<ShellResult> Run(CommandOptions command, IEnumerable<string> args, string dir, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, Func<string, bool>? keep = null, bool runsCode = false)
