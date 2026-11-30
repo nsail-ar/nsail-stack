@@ -673,13 +673,25 @@ public sealed class HarnessLoop(
     }
 
     // A job a hand sends (POST api/harness/runs): it skips the workers' order, filters and the machine's
-    // limits, not the story's lock, Debug mode, a pause or the quota wall (for a job that needs an agent). It runs as the first enabled worker of its kind (a release: of its product).
-    public Task<string?> Force(WorkItem item)
+    // limits, not the story's lock, Debug mode, a pause, the quota wall (for a job that needs an agent) or,
+    // for a build round, the slots' browser check, which it runs again on a failed slot first. It runs as the first enabled worker of its kind (a release: of its product).
+    public async Task<string?> Force(WorkItem item, CancellationToken ct = default)
     {
         var worker = _workers.FirstOrDefault(w => w.Kind == item.Kind && (item.Kind != WorkKind.Release || string.Equals(w.Options.Product, item.ProductName, StringComparison.OrdinalIgnoreCase)))
             ?? throw new InvalidOperationException($"no worker runs {item.Kind}{(item.ProductName is { } p ? $" for {p}" : "")}");
         if (ForceRefusal(options.Value.Mode, Paused, AgentsOffUntil, item.Kind) is { } refusal) throw (BusinessException)BusinessProblem.InvalidState(refusal);
-        return Start(item with { Worker = worker.Name, Workflow = item.Workflow ?? worker.Options.ReleaseKey, Browserless = worker.Options.Integration }, CancellationToken.None);
+        if (await HeldBy(Browsers, item, workspace.Free(), ct) is { } held) throw (BusinessException)BusinessProblem.InvalidState(held);
+        return await Start(item with { Worker = worker.Name, Workflow = item.Workflow ?? worker.Options.ReleaseKey, Browserless = worker.Options.Integration }, CancellationToken.None);
+    }
+
+    // Why a forced item may not start for the slots' browser check: a build round whose free slots all
+    // fail it, each checked again first.
+    internal static async Task<string?> HeldBy(BrowserCheck browsers, WorkItem item, (IReadOnlyList<int> Free, IReadOnlyDictionary<int, string> Kept) slots, CancellationToken ct)
+    {
+        if (item.Kind != WorkKind.Dev) return null;
+        var (_, held) = await Place([item], slots, Usable(browsers, launch: true, ct));
+        if (held is not [var (_, failed)]) return null;
+        return $"no free slot whose browser launches ({string.Join(", ", browsers.Slots.Where(s => failed.Contains(s.Slot)))})";
     }
 
     internal static string? ForceRefusal(HarnessMode mode, string? paused, DateTimeOffset? wall, WorkKind kind)

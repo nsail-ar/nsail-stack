@@ -129,7 +129,7 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
         {
             throw (BusinessException)BusinessProblem.RuleViolation("harness.run.fork", "A PR whose head lives in another repository is never gated or reviewed.");
         }
-        return await loop.Force(item) ?? throw (BusinessException)BusinessProblem.InvalidState("no free slot, or the story is locked");
+        return await loop.Force(item, cancellationToken) ?? throw (BusinessException)BusinessProblem.InvalidState("no free slot, or the story is locked");
     }
 
     public Task Handle(StopJob message, CancellationToken cancellationToken = default)

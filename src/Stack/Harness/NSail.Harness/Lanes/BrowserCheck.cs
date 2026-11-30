@@ -10,7 +10,8 @@ namespace NSail.Harness.Lanes;
 // account, with the seat's environment, through the Playwright library a suite of the slot built (the
 // newest `Microsoft.Playwright.dll` under a `bin`), whose own CLI launches the browser headless and
 // captures a blank page. A failed slot gets no build round (HarnessLoop.Place) until a check passes there
-// again; a slot with no library built yet is unchecked and holds nothing. The check reports, it never installs.
+// again; a slot with no library built yet is unchecked and holds nothing, and a check that launches nothing
+// keeps the last verdict one that launched gave. The check reports, it never installs.
 public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func<CancellationToken, Task<IDictionary<string, string>>> seatEnv, Func<string?> runAs, ILogger log)
 {
     // How a check runs a command: the file, its arguments, its folder, its environment and account.
@@ -26,6 +27,12 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
     static readonly string[] Skipped = ["node_modules", "obj"];
 
     readonly ConcurrentDictionary<int, SlotBrowser> _slots = new();
+
+    // The reason a check last launched nothing, warned once.
+    readonly ConcurrentDictionary<int, string> _why = new();
+
+    // The seat's environment, kept once built: it does not change between checks.
+    IDictionary<string, string>? _env;
 
     public Runner Run { get; init; } = (file, args, dir, env, account, ct) => Shell.Run(file, args, dir, env, Timeout, ct: ct, runAs: account);
 
@@ -44,23 +51,27 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
     }
 
     // A slot's check, kept for the status. A slot that turns failed is logged once, with its error; one
-    // that passes again is logged as fixed.
+    // that passes again is logged as fixed. One that launched nothing (no library built, no seat's
+    // environment, no process) proves nothing, so a failed slot stays failed: its browser lives in the
+    // seat's home, not in what the slot last built.
     public async Task<SlotBrowser> Check(int slot, CancellationToken ct = default)
     {
         var result = await Launch(slot, ct);
         var was = _slots.GetValueOrDefault(slot);
+        if (result is { State: SlotBrowser.Unchecked, Error: { } why } && _why.GetValueOrDefault(slot) != why)
+        {
+            _why[slot] = why;
+            log.LogWarning("slot {Slot}: the browser check could not launch anything, so it proves nothing: {Error}", slot, why);
+        }
+        if (result.State == SlotBrowser.Unchecked && was?.State == SlotBrowser.Failed) return was;
         _slots[slot] = result;
         if (result.State == SlotBrowser.Failed && was?.State != SlotBrowser.Failed)
         {
             log.LogError("slot {Slot}: Playwright's Chromium does not launch — no build round starts there until it does: {Error}", slot, result.Error);
         }
-        else if (result.State != SlotBrowser.Failed && was?.State == SlotBrowser.Failed)
+        else if (result.State == SlotBrowser.Ok && was?.State == SlotBrowser.Failed)
         {
-            log.LogInformation("slot {Slot}: the browser check passes again ({State}) — build rounds go there", slot, result.State);
-        }
-        if (result is { State: SlotBrowser.Unchecked, Error: { } why } && was?.Error != why)
-        {
-            log.LogWarning("slot {Slot}: the browser check could not launch anything, so it holds nothing: {Error}", slot, why);
+            log.LogInformation("slot {Slot}: the browser check passes again — build rounds go there", slot);
         }
         return result;
     }
@@ -78,7 +89,7 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         Dictionary<string, string> env;
         try
         {
-            env = new Dictionary<string, string>(await seatEnv(ct)) { ["PLAYWRIGHT_DRIVER_SEARCH_PATH"] = at };
+            env = new Dictionary<string, string>(_env ??= await seatEnv(ct)) { ["PLAYWRIGHT_DRIVER_SEARCH_PATH"] = at };
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
@@ -95,7 +106,7 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
         {
-            return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = e.Message, At = now };
+            return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, Error = $"dotnet did not start: {e.Message}", At = now };
         }
         if (ErrorOf(r) is not { } error) return new SlotBrowser { Slot = slot, State = SlotBrowser.Ok, At = now };
         return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = error, At = now };

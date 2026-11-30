@@ -233,6 +233,84 @@ public sealed class BrowserCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task AFailedSlotWhoseLibraryIsGoneStaysFailed()
+    {
+        var bin = Built(4);
+        _answers.Enqueue(Launch(ok: false));
+        var check = Check();
+        await check.Check(4);
+        Directory.Delete(bin, true);
+
+        Assert.False(await check.Usable(4));
+        Assert.True(check.Failed(4));
+        Assert.Contains(Died, check.Slots.Single().Error, StringComparison.Ordinal);
+        Assert.Empty(_log.Infos);
+    }
+
+    [Fact]
+    public async Task ADotnetThatDoesNotStartProvesNothingAndAFailedSlotStaysFailed()
+    {
+        Built(4);
+        Built(5);
+        var check = new BrowserCheck(n => [Slot(n)], _ => Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string>()), () => "seat", _log)
+        {
+            Run = (_, _, _, _, _, _) => _answers.TryDequeue(out var r) ? Task.FromResult(r) : throw new System.ComponentModel.Win32Exception("No such file or directory"),
+        };
+        _answers.Enqueue(Launch(ok: false));
+        await check.Check(4);
+
+        var fresh = await check.Check(5);
+
+        Assert.Equal(SlotBrowser.Unchecked, fresh.State);
+        Assert.Contains("dotnet did not start", fresh.Error, StringComparison.Ordinal);
+        Assert.True(await check.Usable(5));
+        Assert.False(await check.Usable(4));
+        Assert.Contains(Died, check.Slots.Single(s => s.Slot == 4).Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheSeatsEnvironmentIsBuiltOnce()
+    {
+        Built(4);
+        Built(5);
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: true));
+        var built = 0;
+        var check = new BrowserCheck(n => [Slot(n)], _ =>
+        {
+            built++;
+            return Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string>());
+        }, () => "seat", _log)
+        {
+            Run = (_, _, _, _, _, _) => Task.FromResult(_answers.Dequeue()),
+        };
+
+        await check.Check(4);
+        await check.Check(5);
+        await check.Usable(4);
+
+        Assert.Equal(1, built);
+    }
+
+    [Fact]
+    public async Task AForcedRoundRechecksItsFailedSlotsAndNamesThemWhenTheyStillFail()
+    {
+        Built(4);
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: true));
+        var check = Check();
+        await check.Check(4);
+        var free = ((IReadOnlyList<int>)[4], (IReadOnlyDictionary<int, string>)new Dictionary<int, string>());
+
+        Assert.Equal($"no free slot whose browser launches (slot-4: failed — exit 1: Navigating to about:blank | {Died})", await HarnessLoop.HeldBy(check, Dev(7), free, CancellationToken.None));
+        Assert.Null(await HarnessLoop.HeldBy(check, new WorkItem(WorkKind.Gate, 9, 90, "gate", "gate"), free, CancellationToken.None));
+        Assert.Null(await HarnessLoop.HeldBy(check, Dev(7), free, CancellationToken.None));
+        Assert.Equal(3, _runs.Count);
+    }
+
+    [Fact]
     public void AStartNeverTakesASlotItsCheckRefuses()
     {
         var workspace = new Workspace(Path.Combine(_root, "ws"), "https://example.com/acme/app.git", null, 2, "Gru", "gru@example.com");
@@ -264,6 +342,7 @@ public sealed class BrowserCheckTests : IDisposable
     {
         public List<string> Errors { get; } = [];
         public List<string> Warnings { get; } = [];
+        public List<string> Infos { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull
         {
@@ -279,6 +358,7 @@ public sealed class BrowserCheckTests : IDisposable
         {
             if (logLevel >= LogLevel.Error) Errors.Add(formatter(state, exception));
             else if (logLevel == LogLevel.Warning) Warnings.Add(formatter(state, exception));
+            else if (logLevel == LogLevel.Information) Infos.Add(formatter(state, exception));
         }
     }
 }
