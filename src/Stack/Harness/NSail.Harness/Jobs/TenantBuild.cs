@@ -16,7 +16,7 @@ internal static class TenantBuild
     public static async Task<(string? Build, string? Why)> Read(ProductOptions p, IReadOnlyDictionary<string, string> env, HttpMessageHandler? handler, CancellationToken ct)
     {
         var header = p.Live.Header ?? throw new InvalidOperationException($"{p.Name} names no Live.Header");
-        using var http = handler is null ? new HttpClient(new HttpClientHandler { UseCookies = false }) : new HttpClient(handler, disposeHandler: false);
+        using var http = handler is null ? new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }) : new HttpClient(handler, disposeHandler: false);
         http.Timeout = TimeSpan.FromSeconds(10);
         try
         {
@@ -25,7 +25,8 @@ internal static class TenantBuild
             {
                 using var body = new StringContent(Fill(signIn.Body, Value(env, p.UserVariable), Value(env, p.PasswordVariable)), Encoding.UTF8, "application/json");
                 using var signedIn = await http.PostAsync(door, body, ct);
-                if (!signedIn.IsSuccessStatusCode) return (null, $"its sign-in answered {(int)signedIn.StatusCode}");
+                // A sign-in that redirects opens its session on the redirect: its cookies are read there, not where it points.
+                if ((int)signedIn.StatusCode is < 200 or >= 400) return (null, $"its sign-in answered {(int)signedIn.StatusCode}");
                 session = Cookies(signedIn.Headers);
                 if (session.Length == 0) return (null, "its sign-in opened no session");
             }

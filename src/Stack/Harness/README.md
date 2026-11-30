@@ -175,7 +175,8 @@ the files it leaves.
     workflow's (its build is not on the machine); a check takes no `Image`. A Test walks one story with its seat in a fresh browser
     (its `Mcp` servers; `Tools` adds what the walker may call): the harness lays down the story, its
     PRs, and which build each of `Products` runs — the build its tenant serves, the tag `Live.Tag` plus the value
-    of its `Live.Header` on `Live.Url`, asked after the walker's own sign-in when `Live.SignIn` names one (`Url`, and a
+    of its `Live.Header` on `Live.Url` (the tenant's own address when it names none) — or the commit itself when the
+    value carries one (`1.0.0+<sha>`), and no build for a local one (`dev`) — asked after the walker's own sign-in when `Live.SignIn` names one (`Url`, and a
     JSON `Body` whose `{user}` and `{password}` are the product's `UserVariable` and `PasswordVariable`), since a
     tenant tells its build only to a signed-in caller; a tenant that names no header is taken at the newest
     `Live.Tag`, which is the newest cut and not what it serves, so a walk can reach it before its deploy. A tenant

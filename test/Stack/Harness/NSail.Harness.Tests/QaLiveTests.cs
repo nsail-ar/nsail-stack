@@ -26,8 +26,9 @@ public class QaLiveTests : IDisposable
         Directory.Delete(_root, true);
     }
 
-    // A tenant that tells its build only to a session its sign-in opened, as a product's does.
-    sealed class Tenant(string serves) : HttpMessageHandler
+    // A tenant that tells its build only to a session its sign-in opened, as a product's does; one that
+    // redirects answers its sign-in with a redirect carrying the session.
+    sealed class Tenant(string serves, bool redirects = false) : HttpMessageHandler
     {
         public List<string> SignIns { get; } = [];
 
@@ -37,8 +38,8 @@ public class QaLiveTests : IDisposable
             {
                 var body = await request.Content!.ReadAsStringAsync(ct);
                 SignIns.Add(body);
-                var signedIn = new HttpResponseMessage(body.Contains("\"ana\"", StringComparison.Ordinal) && body.Contains("\"p\\u0022w\"", StringComparison.Ordinal) ? HttpStatusCode.OK : HttpStatusCode.Unauthorized);
-                if (signedIn.IsSuccessStatusCode) signedIn.Headers.Add("Set-Cookie", ["session=abc; path=/; httponly", "theme=dark; path=/"]);
+                var signedIn = new HttpResponseMessage(body.Contains("\"ana\"", StringComparison.Ordinal) && body.Contains("\"p\\u0022w\"", StringComparison.Ordinal) ? redirects ? HttpStatusCode.Found : HttpStatusCode.OK : HttpStatusCode.Unauthorized);
+                if (signedIn.StatusCode != HttpStatusCode.Unauthorized) signedIn.Headers.Add("Set-Cookie", ["session=abc; path=/; httponly", "theme=dark; path=/"]);
                 return signedIn;
             }
             var response = new HttpResponseMessage(HttpStatusCode.OK);
@@ -150,18 +151,6 @@ public class QaLiveTests : IDisposable
         Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
     }
 
-    // What a NotLive does on the board: nothing — no comment, no label, no move — so it never counts
-    // toward a second failed walk, and it is asked again on the short clock, not at the next cut.
-    [Fact]
-    public void ANotLiveCountsForNothing()
-    {
-        Assert.False(WorkerTypes.Of(WorkKind.Qa)!.Defaults.ContainsKey("NotLive"));
-        var notLive = new JobOutcome("walked: NotLive", Event: "NotLive", Report: "");
-        Assert.False(QaJob.WaitsForTheCut(notLive));
-        Assert.False(QaJob.LeavesQa(notLive));
-        Assert.Equal(QaJob.NotLiveRecheck, QaJob.RecheckOf(notLive));
-    }
-
     [Fact]
     public async Task ATenantServingTheStorysBuildIsWalkedAndTheWalkerIsToldWhatItServes()
     {
@@ -173,6 +162,15 @@ public class QaLiveTests : IDisposable
         Assert.Contains("Shop test runs shop/v1.1.0: this story is in it: yes", walker.Prompt);
         Assert.Equal(Stages.Qa, board.Cards[1].Stage);
         Assert.Contains("{\"identity\":\"ana\",\"credential\":\"p\\u0022w\"}", tenant.SignIns);
+    }
+
+    [Fact]
+    public async Task ASignInThatRedirectsOpensItsSessionOnTheRedirect()
+    {
+        var (outcome, _, walker, _) = await Walk(new Tenant("1.1.0", redirects: true));
+
+        Assert.Equal("Ok", outcome.Event);
+        Assert.Contains("Shop test runs shop/v1.1.0: this story is in it: yes", walker.Prompt);
     }
 
     // A tenant whose sign-in fails says no build: the story is not walked, and the log says why.

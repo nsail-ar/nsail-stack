@@ -110,7 +110,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
             var mcp = Path.Combine(outDir, "mcp.json");
             await File.WriteAllTextAsync(mcp, McpConfig(step.Worker.Mcp, shots, ctx.Options.Products.Values.Select(p => p.Tenant)), ct);
 
-            var tenants = string.Join('\n', ctx.Options.Products.Values.Select(p =>
+            var accounts = string.Join('\n', ctx.Options.Products.Values.Select(p =>
                 $"{p.Name}: {p.Tenant} — user `{Value(env, p.UserVariable)}`, password `{Value(env, p.PasswordVariable)}`"));
             var lives = string.Join('\n', live.Select(l => l.Product.Live.Header is null
                 ? $"{l.Product.Name} test does not say which build it serves; its newest cut is {l.Tag ?? "unknown"}: this story is in it: {l.Answer}"
@@ -122,7 +122,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
                 ["STORY"] = ctx.Names.Ref(n),
                 ["OUT"] = Out,
                 ["PRODUCT"] = product.Name,
-                ["TENANTS"] = tenants,
+                ["TENANTS"] = accounts,
                 ["LIVE"] = lives,
                 ["TREE"] = dir,
             }, ct);
