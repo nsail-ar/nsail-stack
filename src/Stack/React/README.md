@@ -13,7 +13,7 @@ Both are npm packages (not NuGet), released at the same version as the NuGet pac
 | Package | Folder | What it is | Peer dependencies |
 |---|---|---|---|
 | `@nsail/stack` | `NSail.React.Stack` | Vendor-free core: descriptors, `Mediator`, `Strings`, `Problem`/`BusinessError`, client-side validation, `Brand`, `brandScheme`, `brandMix` and `brandWeights`, and the hooks `useMediator`, `useStrings`, `useCatalog`, `useLoad`, `useForm`, `useSession` | `react >= 19`, `react-dom >= 19` |
-| `@nsail/ui` | `NSail.React.Ui` | The components (`NsApp`, `NsLoad`, `NsSignedIn`, `NsForm`, `NsField`, `NsTable`, `NsNavMenu`, `NsCard`, ...), drawn with MUI; depends on `@nsail/stack`, `@mui/material` and Emotion | `react >= 19`, `react-dom >= 19` |
+| `@nsail/ui` | `NSail.React.Ui` | The components (`NsApp`, `NsLoad`, `NsSignedIn`, `NsForm`, `NsField`, `NsPasswordField`, `NsTable`, `NsLink`, `NsNavMenu`, `NsCard`, ...), drawn with MUI; depends on `@nsail/stack`, `@mui/material` and Emotion | `react >= 19`, `react-dom >= 19` |
 
 Only `@nsail/ui` imports `@mui/*` or `@emotion/*`: your screens import the `Ns*` pieces and never
 the vendor, and the package ships no stylesheet to import.
@@ -113,6 +113,7 @@ palette.
 | `NsForm` + `useForm` | `form`, `onSubmit`, `onReload?` (offered only for a `Conflict`); `NsSaved` shows the saved state, which `form.reset(value, { keepSaved: true })` keeps over the re-read of what was just sent |
 | `NsField` | `name`, `multiline?`, `autoFocus?`, `label?` (a string key); input, label and bounds come from the descriptor |
 | `NsSelect` | `name`, `options` (`{ value, text }`, the text data in hand, never a sentence), `label?` (a string key); a form member drawn in `NsField`'s box, with an empty first option while the member is nullable or unset |
+| `NsPasswordField` | `name`, `autoComplete` (`current-password` on a sign-in, `new-password` where one is set), `autoFocus?`, `label?` (a string key); masked, with a show/hide control once something is typed |
 | `NsTable` | `model`, `rows`, `columns`, `rowKey`, `onRowClick?` (rows also open from Enter and Space), `actions?`, `empty?` (a key), `ungrouped?` (columns shown without digit grouping, for numbers that are identifiers) |
 | `NsPager` | `page` (`pageIndex`, `pageSize`, `totalCount`), `onPage` |
 | `NsSearch` | `field`, `value`, `onSearch`, `delay?` (300 ms) |
@@ -121,6 +122,8 @@ palette.
 | `NsButton` | `text` (a key, never a sentence), `variant?` (`default`, `primary`, `danger`, `quiet`), `busy?` |
 | `useConfirm` | `confirm(text, danger?)` resolves to a boolean; one native `<dialog>` hosted by `NsApp` |
 | `NsNavMenu` | `label` (a key naming the navigation), `entries` (`text` key, `href` from your route table, `icon?`), `current?` (the href the reader is on), `onNavigate?` (your router's navigate; a plain click is handed to it) |
+| `NsLink` | `href`, `text` (a key), `icon?` (a glyph), `variant?` (`inline`, `default`, `primary`), `onNavigate?` (your router's navigate; a plain click is handed to it) |
+| `NsIcon` | `icon`: a path on the 960 grid (`0 -960 960 960`), or `{ d, fill }` shapes for a mark with its own fills; `label?` (a key) when the glyph means something the text does not say |
 | `NsCard` | `title?`, `subtitle?` (keys), `aside?`, `actions?`, `children` |
 | `NsToolbar` | `children`: a row of controls that wraps |
 | `NsList` + `NsListItem` | `primary`, `secondary?` (data, not sentences), `icon?`, `aside?`, `href?` or `onClick?` |
