@@ -28,4 +28,32 @@ describe("NsButton", () => {
     expect(button.disabled).toBe(true);
     expect(button.getAttribute("aria-busy")).toBe("true");
   });
+
+  it.each(["default", "primary", "danger", "quiet"] as const)("draws its icon before its word (%s)", async (variant) => {
+    const { host } = await draw(<NsButton text="Shop.Pay" variant={variant} icon={<svg data-mark="" />} />, { catalog });
+    const button = host.querySelector("button")!;
+    const mark = button.querySelector("[data-mark]")!;
+    const word = [...button.childNodes].find((node) => node.textContent === "Pagar")!;
+
+    expect(button.textContent).toBe("Pagar");
+    expect(mark.compareDocumentPosition(word) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("busy takes the icon's place and keeps the word", async () => {
+    const { host } = await draw(<NsButton text="Shop.Pay" icon={<svg data-mark="" />} busy />, { catalog });
+    const button = host.querySelector("button")!;
+
+    expect(button.querySelector("[data-mark]")).toBeNull();
+    expect(button.querySelector("[role=progressbar]")).not.toBeNull();
+    expect(button.textContent).toContain("Pagar");
+    expect(button.disabled).toBe(true);
+  });
+
+  it("draws no icon slot when given none, busy or not", async () => {
+    const { host } = await draw(<NsButton text="Shop.Pay" disabled />, { catalog });
+    const button = host.querySelector("button")!;
+
+    expect(button.querySelector(".MuiButton-startIcon")).toBeNull();
+    expect(button.disabled).toBe(true);
+  });
 });
