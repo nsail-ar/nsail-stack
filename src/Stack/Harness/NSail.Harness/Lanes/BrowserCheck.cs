@@ -98,8 +98,9 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
             // Nothing was launched: the browser is neither proven nor refused.
             return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, Error = $"the seat's environment: {e.Message}", At = now };
         }
-        // The capture is thrown away: only the launch is the check.
-        var capture = OperatingSystem.IsWindows() ? Path.Combine(Path.GetTempPath(), $"browser-check-{slot}.png") : "/dev/null";
+        // The capture is thrown away: only the launch is the check. Playwright picks the image type from
+        // the path's extension and refuses one without it, so not /dev/null.
+        var capture = CapturePath(slot);
         ShellResult r;
         try
         {
@@ -110,8 +111,30 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         {
             return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, Error = $"dotnet did not start: {e.Message}", At = now };
         }
+        finally
+        {
+            Discard(capture);
+        }
         if (ErrorOf(r) is not { } error) return new SlotBrowser { Slot = slot, State = SlotBrowser.Ok, At = now };
         return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = error, At = now };
+    }
+
+    internal static string CapturePath(int slot)
+    {
+        return Path.Combine(Path.GetTempPath(), $"browser-check-{slot}.png");
+    }
+
+    // The seat may be another account than the Harness's, and a capture it left behind is overwritten
+    // by its next check anyway.
+    static void Discard(string capture)
+    {
+        try
+        {
+            File.Delete(capture);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     async Task<IDictionary<string, string>> SeatEnv(CancellationToken ct)

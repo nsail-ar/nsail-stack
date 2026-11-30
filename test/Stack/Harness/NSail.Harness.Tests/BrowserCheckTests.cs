@@ -57,7 +57,7 @@ public sealed class BrowserCheckTests : IDisposable
     static ShellResult Launch(bool ok)
     {
         return ok
-            ? new ShellResult(0, "Navigating to about:blank\nCapturing screenshot into /dev/null\n", false)
+            ? new ShellResult(0, "Navigating to about:blank\nCapturing screenshot into browser-check-4.png\n", false)
             : new ShellResult(1, $"Navigating to about:blank\n{Died}\n╔════╗\n║ Looks like Playwright was just installed ║\n╚════╝\n", false);
     }
 
@@ -83,6 +83,21 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Contains(Path.Combine(bin, "Microsoft.Playwright.dll"), run.Args);
         Assert.Contains(Path.Combine(bin, "App.E2E.runtimeconfig.json"), run.Args);
         Assert.Equal(["screenshot", "--browser", "chromium"], run.Args.SkipWhile(a => a != "screenshot").Take(3));
+    }
+
+    [Fact]
+    public async Task TheCaptureIsAPngUnderTempOnEveryOsSincePlaywrightRefusesAPathWithNoImageExtension()
+    {
+        Built(3);
+        _answers.Enqueue(Launch(ok: true));
+
+        await Check().Check(3);
+
+        var capture = Assert.Single(_runs).Args[^1];
+        Assert.Equal(BrowserCheck.CapturePath(3), capture);
+        Assert.Equal(".png", Path.GetExtension(capture));
+        Assert.Equal(Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar), Path.GetDirectoryName(capture));
+        Assert.False(File.Exists(capture));
     }
 
     [Fact]
