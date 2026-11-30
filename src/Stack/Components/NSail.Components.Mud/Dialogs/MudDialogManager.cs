@@ -25,6 +25,13 @@ internal sealed class MudDialogManager(IDialogService dialogs, ISnackbar snackba
         MaxWidth = MaxWidth.Medium
     };
 
+    // A question and an alert answer Escape as their No and OK do: the provider's own default
+    // leaves the key dead. The backdrop click stays the provider's, which closes them.
+    static readonly DialogOptions _answerOptions = new()
+    {
+        CloseOnEscapeKey = true
+    };
+
     public override Task<bool> Confirm(string message, string? title = null)
     {
         return Ask(message, title, destroys: false);
@@ -36,9 +43,7 @@ internal sealed class MudDialogManager(IDialogService dialogs, ISnackbar snackba
     }
 
     // The house's own dialog and not the vendor's message box, for the one thing the message box
-    // cannot be told: which of its two faces the cursor opens on (NsConfirmDialog). No options are
-    // passed, exactly as the message box passed none — a question takes the provider's own, which
-    // is what makes Escape and a backdrop click the ways out it always had.
+    // cannot be told: which of its two faces the cursor opens on (NsConfirmDialog).
     async Task<bool> Ask(string message, string? title, bool destroys)
     {
         var parameters = new DialogParameters<NsConfirmDialog>
@@ -49,7 +54,8 @@ internal sealed class MudDialogManager(IDialogService dialogs, ISnackbar snackba
 
         var reference = await dialogs.ShowAsync<NsConfirmDialog>(
             title ?? strings.Translate("Common.Confirm"),
-            parameters);
+            parameters,
+            _answerOptions);
 
         var result = await reference.Result;
 
@@ -61,7 +67,8 @@ internal sealed class MudDialogManager(IDialogService dialogs, ISnackbar snackba
         await dialogs.ShowMessageBoxAsync(
             title ?? strings.Translate("Common.Alert"),
             message,
-            yesText: strings.Translate("Common.Ok"));
+            yesText: strings.Translate("Common.Ok"),
+            options: _answerOptions);
     }
 
     public override void Notify(string message, NsSeverity severity = NsSeverity.Info)

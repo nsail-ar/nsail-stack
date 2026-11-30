@@ -66,6 +66,14 @@ around the title row and the content), through that same `Close()`. Nothing to a
 nothing edited, an `Untracked` form, a save that took — and both close at once, the key the
 vendor's as before.
 
+**The house's question and alert close on Escape and on the backdrop, both answering no.**
+`DialogManager.Confirm`, `ConfirmDestruction` and `Alert` pass `CloseOnEscapeKey` themselves
+(`MudDialogManager`), because the vendor's default leaves the key dead: a page's Esc that opens a
+question (*Descartar*) would leave a second Esc no way back. The backdrop click stays the
+provider's, live — a question holds nothing half-filled to lose. Escape and the backdrop reach the
+opener as the `false` its No gives. The option is per call and never the provider's global, which
+every hosted dialog that leaves the option null would inherit.
+
 **On a page there is no surface to close**, so Esc presses the page's own control declaring
 `NsKeys.Close` — and only once nothing above answers it ([cases: shell](intentional-ui-cases-shell.md),
 *Esc on a page presses the page's own cancel*).

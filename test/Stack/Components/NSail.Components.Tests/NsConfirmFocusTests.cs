@@ -30,7 +30,9 @@ public sealed class NsConfirmFocusTests : BunitContext, IAsyncLifetime
             ["Common.Confirm"] = "Confirmar",
             ["Common.ConfirmSend"] = "¿Confirmás esta acción?",
             ["Common.Yes"] = "Sí",
-            ["Common.No"] = "No"
+            ["Common.No"] = "No",
+            ["Common.Alert"] = "Aviso",
+            ["Common.Ok"] = "Aceptar"
         })]));
 
         // Registered last so DI resolves it in place of MudBlazor's own KeyInterceptorService,
@@ -167,4 +169,67 @@ public sealed class NsConfirmFocusTests : BunitContext, IAsyncLifetime
         host.WaitForAssertion(() => Assert.Empty(host.FindAll(".mud-dialog")));
     }
 
+    static IMudDialogInstance Instance(IRenderedComponent<DialogHostFixture> host)
+    {
+        return host.FindComponent<MudDialogContainer>().Instance;
+    }
+
+    // The option the vendor acts on, read off the live dialog: an option left null on the
+    // instance defers to the provider's, and one null there to the vendor's own default.
+    static bool Effective(IRenderedComponent<DialogHostFixture> host, Func<DialogOptions, bool?> option, Func<MudDialogProvider, bool?> provided, bool vendor)
+    {
+        return option(Instance(host).Options)
+            ?? provided(host.FindComponent<MudDialogProvider>().Instance)
+            ?? vendor;
+    }
+
+    /// <summary>Escape is the way out of any dialog and the house's close: a question answers it
+    /// as its No and a backdrop click do, and the backdrop click stays live beside it. What the
+    /// vendor's listener does with the option against a real key is a browser's to see.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConfirmation_ClosesOnEscapeAndOnTheBackdrop(bool destroys)
+    {
+        var host = Ask(destroys);
+
+        Assert.True(Effective(host, static o => o.CloseOnEscapeKey, static p => p.CloseOnEscapeKey, vendor: false));
+        Assert.True(Effective(host, static o => o.BackdropClick, static p => p.BackdropClick, vendor: true));
+    }
+
+    /// <summary>The alert closes on Escape as its OK does, and on the backdrop as it always
+    /// did.</summary>
+    [Fact]
+    public void AnAlert_ClosesOnEscapeAndOnTheBackdrop()
+    {
+        var host = Render<DialogHostFixture>();
+        var dialogs = Services.GetRequiredService<DialogManager>();
+
+        // Alert completes when the dialog CLOSES, so awaiting it here would hang the test.
+        _ = host.InvokeAsync(() => dialogs.Alert("La venta quedó guardada."));
+
+        host.WaitForElement(".mud-dialog-actions button");
+
+        Assert.True(Effective(host, static o => o.CloseOnEscapeKey, static p => p.CloseOnEscapeKey, vendor: false));
+        Assert.True(Effective(host, static o => o.BackdropClick, static p => p.BackdropClick, vendor: true));
+    }
+
+    /// <summary>The answer an Escape or a backdrop click gives: the vendor closes the instance
+    /// with no result of the dialog's own, and the opener reads that as the same false its No
+    /// gives.</summary>
+    [Fact]
+    public async Task AConfirmationClosedWithoutAFace_AnswersFalse()
+    {
+        var host = Render<DialogHostFixture>();
+        var dialogs = Services.GetRequiredService<DialogManager>();
+
+        var asked = host.InvokeAsync(() => dialogs.Confirm("¿Descartar la venta en curso?"));
+
+        host.WaitForElement(".mud-dialog-actions button");
+
+        await host.InvokeAsync(() => Instance(host).Cancel());
+
+        Assert.False(await asked);
+        host.WaitForAssertion(() => Assert.Empty(host.FindAll(".mud-dialog")));
+    }
 }

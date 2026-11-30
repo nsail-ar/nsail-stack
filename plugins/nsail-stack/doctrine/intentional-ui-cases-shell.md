@@ -314,7 +314,7 @@ Cerrar*, in [cases: controls](intentional-ui-cases-controls.md)). A routed page 
 surface to close, so the key is its Cancel — the platform dialogs' and WAI-ARIA's dialog
 pattern's reading of Esc — and `ns.js` presses the control on the page that declares
 `NsKeys.Close` (`Esc` in `CHORDS`), a kiosk's Descartar asking its own confirmation as its click
-does. It writes no character, so it answers from a scan box too.
+does, and a second Esc answering that confirmation no. It writes no character, so it answers from a scan box too.
 
 **Only the key nothing else answers** (`escaped`, read on the keydown, before anything has
 closed). Open anywhere: a popover (a lookup's list, a menu, a dropdown, a help bubble), a hosted
