@@ -228,6 +228,27 @@ public sealed class JobLimitTests : IDisposable
         Assert.Equal(new[] { "provider" }, jobs.Outcomes);
     }
 
+    public static TheoryData<string> Unanswered => ["timeout", "lost"];
+
+    // The watch's own read of the log store: nothing answers it, or its connection is lost.
+    [Theory]
+    [MemberData(nameof(Unanswered))]
+    public async Task AWatchWhoseLogStoreDoesNotAnswerEndsOnTheProvider(string how)
+    {
+        using var jobs = new Jobs();
+        var source = WatchTests.OpenObserve(how == "timeout" ? WatchTests.NeverAnswers : WatchTests.ConnectionLost);
+        var watch = new WorkItem(WorkKind.Watch, null, null, "watch", "due", Worker: "watch");
+
+        var ended = await Sail(new Searches(watch, source));
+
+        Assert.Equal(HarnessLoop.ProviderResult, ended.Result);
+        Assert.StartsWith($"provider failed — {(how == "timeout" ? "timed out" : "connection lost")} POST /api/default/_search", ended.Outcome);
+        Assert.Contains(_logs.Written, l => l.Level == LogLevel.Warning && l.Text.Contains("ended on the provider"));
+        Assert.DoesNotContain(_logs.Written, l => l.Level == LogLevel.Error);
+        Assert.True(_loop.BackedOff(watch));
+        Assert.Equal(new[] { "provider" }, jobs.Outcomes);
+    }
+
     [Fact]
     public async Task AJobTheStopCancelsIsStoppedNotBroken()
     {
@@ -552,6 +573,18 @@ public sealed class JobLimitTests : IDisposable
         public Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
         {
             throw e;
+        }
+    }
+
+    // A job that reads its log source, as the watch does first.
+    sealed class Searches(WorkItem item, ILogSource source) : IJob
+    {
+        public WorkItem Item => item;
+
+        public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
+        {
+            var read = await source.Errors(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, 10, ct);
+            return new JobOutcome($"{read.Count} lines");
         }
     }
 
