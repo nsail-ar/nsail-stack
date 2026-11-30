@@ -379,6 +379,17 @@ the files it leaves.
   reading (`machine saturated (memory full avg60 23.4 ≥ 10) — no new job starts`). A machine with no
   `/proc/pressure` (Windows, a kernel without PSI) holds nothing. `/status` carries the reading
   (`Readings.Pressure`).
+  A slot whose browser does not launch gets no build round (`Lanes/BrowserCheck.cs`). At start, with a
+  Develop worker enabled, the harness launches Playwright's Chromium in each slot as a seat's suite would:
+  as `Claude:RunAs`, with a builder seat's environment, through the newest `Microsoft.Playwright.dll` a
+  suite left in the slot's `bin` (its own CLI, headless, a blank page). A slot where none is built yet is
+  `unchecked` and holds nothing. A failed launch marks the slot `failed` with its last lines, logged once
+  as an error. A Develop item whose free slots are all failed does not start: it is dropped before its
+  `Starting` chores, so its story stays where it stood, unclaimed, with no comment and no voyage counted,
+  and the plan's notes name the slots. A failed slot an item would take is checked again first (once a
+  pass), so a slot a hand fixed takes the next round with no restart. Other work still runs there. The
+  check reports and installs nothing: a hand fixes the box. `/status` carries each slot's check
+  (`Browsers`: `slot-4: failed — TargetClosedException: Process exited`).
 - **The release andon** (`Planning/ReleaseAndon.cs`). A product's failed cut leaves its one open red
   story (`Regression red on main ({product})`, Texts `SuiteRedTitle`); while that story is out of
   Released, QA and Closed, the release holds the merges to the default repository's branch: the
