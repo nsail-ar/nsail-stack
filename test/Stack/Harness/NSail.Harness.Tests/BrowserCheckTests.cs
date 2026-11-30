@@ -17,7 +17,7 @@ public sealed class BrowserCheckTests : IDisposable
 
     readonly string _root = Directory.CreateTempSubdirectory("browser-check").FullName;
     readonly Lines _log = new();
-    readonly List<(string File, IReadOnlyList<string> Args, string Dir, IDictionary<string, string> Env, string? RunAs)> _runs = [];
+    readonly List<(string File, IReadOnlyList<string> Args, string Dir, IDictionary<string, string> Env, string? RunAs, CancellationToken Ct)> _runs = [];
     readonly Queue<ShellResult> _answers = new();
 
     public void Dispose()
@@ -31,11 +31,11 @@ public sealed class BrowserCheckTests : IDisposable
     }
 
     // A suite built in the slot: its bin carries the library, as `dotnet build` leaves it.
-    string Built(int n)
+    string Built(int n, string suite = "App.E2E", bool runtime = true, params string[] under)
     {
-        var bin = Path.Combine(Slot(n), "test", "App.E2E", "bin", "Release", "net10.0");
+        var bin = Path.Combine([Slot(n), "test", suite, "bin", "Release", "net10.0", .. under]);
         Directory.CreateDirectory(bin);
-        foreach (var file in new[] { "Microsoft.Playwright.dll", "App.E2E.dll", "App.E2E.deps.json", "App.E2E.runtimeconfig.json" })
+        foreach (var file in runtime ? ["Microsoft.Playwright.dll", $"{suite}.dll", $"{suite}.deps.json", $"{suite}.runtimeconfig.json"] : new[] { "Microsoft.Playwright.dll" })
         {
             File.WriteAllText(Path.Combine(bin, file), "");
         }
@@ -46,9 +46,9 @@ public sealed class BrowserCheckTests : IDisposable
     {
         return new BrowserCheck(n => [Slot(n)], _ => Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string> { ["SEAT_ONLY"] = "1" }), () => "seat", _log)
         {
-            Run = (file, args, dir, env, runAs, _) =>
+            Run = (file, args, dir, env, runAs, ct) =>
             {
-                _runs.Add((file, args, dir, env, runAs));
+                _runs.Add((file, args, dir, env, runAs, ct));
                 return Task.FromResult(_answers.Dequeue());
             },
         };
@@ -174,6 +174,65 @@ public sealed class BrowserCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task ALibraryUnderARuntimeFolderIsFoundAndOneWithNoSuiteBesideItIsPassedOver()
+    {
+        var rid = Built(4, "Rid.E2E", under: "linux-x64");
+        var bare = Built(4, "Bare.E2E", runtime: false);
+        File.SetLastWriteTimeUtc(Path.Combine(rid, "Microsoft.Playwright.dll"), DateTime.UtcNow.AddHours(-1));
+        File.SetLastWriteTimeUtc(Path.Combine(bare, "Microsoft.Playwright.dll"), DateTime.UtcNow);
+        _answers.Enqueue(Launch(ok: true));
+
+        Assert.Equal(SlotBrowser.Ok, (await Check().Check(4)).State);
+        Assert.Contains(Path.Combine(rid, "Rid.E2E.deps.json"), Assert.Single(_runs).Args);
+    }
+
+    [Fact]
+    public async Task ACheckThatCouldNotLaunchSaysWhyOnceAndHoldsNothing()
+    {
+        Built(4);
+        var check = new BrowserCheck(n => [Slot(n)], _ => throw new InvalidOperationException("no seat"), () => "seat", _log);
+
+        var result = await check.Check(4);
+        await check.Check(4);
+
+        Assert.Equal(SlotBrowser.Unchecked, result.State);
+        Assert.Equal("slot-4: unchecked — the seat's environment: no seat", result.ToString());
+        Assert.Single(_log.Warnings);
+        Assert.True(await check.Usable(4));
+    }
+
+    [Fact]
+    public async Task InDebugAPassLaunchesNothingAndHoldsByTheLastCheck()
+    {
+        Built(4);
+        _answers.Enqueue(Launch(ok: false));
+        var check = Check();
+        await check.Check(4);
+
+        var (placed, held) = await HarnessLoop.Place([Dev(7)], ([4], new Dictionary<int, string>()), HarnessLoop.Usable(check, launch: false, CancellationToken.None));
+
+        Assert.Empty(placed);
+        Assert.Single(held);
+        Assert.Single(_runs);
+    }
+
+    [Fact]
+    public async Task ALivePassRechecksWithTheHostsStop()
+    {
+        Built(4);
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: true));
+        var check = Check();
+        await check.Check(4);
+        using var stop = new CancellationTokenSource();
+
+        var (placed, _) = await HarnessLoop.Place([Dev(7)], ([4], new Dictionary<int, string>()), HarnessLoop.Usable(check, launch: true, stop.Token));
+
+        Assert.Equal([Dev(7)], placed);
+        Assert.Equal(stop.Token, _runs[^1].Ct);
+    }
+
+    [Fact]
     public void AStartNeverTakesASlotItsCheckRefuses()
     {
         var workspace = new Workspace(Path.Combine(_root, "ws"), "https://example.com/acme/app.git", null, 2, "Gru", "gru@example.com");
@@ -204,6 +263,7 @@ public sealed class BrowserCheckTests : IDisposable
     sealed class Lines : ILogger
     {
         public List<string> Errors { get; } = [];
+        public List<string> Warnings { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull
         {
@@ -218,6 +278,7 @@ public sealed class BrowserCheckTests : IDisposable
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             if (logLevel >= LogLevel.Error) Errors.Add(formatter(state, exception));
+            else if (logLevel == LogLevel.Warning) Warnings.Add(formatter(state, exception));
         }
     }
 }

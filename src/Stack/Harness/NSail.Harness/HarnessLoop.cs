@@ -17,7 +17,7 @@ namespace NSail.Harness;
 
 // Reads the board, plans, and starts what fits on this machine. A finished job wakes the next
 // pass; with nothing running and nothing to take, the board is read on a short poll. In Debug
-// it only plans and starts nothing.
+// it only plans and starts nothing (the start's Setup and browser check still run).
 public sealed class HarnessLoop(
     SnapshotReader reader,
     IBoard board,
@@ -113,7 +113,7 @@ public sealed class HarnessLoop(
     readonly IReadOnlyList<Worker> _workers = Worker.Compile(options.Value);
 
     // Each slot's browser check: a slot whose Chromium does not launch gets no build round (Place).
-    public BrowserCheck Browsers { get; internal set; } = new(slot => [.. jobs.SlotDirs(slot)], ct => jobs.BuilderEnv(ct), () => jobs.Agent.RunsAs, log);
+    public BrowserCheck Browsers { get; } = new(slot => [.. jobs.SlotDirs(slot)], ct => jobs.BuilderEnv(ct), () => jobs.Agent.RunsAs, log);
 
     // Workers whose Setup failed at this start.
     readonly ConcurrentDictionary<string, byte> _unready = new();
@@ -478,13 +478,15 @@ public sealed class HarnessLoop(
     }
 
     // A pass's own answer to whether a build round may go on a slot: a slot is checked at most once a pass.
-    Func<int, Task<bool>> Usable()
+    // In Debug nothing is launched: the last check answers.
+    internal static Func<int, Task<bool>> Usable(BrowserCheck browsers, bool launch, CancellationToken stop)
     {
+        if (!launch) return slot => Task.FromResult(!browsers.Failed(slot));
         var known = new Dictionary<int, bool>();
         return async slot =>
         {
             if (known.TryGetValue(slot, out var ok)) return ok;
-            return known[slot] = await Browsers.Usable(slot);
+            return known[slot] = await browsers.Usable(slot, stop);
         };
     }
 
@@ -963,7 +965,7 @@ public sealed class HarnessLoop(
                 take = take.Where(i => !HeldBySuite(i, take, _workers)).ToList();
                 if (!plan.Notes.Contains(GatesElsewhere)) plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
             }
-            var (placed, held) = await Place(take, workspace.Free(), Usable());
+            var (placed, held) = await Place(take, workspace.Free(), Usable(Browsers, o.Mode == HarnessMode.Live, stop));
             take = placed;
             foreach (var (item, slots) in held)
             {

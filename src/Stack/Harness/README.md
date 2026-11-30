@@ -331,7 +331,8 @@ the files it leaves.
     and `u:<harness user>:rwx`), or a shared group with setgid folders and umask 002 for both (`umask=0002` in the sudoers rule).
     The harness user's sudoers rule for it carries the `SETENV` tag, `Defaults!<each command> !secure_path` (the seat keeps the
     machine's PATH), and allows `setsid` and `pkill` (a timeout kills the seat's session through sudo),
-    and `Claude:Command` is best given as an absolute path. `RunAs` covers the agent's runs and plugin installs, not a
+    and `Claude:Command` is best given as an absolute path. `RunAs` covers the agent's runs, plugin installs and the
+    slots' browser check (a `dotnet exec`, so the sudoers rule allows `dotnet`), not a
     worker's own `Command` or `Setup` (a step that runs a PR's code has `RunCodeAs`, above): those run as the harness user, so what a `Setup` installs for a seat
     goes where both accounts read it. Windows ignores `RunAs`. A seat's run loads only the built-in tools its access and
     its worker's `Tools` name (`ClaudeAgent.Loaded`): every other one is context paid on each turn and never called.
@@ -387,7 +388,9 @@ the files it leaves.
   as an error. A Develop item whose free slots are all failed does not start: it is dropped before its
   `Starting` chores, so its story stays where it stood, unclaimed, with no comment and no voyage counted,
   and the plan's notes name the slots. A failed slot an item would take is checked again first (once a
-  pass), so a slot a hand fixed takes the next round with no restart. Other work still runs there. The
+  pass, in `Live` only: `Debug` holds by the last check and launches nothing after the start's), so a slot
+  a hand fixed takes the next round with no restart. Other work still runs there. A check that could not
+  launch (the seat's environment failed) is `unchecked` with its reason, logged once as a warning. The
   check reports and installs nothing: a hand fixes the box. `/status` carries each slot's check
   (`Browsers`: `slot-4: failed — TargetClosedException: Process exited`).
 - **The release andon** (`Planning/ReleaseAndon.cs`). A product's failed cut leaves its one open red
@@ -498,7 +501,7 @@ the files it leaves.
 - **By hand under the work root** (`Harness:WorkRoot`): anything that touches the mirror or a slot runs as the harness's user,
   never as root: a push from a slot writes the mirror's remote-tracking
   refs and reflogs, and root-owned files there make every fetch fail.
-- **Modes**: `Debug` reads and plans and starts nothing; `Live` acts. A forced job (`POST runs`) refuses in Debug, while paused and, for one that needs an agent, inside the quota wall.
+- **Modes**: `Debug` reads and plans and starts nothing (the start's `Setup` and browser check still run); `Live` acts. A forced job (`POST runs`) refuses in Debug, while paused and, for one that needs an agent, inside the quota wall.
 
 ## A host
 

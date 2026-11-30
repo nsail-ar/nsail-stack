@@ -58,6 +58,10 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         {
             log.LogInformation("slot {Slot}: the browser check passes again ({State}) — build rounds go there", slot, result.State);
         }
+        if (result is { State: SlotBrowser.Unchecked, Error: { } why } && was?.Error != why)
+        {
+            log.LogWarning("slot {Slot}: the browser check could not launch anything, so it holds nothing: {Error}", slot, why);
+        }
         return result;
     }
 
@@ -65,13 +69,11 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
     {
         var now = DateTimeOffset.UtcNow;
         var dirs = slotDirs(slot).Where(Directory.Exists).ToList();
-        var library = dirs.SelectMany(Libraries).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-        if (library is null) return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, At = now };
-
+        // The newest library that sits beside a suite's own runtime files.
+        var found = dirs.SelectMany(Libraries).OrderByDescending(File.GetLastWriteTimeUtc)
+            .Select(library => (Library: library, Suite: SuiteAt(Path.GetDirectoryName(library)!))).FirstOrDefault(f => f.Suite is not null);
+        if (found is not (var library, { } suite)) return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, At = now };
         var at = Path.GetDirectoryName(library)!;
-        var suite = Directory.EnumerateFiles(at, "*.deps.json").Select(f => Path.GetFileName(f)[..^".deps.json".Length])
-            .FirstOrDefault(n => File.Exists(Path.Combine(at, $"{n}.runtimeconfig.json")) && File.Exists(Path.Combine(at, $"{n}.dll")));
-        if (suite is null) return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, At = now };
 
         Dictionary<string, string> env;
         try
@@ -95,21 +97,25 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         {
             return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = e.Message, At = now };
         }
-        if (!r.TimedOut && r.ExitCode == 0) return new SlotBrowser { Slot = slot, State = SlotBrowser.Ok, At = now };
-        return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = ErrorOf(r), At = now };
+        if (ErrorOf(r) is not { } error) return new SlotBrowser { Slot = slot, State = SlotBrowser.Ok, At = now };
+        return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = error, At = now };
     }
 
-    // The launch's last lines, on one line, without the banner Playwright draws around its advice.
-    internal static string ErrorOf(ShellResult r)
+    // The suite whose runtime files sit in a library's folder, which `dotnet exec` loads it with.
+    static string? SuiteAt(string at)
     {
-        var lines = $"{r.Output}\n{r.Error}".Split('\n').Select(l => l.Trim())
-            .Where(l => l.Length > 0 && !l.Any(c => c is >= '─' and <= '╿')).Distinct().TakeLast(ErrorLines).ToList();
-        var why = r.TimedOut ? $"timed out after {Timeout.TotalMinutes:F0} min" : $"exit {r.ExitCode}";
-        return lines.Count == 0 ? why : $"{string.Join(" | ", lines)} ({why})";
+        return Directory.EnumerateFiles(at, "*.deps.json").Select(f => Path.GetFileName(f)[..^".deps.json".Length])
+            .FirstOrDefault(n => File.Exists(Path.Combine(at, $"{n}.runtimeconfig.json")) && File.Exists(Path.Combine(at, $"{n}.dll")));
     }
 
-    // Every Playwright library a build left in a slot: in a `bin` (`bin/{configuration}/{framework}`), never
-    // in what git or npm keep.
+    // The launch's last lines, without the banner Playwright draws around its advice; null when it launched.
+    internal static string? ErrorOf(ShellResult r)
+    {
+        return r.Failure(ErrorLines, l => !l.Any(c => c is >= '─' and <= '╿'));
+    }
+
+    // Every Playwright library a build left in a slot: under a `bin`, down to `bin/{configuration}/{framework}/{runtime}`,
+    // never in what git or npm keep.
     static IEnumerable<string> Libraries(string root)
     {
         var pending = new Stack<(string Dir, int Depth, int InBin)>([(root, 0, -1)]);
@@ -117,7 +123,7 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         {
             var (dir, depth, inBin) = pending.Pop();
             if (inBin >= 0 && File.Exists(Path.Combine(dir, Library))) yield return Path.Combine(dir, Library);
-            if (depth >= 12 || inBin >= 2) continue;
+            if (depth >= 12 || inBin >= 3) continue;
             List<string> subs;
             try
             {

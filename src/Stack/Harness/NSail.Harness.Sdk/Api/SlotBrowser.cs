@@ -5,7 +5,7 @@ namespace NSail.Harness.Api;
 
 // A slot's browser check: whether Playwright's Chromium launched there as a seat's suite would launch
 // it. State is `ok`, `failed` (no build round starts on the slot; Error holds the launch's last lines)
-// or `unchecked` (nothing was launched: no Playwright library is built in the slot yet).
+// or `unchecked` (nothing was launched: no Playwright library is built in the slot yet, or Error says why).
 public sealed class SlotBrowser
 {
     public const string Ok = "ok";
@@ -19,6 +19,6 @@ public sealed class SlotBrowser
 
     public override string ToString()
     {
-        return Error is { Length: > 0 } error && State == Failed ? $"slot-{Slot}: {State} — {error}" : $"slot-{Slot}: {State}";
+        return Error is { Length: > 0 } error ? $"slot-{Slot}: {State} — {error}" : $"slot-{Slot}: {State}";
     }
 }
