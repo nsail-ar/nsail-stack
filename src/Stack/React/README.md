@@ -118,7 +118,7 @@ palette.
 | `NsSearch` | `field`, `value`, `onSearch`, `delay?` (300 ms) |
 | `NsEnumSelect` | `field`, `value`, `onChange`, `none?` (a key, default `Common.All`) |
 | `NsPage` | `title` (a key), `actions?` |
-| `NsButton` | `text` (a key, never a sentence), `variant?` (`default`, `primary`, `danger`, `quiet`), `busy?` |
+| `NsButton` | `text` (a key, never a sentence), `variant?` (`default`, `primary`, `danger`, `quiet`), `busy?`, `icon?` (a node drawn before the word; the progress takes its place while busy) |
 | `useConfirm` | `confirm(text, danger?)` resolves to a boolean; one native `<dialog>` hosted by `NsApp` |
 | `NsNavMenu` | `label` (a key naming the navigation), `entries` (`text` key, `href` from your route table, `icon?`), `current?` (the href the reader is on), `onNavigate?` (your router's navigate; a plain click is handed to it) |
 | `NsCard` | `title?`, `subtitle?` (keys), `aside?`, `actions?`, `children` |
