@@ -77,7 +77,7 @@ public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAge
         var result = await Shell.Run(command, args, run.WorkDir, env, run.Timeout, log, stdin: run.Prompt, ct: ct, lowPriority: true, runAs: options.RunAs, keep: StreamSignals.IsSignal);
         var signals = StreamSignals.Read(result.Output);
         Heard(signals);
-        return new AgentResult(result.ExitCode, result.TimedOut, signals.QuotaUntil, signals.QuotaRefused, signals.Result);
+        return new AgentResult(result.ExitCode, result.TimedOut, signals.QuotaUntil, signals.QuotaRefused, signals.Result, signals.ApiFailure);
     }
 
     // A seat without its doctrine must not start. It is the machine's break, not the story's: the

@@ -270,7 +270,12 @@ the files it leaves.
     the pill, `harness.jobs{outcome=provider}`), its outcome `rate limited — <call>, retry in <wait>`,
     `provider failed — <status> <call>`, `provider failed — timed out <call>` or
     `provider failed — connection lost <call>`. A bare 403 or a 404 is
-    an answer, and breaks. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
+    an answer, and breaks. A review or an analysis whose seat left no verdict because its agent's API
+    failed it (a 5xx) or never answered it (the stream's result ended on `api_error` with no status) ends on the
+    provider too (`AgentApiException`, outcome `provider failed — the agent's API answered <status>` or
+    `did not answer`): it is the one provider end said on its story (`HarnessTexts.ReviewProviderEnded`,
+    `AnalysisProviderEnded`), with no marker, so the review does not stall and the analysis is no death
+    toward `stalled` and `ruling`. A seat that dies on its own, its API answering, counts as before. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
     (`harness.jobs{outcome=stopped}`), nothing is said on its story, and the story goes back as a
     break's does. Nor is a job whose workspace this machine cannot prepare (`Workspace.Prepare`: the
     shared clone's branch sweep or `worktree add`, the slot's checkout, reset or clean, and the reset of

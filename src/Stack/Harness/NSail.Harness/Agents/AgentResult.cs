@@ -4,5 +4,14 @@
 namespace NSail.Harness.Agents;
 
 // QuotaUntil is set when the run died on the account's usage wall: nothing more starts
-// before that instant, and the death is no story's fault.
-public sealed record AgentResult(int ExitCode, bool TimedOut, DateTimeOffset? QuotaUntil, bool QuotaRefused, string? Result);
+// before that instant, and the death is no story's fault. ApiFailure is set when the run ended on
+// its agent's API failing it or never answering: no story's fault either.
+public sealed record AgentResult(int ExitCode, bool TimedOut, DateTimeOffset? QuotaUntil, bool QuotaRefused, string? Result, AgentApiFailure? ApiFailure = null);
+
+// The agent's API ended the run: a 5xx (its Status), or a call nothing answered (a time-out, a lost
+// connection, a name that did not resolve), which has none.
+public sealed record AgentApiFailure(int? Status)
+{
+    // What the API did, for the run's outcome and the story's thread: `answered 529`, `did not answer`.
+    public string Said => Status is { } s ? $"answered {s}" : "did not answer";
+}

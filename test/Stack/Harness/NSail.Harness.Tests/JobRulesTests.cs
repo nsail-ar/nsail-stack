@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Harness.Agents;
 using NSail.Harness.Claude;
 using NSail.Harness.GitHub;
 
@@ -60,6 +61,25 @@ public class JobRulesTests
         Assert.False(StreamSignals.Read(prose).QuotaRefused);
         Assert.True(StreamSignals.Read("""{"api_error":"usage_limit_reached"}""").QuotaRefused);
         Assert.True(StreamSignals.Read("""{"type":"result","api_error_status":429}""").QuotaRefused);
+    }
+
+    // As Claude Code ends a run whose API stopped answering: a synthetic assistant line, then the result.
+    [Fact]
+    public void TheApisFailureReadsFromTheResultNotFromProse()
+    {
+        var unanswered = """
+            {"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"API Error: Can't reach the API server (EAI_AGAIN)"}]},"error":"server_error","is_api_error_message":true}
+            {"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","api_error_status":null,"result":"API Error: Can't reach the API server (EAI_AGAIN)"}
+            """;
+
+        Assert.Equal(new AgentApiFailure(null), StreamSignals.Read(unanswered).ApiFailure);
+        Assert.Equal(new AgentApiFailure(529), StreamSignals.Read("""{"type":"result","is_error":true,"terminal_reason":"api_error","api_error_status":529}""").ApiFailure);
+        Assert.Equal(new AgentApiFailure(500), StreamSignals.Read("""{"type":"result","is_error":true,"api_error_status":500}""").ApiFailure);
+        // An answer is no failure of the API: a refusal of the request, the quota wall, a run that ended on its own.
+        Assert.Null(StreamSignals.Read("""{"type":"result","is_error":true,"terminal_reason":"api_error","api_error_status":400}""").ApiFailure);
+        Assert.Null(StreamSignals.Read("""{"type":"result","is_error":true,"terminal_reason":"api_error","api_error_status":429}""").ApiFailure);
+        Assert.Null(StreamSignals.Read("""{"type":"result","terminal_reason":"completed","api_error_status":null,"result":"API Error: 500, the thread says"}""").ApiFailure);
+        Assert.Null(StreamSignals.Read("""{"type":"result","terminal_reason":"max_turns","api_error_status":null}""").ApiFailure);
     }
 
     [Fact]

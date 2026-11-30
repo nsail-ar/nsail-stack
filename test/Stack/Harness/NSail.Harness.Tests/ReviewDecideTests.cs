@@ -103,6 +103,7 @@ public class ReviewDecideTests : IDisposable
         Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
         Assert.DoesNotContain(Labels.Review, board.Cards[1].Labels);
         Assert.Equal(Stages.Analyze, board.Cards[1].Stage);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("died without a verdict"));
     }
 
     [Fact]
@@ -116,6 +117,28 @@ public class ReviewDecideTests : IDisposable
         Assert.Empty(repo.Merges);
         Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
         Assert.DoesNotContain(Labels.Review, board.Cards[1].Labels);
+    }
+
+    // The agent's API did not answer (a time-out, no status) or failed (a 5xx): no verdict, and not the PR's.
+    [Theory]
+    [InlineData(null, "did not answer")]
+    [InlineData(529, "answered 529")]
+    public async Task NoVerdictBecauseTheAgentsApiDidNotAnswerEndsOnTheProviderAndStallsNothing(int? status, string said)
+    {
+        var (job, repo, board) = Arrange();
+
+        var e = await Assert.ThrowsAsync<AgentApiException>(() => Decide(job, null, new AgentResult(1, false, null, false, "API Error", new AgentApiFailure(status))));
+
+        Assert.NotNull(HarnessLoop.ProviderWait(e));
+        Assert.StartsWith($"provider failed — the agent's API {said}", HarnessLoop.ProviderOutcome(e));
+        Assert.Empty(repo.Merges);
+        Assert.Empty(repo.Said);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Equal(Stages.InProgress, board.Cards[1].Stage);
+        var thread = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Contains("The review of PR #7 ended on the provider", thread);
+        Assert.Contains($"the agent's API {said}", thread);
+        Assert.DoesNotContain("died without a verdict", thread);
     }
 
     [Fact]

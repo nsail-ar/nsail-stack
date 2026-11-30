@@ -1075,14 +1075,14 @@ public sealed class HarnessLoop(
 
     // How long an item whose job ended on the provider waits, or null when the ending is a break: a
     // limit announced with its wait (GitHubClient.LimitWait), held as a limited pass is, or a 5xx, a
-    // call nothing answered in time or one whose connection was lost, the provider's own failure, as
-    // long as a break. A bare 403 or a 404 is an answer.
+    // call nothing answered in time or one whose connection was lost, or a seat its agent's API ended,
+    // the provider's own failure, as long as a break. A bare 403 or a 404 is an answer.
     internal static TimeSpan? ProviderWait(Exception e)
     {
         return e switch
         {
             ProviderException { RetryAfter: { } after } => LimitHold(after),
-            ProviderException { Status: >= 500 } or ProviderTimeoutException or ProviderTransportException => Backoff,
+            ProviderException { Status: >= 500 } or ProviderTimeoutException or ProviderTransportException or AgentApiException => Backoff,
             _ => null,
         };
     }
@@ -1418,7 +1418,8 @@ public sealed class HarnessLoop(
                 }
             }
         }
-        // Not the story's break: nothing is said on it and nothing counts toward stalled; it goes back as a break puts it.
+        // Not the story's break: nothing counts toward stalled, and nothing is said on it but what a seat's
+        // job said of its agent's API (AgentApiException); it goes back as a break puts it.
         catch (ProviderException e) when (ProviderWait(e) is not null)
         {
             provider = true;

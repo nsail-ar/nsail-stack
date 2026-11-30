@@ -13,7 +13,8 @@ namespace NSail.Harness.Jobs;
 //   clean + CI green + head unchanged -> land
 //   findings -> another round, at most three; findings on the fourth read -> `stalled`
 //   ruling   -> a crack in the story's logic: back to Analyze
-//   no verdict -> `stalled`, loud, never a silent retry
+//   no verdict -> `stalled`, loud, never a silent retry; none because the agent's API ended the seat
+//                 is the provider's: said on the story, and read again after the backoff
 // From the third read on a read is NARROW: the delta since the last read, whether the earlier
 // findings closed, what the merge with main broke, and any defect in what the story delivers.
 public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history) : IJob
@@ -144,6 +145,13 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             {
                 if (n is { } q) await board.RemoveLabel(q, Labels.Review);
                 return "quota — no verdict, story back in the queue";
+            }
+            // The agent's API ended the read, not the PR: said as such, and the loop ends the job on the
+            // provider, so the story is not stalled and is reviewed again after the backoff.
+            if (result.ApiFailure is { } failure)
+            {
+                if (n is { } p) await board.Comment(p, $"{HarnessTexts.Fill(ctx.Texts.ReviewProviderEnded, ("pr", prNumber), ("machine", ctx.Options.Machine), ("why", failure.Said))} {ctx.Texts.Signature}");
+                throw new AgentApiException(failure, result.Result);
             }
             if (n is { } s) await Stall(s, HarnessTexts.Fill(ctx.Texts.ReviewNoVerdict, ("pr", prNumber)), log, ct);
             return new Ending("no verdict — stalled", Failed: true);

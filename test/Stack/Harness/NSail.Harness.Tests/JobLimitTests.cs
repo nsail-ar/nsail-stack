@@ -9,6 +9,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSail.Harness.Agents;
 using NSail.Harness.GitHub;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
@@ -226,6 +227,32 @@ public sealed class JobLimitTests : IDisposable
         Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
         Assert.True(_loop.BackedOff(Dev()));
         Assert.Equal(new[] { "provider" }, jobs.Outcomes);
+    }
+
+    // What a reviewer or an analyst throws once it said on the story that its agent's API ended the seat.
+    [Theory]
+    [InlineData(null, "did not answer")]
+    [InlineData(529, "answered 529")]
+    public async Task ASeatItsAgentsApiEndedEndsOnTheProviderAndCountsNothing(int? status, string said)
+    {
+        using var jobs = new Jobs();
+        var story = _board.Add(6, stage: Stages.Analyze, labels: [Labels.Analyzing]);
+        var analyze = new WorkItem(WorkKind.Analyze, 6, null, "rest", "rest", Worker: "analyze");
+
+        var first = await End(new AgentApiException(new AgentApiFailure(status), "API Error: Request timed out."), analyze);
+        await End(new AgentApiException(new AgentApiFailure(status), "API Error: Request timed out."), analyze);
+
+        Assert.Equal(HarnessLoop.ProviderResult, first.Result);
+        Assert.Equal($"provider failed — the agent's API {said}", first.Outcome);
+        Assert.Empty(story.Comments);
+        Assert.DoesNotContain(Labels.Stalled, story.Labels);
+        Assert.DoesNotContain(Labels.Ruling, story.Labels);
+        Assert.DoesNotContain(Labels.Analyzing, story.Labels);
+        Assert.Equal(Stages.Analyze, story.Stage);
+        Assert.True(_loop.BackedOff(analyze));
+        Assert.Contains(_logs.Written, l => l.Level == LogLevel.Warning && l.Text.Contains("ended on the provider"));
+        Assert.DoesNotContain(_logs.Written, l => l.Level == LogLevel.Error);
+        Assert.Equal(new[] { "provider", "provider" }, jobs.Outcomes);
     }
 
     public static TheoryData<string> Unanswered => ["timeout", "lost"];
