@@ -88,6 +88,36 @@ public class GatePlannerTests
         Assert.Contains(plan.Notes, n => n.StartsWith("#1: framework PR #10 red only where main's own CI is red", StringComparison.Ordinal));
     }
 
+    const string MainRed = "CI red on main: Failed NSail.A.T.One";
+
+    // The red-main story's PR is the one that moves main: a head of it marked as waiting on main is
+    // gated again, and that gate's red is its round — waiting would wait for itself.
+    [Fact]
+    public void TheRedMainStorysHeadThatWaitsOnMainIsGatedAgainAndItsRedIsItsRound()
+    {
+        Assert.Equal(["gate PR #10 (story #1)"], Lines(new Fixture().Story(1, "In-Progress", title: MainRed).Pr(1, 10, gate: CiState.Pending)));
+        Assert.Equal(["dev #1 (round (PR #10: gate red))"], Lines(new Fixture().Story(1, "In-Progress", title: MainRed).Pr(1, 10, gate: CiState.Red)));
+    }
+
+    [Fact]
+    public void AnyOtherStorysHeadThatWaitsOnMainStillWaits()
+    {
+        var f = new Fixture().Story(1, "In-Progress", title: MainRed).Pr(1, 10, gate: CiState.Pending).Story(2, "In-Progress", "p1").Pr(2, 20, gate: CiState.Pending);
+
+        Assert.Equal(["gate PR #10 (story #1)"], Lines(f));
+    }
+
+    [Fact]
+    public void TheRedMainStorysStackPrRedWhereMainsOwnCiIsRedGetsARound()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(1, "In-Progress", title: MainRed).Pr(1, 10, CiState.Red, repo: Fixture.Stack, shared: true)
+            .Story(2, "In-Progress").Pr(2, 20, CiState.Red, repo: Fixture.Stack, shared: true).Build(), WithGate);
+
+        Assert.Equal(["dev #1 (round (framework PR #10: CI red))"], plan.Items.Select(i => i.ToString()));
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("#1:", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.StartsWith("#2: framework PR #20 red only where main's own CI is red", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void AHeldStorysSharedRedSaysNothing()
     {
@@ -110,7 +140,7 @@ public class GatePlannerTests
     }
 
     // The pass's read of a Stack PR red at its head, its own CI failing `pr` and main's newest failing `main`.
-    static async Task<IReadOnlyList<string>> PlanOfRead(string sha, string[] pr, string[]? main)
+    static async Task<IReadOnlyList<string>> PlanOfRead(string sha, string[] pr, string[]? main, string? title = null)
     {
         var open = new OpenPr(240, "app#8: the fix", "stack/app-8", sha, CiState.Red, Fixture.Stack, "now", HeadRepo: Fixture.Stack);
         var framework = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
@@ -124,7 +154,7 @@ public class GatePlannerTests
         var options = SampleWorkers.Options;
         var repos = new RepositorySet(options.Repositories.Select(o => (o.Name == Fixture.Stack ? framework : home, o)).ToList());
         var read = await new SnapshotReader(new MemoryBoard(), repos, null!, options).ReadPrs(framework, "main", CancellationToken.None);
-        var plan = SampleWorkers.Plan(new Fixture().Story(8, "In-Progress").Build() with { Prs = read }, WithGate);
+        var plan = SampleWorkers.Plan(new Fixture().Story(8, "In-Progress", title: title).Build() with { Prs = read }, WithGate);
         return [.. plan.Items.Select(i => i.ToString()), .. plan.Notes.Where(n => n.StartsWith("#8:", StringComparison.Ordinal))];
     }
 
@@ -142,6 +172,10 @@ public class GatePlannerTests
         // Main moved: its newest completed CI fails nothing, the round goes.
         Assert.Equal(["dev #8 (round (framework PR #240: CI red))"],
             await PlanOfRead("aaaa000000000003", [Bound], null));
+
+        // The red-main story's own PR: main shares the whole red, and it is still its round.
+        Assert.Equal(["dev #8 (round (framework PR #240: CI red))"],
+            await PlanOfRead("aaaa000000000004", [Bound], [Bound, "NSail.A.T.Other"], MainRed));
     }
 
     [Fact]
