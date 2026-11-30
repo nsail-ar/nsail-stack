@@ -8,6 +8,7 @@ import ListItemButton from "@mui/material/ListItemButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import { useStrings } from "@nsail/stack";
+import { follow } from "./follow";
 
 export interface NsNavEntry {
   /** A string key: the entry's name. */
@@ -32,15 +33,6 @@ export interface NsNavMenuProps {
 export function NsNavMenu({ label, entries, current, onNavigate }: NsNavMenuProps) {
   const strings = useStrings();
 
-  function follow(event: MouseEvent, href: string) {
-    if (!onNavigate || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) {
-      return;
-    }
-
-    event.preventDefault();
-    onNavigate(href);
-  }
-
   return (
     <Box component="nav" aria-label={strings.translate(label)} sx={{ bgcolor: "chrome.main", color: "chrome.contrastText", height: "100%" }}>
       <List>
@@ -54,7 +46,7 @@ export function NsNavMenu({ label, entries, current, onNavigate }: NsNavMenuProp
               href={entry.href}
               selected={here}
               aria-current={here ? "page" : undefined}
-              onClick={(event: MouseEvent) => follow(event, entry.href)}
+              onClick={(event: MouseEvent) => follow(event, entry.href, onNavigate)}
               sx={{ borderRadius: 1, mx: 1, color: "inherit", "&.Mui-selected, &.Mui-selected:hover": { color: "chrome.accent", bgcolor: "chrome.selected" } }}
             >
               {entry.icon && <ListItemIcon sx={{ color: here ? "chrome.accent" : "chrome.secondary", minWidth: 36 }}>{entry.icon}</ListItemIcon>}
