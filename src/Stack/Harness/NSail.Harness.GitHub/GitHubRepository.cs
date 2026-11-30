@@ -490,15 +490,29 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             .OrderByDescending(r => r.PublishedAt).ToList();
     }
 
+    // A tag pushed a moment ago is not yet a tag to the releases API: it answers "must have a valid tag"
+    // for some seconds after the push has landed. That one answer is waited out; any other is the caller's.
+    internal const int TagSettleAttempts = 6;
+    internal static readonly TimeSpan TagSettleWait = TimeSpan.FromSeconds(5);
+
     public async Task CreateRelease(string tag, CancellationToken ct = default)
     {
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            await gh.Send(HttpMethod.Post, $"repos/{repo}/releases", new { tag_name = tag, name = tag, generate_release_notes = true }, ct);
-        }
-        // GitHub refuses a second release of one tag: the first one stands.
-        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("already_exists", StringComparison.Ordinal))
-        {
+            try
+            {
+                await gh.Send(HttpMethod.Post, $"repos/{repo}/releases", new { tag_name = tag, name = tag, generate_release_notes = true }, ct);
+                return;
+            }
+            // GitHub refuses a second release of one tag: the first one stands.
+            catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("already_exists", StringComparison.Ordinal))
+            {
+                return;
+            }
+            catch (GitHubException e) when (attempt < TagSettleAttempts && e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("must have a valid tag", StringComparison.Ordinal))
+            {
+                await gh.Delay(TagSettleWait, ct);
+            }
         }
     }
 
