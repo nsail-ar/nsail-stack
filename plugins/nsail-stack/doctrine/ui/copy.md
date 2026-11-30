@@ -27,6 +27,12 @@ The word a string uses for a thing, so the next string follows it. Voice is vose
     80 mm)*. Units in the house form (`80 mm`, a space).
   - **Explanations are hints.** A field's explanation shows behind its `?` icon, not as a
     paragraph in the form's flow. A hint keeps the same rules and rarely passes two sentences.
+  - **No sentence in a grid cell, nor loose on a screen** (Leonardo, 2026-11-30). A cell holds a
+    value, a short status word or a mark. The sentence that explains it goes in the mark's
+    `NsHelp` (or the control's whisper), or in the page's subtitle when the whole screen needs it.
+    A row that needs attention says so with its tint and its mark, never by growing a line of
+    text under the value. Precedent: a short line's «Solo quedan N en stock…», moved from under
+    Cantidad into the ⚠'s help (nsail#4669).
   - A string keeps its placeholders, its entity capitalization (*Editar Rol*) and its key.
     English shortens the same way, and a rewrite changes both catalogs in one commit.
 
