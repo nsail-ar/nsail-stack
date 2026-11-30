@@ -42,6 +42,10 @@ public sealed class BrowserCheckTests : IDisposable
         return bin;
     }
 
+    // What the launch throws instead of answering, after it wrote its capture.
+    Exception? _throws;
+
+    // The launch writes its capture where it was told, as Playwright's CLI does, whatever it answers next.
     BrowserCheck Check()
     {
         return new BrowserCheck(n => [Slot(n)], _ => Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string> { ["SEAT_ONLY"] = "1" }), () => "seat", _log)
@@ -49,6 +53,8 @@ public sealed class BrowserCheckTests : IDisposable
             Run = (file, args, dir, env, runAs, ct) =>
             {
                 _runs.Add((file, args, dir, env, runAs, ct));
+                File.WriteAllBytes(args[^1], []);
+                if (_throws is { } e) throw e;
                 return Task.FromResult(_answers.Dequeue());
             },
         };
@@ -57,7 +63,7 @@ public sealed class BrowserCheckTests : IDisposable
     static ShellResult Launch(bool ok)
     {
         return ok
-            ? new ShellResult(0, "Navigating to about:blank\nCapturing screenshot into browser-check-4.png\n", false)
+            ? new ShellResult(0, "Navigating to about:blank\nCapturing screenshot\n", false)
             : new ShellResult(1, $"Navigating to about:blank\n{Died}\n╔════╗\n║ Looks like Playwright was just installed ║\n╚════╝\n", false);
     }
 
@@ -85,19 +91,82 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Equal(["screenshot", "--browser", "chromium"], run.Args.SkipWhile(a => a != "screenshot").Take(3));
     }
 
-    [Fact]
-    public async Task TheCaptureIsAPngUnderTempOnEveryOsSincePlaywrightRefusesAPathWithNoImageExtension()
+    [Theory]
+    [InlineData("passed")]
+    [InlineData("failed")]
+    [InlineData("dotnet did not start")]
+    [InlineData("cancelled")]
+    public async Task TheCaptureIsAPngUnderTempOnEveryOsAndIsGoneOnceTheCheckEnds(string end)
     {
         Built(3);
-        _answers.Enqueue(Launch(ok: true));
+        switch (end)
+        {
+            case "passed": _answers.Enqueue(Launch(ok: true)); break;
+            case "failed": _answers.Enqueue(Launch(ok: false)); break;
+            case "dotnet did not start": _throws = new System.ComponentModel.Win32Exception("no dotnet"); break;
+            default: _throws = new OperationCanceledException(); break;
+        }
 
-        await Check().Check(3);
+        try
+        {
+            await Check().Check(3);
+        }
+        catch (OperationCanceledException) when (end == "cancelled")
+        {
+        }
 
         var capture = Assert.Single(_runs).Args[^1];
-        Assert.Equal(BrowserCheck.CapturePath(3), capture);
         Assert.Equal(".png", Path.GetExtension(capture));
         Assert.Equal(Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar), Path.GetDirectoryName(capture));
         Assert.False(File.Exists(capture));
+    }
+
+    [Fact]
+    public async Task EverySlotFailedIsOneMachineLineInTheStatusAndTheLogOnce()
+    {
+        foreach (var n in new[] { 1, 2, 3 })
+        {
+            Built(n);
+            _answers.Enqueue(Launch(ok: false));
+        }
+        var check = Check();
+        foreach (var n in new[] { 1, 2, 3 }) await check.Check(n);
+
+        check.ReportMachine();
+        check.ReportMachine();
+
+        Assert.StartsWith("browser check fails on every slot (1–3): ", check.MachineFailure, StringComparison.Ordinal);
+        Assert.Contains(Died, check.MachineFailure, StringComparison.Ordinal);
+        Assert.Single(_log.Errors, e => e.Contains("every slot", StringComparison.Ordinal));
+        Assert.True(check.Failed(1) && check.Failed(2) && check.Failed(3));
+
+        var status = new HarnessStatus { Repository = "acme/app", Machine = "box", Running = [], Browsers = check.Slots, BrowsersFailing = check.MachineFailure };
+        var read = JsonSerializer.Deserialize<HarnessStatus>(JsonSerializer.Serialize(status, JsonSerializerOptions.Web), JsonSerializerOptions.Web)!;
+        Assert.Equal(check.MachineFailure, read.BrowsersFailing);
+
+        _answers.Enqueue(Launch(ok: true));
+        await check.Check(2);
+        check.ReportMachine();
+
+        Assert.Null(check.MachineFailure);
+        Assert.Single(_log.Infos, i => i.Contains("no longer fails on every slot", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ASlotWithNoLibraryBuiltKeepsTheMachineLineAway()
+    {
+        Built(1);
+        _answers.Enqueue(Launch(ok: false));
+        Directory.CreateDirectory(Slot(2));
+        var check = Check();
+
+        await check.Check(1);
+        await check.Check(2);
+        check.ReportMachine();
+
+        Assert.Null(check.MachineFailure);
+        Assert.DoesNotContain(_log.Errors, e => e.Contains("every slot", StringComparison.Ordinal));
+        Assert.True(check.Failed(1));
     }
 
     [Fact]

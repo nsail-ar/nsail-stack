@@ -22,6 +22,9 @@ public sealed class HarnessStatus
     // Each slot's browser check, by slot: a failed one gets no build round until it passes again.
     public IReadOnlyList<SlotBrowser> Browsers { get; init; } = [];
 
+    // When the browser check failed on every slot: one line naming the slots and their shared error.
+    public string? BrowsersFailing { get; init; }
+
     // Since when a lit release andon has had nothing to start and nothing running.
     public DateTimeOffset? AndonStillSince { get; init; }
     public required IReadOnlyList<RunningJob> Running { get; init; }

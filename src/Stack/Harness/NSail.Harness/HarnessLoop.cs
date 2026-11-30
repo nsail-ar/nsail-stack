@@ -475,6 +475,7 @@ public sealed class HarnessLoop(
             }
         }
         log.LogInformation("browser checks: {Slots}", string.Join(", ", Browsers.Slots));
+        Browsers.ReportMachine();
     }
 
     // A pass's own answer to whether a build round may go on a slot: a slot is checked at most once a pass.
@@ -1003,6 +1004,7 @@ public sealed class HarnessLoop(
                     }
                 }
             }
+            Browsers.ReportMachine();
             var took = DateTimeOffset.UtcNow - started;
             log.LogInformation("pass: {Items} planned, {Take} fit, {Started} started, {Running} running, {Took:F1}s",
                 plan.Items.Count, take.Count, startedNow.Count, _running.Count, took.TotalSeconds);

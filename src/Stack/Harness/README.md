@@ -407,7 +407,13 @@ the files it leaves.
   as a warning, and proves nothing: a failed slot stays failed until a launch passes, even when its `bin`
   is gone (the browser lives in the seat's home). The seat's environment is built once. The
   check reports and installs nothing: a hand fixes the box. `/status` carries each slot's check
-  (`Browsers`: `slot-4: failed — TargetClosedException: Process exited`).
+  (`Browsers`: `slot-4: failed — TargetClosedException: Process exited`). When every slot the check
+  knows is `failed`, it is read as the check's own failure or a box with no working browser: the log
+  says so once, after the start's checks or a pass, and again once a slot passes. `/status` carries
+  that one line (`BrowsersFailing`: `browser check fails on every slot (1–5): exit 1: …`), and the
+  status page shows it in place of one badge per slot. The hold on each slot stays. The capture
+  the check hands Playwright is a `.png` in the temp folder, removed after: Playwright takes the
+  image type from the extension.
 - **The release andon** (`Planning/ReleaseAndon.cs`). A product's failed cut leaves its one open red
   story (`Regression red on main ({product})`, Texts `SuiteRedTitle`); while that story is out of
   Released, QA and Closed, the release holds the merges to the default repository's branch: the
