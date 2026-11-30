@@ -40,6 +40,44 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
 
     public IReadOnlyList<SlotBrowser> Slots => [.. _slots.Values.OrderBy(s => s.Slot)];
 
+    // The machine-wide failure last logged, so each one is logged once.
+    string? _machineLogged;
+    readonly Lock _machineGate = new();
+
+    // The check's own failure when every slot it knows failed: one line for the machine, naming the slots and
+    // their shared error, so a check broken for every slot is read at once rather than slot by slot. A slot
+    // that passed or holds nothing (no library built) keeps it null. The hold on each slot is unchanged.
+    public string? MachineFailure
+    {
+        get
+        {
+            var slots = Slots;
+            if (slots.Count == 0 || slots.Any(s => s.State != SlotBrowser.Failed)) return null;
+            var errors = slots.Select(s => s.Error ?? "").Distinct().ToList();
+            var error = errors.Count == 1 ? errors[0] : $"{errors[0]} (and {errors.Count - 1} other errors)";
+            return $"browser check fails on every slot ({Range(slots.Select(s => s.Slot))}): {error}";
+        }
+    }
+
+    // Logs the machine-wide failure once when it appears, and once more when a slot passes again.
+    public void ReportMachine()
+    {
+        var failure = MachineFailure;
+        lock (_machineGate)
+        {
+            if (failure == _machineLogged) return;
+            if (failure is not null) log.LogError("{Failure} — no build round starts on this machine until a launch passes", failure);
+            else log.LogInformation("the browser check no longer fails on every slot: build rounds go where it passes");
+            _machineLogged = failure;
+        }
+    }
+
+    static string Range(IEnumerable<int> slots)
+    {
+        var all = slots.Order().ToList();
+        return all.Count > 1 && all[^1] - all[0] == all.Count - 1 ? $"{all[0]}–{all[^1]}" : string.Join(", ", all);
+    }
+
     public bool Failed(int slot)
     {
         return _slots.TryGetValue(slot, out var s) && s.State == SlotBrowser.Failed;
@@ -98,8 +136,9 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
             // Nothing was launched: the browser is neither proven nor refused.
             return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, Error = $"the seat's environment: {e.Message}", At = now };
         }
-        // The capture is thrown away: only the launch is the check.
-        var capture = OperatingSystem.IsWindows() ? Path.Combine(Path.GetTempPath(), $"browser-check-{slot}.png") : "/dev/null";
+        // The capture is thrown away: only the launch is the check. Playwright picks the image type from
+        // the path's extension and refuses one without it, so not /dev/null.
+        var capture = CapturePath(slot);
         ShellResult r;
         try
         {
@@ -110,8 +149,32 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         {
             return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, Error = $"dotnet did not start: {e.Message}", At = now };
         }
+        finally
+        {
+            Discard(capture);
+        }
         if (ErrorOf(r) is not { } error) return new SlotBrowser { Slot = slot, State = SlotBrowser.Ok, At = now };
         return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = error, At = now };
+    }
+
+    // Resolved by the Harness and written by the seat: Shell hands TMP, TEMP and TMPDIR down to the seat's
+    // process, so both read the same temp folder, and on Linux any account may write there.
+    internal static string CapturePath(int slot)
+    {
+        return Path.Combine(Path.GetTempPath(), $"browser-check-{slot}.png");
+    }
+
+    // The seat may be another account than the Harness's, and a capture it left behind is overwritten
+    // by its next check anyway.
+    static void Discard(string capture)
+    {
+        try
+        {
+            File.Delete(capture);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     async Task<IDictionary<string, string>> SeatEnv(CancellationToken ct)
