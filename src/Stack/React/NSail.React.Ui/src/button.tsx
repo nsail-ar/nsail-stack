@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 import Button from "@mui/material/Button";
 import { useStrings } from "@nsail/stack";
 
@@ -10,6 +10,8 @@ export interface NsButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEleme
   text: string;
   variant?: "default" | "primary" | "danger" | "quiet";
   busy?: boolean;
+  /** Drawn before the word; while busy, the progress takes its place. */
+  icon?: ReactNode;
 }
 
 const faces = {
@@ -19,12 +21,12 @@ const faces = {
   quiet: { variant: "text", color: "primary" },
 } as const;
 
-export function NsButton({ text, variant = "default", busy = false, type = "button", disabled, ...rest }: NsButtonProps) {
+export function NsButton({ text, variant = "default", busy = false, icon, type = "button", disabled, ...rest }: NsButtonProps) {
   const strings = useStrings();
 
-  // At the start, the progress sits beside the word; centred, the vendor hides the word under it.
+  // At the start, the progress sits beside the word in the icon's slot; centred, the vendor hides the word under it.
   return (
-    <Button {...rest} {...faces[variant]} type={type} disabled={disabled || busy} loading={busy || undefined} loadingPosition="start" aria-busy={busy || undefined}>
+    <Button {...rest} {...faces[variant]} type={type} disabled={disabled || busy} loading={busy || undefined} loadingPosition="start" startIcon={busy ? undefined : icon} aria-busy={busy || undefined}>
       {strings.translate(text)}
     </Button>
   );
