@@ -4,6 +4,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import Button from "@mui/material/Button";
 import { useStrings } from "@nsail/stack";
+import { faces } from "./faces";
 
 export interface NsButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "color"> {
   /** A string key, never a sentence: the label is the catalog's. */
@@ -13,13 +14,6 @@ export interface NsButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEleme
   /** Drawn before the word; while busy, the progress takes its place. */
   icon?: ReactNode;
 }
-
-const faces = {
-  default: { variant: "outlined", color: "inherit" },
-  primary: { variant: "contained", color: "primary" },
-  danger: { variant: "contained", color: "error" },
-  quiet: { variant: "text", color: "primary" },
-} as const;
 
 export function NsButton({ text, variant = "default", busy = false, icon, type = "button", disabled, ...rest }: NsButtonProps) {
   const strings = useStrings();

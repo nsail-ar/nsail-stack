@@ -17,10 +17,11 @@ export interface Drawn {
 }
 
 /** A piece drawn the way a client draws it: inside NsApp, with the catalog given merged over the
- * Stack's own sentences in Spanish. `dark: null` leaves the scheme to the device. */
+ * Stack's own sentences, in Spanish unless `language` names another. `dark: null` leaves the scheme
+ * to the device. */
 export async function draw(
   node: ReactNode,
-  { catalog = {}, brand, dark = false }: { catalog?: Record<string, string>; brand?: Brand; dark?: boolean | null } = {},
+  { catalog = {}, brand, dark = false, language = "es" }: { catalog?: Record<string, string>; brand?: Brand; dark?: boolean | null; language?: string } = {},
 ): Promise<Drawn> {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -32,7 +33,7 @@ export async function draw(
   async function render(content: ReactNode) {
     await act(async () => {
       root.render(
-        <NsApp mediator={mediator} language="es" strings={strings} brand={brand} dark={dark ?? undefined}>
+        <NsApp mediator={mediator} language={language} strings={strings} brand={brand} dark={dark ?? undefined}>
           {content}
         </NsApp>,
       );
