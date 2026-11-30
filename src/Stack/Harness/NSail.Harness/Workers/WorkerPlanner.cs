@@ -76,7 +76,7 @@ public static class WorkerPlanner
             }
         }
 
-        foreach (var pr in board.Prs.Where(p => p.Shared && issues.Any(i => i.Number == p.Story && i.Stage == Stages.InProgress && Planner.HoldOf(i, options) is null)))
+        foreach (var pr in board.Prs.Where(p => p.Shared && issues.Any(i => i.Number == p.Story && i.Stage == Stages.InProgress && Planner.HoldOf(i, options) is null && !FixesMain(i, options))))
         {
             notes.Add($"#{pr.Story}: {(pr.Repo == board.Repo ? "" : pr.Repo.Split('/')[1] + " ")}PR #{pr.Number} red only where main's own CI is red — no round until main moves");
         }
@@ -167,7 +167,13 @@ public static class WorkerPlanner
 
     static bool Red(Issue i, PlannerOptions options)
     {
-        return i.Title.StartsWith(options.SuiteRedPrefix, StringComparison.Ordinal) || i.Title.StartsWith(options.MainRedPrefix, StringComparison.Ordinal);
+        return i.Title.StartsWith(options.SuiteRedPrefix, StringComparison.Ordinal) || FixesMain(i, options);
+    }
+
+    // The red-main story: its PR is the one that moves main, so main's red is never a wait of its own.
+    static bool FixesMain(Issue i, PlannerOptions options)
+    {
+        return i.Title.StartsWith(options.MainRedPrefix, StringComparison.Ordinal);
     }
 
     // A story some job already works, here or on another machine, or one this machine cannot run.
@@ -196,20 +202,23 @@ public static class WorkerPlanner
     {
         var free = (prs ?? []).Where(p => p.Repo != board.Repo || !board.Flight.ReviewPrs.Contains(p.Number)).ToList();
         if (free.Count == 0) return (null, null);
+        var fixesMain = FixesMain(i, options);
         if (w.Filter.Pr == "open")
         {
             foreach (var p in free)
             {
-                var s = StateOf(p, board, options);
+                var s = StateOf(p, board, options, fixesMain);
                 if (s == "approved" && lands && p.Repo == board.Repo && w is { Kind: WorkKind.Review, Options.Merge: true }) s = "unread";
                 if (w.Takes(i, p, s, lookup)) return (p, s);
             }
         }
-        return (free[0], StateOf(free[0], board, options));
+        return (free[0], StateOf(free[0], board, options, fixesMain));
     }
 
-    // A PR's state at its head, as a filter's Checks names it.
-    public static string StateOf(StoryPr pr, BoardSnapshot board, PlannerOptions options)
+    // A PR's state at its head, as a filter's Checks names it. fixesMain: the PR is the red-main
+    // story's, which waits on main's red never: a head that waits is gated again (its red, with what
+    // failed, is its round's work order) and a CI red main shares is its round.
+    public static string StateOf(StoryPr pr, BoardSnapshot board, PlannerOptions options, bool fixesMain = false)
     {
         var home = pr.Repo == board.Repo;
         if (home && options.Gate && pr.Ci != CiState.Conflict)
@@ -217,7 +226,7 @@ public static class WorkerPlanner
             switch (pr.Gate)
             {
                 case null: return "ungated";
-                case CiState.Pending: return "pending";
+                case CiState.Pending: return fixesMain ? "ungated" : "pending";
                 case CiState.Red: return "red";
             }
         }
@@ -226,7 +235,7 @@ public static class WorkerPlanner
             switch (pr.Ci)
             {
                 // A red main's own CI shares waits for main to move, as the gate's does.
-                case CiState.Red when pr.Shared: return "pending";
+                case CiState.Red when pr.Shared && !fixesMain: return "pending";
                 case CiState.Pending: return "pending";
                 case CiState.Red: return "red";
                 case CiState.Conflict: return "conflict";

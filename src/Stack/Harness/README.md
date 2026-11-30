@@ -44,7 +44,8 @@ the files it leaves.
     folders, `DotNetBuilder.AddedOnly` — seeds those projects instead of building it all, so a new kit builds itself and
     what references it; a PR
     red only where main's own gate is red waits for main to move: no round owes it — except the red-main story's own PR,
-    the one that moves main: its red is its round, whatever part of main's red it already fixes; a head carries one verdict, whichever
+    the one that moves main: its red is its round, whatever part of main's red it already fixes, and a head of it already
+    marked as waiting is gated again, so its red verdict names what failed for the round (`WorkerPlanner.StateOf`); a head carries one verdict, whichever
     harness gates it: a gate re-reads the PR's thread when it starts and again before it writes, and when another harness
     judged the head meanwhile (green or red; waiting on main is none) it stands down with no comment, no status and no
     event, a line in its log alone, and a green at a head outlasts any later red there (`Markers.GateAt`); a green is of the
@@ -72,7 +73,7 @@ the files it leaves.
     only what changed since (never the search index, whose budget every job on the token shares).
     A PR no gate judges (another repository's, or any with no Verify worker) whose red CI failed only
     tests or build errors that main's newest completed CI run failed too waits for main the same way,
-    read again each pass; nothing re-runs it.
+    read again each pass; nothing re-runs it. The red-main story's own PR never waits so: its red is its round.
   - `ProtectedPaths` (default `.github/workflows/**`): a builder whose commits touch one is not pushed,
     since CI would run the changed workflow with the repository's secrets before review. A file counts when the voyage's
     commits touch it and it differs from the default branch since their merge base, as a PR's files do: one merged in
