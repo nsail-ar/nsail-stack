@@ -39,6 +39,7 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
             AgentsOffUntil = loop.AgentsOffUntil,
             Readings = Read(),
             TakeNew = loop.TakeNew,
+            Browsers = loop.Browsers.Slots,
             AndonStillSince = loop.AndonStillSince,
             Running = [.. loop.Running],
             Last = loop.Last,

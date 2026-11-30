@@ -36,11 +36,15 @@ public sealed class Workspace
         _email = commitEmail;
         _branch = defaultBranch;
         _free = [.. Enumerable.Range(1, slots)];
+        Count = slots;
         Directory.CreateDirectory(_root);
         ReadKept(slots);
     }
 
     string Bare => Path.Combine(_root, "repo.git");
+
+    // How many slots there are: numbered from 1.
+    public int Count { get; }
 
     // The remote default branch every slot starts from.
     public string Tip => $"origin/{_branch}";
@@ -96,12 +100,13 @@ public sealed class Workspace
     // A free slot for a job. warm names what the job would find built, best first (its story's slot,
     // main's): the first free slot kept for one of them is taken. With none, keep says whether the job
     // makes a slot its own: it takes one under the first warm key no slot holds yet. A job that keeps
-    // nothing is a guest of the slot it gets, and leaves it to whoever it was kept for.
-    public int? Take(IReadOnlyList<string>? warm = null, bool keep = false)
+    // nothing is a guest of the slot it gets, and leaves it to whoever it was kept for. A slot usable
+    // refuses is not taken.
+    public int? Take(IReadOnlyList<string>? warm = null, bool keep = false, Func<int, bool>? usable = null)
     {
         lock (_free)
         {
-            if (Pick(_free, _kept, warm ?? [], keep) is not var (slot, key)) return null;
+            if (Pick(usable is null ? _free : _free.Where(usable).ToList(), _kept, warm ?? [], keep) is not var (slot, key)) return null;
             _free.Remove(slot);
             if (key is not null && _kept.GetValueOrDefault(slot) != key)
             {
@@ -130,6 +135,15 @@ public sealed class Workspace
             if (!kept.ContainsKey(slot)) return (slot, mine);
         }
         return (free[0], mine);
+    }
+
+    // The free slots, oldest given back first, and what each slot is kept for: what Take would choose from now.
+    public (IReadOnlyList<int> Free, IReadOnlyDictionary<int, string> Kept) Free()
+    {
+        lock (_free)
+        {
+            return ([.. _free], new Dictionary<int, string>(_kept));
+        }
     }
 
     public void Give(int slot)
