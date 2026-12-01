@@ -271,7 +271,14 @@ the files it leaves.
     store does not answer, or cuts it off, twice, ends on the provider, as a GitHub call does. A pass that fails with no status, on either or in its own planning, logs `pass failed —
     nothing started` with the phase it failed in as `ProviderCall`, the field a failure with a status
     carries, and the story filed for it names that phase; it says the provider did not answer only for
-    those two. A job that ends on
+    those two. A provider failure without a limit in a pass's lock sweep, of the stories' locks or the
+    cuts', does not stop the pass: a lock whose read or release is answered a 5xx, or nothing in time, or
+    whose connection is lost, stays where it is for the next pass's sweep, and the pass plans and starts on,
+    logging a Warning that names the lock (`#{Story}` or the cut's) and the status it was answered, or that
+    the provider did not answer, never the body. A listing of the locks reads each one's holder, so a
+    failed listing, or a failed read of any holder in it, skips that whole sweep for the pass with the same
+    Warning naming the sweep instead of a lock. Unlike the chores and the start, which drop what failed with a
+    Warning whatever the cause, a limit in the sweep still fails the pass, under `Locks`. A job that ends on
     the provider's limit (a `ProviderException` with its `RetryAfter`), on a 5xx or on a timed-out or
     lost call is not a break: nothing
     is said on its story and nothing counts toward `stalled`; its lock label and lock come off and a Dev
