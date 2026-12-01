@@ -110,6 +110,48 @@ public class LockSweepTests
         Assert.Contains(log.Seen, r => r.Template == "{Lock}: lock released — {Why}" && Equals(r.Value("Lock"), "release-acme"));
     }
 
+    // The pass's read of the board lists the locks first; the sweeps' own listings fail after it.
+    [Fact]
+    public async Task ALockListingThatStillFailsAfterItsResendsSkipsTheSweepsAndThePassPlansOn()
+    {
+        var hub = new FakeGitHub { Locked = [1], LockAge = Stale, LockListFailsFrom = 2 };
+        var log = new Records();
+        using var harness = new FakeGitHub.Harness(hub, log: log);
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.NotNull(pass.Plan);
+        Assert.Equal(0, hub.Deletes);
+        Assert.DoesNotContain(log.Seen, r => r.Level == LogLevel.Error);
+        var warnings = log.Seen.Where(r => r.Level == LogLevel.Warning).ToList();
+        Assert.Equal(2, warnings.Count);
+        Assert.Equal("lock sweep left for the next pass — the provider answered {ProviderStatus}", warnings[0].Template);
+        Assert.Equal("cut lock sweep left for the next pass — the provider answered {ProviderStatus}", warnings[1].Template);
+        Assert.All(warnings, w => Assert.Equal(500, w.Value("ProviderStatus")));
+        Assert.All(warnings, w => Assert.DoesNotContain("Server Error", w.Flattened, StringComparison.Ordinal));
+    }
+
+    // Only the cuts' sweep reads a cut's holder: the read of the board skips every lock that is no story's.
+    [Fact]
+    public async Task ACutHolderReadThatStillFailsSkipsTheCutSweepAndThePassPlansOn()
+    {
+        var hub = new FakeGitHub { Cuts = ["release-acme"], LockAge = Stale, TagReadAnswer = HttpStatusCode.ServiceUnavailable };
+        var log = new Records();
+        using var harness = new FakeGitHub.Harness(hub, log: log);
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.NotNull(pass.Plan);
+        Assert.Equal(0, hub.Deletes);
+        Assert.DoesNotContain(log.Seen, r => r.Level == LogLevel.Error);
+        var skipped = Assert.Single(log.Seen, r => r.Level == LogLevel.Warning);
+        Assert.Equal("cut lock sweep left for the next pass — the provider answered {ProviderStatus}", skipped.Template);
+        Assert.Equal(503, skipped.Value("ProviderStatus"));
+        Assert.DoesNotContain("Server Error", skipped.Flattened, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task AStaleLockWhoseDeleteSucceedsIsReleased()
     {

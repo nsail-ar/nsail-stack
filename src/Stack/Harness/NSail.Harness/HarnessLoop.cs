@@ -431,7 +431,8 @@ public sealed class HarnessLoop(
     // Locks nobody holds any more. This machine's that no running or starting job of this run owns died
     // with their job, in this run or an earlier one; anyone's past five hours outlived the longest job
     // any harness runs. A lock the provider fails to read or release without a limit stays for the next
-    // pass's sweep: one left behind holds nothing up for a pass, and a limit still fails the pass.
+    // pass's sweep: one left behind holds nothing up for a pass, and a limit still fails the pass. The
+    // listing reads each holder, so one that fails that way skips the sweep for the pass.
     async Task SweepLocks(CancellationToken ct)
     {
         IReadOnlyDictionary<int, string> held;
@@ -467,8 +468,8 @@ public sealed class HarnessLoop(
 
     // A cut's lock no job holds any more: this machine's own with no cut of that product running or
     // starting (it died with its job, in this run or an earlier one: a machine runs one harness), and
-    // anyone's past five hours. One the provider fails to release without a limit stays for the next
-    // pass, as a story's does; a failed read of their listing, which reads each holder, skips the sweep.
+    // anyone's past five hours. One the provider fails to release, or a listing it fails to read, without
+    // a limit, is left for the next pass as a story's is.
     async Task SweepCutLocks(CancellationToken ct)
     {
         IReadOnlyDictionary<string, LockHolder> named;

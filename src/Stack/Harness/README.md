@@ -275,9 +275,9 @@ the files it leaves.
     cuts', does not stop the pass: a lock whose read or release is answered a 5xx, or nothing in time, or
     whose connection is lost, stays where it is for the next pass's sweep, and the pass plans and starts on,
     logging a Warning that names the lock (`#{Story}` or the cut's) and the status it was answered, or that
-    the provider did not answer, never the body. A failed listing of the locks skips that sweep for the
-    pass with the same Warning naming the sweep; the cuts' listing reads each holder, so a failed holder
-    read there skips the cuts' sweep. Unlike the chores and the start, which drop what failed with a
+    the provider did not answer, never the body. A listing of the locks reads each one's holder, so a
+    failed listing, or a failed read of any holder in it, skips that whole sweep for the pass with the same
+    Warning naming the sweep instead of a lock. Unlike the chores and the start, which drop what failed with a
     Warning whatever the cause, a limit in the sweep still fails the pass, under `Locks`. A job that ends on
     the provider's limit (a `ProviderException` with its `RetryAfter`), on a 5xx or on a timed-out or
     lost call is not a break: nothing

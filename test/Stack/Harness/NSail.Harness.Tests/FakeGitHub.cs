@@ -26,6 +26,8 @@ sealed class FakeGitHub : HttpMessageHandler
 {
     public const string Repo = "acme/app";
     const string Api = $"/repos/{Repo}/";
+    const string Key = "app";
+    const string LockRefs = $"{Api}git/refs/locks/{Key}-";
 
     static int _instances;
 
@@ -49,16 +51,24 @@ sealed class FakeGitHub : HttpMessageHandler
     // When set, every read of a lock's ref answers this.
     public HttpStatusCode? LockReadAnswer { get; set; }
 
+    // When set, every listing of the locks from this one on (the first is 1) answers 500.
+    public int? LockListFailsFrom { get; init; }
+
+    // When set, every read of a lock holder's tag answers this.
+    public HttpStatusCode? TagReadAnswer { get; init; }
+
+    int _lockLists;
+
     // What the first lock deletes answer, one a delete, null a connection lost before the answer; the
     // rest answer 204 and the lock is gone.
     public Queue<HttpStatusCode?> LockDeletes { get; init; } = new();
 
     // When set, every lock delete answers 403 with no calls left and the quota's reset this far ahead.
-    public TimeSpan? LockDeleteLimitedFor { get; set; }
+    public TimeSpan? LockDeleteLimitedFor { get; init; }
 
     readonly HashSet<string> _released = [];
 
-    public int Deletes => Calls.Count(c => c.Call.StartsWith($"DELETE {Api}git/refs/locks/", StringComparison.Ordinal));
+    public int Deletes => Calls.Count(c => c.Call.StartsWith($"DELETE {LockRefs}", StringComparison.Ordinal));
     public string Main { get; set; } = "m1";
 
     // When set, every REST read answers 403 with no calls left and the quota's reset this far ahead.
@@ -106,7 +116,7 @@ sealed class FakeGitHub : HttpMessageHandler
             Record($"{request.Method} {path}", true);
             return Limited(request, wait);
         }
-        if (request.Method == HttpMethod.Delete && path.StartsWith($"{Api}git/refs/locks/app-", StringComparison.Ordinal))
+        if (request.Method == HttpMethod.Delete && path.StartsWith(LockRefs, StringComparison.Ordinal))
         {
             Record($"{request.Method} {path}", true);
             if (LockDeleteLimitedFor is { } limit) return Limited(request, limit);
@@ -115,13 +125,23 @@ sealed class FakeGitHub : HttpMessageHandler
                 if (answer is not { } status) throw new HttpRequestException("The response ended prematurely.");
                 return Json(request, status, """{"message":"Server Error","documentation_url":"https://docs.github.com/rest/git/refs#delete-a-reference"}""");
             }
-            lock (_gate) _released.Add(path[$"{Api}git/refs/locks/app-".Length..]);
+            lock (_gate) _released.Add(path[LockRefs.Length..]);
             return new HttpResponseMessage(HttpStatusCode.NoContent) { RequestMessage = request };
         }
         if (LockReadAnswer is { } refused && path.StartsWith($"{Api}git/ref/locks/", StringComparison.Ordinal))
         {
             Record($"{request.Method} {path}", true);
             return Json(request, refused, """{"message":"Server Error"}""");
+        }
+        if (path.StartsWith($"{Api}git/matching-refs/locks/", StringComparison.Ordinal) && Interlocked.Increment(ref _lockLists) >= LockListFailsFrom)
+        {
+            Record($"{request.Method} {path}", true);
+            return Json(request, HttpStatusCode.InternalServerError, """{"message":"Server Error"}""");
+        }
+        if (TagReadAnswer is { } untold && path.StartsWith($"{Api}git/tags/", StringComparison.Ordinal))
+        {
+            Record($"{request.Method} {path}", true);
+            return Json(request, untold, """{"message":"Server Error"}""");
         }
         var body = Rest(path);
         var tag = $"\"{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body)))[..16]}\"";
@@ -225,8 +245,8 @@ sealed class FakeGitHub : HttpMessageHandler
             _ when path.StartsWith("actions/runs", StringComparison.Ordinal) => """{"workflow_runs":[]}""",
             _ when path.StartsWith("commits/", StringComparison.Ordinal) => JsonSerializer.Serialize(new { sha = Main }),
             _ when path.StartsWith("releases", StringComparison.Ordinal) => "[]",
-            _ when path.StartsWith("git/matching-refs/locks/", StringComparison.Ordinal) => JsonSerializer.Serialize(Held.Select(l => new { @ref = $"refs/locks/app-{l}", @object = new { sha = $"{Tags}{l}", type = "tag" } })),
-            _ when path.StartsWith("git/ref/locks/app-", StringComparison.Ordinal) => JsonSerializer.Serialize(new { @object = new { sha = $"{Tags}{path["git/ref/locks/app-".Length..]}", type = "tag" } }),
+            _ when path.StartsWith("git/matching-refs/locks/", StringComparison.Ordinal) => JsonSerializer.Serialize(Held.Select(l => new { @ref = $"refs/locks/{Key}-{l}", @object = new { sha = $"{Tags}{l}", type = "tag" } })),
+            _ when path.StartsWith($"git/ref/locks/{Key}-", StringComparison.Ordinal) => JsonSerializer.Serialize(new { @object = new { sha = $"{Tags}{path[$"git/ref/locks/{Key}-".Length..]}", type = "tag" } }),
             _ when path.StartsWith("git/tags/", StringComparison.Ordinal) => JsonSerializer.Serialize(new { message = holder }),
             _ when path.Contains("/events", StringComparison.Ordinal) => """[{"event":"labeled","label":{"name":"claimed"},"created_at":"2026-11-08T00:00:00Z"}]""",
             _ when path.Contains("/reviews", StringComparison.Ordinal) || path.Contains("/comments", StringComparison.Ordinal) => "[]",
@@ -260,7 +280,7 @@ sealed class FakeGitHub : HttpMessageHandler
             var board = new GitHubBoard(gh, Repo, new GitHubBoardOptions { Repository = Repo, Project = 1 });
             var repo = new GitHubRepository(gh, o.Repositories[0], o.Names(), "t");
             var repos = new RepositorySet([(repo, o.Repositories[0])]);
-            var locks = new RefLock(gh, Repo, "app", "main");
+            var locks = new RefLock(gh, Repo, Key, "main");
             var leases = new BuildLeases(1);
             var workspace = new Workspace(Path.Combine(_root, "ws"), $"https://example.com/{Repo}.git", null, 1, "Gru", "gru@example.com");
             var jobs = new JobContext(board, repos, new Dictionary<string, Workspace> { [Repo] = workspace }, new NoAgent(), o, [], NullLoggerFactory.Instance, leases);
