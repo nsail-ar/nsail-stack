@@ -71,6 +71,44 @@ public class ConfigurationTests
         Assert.Contains("Seats:builder", Assert.Throws<InvalidOperationException>(o.Validate).Message);
     }
 
+    // A product that names no header would be walked at its newest cut, which a tenant may not serve yet.
+    [Fact]
+    public void AProductWithNoHeaderNorTagOnlyFailsTheStartNamingIt()
+    {
+        var o = Valid(new LiveOptions { Tag = "shop/v" });
+
+        var e = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Shop", e.Message);
+        Assert.Contains("Live.TagOnly", e.Message);
+    }
+
+    [Fact]
+    public void AProductWithAHeaderThatAlsoDeclaresTagOnlyFailsTheStartNamingIt()
+    {
+        var o = Valid(new LiveOptions { Tag = "shop/v", Header = "X-App-Version", TagOnly = true });
+
+        Assert.Contains("Shop", Assert.Throws<InvalidOperationException>(o.Validate).Message);
+    }
+
+    [Fact]
+    public void AProductReadFromItsHeaderOrDeclaredTagOnlyPassesTheStart()
+    {
+        Valid(new LiveOptions { Tag = "shop/v", Header = "X-App-Version" }).Validate();
+        Valid(new LiveOptions { Tag = "shop/v", TagOnly = true }).Validate();
+    }
+
+    static HarnessOptions Valid(LiveOptions live)
+    {
+        return new HarnessOptions
+        {
+            Board = new BoardOptions { Provider = "GitHub" },
+            Repositories = [new RepositoryOptions { Name = "o/a" }],
+            Seats = { ["qa"] = new AgentOptions { Prompt = "walk" } },
+            Workers = { ["test"] = new WorkerOptions { Type = "Test", Seat = "qa" } },
+            Products = { ["shop"] = new ProductOptions { Name = "Shop", Live = live } },
+        };
+    }
+
     [Fact]
     public void TheStoryKeyIsTheDefaultRepositorysNameUnlessTheBoardNamesOne()
     {

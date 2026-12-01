@@ -40,9 +40,9 @@
     },
     "Products": {
       "shop": { "Name": "Shop", "Labels": [ "area:shop" ], "Default": true, "Tenant": "https://test.shop.example.com",
-                   "UserVariable": "QA_USER", "PasswordVariable": "QA_PASSWORD_SHOP", "Live": { "Tag": "shop/v" } },
+                   "UserVariable": "QA_USER", "PasswordVariable": "QA_PASSWORD_SHOP", "Live": { "Tag": "shop/v", "TagOnly": true } },
       "clinic": { "Name": "Clinic", "Labels": [ "area:clinic" ], "Tenant": "https://test.clinic.example.com",
-                   "UserVariable": "QA_USER", "PasswordVariable": "QA_PASSWORD_CLINIC", "Live": { "Tag": "clinic/v" } },
+                   "UserVariable": "QA_USER", "PasswordVariable": "QA_PASSWORD_CLINIC", "Live": { "Tag": "clinic/v", "TagOnly": true } },
       "admin":     { "Name": "Admin", "Labels": [ "area:admin" ], "Tenant": "https://test.admin.example.com",
                    "UserVariable": "QA_USER", "PasswordVariable": "QA_PASSWORD_ADMIN", "Live": { "Tag": "admin/v", "Header": "X-App-Version" } }
     },

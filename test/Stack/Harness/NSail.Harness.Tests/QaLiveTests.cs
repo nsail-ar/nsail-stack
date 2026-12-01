@@ -187,6 +187,25 @@ public class QaLiveTests : IDisposable
         Assert.Contains("not live on Shop yet (it runs nothing it says)", log);
     }
 
+    // A tenant that cannot say its build is declared tag-only: taken at the newest cut, and every walk's log says so.
+    [Fact]
+    public async Task ATagOnlyProductIsReadAtItsNewestTagAndTheLogSaysSo()
+    {
+        var tenant = new Tenant("1.0.0");
+        var shop = new ProductOptions
+        {
+            Name = "Shop", Labels = ["area:shop"], Default = true, Tenant = "https://shop.test",
+            Live = new LiveOptions { Tag = "shop/v", TagOnly = true },
+        };
+
+        var (outcome, _, walker, log) = await Walk(tenant, shop);
+
+        Assert.Equal("Ok", outcome.Event);
+        Assert.Contains("Shop read at newest tag (no header)", log);
+        Assert.Contains("Shop test does not say which build it serves; its newest cut is shop/v1.1.0: this story is in it: yes", walker.Prompt);
+        Assert.Empty(tenant.SignIns);
+    }
+
     [Fact]
     public void TheSignInsBodyCarriesTheWalkersValuesAsJson()
     {
@@ -198,7 +217,7 @@ public class QaLiveTests : IDisposable
     {
         var shop = Shop();
         var clinic = new ProductOptions { Name = "Clinic", Labels = ["area:clinic"], Live = new LiveOptions { Tag = "clinic/v", Header = "X-App-Version" } };
-        var site = new ProductOptions { Name = "Site", Labels = ["area:site"], Live = new LiveOptions { Tag = "site/v" } };
+        var site = new ProductOptions { Name = "Site", Labels = ["area:site"], Live = new LiveOptions { Tag = "site/v", TagOnly = true } };
 
         Assert.Null(QaJob.Behind([(shop, "yes"), (clinic, "no")], shop, new HashSet<string> { "area:shop" }));
         Assert.Same(clinic, QaJob.Behind([(shop, "yes"), (clinic, "no")], shop, new HashSet<string> { "area:shop", "area:clinic" }));

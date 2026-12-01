@@ -164,6 +164,14 @@ public sealed class HarnessOptions
         {
             throw new InvalidOperationException("Harness:Control:Token and LeaseToken are the same: a seat holds the lease token, so it would hold the control one");
         }
+        foreach (var (key, p) in Products)
+        {
+            if ((p.Live.Header is null) == p.Live.TagOnly) continue;
+            var name = string.IsNullOrWhiteSpace(p.Name) ? key : p.Name;
+            throw new InvalidOperationException(p.Live.TagOnly
+                ? $"Harness:Products: {name} names a Live.Header and declares Live.TagOnly: it is read from its header or at its newest tag, not both"
+                : $"Harness:Products: {name} names no Live.Header and does not declare Live.TagOnly: the harness would not know which build its tenant serves");
+        }
         _ = Harness.Workers.Worker.Compile(this);
     }
 }

@@ -179,8 +179,11 @@ the files it leaves.
     of its `Live.Header` on `Live.Url` (the tenant's own address when it names none) — or the commit itself when the
     value carries one (`1.0.0+<sha>`), and no build for a local one (`dev`) — asked after the walker's own sign-in when `Live.SignIn` names one (`Url`, and a
     JSON `Body` whose `{user}` and `{password}` are the product's `UserVariable` and `PasswordVariable`), since a
-    tenant tells its build only to a signed-in caller; a tenant that names no header is taken at the newest
-    `Live.Tag`, which is the newest cut and not what it serves, so a walk can reach it before its deploy. A tenant
+    tenant tells its build only to a signed-in caller. A product names a `Live.Header`, or declares `Live.TagOnly: true`
+    because its tenant cannot say its build: it is then taken at the newest `Live.Tag`, which is the newest cut and
+    not what it serves, so a walk can reach it before its deploy, and every walk's log says
+    `{product} read at newest tag (no header)`; the start refuses a product that does neither, or both, naming it,
+    rather than guess its build. A tenant
     that names a header and says no build (a failed sign-in, no answer) is not live, and the walk's log says why
     — a story its tenant does not run yet is not walked, and is asked again
     after `QaJob.NotLiveRecheck` rather than at the next cut, because a deploy lands after its cut; a walker
