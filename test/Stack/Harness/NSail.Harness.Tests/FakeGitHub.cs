@@ -46,7 +46,7 @@ sealed class FakeGitHub : HttpMessageHandler
     // How long ago another machine took every lock; past five hours a sweep releases it.
     public TimeSpan LockAge { get; init; } = TimeSpan.FromMinutes(5);
 
-    // When set, every read of one lock's ref answers this.
+    // When set, every read of a lock's ref answers this.
     public HttpStatusCode? LockReadAnswer { get; set; }
 
     // What the first lock deletes answer, one a delete, null a connection lost before the answer; the
@@ -58,7 +58,7 @@ sealed class FakeGitHub : HttpMessageHandler
 
     readonly HashSet<string> _released = [];
 
-    public int Deletes => Calls.Count(c => c.Call.StartsWith("DELETE ", StringComparison.Ordinal));
+    public int Deletes => Calls.Count(c => c.Call.StartsWith($"DELETE {Api}git/refs/locks/", StringComparison.Ordinal));
     public string Main { get; set; } = "m1";
 
     // When set, every REST read answers 403 with no calls left and the quota's reset this far ahead.

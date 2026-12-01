@@ -441,7 +441,8 @@ public sealed class HarnessLoop(
         }
         catch (ProviderException e) when (Broke(e) && !ct.IsCancellationRequested)
         {
-            log.LogWarning("lock sweep left for the next pass — the provider answered {ProviderStatus}", e.Status);
+            if (e.Status is { } status) log.LogWarning("lock sweep left for the next pass — the provider answered {ProviderStatus}", status);
+            else log.LogWarning("lock sweep left for the next pass — the provider did not answer");
             return;
         }
         foreach (var n in held.Keys)
@@ -458,14 +459,16 @@ public sealed class HarnessLoop(
             }
             catch (ProviderException e) when (Broke(e) && !ct.IsCancellationRequested)
             {
-                log.LogWarning("#{Story}: lock left for the next pass — the provider answered {ProviderStatus}", n, e.Status);
+                if (e.Status is { } status) log.LogWarning("#{Story}: lock left for the next pass — the provider answered {ProviderStatus}", n, status);
+                else log.LogWarning("#{Story}: lock left for the next pass — the provider did not answer", n);
             }
         }
     }
 
     // A cut's lock no job holds any more: this machine's own with no cut of that product running or
     // starting (it died with its job, in this run or an earlier one: a machine runs one harness), and
-    // anyone's past five hours. One the provider fails without a limit stays for the next pass, as a story's does.
+    // anyone's past five hours. One the provider fails to release without a limit stays for the next
+    // pass, as a story's does; a failed read of their listing, which reads each holder, skips the sweep.
     async Task SweepCutLocks(CancellationToken ct)
     {
         IReadOnlyDictionary<string, LockHolder> named;
@@ -475,7 +478,8 @@ public sealed class HarnessLoop(
         }
         catch (ProviderException e) when (Broke(e) && !ct.IsCancellationRequested)
         {
-            log.LogWarning("cut lock sweep left for the next pass — the provider answered {ProviderStatus}", e.Status);
+            if (e.Status is { } status) log.LogWarning("cut lock sweep left for the next pass — the provider answered {ProviderStatus}", status);
+            else log.LogWarning("cut lock sweep left for the next pass — the provider did not answer");
             return;
         }
         foreach (var (name, h) in named)
@@ -489,16 +493,16 @@ public sealed class HarnessLoop(
             }
             catch (ProviderException e) when (Broke(e) && !ct.IsCancellationRequested)
             {
-                log.LogWarning("{Lock}: lock left for the next pass — the provider answered {ProviderStatus}", name, e.Status);
+                if (e.Status is { } status) log.LogWarning("{Lock}: lock left for the next pass — the provider answered {ProviderStatus}", name, status);
+                else log.LogWarning("{Lock}: lock left for the next pass — the provider did not answer", name);
             }
         }
     }
 
-    // A call the provider failed without a limit: a 5xx, or one nothing answered in time or whose
-    // connection was lost.
-    internal static bool Broke(Exception e)
+    // A call the provider failed without a limit: a break as ProviderWait reckons one.
+    static bool Broke(ProviderException e)
     {
-        return e is ProviderException { RetryAfter: null } p && (p.Status >= 500 || p is ProviderTimeoutException or ProviderTransportException);
+        return e.RetryAfter is null && ProviderWait(e) is not null;
     }
 
     // Once, at start: every slot's browser, when a worker builds stories here.

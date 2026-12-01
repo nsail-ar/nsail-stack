@@ -56,8 +56,9 @@ public class LockSweepTests
         Assert.NotNull(pass.Plan);
         Assert.Equal(1, hub.Deletes);
         var left = Assert.Single(log.Seen, r => r.Level == LogLevel.Warning);
+        Assert.Equal("#{Story}: lock left for the next pass — the provider did not answer", left.Template);
         Assert.Equal(1, left.Value("Story"));
-        Assert.Null(left.Value("ProviderStatus"));
+        Assert.DoesNotContain(left.Values, v => v.Key == "ProviderStatus");
     }
 
     // The first pass reads the ref for its orphans as well, outside the sweep: the read fails from the second on.
