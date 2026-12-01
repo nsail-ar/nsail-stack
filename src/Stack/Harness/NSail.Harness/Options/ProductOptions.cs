@@ -19,12 +19,14 @@ public sealed class ProductOptions
 
 // The build a tenant runs, as a tag of the repository: the tag `{Tag}{value}` of the response header
 // Header on the tenant's Url — what it serves, so a cut it has not rolled out yet is not taken for
-// it — or, a tenant that says nothing, the newest tag starting with Tag (the newest cut, not the
-// deploy). A tenant that tells its build only to a signed-in caller is asked after SignIn.
+// it. A tenant that cannot say declares TagOnly and is taken at the newest tag starting with Tag
+// (the newest cut, not the deploy); one or the other, never both nor neither. A tenant that tells
+// its build only to a signed-in caller is asked after SignIn.
 public sealed class LiveOptions
 {
     public string Tag { get; set; } = "";
     public string? Header { get; set; }
+    public bool TagOnly { get; set; }
     public string? Url { get; set; }
     public LiveSignInOptions? SignIn { get; set; }
 }

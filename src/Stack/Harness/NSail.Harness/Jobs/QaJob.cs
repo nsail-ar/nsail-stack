@@ -59,6 +59,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         {
             var (tag, why) = await LiveTag(dir, p, env, ct);
             if (why is not null) await w.WriteLineAsync($"{p.Name} says no build: {why}");
+            if (p.Live.TagOnly) await w.WriteLineAsync($"{p.Name} read at newest tag (no header)");
             live.Add((key, p, tag, await LiveIn(dir, merge, tag)));
         }
         // A story of two products is live when both run it: the walker would find the other one missing and spend the walk saying so.
@@ -112,7 +113,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
 
             var accounts = string.Join('\n', ctx.Options.Products.Values.Select(p =>
                 $"{p.Name}: {p.Tenant} — user `{Value(env, p.UserVariable)}`, password `{Value(env, p.PasswordVariable)}`"));
-            var lives = string.Join('\n', live.Select(l => l.Product.Live.Header is null
+            var lives = string.Join('\n', live.Select(l => l.Product.Live.TagOnly
                 ? $"{l.Product.Name} test does not say which build it serves; its newest cut is {l.Tag ?? "unknown"}: this story is in it: {l.Answer}"
                 : $"{l.Product.Name} test runs {l.Tag ?? "unknown"}: this story is in it: {l.Answer}"));
             var seat = step.Agent ?? throw new InvalidOperationException($"{step.Worker} names no seat");
@@ -344,20 +345,20 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     internal static ProductOptions? Behind(IEnumerable<(ProductOptions Product, string Answer)> live, ProductOptions product, IReadOnlySet<string> labels)
     {
         return live.Where(l => l.Product == product || l.Product.Labels.Any(labels.Contains))
-            .FirstOrDefault(l => l.Answer == "no" || (l.Answer == "unknown" && l.Product.Live.Header is not null)).Product;
+            .FirstOrDefault(l => l.Answer == "no" || (l.Answer == "unknown" && !l.Product.Live.TagOnly)).Product;
     }
 
-    // The tag naming the build a tenant runs: the one its header names (what it serves), else the
-    // newest of its prefix; with none, why the tenant said none.
+    // The tag naming the build a tenant runs: the one its header names (what it serves), else, a
+    // product declared tag-only, the newest of its prefix; with none, why the tenant said none.
     async Task<(string? Tag, string? Why)> LiveTag(string dir, ProductOptions p, IReadOnlyDictionary<string, string> env, CancellationToken ct)
     {
-        if (p.Live.Header is not null)
+        if (p.Live.TagOnly)
         {
-            var (build, why) = await TenantBuild.Read(p, env, tenants, ct);
-            return build is null ? (null, why) : BuildRef(build, p.Live.Tag) is { } tag ? (tag, null) : (null, $"it serves a local build ({build})");
+            var tags = await Shell.Run("git", ["tag", "-l", $"{p.Live.Tag}*", "--sort=-v:refname"], dir, ct: ct);
+            return (tags.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault(), null);
         }
-        var tags = await Shell.Run("git", ["tag", "-l", $"{p.Live.Tag}*", "--sort=-v:refname"], dir, ct: ct);
-        return (tags.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault(), null);
+        var (build, why) = await TenantBuild.Read(p, env, tenants, ct);
+        return build is null ? (null, why) : BuildRef(build, p.Live.Tag) is { } tag ? (tag, null) : (null, $"it serves a local build ({build})");
     }
 
     // What a build a tenant names is in git: the commit its build metadata carries (`1.0.0+<sha>`),
