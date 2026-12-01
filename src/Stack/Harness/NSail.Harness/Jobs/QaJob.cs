@@ -341,7 +341,8 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     }
 
     // The product among those the story names whose tenant does not run it: one whose build holds no
-    // merge of it nor a cherry-pick naming one, or one that serves a build it does not say. None: every one of them runs it.
+    // merge of it nor a cherry-pick naming one, or one that serves a build it does not say. None: every
+    // one of them runs it.
     internal static ProductOptions? Behind(IEnumerable<(ProductOptions Product, string Answer)> live, ProductOptions product, IReadOnlySet<string> labels)
     {
         return live.Where(l => l.Product == product || l.Product.Labels.Any(labels.Contains))
@@ -377,7 +378,12 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     {
         if (merge is null || tag is null) return "unknown";
         var r = await Shell.Run("git", ["merge-base", "--is-ancestor", merge, $"{tag}^{{commit}}"], dir);
-        if (r.ExitCode != 1) return r.ExitCode == 0 ? "yes" : "unknown";
+        return r.ExitCode switch { 0 => "yes", 1 => await PickedIn(dir, merge, tag), _ => "unknown" };
+    }
+
+    // Only the build's commits past the merge are read: the history it shares with main cannot hold the pick.
+    static async Task<string> PickedIn(string dir, string merge, string tag)
+    {
         var picks = await Shell.Run("git", ["log", "-1", "--format=%H", "-F", $"--grep=cherry picked from commit {merge}", $"{merge}..{tag}^{{commit}}"], dir, stdoutOnly: true);
         return picks.ExitCode != 0 ? "unknown" : picks.Output.Trim().Length > 0 ? "yes" : "no";
     }
