@@ -91,7 +91,9 @@ public class QaLiveTests : IDisposable
     }
 
     // main: a release `shop/v1.0.0`, then the story's merge and `shop/v1.1.0` cut on it — the newest tag holds the story.
-    async Task<string> Released()
+    // Carried: a release branch off `shop/v1.0.0` with a fix of its own cut as `shop/v1.0.1`, then the merge
+    // cherry-picked onto it and `shop/v1.0.2` cut there.
+    async Task<string> Released(bool carried = false)
     {
         Directory.CreateDirectory(_root);
         await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
@@ -106,13 +108,25 @@ public class QaLiveTests : IDisposable
         await Shell.Git(seed, "add", "story.txt");
         await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "nsail#1 (#5)");
         await Shell.Git(seed, "tag", "shop/v1.1.0");
+        var merge = (await Shell.Run("git", ["rev-parse", "HEAD"], seed)).Output.Trim();
+        if (carried)
+        {
+            await Shell.Git(seed, "checkout", "-q", "-b", "release/shop/1", "shop/v1.0.0");
+            await File.WriteAllTextAsync(Path.Combine(seed, "fix.txt"), "a fix of the release's own\n");
+            await Shell.Git(seed, "add", "fix.txt");
+            await Shell.Git(seed, "-c", "user.name=r", "-c", "user.email=r@example.com", "commit", "-q", "-m", "nsail#2 (#6)");
+            await Shell.Git(seed, "tag", "shop/v1.0.1");
+            await Shell.Git(seed, "-c", "user.name=r", "-c", "user.email=r@example.com", "cherry-pick", "-x", merge);
+            await Shell.Git(seed, "tag", "shop/v1.0.2");
+            await Shell.Git(seed, "push", "-q", "origin", "release/shop/1");
+        }
         await Shell.Git(seed, "push", "-q", "origin", "main", "--tags");
-        return (await Shell.Run("git", ["rev-parse", "HEAD"], seed)).Output.Trim();
+        return merge;
     }
 
-    async Task<(JobOutcome Outcome, MemoryBoard Board, Walker Walker, string Log)> Walk(Tenant tenant, ProductOptions? shop = null)
+    async Task<(JobOutcome Outcome, MemoryBoard Board, Walker Walker, string Log)> Walk(Tenant tenant, ProductOptions? shop = null, bool carried = false)
     {
-        var merge = await Released();
+        var merge = await Released(carried);
         var board = new MemoryBoard();
         board.Add(1, stage: Stages.Released, labels: ["area:shop"]);
         var options = new HarnessOptions
@@ -162,6 +176,28 @@ public class QaLiveTests : IDisposable
         Assert.Contains("Shop test runs shop/v1.1.0: this story is in it: yes", walker.Prompt);
         Assert.Equal(Stages.Qa, board.Cards[1].Stage);
         Assert.Contains("{\"identity\":\"ana\",\"credential\":\"p\\u0022w\"}", tenant.SignIns);
+    }
+
+    // nsail#4749: a cut from a release branch carries the story as a cherry-pick naming main's merge, never the merge itself.
+    [Fact]
+    public async Task ATenantServingAReleaseBranchCutThatCarriesTheStorysMergeIsWalked()
+    {
+        var (outcome, board, walker, _) = await Walk(new Tenant("1.0.2"), carried: true);
+
+        Assert.Equal("Ok", outcome.Event);
+        Assert.Contains("Shop test runs shop/v1.0.2: this story is in it: yes", walker.Prompt);
+        Assert.Equal(Stages.Qa, board.Cards[1].Stage);
+    }
+
+    // A release branch's cut past the fork and before the pick: its own commits are read and none names the merge.
+    [Fact]
+    public async Task ATenantServingAReleaseBranchCutWithoutTheStoryIsNotLive()
+    {
+        var (outcome, _, walker, log) = await Walk(new Tenant("1.0.1"), carried: true);
+
+        Assert.Equal("NotLive", outcome.Event);
+        Assert.Null(walker.Prompt);
+        Assert.Contains("not live on Shop yet (it runs shop/v1.0.1)", log);
     }
 
     [Fact]
