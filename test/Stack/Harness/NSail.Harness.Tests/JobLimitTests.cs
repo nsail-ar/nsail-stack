@@ -263,7 +263,8 @@ public sealed class JobLimitTests : IDisposable
     public async Task AWatchWhoseLogStoreDoesNotAnswerEndsOnTheProvider(string how)
     {
         using var jobs = new Jobs();
-        var source = WatchTests.OpenObserve(how == "timeout" ? WatchTests.NeverAnswers : WatchTests.ConnectionLost);
+        var clients = new WatchTests.Clients(how == "timeout" ? WatchTests.NeverAnswers : WatchTests.ConnectionLost, TimeSpan.FromMilliseconds(200));
+        var source = WatchTests.OpenObserve(clients);
         var watch = new WorkItem(WorkKind.Watch, null, null, "watch", "due", Worker: "watch");
 
         var ended = await Sail(new Searches(watch, source));
@@ -274,6 +275,7 @@ public sealed class JobLimitTests : IDisposable
         Assert.DoesNotContain(_logs.Written, l => l.Level == LogLevel.Error);
         Assert.True(_loop.BackedOff(watch));
         Assert.Equal(new[] { "provider" }, jobs.Outcomes);
+        Assert.Equal(2, clients.Sent);
     }
 
     [Fact]

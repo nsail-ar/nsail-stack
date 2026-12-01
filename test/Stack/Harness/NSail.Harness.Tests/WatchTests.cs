@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSail.Harness.GitHub;
 using NSail.Harness.Jobs;
@@ -406,10 +408,47 @@ public class WatchTests
         }
     }
 
+    // The client factory, counting the clients the source took and the sends they made.
+    internal sealed class Clients(Func<CancellationToken, Task<HttpResponseMessage>> answer, TimeSpan timeout) : IHttpClientFactory
+    {
+        int _created;
+        int _sent;
+
+        public int Created => _created;
+        public int Sent => _sent;
+
+        public HttpClient CreateClient(string name)
+        {
+            Assert.Equal(OpenObserveLogSource.Client, name);
+            Interlocked.Increment(ref _created);
+            return new HttpClient(new Answers(ct =>
+            {
+                Interlocked.Increment(ref _sent);
+                return answer(ct);
+            })) { Timeout = timeout };
+        }
+    }
+
     internal static OpenObserveLogSource OpenObserve(Func<CancellationToken, Task<HttpResponseMessage>> answer)
     {
-        var http = new HttpClient(new Answers(answer)) { Timeout = TimeSpan.FromMilliseconds(200) };
-        return new OpenObserveLogSource(http, new OpenObserveOptions { Endpoint = "https://logs.example" });
+        return OpenObserve(new Clients(answer, TimeSpan.FromMilliseconds(200)));
+    }
+
+    internal static OpenObserveLogSource OpenObserve(Clients clients)
+    {
+        return new OpenObserveLogSource(clients, new OpenObserveOptions { Endpoint = "https://logs.example" });
+    }
+
+    // Fails the first send as `first` does, answers the next with no hits.
+    static Func<CancellationToken, Task<HttpResponseMessage>> FailsOnce(Func<CancellationToken, Task<HttpResponseMessage>> first)
+    {
+        var sent = 0;
+        return ct => Interlocked.Increment(ref sent) == 1 ? first(ct) : Task.FromResult(Hits("""{"hits":[]}"""));
+    }
+
+    static HttpResponseMessage Hits(string json)
+    {
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
     }
 
     internal static async Task<HttpResponseMessage> NeverAnswers(CancellationToken ct)
@@ -428,11 +467,52 @@ public class WatchTests
         return Assert.ThrowsAnyAsync<Exception>(() => source.Errors(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, 10, ct));
     }
 
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("connection lost")]
+    public async Task AnOpenObserveSearchUnansweredOnceIsSentAgain(string how)
+    {
+        var clients = new Clients(FailsOnce(how == "timeout" ? NeverAnswers : ConnectionLost), TimeSpan.FromMilliseconds(200));
+        var board = new MemoryBoard();
+
+        var said = await Pass(board, OpenObserve(clients));
+
+        Assert.Equal("no errors logged", said);
+        Assert.Equal(2, clients.Sent);
+        Assert.Empty(board.Cards);
+    }
+
+    [Fact]
+    public async Task EachOpenObserveSearchTakesItsClientFromTheFactory()
+    {
+        var clients = new Clients(_ => Task.FromResult(Hits("""{"hits":[]}""")), TimeSpan.FromMilliseconds(200));
+        var source = OpenObserve(clients);
+
+        await source.Errors(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, 10);
+        await source.Errors(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, 10);
+
+        Assert.Equal(2, clients.Created);
+    }
+
+    [Fact]
+    public void AddOpenObserveResolvesOneSourceOverTheClientFactory()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["OpenObserve:Endpoint"] = "https://logs.example" }).Build();
+        using var services = new ServiceCollection().AddOpenObserve(configuration).BuildServiceProvider();
+
+        var source = Assert.IsType<OpenObserveLogSource>(Assert.Single(services.GetServices<ILogSource>()));
+
+        Assert.Same(source, services.GetServices<ILogSource>().Single());
+        Assert.NotNull(services.GetRequiredService<IHttpClientFactory>().CreateClient(OpenObserveLogSource.Client));
+    }
+
     [Fact]
     public async Task AnOpenObserveSearchNothingAnswersThrowsAProviderTimeout()
     {
-        var e = await Search(OpenObserve(NeverAnswers));
+        var clients = new Clients(NeverAnswers, TimeSpan.FromMilliseconds(200));
+        var e = await Search(OpenObserve(clients));
 
+        Assert.Equal(2, clients.Sent);
         Assert.IsType<ProviderTimeoutException>(e);
         Assert.Null(((ProviderException)e).Status);
         Assert.Contains("POST /api/default/_search", e.Message);
@@ -442,8 +522,10 @@ public class WatchTests
     [Fact]
     public async Task AnOpenObserveConnectionLostThrowsAProviderTransport()
     {
-        var e = await Search(OpenObserve(ConnectionLost));
+        var clients = new Clients(ConnectionLost, TimeSpan.FromMilliseconds(200));
+        var e = await Search(OpenObserve(clients));
 
+        Assert.Equal(2, clients.Sent);
         Assert.IsType<ProviderTransportException>(e);
         Assert.Null(((ProviderException)e).Status);
         Assert.NotNull(HarnessLoop.ProviderWait(e));
@@ -454,13 +536,13 @@ public class WatchTests
     {
         using var stop = new CancellationTokenSource();
         var started = new TaskCompletionSource();
-        var http = new HttpClient(new Answers(async ct =>
+        var clients = new Clients(async ct =>
         {
             started.SetResult();
             await Task.Delay(Timeout.Infinite, ct);
             throw new UnreachableException();
-        })) { Timeout = Timeout.InfiniteTimeSpan };
-        var source = new OpenObserveLogSource(http, new OpenObserveOptions { Endpoint = "https://logs.example" });
+        }, Timeout.InfiniteTimeSpan);
+        var source = OpenObserve(clients);
 
         var searching = Search(source, stop.Token);
         await started.Task;
@@ -468,15 +550,19 @@ public class WatchTests
         var e = await searching;
 
         Assert.IsAssignableFrom<OperationCanceledException>(e);
+        Assert.Equal(1, clients.Sent);
     }
 
     [Fact]
     public async Task AnOpenObserveRefusalCarriesItsStatus()
     {
-        var e = await Search(OpenObserve(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("down") })));
+        var clients = new Clients(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("down") }), TimeSpan.FromMilliseconds(200));
+        var e = await Search(OpenObserve(clients));
 
         var refused = Assert.IsType<ProviderException>(e);
         Assert.Equal(500, refused.Status);
+        Assert.Equal("OpenObserve search answered 500: down", refused.Message);
+        Assert.Equal(1, clients.Sent);
     }
 
     [Fact]

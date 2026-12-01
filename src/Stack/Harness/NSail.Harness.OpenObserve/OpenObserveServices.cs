@@ -15,9 +15,10 @@ public static class OpenObserveServices
     {
         var options = configuration.GetSection(OpenObserveOptions.Section).Get<OpenObserveOptions>() ?? new OpenObserveOptions();
         if (string.IsNullOrWhiteSpace(options.Endpoint)) return services;
-        services.AddHttpClient<OpenObserveLogSource>(http => http.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient(OpenObserveLogSource.Client, http => http.Timeout = TimeSpan.FromSeconds(60));
         services.AddSingleton(options);
-        services.AddTransient<ILogSource>(sp => sp.GetRequiredService<OpenObserveLogSource>());
+        services.AddSingleton<OpenObserveLogSource>();
+        services.AddSingleton<ILogSource>(sp => sp.GetRequiredService<OpenObserveLogSource>());
         return services;
     }
 }
