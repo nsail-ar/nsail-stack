@@ -430,33 +430,75 @@ public sealed class HarnessLoop(
 
     // Locks nobody holds any more. This machine's that no running or starting job of this run owns died
     // with their job, in this run or an earlier one; anyone's past five hours outlived the longest job
-    // any harness runs.
+    // any harness runs. A lock the provider fails to read or release without a limit stays for the next
+    // pass's sweep: one left behind holds nothing up for a pass, and a limit still fails the pass.
     async Task SweepLocks(CancellationToken ct)
     {
-        foreach (var n in (await locks.Holders(ct)).Keys)
+        IReadOnlyDictionary<int, string> held;
+        try
         {
-            if (await locks.Holder(n, ct) is not { } h) continue;
-            var owned = _starting.ContainsKey(n) || _running.Values.Any(r => r.Item.Story == n);
-            if (SweepReason(h, options.Value.Machine, _instance, owned, DateTimeOffset.UtcNow) is not { } why) continue;
-            if (await locks.Release(n, h, ct))
+            held = await locks.Holders(ct);
+        }
+        catch (ProviderException e) when (Broke(e) && !ct.IsCancellationRequested)
+        {
+            log.LogWarning("lock sweep left for the next pass — the provider answered {ProviderStatus}", e.Status);
+            return;
+        }
+        foreach (var n in held.Keys)
+        {
+            try
             {
-                log.LogWarning("#{Story}: lock released — {Why}", n, why);
+                if (await locks.Holder(n, ct) is not { } h) continue;
+                var owned = _starting.ContainsKey(n) || _running.Values.Any(r => r.Item.Story == n);
+                if (SweepReason(h, options.Value.Machine, _instance, owned, DateTimeOffset.UtcNow) is not { } why) continue;
+                if (await locks.Release(n, h, ct))
+                {
+                    log.LogWarning("#{Story}: lock released — {Why}", n, why);
+                }
+            }
+            catch (ProviderException e) when (Broke(e) && !ct.IsCancellationRequested)
+            {
+                log.LogWarning("#{Story}: lock left for the next pass — the provider answered {ProviderStatus}", n, e.Status);
             }
         }
     }
 
     // A cut's lock no job holds any more: this machine's own with no cut of that product running or
     // starting (it died with its job, in this run or an earlier one: a machine runs one harness), and
-    // anyone's past five hours.
+    // anyone's past five hours. One the provider fails without a limit stays for the next pass, as a story's does.
     async Task SweepCutLocks(CancellationToken ct)
     {
-        foreach (var (name, h) in await locks.Named(ct))
+        IReadOnlyDictionary<string, LockHolder> named;
+        try
+        {
+            named = await locks.Named(ct);
+        }
+        catch (ProviderException e) when (Broke(e) && !ct.IsCancellationRequested)
+        {
+            log.LogWarning("cut lock sweep left for the next pass — the provider answered {ProviderStatus}", e.Status);
+            return;
+        }
+        foreach (var (name, h) in named)
         {
             var owned = _cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name);
             var why = h.Machine == options.Value.Machine && !owned ? "its cut died with an earlier job of this machine"
                 : DateTimeOffset.UtcNow - h.At > TimeSpan.FromHours(5) ? $"held by {h.Machine} for over five hours" : null;
-            if (why is not null && await locks.Release(name, h, ct)) log.LogWarning("{Lock}: lock released — {Why}", name, why);
+            try
+            {
+                if (why is not null && await locks.Release(name, h, ct)) log.LogWarning("{Lock}: lock released — {Why}", name, why);
+            }
+            catch (ProviderException e) when (Broke(e) && !ct.IsCancellationRequested)
+            {
+                log.LogWarning("{Lock}: lock left for the next pass — the provider answered {ProviderStatus}", name, e.Status);
+            }
         }
+    }
+
+    // A call the provider failed without a limit: a 5xx, or one nothing answered in time or whose
+    // connection was lost.
+    internal static bool Broke(Exception e)
+    {
+        return e is ProviderException { RetryAfter: null } p && (p.Status >= 500 || p is ProviderTimeoutException or ProviderTransportException);
     }
 
     // Once, at start: every slot's browser, when a worker builds stories here.

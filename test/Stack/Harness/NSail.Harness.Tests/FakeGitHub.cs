@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSail.Harness.GitHub;
@@ -38,6 +39,26 @@ sealed class FakeGitHub : HttpMessageHandler
 
     public int Prs { get; init; }
     public int[] Locked { get; init; } = [];
+
+    // The locks that are no story's, a cut's: `release-acme`.
+    public string[] Cuts { get; init; } = [];
+
+    // How long ago another machine took every lock; past five hours a sweep releases it.
+    public TimeSpan LockAge { get; init; } = TimeSpan.FromMinutes(5);
+
+    // When set, every read of one lock's ref answers this.
+    public HttpStatusCode? LockReadAnswer { get; set; }
+
+    // What the first lock deletes answer, one a delete, null a connection lost before the answer; the
+    // rest answer 204 and the lock is gone.
+    public Queue<HttpStatusCode?> LockDeletes { get; init; } = new();
+
+    // When set, every lock delete answers 403 with no calls left and the quota's reset this far ahead.
+    public TimeSpan? LockDeleteLimitedFor { get; set; }
+
+    readonly HashSet<string> _released = [];
+
+    public int Deletes => Calls.Count(c => c.Call.StartsWith("DELETE ", StringComparison.Ordinal));
     public string Main { get; set; } = "m1";
 
     // When set, every REST read answers 403 with no calls left and the quota's reset this far ahead.
@@ -83,10 +104,24 @@ sealed class FakeGitHub : HttpMessageHandler
         if (RestLimitedFor is { } wait)
         {
             Record($"{request.Method} {path}", true);
-            var limited = Json(request, HttpStatusCode.Forbidden, """{"message":"API rate limit exceeded"}""");
-            limited.Headers.Add("x-ratelimit-remaining", "0");
-            limited.Headers.Add("x-ratelimit-reset", (DateTimeOffset.UtcNow + wait).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
-            return limited;
+            return Limited(request, wait);
+        }
+        if (request.Method == HttpMethod.Delete && path.StartsWith($"{Api}git/refs/locks/app-", StringComparison.Ordinal))
+        {
+            Record($"{request.Method} {path}", true);
+            if (LockDeleteLimitedFor is { } limit) return Limited(request, limit);
+            if (LockDeletes.TryDequeue(out var answer))
+            {
+                if (answer is not { } status) throw new HttpRequestException("The response ended prematurely.");
+                return Json(request, status, """{"message":"Server Error","documentation_url":"https://docs.github.com/rest/git/refs#delete-a-reference"}""");
+            }
+            lock (_gate) _released.Add(path[$"{Api}git/refs/locks/app-".Length..]);
+            return new HttpResponseMessage(HttpStatusCode.NoContent) { RequestMessage = request };
+        }
+        if (LockReadAnswer is { } refused && path.StartsWith($"{Api}git/ref/locks/", StringComparison.Ordinal))
+        {
+            Record($"{request.Method} {path}", true);
+            return Json(request, refused, """{"message":"Server Error"}""");
         }
         var body = Rest(path);
         var tag = $"\"{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body)))[..16]}\"";
@@ -104,6 +139,23 @@ sealed class FakeGitHub : HttpMessageHandler
     void Record(string call, bool billed)
     {
         lock (_gate) _calls.Add((call, billed));
+    }
+
+    static HttpResponseMessage Limited(HttpRequestMessage request, TimeSpan wait)
+    {
+        var limited = Json(request, HttpStatusCode.Forbidden, """{"message":"API rate limit exceeded"}""");
+        limited.Headers.Add("x-ratelimit-remaining", "0");
+        limited.Headers.Add("x-ratelimit-reset", (DateTimeOffset.UtcNow + wait).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return limited;
+    }
+
+    // The locks a sweep has not deleted, by what follows the key.
+    IEnumerable<string> Held
+    {
+        get
+        {
+            lock (_gate) return Locked.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)).Concat(Cuts).Where(l => !_released.Contains(l)).ToList();
+        }
     }
 
     static HttpResponseMessage Json(HttpRequestMessage request, HttpStatusCode status, string body)
@@ -166,15 +218,15 @@ sealed class FakeGitHub : HttpMessageHandler
     string Rest(string path)
     {
         if (path.StartsWith(Api, StringComparison.Ordinal)) path = path[Api.Length..];
-        var holder = JsonSerializer.Serialize(new LockHolder("other", "job", "Dev", DateTimeOffset.UtcNow.AddMinutes(-5), "zzzz"));
+        var holder = JsonSerializer.Serialize(new LockHolder("other", "job", "Dev", DateTimeOffset.UtcNow - LockAge, "zzzz"));
         return path switch
         {
             _ when path.StartsWith("actions/runs?head_sha=", StringComparison.Ordinal) => Runs(path.Split('=', '&')[1]),
             _ when path.StartsWith("actions/runs", StringComparison.Ordinal) => """{"workflow_runs":[]}""",
             _ when path.StartsWith("commits/", StringComparison.Ordinal) => JsonSerializer.Serialize(new { sha = Main }),
             _ when path.StartsWith("releases", StringComparison.Ordinal) => "[]",
-            _ when path.StartsWith("git/matching-refs/locks/", StringComparison.Ordinal) => JsonSerializer.Serialize(Locked.Select(n => new { @ref = $"refs/locks/app-{n}", @object = new { sha = $"{Tags}{n}", type = "tag" } })),
-            _ when path.StartsWith("git/ref/locks/app-", StringComparison.Ordinal) => JsonSerializer.Serialize(new { @object = new { sha = $"{Tags}{path.Split('-').Last()}", type = "tag" } }),
+            _ when path.StartsWith("git/matching-refs/locks/", StringComparison.Ordinal) => JsonSerializer.Serialize(Held.Select(l => new { @ref = $"refs/locks/app-{l}", @object = new { sha = $"{Tags}{l}", type = "tag" } })),
+            _ when path.StartsWith("git/ref/locks/app-", StringComparison.Ordinal) => JsonSerializer.Serialize(new { @object = new { sha = $"{Tags}{path["git/ref/locks/app-".Length..]}", type = "tag" } }),
             _ when path.StartsWith("git/tags/", StringComparison.Ordinal) => JsonSerializer.Serialize(new { message = holder }),
             _ when path.Contains("/events", StringComparison.Ordinal) => """[{"event":"labeled","label":{"name":"claimed"},"created_at":"2026-11-08T00:00:00Z"}]""",
             _ when path.Contains("/reviews", StringComparison.Ordinal) || path.Contains("/comments", StringComparison.Ordinal) => "[]",
@@ -201,7 +253,7 @@ sealed class FakeGitHub : HttpMessageHandler
 
         public HarnessLoop Loop { get; }
 
-        public Harness(FakeGitHub hub, HarnessOptions? options = null)
+        public Harness(FakeGitHub hub, HarnessOptions? options = null, ILogger<HarnessLoop>? log = null)
         {
             var o = options ?? new HarnessOptions { Machine = "box", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = Repo }] };
             var gh = new GitHubClient(new HttpClient(hub) { BaseAddress = new Uri("https://api.github.com/") }) { Delay = (_, _) => Task.CompletedTask };
@@ -214,7 +266,7 @@ sealed class FakeGitHub : HttpMessageHandler
             var jobs = new JobContext(board, repos, new Dictionary<string, Workspace> { [Repo] = workspace }, new NoAgent(), o, [], NullLoggerFactory.Instance, leases);
             Loop = new HarnessLoop(new SnapshotReader(board, repos, locks, o), board, locks, workspace, new JobHistory(Path.Combine(_root, "history")),
                 new JobStats(null), jobs, leases, null!, Options.Create(o), null!, _metrics, new WatchState(null), new HarnessState(Path.Combine(_root, "state")),
-                NullLogger<HarnessLoop>.Instance);
+                log ?? NullLogger<HarnessLoop>.Instance);
         }
 
         // Starts the loop and waits for its first pass.
