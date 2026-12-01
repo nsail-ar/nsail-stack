@@ -16,23 +16,31 @@ namespace NSail.Harness.OpenObserve;
 // `exception_stacktrace` (read behind `exception_inner_stacktrace`, the cause chain), the cell in
 // `nsail_tenant`, `trace_id` when the line had one; a failed pass's `providercall`,
 // `providerstatus` and `ratelimitremaining` (its placeholders, in any case).
-public sealed class OpenObserveLogSource(HttpClient http, OpenObserveOptions options) : ILogSource
+//
+// Each search takes its client from the factory, so a pooled connection gone bad is recycled with
+// the factory's handler instead of held for the process's life.
+public sealed class OpenObserveLogSource(IHttpClientFactory clients, OpenObserveOptions options) : ILogSource
 {
+    // The factory's client the search is sent on (AddOpenObserve names it).
+    public const string Client = "OpenObserve";
+
     public string Name => "OpenObserve";
 
     public async Task<IReadOnlyList<LoggedError>> Errors(DateTimeOffset since, DateTimeOffset until, int max, CancellationToken ct = default)
     {
         var endpoint = options.Endpoint!.TrimEnd('/');
         var sql = $"SELECT * FROM \"{options.Stream}\" WHERE severity IN ('Error', 'Critical') ORDER BY _timestamp ASC";
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{endpoint}/api/{options.Organization}/_search")
+        var body = new { query = new { sql, start_time = Microseconds(since), end_time = Microseconds(until), from = 0, size = max } };
+        HttpRequestMessage Build()
         {
-            Content = JsonContent.Create(new { query = new { sql, start_time = Microseconds(since), end_time = Microseconds(until), from = 0, size = max } }),
-        };
-        if (options.ResolveUsername() is { } user && options.ResolvePassword() is { } password)
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{password}")));
+            var request = new HttpRequestMessage(HttpMethod.Post, $"{endpoint}/api/{options.Organization}/_search") { Content = JsonContent.Create(body) };
+            if (options.ResolveUsername() is { } user && options.ResolvePassword() is { } password)
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{password}")));
+            }
+            return request;
         }
-        var (response, text) = await Send(request, ct);
+        var (response, text) = await Dispatch(Build, ct);
         using var answered = response;
         if (!response.IsSuccessStatusCode)
         {
@@ -42,6 +50,22 @@ public sealed class OpenObserveLogSource(HttpClient http, OpenObserveOptions opt
         return Rows(json.RootElement, endpoint, options);
     }
 
+    // The search is a read: unanswered or cut off, it is sent once more, on a fresh request (one is
+    // sent only once). An answer, any status, is returned as it came.
+    async Task<(HttpResponseMessage Response, string Text)> Dispatch(Func<HttpRequestMessage> build, CancellationToken ct)
+    {
+        try
+        {
+            using var first = build();
+            return await Send(first, ct);
+        }
+        catch (ProviderException e) when (e is ProviderTimeoutException or ProviderTransportException)
+        {
+            using var second = build();
+            return await Send(second, ct);
+        }
+    }
+
     // The client's timeout cancels the call as the caller's stop does; only the caller's is a stop.
     async Task<(HttpResponseMessage Response, string Text)> Send(HttpRequestMessage request, CancellationToken ct)
     {
@@ -49,7 +73,7 @@ public sealed class OpenObserveLogSource(HttpClient http, OpenObserveOptions opt
         HttpResponseMessage? response = null;
         try
         {
-            response = await http.SendAsync(request, ct);
+            response = await clients.CreateClient(Client).SendAsync(request, ct);
             return (response, await response.Content.ReadAsStringAsync(ct));
         }
         catch (TaskCanceledException e) when (!ct.IsCancellationRequested)
