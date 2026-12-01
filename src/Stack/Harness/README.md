@@ -329,7 +329,7 @@ the files it leaves.
   - `Seats` (signature, model, `Prompt` or `PromptFile`) and `Conditions` (named Whens: a crew's
     `db-up` the test database answering, `quota-5h`/`quota-week` the agent's quota walls).
   - `Variables` for every lane, and a worker's own: literal, or `${vars:NAME}`, `${env:NAME}`, `${file:PATH}`.
-  - What a process the harness starts sees: the machine's own names (PATH, home, temp, locale; `Shell.Inherited`) plus
+  - What a process the harness starts sees: the machine's own names (PATH, home, temp, locale, the docker daemon a rootless install names in `DOCKER_HOST`; `Shell.Inherited`) plus
     the lane's `Variables` (a proxy or CA name — `HTTPS_PROXY`, `SSL_CERT_FILE` — is declared there too) — never the harness's credentials. A Gate (PR or main) or Release step, which runs a PR's or a branch's
     code, gets `GH_TOKEN` only where its `Variables` list it; any other lane step keeps it. With `RunCodeAs` set (a Linux
     account), that step — its `Command` or the builder's own `dotnet` — starts as the account through `sudo -n -H -u`,

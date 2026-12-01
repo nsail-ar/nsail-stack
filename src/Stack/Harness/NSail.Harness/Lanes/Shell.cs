@@ -28,6 +28,7 @@ public static class Shell
         "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "OS", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
         "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "DISPLAY", "WSL_DISTRO_NAME",
         "DOTNET_ROOT", "DOTNET_ROOT(X86)", "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "NUGET_PLUGINS_CACHE_PATH", "CARGO_HOME", "NVM_DIR",
+        "DOCKER_HOST",
     ];
 
     // The tools' own names a child inherits — a machine's PATH, home, temp and locale, never a

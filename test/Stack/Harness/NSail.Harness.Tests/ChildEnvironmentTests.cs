@@ -31,6 +31,16 @@ public class ChildEnvironmentTests
     }
 
     [FactOn("unix")]
+    public async Task TheMachinesDockerDaemonReachesTheChild()
+    {
+        using var _ = Held(("DOCKER_HOST", "unix:///run/user/1002/docker.sock"));
+
+        var result = await Shell.Run("env", [], Path.GetTempPath(), new Dictionary<string, string> { ["DOCKER_CONFIG"] = "/cut" });
+
+        Assert.Contains("DOCKER_HOST=unix:///run/user/1002/docker.sock", result.Output);
+    }
+
+    [FactOn("unix")]
     public async Task ANameTheCallerGivesReachesTheChild()
     {
         var result = await Shell.Run("env", [], Path.GetTempPath(), new Dictionary<string, string> { ["PGPASSWORD"] = "declared" });
