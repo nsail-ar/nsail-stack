@@ -10,21 +10,21 @@ using NSail.Harness.Planning;
 
 namespace NSail.Harness.Jobs;
 
-// The analyst shapes one story in Analyze into what a cold builder needs, or reads why a
-// `stalled` one died. Four ways out: no question fired a trigger -> Ready; one did -> stays in
-// Analyze wearing `ruling` with only that question on the thread (never a release red's: its ruling is
-// refused and counted as a death, since the release waits for no hand); a Ready story whose change must
-// touch a path the screen holds (its protected.txt) -> Ready wearing `ruling` and `screened` until a
-// hand adds `allow-protected`; the story is already built (its PR merged, or another story's merge did
-// its work and its fix.txt names those commits, and main meets every criterion) -> Merged, so no empty
-// voyage is sent; the story is several that must land apart (a
-// change in one repository and its use in another) -> its parts are filed under it and it is built
-// through them (never a release red or a stalled story: those are one fix); the story needs work in
-// another repository first -> those parts are filed beside it and it waits `blocked` on them (Elsewhere,
-// once per story, never a release red). A death with no verdict is sent again on the next pass; the second in a
-// row (or the first of a story that was already stalled) stamps `stalled` and `ruling`, and it is not taken
-// again. One the agent's API ended is no death: the provider's, said on the story and sent again after the backoff. A `telemetry` story whose error
-// did not recur is closed as completed (Closed); the watch files it again if the error comes back.
+// The analyst shapes one story in Analyze into what a cold builder needs, or reads why a `stalled` one died.
+// Four ways out: no question fired a trigger -> Ready; one did -> stays in Analyze wearing `ruling` with only
+// that question on the thread (never a release red's: its ruling is refused and counted as a death, since the
+// release waits for no hand); a Ready story whose change must touch a path the screen holds (its
+// protected.txt) -> Ready wearing `ruling` and `screened` until a hand adds `allow-protected`; the story is
+// already built (its PR merged, or another story's merge did its work and its fix.txt names those commits,
+// and main meets every criterion) -> Merged, so no empty voyage is sent; the story is several that must land
+// apart (a change in one repository and its use in another) -> its parts are filed under it and it is built
+// through them (never a release red or a stalled story: those are one fix); the story needs work in another
+// repository first -> those parts are filed beside it and it waits `blocked` on them (Elsewhere, once per
+// story, never a release red). A death with no verdict is sent again on the next pass; the second in a row
+// (or the first of a story that was already stalled) stamps `stalled` and `ruling`, and it is not taken
+// again. One the agent's API ended is no death: the provider's, said on the story and sent again after the
+// backoff. A `telemetry` story whose error did not recur is closed as completed (Closed); the watch files it
+// again if the error comes back.
 public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory history) : IJob
 {
     const string Out = ".analysis";

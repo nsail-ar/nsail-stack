@@ -88,7 +88,13 @@ sealed class MemoryBoard : IBoard
 
     public Task AddLabels(int story, params string[] labels)
     {
-        Cards[story].Labels.UnionWith(labels);
+        foreach (var label in labels)
+        {
+            if (Cards[story].Labels.Add(label))
+            {
+                Labeled[(story, label)] = DateTimeOffset.UtcNow;
+            }
+        }
         return Task.CompletedTask;
     }
 
