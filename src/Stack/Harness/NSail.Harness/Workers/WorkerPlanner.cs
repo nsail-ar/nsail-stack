@@ -109,6 +109,8 @@ public static class WorkerPlanner
         {
             items.AddRange(OnItsOwn(w, board, issues, options).Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item));
         }
+        // A pin's PR is the first gate worker's, on its own: its job lands it or sends its red on.
+        if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate) items.AddRange(Bumps(gate, board));
         // A red main's or red suite's story is swept with the p1 ones, whatever its labels, and the WIP
         // limit does not hold it; the limit's note names the first story it holds.
         Sweep(i => !i.Has(Labels.Bug) && (i.Has(Labels.P1) || Red(i, options)), bug: false);
@@ -283,6 +285,22 @@ public static class WorkerPlanner
             case WorkKind.Main when options.Gate && board.MainSha is { } head && head != board.MainGated && !flight.MainGating:
                 yield return new WorkItem(WorkKind.Main, null, null, "red", "main moved", Sha: head, Worker: w.Name);
                 break;
+        }
+    }
+
+    // Every open pin PR no job here works, but one red only where main is red: it waits for main to move.
+    static IEnumerable<WorkItem> Bumps(Worker w, BoardSnapshot board)
+    {
+        foreach (var b in board.Bumps)
+        {
+            if (board.Flight.ReviewPrs.Contains(b.Number) || b.Gate == CiState.Pending && !b.Conflict) continue;
+            var why = b.Conflict ? "does not merge with main" : b.Gate switch
+            {
+                CiState.Green => "green: lands",
+                CiState.Red => "red: to the story that owns the adaptation",
+                _ => "no gate at this head",
+            };
+            yield return new WorkItem(WorkKind.Gate, null, b.Number, "gate", $"pin to {b.Version}, {why}", Worker: w.Name);
         }
     }
 

@@ -592,6 +592,7 @@ public sealed class HarnessLoop(
         {
             WorkKind.Dev when item.Story is { } n => ([$"story:{n}"], true),
             WorkKind.Gate when item.Story is { } n => ([$"story:{n}", MainSlot, MainSlot2], false),
+            WorkKind.Gate => ([MainSlot, MainSlot2], false),
             WorkKind.Main or WorkKind.Release => ([MainSlot, MainSlot2], true),
             _ => ([], false),
         };
@@ -905,7 +906,7 @@ public sealed class HarnessLoop(
     // its kind and product, or a broken cut would be tried again every pass.
     static string BackoffKey(WorkItem item)
     {
-        return item.Story is { } n ? StoryKey(n) : $"{item.Kind}:{item.Product ?? item.Workflow}";
+        return item.Story is { } n ? StoryKey(n) : item is { Kind: WorkKind.Gate, Pr: { } pr } ? $"pr:{pr}" : $"{item.Kind}:{item.Product ?? item.Workflow}";
     }
 
     static string StoryKey(int story)

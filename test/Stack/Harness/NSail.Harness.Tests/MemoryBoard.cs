@@ -20,6 +20,7 @@ sealed class MemoryBoard : IBoard
         public bool Muted;
         public List<StoryComment> Comments = [];
         public List<int> Blockers = [];
+        public List<int> OpenBlockers = [];
         public List<int> Children = [];
     }
 
@@ -38,7 +39,7 @@ sealed class MemoryBoard : IBoard
     public Task<IReadOnlyList<Issue>> Stories(CancellationToken ct = default)
     {
         IReadOnlyList<Issue> open = Cards.Where(c => c.Value.ClosedAt is null)
-            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, 0, [], -1, false, 0, 0)).ToList();
+            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, 0, c.Value.OpenBlockers.ToList(), -1, false, 0, 0)).ToList();
         return Task.FromResult(open);
     }
 
@@ -206,6 +207,12 @@ sealed class MemoryBoard : IBoard
         if (!Cards.ContainsKey(blocker)) throw new ProviderException($"no story {blocker}", 404);
         Cards[story].Blockers.Add(blocker);
         return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<OpenStory>> OpenSaying(string phrase, CancellationToken ct = default)
+    {
+        return Task.FromResult<IReadOnlyList<OpenStory>>(Cards.Where(c => c.Value.ClosedAt is null && c.Value.Comments.Any(k => k.Body.Contains(phrase, StringComparison.Ordinal))).OrderBy(c => c.Key)
+            .Select(c => new OpenStory(c.Key, c.Value.Title, c.Value.Author, c.Value.Labels.ToHashSet())).ToList());
     }
 }
 

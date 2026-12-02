@@ -68,7 +68,13 @@ the files it leaves.
     main's gate has not judged it. A story it blocks is held only until a release of that repository
     holds the merge (the newest tag named like the pin's ref, `SnapshotReader.ReadAwaitingRelease`),
     not until the pin does: the dependent is often the adaptation the pin cannot move without, so its
-    PR moves the pin.
+    PR moves the pin. A pin's `Branch` (`stack/v{version}`) is the head of the PR that repository's release
+    opens to move the pin (`PinBumps`): the first Verify worker gates it like a story's, with no story
+    behind it, and its job lands a green one with no read, closes a red one and sends what failed to the
+    story that owns the adaptation — the open stories the released story (`{key}#{n}` in the PR's body)
+    blocks, else the ones an earlier red pin went to (`Texts:BumpOwns` in a comment, still being built),
+    else a new p1 in Ready (`Texts:BumpRedTitle`). One main has caught up with, or that no longer merges
+    with it, is closed. Main never takes a pin its gate found red.
     A story's merged PRs are read off the repository's own list of merged PRs, whole once and then
     only what changed since (never the search index, whose budget every job on the token shares).
     A PR no gate judges (another repository's, or any with no Verify worker) whose red CI failed only

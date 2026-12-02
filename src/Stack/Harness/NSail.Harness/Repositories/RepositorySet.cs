@@ -83,6 +83,20 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
         return landing;
     }
 
+    // The pin a PR headed so moves, and the version it moves it to: null for any other head.
+    public (PinOptions Pin, string Repository, string Version)? BumpOf(string head)
+    {
+        foreach (var (repository, options) in repositories)
+        {
+            if (options.Pin is not { Branch: { } branch } pin) continue;
+            var at = branch.IndexOf("{version}", StringComparison.Ordinal);
+            if (at < 0) continue;
+            var m = Regex.Match(head, $"^{Regex.Escape(branch[..at])}(.+){Regex.Escape(branch[(at + "{version}".Length)..])}$");
+            if (m.Success) return (pin, repository.Name, m.Groups[1].Value);
+        }
+        return null;
+    }
+
     // A story routed to a pinned repository: its merge there reaches the default branch through the pin.
     public bool IsPinned(IEnumerable<string> labels)
     {
