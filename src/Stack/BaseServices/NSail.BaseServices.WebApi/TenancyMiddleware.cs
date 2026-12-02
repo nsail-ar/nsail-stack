@@ -20,8 +20,9 @@ namespace NSail.BaseServices.WebApi;
 /// what it is checked against: off the roster is the same 404, before anything is planted for it,
 /// and a roster that cannot be read fails the request. A cell that declares none has only the
 /// proxy's whitelist, and a well-formed slug IS its tenant. A malformed one is refused in every
-/// mode rather than repaired. Installed by every mode that resolves a tenant: under
-/// <c>None</c> no header is read at all.</summary>
+/// mode rather than repaired. The tenant's first touch runs here, on the host's stopping token
+/// rather than the request's, so a caller that leaves mid-touch does not cancel it. Installed by
+/// every mode that resolves a tenant: under <c>None</c> no header is read at all.</summary>
 public sealed class TenancyMiddleware : IMiddleware
 {
     public const string TenantHeader = "X-NSail-Tenant";

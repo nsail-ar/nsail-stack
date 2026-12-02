@@ -13,7 +13,8 @@ public abstract class TenantMigrator
     /// <summary>Brings this scope's own tenant database up to the chain, once per database and
     /// under a lock that crosses processes. The tenant is the scope's rather than a parameter
     /// because the context this migrates is the scope's: a database named from outside would
-    /// migrate one thing and serve another. A scope with no tenant resolved does nothing.</summary>
+    /// migrate one thing and serve another. A scope with no tenant resolved does nothing. The
+    /// token is the host's, never the triggering request's, as the bootstrap's is.</summary>
     public abstract Task MigrateCurrent(CancellationToken cancellationToken = default);
 }
 

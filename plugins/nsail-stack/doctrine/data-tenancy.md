@@ -367,6 +367,11 @@ installation's, set once.
   `MultiDb` the install's EF chain is the truth and the table stays empty. **The memo is per
   process on purpose**: a deploy restarts the process, so a step that deploy added runs on the
   first touch after it.
+- **The touch is the tenant's, not its caller's.** It runs on the host's stopping token, never
+  the request's abort: a caller that leaves mid-touch (a reload, a closed tab, a proxy that gives
+  up) would otherwise cancel a step's transaction in flight and end the request 500. A host that
+  stops ends it, so a shutdown never waits on a seed, and the step's transaction makes that safe:
+  the next process runs it again. The migrating touch below holds to the same rule.
 - **A step's name is frozen the day it ships**, like a migration id: the history stores it, so
   renaming one makes every tenant run it again. Append, never edit.
 - **What a process holds of a tenant's rows in memory is that tenant's, and the touch empties
@@ -742,7 +747,8 @@ so `TenancyCircuit` also enters that tenant on the flow of every inbound activit
 the first request reaches it, and that request applies the chain. The lock is a Postgres
 **advisory lock on the tenant's own database**, so it crosses processes and replicas with nothing
 to install; two concurrent first touches produce one migration and one wait. A per-process memo
-keeps the cost off every later request.
+keeps the cost off every later request. Like the bootstrap's, it runs on the host's stopping
+token, so a caller that leaves mid-chain leaves the chain applying.
 
 For a host: `ApplyMigrations<T>` and any other startup pass over "the install's database" **do
 nothing** under a per-tenant connection — ask `host.ConnectsPerTenant()` — because there is no
