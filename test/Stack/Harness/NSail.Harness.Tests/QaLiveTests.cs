@@ -65,9 +65,9 @@ public class QaLiveTests : IDisposable
             return new AgentResult(0, false, null, false, null);
         }
 
-        public IReadOnlyDictionary<string, string> ScriptEnvironment(string name)
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
         {
-            return new Dictionary<string, string>();
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
         }
 
         public (bool Refused, DateTimeOffset? Until) Quota(string output)

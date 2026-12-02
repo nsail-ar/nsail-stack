@@ -38,7 +38,7 @@ public class ClaudeTrustTests : IDisposable
     async Task Run(string slot)
     {
         var script = Path.Combine(_root, "claude");
-        Executable.Write(script, "#!/bin/sh\ncat >/dev/null\nexit 0\n");
+        Executable.Write(script, $"#!/bin/sh\ncat >/dev/null\ntouch '{Path.Combine(_root, "ran")}'\nexit 0\n");
         var agent = new ClaudeAgent(new ClaudeOptions { Command = script }, Path.Combine(_root, "config"));
         await agent.Run(new AgentRun("go", slot, "m", AgentAccess.Builder, 1, TimeSpan.FromMinutes(1), new Dictionary<string, string>(), Path.Combine(_root, "log.txt")), CancellationToken.None);
     }
@@ -66,7 +66,45 @@ public class ClaudeTrustTests : IDisposable
         Directory.CreateDirectory(seed);
         await Shell.Git(seed, "init", "-q");
 
-        Assert.Equal(seed, await ClaudeAgent.ProjectKey(seed));
+        Assert.Equal((seed, null), await ClaudeAgent.ProjectKey(seed));
+    }
+
+    [FactOn("linux")]
+    public async Task AFolderOutsideGitIsTrustedAsItselfAndTheLogSaysWhy()
+    {
+        var slot = Path.Combine(_root, "slot-1");
+        Directory.CreateDirectory(slot);
+
+        await Run(slot);
+
+        Assert.True(State()["projects"]![slot]!["hasTrustDialogAccepted"]!.GetValue<bool>());
+        Assert.Contains($"trusted {slot}, the folder itself: git named no repository (", File.ReadAllText(Path.Combine(_root, "log.txt")));
+    }
+
+    [FactOn("linux")]
+    public async Task AConfigTheTrustCannotWriteStopsTheRunBeforeTheAgent()
+    {
+        var slot = await Slot();
+        Directory.CreateDirectory(Path.Combine(Config, ".claude.json"));
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Run(slot));
+
+        Assert.Contains("the workspace was not trusted", refused.Message);
+        Assert.Contains("the agent was not started", refused.Message);
+        Assert.False(File.Exists(Path.Combine(_root, "ran")));
+    }
+
+    [FactOn("linux")]
+    public async Task AWorkersScriptConfigTrustsTheWorkspaceItRunsIn()
+    {
+        var slot = await Slot();
+        var agent = new ClaudeAgent(new ClaudeOptions { Command = "claude" }, Path.Combine(_root, "config"));
+
+        var env = await agent.ScriptEnvironment("qa-1", slot, CancellationToken.None);
+
+        var file = Path.Combine(env["CLAUDE_CONFIG_DIR"], ".claude.json");
+        var key = Path.Combine(_root, "repo.git");
+        Assert.True(JsonNode.Parse(File.ReadAllText(file))!["projects"]![key]!["hasTrustDialogAccepted"]!.GetValue<bool>());
     }
 
     [FactOn("linux")]

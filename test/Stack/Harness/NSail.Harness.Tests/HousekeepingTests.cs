@@ -88,6 +88,20 @@ public sealed class HousekeepingTests : IDisposable
         Assert.Equal("Read,Glob,Grep,Write,Skill,Bash", ClaudeAgent.Loaded(AgentAccess.Walker, ["Bash(.github/qa-mail.sh:*)", "mcp__playwright__browser_click"]));
     }
 
+    // A repository's allow list widens a seat's: the denies are what no repository lifts.
+    [Theory]
+    [InlineData(AgentAccess.Builder)]
+    [InlineData(AgentAccess.Reader)]
+    [InlineData(AgentAccess.Walker)]
+    public void NoSeatReachesTheCodeHostOrPushes(AgentAccess access)
+    {
+        var denied = ClaudeAgent.Disallowed(access).Split(',');
+
+        Assert.Contains("Bash(gh:*)", denied);
+        Assert.Contains("Bash(git push:*)", denied);
+        if (access != AgentAccess.Builder) Assert.Contains("Edit", denied);
+    }
+
     HarnessLoop Loop(params (string Name, CommandOptions? Setup)[] workers)
     {
         var options = new HarnessOptions { WorkRoot = Path.Combine(_root, "work"), Seats = { ["qa"] = new AgentOptions { Prompt = "walk" } } };
