@@ -707,16 +707,28 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   whisper reaches by selector and names off `aria-label` ([actions.md](actions.md)). The copy
   button is icon-only and the vendor's too, and the whisper does not reach it yet: a known gap,
   not a rule.
-- **A `Lazy` lookup draws no adornment.** Its list is what a term answers, so a button offering
-  to open it has no gesture: pressed, it focused the box and opened nothing. What the field is
-  for is said by the word in it — the `Buscar {concept}` placeholder — which reads at every
-  width where a glyph never did. The (x) is a different control and `Clearable` keeps it.
+- **A `Lazy` lookup ends in the lookup glyph, and the glyph is not a button.** Its list is what a
+  term answers, so a press has nothing to open: a button there focused the box and opened
+  nothing. What the glyph says is what the field IS, and it has to say it also when a value is
+  held and the placeholder is gone, or the field reads as a plain text box. It is
+  `NsIcons.LookupSearch` — a magnifier over list lines, never the plain `Search` of a text
+  filter — drawn by the field as a passive end adornment with no name (the label and the
+  placeholder name the field). No screen omits it or swaps it; a search-first lookup without it
+  is a defect.
+- **Every lookup can be emptied, and says how.** The Clear (x) shows while a value is held, on
+  every lookup and `Required` ones included (emptying one is how the form says it is required),
+  and no screen switches it off. The keys are the same everywhere: Esc closes an open list and,
+  pressed again with the list closed, clears the value; a focused lookup holding a value selects
+  its text, so Delete or Backspace empties the box; **emptying the box and leaving it clears the
+  value**, while text typed and not picked goes back to the value held when the box is left. The
+  value is only decided when the box is left or a row is picked, so retyping a new term never
+  un-answers the field halfway.
 - **That placeholder is the posture's own, composed by the field** (`NsAutocomplete`,
   `GetPlaceholder`), so no lookup and no screen writes one to get it: `Lazy` with nothing given
   carries the same prompt the fallback label composes (below), a caller's own `Placeholder` wins,
   and a browsed field carries none — it has the chevron instead. It reads at rest because the
-  vendor floats the label off a placeholder, which is what makes the word an answer to the
-  dropped glyph rather than something the box says only once it has focus.
+  vendor floats the label off a placeholder, so the word is there before the box has focus; once
+  a value is held the glyph is what keeps saying lookup.
 - **A list that holds more answers than it shows says so under its rows.** The list draws the
   first ten rows of what a search answers (the vendor's `MaxItems`, left at its default), and when
   the answer held more, a line under them — `Common.MoreResults`, «Hay más resultados: seguí
