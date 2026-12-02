@@ -701,39 +701,34 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   so names the CLOSED box; `ItemTemplate` draws the option. A figure the operator chooses ON — a
   balance, a count — belongs on the option alone: a field that kept it would go on saying a
   number from whenever it was picked (`ProductVariantLookup`).
-- **Every lookup ends in a magnifying glass** (`NsIcons.Search`), `Lazy` or browsed, and no
-  caller can omit it: it is what tells a lookup from a plain text box at a glance — a field
-  holding its article and no glyph reads as a box to type into. A field that searches without
-  it is a defect.
-- **The end adornment is a button and carries a name** (`AdornmentAriaLabel`): the glass —
-  `Common.Search`, «Buscar»; pressed, it opens the field's list as a press on the box does —
-  and the text field's copy and camera. The glass and the camera are icon-only at every width and
-  the vendor draws them, so they are two of the four faces the whisper reaches by selector and
-  names off `aria-label` ([actions.md](actions.md)). The copy button is icon-only and the
-  vendor's too, and the whisper does not reach it yet: a known gap, not a rule.
-- **The (x) stands while a value is held and never on an empty field**, beside the glass, and
-  no caller decides it: un-answering a lookup is a gesture every lookup owes, a `Required` one
-  included — the form then says the question is unanswered. It is the vendor's clear, named
-  `Mud.MudInput_Clear` («Limpiar»). Pressed, it sets the empty value (`null`, `Guid.Empty`),
-  raises the same `ValueChanged` a pick raises and puts the cursor back in the box, ready for the
-  next term or scan. **Delete or Backspace on a held value clears it in one press, and typing
-  over it replaces it**: the box reads the value's name, and a character taken off or added to a
-  name is no term anybody typed. `ns.js` selects the box's text when one of those keys lands on
-  exactly the held reading (`data-ns-held`, the reading `NsAutocomplete` stamps on its
-  `.ns-lookup-keys` span), so the key's own default action takes the whole reading; the box
-  emptied, by any key, resets the value (`ResetValueOnEmptyText`), and the field clears on the
-  deleting key itself too (`OnBoxKeyDown`). A term being edited keeps its caret. A reader's first
-  character is a typed one, so a scan into a field holding an article selects the article the
-  new code names. `ReadOnly` and `Disabled` draw no (x), stamp no reading and clear on no key.
-  **Esc is not a clearing key**: the first closes the open list and the next is the surface's
-  ([keyboard.md](keyboard.md)), so a filled lookup never stands between a hand and the Esc that
-  leaves a dialog.
-- **A `Lazy` box carries the `Buscar {concept}` placeholder, composed by the field**
-  (`NsAutocomplete`, `GetPlaceholder`), so no lookup and no screen writes one to get it: it says
-  the list waits for a term, which the glass alone does not. `Lazy` with nothing given carries
-  the same prompt the fallback label composes (below), a caller's own `Placeholder` wins, and a
-  browsed field carries none — its list opens on focus. It reads at rest because the vendor
-  floats the label off a placeholder, rather than something the box says only once it has focus.
+- **The end adornment is a button and carries a name** (`AdornmentAriaLabel`): the chevron that
+  opens a browsed lookup's list, and the text field's copy and camera. The chevron and the camera
+  are icon-only at every width and the vendor draws them, so they are two of the four faces the
+  whisper reaches by selector and names off `aria-label` ([actions.md](actions.md)). The copy
+  button is icon-only and the vendor's too, and the whisper does not reach it yet: a known gap,
+  not a rule.
+- **A `Lazy` lookup ends in the lookup glyph, and the glyph is not a button.** Its list is what a
+  term answers, so a press has nothing to open: a button there focused the box and opened
+  nothing. What the glyph says is what the field IS, and it has to say it also when a value is
+  held and the placeholder is gone, or the field reads as a plain text box. It is
+  `NsIcons.LookupSearch` — a magnifier over list lines, never the plain `Search` of a text
+  filter — drawn by the field as a passive end adornment with no name (the label and the
+  placeholder name the field). No screen omits it or swaps it; a search-first lookup without it
+  is a defect.
+- **Every lookup can be emptied, and says how.** The Clear (x) shows while a value is held, on
+  every lookup and `Required` ones included (emptying one is how the form says it is required),
+  and no screen switches it off. The keys are the same everywhere: Esc closes an open list and,
+  pressed again with the list closed, clears the value; a focused lookup holding a value selects
+  its text, so Delete or Backspace empties the box; **emptying the box and leaving it clears the
+  value**, while text typed and not picked goes back to the value held when the box is left. The
+  value is only decided when the box is left or a row is picked, so retyping a new term never
+  un-answers the field halfway.
+- **That placeholder is the posture's own, composed by the field** (`NsAutocomplete`,
+  `GetPlaceholder`), so no lookup and no screen writes one to get it: `Lazy` with nothing given
+  carries the same prompt the fallback label composes (below), a caller's own `Placeholder` wins,
+  and a browsed field carries none — it has the chevron instead. It reads at rest because the
+  vendor floats the label off a placeholder, so the word is there before the box has focus; once
+  a value is held the glyph is what keeps saying lookup.
 - **A list that holds more answers than it shows says so under its rows.** The list draws the
   first ten rows of what a search answers (the vendor's `MaxItems`, left at its default), and when
   the answer held more, a line under them — `Common.MoreResults`, «Hay más resultados: seguí
@@ -777,7 +772,7 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   through the list it came from, and no way out but a click elsewhere. So every pick is marked and
   the open the vendor raises for it is closed. **What keeps that mark off a list somebody wants is
   where it is READ, not when it is taken:** it answers an open as the open LANDS, and every other
-  way of opening a list asks the vendor for a search first — a press on the box, the glass, a
+  way of opening a list asks the vendor for a search first — a press on the box, the chevron, a
   typed term — which drops it. The only open left that can read it is one whose search began
   BEFORE the pick, and that is the one nobody asked for.
 - **A pick the FIELD makes closes the list itself**, the vendor being told nothing but that the
@@ -798,12 +793,12 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   swallowing the open). **The mark stands until the field is used again, and that is what spends
   it** — not the focus it was taken for, so a walk that leaves with the mouse and returns with
   Shift+Tab is refused every time it repeats: the next SEARCH, which every other way of opening a
-  list asks for first — a press on the box, the glass, a typed term — or the next KEY the box
+  list asks for first — a press on the box, the chevron, a typed term — or the next KEY the box
   takes, which is the Tab that carries the cursor out of a field somebody is done with and the
   whole answer after an ENTER pick, where the cursor never left and no refocus was ever coming.
   A key spends it BEFORE the field resolves an Enter of its own (*A SEARCH-FIRST box answers its
   own Enter*, below), or the pick that keystroke makes would spend the mark it just took. Only
-  a pick takes the mark: the (x) and the clearing keys are no pick, and a mark taken there would cost the
+  a pick takes the mark: the (x) hands no cursor back, and a mark taken there would cost the
   empty box it leaves the create entry, which is the only list a `Lazy` field has to show.
 - **The open list is sized by its RESULTS** — floored at the field it drops from, bounded by a
   measure, never capped at the box the field stands in. The vendor caps its popover at the
