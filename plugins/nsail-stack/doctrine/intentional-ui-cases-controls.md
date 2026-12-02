@@ -222,11 +222,11 @@ raises. `Strict` defaults to `true`, so the refocus searches for the TEXT the pi
 the same term, the same single row — as a press on the box would, and a belt that closes "the
 first open after a pick" eats the gesture after an ENTER pick, where the cursor never leaves and
 no refocus is ever coming. `OnInputActivatedAsync` reads `OpenOnFocus` only on the focus path;
-the press, the glass and the debounce after a keystroke each pass `true` of their own. That is
+the press, the chevron and the debounce after a keystroke each pass `true` of their own. That is
 what makes withholding the parameter exact: no other way of opening a list reads it.
 
 **What spends the mark is the box being used again, and it takes two signals because one gesture
-answers for no search.** A search drops it — the press, the glass and the typed term each ask
+answers for no search.** A search drops it — the press, the chevron and the typed term each ask
 for one — and so does any key the input takes (`OnKeyDown`, raised at the end of
 `OnInputKeyDownAsync`): the Tab or Shift+Tab that carries the cursor out of a field somebody has
 finished with, whose return focus would otherwise be the one refused. The key is also the whole
@@ -241,7 +241,7 @@ own mark to, and a mark spent on it would be lost the same way.
 **The mark is held, not spent per focus**, so what is left is bounded and measured: a pick made
 with the mouse, left with the mouse and come back to with Shift+Tab refuses that focus — and
 refuses it again every time that same walk repeats, since no key and no search came in between —
-and the press, the glass or a typed term it is followed by opens the list.
+and the press, the chevron or a typed term it is followed by opens the list.
 
 ## Why a pick the FIELD makes closes the list itself
 

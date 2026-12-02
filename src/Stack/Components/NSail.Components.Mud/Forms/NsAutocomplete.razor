@@ -993,8 +993,11 @@
 
         // The Escape the vendor closes an open list on is its key UP, so an open list is still
         // open here and this key is the list's; with the list closed it clears the held value.
+        // On the next turn (ui/menus.md): the browser reads the span's stop after this returns,
+        // and a value cleared in the same dispatch would let the key reach the surface.
         if (args.Key == "Escape" && !_autocomplete.Open && Clears)
         {
+            await Task.Yield();
             await _autocomplete.ClearAsync();
 
             return;

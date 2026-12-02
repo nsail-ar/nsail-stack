@@ -312,6 +312,32 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
         Assert.Equal(1, _closes);
     }
 
+    /// <summary>The stop is read after the handler returned, so the clear waits for the next
+    /// turn: cleared in the same dispatch, the span would let the Escape reach the region.</summary>
+    [Fact]
+    public async Task AHeldLookupsStop_StillHolds_WhenReadAfterTheHandlerRan()
+    {
+        var cut = Render<EscapeNestHost>(p => p
+            .Add(x => x.Inner, "lookup")
+            .Add(x => x.Held, Gomez)
+            .Add(x => x.Closes, EventCallback.Factory.Create(this, () => _closes++)));
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-ns-held]")), TimeSpan.FromSeconds(5));
+
+        Task dispatch = Task.CompletedTask;
+        string? stops = null;
+        await cut.InvokeAsync(() =>
+        {
+            dispatch = cut.Find("input").KeyDownAsync(Escape);
+            stops = cut.Find(".ns-lookup-keys").GetAttribute("blazor:onkeydown:stoppropagation");
+        });
+        await dispatch;
+
+        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, cut.Instance.Picked), TimeSpan.FromSeconds(5));
+        Assert.Equal("", stops);
+        Assert.Equal(0, _closes);
+    }
+
     /// <summary>Inside a hosted dialog the focused lookup holding a value holds the dialog's
     /// Escape too, and lets it go once the value is cleared.</summary>
     [Fact]
