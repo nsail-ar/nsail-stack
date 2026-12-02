@@ -112,9 +112,13 @@ public class DevJobRunTests : IDisposable
             return Task.FromResult(100 + Opened.Count);
         }
 
+        public List<(int Pr, string Why)> Closed { get; } = [];
+
         public Task ClosePr(int pr, string why, CancellationToken ct = default)
         {
-            throw new NotSupportedException();
+            Closed.Add((pr, why));
+            Open.RemoveAll(p => p.Number == pr);
+            return Task.CompletedTask;
         }
 
         public virtual Task Merge(int pr, string sha, CancellationToken ct = default)
@@ -335,14 +339,15 @@ public class DevJobRunTests : IDisposable
         return board;
     }
 
-    // A seat that commits nothing and ends with one file.
-    sealed class Asking(string file = "ruling.md", string words = "Where does the fix land? 1. the Stack 2. here — I'd pick 1.") : IAgent
+    // A seat that commits nothing and ends with one file, and a close-pr.md beside it when close is given.
+    sealed class Asking(string file = "ruling.md", string words = "Where does the fix land? 1. the Stack 2. here — I'd pick 1.", string? close = null) : IAgent
     {
         public string Driver => "test";
 
         public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
         {
             await File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".voyage", "out", file), words, ct);
+            if (close is not null) await File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".voyage", "out", "close-pr.md"), close, ct);
             return new AgentResult(0, false, null, false, null);
         }
 
@@ -401,6 +406,55 @@ public class DevJobRunTests : IDisposable
         Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
         Assert.Equal("two dead voyages — stalled", third.Summary);
         Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("never written"));
+    }
+
+    [Fact]
+    public async Task AStoryAlreadyOnMainClosesItsPrAndGoesToTheAnalystWithNoVoyageCounted()
+    {
+        await Seed();
+        await Shell.Git(Remote, "update-ref", $"refs/heads/{Story}", "refs/heads/main");
+        Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
+        var board = Board();
+        var head = await RemoteHead(Story);
+
+        var first = await Run(new Asking("done.md", "main ya tiene esto: `3f1c2a9b` (nsail#4601, PR #4688); cierro #7", "7\nSuperseded by PR #4688."), board, new Lines(), item: Round(head));
+        var second = await Run(new Asking("done.md", "main still has it."), board, new Lines());
+        var third = await Run(new Asking("done.md", "main still has it, once more."), board, new Lines());
+
+        Assert.Equal("Reanalyze", first.Event);
+        Assert.False(first.Failed);
+        Assert.Equal([7], Repo.Closed.Select(c => c.Pr));
+        Assert.Contains("Superseded by PR #4688.", Repo.Closed[0].Why);
+        Assert.Equal("Reanalyze", second.Event);
+        Assert.Equal("Reanalyze", third.Event);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("main ya tiene esto: `3f1c2a9b`"));
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body));
+    }
+
+    [Fact]
+    public async Task ACloseThatNamesAPrNotTheStorysOwnIsRefusedOutLoud()
+    {
+        await Seed();
+        Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
+        var board = Board();
+
+        await Run(new Asking("done.md", "main has it.", "9\nSuperseded."), board, new Lines());
+
+        Assert.Empty(Repo.Closed);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("PR #9, which is not a PR of this story"));
+    }
+
+    [Fact]
+    public async Task ADoneOnAStoryWhoseOwnMergeIsOnMainLands()
+    {
+        await Seed();
+        var board = Board();
+        Repo.Merged.Add(new PrRef(7, "done", Story, DateTimeOffset.UtcNow.AddDays(-1), "acme/app"));
+
+        var outcome = await Run(new Asking("done.md", "main has it."), board, new Lines());
+
+        Assert.Equal("Landed", outcome.Event);
     }
 
     [Fact]

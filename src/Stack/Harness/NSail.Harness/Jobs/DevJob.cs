@@ -469,6 +469,15 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new Ending("needs a change in another repository first — to the analyst", "Reanalyze");
         }
 
+        // A story whose work another story's merge already put on main is the builder's claim, which the analyst's
+        // `done` checks against main: never a voyage, whatever was open when the round started.
+        if (Out("done.md") is { Length: > 0 } done)
+        {
+            if (await NothingToBuild(done) is { } landed) return landed;
+            await board.Comment(n, JobContext.Signed(done, Seat));
+            return new Ending("its work is already on main — to the analyst", "Reanalyze");
+        }
+
         if (Out("ruling.md") is { Length: > 0 } question)
         {
             if (await NothingToBuild(question) is { } landed) return landed;
