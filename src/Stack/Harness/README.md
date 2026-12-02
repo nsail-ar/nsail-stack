@@ -134,6 +134,11 @@ the files it leaves.
     a pinned repository's once the pin holds them — and it is analyzed against that tree. A story sends its
     parts once: a second `elsewhere` since a hand last lifted a hold counts as a death. Never on a release
     red; a `stalled` story's analysis may end it, and the `Elsewhere` event takes `stalled` off.
+  - An analyst whose `telemetry` story is causeless (a one-off error that did not recur since) ends it with
+    `VERDICT: closed`: its `comment.md` says what it read — the error's occurrences and that nothing recurred since —
+    and the story is closed as completed (the `Closed` event), never as not planned, so the watch files it again if
+    the error returns. On a story without `telemetry` the verdict is refused (`ClosedNotTelemetry`) and counts as an
+    analysis with no verdict.
   - An analyst whose story cannot be proven by a walk, and that nothing it could add to the story would make
     walkable, ends it with `VERDICT: unwalkable` and says in `comment.md` what is missing: the story takes
     `unwalkable` where it stands (the `Unwalkable` event) and waits for a hand, as a walk that found the same

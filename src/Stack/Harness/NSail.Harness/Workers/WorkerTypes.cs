@@ -72,15 +72,17 @@ public static class WorkerTypes
         // for a hand to provide what is missing, and asks nobody a question. Either way a stalled
         // story's analysis ends its stall. Split: filed again as parts under it, which are what is built.
         // Elsewhere: its parts in other repositories are filed first, and it waits for them blocked.
+        // Closed: a `telemetry` story whose error did not recur, closed as completed — the watch files it again.
         ["Analyze"] = new("Analyze", WorkKind.Analyze, true, true,
             new FilterOptions { Status = Stages.Analyze, SubIssues = "0", Pr = "none", Labels = Holds },
-            [.. WorkerType.BaseEvents, "Ready", "Ruling", "Unwalkable", "Done", "Split", "Elsewhere"],
+            [.. WorkerType.BaseEvents, "Ready", "Ruling", "Unwalkable", "Done", "Closed", "Split", "Elsewhere"],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 ["Ready"] = [MoveTo(Stages.Ready), Remove(Labels.Stalled)],
                 ["Ruling"] = [Add(Labels.Ruling), Remove(Labels.Stalled)],
                 ["Unwalkable"] = [Add(Labels.Unwalkable), Remove(Labels.Stalled)],
                 ["Done"] = [MoveTo(Stages.Merged), Remove(Labels.Stalled)],
+                ["Closed"] = [MoveTo(Stages.Closed), Remove(Labels.Stalled), Close()],
                 ["Split"] = [MoveTo(Stages.Backlog)],
                 ["Elsewhere"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
             }, Minutes: 45),
