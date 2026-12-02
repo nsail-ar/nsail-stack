@@ -74,6 +74,14 @@ public sealed class HarnessTexts
     public string GateConflict { get; set; } = "the head does not merge with `main`: there are conflicts. The next round brings `main` in and resolves them.";
     public string GateBroke { get; set; } = "the gate broke on infrastructure, not on this PR ({error}). The head is gated again after a short wait.";
 
+    public string BumpOwns { get; set; } = "This story owns the adaptation";
+    public string BumpRedTitle { get; set; } = "fix: the default branch builds at {repo} {ref}";
+    public string BumpRedStory { get; set; } = "Every release of {repo} waits on this one: the first comment says what is red.";
+    public string BumpRed { get; set; } = "{repo} `{ref}` is released, but the gate is red at it on PR #{pr}, so the pin did not move. {owns}: its PR moves the pin in `{file}` to this version or a newer one together with it.\n\n```\n{failed}\n```";
+    public string BumpRedClosed { get; set; } = "Red at `{sha}`: closed, and the red went to {owners}, whose PR moves the pin together with the adaptation.";
+    public string BumpBehind { get; set; } = "`{file}` on `main` pins `{at}` already, at or past `{version}`: nothing to move.";
+    public string BumpConflict { get; set; } = "The pin does not merge with `main`: closed. The next release of {repo} opens it again.";
+
     public string SuiteRedTitle { get; set; } = "Regression red on main ({product})";
     public string SuiteRed { get; set; } = "**{product}**'s suite went {why} on `{sha}` ({where}).\n\n**What went red:**\n```\n{failed}\n```\n\nThe run's log and evidence: `{log}` on {machine}.";
     public string MainRedTitle { get; set; } = "CI red on main";

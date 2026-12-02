@@ -24,7 +24,7 @@ public sealed record WorkItem(WorkKind Kind, int? Story, int? Pr, string Tier, s
             WorkKind.Ship => $"ship {Tag}",
             WorkKind.Watch => $"watch {Worker}",
             WorkKind.Review => $"review PR #{Pr} (story #{Story})",
-            WorkKind.Gate => $"gate PR #{Pr} (story #{Story})",
+            WorkKind.Gate => Story is null ? $"gate PR #{Pr} ({Why})" : $"gate PR #{Pr} (story #{Story})",
             WorkKind.Main => $"gate main at {Sha?[..Math.Min(8, Sha.Length)]}",
             WorkKind.Qa => Story is { } s ? $"qa #{s}" : "qa drain",
             _ => $"{Kind.ToString().ToLowerInvariant()} #{Story} ({Why})",

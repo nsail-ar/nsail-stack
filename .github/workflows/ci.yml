@@ -212,14 +212,16 @@ jobs:
           git push origin "v$VERSION"
 
       # The monorepo pins the version every restore takes (its Directory.Build.props), and
-      # this is the one hand that moves it: a complete release reaches every kit and app with
-      # nobody bumping anything. The monorepo is restored and compiled at the new version
-      # first, so a bump never turns its main red. A restore that fails is the feed's or its
-      # token's, and reds this run. A compile that fails is the code's: the bump is not pushed,
-      # and the monorepo story that owns the adaptation is told, whose PR moves the pin together
-      # with it. Never the Stack story alone: nobody builds there for the monorepo, and every
-      # later release would pile up behind a comment. Only forward: a slower run, or a PR that
-      # moved the pin already, is left alone.
+      # this is the one hand that offers to move it: a complete release reaches every kit and app
+      # with nobody bumping anything. The monorepo is restored and compiled at the new version
+      # first. A restore that fails is the feed's or its token's, and reds this run. A compile that
+      # fails is the code's: no bump is offered, and the monorepo story that owns the adaptation is
+      # told, whose PR moves the pin together with it. Never the Stack story alone: nobody builds
+      # there for the monorepo, and every later release would pile up behind a comment. A compile
+      # that passes opens the bump as a PR, `stack/v<version>`, never a push to main: the monorepo's
+      # Harness gates it like any PR, lands it green with no read, and sends a red to the story that
+      # owns the adaptation the same way. Only forward: a slower run, a newer bump already open, or a
+      # PR that moved the pin already, is left alone; an older bump still open is closed.
       - name: Bump the monorepo
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
@@ -232,15 +234,11 @@ jobs:
           cd mono
           git config user.name "release"
           git config user.email "release@nsail.ar"
-          behind() {
-            current=$(sed -n 's:.*<NSailStackVersion>\(.*\)</NSailStackVersion>.*:\1:p' Directory.Build.props)
-            [ "$current" != "$VERSION" ] && [ "$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -1)" = "$VERSION" ]
-          }
-          move() {
-            sed -i "s:<NSailStackVersion>$current</NSailStackVersion>:<NSailStackVersion>$VERSION</NSailStackVersion>:" Directory.Build.props
-          }
-          behind || { echo "the monorepo is at $current already - nothing to move"; exit 0; }
-          move
+          current=$(sed -n 's:.*<NSailStackVersion>\(.*\)</NSailStackVersion>.*:\1:p' Directory.Build.props)
+          if [ "$current" = "$VERSION" ] || [ "$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
+            echo "the monorepo is at $current already - nothing to move"; exit 0
+          fi
+          sed -i "s:<NSailStackVersion>$current</NSailStackVersion>:<NSailStackVersion>$VERSION</NSailStackVersion>:" Directory.Build.props
           if ! dotnet restore NSail.sln --no-http-cache -p:NuGetAudit=false > ../mono-restore.log 2>&1; then
             tail -30 ../mono-restore.log
             echo "::error::the monorepo does not restore at v$VERSION - the feed or its token, not the code"
@@ -249,11 +247,12 @@ jobs:
           if ! dotnet build NSail.sln --configuration Release --no-restore > ../mono-build.log 2>&1; then
             FAILED=$(grep -E ': error [A-Z]+[0-9]+:' ../mono-build.log | sed 's:^.*/mono/::; s: \[.*$::' | sort -u | head -20 || true)
             [ -n "$FAILED" ] || FAILED=$(tail -20 ../mono-build.log)
-            echo "::warning::the monorepo does not compile at v$VERSION - the bump is not pushed"
+            echo "::warning::the monorepo does not compile at v$VERSION - no bump is offered"
             echo "$FAILED"
-            printf 'Stack `v%s` is released, but the monorepo does not compile at it, so the bump was not pushed. This story owns the adaptation: its PR moves `NSailStackVersion` to this version or a newer one together with it.\n\n```\n%s\n```\n' "$VERSION" "$FAILED" > ../bump-red.md
+            printf 'Stack `v%s` is released, but the monorepo does not compile at it, so no bump was offered. This story owns the adaptation: its PR moves `NSailStackVersion` to this version or a newer one together with it.\n\n```\n%s\n```\n' "$VERSION" "$FAILED" > ../bump-red.md
             # The owner: the open monorepo stories the releasing story blocks; else the one an
-            # earlier red bump named, still open; else a new story, first in Ready.
+            # earlier red bump named, still open; else a new story, first in Ready. The Harness
+            # sends a red gate of a bump the same way, in the same words.
             OWNERS=""
             if [ -n "$STORY" ]; then
               OWNERS=$(gh api "repos/nsail-ar/nsail/issues/$STORY/dependencies/blocking" \
@@ -261,14 +260,14 @@ jobs:
             fi
             if [ -z "$OWNERS" ]; then
               OWNERS=$(gh issue list -R nsail-ar/nsail --state open --limit 5 --json number,labels \
-                --search '"so the bump was not pushed. This story owns the adaptation" in:comments' \
+                --search '"This story owns the adaptation" in:comments' \
                 --jq '.[] | select([.labels[].name] | index("area:stack") | not) | .number' || true)
             fi
             if [ -n "$OWNERS" ]; then
               for owner in $OWNERS; do gh issue comment "$owner" -R nsail-ar/nsail --body-file ../bump-red.md; done
             else
               URL=$(gh issue create -R nsail-ar/nsail --label p1 \
-                --title "fix: the monorepo compiles at the Stack v$VERSION" --body "Every Stack release waits on this one: the first comment says what does not compile.")
+                --title "fix: the monorepo builds at the Stack v$VERSION" --body "Every Stack release waits on this one: the first comment says what is red.")
               ITEM=$(gh project item-add 1 --owner nsail-ar --url "$URL" --format json --jq .id)
               PROJECT=$(gh project view 1 --owner nsail-ar --format json --jq .id)
               FIELD=$(gh project field-list 1 --owner nsail-ar --format json --jq '.fields[] | select(.name == "Status")')
@@ -279,15 +278,25 @@ jobs:
             fi
             exit 0
           fi
-          for attempt in 1 2 3 4 5; do
-            git fetch --quiet origin main && git reset --quiet --hard origin/main
-            behind || { echo "the monorepo is at $current already - nothing to move"; exit 0; }
-            move
+          BRANCH="stack/v$VERSION"
+          OPEN=$(gh pr list -R nsail-ar/nsail --state open --limit 50 --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("stack/v")) | "\(.number) \(.headRefName | ltrimstr("stack/v"))"')
+          NEWEST=$(printf '%s\n%s\n' "$VERSION" "$(cut -d' ' -f2 <<< "$OPEN")" | sed '/^$/d' | sort -V | tail -1)
+          if [ "$NEWEST" != "$VERSION" ]; then
+            echo "a bump to $NEWEST is open already - nothing to offer"; exit 0
+          fi
+          if ! grep -q " $VERSION\$" <<< "$OPEN"; then
+            git checkout --quiet -b "$BRANCH"
             git commit --quiet -m "stack: v$VERSION" -- Directory.Build.props
-            git push --quiet origin HEAD:main && { echo "the monorepo moved $current -> $VERSION"; exit 0; }
-            sleep $((attempt * 5))
-          done
-          echo "::error::could not push the bump to v$VERSION after 5 attempts"; exit 1
+            git push --quiet --force origin "HEAD:refs/heads/$BRANCH"
+            printf 'Stack `v%s`, which the monorepo compiles at. The Harness gates it: green, it lands with no read; red, it is closed and what failed goes to the story that owns the adaptation.\n' "$VERSION" > ../bump-pr.md
+            [ -z "$STORY" ] || printf '\nStory: nsail#%s.\n' "$STORY" >> ../bump-pr.md
+            gh pr create -R nsail-ar/nsail --base main --head "$BRANCH" --title "stack: v$VERSION" --body-file ../bump-pr.md
+          fi
+          while read -r number version; do
+            [ -n "$number" ] && [ "$version" != "$VERSION" ] || continue
+            gh pr close "$number" -R nsail-ar/nsail --delete-branch --comment "Superseded by the bump to \`v$VERSION\`."
+          done <<< "$OPEN"
 
   # The public shelf. A version goes to nuget.org and npm once a product has released on it:
   # on the schedule, the version the monorepo's newest release pins; dispatched, the one asked

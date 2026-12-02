@@ -203,7 +203,7 @@ public class DevJobRunTests : IDisposable
             throw new NotSupportedException();
         }
 
-        public Task<string?> FileAt(string path, string reference, CancellationToken ct = default)
+        public virtual Task<string?> FileAt(string path, string reference, CancellationToken ct = default)
         {
             throw new NotSupportedException();
         }

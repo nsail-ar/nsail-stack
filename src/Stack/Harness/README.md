@@ -70,7 +70,13 @@ the files it leaves.
     main's gate has not judged it. A story it blocks is held only until a release of that repository
     holds the merge (the newest tag named like the pin's ref, `SnapshotReader.ReadAwaitingRelease`),
     not until the pin does: the dependent is often the adaptation the pin cannot move without, so its
-    PR moves the pin.
+    PR moves the pin. A pin's `Branch` (`stack/v{version}`) is the head of the PR that repository's release
+    opens to move the pin (`PinBumps`): the first Verify worker gates it like a story's, with no story
+    behind it, and its job lands a green one with no read, closes a red one and sends what failed to the
+    story that owns the adaptation — the open stories the released story (`{key}#{n}` in the PR's body)
+    blocks, else the ones an earlier red pin went to (`Texts:BumpOwns` in a comment, still being built),
+    else a new p1 in Ready (`Texts:BumpRedTitle`). One main has caught up with, or that no longer merges
+    with it, is closed. Main never takes a pin its gate found red.
     A story's merged PRs are read off the repository's own list of merged PRs, whole once and then
     only what changed since (never the search index, whose budget every job on the token shares).
     A PR no gate judges (another repository's, or any with no Verify worker) whose red CI failed only
@@ -260,14 +266,15 @@ the files it leaves.
     query answered 2xx with a body that is not a GraphQL answer (empty, not a JSON object, or `errors` that
     are not a list of objects with a `message`) or with `errors` whose first message is one of GitHub's for a
     query it cut on time (its 502 in a 200), or a read whose connection is lost before its answer
-    arrives whole; one still failing throws with its status, any other `errors` answer throws at once, and a write or a mutation is never sent again on
-    any of those. Any other refusal throws at once, and an upload is sent once whatever it is answered. A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
+    arrives whole; one still failing throws with its status, any other `errors` answer throws at once. A read
+    nothing answers within the client's timeout is sent once more, at once, as each send costs the whole
+    timeout. A write or a mutation is never sent again on any of those. Any other refusal throws at once, and an upload is sent once whatever it is answered. A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
     at least `MinLimitBackoff` and up to `MaxLimitBackoff`, and a wake (a job's end, the API) does not end the
     hold; outside one, a wake runs the next pass at once. Every GitHub REST read is sent with the ETag of its last answer: one that has not
     moved comes back 304, which GitHub does not count against the token's rate limit, so a pass over an
     unchanged board bills no REST call (`PassBudgetTests`). A full page kept with no next link is read again
     without its ETag, as items appended behind it leave its answer unchanged. A call nothing answers
-    within the client's timeout throws `ProviderTimeoutException`, a `ProviderException` with no status,
+    within the client's timeout on its last send (a read's second) throws `ProviderTimeoutException`, a `ProviderException` with no status,
     never a cancellation: only the caller's own token is a stop. A call whose connection is lost on its
     last attempt (a write's only one, an upload's) throws `ProviderTransportException`, likewise with no
     status. The OpenObserve source's search keeps both, after sending the search once more: a watch whose log

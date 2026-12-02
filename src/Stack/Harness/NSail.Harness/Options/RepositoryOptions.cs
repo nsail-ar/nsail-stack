@@ -34,4 +34,9 @@ public sealed class PinOptions
     public string File { get; set; } = "";
     public string Pattern { get; set; } = "";
     public string Ref { get; set; } = "{version}";
+
+    // The head (`stack/v{version}`) of the PR this repository's release opens in the default one to move
+    // the pin: the gate judges it, a green one lands with no read, and a red one goes to the story that
+    // owns the adaptation (PinBumps). None: the pin moves by no PR of the harness's.
+    public string? Branch { get; set; }
 }

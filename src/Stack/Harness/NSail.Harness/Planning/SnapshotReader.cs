@@ -23,8 +23,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var flight = own with { ReleaseWorkflows = own.ReleaseWorkflows.Union(running.Where(Release)).ToHashSet() };
         var issues = (await board.Stories(ct)).ToList();
         var prs = new List<StoryPr>();
+        var bumps = new List<PinBump>();
         var main = await home.Head(home.DefaultBranch, ct);
-        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct));
+        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps));
         var releases = await home.Releases(ct);
         var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct);
         return new BoardSnapshot(issues, prs, flight, candidates, null, releases.FirstOrDefault()?.PublishedAt,
@@ -32,6 +33,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         {
             LockHolders = await locks.Holders(ct),
             MainSha = main,
+            Bumps = bumps,
             MergedStories = await ReadMerged(issues, prs, flight, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct),
@@ -119,7 +121,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return options.Releases.Any(r => r.Workflow == workflow);
     }
 
-    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct)
+    // A pin's PR (PinOptions.Branch) names no story: it goes to bumps, read only where the gate judges.
+    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null)
     {
         var home = repo == repos.Default;
         var result = new List<StoryPr>();
@@ -133,7 +136,14 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         foreach (var pr in open)
         {
             if (!IsCrews(pr, repo)) continue;
-            if (_names.StoryOf(pr.Title, pr.Head) is not { } story) continue;
+            if (_names.StoryOf(pr.Title, pr.Head) is not { } story)
+            {
+                if (bumps is not null && home && options.Gate && repos.BumpOf(pr.Head) is { } bump)
+                {
+                    bumps.Add(new PinBump(pr.Number, pr.Sha, bump.Version, Markers.GateAt(await Bodies(repo, pr, ct), pr.Sha, main), pr.Ci == CiState.Conflict));
+                }
+                continue;
+            }
             // A red the CI decides (no gate judges this repository) that main's own newest CI shares is no round.
             var shared = false;
             if (pr.Ci == CiState.Red && !(home && options.Gate))

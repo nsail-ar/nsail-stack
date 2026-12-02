@@ -32,13 +32,40 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         var pr = await ctx.Repo.Pr(prNumber, ct);
         if (!pr.Open) return new JobOutcome($"PR #{prNumber} is not open", Idle: true);
         var sha = pr.HeadSha;
-        // The plan read the thread before this job held the story: another harness may have judged the head since.
-        if (Markers.VerdictAt(await Bodies(prNumber, ct), sha) is { } said)
+        // A pin's PR: one main has caught up with, or that no longer merges with it, is closed; a verdict
+        // at its head, found or given here, is what lands it or sends its red on.
+        var bump = Item.Story is null ? ctx.Repos.BumpOf(pr.HeadRef) : null;
+        var pins = new PinBumps(ctx);
+        if (bump is { } stale)
         {
+            if (await pins.PinnedAt(stale.Pin, stale.Version, ct) is { } at)
+            {
+                return await pins.Close(pr, HarnessTexts.Fill(ctx.Texts.BumpBehind, ("file", stale.Pin.File), ("at", at), ("version", stale.Version)), $"main pins {at} already", ct);
+            }
+            if (pr.Conflicting)
+            {
+                return await pins.Close(pr, HarnessTexts.Fill(ctx.Texts.BumpConflict, ("repo", stale.Repository.Split('/')[^1])), "does not merge with main", ct);
+            }
+        }
+        // The plan read the thread before this job held the story: another harness may have judged the head since.
+        var bodies = await Bodies(prNumber, ct);
+        if (Markers.VerdictAt(bodies, sha) is { } said)
+        {
+            if (bump is { } judged) return await pins.Land(pr, judged, said, bodies, log, ct);
             log.LogInformation("PR #{Pr}: {Said} at {Sha} already — no gate", prNumber, said, sha[..8]);
             return new JobOutcome($"{said.ToString().ToLowerInvariant()} at {sha[..8]} already — no gate", Idle: true);
         }
 
+        var outcome = await Judged(prNumber, sha, slot, logPath, log, ct);
+        if (bump is { } gated && !outcome.Idle && await Bodies(prNumber, ct) is var now && Markers.VerdictAt(now, sha) is { } verdict)
+        {
+            return await pins.Land(pr, gated, verdict, now, log, ct);
+        }
+        return outcome;
+    }
+
+    async Task<JobOutcome> Judged(int prNumber, string sha, int slot, string logPath, ILogger log, CancellationToken ct)
+    {
         try
         {
             return await Gate(prNumber, sha, slot, logPath, log, ct);
