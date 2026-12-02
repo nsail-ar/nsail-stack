@@ -100,6 +100,20 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
         Assert.DoesNotContain(NsIcons.Search.Markup, glyph, StringComparison.Ordinal);
     }
 
+    // No screen omits or swaps the glyph, the chevron or the (x): the field takes no parameter
+    // that could.
+    [Fact]
+    public void NoCallerCanSwitchTheFieldsEndControls()
+    {
+        var parameters = typeof(NsAutocomplete<SelectRef, Guid>).GetProperties()
+            .Where(property => property.IsDefined(typeof(Microsoft.AspNetCore.Components.ParameterAttribute), true))
+            .Select(property => property.Name)
+            .ToList();
+
+        Assert.NotEmpty(parameters);
+        Assert.DoesNotContain(parameters, name => name == "Clearable" || name.StartsWith("Adornment", StringComparison.Ordinal) || name.EndsWith("Icon", StringComparison.Ordinal));
+    }
+
     // A browsed lookup keeps its chevron and draws no glyph over it.
     [Fact]
     public void ABrowsedLookupDrawsNoLookupGlyph()
