@@ -301,10 +301,12 @@ public class AnalyzeJobRunTests : IDisposable
     [Fact]
     public async Task ACauselessTelemetryStoryEndsClosedAsCompleted()
     {
-        var (_, outcome) = await Run(new Analyst(null, "closed"), "telemetry(acme): boom", Labels.Telemetry);
+        var (board, outcome) = await Run(new Analyst(null, "closed"), "telemetry(acme): boom", Labels.Telemetry);
 
         Assert.Equal("Closed", outcome.Event);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Claim, Done, Readers.", StringComparison.Ordinal));
         Assert.Contains(WorkerTypes.All["Analyze"].Defaults["Closed"], a => a.Close is true);
+        Assert.Contains(WorkerTypes.All["Analyze"].Defaults["Closed"], a => a.MoveTo == Stages.Closed);
     }
 
     [Fact]
@@ -315,6 +317,8 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.NotEqual("Closed", outcome.Event);
         Assert.True(outcome.Failed);
         Assert.Null(board.Cards[1].ClosedAt);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(new HarnessTexts().ClosedNotTelemetry, StringComparison.Ordinal));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("Claim, Done, Readers.", StringComparison.Ordinal));
     }
 
     [Fact]
