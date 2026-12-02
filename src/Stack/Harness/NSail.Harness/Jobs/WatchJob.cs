@@ -115,8 +115,6 @@ public sealed class WatchJob(WorkItem item, JobContext ctx, WatchState state) : 
     string? AreaOf(string service, IReadOnlyDictionary<string, string> areas)
     {
         if (areas.TryGetValue(service, out var area)) return area;
-        return ctx.Options.Products.Values
-            .FirstOrDefault(p => string.Equals(p.Name, service, StringComparison.OrdinalIgnoreCase))?.Labels
-            .FirstOrDefault(l => l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal));
+        return Labels.AreaOf(ctx.Options.Products.Values, service);
     }
 }

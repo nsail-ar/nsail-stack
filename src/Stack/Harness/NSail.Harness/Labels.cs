@@ -47,6 +47,14 @@ public static class Labels
     // A story's product area: `area:{name}`.
     public const string AreaPrefix = "area:";
 
+    // The area label of the product of this name (Harness:Products), case-insensitive: none when no
+    // product carries the name or the product wears no area.
+    public static string? AreaOf(IEnumerable<ProductOptions> products, string name)
+    {
+        return products.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))?.Labels
+            .FirstOrDefault(l => l.StartsWith(AreaPrefix, StringComparison.Ordinal));
+    }
+
     // What a seat's labels.txt never sets: the machine's locks and holds, and a hand's priority.
     public static readonly string[] SeatForbidden = [Claimed, Review, Analyzing, Walking, Ruling, Stalled, Blocked, Hand, Unwalkable, P1, AllowProtected, Screened];
 

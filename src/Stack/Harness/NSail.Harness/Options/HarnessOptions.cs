@@ -102,7 +102,8 @@ public sealed class HarnessOptions
     public Dictionary<string, ProductOptions> Products { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     // The labels a story the harness files for a red main or a red suite is born with (the planner
-    // already puts it first by its title). Lists start empty: configuration appends to a default.
+    // already puts it first by its title); a red suite's also wears the area of the Products entry of
+    // its name. Lists start empty: configuration appends to a default.
     public List<string> RedLabels { get; set; } = [];
 
     // Paths a builder's commits may not touch: CI runs them with the repository's secrets before any
