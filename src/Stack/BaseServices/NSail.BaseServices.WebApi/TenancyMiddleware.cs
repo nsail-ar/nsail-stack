@@ -68,18 +68,23 @@ public sealed class TenancyMiddleware : IMiddleware
 
         services.GetRequiredService<ResolvedTenancyProvider>().Enter(tenant);
 
+        // The first touch is the tenant's work, not this caller's: on the request's abort token a
+        // reload mid-touch cancels a step's transaction in flight. It ends only with the host,
+        // so a touch in progress never holds a shutdown.
+        var stopping = services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+
         // Only a per-tenant connection has a database of its own to bring up to the chain; a
         // shared one was migrated at startup like any install's.
         if (services.GetService<TenantMigrator>() is { } migrator)
         {
-            await migrator.MigrateCurrent(context.RequestAborted);
+            await migrator.MigrateCurrent(stopping);
         }
 
         // And the shared one's own first touch: the schema is already there, what a new slug
         // has none of is rows.
         if (services.GetService<TenantBootstrap>() is { } bootstrap)
         {
-            await bootstrap.TouchCurrent(context.RequestAborted);
+            await bootstrap.TouchCurrent(stopping);
         }
 
         await next(context);
