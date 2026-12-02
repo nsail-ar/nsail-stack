@@ -20,6 +20,18 @@ public sealed class BrowserCheckTests : IDisposable
     readonly List<(string File, IReadOnlyList<string> Args, string Dir, IDictionary<string, string> Env, string? RunAs, CancellationToken Ct)> _runs = [];
     readonly Queue<ShellResult> _answers = new();
 
+    // What the library's `install chromium` answers, in order; one with none queued succeeds.
+    readonly Queue<ShellResult> _installs = new();
+
+    IEnumerable<IReadOnlyList<string>> Installs => _runs.Where(r => Installing(r.Args)).Select(r => r.Args);
+
+    IEnumerable<IReadOnlyList<string>> Launches => _runs.Where(r => !Installing(r.Args)).Select(r => r.Args);
+
+    static bool Installing(IReadOnlyList<string> args)
+    {
+        return args is [.., "install", "chromium"];
+    }
+
     public void Dispose()
     {
         Directory.Delete(_root, true);
@@ -53,6 +65,7 @@ public sealed class BrowserCheckTests : IDisposable
             Run = (file, args, dir, env, runAs, ct) =>
             {
                 _runs.Add((file, args, dir, env, runAs, ct));
+                if (Installing(args)) return Task.FromResult(_installs.TryDequeue(out var installed) ? installed : new ShellResult(0, "", false));
                 File.WriteAllBytes(args[^1], []);
                 if (_throws is { } e) throw e;
                 return Task.FromResult(_answers.Dequeue());
@@ -67,11 +80,83 @@ public sealed class BrowserCheckTests : IDisposable
             : new ShellResult(1, $"Navigating to about:blank\n{Died}\n╔════╗\n║ Looks like Playwright was just installed ║\n╚════╝\n", false);
     }
 
+    // A launch that fails before and after the revision is brought: the browser is there and does not start.
+    void Fails()
+    {
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(Launch(ok: false));
+    }
+
+    // Playwright's answer when the seat's cache lacks the revision the library wants.
+    static ShellResult Missing()
+    {
+        return new ShellResult(1, "Navigating to about:blank\nExecutable doesn't exist at /home/seat/.cache/ms-playwright/chromium_headless_shell-1200/chrome-linux/headless_shell\n╔════╗\n║ Looks like Playwright was just installed or updated. ║\n╚════╝\n", false);
+    }
+
+    [Fact]
+    public async Task ARevisionTheSeatsCacheLacksIsBroughtAsTheSeatThroughTheSlotsLibraryAndTheSlotIsOk()
+    {
+        var bin = Built(1);
+        Built(2);
+        foreach (var _ in new[] { 1, 2 })
+        {
+            _answers.Enqueue(Missing());
+            _answers.Enqueue(Launch(ok: true));
+        }
+        var check = Check();
+
+        Assert.Equal(SlotBrowser.Ok, (await check.Check(1)).State);
+        Assert.Equal(SlotBrowser.Ok, (await check.Check(2)).State);
+        check.ReportMachine();
+
+        Assert.Null(check.MachineFailure);
+        Assert.Empty(_log.Errors);
+        Assert.True(await check.Usable(1));
+        var install = _runs[1];
+        Assert.Equal(["install", "chromium"], install.Args.TakeLast(2));
+        Assert.Equal("dotnet", install.File);
+        Assert.Equal("seat", install.RunAs);
+        Assert.Equal(bin, install.Env["PLAYWRIGHT_DRIVER_SEARCH_PATH"]);
+        Assert.Contains(Path.Combine(bin, "Microsoft.Playwright.dll"), install.Args);
+        Assert.Contains(Path.Combine(bin, "App.E2E.runtimeconfig.json"), install.Args);
+        Assert.Equal(2, Installs.Count());
+        Assert.Equal(4, Launches.Count());
+    }
+
+    [Fact]
+    public async Task ARevisionThatCannotBeBroughtFailsTheSlotWithTheInstallsLastLinesLoggedOnce()
+    {
+        Built(4);
+        _answers.Enqueue(Missing());
+        _installs.Enqueue(new ShellResult(1, "Downloading Chromium\nError: getaddrinfo EAI_AGAIN cdn.playwright.dev\n", false));
+        var check = Check();
+
+        var result = await check.Check(4);
+        check.ReportMachine();
+
+        Assert.Equal(SlotBrowser.Failed, result.State);
+        Assert.Equal("install chromium: exit 1: Downloading Chromium | Error: getaddrinfo EAI_AGAIN cdn.playwright.dev", result.Error);
+        Assert.Single(_log.Errors, e => e.Contains("EAI_AGAIN", StringComparison.Ordinal) && e.Contains("slot 4", StringComparison.Ordinal));
+        Assert.Single(_log.Errors, e => e.Contains("every slot", StringComparison.Ordinal));
+        Assert.Single(Launches);
+    }
+
+    [Fact]
+    public async Task ARevisionAlreadyInTheCacheDownloadsNothingAndTheVerdictIsTheLaunchs()
+    {
+        Built(4);
+        _answers.Enqueue(Launch(ok: true));
+
+        Assert.Equal(SlotBrowser.Ok, (await Check().Check(4)).State);
+        Assert.Empty(Installs);
+        Assert.Single(_runs);
+    }
+
     [Fact]
     public async Task AFailedLaunchMarksTheSlotFailedWithItsLastLinesRunAsTheSeatThroughTheSlotsLibrary()
     {
         var bin = Built(4);
-        _answers.Enqueue(Launch(ok: false));
+        Fails();
 
         var check = Check();
         var result = await check.Check(4);
@@ -80,8 +165,12 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Contains(Died, result.Error, StringComparison.Ordinal);
         Assert.DoesNotContain("Looks like", result.Error, StringComparison.Ordinal);
         Assert.True(check.Failed(4));
+        Assert.Single(_log.Errors);
 
-        var run = Assert.Single(_runs);
+        // Launched, the revision brought (nothing to download), launched again: the verdict is the launch's.
+        Assert.Equal(3, _runs.Count);
+        Assert.Single(Installs);
+        var run = _runs[^1];
         Assert.Equal("dotnet", run.File);
         Assert.Equal("seat", run.RunAs);
         Assert.Equal("1", run.Env["SEAT_ONLY"]);
@@ -102,7 +191,7 @@ public sealed class BrowserCheckTests : IDisposable
         switch (end)
         {
             case "passed": _answers.Enqueue(Launch(ok: true)); break;
-            case "failed": _answers.Enqueue(Launch(ok: false)); break;
+            case "failed": Fails(); break;
             case "dotnet did not start": _throws = new System.ComponentModel.Win32Exception("no dotnet"); break;
             default: _throws = new OperationCanceledException(); break;
         }
@@ -115,7 +204,7 @@ public sealed class BrowserCheckTests : IDisposable
         {
         }
 
-        var capture = Assert.Single(_runs).Args[^1];
+        var capture = Launches.First()[^1];
         Assert.Equal(".png", Path.GetExtension(capture));
         Assert.Equal(Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar), Path.GetDirectoryName(capture));
         Assert.False(File.Exists(capture));
@@ -127,7 +216,7 @@ public sealed class BrowserCheckTests : IDisposable
         foreach (var n in new[] { 1, 2, 3 })
         {
             Built(n);
-            _answers.Enqueue(Launch(ok: false));
+            Fails();
         }
         var check = Check();
         foreach (var n in new[] { 1, 2, 3 }) await check.Check(n);
@@ -156,7 +245,7 @@ public sealed class BrowserCheckTests : IDisposable
     public async Task ASlotWithNoLibraryBuiltKeepsTheMachineLineAway()
     {
         Built(1);
-        _answers.Enqueue(Launch(ok: false));
+        Fails();
         Directory.CreateDirectory(Slot(2));
         var check = Check();
 
@@ -186,8 +275,8 @@ public sealed class BrowserCheckTests : IDisposable
     public async Task AFailedSlotIsLoggedOnceAndAPassingCheckGivesItBack()
     {
         Built(4);
-        _answers.Enqueue(Launch(ok: false));
-        _answers.Enqueue(Launch(ok: false));
+        Fails();
+        Fails();
         _answers.Enqueue(Launch(ok: true));
         var check = Check();
 
@@ -201,7 +290,7 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Single(_log.Errors);
         // An ok slot is not launched again.
         Assert.True(await check.Usable(4));
-        Assert.Equal(3, _runs.Count);
+        Assert.Equal(5, Launches.Count());
     }
 
     static WorkItem Dev(int story)
@@ -243,8 +332,8 @@ public sealed class BrowserCheckTests : IDisposable
     public async Task AFailedSlotAHandFixedTakesTheNextRoundWithNoRestart()
     {
         Built(4);
-        _answers.Enqueue(Launch(ok: false));
-        _answers.Enqueue(Launch(ok: false));
+        Fails();
+        Fails();
         _answers.Enqueue(Launch(ok: true));
         var check = Check();
         await check.Check(4);
@@ -254,7 +343,7 @@ public sealed class BrowserCheckTests : IDisposable
 
         var second = await HarnessLoop.Place([Dev(7)], ([4], new Dictionary<int, string>()), s => check.Usable(s));
         Assert.Equal([Dev(7)], second.Placed);
-        Assert.Equal(3, _runs.Count);
+        Assert.Equal(5, Launches.Count());
     }
 
     [Fact]
@@ -289,7 +378,7 @@ public sealed class BrowserCheckTests : IDisposable
     public async Task InDebugAPassLaunchesNothingAndHoldsByTheLastCheck()
     {
         Built(4);
-        _answers.Enqueue(Launch(ok: false));
+        Fails();
         var check = Check();
         await check.Check(4);
 
@@ -297,14 +386,14 @@ public sealed class BrowserCheckTests : IDisposable
 
         Assert.Empty(placed);
         Assert.Single(held);
-        Assert.Single(_runs);
+        Assert.Equal(2, Launches.Count());
     }
 
     [Fact]
     public async Task ALivePassRechecksWithTheHostsStop()
     {
         Built(4);
-        _answers.Enqueue(Launch(ok: false));
+        Fails();
         _answers.Enqueue(Launch(ok: true));
         var check = Check();
         await check.Check(4);
@@ -320,7 +409,7 @@ public sealed class BrowserCheckTests : IDisposable
     public async Task AFailedSlotWhoseLibraryIsGoneStaysFailed()
     {
         var bin = Built(4);
-        _answers.Enqueue(Launch(ok: false));
+        Fails();
         var check = Check();
         await check.Check(4);
         Directory.Delete(bin, true);
@@ -340,6 +429,8 @@ public sealed class BrowserCheckTests : IDisposable
         {
             Run = (_, _, _, _, _, _) => _answers.TryDequeue(out var r) ? Task.FromResult(r) : throw new System.ComponentModel.Win32Exception("No such file or directory"),
         };
+        _answers.Enqueue(Launch(ok: false));
+        _answers.Enqueue(new ShellResult(0, "", false));
         _answers.Enqueue(Launch(ok: false));
         await check.Check(4);
 
@@ -367,7 +458,7 @@ public sealed class BrowserCheckTests : IDisposable
             return Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string>());
         }, () => "seat", _log)
         {
-            Run = (_, _, _, _, _, _) => Task.FromResult(_answers.Dequeue()),
+            Run = (_, _, _, _, _, _) => Task.FromResult(_answers.TryDequeue(out var r) ? r : Launch(ok: true)),
         };
 
         await check.Check(4);
@@ -381,8 +472,8 @@ public sealed class BrowserCheckTests : IDisposable
     public async Task AForcedRoundRechecksItsFailedSlotsAndNamesThemWhenTheyStillFail()
     {
         Built(4);
-        _answers.Enqueue(Launch(ok: false));
-        _answers.Enqueue(Launch(ok: false));
+        Fails();
+        Fails();
         _answers.Enqueue(Launch(ok: true));
         var check = Check();
         await check.Check(4);
@@ -391,7 +482,7 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Equal($"no free slot whose browser launches (slot-4: failed — exit 1: Navigating to about:blank | {Died})", await HarnessLoop.HeldBy(check, Dev(7), free, CancellationToken.None));
         Assert.Null(await HarnessLoop.HeldBy(check, new WorkItem(WorkKind.Gate, 9, 90, "gate", "gate"), free, CancellationToken.None));
         Assert.Null(await HarnessLoop.HeldBy(check, Dev(7), free, CancellationToken.None));
-        Assert.Equal(3, _runs.Count);
+        Assert.Equal(5, Launches.Count());
     }
 
     [Fact]
