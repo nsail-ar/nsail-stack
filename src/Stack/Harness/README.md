@@ -420,8 +420,7 @@ the files it leaves.
   launch (the seat's environment failed, `dotnet` did not start) is `unchecked` with its reason, logged once
   as a warning, and proves nothing: a failed slot stays failed until a launch passes, even when its `bin`
   is gone (the browser lives in the seat's home). The seat's environment is built once. The
-  check installs no system library (a missing `libatomic.so.1`): that needs root, and a hand fixes the box
-  (`sudo nsaild harness install`). `/status` carries each slot's check
+  check installs no system library (a missing `libatomic.so.1`): that needs root, and a hand fixes the box. `/status` carries each slot's check
   (`Browsers`: `slot-4: failed — TargetClosedException: Process exited`). When every slot the check
   knows is `failed`, it is read as the check's own failure or a box with no working browser: the log
   says so once, after the start's checks or a pass, and again once a slot passes. `/status` carries
