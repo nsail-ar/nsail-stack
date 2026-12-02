@@ -16,10 +16,12 @@ namespace NSail.Components.Tests;
 /// no name on it, so a screen reader met it unnamed and a pointer met it bare (nsail#1865, the
 /// Architect's addition to it).
 ///
-/// And a LAZY lookup draws none at all: its list is what a term answers, so the button's one
+/// A LAZY lookup draws no such button: its list is what a term answers, so the button's one
 /// gesture is one it cannot keep — pressed, it focused the box and opened nothing (nsail#2168).
-/// The (x) is a different control and the posture keeps it, which is what this suite asks of
-/// the vendor rather than of its documentation.
+/// It ends in the lookup glyph instead, which says what the field is once a value is held and
+/// the placeholder is gone (nsail#4787: a frame field holding its article read as a text box) and
+/// is no control: ns-mud.css draws it on the box off the custom property the field carries. The
+/// (x) is a different control and the posture keeps it.
 ///
 /// The hover half of the named button is the house's one bubble, placed by ns.js in the top
 /// layer (CollapsedLabelWhisperTests reads the mechanism, a browser paints it), but the selector
@@ -79,26 +81,60 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
     }
 
     // A search-first field cannot be browsed, so there is no button offering to browse it: the
-    // one that was there focused the box and opened nothing.
+    // one that was there focused the box and opened nothing. What it ends in is the lookup glyph,
+    // and never the text filter's plain Search.
     [Fact]
-    public void ALazyLookupDrawsNoAdornment()
+    public void ALazyLookupEndsInTheLookupGlyphAndNoButton()
     {
         var cut = Render<SearchLookupHost>(parameters => parameters.Add(host => host.Lazy, true));
 
         Assert.Empty(cut.FindAll(Adornment));
+        Assert.Empty(cut.FindAll(".mud-input-adornment"));
+
+        var keys = cut.Find(".ns-lookup-keys");
+        var glyph = Uri.UnescapeDataString(keys.GetAttribute("style") ?? string.Empty);
+
+        Assert.Contains("ns-lookup-lazy", keys.ClassList);
+        Assert.StartsWith("--ns-lookup-glyph: url('data:image/svg+xml,", glyph, StringComparison.Ordinal);
+        Assert.Contains(NsIcons.LookupSearch.Markup, glyph, StringComparison.Ordinal);
+        Assert.DoesNotContain(NsIcons.Search.Markup, glyph, StringComparison.Ordinal);
+    }
+
+    // No screen omits or swaps the glyph, the chevron or the (x): the field takes no parameter
+    // that could.
+    [Fact]
+    public void NoCallerCanSwitchTheFieldsEndControls()
+    {
+        var parameters = typeof(NsAutocomplete<SelectRef, Guid>).GetProperties()
+            .Where(property => property.IsDefined(typeof(Microsoft.AspNetCore.Components.ParameterAttribute), true))
+            .Select(property => property.Name)
+            .ToList();
+
+        Assert.NotEmpty(parameters);
+        Assert.DoesNotContain(parameters, name => name == "Clearable" || name.StartsWith("Adornment", StringComparison.Ordinal) || name.EndsWith("Icon", StringComparison.Ordinal));
+    }
+
+    // A browsed lookup keeps its chevron and draws no glyph over it.
+    [Fact]
+    public void ABrowsedLookupDrawsNoLookupGlyph()
+    {
+        var cut = Render<SearchLookupHost>();
+
+        var keys = cut.Find(".ns-lookup-keys");
+
+        Assert.DoesNotContain("ns-lookup-lazy", keys.ClassList);
+        Assert.Null(keys.GetAttribute("style"));
     }
 
     // The (x) rides the same end of the box, so the posture that drew the adornment away has to
-    // be asked whether it took this with it: ProductVariantLookup is Lazy AND Clearable, and the
-    // graduación a receta proposed is taken off by exactly this control.
+    // be asked whether it took this with it.
     [Fact]
-    public void ALazyLookupStillDrawsTheClearItWasGiven()
+    public void ALazyLookupHoldingAValueDrawsTheClear()
     {
         var row = new SelectRef(Guid.NewGuid(), "Caja en pesos");
 
         var cut = Render<SearchLookupHost>(parameters => parameters
             .Add(host => host.Lazy, true)
-            .Add(host => host.Clearable, true)
             .Add(host => host.Rows, [row])
             .Add(host => host.Value, row.Id));
 

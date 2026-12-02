@@ -671,15 +671,15 @@
     // backdrop is shown, and the companion region below its breakpoint, where it is fixed over the
     // whole frame -- because a click on the backdrop leaves the cursor on the body, the hamburger
     // keeps it on the bar, and a window narrowed past the breakpoint leaves it on the page: the
-    // page under them is out of reach either way. Around the
-    // cursor -- a surface that owns the key (NsCloseOnEscape writes the mark) and an open
-    // expander -- because those hear only a key pressed inside them, and a docked aside leaves
-    // the page beside it in reach. The docked map is the frame's and not the page's, so a key
-    // pressed in it is no page's either.
+    // page under them is out of reach either way. Around the cursor -- a surface that owns the
+    // key (NsCloseOnEscape writes the mark), an open expander and a lookup holding a value, whose
+    // Escape clears it -- because those hear only a key pressed inside them, and a docked aside
+    // leaves the page beside it in reach. The docked map is the frame's and not the page's, so a
+    // key pressed in it is no page's either.
     const ESCAPE_OPEN = ".mud-popover-open, .mud-dialog, .ns-dialog, .ns-camera";
     const ESCAPE_COVER = ".mud-drawer-overlay--open";
     const ESCAPE_FIXED = ".ns-companion";
-    const ESCAPE_AROUND = "[data-ns-escape], .ns-expander-open, .mud-dialog, .mud-popover, .ns-nav-drawer";
+    const ESCAPE_AROUND = "[data-ns-escape], .ns-expander-open, .ns-lookup-keys[data-ns-held], .mud-dialog, .mud-popover, .ns-nav-drawer";
 
     function escaped(e) {
         if (document.querySelector(ESCAPE_OPEN))
@@ -1470,6 +1470,28 @@
         if (t && typeof t.select === "function" && t.getAttribute("data-ns-select-on-focus") === "true")
             t.select();
     });
+
+    // A lookup holding a value (NsAutocomplete, data-ns-held: the value's reading) is replaced
+    // whole by the key that lands on it: a Delete or Backspace empties the box in one press and a
+    // typed character -- a reader's first included -- starts a new term. The vendor selects the
+    // reading on focus; a click that placed the caret since has undone that, so the box is
+    // selected again before the key's default action. What the emptied box means is the field's
+    // to decide when it is left. Only while the box still reads exactly the held value: a term
+    // being edited keeps the caret it has.
+    document.addEventListener("keydown", e => {
+        const t = e.target;
+
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !(t instanceof HTMLInputElement))
+            return;
+
+        if (e.key !== "Delete" && e.key !== "Backspace" && e.key.length !== 1)
+            return;
+
+        const held = t.closest(".ns-lookup-keys[data-ns-held]");
+
+        if (held && t.value === held.getAttribute("data-ns-held"))
+            t.select();
+    }, true);
 
     // The first editable control inside a freshly opened create form, so the person can type
     // at once instead of clicking into the page first. Scoped to the form's own id rather than

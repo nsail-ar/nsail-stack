@@ -713,8 +713,10 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   held and the placeholder is gone, or the field reads as a plain text box. It is
   `NsIcons.LookupSearch` — a magnifier over list lines, never the plain `Search` of a text
   filter — drawn by the field as a passive end adornment with no name (the label and the
-  placeholder name the field). No screen omits it or swaps it; a search-first lookup without it
-  is a defect.
+  placeholder name the field). The vendor's adornment is always a button, so the glyph is not
+  one of those: `ns-mud.css` draws it on the box (`.ns-lookup-lazy`) from the custom property
+  `NsAutocomplete` puts on its span, after the (x). No screen omits it or swaps it — the field
+  has no parameter for it; a search-first lookup without it is a defect.
 - **Every lookup can be emptied, and says how.** The Clear (x) shows while a value is held, on
   every lookup and `Required` ones included (emptying one is how the form says it is required),
   and no screen switches it off. The keys are the same everywhere: Esc closes an open list and,
@@ -722,7 +724,16 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   its text, so Delete or Backspace empties the box; **emptying the box and leaving it clears the
   value**, while text typed and not picked goes back to the value held when the box is left. The
   value is only decided when the box is left or a row is picked, so retyping a new term never
-  un-answers the field halfway.
+  un-answers the field halfway. `NsAutocomplete` owns all of it and no caller decides any of it
+  (there is no `Clearable`): the (x) puts the cursor back in the box; the box is left when it
+  blurs with the list closed, or when the list closes after the focus left, since a blur toward
+  the open list is a row being reached; the vendor selects the reading on focus, and `ns.js`
+  selects it again before a Delete, a Backspace or a typed character lands on exactly that
+  reading (`data-ns-held`), so a reader's burst replaces it too. The Escape that clears is the
+  field's while it holds a value: its span stops the key, a hosted dialog's listener is withdrawn
+  (`EscapeHolds`, while the box has focus) and a page's Escape control yields to it (`ns.js`,
+  `ESCAPE_AROUND`), so a filled lookup costs one more Escape to leave a surface and never loses
+  the form under it. `ReadOnly` and `Disabled` draw no (x) and clear on no key.
 - **That placeholder is the posture's own, composed by the field** (`NsAutocomplete`,
   `GetPlaceholder`), so no lookup and no screen writes one to get it: `Lazy` with nothing given
   carries the same prompt the fallback label composes (below), a caller's own `Placeholder` wins,
@@ -798,7 +809,7 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   whole answer after an ENTER pick, where the cursor never left and no refocus was ever coming.
   A key spends it BEFORE the field resolves an Enter of its own (*A SEARCH-FIRST box answers its
   own Enter*, below), or the pick that keystroke makes would spend the mark it just took. Only
-  a pick takes the mark: the (x) hands no cursor back, and a mark taken there would cost the
+  a pick takes the mark: the (x) and the clearing keys are no pick, and a mark taken there would cost the
   empty box it leaves the create entry, which is the only list a `Lazy` field has to show.
 - **The open list is sized by its RESULTS** — floored at the field it drops from, bounded by a
   measure, never capped at the box the field stands in. The vendor caps its popover at the

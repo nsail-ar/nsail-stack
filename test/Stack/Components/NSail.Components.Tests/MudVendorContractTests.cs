@@ -11,7 +11,7 @@ namespace NSail.Components.Tests;
 
 /// <summary>What the Stack takes from MudBlazor without a compile-time check: the localizer keys
 /// its components request (accessible names MudBlazor would otherwise show in English) and the
-/// private field NsAutocomplete writes by reflection. Each requested key must exist in MudBlazor's
+/// private fields and defaults NsAutocomplete relies on. Each requested key must exist in MudBlazor's
 /// own resources and in both strings files; an upgrade that renames a key or the field fails here.</summary>
 public sealed class MudVendorContractTests
 {
@@ -92,6 +92,14 @@ public sealed class MudVendorContractTests
 
         Assert.NotNull(field);
         Assert.True(type.IsAssignableFrom(field.FieldType));
+    }
+
+    // A focused lookup holding a value selects its reading (ui/fields.md): NsAutocomplete passes
+    // nothing for it and takes the vendor's default.
+    [Fact]
+    public void MudAutocomplete_still_selects_its_text_on_focus()
+    {
+        Assert.True(new MudAutocomplete<object>().SelectOnActivation);
     }
 
     [Fact]
