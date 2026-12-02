@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.IO.Compression;
+using System.Text;
 using System.Text.RegularExpressions;
 using NSail.Harness.Repositories;
 
 namespace NSail.Harness;
 
 // The harness's own protocol on a PR's thread, in HTML comments people do not see: the gate's verdict
-// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>` is no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`).
+// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>` and `harness:gate:failed:<sha>:<main>:<set>` are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`).
 // A marker counts only as a whole HTML comment on its own line, written by the harness's own login or
 // by one of the fleet's (`authors`).
 public sealed class Markers(string review, IReadOnlyCollection<string>? authors = null)
@@ -72,7 +74,8 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     static readonly Regex FixLine = new(@"^<!-- harness:fix ([0-9a-f]{40}(?:\|[0-9a-f]{40})*) -->[ \t]*\r?$", RegexOptions.Multiline);
 
-    static readonly Regex AnyFix = new(@"<!--\s*harness:fix[^>]*-->");
+    // The markers the harness writes on a story's thread, which a seat's words never carry.
+    static readonly Regex AnyStoryMarker = new(@"<!--\s*harness:(fix|main-red)[^>]*-->");
 
     public static string Fix(IEnumerable<string> shas)
     {
@@ -95,11 +98,89 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return null;
     }
 
-    // A seat's words with no fix marker of their own in them: the harness writes that marker itself,
-    // after it checked the commits.
-    public static string StripFix(string text)
+    // A seat's words with no story marker of their own in them (a fix, main's red): the harness writes
+    // those itself, after it checked the commits or ran the gate.
+    public static string StripStory(string text)
     {
-        return AnyFix.Replace(text, "");
+        string shorter;
+        while ((shorter = AnyStoryMarker.Replace(text, "")) != text)
+        {
+            text = shorter;
+        }
+        return text;
+    }
+
+    // What main's gate found red at a head, on its report on the red-main story: every failure, packed,
+    // so a PR's gate on any harness, or after a restart, tells main's red from the PR's. None when the
+    // set is empty (red by time alone) or too long for a comment: then main's red is unknown.
+    public static string? MainRed(string sha, IReadOnlySet<string> failed)
+    {
+        return Pack(failed) is { } packed ? $"<!-- harness:main-red:{sha}:{packed} -->" : null;
+    }
+
+    // main's red at the head, from the newest such marker on a body this harness or the fleet wrote.
+    public IReadOnlySet<string>? MainRedAt(IEnumerable<Board.StoryComment> comments, string sha, string login)
+    {
+        foreach (var c in comments.OrderByDescending(c => c.At))
+        {
+            var mine = string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(c.Author, StringComparer.OrdinalIgnoreCase);
+            if (!mine) continue;
+            foreach (Match m in Regex.Matches(c.Body, @"^<!-- harness:main-red:([0-9a-f]+):([A-Za-z0-9+/=]+) -->[ \t]*\r?$", RegexOptions.Multiline))
+            {
+                if (m.Groups[1].Value == sha && Unpack(m.Groups[2].Value) is { } failed) return failed;
+            }
+        }
+        return null;
+    }
+
+    // On a red verdict: what failed at the head and the main it merged, so a round that pushes nothing is
+    // read against main's red at that main (DevJob). Under the gate's prefix, which a seat's words lose.
+    public static string? GateFailed(string sha, string main, IReadOnlySet<string> failed)
+    {
+        return Pack(failed) is { } packed ? $"<!-- harness:gate:failed:{sha}:{main}:{packed} -->" : null;
+    }
+
+    // The newest red's failures at the head and the main it merged; null with none.
+    public static (string Main, IReadOnlySet<string> Failed)? FailedAt(IEnumerable<string> bodies, string sha)
+    {
+        (string, IReadOnlySet<string>)? found = null;
+        foreach (var body in bodies)
+        {
+            foreach (Match m in Regex.Matches(body, @"^<!-- harness:gate:failed:([0-9a-f]+):([0-9a-f]+):([A-Za-z0-9+/=]+) -->[ \t]*\r?$", RegexOptions.Multiline))
+            {
+                if (m.Groups[1].Value == sha && Unpack(m.Groups[3].Value) is { } failed) found = (m.Groups[2].Value, failed);
+            }
+        }
+        return found;
+    }
+
+    // A comment holds 65536 characters: a set packed past this leaves room for the words around it.
+    const int PackedMost = 50_000;
+
+    static string? Pack(IReadOnlySet<string> failed)
+    {
+        if (failed.Count == 0) return null;
+        using var bytes = new MemoryStream();
+        using (var zip = new GZipStream(bytes, CompressionLevel.SmallestSize))
+        {
+            zip.Write(Encoding.UTF8.GetBytes(string.Join('\n', failed.Order(StringComparer.Ordinal))));
+        }
+        var packed = Convert.ToBase64String(bytes.ToArray());
+        return packed.Length <= PackedMost ? packed : null;
+    }
+
+    static IReadOnlySet<string>? Unpack(string packed)
+    {
+        try
+        {
+            using var zip = new GZipStream(new MemoryStream(Convert.FromBase64String(packed)), CompressionMode.Decompress);
+            using var text = new StreamReader(zip, Encoding.UTF8);
+            return text.ReadToEnd().Split('\n').Where(l => l.Length > 0).ToHashSet();
+        }
+        catch (Exception e) when (e is FormatException or InvalidDataException)
+        {
+            return null;
+        }
     }
 
     // A story comment carries the marker when this harness (`login`) or one of the fleet wrote it and the
@@ -167,7 +248,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // A text with the protocol's markers taken out until none remains (removing one can join the halves of another), for words that are not the harness's own.
     public string Strip(string text)
     {
-        text = StripFix(text);
+        text = StripStory(text);
         var marker = new Regex($@"<!--\s*(harness:gate|{Regex.Escape(review)}):[^>]*-->");
         for (var shorter = marker.Replace(text, ""); shorter != text; shorter = marker.Replace(text, ""))
         {

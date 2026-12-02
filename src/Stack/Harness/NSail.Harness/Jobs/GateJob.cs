@@ -148,13 +148,13 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         // A red that is all main's own is not the PR's round: it waits for main to move. The red-main
         // story's own PR is the one that moves it: main's red is its work, whatever part of it the PR
         // already carries, so its red is its round.
-        if (MainGateJob.RedAt(main) is { } mains && failures.Count > 0 && failures.IsSubsetOf(mains) && !await FixesMain(ct))
+        if (failures.Count > 0 && await MainGateJob.RedAt(ctx, main, ct) is { } mains && failures.IsSubsetOf(mains) && !await FixesMain(ct))
         {
             return await Waits(prNumber, sha, main, log, ct);
         }
         var why = ctx.Texts.GateRedTests;
         return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateRed, ("why", why)), Failures(result.Output),
-            "red", new JobOutcome($"red — {why}", Failed: true), log, ct);
+            "red", new JobOutcome($"red — {why}", Failed: true), log, ct, failed: Markers.GateFailed(sha, main, failures));
     }
 
     // Red by time alone: the clock ran out with nothing red. The verdict says what was green and fires
@@ -188,12 +188,13 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // The verdict, unless the head already carries one: then the run's outcome is the drop.
-    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null)
+    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? failed = null)
     {
         if (Dropped(await Bodies(pr, ct), pr, sha, word, log) is { } dropped) return dropped;
         var body = HarnessTexts.Fill(ctx.Texts.GateVerdict, ("word", green ? "green" : "red"), ("sha", sha[..8]), ("text", text))
             + (detail is null ? "" : $"\n\n```\n{detail}\n```")
-            + $"\n\n{ctx.Texts.Signature}\n{Markers.Gate(green, sha, main)}";
+            + $"\n\n{ctx.Texts.Signature}\n{Markers.Gate(green, sha, main)}"
+            + (failed is null ? "" : $"\n{failed}");
         await ctx.Repo.Comment(pr, body);
         try
         {

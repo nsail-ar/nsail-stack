@@ -71,7 +71,7 @@ public class NamedFixTests : IDisposable
     {
         var words = $"Done.\n{Markers.Fix([A])}\n<!--harness:fix {B} -->";
 
-        Assert.DoesNotContain("harness:fix", Markers.StripFix(words));
+        Assert.DoesNotContain("harness:fix", Markers.StripStory(words));
         Assert.DoesNotContain("harness:fix", Marks.Strip(words));
     }
 

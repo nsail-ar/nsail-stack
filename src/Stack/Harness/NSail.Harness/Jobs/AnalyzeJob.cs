@@ -134,8 +134,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             return File.Exists(path) ? File.ReadAllText(path) : "";
         }
         var verdict = Read("verdict.txt").Split('\n').FirstOrDefault()?.Trim() ?? "";
-        var comment = Markers.StripFix(Read("comment.md"));
-        var ruled = Markers.StripFix(Read("ruled.md"));
+        var comment = Markers.StripStory(Read("comment.md"));
+        var ruled = Markers.StripStory(Read("ruled.md"));
 
         async Task Post()
         {

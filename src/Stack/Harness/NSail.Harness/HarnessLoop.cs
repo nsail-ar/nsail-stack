@@ -941,12 +941,13 @@ public sealed class HarnessLoop(
     }
 
     // The head main's gate has judged, or is judging on some harness. A red whose failures this harness
-    // does not hold (it restarted since) is judged again, once: a PR's gate tells main's red from its own by them.
+    // neither found nor read off the red-main story (MainGateJob.RedAt) is judged again, once: a PR's gate
+    // tells main's red from its own by them.
     internal static string? MainGatedOf(IReadOnlyList<StatusMark> marks, DateTimeOffset now, TimeSpan pendingFor)
     {
         if (StatusMark.NewestOrPending(marks, Markers.GateContext) is not { } gated) return null;
         if (gated.Pending) return now - gated.At < pendingFor ? gated.Sha : null;
-        return gated.Ok || MainGateJob.RedAt(gated.Sha) is not null ? gated.Sha : null;
+        return gated.Ok || MainGateJob.Knows(gated.Sha) ? gated.Sha : null;
     }
 
     // The longest any Main worker's gate may run, as another harness's pending mark must outlast it.

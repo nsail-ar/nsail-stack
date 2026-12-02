@@ -64,8 +64,9 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         if (ok) return await Green(head, dir, ct);
 
         var why = result.TimedOut ? "timed out" : "red";
-        FoundRed(head, result.TimedOut ? new HashSet<string>() : GateJob.FailureSet(result.Output, dir));
-        await ReportRed(head, dir, green, why, GateJob.Failures(result.Output), logPath, ct);
+        var found = result.TimedOut ? new HashSet<string>() : GateJob.FailureSet(result.Output, dir);
+        FoundRed(head, found);
+        await ReportRed(head, dir, green, why, GateJob.Failures(result.Output), found, logPath, ct);
         return new JobOutcome($"main {why} at {head[..8]}", Failed: true);
     }
 
@@ -110,7 +111,12 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
     // the harness's login or the fleet's (the marker rule's authors), and not routed by their area labels
     // to another repository. A story merely named like one is a hand's or another repository's: the gate
     // neither comments on it, moves it nor closes it.
-    async Task<List<OpenStory>> OwnReds(CancellationToken ct)
+    Task<List<OpenStory>> OwnReds(CancellationToken ct)
+    {
+        return OwnReds(ctx, ct);
+    }
+
+    static async Task<List<OpenStory>> OwnReds(JobContext ctx, CancellationToken ct)
     {
         var fleet = new HashSet<string>(ctx.Options.MarkerAuthors, StringComparer.OrdinalIgnoreCase) { await ctx.Repo.Login(ct) };
         return (await ctx.Board.OpenTitled($"{ctx.Texts.MainRedTitle}: ", ct))
@@ -124,13 +130,31 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         return merge is not null && (await Shell.Run("git", ["merge-base", "--is-ancestor", merge.Sha, head], dir)).ExitCode == 0;
     }
 
-    // What main's gate found red at each head it judged here: a PR's gate reads it to tell main's own
-    // red from the PR's. Kept in memory only: after a restart a PR's red is read as its own.
+    // What main's gate found red at each head, as this process knows it: what it gated, and what it read.
     static readonly ConcurrentDictionary<string, IReadOnlySet<string>> Reds = new();
 
-    internal static IReadOnlySet<string>? RedAt(string sha)
+    // What main's gate found red at the head, on whichever harness gated it: this process's own, else the
+    // report it left on the open red-main story (Markers.MainRed); null when no gate found it red.
+    internal static async Task<IReadOnlySet<string>?> RedAt(JobContext ctx, string sha, CancellationToken ct)
     {
-        return Reds.TryGetValue(sha, out var failed) ? failed : null;
+        if (Reds.TryGetValue(sha, out var failed)) return failed;
+        var login = await ctx.Repo.Login(ct);
+        foreach (var story in await OwnReds(ctx, ct))
+        {
+            var text = await ctx.Board.Story(story.Number, ct);
+            var bodies = (await ctx.Board.Comments(story.Number, ct)).Prepend(new StoryComment(DateTimeOffset.MinValue, text.Body, story.Author));
+            if (ctx.Markers.MainRedAt(bodies, sha, login) is { } read)
+            {
+                Reds[sha] = read;
+                return read;
+            }
+        }
+        return null;
+    }
+
+    internal static bool Knows(string sha)
+    {
+        return Reds.ContainsKey(sha);
     }
 
     internal static void FoundRed(string sha, IReadOnlySet<string> failed)
@@ -138,11 +162,12 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         Reds[sha] = failed;
     }
 
-    internal async Task ReportRed(string head, string dir, string? since, string why, string failed, string logPath, CancellationToken ct)
+    internal async Task ReportRed(string head, string dir, string? since, string why, string failed, IReadOnlySet<string> found, string logPath, CancellationToken ct)
     {
         var title = ctx.Texts.MainRedTitle;
         var range = since is null ? $"`{head}`" : $"`{since[..8]}..{head[..8]}`";
-        var report = HarnessTexts.Fill(ctx.Texts.MainRed, ("why", why), ("sha", head), ("range", range), ("failed", failed), ("log", logPath), ("machine", ctx.Options.Machine));
+        var report = HarnessTexts.Fill(ctx.Texts.MainRed, ("why", why), ("sha", head), ("range", range), ("failed", failed), ("log", logPath), ("machine", ctx.Options.Machine))
+            + (Markers.MainRed(head, found) is { } marker ? $"\n{marker}" : "");
         var body = $"{report}\n\n{ctx.Texts.Signature}";
         if ((await OwnReds(ct)).FirstOrDefault() is { Number: var n })
         {
