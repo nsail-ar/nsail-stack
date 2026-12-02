@@ -168,7 +168,9 @@ opens a list of withheld rows is a button that does nothing.
   surface ([surfaces.md](surfaces.md)): a dismissal that also threw away the form under it would
   make the universal gesture for a list a way to lose work. `NsDropdown`, `NsHelp`,
   `NsExpander` and `NsAutocomplete`'s list stop the key's propagation on their own wrapper **only
-  while open** (`@onkeydown:stopPropagation` bound to their state); closed, they let it through.
+  while open** (`@onkeydown:stopPropagation` bound to their state); closed, they let it through —
+  except a lookup holding a value, whose next Escape clears it ([fields.md](fields.md)) and
+  whose clear yields the turn the others' close does.
   The lookup's wrapper is a `display: contents` span around its box, bound to the open state the
   vendor reports (`OpenChanged`), and it closes nothing itself: the vendor closes the list on the
   Escape's key up, after the keydown the surface listens to has been stopped. **The others close
