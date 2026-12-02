@@ -53,10 +53,11 @@ public static class JobEvents
         if (a.Close is true) await board.Close(story, ct);
     }
 
-    // A one-line comment signs on its line, a longer one under it.
+    // A one-line comment signs on its line, a longer one under it. The report is a seat's words (the
+    // walker's), so it loses any story marker.
     public static string Said(string comment, string signature, string? report)
     {
-        var text = comment.Replace("{report}", report?.Trim() ?? "", StringComparison.Ordinal);
+        var text = comment.Replace("{report}", Markers.StripStory(report ?? "").Trim(), StringComparison.Ordinal);
         return text.Contains('\n') ? $"{text}\n\n{signature}" : $"{text} {signature}";
     }
 }

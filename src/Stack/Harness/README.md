@@ -474,7 +474,7 @@ the files it leaves.
   story. A gate or review marker on a PR, and a voyage, analysis-died, broke or QA-bug marker on a story, counts only as a whole HTML comment on its own line, written
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,
   the same list on every harness, empty by default). A seat's words never carry a marker of their own: every ending file a
-  builder writes, and the bodies, comments and rulings an analyst writes (its parts' included), lose any story marker
+  builder writes, the bodies, comments and rulings an analyst writes (its parts' included), and the report a walker writes lose any story marker
   (`harness:fix`, `harness:main-red`) before they are posted, and the builder's `pr.md` any gate or review marker too.
   The dossier a seat reads lays a comment or PR note by any other login fenced and labelled untrusted; the
   logins whose words reach it as the crew's are the harness's own, `Harness:MarkerAuthors` and `Harness:TrustedAuthors`
