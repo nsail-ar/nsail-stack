@@ -175,12 +175,14 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
     // write too: GitHub answers "Bad credentials" now and then to the token every call before and after
     // it is served with, and refuses an unauthenticated request before acting on it. A 5xx is sent again,
     // a few times, only when the call reads (a GET, a GraphQL query), and so is a 2xx whose body
-    // `malformed` refuses and a connection lost before the answer arrived whole. What still fails is
-    // returned for its caller to throw.
+    // `malformed` refuses and a connection lost before the answer arrived whole. A read nothing answered
+    // within the client's timeout is sent once more, at once: each costs the whole timeout. What still
+    // fails is returned for its caller to throw.
     async Task<HttpResponseMessage> Dispatch(Func<HttpRequestMessage> build, bool reads, CancellationToken ct, Func<string, bool>? malformed = null)
     {
         var waitedLimit = false;
         var resentRefused = false;
+        var resentTimeout = false;
         for (var attempt = 1; ; attempt++)
         {
             using var request = build();
@@ -192,6 +194,11 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
             catch (ProviderTransportException) when (reads && attempt < Attempts)
             {
                 await Delay(TimeSpan.FromSeconds(attempt), ct);
+                continue;
+            }
+            catch (ProviderTimeoutException) when (reads && !resentTimeout)
+            {
+                resentTimeout = true;
                 continue;
             }
             TimeSpan? wait = null;
