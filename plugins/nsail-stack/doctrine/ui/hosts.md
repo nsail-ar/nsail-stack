@@ -86,11 +86,6 @@ not hideable), the less-important hide. **The phone's 2–3 is a default, not a 
 allowed with a justification** — the burden is naming why, not staying under three. The comfort
 curve itself is the core doc's.
 
-**A table a page bounds takes `NsTable MaxHeight`** (a CSS length): the table never grows past it
-and its own container is the only scroller, header and pager staying in place. The rule is
-`ns-table-bounded` in `ns-mud.css`; a page never wraps a table in a box of its own height. Unset,
-the table sizes as before (`Grow`, `Compact`).
-
 **A list read to reach a person takes the compact phone form (`NsTable Compact`).** Where the
 stacked card is a record read field by field, a contact list on a phone is scanned for a name and
 left by a call or a message: one line per row — the lead column, the action cell beside it, the
@@ -388,6 +383,12 @@ are asked in that same breath, for the reason and through the walk the list's ar
   which wraps the whole screen. A page whose read *failed* is no answer either: the pager goes
   back to the page shown, answered from the rows in hand with no second query, and the failure
   strip (whose Retry rereads the shown page) stands over them.
+
+**A table a page bounds takes `NsTable MaxHeight`** (a CSS length): the table never grows past it
+and its own container is the only scroller, the pager staying in place. The rule is
+`ns-table-bounded` in `ns-mud.css`; a page never wraps a table in a box of its own height. A paged
+grid stacked as cards is the exception: it grows to its rows, so its pager lands under the last
+card. Unset, the table sizes as before (`Grow`, `Compact`).
 
 ### Selection
 

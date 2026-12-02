@@ -446,6 +446,16 @@
     max-height: var(--ns-table-max-height);
 }
 
+/* A paged grid stacked as cards stays uncapped: the rules above grow it to its rows so its pager
+   lands under the last card, and a short scroller of cards with the pager pinned over them is
+   the shape they exist to prevent. */
+@media (max-width: 960px) {
+    .ns-table.ns-table-pages.mud-sm-table.ns-table-bounded,
+    .ns-table-loading-host.ns-table-bounded:has(> .ns-table-pages.mud-sm-table) {
+        max-height: none;
+    }
+}
+
 /* Column headers left at text-primary weigh exactly as much as the data underneath;
    dropping them to secondary is what gives the grid a spine. */
 .ns-table .mud-table-head .mud-table-cell {
@@ -1204,6 +1214,11 @@
         .ns-table.ns-table-pages.mud-sm-table,
         .ns-table-loading-host:has(> .ns-table-pages.mud-sm-table) {
             min-height: auto;
+        }
+
+        .ns-table.ns-table-pages.mud-sm-table.ns-table-bounded,
+        .ns-table-loading-host.ns-table-bounded:has(> .ns-table-pages.mud-sm-table) {
+            max-height: none;
         }
 
         /* The rows go on hiding what the grid ruled unimportant, as they do stacked on a phone.

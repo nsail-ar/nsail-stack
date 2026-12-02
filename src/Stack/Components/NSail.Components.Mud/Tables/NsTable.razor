@@ -298,7 +298,6 @@
         <MudTable T="TRow"
                   Items="_scrolled"
                   Class="@GetClasses()"
-                  Style="@GetBoundStyle()"
                   RowClassFunc="@((row, _) => GetRowClasses(row))"
                   OnRowClick="RowClick"
                   Hover="true"
@@ -340,7 +339,6 @@ else if (OnQuery.HasDelegate)
                   ServerData="LoadPage"
                   @ref="_table"
                   Class="@GetClasses()"
-                  Style="@GetBoundStyle()"
                   RowClassFunc="@((row, _) => GetRowClasses(row))"
                   OnRowClick="RowClick"
                   Hover="true"
@@ -373,7 +371,7 @@ else
     <MudTable T="TRow"
               Items="HeldRows"
               Class="@GetClasses()"
-                  Style="@GetBoundStyle()"
+              Style="@GetBoundStyle()"
               RowClassFunc="@((row, _) => GetRowClasses(row))"
               OnRowClick="RowClick"
               Hover="true"
@@ -529,7 +527,7 @@ else
     public bool Compact { get; set; }
 
     /// <summary>A CSS length the table never grows past: its own container is then the only
-    /// scroller, header and pager staying put. Unset leaves the height to the page, as before.</summary>
+    /// scroller, the pager staying put. Unset leaves the height to the page, as before.</summary>
     [Parameter]
     public string? MaxHeight { get; set; }
 
