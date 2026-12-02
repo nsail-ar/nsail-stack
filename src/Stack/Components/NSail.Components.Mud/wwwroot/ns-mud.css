@@ -441,7 +441,7 @@
 
 /* MaxHeight: the host and the root both stop at the page's length, so the root (a flex column
    with min-h-0) shrinks its container below its rows and the container, already overflow-y:
-   auto, is the one scroller with the pager pinned under it. */
+   auto, is the one scroller with the pager, where it draws one, pinned under it. */
 .ns-table-bounded {
     max-height: var(--ns-table-max-height);
 }
@@ -1216,6 +1216,7 @@
             min-height: auto;
         }
 
+        /* The bound is released here too, for the same reason as the floor above. */
         .ns-table-pages.mud-sm-table.ns-table-bounded,
         .ns-table-loading-host.ns-table-bounded:has(> .ns-table-pages.mud-sm-table) {
             max-height: none;
