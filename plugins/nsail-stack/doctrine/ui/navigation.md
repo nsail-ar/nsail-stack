@@ -308,6 +308,13 @@ module's by being mounted early.
   the way the acts that move a ticket already do. Zero draws nothing: a zero is a claim the
   reader has to read to dismiss. Tickets is the only one, and it is Tickets' `OpenTickets` —
   the entry outlived the kit behind it because the count names the entry.
+- **A collapsed group draws the sum of what its entries would draw.** Closed, a group hides the
+  number on every entry under it, so its own row carries the sum over the page entries drawn
+  beneath it at any depth, styled as an entry's count; open, it draws nothing and each entry
+  says its own, and a zero sum draws nothing either. The sum is read from the counts the drawer
+  already asked for its drawn entries — no ask of its own, so a door refused, hidden or under a
+  group that went adds nothing, and the number follows every recount for free. A group that
+  counts something of its own rather than summing is not built.
 - **`NavMenuCountsChanged` is the third moment, and it is how work that ARRIVES reaches the
   drawer.** A number asked only on a navigation cannot see an act taken in another seat, or a
   message landing while somebody sits on one screen — so anything that knows the work moved
@@ -424,7 +431,8 @@ no route brings it back.
 - **It is never the active route.** `Leaves()`, `FindActive` and `GlyphFor` key on `PageType`
   alone, so a `Url` leaf never claims the drawer's highlight and never stands in for a title
   bar's glyph — there is no address for either to match.
-- **It carries no count.** `ns-nav-count` rides only the `PageType` branch; an `INavMenuCount`
+- **It carries no count.** `ns-nav-count` rides only the `PageType` branch and a collapsed group's
+  sum of those; an `INavMenuCount`
   registered against a `Url` leaf's `Name` is never asked, because only a page entry enters the
   drawn set, with nothing on either side needing to know.
 - **The render always forces a new window** (`Target="_blank"`, the one case `NsNavMenu` sets it

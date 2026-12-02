@@ -330,8 +330,9 @@
     }
 
     // Only the doors this session is drawn are counted (Leaves is what the gate and Visible
-    // left, and a page entry is the only row that draws a number): a hidden entry's count would
-    // be an ask its server refuses, for a number drawn nowhere.
+    // left, and a page entry is the only row that is asked for a number — a collapsed group sums
+    // these): a hidden entry's count would be an ask its server refuses, for a number drawn
+    // nowhere.
     async Task Recount()
     {
         _counted = GetCurrentPath();
@@ -836,6 +837,31 @@
         };
     }
 
+    // A collapsed group hides the numbers of the entries inside it, so its row says what they
+    // would: the sum over the doors drawn under it, read from the counts already asked — a group
+    // is never a count of its own. Open, each entry says its own, and null leaves the vendor its
+    // plain Title.
+    RenderFragment? GroupTitle(NavMenuItem item)
+    {
+        if (IsExpanded(item))
+        {
+            return null;
+        }
+
+        var sum = Leaves(item.Items).Sum(Count);
+
+        if (sum == 0)
+        {
+            return null;
+        }
+
+        return __builder =>
+        {
+            @GetName(item)
+            <span class="ns-nav-count">@sum</span>
+        };
+    }
+
     RenderFragment Render(NavMenuItem item)
     {
         return __builder =>
@@ -848,7 +874,7 @@
             }
             else if (item.Items.Count > 0)
             {
-                <MudNavGroup Title="@GetName(item)" Icon="@(item.Icon?.Markup)" Expanded="@IsExpanded(item)" ExpandedChanged="@(expanded => SetExpanded(item, expanded))">
+                <MudNavGroup Title="@GetName(item)" TitleContent="@GroupTitle(item)" Icon="@(item.Icon?.Markup)" Expanded="@IsExpanded(item)" ExpandedChanged="@(expanded => SetExpanded(item, expanded))">
                     @foreach (var child in Shown(item.Items))
                     {
                         @Render(child)
