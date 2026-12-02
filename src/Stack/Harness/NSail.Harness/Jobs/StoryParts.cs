@@ -41,7 +41,7 @@ public static partial class StoryParts
                 return File.Exists(path) ? File.ReadAllText(path) : "";
             }
             var title = Text("title.txt").Trim();
-            var body = Text("body.md");
+            var body = Markers.StripStory(Text("body.md"));
             var comment = Markers.StripStory(Text("comment.md"));
             if (title.Length == 0 || title.Contains('\n') || Token().IsMatch(title) || body.Trim().Length == 0) return null;
             if (Named($"{body}\n{comment}").Any(n => n < 1 || n >= i)) return null;

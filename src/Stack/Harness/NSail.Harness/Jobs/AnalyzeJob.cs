@@ -136,6 +136,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         var verdict = Read("verdict.txt").Split('\n').FirstOrDefault()?.Trim() ?? "";
         var comment = Markers.StripStory(Read("comment.md"));
         var ruled = Markers.StripStory(Read("ruled.md"));
+        var body = Markers.StripStory(Read("body.md"));
 
         async Task Post()
         {
@@ -150,8 +151,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
         switch (verdict)
         {
-            case "VERDICT: ready" when Read("body.md").Trim().Length > 0 && comment.Trim().Length > 0:
-                await ctx.Board.UpdateBody(n, Read("body.md"), ct);
+            case "VERDICT: ready" when body.Trim().Length > 0 && comment.Trim().Length > 0:
+                await ctx.Board.UpdateBody(n, body, ct);
                 var allowed = SeatOutput.AllowedLabels(Read("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), await KnownLabels(ct));
                 foreach (var label in allowed)
                 {
@@ -165,7 +166,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 }
                 foreach (var stale in StaleRouting(allowed, await board.Labels(n, ct), Elsewhere.Select(r => r.Label!))) await board.RemoveLabel(n, stale);
                 await Post();
-                await WrittenBlockers.Link(board, n, $"{Read("body.md")}\n{comment}", ctx.Names.Key, ct, ctx.Repos);
+                await WrittenBlockers.Link(board, n, $"{body}\n{comment}", ctx.Names.Key, ct, ctx.Repos);
                 await Hold(n, Read("protected.txt"), ct);
                 // The move is the Ready event's (WorkerTypes), once the lock is off.
                 return new Ending("Ready", "Ready");
@@ -175,9 +176,9 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 // Counted as a death below: a second batch of parts would file the first one twice.
                 await board.Comment(n, $"{ctx.Texts.ElsewhereTwice} {ctx.Texts.Signature}");
                 break;
-            case "VERDICT: elsewhere" when !stalled && !ctx.Texts.IsRed(title) && Read("body.md").Trim().Length > 0 && comment.Trim().Length > 0
+            case "VERDICT: elsewhere" when !stalled && !ctx.Texts.IsRed(title) && body.Trim().Length > 0 && comment.Trim().Length > 0
                 && StoryParts.Read(outDir, fewest: 1) is { } away && away.All(p => RepositoryOf(p) is not null):
-                return await SendElsewhere(n, Read("body.md"), Read("labels.txt"), away, Post, ct);
+                return await SendElsewhere(n, body, Read("labels.txt"), away, Post, ct);
             case "VERDICT: ruling" when ctx.Texts.IsRed(title):
                 // Counted as a death below: a seat that asks twice is stalled, loudly, not obeyed.
                 await board.Comment(n, $"{ctx.Texts.RedRulingRefused} {ctx.Texts.Signature}");
