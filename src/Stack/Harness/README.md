@@ -426,7 +426,9 @@ the files it leaves.
   the check hands Playwright is a `.png` in the temp folder, removed after: Playwright takes the
   image type from the extension.
 - **The release andon** (`Planning/ReleaseAndon.cs`). A product's failed cut leaves its one open red
-  story (`Regression red on main ({product})`, Texts `SuiteRedTitle`); while that story is out of
+  story (`Regression red on main ({product})`, Texts `SuiteRedTitle`), born with `RedLabels` and the
+  `area:` label of the `Products` entry of that name, which a later red adds when it lacks it, so QA
+  reads the red's product from it (a check no product names wears none); while that story is out of
   Released, QA and Closed, the release holds the merges to the default repository's branch: the
   branch a broken release is fixed on moves only by its fix. A clean read of any other PR ends
   `Approved` (the reviewer's marker and status on the head, a line on the story, Texts `MergeHeld`)

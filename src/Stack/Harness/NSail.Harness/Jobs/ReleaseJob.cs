@@ -539,23 +539,27 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // One story per product: a new red comments on the open one (and sends it back to Ready when it
-    // had been judged fixed); with none open, a new one is born with the red labels and Ready. The
-    // comment carries the failed tests' names, which the fix's run reads back.
-    async Task ReportRed(string product, string sha, string where, string why, string output, string logPath)
+    // had been judged fixed); with none open, a new one is born with the red labels and Ready. Either
+    // wears the area of the QA product of that name, so QA reads the red's product from it; a check
+    // no product names wears none. The comment carries the failed tests' names, which the fix's run
+    // reads back.
+    internal async Task ReportRed(string product, string sha, string where, string why, string output, string logPath)
     {
         var failed = GateJob.Failures(output);
         var title = HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", product));
         var body = HarnessTexts.Fill(ctx.Texts.SuiteRed, ("product", product), ("why", why), ("sha", sha), ("where", where), ("failed", failed), ("log", logPath), ("machine", ctx.Options.Machine))
             + $"\n\n{ctx.Texts.Signature}";
         if (FailedIn(failed) is { Count: > 0 } names) body += $"\n{FailedMarker} {string.Join('|', names)} -->";
+        var area = Labels.AreaOf(ctx.Options.Products.Values, product);
         if (await ctx.Board.FindOpen(title, []) is { } n)
         {
             await ctx.Board.Comment(n, body);
+            if (area is not null && !(await ctx.Board.Labels(n)).Contains(area)) await ctx.Board.AddLabels(n, area);
             var stage = await ctx.Board.StageOf(n);
             if (Stages.Landed.Contains(stage)) await ctx.Board.SetStage(n, Stages.Ready);
             return;
         }
-        var created = await ctx.Board.CreateStory(title, body, ctx.Options.RedLabels.ToArray());
+        var created = await ctx.Board.CreateStory(title, body, area is null ? [.. ctx.Options.RedLabels] : [.. ctx.Options.RedLabels, area]);
         await ctx.Board.SetStage(created, Stages.Ready);
     }
 
