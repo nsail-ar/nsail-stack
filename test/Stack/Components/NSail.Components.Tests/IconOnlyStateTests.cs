@@ -228,7 +228,7 @@ public sealed class IconOnlyStateTests : BunitContext, IAsyncLifetime
     public void TheSmBoundaryIsWhereTheSquareTakesOver()
     {
         var css = ReadStylesheet();
-        var rule = css.IndexOf(".ns-collapse-sm.mud-button {", StringComparison.Ordinal);
+        var rule = css.IndexOf(".ns-collapse-sm.mud-button:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) {", StringComparison.Ordinal);
 
         Assert.True(rule > 0, "The sm collapse writes no geometry of its own.");
 
@@ -244,7 +244,7 @@ public sealed class IconOnlyStateTests : BunitContext, IAsyncLifetime
         Assert.Contains(
             string.Join(
                 '\n',
-                "    .ns-collapse-sm.mud-button {",
+                "    .ns-collapse-sm.mud-button:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) {",
                 "        min-width: 0;",
                 "        padding: var(--ns-square-padding);",
                 "        flex-shrink: 0;",
