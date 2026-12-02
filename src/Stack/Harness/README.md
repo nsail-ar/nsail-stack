@@ -478,7 +478,8 @@ the files it leaves.
   (`harness:fix`, `harness:main-red`) before they are posted, and the builder's `pr.md` any gate or review marker too.
   The dossier a seat reads lays a comment or PR note by any other login fenced and labelled untrusted; the
   logins whose words reach it as the crew's are the harness's own, `Harness:MarkerAuthors` and `Harness:TrustedAuthors`
-  (the owners and the crew, empty by default). Under an open PR it says why its head is not green where no
+  (the owners and the crew, empty by default). It leaves out a packed failure set (`harness:main-red`,
+  `harness:gate:failed`): the words beside it name the failures. Under an open PR it says why its head is not green where no
   gate verdict does: the head does not merge with the default branch, or the CI that runs outside the harness is
   red there — its failed jobs and steps and failed tests (else build errors), the first 30 of each, and the last 40
   non-empty lines of the first three failed jobs' logs, each cut where its failed step closes, fenced as data. A Watch story (its `telemetry` label, or the fingerprint its body carries) is laid in the dossier with its title fenced as data and its body under a line naming the log text it quotes as data (its criteria stay the seat's work; the analyst's `original.md` fences whole a body the watch filed unfenced), and the

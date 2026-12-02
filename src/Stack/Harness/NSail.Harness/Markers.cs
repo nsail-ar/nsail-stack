@@ -154,6 +154,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return found;
     }
 
+    // A body with no packed failure set in it (main's red, a red verdict's): the harness's to read, and noise
+    // in what a seat reads, whose words beside it already name the failures.
+    public static string WithoutPacked(string body)
+    {
+        return Regex.Replace(body, @"^<!-- harness:(main-red|gate:failed):[^>]*-->[ \t]*(\r?\n|$)", "", RegexOptions.Multiline);
+    }
+
     // A comment holds 65536 characters: a set packed past this leaves room for the words around it.
     const int PackedMost = 50_000;
 
