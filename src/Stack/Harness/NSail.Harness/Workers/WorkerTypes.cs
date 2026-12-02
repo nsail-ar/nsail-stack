@@ -69,9 +69,10 @@ public static class WorkerTypes
     {
         // Ready: shaped for a cold builder. Ruling: a question waits for a hand. Unwalkable: the story
         // cannot be proven by a walk and nothing in it can be changed so it can — it waits where it is
-        // for a hand to provide what is missing, and asks nobody a question. Either way a stalled
-        // story's analysis ends its stall. Split: filed again as parts under it, which are what is built.
-        // Elsewhere: its parts in other repositories are filed first, and it waits for them blocked, and it ends a stall too.
+        // for a hand to provide what is missing, and asks nobody a question. Ready, Ruling and Unwalkable end a stalled
+        // story's stall. Split: filed again as parts under it, which are what is built.
+        // Elsewhere: its parts in other repositories are filed first and it waits for them blocked; it ends a stall too, so the
+        // story returns from its blockers to the round on its PR.
         // Closed: a `telemetry` story whose error did not recur, closed as completed — the watch files it again.
         ["Analyze"] = new("Analyze", WorkKind.Analyze, true, true,
             new FilterOptions { Status = Stages.Analyze, SubIssues = "0", Pr = "none", Labels = Holds },

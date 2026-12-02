@@ -493,9 +493,11 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if (Out("elsewhere.md") is { Length: > 0 } elsewhere)
         {
             if (await NothingToBuild(elsewhere) is { } landed) return landed;
-            await board.Comment(n, JobContext.Signed(elsewhere, Seat));
-            // The analysis reads a story with a PR open only through `stalled`; the label routes it, it counts no voyage.
-            if ((await ctx.Repos.PrsOf(n, "open", ct)).Count > 0) await board.AddLabels(n, Labels.Stalled);
+            // The analysis reads a story with a PR open only through `stalled`; the label routes it and the marker
+            // tells the analysis it is no stall. It counts no voyage.
+            var routed = (await ctx.Repos.PrsOf(n, "open", ct)).Count > 0;
+            await board.Comment(n, JobContext.Signed(elsewhere, Seat) + (routed ? $"\n{Markers.ElsewhereAsked}" : ""));
+            if (routed) await board.AddLabels(n, Labels.Stalled);
             return new Ending("needs a change in another repository first — to the analyst", "Reanalyze");
         }
 

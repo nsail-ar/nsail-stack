@@ -514,6 +514,31 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains(Labels.Blocked, board.Cards[1].Labels);
     }
 
+    [Fact]
+    public async Task AStoryAnElsewhereRoutedAsStalledIsReadAsAFirstAnalysisAndItsElsewhereVerdictLiftsTheLabelBeforeItsMarker()
+    {
+        var (board, outcome) = await Run(Sender(), "a story", b =>
+        {
+            Known(b);
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"The rest is the harness's.\n{Markers.ElsewhereAsked}", "harness"));
+        }, Labels.Stalled);
+
+        Assert.Equal("Elsewhere", outcome.Event);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task AFirstDeathOfAnAnalysisOfAStoryAnElsewhereRoutedIsNotStalledAndRuling()
+    {
+        var (board, outcome) = await Run(new Analyst(null, null), "a story", b =>
+        {
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"The rest is the harness's.\n{Markers.ElsewhereAsked}", "harness"));
+        }, Labels.Stalled);
+
+        Assert.True(outcome.Failed);
+        Assert.DoesNotContain(Labels.Ruling, board.Cards[1].Labels);
+    }
+
     [Theory]
     [InlineData("no-walk\n")]
     [InlineData("area:shop\n")]

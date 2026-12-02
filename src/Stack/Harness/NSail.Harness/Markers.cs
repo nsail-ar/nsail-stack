@@ -60,6 +60,8 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     // On the comment that names the parts a story sent to other repositories: one story sends them once.
     public const string Elsewhere = "<!-- harness:elsewhere -->";
+    // On a builder's `elsewhere` said on a story with a PR open, which marks it `stalled` only so the analysis reads it: no death.
+    public const string ElsewhereAsked = "<!-- harness:elsewhere-asked -->";
     public const string Broke = "<!-- harness:broke -->";
 
     // On the comment that says a lit andon stands still with nothing of the release to start.
