@@ -23,6 +23,7 @@ sealed class Fixture
     readonly HashSet<int> _merged = [];
     readonly HashSet<int> _awaitingRelease = [];
     readonly HashSet<int> _shippedFixes = [];
+    readonly List<PinBump> _bumps = [];
     readonly Dictionary<string, string> _unshipped = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
@@ -93,6 +94,12 @@ sealed class Fixture
         return this;
     }
 
+    public Fixture Bump(int number, string version, CiState? gate = null, bool conflict = false)
+    {
+        _bumps.Add(new PinBump(number, "b0b0b0b0b0b0", version, gate, conflict));
+        return this;
+    }
+
     public Fixture HeldBy(int story, string machine)
     {
         _holders[story] = machine;
@@ -123,6 +130,7 @@ sealed class Fixture
         return new BoardSnapshot(_issues.OrderBy(i => i.Number).ToList(), _prs, _flight, _releases, _lastQa, _lastCut, _ages, _now, Repo)
         {
             LockHolders = _holders,
+            Bumps = _bumps,
             DueReleases = _due,
             MergedStories = _merged,
             AwaitingRelease = _awaitingRelease,

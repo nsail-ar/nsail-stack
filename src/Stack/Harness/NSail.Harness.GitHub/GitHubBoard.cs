@@ -394,6 +394,17 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
             .ToList();
     }
 
+    public async Task<IReadOnlyList<OpenStory>> OpenSaying(string phrase, CancellationToken ct = default)
+    {
+        var q = Uri.EscapeDataString($"repo:{repo} is:issue is:open in:comments \"{phrase}\"");
+        var found = await gh.Get($"search/issues?q={q}&per_page=20", ct);
+        return found.GetProperty("items").EnumerateArray()
+            .Select(i => new OpenStory(i.GetProperty("number").GetInt32(), i.GetProperty("title").GetString() ?? "",
+                i.TryGetProperty("user", out var u) && u.ValueKind == JsonValueKind.Object && u.TryGetProperty("login", out var l) ? l.GetString() ?? "" : "",
+                i.TryGetProperty("labels", out var ls) && ls.ValueKind == JsonValueKind.Array ? ls.EnumerateArray().Select(x => x.GetProperty("name").GetString()!).ToHashSet() : new HashSet<string>()))
+            .ToList();
+    }
+
     public async Task<int> Children(int story, CancellationToken ct = default)
     {
         var data = await gh.GraphQl("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){subIssuesSummary{total}}}}", new { o = Owner, r = RepoName, n = story }, ct);

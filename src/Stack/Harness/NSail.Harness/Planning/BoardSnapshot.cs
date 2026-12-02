@@ -48,6 +48,9 @@ public sealed record BoardSnapshot(
     // whatever the walk of that release has moved (SnapshotReader.ReadRedFixes).
     public IReadOnlySet<int> ShippedFixes { get; init; } = new HashSet<int>();
 
+    // The open PRs of the default repository that move a pin (SnapshotReader.ReadPrs).
+    public IReadOnlyList<PinBump> Bumps { get; init; } = [];
+
     // Per product (lowercase), its newest published release whose stories are not walked yet.
     public IReadOnlyDictionary<string, string> Unshipped { get; init; } = new Dictionary<string, string>();
 }

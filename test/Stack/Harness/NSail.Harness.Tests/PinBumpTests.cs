@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using NSail.Harness.Jobs;
+using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
+
+namespace NSail.Harness.Tests;
+
+// A pinned repository's release moves the pin by a PR the gate judges: green lands with no read, red is
+// closed and goes to the story that owns the adaptation, and main stays as green as it was.
+public class PinBumpTests
+{
+    const int Pr = 4810;
+    const string Sha = "5a5a5a5a5a5a5a5a";
+    const string Version = "0.1.1655";
+    const string Pin = "<Project><PropertyGroup><NSailStackVersion>{0}</NSailStackVersion></PropertyGroup></Project>";
+
+    static readonly PinOptions PinOf = new()
+    {
+        File = "Directory.Build.props",
+        Pattern = "<NSailStackVersion>([^<]+)</NSailStackVersion>",
+        Ref = "v{version}",
+        Branch = "stack/v{version}",
+    };
+
+    // The bump PR's one thread, main's pin, and what the job did to the PR.
+    sealed class BumpRepo(string mainPin, bool conflicting = false, string body = "Story: nsail#4787.") : DevJobRunTests.FileRepository("unused")
+    {
+        public List<(int Pr, string Sha)> Merges { get; } = [];
+
+        public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
+        {
+            return Task.FromResult(new PullRequest(number, $"stack: v{Version}", true, $"stack/v{Version}", Sha, conflicting, body));
+        }
+
+        public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<PrNote>>([.. Said.Where(s => s.Pr == pr).Select(s => new PrNote(DateTimeOffset.UtcNow, s.Body, "harness"))]);
+        }
+
+        public override Task<string?> FileAt(string path, string reference, CancellationToken ct = default)
+        {
+            return Task.FromResult<string?>(string.Format(System.Globalization.CultureInfo.InvariantCulture, Pin, mainPin));
+        }
+
+        public override Task Merge(int pr, string sha, CancellationToken ct = default)
+        {
+            Merges.Add((pr, sha));
+            return Task.CompletedTask;
+        }
+
+        public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
+        {
+            return Task.CompletedTask;
+        }
+    }
+
+    // The job a pass plans for the bump: no story, the PR alone. Its machine has no workspace, so a job
+    // that would build throws.
+    static GateJob Gate(BumpRepo repo, MemoryBoard board)
+    {
+        var options = new HarnessOptions
+        {
+            Machine = "box-a",
+            Board = { Key = "nsail" },
+            Repositories =
+            [
+                new RepositoryOptions { Name = "acme/app" },
+                new RepositoryOptions { Name = "acme/stack", Label = "area:stack", Pin = PinOf },
+            ],
+            Workers = { ["verify-pr"] = new WorkerOptions { Type = "Verify", Minutes = 45 } },
+        };
+        var repos = new RepositorySet([(repo, options.Repositories[0]), (new BumpRepo(Version), options.Repositories[1])]);
+        var ctx = new JobContext(board, repos, new Dictionary<string, Workspace>(), new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
+        {
+            Pressure = new FixedPressure(null),
+        };
+        return new GateJob(new WorkItem(WorkKind.Gate, null, Pr, "gate", $"pin to {Version}, no gate at this head", Worker: "verify-pr"), ctx);
+    }
+
+    static Task<JobOutcome> Run(GateJob job)
+    {
+        return job.Run(1, Path.GetTempFileName(), CancellationToken.None);
+    }
+
+    static BumpRepo Judged(bool green, string mainPin = "0.1.1650")
+    {
+        var repo = new BumpRepo(mainPin);
+        repo.Said.Add((Pr, $"**Gate (harness), {(green ? "green" : "red")}**" + (green ? "" : "\n\n```\nFailed NSail.Kits.Sales.T.One\n```") + $"\n{Markers.Gate(green, Sha, "c1c1c1c1c1c1c1c1")}"));
+        return repo;
+    }
+
+    [Fact]
+    public async Task AGreenPinLandsWithNoRead()
+    {
+        var repo = Judged(green: true);
+
+        var outcome = await Run(Gate(repo, new MemoryBoard()));
+
+        Assert.Equal((Pr, Sha), Assert.Single(repo.Merges));
+        Assert.Empty(repo.Closed);
+        Assert.Contains("landed", outcome.Summary);
+    }
+
+    [Fact]
+    public async Task ARedPinGoesToTheOpenStoriesTheReleasedStoryBlocks()
+    {
+        var repo = Judged(green: false);
+        var board = new MemoryBoard();
+        board.Add(4787, "the lookup behaviour", stage: "Merged", labels: "area:stack");
+        board.Add(50, "adapt the kits", stage: "Ready").OpenBlockers.Add(4787);
+        board.Add(60, "built already", stage: "Merged").OpenBlockers.Add(4787);
+        board.Add(70, "the Stack's own half", stage: "Ready", labels: "area:stack").OpenBlockers.Add(4787);
+
+        var outcome = await Run(Gate(repo, board));
+
+        Assert.Empty(repo.Merges);
+        var said = Assert.Single(board.Cards[50].Comments).Body;
+        Assert.Contains("Failed NSail.Kits.Sales.T.One", said);
+        Assert.Contains("This story owns the adaptation", said);
+        Assert.Empty(board.Cards[60].Comments);
+        Assert.Empty(board.Cards[70].Comments);
+        Assert.Contains("#50", Assert.Single(repo.Closed).Why);
+        Assert.True(outcome.Failed);
+    }
+
+    [Fact]
+    public async Task WithNoBlockedStoryTheRedGoesWhereAnEarlierRedPinWent()
+    {
+        var repo = Judged(green: false);
+        var board = new MemoryBoard();
+        board.Add(80, "fix: the default branch builds", stage: "In-Progress").Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "Stack `v0.1.1650` is released... This story owns the adaptation: ...", "release"));
+
+        await Run(Gate(repo, board));
+
+        Assert.Equal(2, board.Cards[80].Comments.Count);
+        Assert.Contains("#80", Assert.Single(repo.Closed).Why);
+    }
+
+    [Fact]
+    public async Task WithNoOwnerTheRedFilesAP1InReady()
+    {
+        var repo = Judged(green: false);
+        var board = new MemoryBoard();
+
+        await Run(Gate(repo, board));
+
+        var (n, card) = Assert.Single(board.Cards);
+        Assert.StartsWith("fix: the default branch builds at ", card.Title);
+        Assert.EndsWith($" v{Version}", card.Title);
+        Assert.Contains("p1", card.Labels);
+        Assert.Equal("Ready", card.Stage);
+        Assert.Contains("Failed NSail.Kits.Sales.T.One", Assert.Single(card.Comments).Body);
+        Assert.Contains($"#{n}", Assert.Single(repo.Closed).Why);
+    }
+
+    [Fact]
+    public async Task APinMainHasCaughtUpWithIsClosedUngated()
+    {
+        var repo = new BumpRepo("0.1.1656");
+
+        var outcome = await Run(Gate(repo, new MemoryBoard()));
+
+        Assert.Contains("0.1.1656", Assert.Single(repo.Closed).Why);
+        Assert.Empty(repo.Merges);
+        Assert.True(outcome.Idle);
+    }
+
+    [Fact]
+    public async Task APinThatNoLongerMergesIsClosed()
+    {
+        var repo = new BumpRepo("0.1.1650", conflicting: true);
+
+        var outcome = await Run(Gate(repo, new MemoryBoard()));
+
+        Assert.Single(repo.Closed);
+        Assert.True(outcome.Idle);
+    }
+
+    [Fact]
+    public void APinsHeadNamesItsVersion()
+    {
+        var repos = new RepositorySet([(new BumpRepo(Version), new RepositoryOptions { Name = "acme/app" }), (new BumpRepo(Version), new RepositoryOptions { Name = "acme/stack", Label = "area:stack", Pin = PinOf })]);
+
+        Assert.Equal(Version, repos.BumpOf($"stack/v{Version}")?.Version);
+        Assert.Null(repos.BumpOf("stack/nsail-4787"));
+        Assert.Null(repos.BumpOf("story/nsail-4787"));
+    }
+
+    [Fact]
+    public void TheReleasedStoryAndTheVersionsReadAsWritten()
+    {
+        Assert.Equal(4787, PinBumps.StoryOf("Stack `v0.1.1655`.\n\nStory: nsail#4787.", "nsail"));
+        Assert.Null(PinBumps.StoryOf("a hand's merge", "nsail"));
+        Assert.True(PinBumps.AtOrPast("0.1.1655", "0.1.1655"));
+        Assert.True(PinBumps.AtOrPast("0.1.1700", "0.1.1655"));
+        Assert.False(PinBumps.AtOrPast("0.1.999", "0.1.1655"));
+    }
+
+    static List<string> Lines(Fixture f, bool gate = true)
+    {
+        return SampleWorkers.Plan(f.Build(), new PlannerOptions(Gate: gate)).Items.Select(i => i.ToString()).ToList();
+    }
+
+    [Fact]
+    public void EveryOpenPinIsPlannedButOneWaitingOnMainOrInFlight()
+    {
+        var f = new Fixture().Bump(10, "0.1.10").Bump(11, "0.1.11", CiState.Green).Bump(12, "0.1.12", CiState.Red)
+            .Bump(13, "0.1.13", CiState.Pending).Bump(14, "0.1.14").Flying(reviewPrs: [14]);
+
+        Assert.Equal(["gate PR #10 (pin to 0.1.10, no gate at this head)", "gate PR #11 (pin to 0.1.11, green: lands)", "gate PR #12 (pin to 0.1.12, red: to the story that owns the adaptation)"], Lines(f));
+        Assert.Empty(Lines(new Fixture().Bump(10, "0.1.10"), gate: false));
+    }
+}

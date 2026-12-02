@@ -120,4 +120,11 @@ public interface IBoard
     {
         return Task.CompletedTask;
     }
+
+    // Every open story with a comment that says the phrase, from the provider's search: an index that
+    // may lag a minute behind. A board that cannot search answers none.
+    Task<IReadOnlyList<OpenStory>> OpenSaying(string phrase, CancellationToken ct = default)
+    {
+        return Task.FromResult<IReadOnlyList<OpenStory>>([]);
+    }
 }
