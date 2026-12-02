@@ -26,7 +26,7 @@ public static class NsIcons
     /// <summary>Material Symbols <c>manage_search</c>: the end of a search-first lookup, never a
     /// text filter's.</summary>
     public static readonly Glyph LookupSearch =
-        new("""<g transform="translate(0,24) scale(0.025)"><path d="M80-200v-80h400v80H80Zm0-200v-80h200v80H80Zm0-200v-80h200v80H80Zm744 400L670-354q-24 17-52.5 25.5T560-320q-83 0-141.5-58.5T360-520q0-83 58.5-141.5T560-720q83 0 141.5 58.5T760-520q0 29-8.5 57.5T726-410l154 154-56 56ZM560-400q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35Z"/></g>""");
+        new("""<g transform="translate(0,24) scale(0.025)"><path d="M80-200v-72h400v72H80Zm0-204v-72h200v72H80Zm0-204v-72h200v72H80Zm749 408L674-355q-24 16-52.5 25.5T560-320q-83 0-141.5-58.5T360-520q0-83 58.5-141.5T560-720q83 0 141.5 58.5T760-520q0 29-9.5 57.5T725-406l155 155-51 51ZM560-392q53 0 90.5-37.5T688-520q0-53-37.5-90.5T560-648q-53 0-90.5 37.5T432-520q0 53 37.5 90.5T560-392Z"/></g>""");
 
     /// <summary>Material Symbols <c>menu</c>.</summary>
     public static readonly Glyph Menu =

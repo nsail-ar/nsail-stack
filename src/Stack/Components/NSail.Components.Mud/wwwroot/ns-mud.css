@@ -1803,13 +1803,14 @@
 /* A Lazy lookup's end glyph (NsIcons.LookupSearch, handed in as --ns-lookup-glyph), drawn on the
    box itself rather than as the vendor's adornment, which is always a button: the glyph says what
    the field is and opens nothing, so it is no control, takes no pointer and no Tab, and has no
-   name. It is the box's last flex item, after the (x). */
+   name. It is the box's last flex item, after the (x), at the medium step the browsed lookup's
+   chevron draws at (.mud-icon-size-medium). */
 .ns-lookup-lazy .mud-input::after {
     content: "";
     flex: none;
-    width: 1.5rem;
-    height: 1.5rem;
-    margin-inline: 4px 10px;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-inline: 6px 12px;
     background-color: var(--mud-palette-action-default);
     -webkit-mask: var(--ns-lookup-glyph) center / contain no-repeat;
     mask: var(--ns-lookup-glyph) center / contain no-repeat;

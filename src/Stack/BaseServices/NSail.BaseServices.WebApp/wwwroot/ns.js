@@ -671,11 +671,11 @@
     // backdrop is shown, and the companion region below its breakpoint, where it is fixed over the
     // whole frame -- because a click on the backdrop leaves the cursor on the body, the hamburger
     // keeps it on the bar, and a window narrowed past the breakpoint leaves it on the page: the
-    // page under them is out of reach either way. Around the
-    // cursor -- a surface that owns the key (NsCloseOnEscape writes the mark), an open expander
-    // and a lookup holding a value, whose Escape clears it -- because those hear only a key
-    // pressed inside them, and a docked aside leaves the page beside it in reach. The docked map is the frame's and not the page's, so a key
-    // pressed in it is no page's either.
+    // page under them is out of reach either way. Around the cursor -- a surface that owns the
+    // key (NsCloseOnEscape writes the mark), an open expander and a lookup holding a value, whose
+    // Escape clears it -- because those hear only a key pressed inside them, and a docked aside
+    // leaves the page beside it in reach. The docked map is the frame's and not the page's, so a
+    // key pressed in it is no page's either.
     const ESCAPE_OPEN = ".mud-popover-open, .mud-dialog, .ns-dialog, .ns-camera";
     const ESCAPE_COVER = ".mud-drawer-overlay--open";
     const ESCAPE_FIXED = ".ns-companion";
