@@ -502,6 +502,56 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains(Markers.Elsewhere, story.Comments[^1].Body);
     }
 
+    [Fact]
+    public async Task AStalledStorysAnalysisCanEndElsewhereAndFilesThePart()
+    {
+        var (board, outcome) = await Run(Sender(), "a story", Known, Labels.Stalled);
+
+        Assert.Equal("Elsewhere", outcome.Event);
+        Assert.False(outcome.Failed);
+        Assert.Equal("The framework's seam", board.Cards[100].Title);
+        Assert.Equal([100], board.Cards[1].Blockers);
+        Assert.Contains(Labels.Blocked, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task AStoryAnElsewhereRoutedAsStalledIsReadAsAFirstAnalysisAndItsElsewhereVerdictLiftsTheLabel()
+    {
+        var (board, outcome) = await Run(Sender(), "a story", b =>
+        {
+            Known(b);
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"The rest is the harness's.\n{Markers.ElsewhereAsked}", "harness"));
+        }, Labels.Stalled);
+
+        Assert.Equal("Elsewhere", outcome.Event);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task AStalledLabeledAfterTheElsewhereMarkerIsARealStallAndItsFirstDeathRules()
+    {
+        var (board, outcome) = await Run(new Analyst(null, null), "a story", b =>
+        {
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"The rest is the harness's.\n{Markers.ElsewhereAsked}", "harness"));
+            b.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddMinutes(-1);
+        }, Labels.Stalled);
+
+        Assert.True(outcome.Failed);
+        Assert.Contains(Labels.Ruling, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task AFirstDeathOfAnAnalysisOfAStoryAnElsewhereRoutedIsNotStalledAndRuling()
+    {
+        var (board, outcome) = await Run(new Analyst(null, null), "a story", b =>
+        {
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"The rest is the harness's.\n{Markers.ElsewhereAsked}", "harness"));
+        }, Labels.Stalled);
+
+        Assert.True(outcome.Failed);
+        Assert.DoesNotContain(Labels.Ruling, board.Cards[1].Labels);
+    }
+
     [Theory]
     [InlineData("no-walk\n")]
     [InlineData("area:shop\n")]

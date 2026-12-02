@@ -493,11 +493,12 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if (Out("elsewhere.md") is { Length: > 0 } elsewhere)
         {
             if (await NothingToBuild(elsewhere) is { } landed) return landed;
-            // On an open PR the next round is planned from the PR, not by the analyst, so an elsewhere that pushed
-            // nothing there is a voyage that moved nothing: marked, a second in a row is stalled. A head another hand
-            // moved under the round is the gate's to judge, and counts for nothing.
-            var dead = !pushed && (await repo.PrsOf(n, "open", ct)).Count > 0 && await MovedUnder(null) is null;
-            await board.Comment(n, dead ? $"{JobContext.Signed(elsewhere, Seat)}\n{Markers.Voyage}" : JobContext.Signed(elsewhere, Seat));
+            // The analysis reads a story with a PR open only through `stalled`; the label routes it and the marker
+            // tells the analysis it is no stall. It counts no voyage.
+            var routed = (await ctx.Repos.PrsOf(n, "open", ct)).Count > 0;
+            // Labeled before the marker: a `stalled` labeled after it is another stall (RoutedElsewhere).
+            if (routed) await board.AddLabels(n, Labels.Stalled);
+            await board.Comment(n, JobContext.Signed(elsewhere, Seat) + (routed ? $"\n{Markers.ElsewhereAsked}" : ""));
             return new Ending("needs a change in another repository first — to the analyst", "Reanalyze");
         }
 

@@ -10,22 +10,21 @@ using NSail.Harness.Planning;
 
 namespace NSail.Harness.Jobs;
 
-// The analyst shapes one story in Analyze into what a cold builder needs, or reads why a
-// `stalled` one died. Four ways out: no question fired a trigger -> Ready; one did -> stays in
-// Analyze wearing `ruling` with only that question on the thread (never a release red's: its ruling is
-// refused and counted as a death, since the release waits for no hand); a Ready story whose change must
-// touch a path the screen holds (its protected.txt) -> Ready wearing `ruling` and `screened` until a
-// hand adds `allow-protected`; the story is already built (its PR merged, or another story's merge did
-// its work and its fix.txt names those commits, and main meets every criterion) -> Merged, so no empty
-// voyage is sent; the story is several that must land apart (a
-// change in one repository and its use in another) -> its parts are filed under it and it is built
-// through them (never a release red or a stalled story: those are one fix); the story needs work in
-// another repository first -> those parts are filed beside it and it waits `blocked` on them (Elsewhere,
-// once per story; the same exceptions). A death with no verdict is
-// sent again on the next pass; the second in a row (or the first of a story that was already stalled)
-// stamps `stalled` and `ruling`, and it is not taken again. One the agent's API ended is no death: the
-// provider's, said on the story and sent again after the backoff. A `telemetry` story whose error
-// did not recur is closed as completed (Closed); the watch files it again if the error comes back.
+// The analyst shapes one story in Analyze into what a cold builder needs, or reads why a `stalled` one died.
+// Four ways out: no question fired a trigger -> Ready; one did -> stays in Analyze wearing `ruling` with only
+// that question on the thread (never a release red's: its ruling is refused and counted as a death, since the
+// release waits for no hand); a Ready story whose change must touch a path the screen holds (its
+// protected.txt) -> Ready wearing `ruling` and `screened` until a hand adds `allow-protected`; the story is
+// already built (its PR merged, or another story's merge did its work and its fix.txt names those commits,
+// and main meets every criterion) -> Merged, so no empty voyage is sent; the story is several that must land
+// apart (a change in one repository and its use in another) -> its parts are filed under it and it is built
+// through them (never a release red or a stalled story: those are one fix); the story needs work in another
+// repository first -> those parts are filed beside it and it waits `blocked` on them (Elsewhere, once per
+// story, never a release red). A death with no verdict is sent again on the next pass; the second in a row
+// (or the first of a story that was already stalled) stamps `stalled` and `ruling`, and it is not taken
+// again. One the agent's API ended is no death: the provider's, said on the story and sent again after the
+// backoff. A `telemetry` story whose error did not recur is closed as completed (Closed); the watch files it
+// again if the error comes back.
 public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory history) : IJob
 {
     const string Out = ".analysis";
@@ -56,7 +55,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             : null;
         if (why is not null) return new JobOutcome($"not analyzed — {why}", Idle: true);
 
-        var stalled = labels.Contains(Labels.Stalled);
+        var stalled = labels.Contains(Labels.Stalled) && !await RoutedElsewhere(n, ct);
         await board.AddLabels(n, Labels.Analyzing);
         try
         {
@@ -177,7 +176,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 // Counted as a death below: a second batch of parts would file the first one twice.
                 await board.Comment(n, $"{ctx.Texts.ElsewhereTwice} {ctx.Texts.Signature}");
                 break;
-            case "VERDICT: elsewhere" when !stalled && !ctx.Texts.IsRed(title) && body.Trim().Length > 0 && comment.Trim().Length > 0
+            case "VERDICT: elsewhere" when !ctx.Texts.IsRed(title) && body.Trim().Length > 0 && comment.Trim().Length > 0
                 && StoryParts.Read(outDir, fewest: 1) is { } away && away.All(p => RepositoryOf(p) is not null):
                 return await SendElsewhere(n, body, Read("labels.txt"), away, Post, ct);
             case "VERDICT: ruling" when ctx.Texts.IsRed(title):
@@ -293,6 +292,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         foreach (var away in Elsewhere) await board.RemoveLabel(n, away.Label!);
         await post();
         await WrittenBlockers.Link(board, n, $"{own}\nBlocked by {Refs(filed)}", ctx.Names.Key, ct, ctx.Repos);
+        // Lifted here, before the marker: a lift after it would reopen the once-per-story window (LastLift).
+        await board.RemoveLabel(n, Labels.Stalled);
         await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ElsewhereInto, ("parts", Refs(filed)))} {ctx.Texts.Signature}\n{Markers.Elsewhere}");
         return new Ending($"built first elsewhere: {Refs(filed)}", "Elsewhere");
     }
@@ -302,6 +303,17 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     {
         var named = Elsewhere.Where(r => part.Labels.Contains(r.Label!, StringComparer.OrdinalIgnoreCase)).ToList();
         return named.Count == 1 ? named[0] : null;
+    }
+
+    // A `stalled` that a builder's elsewhere put on a story with a PR open is routing: it was labeled before the
+    // marker, and no voyage or analysis of the story died after it.
+    async Task<bool> RoutedElsewhere(int n, CancellationToken ct)
+    {
+        var login = await ctx.Repo.Login(ct);
+        var comments = await ctx.Board.Comments(n, ct);
+        var asked = comments.Where(c => ctx.Markers.Says(c, Markers.ElsewhereAsked, login)).Select(c => c.At).DefaultIfEmpty().Max();
+        var labeled = (await ctx.Board.LabeledAt(n, [Labels.Stalled], ct)).GetValueOrDefault(Labels.Stalled);
+        return asked != default && labeled <= asked && !comments.Any(c => c.At > asked && (ctx.Markers.Says(c, Markers.Voyage, login) || ctx.Markers.Says(c, Markers.AnalysisDied, login)));
     }
 
     async Task<bool> SentElsewhere(int n, CancellationToken ct)
