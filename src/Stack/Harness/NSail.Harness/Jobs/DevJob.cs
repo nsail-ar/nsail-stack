@@ -496,8 +496,9 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             // The analysis reads a story with a PR open only through `stalled`; the label routes it and the marker
             // tells the analysis it is no stall. It counts no voyage.
             var routed = (await ctx.Repos.PrsOf(n, "open", ct)).Count > 0;
-            await board.Comment(n, JobContext.Signed(elsewhere, Seat) + (routed ? $"\n{Markers.ElsewhereAsked}" : ""));
+            // Labeled before the marker: a `stalled` labeled after it is another stall (RoutedElsewhere).
             if (routed) await board.AddLabels(n, Labels.Stalled);
+            await board.Comment(n, JobContext.Signed(elsewhere, Seat) + (routed ? $"\n{Markers.ElsewhereAsked}" : ""));
             return new Ending("needs a change in another repository first — to the analyst", "Reanalyze");
         }
 

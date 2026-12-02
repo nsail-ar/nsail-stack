@@ -105,8 +105,10 @@ sealed class MemoryBoard : IBoard
 
     public Task<IReadOnlyDictionary<string, DateTimeOffset>> LabeledAt(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
     {
-        return Task.FromResult<IReadOnlyDictionary<string, DateTimeOffset>>(new Dictionary<string, DateTimeOffset>());
+        return Task.FromResult<IReadOnlyDictionary<string, DateTimeOffset>>(Labeled.Where(p => p.Key.Story == story && labels.Contains(p.Key.Label)).ToDictionary(p => p.Key.Label, p => p.Value));
     }
+
+    public Dictionary<(int Story, string Label), DateTimeOffset> Labeled { get; } = [];
 
     public Dictionary<int, DateTimeOffset> Lifts { get; } = [];
 

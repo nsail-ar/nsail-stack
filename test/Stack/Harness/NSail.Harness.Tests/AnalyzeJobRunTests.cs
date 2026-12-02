@@ -515,7 +515,7 @@ public class AnalyzeJobRunTests : IDisposable
     }
 
     [Fact]
-    public async Task AStoryAnElsewhereRoutedAsStalledIsReadAsAFirstAnalysisAndItsElsewhereVerdictLiftsTheLabelBeforeItsMarker()
+    public async Task AStoryAnElsewhereRoutedAsStalledIsReadAsAFirstAnalysisAndItsElsewhereVerdictLiftsTheLabel()
     {
         var (board, outcome) = await Run(Sender(), "a story", b =>
         {
@@ -525,6 +525,19 @@ public class AnalyzeJobRunTests : IDisposable
 
         Assert.Equal("Elsewhere", outcome.Event);
         Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task AStalledLabeledAfterTheElsewhereMarkerIsARealStallAndItsFirstDeathRules()
+    {
+        var (board, outcome) = await Run(new Analyst(null, null), "a story", b =>
+        {
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"The rest is the harness's.\n{Markers.ElsewhereAsked}", "harness"));
+            b.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddMinutes(-1);
+        }, Labels.Stalled);
+
+        Assert.True(outcome.Failed);
+        Assert.Contains(Labels.Ruling, board.Cards[1].Labels);
     }
 
     [Fact]

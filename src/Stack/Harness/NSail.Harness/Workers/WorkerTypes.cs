@@ -84,7 +84,7 @@ public static class WorkerTypes
                 ["Unwalkable"] = [Add(Labels.Unwalkable), Remove(Labels.Stalled)],
                 ["Done"] = [MoveTo(Stages.Merged), Remove(Labels.Stalled)],
                 ["Closed"] = [MoveTo(Stages.Closed), Remove(Labels.Stalled), Close()],
-                ["Split"] = [MoveTo(Stages.Backlog)],
+                ["Split"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
                 ["Elsewhere"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
             }, Minutes: 45),
         // Started: a builder took it. Opened, Pushed: the gate decides what follows. Ruling: the builder's

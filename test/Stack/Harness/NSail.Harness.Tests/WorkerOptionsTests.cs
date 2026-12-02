@@ -253,6 +253,7 @@ public class EventDefaultsTests
     public void TheJobsEndingsMoveTheStoryAsBefore()
     {
         Assert.Equal(["Ready: MoveTo Ready", "Ready: RemoveLabel stalled"], Of(WorkKind.Analyze, new JobOutcome("Ready", Event: "Ready")));
+        Assert.Equal(["Split: MoveTo Backlog", "Split: RemoveLabel stalled"], Of(WorkKind.Analyze, new JobOutcome("split", Event: "Split")));
         Assert.Equal(["Elsewhere: MoveTo Backlog", "Elsewhere: RemoveLabel stalled"], Of(WorkKind.Analyze, new JobOutcome("elsewhere", Event: "Elsewhere")));
         Assert.Equal(["Ruling: AddLabel ruling", "Ruling: RemoveLabel stalled"], Of(WorkKind.Analyze, new JobOutcome("ruling", Event: "Ruling")));
         Assert.Equal(["Ruling: AddLabel ruling", "Ruling: MoveTo Analyze"], Of(WorkKind.Dev, new JobOutcome("ruling", Event: "Ruling")));
