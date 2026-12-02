@@ -87,7 +87,7 @@ public class PinBumpTests
     static BumpRepo Judged(bool green, string mainPin = "0.1.1650")
     {
         var repo = new BumpRepo(mainPin);
-        repo.Said.Add((Pr, $"**Gate (harness), {(green ? "green" : "red")}**" + (green ? "" : "\n\n```\nFailed NSail.Kits.Sales.T.One\n```") + $"\n{Markers.Gate(green, Sha, "m1m1m1m1")}"));
+        repo.Said.Add((Pr, $"**Gate (harness), {(green ? "green" : "red")}**" + (green ? "" : "\n\n```\nFailed NSail.Kits.Sales.T.One\n```") + $"\n{Markers.Gate(green, Sha, "c1c1c1c1c1c1c1c1")}"));
         return repo;
     }
 
