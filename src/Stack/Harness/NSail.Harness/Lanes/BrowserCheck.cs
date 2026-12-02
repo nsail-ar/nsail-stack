@@ -11,13 +11,22 @@ namespace NSail.Harness.Lanes;
 // newest `Microsoft.Playwright.dll` under a `bin`), whose own CLI launches the browser headless and
 // captures a blank page. A failed slot gets no build round (HarnessLoop.Place) until a check passes there
 // again; a slot with no library built yet is unchecked and holds nothing, and a check that launches nothing
-// keeps the last verdict one that launched gave. The check reports, it never installs.
+// keeps the last verdict one that launched gave. A launch that fails has the same library's CLI bring the
+// Chromium revision it wants, as the seat, as a suite does on its first run, and launches once more: a
+// Playwright bump leaves the seat's cache a revision behind, and a held slot never runs that suite. It
+// never installs system libraries: those need root, a hand's step.
 public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func<CancellationToken, Task<IDictionary<string, string>>> seatEnv, Func<string?> runAs, ILogger log)
 {
-    // How a check runs a command: the file, its arguments, its folder, its environment and account.
-    public delegate Task<ShellResult> Runner(string file, IReadOnlyList<string> args, string dir, IDictionary<string, string> env, string? runAs, CancellationToken ct);
+    // How a check runs a command: the file, its arguments, its folder, its environment, account and time limit.
+    public delegate Task<ShellResult> Runner(string file, IReadOnlyList<string> args, string dir, IDictionary<string, string> env, string? runAs, TimeSpan timeout, CancellationToken ct);
 
+    // A headless launch of a blank page.
     public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
+
+    // Bringing a revision is a real download (Chromium and its headless shell, a few hundred MB) that
+    // restarts from nothing on the next check if it is cut: this budget keeps a slow link at a fifth of
+    // a megabyte a second.
+    public static readonly TimeSpan InstallTimeout = TimeSpan.FromMinutes(20);
 
     // The launch's last lines a failure keeps.
     const int ErrorLines = 8;
@@ -36,7 +45,7 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
     IDictionary<string, string>? _env;
     readonly SemaphoreSlim _envGate = new(1, 1);
 
-    public Runner Run { get; init; } = (file, args, dir, env, account, ct) => Shell.Run(file, args, dir, env, Timeout, ct: ct, runAs: account);
+    public Runner Run { get; init; } = (file, args, dir, env, account, timeout, ct) => Shell.Run(file, args, dir, env, timeout, ct: ct, runAs: account);
 
     public IReadOnlyList<SlotBrowser> Slots => [.. _slots.Values.OrderBy(s => s.Slot)];
 
@@ -107,7 +116,7 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         _slots[slot] = result;
         if (result.State == SlotBrowser.Failed && was?.State != SlotBrowser.Failed)
         {
-            log.LogError("slot {Slot}: Playwright's Chromium does not launch — no build round starts there until it does: {Error}", slot, result.Error);
+            log.LogError("slot {Slot}: Playwright's Chromium does not launch, and bringing its revision did not fix it — no build round starts there until it does: {Error}", slot, result.Error);
         }
         else if (result.State == SlotBrowser.Ok && was?.State == SlotBrowser.Failed)
         {
@@ -136,25 +145,44 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
             // Nothing was launched: the browser is neither proven nor refused.
             return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, Error = $"the seat's environment: {e.Message}", At = now };
         }
-        // The capture is thrown away: only the launch is the check. Playwright picks the image type from
-        // the path's extension and refuses one without it, so not /dev/null.
-        var capture = CapturePath(slot);
         ShellResult r;
         try
         {
-            r = await Run("dotnet", ["exec", "--runtimeconfig", Path.Combine(at, $"{suite}.runtimeconfig.json"), "--depsfile", Path.Combine(at, $"{suite}.deps.json"),
-                library, "screenshot", "--browser", "chromium", "about:blank", capture], dirs[0], env, runAs(), ct);
+            r = await Screenshot(slot, at, suite, library, dirs[0], env, ct);
+            if (ErrorOf(r) is not { } launch) return new SlotBrowser { Slot = slot, State = SlotBrowser.Ok, At = now };
+            // With the revision already in the cache it downloads nothing, and the verdict is the launch's.
+            var install = await Run("dotnet", [.. Exec(at, suite, library), "install", "chromium"], dirs[0], env, runAs(), InstallTimeout, ct);
+            // The launch's lines stay: a browser that does not start for a system library fails here too when the download does.
+            if (ErrorOf(install) is { } failed) return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = $"{launch} — install chromium: {failed}", At = now };
+            r = await Screenshot(slot, at, suite, library, dirs[0], env, ct);
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
         {
             return new SlotBrowser { Slot = slot, State = SlotBrowser.Unchecked, Error = $"dotnet did not start: {e.Message}", At = now };
         }
+        if (ErrorOf(r) is not { } error) return new SlotBrowser { Slot = slot, State = SlotBrowser.Ok, At = now };
+        return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = error, At = now };
+    }
+
+    async Task<ShellResult> Screenshot(int slot, string at, string suite, string library, string dir, IDictionary<string, string> env, CancellationToken ct)
+    {
+        // The capture is thrown away: only the launch is the check. Playwright picks the image type from
+        // the path's extension and refuses one without it, so not /dev/null.
+        var capture = CapturePath(slot);
+        try
+        {
+            return await Run("dotnet", [.. Exec(at, suite, library), "screenshot", "--browser", "chromium", "about:blank", capture], dir, env, runAs(), Timeout, ct);
+        }
         finally
         {
             Discard(capture);
         }
-        if (ErrorOf(r) is not { } error) return new SlotBrowser { Slot = slot, State = SlotBrowser.Ok, At = now };
-        return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = error, At = now };
+    }
+
+    // The library's CLI, loaded with the runtime files of the suite beside it.
+    static string[] Exec(string at, string suite, string library)
+    {
+        return ["exec", "--runtimeconfig", Path.Combine(at, $"{suite}.runtimeconfig.json"), "--depsfile", Path.Combine(at, $"{suite}.deps.json"), library];
     }
 
     // Resolved by the Harness and written by the seat: Shell hands TMP, TEMP and TMPDIR down to the seat's

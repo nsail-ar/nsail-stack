@@ -51,25 +51,15 @@ public class ChildEnvironmentTests
     [FactOn("unix"), System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task ASeatRunAsAnotherUserGoesThroughSudoWithoutThisUsersHome()
     {
-        var bin = Directory.CreateTempSubdirectory().FullName;
-        var sudo = Path.Combine(bin, "sudo");
-        Executable.Write(sudo, "#!/bin/sh\necho \"argv=$*\"\necho \"home=${HOME-unset}\"\n");
-        var path = Environment.GetEnvironmentVariable("PATH");
-        using var _ = Held(("PATH", $"{bin}:{path}"));
-        try
-        {
-            var result = await Shell.Run("claude", ["-p"], Path.GetTempPath(), new Dictionary<string, string> { ["CLAUDE_CONFIG_DIR"] = "/c" }, lowPriority: true, runAs: "seat");
+        using var sudo = new FakeSudo();
 
-            Assert.Contains("argv=-n -H -u seat --preserve-env=", result.Output);
-            Assert.Contains("CLAUDE_CONFIG_DIR", result.Output);
-            Assert.Contains("-- setsid -w nice -n 10 claude", result.Output);
-            Assert.Contains(" claude -p", result.Output);
-            Assert.Contains("home=unset", result.Output);
-        }
-        finally
-        {
-            Directory.Delete(bin, recursive: true);
-        }
+        var result = await Shell.Run("claude", ["-p"], Path.GetTempPath(), new Dictionary<string, string> { ["CLAUDE_CONFIG_DIR"] = "/c" }, lowPriority: true, runAs: "seat");
+
+        Assert.Contains("argv=-n -H -u seat --preserve-env=", result.Output);
+        Assert.Contains("CLAUDE_CONFIG_DIR", result.Output);
+        Assert.Contains("-- setsid -w nice -n 10 claude", result.Output);
+        Assert.Contains(" claude -p", result.Output);
+        Assert.Contains("home=unset", result.Output);
     }
 
     // A Gate, main Gate or Release step runs code the harness did not write: under RunCodeAs it
@@ -90,6 +80,19 @@ public class ChildEnvironmentTests
         }
         Assert.Contains("-- setsid -w nice -n 10 gate.cmd main", command.Output);
         Assert.Contains("-- setsid -w nice -n 10 dotnet restore S.sln", built.Output);
+    }
+
+    // A holder in another class that leaves first takes neither the folder nor its place on the PATH from this one.
+    [FactOn("unix"), System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task AFakeSudoOutlivesAnOverlappingHolderThatLeavesFirst()
+    {
+        using var first = new FakeSudo();
+        using var second = new FakeSudo();
+        first.Dispose();
+
+        var result = await Shell.Run("sudo", ["-u", "builder", "true"], Path.GetTempPath());
+
+        Assert.Contains("argv=-u builder true", result.Output);
     }
 
     // K4: with no account, or for a step that runs none of a PR's code, nothing goes through sudo.
@@ -217,23 +220,39 @@ public class ChildEnvironmentTests
 
     // A sudo first on the PATH that prints the line it was given and the HOME it was started with,
     // and fails, so a builder stops at its first step.
+    // PATH is the process's and tests of other classes run in parallel: every holder shares one folder,
+    // and the last to leave puts PATH back and deletes it.
     internal sealed class FakeSudo : IDisposable
     {
-        readonly string _bin = Directory.CreateTempSubdirectory().FullName;
-        readonly Held _path;
+        static readonly Lock Gate = new();
+        static int _holders;
+        static string? _bin;
+        static string? _path;
+        bool _left;
 
         [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
         public FakeSudo()
         {
-            var sudo = Path.Combine(_bin, "sudo");
-            Executable.Write(sudo, "#!/bin/sh\necho \"argv=$*\"\necho \"home=${HOME-unset}\"\nexit 1\n");
-            _path = new Held([("PATH", $"{_bin}:{Environment.GetEnvironmentVariable("PATH")}")]);
+            lock (Gate)
+            {
+                if (_holders++ > 0) return;
+                _bin = Directory.CreateTempSubdirectory().FullName;
+                Executable.Write(Path.Combine(_bin, "sudo"), "#!/bin/sh\necho \"argv=$*\"\necho \"home=${HOME-unset}\"\nexit 1\n");
+                _path = Environment.GetEnvironmentVariable("PATH");
+                Environment.SetEnvironmentVariable("PATH", $"{_bin}:{_path}");
+            }
         }
 
         public void Dispose()
         {
-            _path.Dispose();
-            Directory.Delete(_bin, recursive: true);
+            lock (Gate)
+            {
+                if (_left) return;
+                _left = true;
+                if (--_holders > 0) return;
+                Environment.SetEnvironmentVariable("PATH", _path);
+                Directory.Delete(_bin!, recursive: true);
+            }
         }
     }
 

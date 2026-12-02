@@ -408,8 +408,12 @@ the files it leaves.
   Develop worker enabled, the harness launches Playwright's Chromium in each slot as a seat's suite would:
   as `Claude:RunAs`, with a builder seat's environment, through the newest `Microsoft.Playwright.dll` a
   suite left in the slot's `bin` (its own CLI, headless, a blank page). A slot where none is built and no launch has
-  failed is `unchecked` and holds nothing. A failed launch marks the slot `failed` with its last lines, logged once
-  as an error. A Develop item whose free slots are all failed does not start: it is dropped before its
+  failed is `unchecked` and holds nothing. A failed launch has the same library's CLI bring the Chromium
+  revision it wants (`install chromium`, as the seat, which downloads nothing when the seat's cache holds it,
+  with its own time limit for a download: `BrowserCheck.InstallTimeout`, where a launch has `BrowserCheck.Timeout`)
+  and launches once more, as a suite does on its first run: a Playwright bump leaves every seat's cache a
+  revision behind, and a held slot never runs that suite. A launch that still fails, or an install that
+  fails (its last lines after the launch's), marks the slot `failed` with its last lines, logged once as an error. A Develop item whose free slots are all failed does not start: it is dropped before its
   `Starting` chores, so its story stays where it stood, unclaimed, with no comment and no voyage counted,
   and the plan's notes name the slots. A failed slot an item would take is checked again first (once a
   pass, in `Live` only: `Debug` holds by the last check and launches nothing after the start's), so a slot
@@ -417,7 +421,7 @@ the files it leaves.
   launch (the seat's environment failed, `dotnet` did not start) is `unchecked` with its reason, logged once
   as a warning, and proves nothing: a failed slot stays failed until a launch passes, even when its `bin`
   is gone (the browser lives in the seat's home). The seat's environment is built once. The
-  check reports and installs nothing: a hand fixes the box. `/status` carries each slot's check
+  check installs no system library (a missing `libatomic.so.1`): that needs root, and a hand fixes the box. `/status` carries each slot's check
   (`Browsers`: `slot-4: failed — TargetClosedException: Process exited`). When every slot the check
   knows is `failed`, it is read as the check's own failure or a box with no working browser: the log
   says so once, after the start's checks or a pass, and again once a slot passes. `/status` carries
