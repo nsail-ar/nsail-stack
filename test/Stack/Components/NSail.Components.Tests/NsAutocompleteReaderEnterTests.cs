@@ -506,6 +506,10 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
             () => Assert.Equal("Armazón Vulk tostado", cut.Find("input").GetAttribute("value")),
             TimeSpan.FromSeconds(5));
 
+        // The focus the burst lands in opens on the held reading, whose search answers at once.
+        Release("Armazón Vulk tostado");
+        Release(string.Empty);
+
         var entered = await Burst(cut, "7798123456789");
 
         _gates["7798123456789"].TrySetResult();
