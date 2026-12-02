@@ -27,10 +27,12 @@
    wide one is unchanged: min-width holds the list at the field it drops from. What bounds it
    above is the measure in ns-mud.css (.ns-lookup-list), never the cell. *@
 
-@* Every lookup ends in the magnifying glass, Lazy or browsed: it is what tells a lookup from a
-   text box at a glance, so no caller can omit it. It is a BUTTON — pressed, it asks the field's
-   own search for the text in the box — so it owes a name (ui/actions.md), the one word for that
-   gesture.
+@* A browsed lookup's end adornment is the chevron, a BUTTON that opens the field's own list, so
+   it owes a name (ui/actions.md). A LAZY lookup ends in the lookup glyph instead, which is not a
+   button: its list is what a term answers, so a press has nothing to open. It says what the field
+   IS, which the placeholder stops saying once a value is held; the label names the field, so the
+   glyph has no name of its own and is no element: ns-mud.css draws it on the box
+   (.ns-lookup-lazy) from the custom property the span carries.
 
    The (x) is drawn while a value is held and never on an empty field, and no caller decides it:
    clearing a held answer is a gesture every lookup owes, a Required one included — the form then
@@ -44,12 +46,13 @@
 @* The innermost open thing wins Escape (ui/menus.md): while the list is open — rows or its
    entries alone — the span stops the keys it hears, so the Escape the vendor closes the list on
    (its key UP) never reaches the routed surface around the box, and a hosted dialog's own
-   listener is withdrawn through EscapeHolds. Nothing here closes on the keydown, so the stop the
-   browser reads after it is still the open state's. Tab is stopped with the rest, and inside a
+   listener is withdrawn through EscapeHolds. A field holding a value stops them too, since its
+   next Escape clears the value (OnBoxKeyDown); the stop a key reads is the render's before it. Tab is stopped with the rest, and inside a
    menu's block it is handed to the block (OnSpanKeyDown): the list closes on it, and so does the
    menu the cursor leaves. display:contents keeps the field the box its parent sized
    (.ns-menu-keys). *@
-<span class="ns-lookup-keys" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="_open">
+<span class="@(Lazy ? "ns-lookup-keys ns-lookup-lazy" : "ns-lookup-keys")" style="@(Lazy ? LookupGlyph : null)" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)"
+      @onfocusin="() => _focused = true" @onfocusout="() => _focused = false">
     <MudAutocomplete T="TItem"
                      RelativeWidth="DropdownWidth.Adaptive"
                      @ref="_autocomplete"
@@ -65,14 +68,14 @@
                      Disabled="IsDisabled"
                      ReadOnly="IsReadOnly"
                      Clearable="@Clears"
-                     ResetValueOnEmptyText="true"
                      OnClearButtonClick="OnCleared"
+                     OnBlur="OnLeft"
                      Variant="Variant.Outlined"
                      Margin="Margin.Dense"
                      Class="@GrowClass"
-                     Adornment="Adornment.End"
-                     AdornmentIcon="@NsIcons.Search.Markup"
-                     AdornmentAriaLabel="@Strings.Translate("Common.Search")"
+                     Adornment="@(Lazy ? Adornment.None : Adornment.End)"
+                     AdornmentIcon="@NsIcons.DropDown.Markup"
+                     AdornmentAriaLabel="@Strings.Translate("Common.ShowOptions")"
                      MinCharacters="0"
                      OpenOnFocus="@(!_refocusIsStale)"
                      OpenChanged="OnOpenChanged"
@@ -302,6 +305,15 @@
 
     // The vendor's open state, as its own OpenChanged last said it.
     bool _open;
+
+    bool _focused;
+
+    static readonly string LookupGlyph = "--ns-lookup-glyph: url('data:image/svg+xml,"
+        + Uri.EscapeDataString($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">{NsIcons.LookupSearch.Markup}</svg>")
+        + "')";
+
+    // The box emptied since the last pick or leave (OnBoxText).
+    bool _emptied;
 
     // The row the vendor highlighted when the last key finished, and null until one did: a list
     // that has only just opened says nothing about whether ArrowDown is walking it or opened it.
@@ -857,7 +869,50 @@
             _typedSince++;
         }
 
+        // The held reading arriving after an emptied box is no term: it leaves the mark standing
+        // for Settle to read.
+        if (string.IsNullOrEmpty(text))
+        {
+            _emptied = true;
+        }
+        else if (_selectedItem is null || text != GetItemText(_selectedItem))
+        {
+            _emptied = false;
+        }
+
         _typed = text;
+    }
+
+    // A leave toward the open list is a row, an entry or the offer being reached, so the list
+    // closing after the focus left is the other moment the box is left (OnOpenChanged).
+    Task OnLeft(FocusEventArgs args)
+    {
+        return _autocomplete is { Open: true } ? Task.CompletedTask : Settle();
+    }
+
+    // The value is decided when the box is left, never halfway through retyping: an emptied box
+    // left clears it, and a term left unpicked gives the box back the held reading.
+    async Task Settle()
+    {
+        var emptied = _emptied;
+
+        _emptied = false;
+
+        if (!Clears || _autocomplete is null)
+        {
+            return;
+        }
+
+        if (emptied)
+        {
+            await _autocomplete.ClearAsync();
+        }
+        else if (_typed != HeldReading)
+        {
+            _typed = HeldReading;
+
+            StateHasChanged();
+        }
     }
 
     // An item the FIELD resolved, and the box's own reading of it: the vendor wrote that reading
@@ -878,6 +933,7 @@
 
         _selectedItem = item;
         _typed = item is null ? null : GetItemText(item);
+        _emptied = false;
     }
 
     // THE READER'S OWN KEYSTROKE. A reader is a keyboard: it types the whole code and ends it
@@ -935,10 +991,9 @@
             return;
         }
 
-        // One press clears a held answer, whatever the caret stands on: the box reads the value's
-        // name, and a character taken off a name is no term anybody typed. The browser's own
-        // deletion of the text ns.js selected lands after this, on a box already empty.
-        if (args.Key is "Delete" or "Backspace" && HeldReading is { } held && _typed == held)
+        // The Escape the vendor closes an open list on is its key UP, so an open list is still
+        // open here and this key is the list's; with the list closed it clears the held value.
+        if (args.Key == "Escape" && !_autocomplete.Open && Clears)
         {
             await _autocomplete.ClearAsync();
 
@@ -1135,6 +1190,11 @@
         _control = -1;
         _walkedTo = null;
 
+        if (!open && !_focused)
+        {
+            await Settle();
+        }
+
         if (!open || !_reopenIsStale || _autocomplete is null)
         {
             return;
@@ -1145,9 +1205,11 @@
         await _autocomplete.CloseMenuAsync();
     }
 
+    // A focused field holding a value answers the next Escape too (OnBoxKeyDown), so a hosted
+    // dialog's own listener is withdrawn for it as for an open list.
     protected override Task OnAfterRenderAsync(bool firstRender)
     {
-        return Holds?.Set(this, _open) ?? Task.CompletedTask;
+        return Holds?.Set(this, _open || (_focused && Clears)) ?? Task.CompletedTask;
     }
 
     protected override void DisposeCore()

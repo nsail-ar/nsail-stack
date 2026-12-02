@@ -90,7 +90,16 @@
     [Parameter]
     public bool LookupEntries { get; set; }
 
+    /// <summary>For the lookup: the value it holds from the start.</summary>
+    [Parameter]
+    public Guid Held { get; set; }
+
     public Guid Picked { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Picked = Held;
+    }
 
     static readonly SelectRef[] Rows =
     [

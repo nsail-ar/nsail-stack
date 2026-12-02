@@ -15,10 +15,12 @@ namespace NSail.Components.Tests;
 
 /// <summary>Every lookup clears the same way, and no caller decides it (nsail#4787): the (x)
 /// stands while a value is held and never on an empty field; it empties the value, raises the
-/// same ValueChanged a pick raises and puts the cursor back in the box. Delete or Backspace on
-/// the held reading clears it in one press; the box emptied by any key clears it too. A field
-/// nobody may write to has neither the (x) nor the keys. The browser half — ns.js selecting the
-/// reading before the key's own deletion or a typed character lands — is read from ns.js.</summary>
+/// same ValueChanged a pick raises and puts the cursor back in the box. Escape with the list
+/// closed clears it. The value is decided when the box is left: emptied, it clears; holding a
+/// term nobody picked, it reads the held value again. A field nobody may write to has neither the
+/// (x) nor the keys. The browser half — ns.js selecting the reading before a Delete, a Backspace
+/// or a typed character lands, and the page's Escape yielding to a held lookup — is read from
+/// ns.js.</summary>
 public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 {
     public NsAutocompleteClearTests()
@@ -86,6 +88,19 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         return cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key });
     }
 
+    // The box left as a browser leaves it: the list the focus opened closes, then the blur.
+    static async Task Leave(IRenderedComponent<SearchLookupHost> cut)
+    {
+        await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" });
+        await cut.Find("input").BlurAsync(new FocusEventArgs());
+    }
+
+    // What the caller's own render hands back after a change, which is what a held value is.
+    void Rebind(IRenderedComponent<SearchLookupHost> cut)
+    {
+        cut.Render(p => p.Add(x => x.Value, _value));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -126,42 +141,76 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         Assert.Empty(cut.FindAll(Clear));
     }
 
-    [Theory]
-    [InlineData("Delete")]
-    [InlineData("Backspace")]
-    public async Task OneDeletingKeyOnTheHeldReadingClearsIt(string key)
+    // Escape on a closed list is the clearing key; on an open one it is the list's, which the
+    // vendor closes on the key up.
+    [Fact]
+    public async Task EscapeWithTheListClosedClearsTheValue()
     {
         var cut = Holding();
 
-        await Key(cut, key);
+        await Key(cut, "Escape");
 
         cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value), TimeSpan.FromSeconds(5));
 
         Assert.Single(_changes);
+
+        Rebind(cut);
+
         Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty);
     }
 
-    // The browser's own deletion of the reading ns.js selected, or a hand deleting it down to
-    // nothing: the box emptied is the answer withdrawn.
     [Fact]
-    public async Task TheBoxEmptiedClearsTheValue()
+    public async Task EscapeOverTheOpenListLeavesTheValue()
     {
         var cut = Holding();
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+
+        await Key(cut, "Escape");
+
+        Assert.Equal(Caja.Id, _value);
+        Assert.Empty(_changes);
     }
 
-    // A term being edited is not the held reading: the key edits it, the value stands.
+    // Emptying the box decides nothing until the box is left: a hand retyping a term has not
+    // un-answered the field halfway.
     [Fact]
-    public async Task ADeletingKeyOnATermBeingEditedLeavesTheValue()
+    public async Task TheBoxEmptiedClearsTheValueWhenItIsLeft()
     {
         var cut = Holding();
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Caja en" });
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
 
-        await Key(cut, "Backspace");
+        Assert.Equal(Caja.Id, _value);
+
+        await Leave(cut);
+
+        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value), TimeSpan.FromSeconds(5));
+
+        Assert.Single(_changes);
+
+        Rebind(cut);
+
+        Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty);
+    }
+
+    // The vendor leaves a term nobody picked standing in the box; the field gives it the held
+    // reading back, and the value never moved.
+    [Fact]
+    public async Task ATermLeftUnpickedGoesBackToTheHeldValue()
+    {
+        var cut = Holding();
+
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zz" });
+
+        await Leave(cut);
+
+        cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, cut.Find("input").GetAttribute("value")), TimeSpan.FromSeconds(5));
 
         Assert.Equal(Caja.Id, _value);
         Assert.Empty(_changes);
@@ -198,7 +247,9 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         Assert.Empty(cut.FindAll(Clear));
         Assert.Null(cut.Find(".ns-lookup-keys").GetAttribute("data-ns-held"));
 
-        await Key(cut, "Delete");
+        await Key(cut, "Escape");
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
+        await Leave(cut);
 
         Assert.Equal(Caja.Id, _value);
         Assert.Empty(_changes);
@@ -220,5 +271,6 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
         Assert.Contains(".ns-lookup-keys[data-ns-held]", script, StringComparison.Ordinal);
         Assert.Contains("t.value === held.getAttribute(\"data-ns-held\")", script, StringComparison.Ordinal);
+        Assert.Contains(".ns-lookup-keys[data-ns-held], .mud-dialog", script, StringComparison.Ordinal);
     }
 }

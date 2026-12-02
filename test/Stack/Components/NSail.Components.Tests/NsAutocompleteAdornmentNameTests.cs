@@ -11,16 +11,22 @@ using Xunit;
 
 namespace NSail.Components.Tests;
 
-/// <summary>Every lookup ends in the magnifying glass — browsed or Lazy, no caller able to omit
-/// it — because it is what tells a lookup from a plain text box at a glance (nsail#4787: a
-/// frame field holding its article read as a text box). The glyph is a button, so it carries a
-/// name, which a glyph the Stack configures on a vendor part does not get on its own
-/// (nsail#1865).
+/// <summary>The lookup's end adornment is a button — it opens the field's own list — and it was
+/// the row kebab's defect in another place: a glyph the Stack configures on a vendor part, with
+/// no name on it, so a screen reader met it unnamed and a pointer met it bare (nsail#1865, the
+/// Architect's addition to it).
+///
+/// A LAZY lookup draws no such button: its list is what a term answers, so the button's one
+/// gesture is one it cannot keep — pressed, it focused the box and opened nothing (nsail#2168).
+/// It ends in the lookup glyph instead, which says what the field is once a value is held and
+/// the placeholder is gone (nsail#4787: a frame field holding its article read as a text box) and
+/// is no control: ns-mud.css draws it on the box off the custom property the field carries. The
+/// (x) is a different control and the posture keeps it.
 ///
 /// The hover half of the named button is the house's one bubble, placed by ns.js in the top
 /// layer (CollapsedLabelWhisperTests reads the mechanism, a browser paints it), but the selector
 /// it is keyed on is DOM, and it is pinned here: the face is the vendor's icon button inside
-/// .mud-autocomplete, and exactly one node in a field is it.</summary>
+/// .mud-autocomplete, and exactly one node in a browsed field is it.</summary>
 public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifetime
 {
     public NsAutocompleteAdornmentNameTests()
@@ -29,7 +35,7 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
         Services.AddScoped<MudBlazor.IKeyInterceptorService, NoopKeyInterceptorService>();
         Services.AddSingleton(new StringCatalog([new FixedStrings(new Dictionary<string, string>
         {
-            ["Common.Search"] = Search,
+            ["Common.ShowOptions"] = ShowOptions,
         })]));
         Services.AddSingleton<LanguageProvider>();
         Services.AddSingleton<MetadataProvider>();
@@ -52,7 +58,7 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
         await DisposeAsync();
     }
 
-    const string Search = "Search";
+    const string ShowOptions = "Show options";
 
     // The selector ns.js keys the adornment's whisper on — one of the vendor-drawn faces it
     // reaches and nothing of ours can put an attribute on — written once here so a vendor upgrade
@@ -60,23 +66,56 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
     // silence.
     const string Adornment = ".mud-autocomplete .mud-input-adornment-icon-button";
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void EveryLookupEndsInANamedMagnifyingGlass(bool lazy)
+    // The vendor's own clear control, which is not the adornment and does not travel with it.
+    const string Clear = ".mud-autocomplete .mud-input-clear-button";
+
+    [Fact]
+    public void TheAdornmentOfABrowsedLookupAnswersToAName()
     {
-        var cut = Render<SearchLookupHost>(parameters => parameters.Add(host => host.Lazy, lazy));
+        var cut = Render<SearchLookupHost>();
 
         var adornment = Assert.Single(cut.FindAll(Adornment));
 
         Assert.Equal("BUTTON", adornment.NodeName);
-        Assert.Equal(Search, adornment.GetAttribute("aria-label"));
-        Assert.Contains(NsIcons.Search.Markup, adornment.InnerHtml, StringComparison.Ordinal);
+        Assert.Equal(ShowOptions, adornment.GetAttribute("aria-label"));
     }
 
-    // The (x) rides the same end of the box: a held value draws both, one button each.
+    // A search-first field cannot be browsed, so there is no button offering to browse it: the
+    // one that was there focused the box and opened nothing. What it ends in is the lookup glyph,
+    // and never the text filter's plain Search.
     [Fact]
-    public void AHeldValueKeepsTheGlassBesideTheClear()
+    public void ALazyLookupEndsInTheLookupGlyphAndNoButton()
+    {
+        var cut = Render<SearchLookupHost>(parameters => parameters.Add(host => host.Lazy, true));
+
+        Assert.Empty(cut.FindAll(Adornment));
+        Assert.Empty(cut.FindAll(".mud-input-adornment"));
+
+        var keys = cut.Find(".ns-lookup-keys");
+        var glyph = Uri.UnescapeDataString(keys.GetAttribute("style") ?? string.Empty);
+
+        Assert.Contains("ns-lookup-lazy", keys.ClassList);
+        Assert.StartsWith("--ns-lookup-glyph: url('data:image/svg+xml,", glyph, StringComparison.Ordinal);
+        Assert.Contains(NsIcons.LookupSearch.Markup, glyph, StringComparison.Ordinal);
+        Assert.DoesNotContain(NsIcons.Search.Markup, glyph, StringComparison.Ordinal);
+    }
+
+    // A browsed lookup keeps its chevron and draws no glyph over it.
+    [Fact]
+    public void ABrowsedLookupDrawsNoLookupGlyph()
+    {
+        var cut = Render<SearchLookupHost>();
+
+        var keys = cut.Find(".ns-lookup-keys");
+
+        Assert.DoesNotContain("ns-lookup-lazy", keys.ClassList);
+        Assert.Null(keys.GetAttribute("style"));
+    }
+
+    // The (x) rides the same end of the box, so the posture that drew the adornment away has to
+    // be asked whether it took this with it.
+    [Fact]
+    public void ALazyLookupHoldingAValueDrawsTheClear()
     {
         var row = new SelectRef(Guid.NewGuid(), "Caja en pesos");
 
@@ -85,7 +124,6 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
             .Add(host => host.Rows, [row])
             .Add(host => host.Value, row.Id));
 
-        Assert.Single(cut.FindAll(Adornment));
-        Assert.Single(cut.FindAll(".mud-autocomplete .mud-input-clear-button"));
+        Assert.Single(cut.FindAll(Clear));
     }
 }

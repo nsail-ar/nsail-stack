@@ -23,6 +23,11 @@ public static class NsIcons
     public static readonly Glyph Search =
         new("""<g transform="translate(0,24) scale(0.025)"><path d="M765-144 526-383q-30 22-65.79 34.5-35.79 12.5-76.18 12.5Q284-336 214-406t-70-170q0-100 70-170t170-70q100 0 170 70t70 170.03q0 40.39-12.5 76.18Q599-464 577-434l239 239-51 51ZM384-408q70 0 119-49t49-119q0-70-49-119t-119-49q-70 0-119 49t-49 119q0 70 49 119t119 49Z"/></g>""");
 
+    /// <summary>Material Symbols <c>manage_search</c>: the end of a search-first lookup, never a
+    /// text filter's.</summary>
+    public static readonly Glyph LookupSearch =
+        new("""<g transform="translate(0,24) scale(0.025)"><path d="M80-200v-80h400v80H80Zm0-200v-80h200v80H80Zm0-200v-80h200v80H80Zm744 400L670-354q-24 17-52.5 25.5T560-320q-83 0-141.5-58.5T360-520q0-83 58.5-141.5T560-720q83 0 141.5 58.5T760-520q0 29-8.5 57.5T726-410l154 154-56 56ZM560-400q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35Z"/></g>""");
+
     /// <summary>Material Symbols <c>menu</c>.</summary>
     public static readonly Glyph Menu =
         new("""<g transform="translate(0,24) scale(0.025)"><path d="M120-240v-72h720v72H120Zm0-204v-72h720v72H120Zm0-204v-72h720v72H120Z"/></g>""");

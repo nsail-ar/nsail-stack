@@ -280,6 +280,63 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => Assert.False(holds.Any), TimeSpan.FromSeconds(5));
     }
 
+    // nsail#4787: a lookup holding a value answers the Escape after its list closed by clearing
+    // the value, so the region closes only on the Escape after that.
+    static readonly Guid Gomez = Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+    [Fact]
+    public async Task AHeldLookup_ClearsOnTheEscapeAfterItsList_AndOnlyTheNextOneClosesTheRegion()
+    {
+        var cut = Render<EscapeNestHost>(p => p
+            .Add(x => x.Inner, "lookup")
+            .Add(x => x.Held, Gomez)
+            .Add(x => x.Closes, EventCallback.Factory.Create(this, () => _closes++)));
+
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+
+        await cut.Find("input").KeyDownAsync(Escape);
+        await cut.Find("input").KeyUpAsync(Escape);
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        Assert.Equal(Gomez, cut.Instance.Picked);
+
+        await cut.Find("input").KeyDownAsync(Escape);
+
+        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, cut.Instance.Picked), TimeSpan.FromSeconds(5));
+        Assert.Equal(0, _closes);
+
+        await cut.Find("input").KeyDownAsync(Escape);
+
+        Assert.Equal(1, _closes);
+    }
+
+    /// <summary>Inside a hosted dialog the focused lookup holding a value holds the dialog's
+    /// Escape too, and lets it go once the value is cleared.</summary>
+    [Fact]
+    public async Task AFocusedHeldLookup_HoldsTheHostedDialogsEscape_UntilItClears()
+    {
+        var holds = new EscapeHolds(() => Task.CompletedTask);
+        var cut = Render<CascadingValue<EscapeHolds>>(ps => ps
+            .Add(p => p.Value, holds)
+            .Add(p => p.IsFixed, true)
+            .AddChildContent<EscapeNestHost>(host => host
+                .Add(x => x.Inner, "lookup")
+                .Add(x => x.Held, Gomez)));
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-ns-held]")), TimeSpan.FromSeconds(5));
+        Assert.False(holds.Any);
+
+        await cut.Find("input").FocusInAsync(new FocusEventArgs());
+
+        cut.WaitForAssertion(() => Assert.True(holds.Any), TimeSpan.FromSeconds(5));
+
+        await cut.Find("input").KeyDownAsync(Escape);
+
+        cut.WaitForAssertion(() => Assert.False(holds.Any), TimeSpan.FromSeconds(5));
+    }
+
     [Fact]
     public async Task OnceTheInnerThingClosed_TheNextEscapeClosesTheRegion_Once()
     {

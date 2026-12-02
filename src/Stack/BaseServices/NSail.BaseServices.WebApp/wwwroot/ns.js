@@ -672,14 +672,14 @@
     // whole frame -- because a click on the backdrop leaves the cursor on the body, the hamburger
     // keeps it on the bar, and a window narrowed past the breakpoint leaves it on the page: the
     // page under them is out of reach either way. Around the
-    // cursor -- a surface that owns the key (NsCloseOnEscape writes the mark) and an open
-    // expander -- because those hear only a key pressed inside them, and a docked aside leaves
-    // the page beside it in reach. The docked map is the frame's and not the page's, so a key
+    // cursor -- a surface that owns the key (NsCloseOnEscape writes the mark), an open expander
+    // and a lookup holding a value, whose Escape clears it -- because those hear only a key
+    // pressed inside them, and a docked aside leaves the page beside it in reach. The docked map is the frame's and not the page's, so a key
     // pressed in it is no page's either.
     const ESCAPE_OPEN = ".mud-popover-open, .mud-dialog, .ns-dialog, .ns-camera";
     const ESCAPE_COVER = ".mud-drawer-overlay--open";
     const ESCAPE_FIXED = ".ns-companion";
-    const ESCAPE_AROUND = "[data-ns-escape], .ns-expander-open, .mud-dialog, .mud-popover, .ns-nav-drawer";
+    const ESCAPE_AROUND = "[data-ns-escape], .ns-expander-open, .ns-lookup-keys[data-ns-held], .mud-dialog, .mud-popover, .ns-nav-drawer";
 
     function escaped(e) {
         if (document.querySelector(ESCAPE_OPEN))
@@ -1472,11 +1472,12 @@
     });
 
     // A lookup holding a value (NsAutocomplete, data-ns-held: the value's reading) is replaced
-    // whole by the key that lands on it: a Delete or Backspace clears it in one press and a typed
-    // character -- a reader's first included -- starts a new term. Selecting the box before the
-    // key's default action is what makes that action take the whole reading; the emptied box is
-    // the field's to answer (its own keydown, the vendor's reset on empty text). Only while the box
-    // still reads exactly the held value: a term being edited keeps the caret it has.
+    // whole by the key that lands on it: a Delete or Backspace empties the box in one press and a
+    // typed character -- a reader's first included -- starts a new term. The vendor selects the
+    // reading on focus; a click that placed the caret since has undone that, so the box is
+    // selected again before the key's default action. What the emptied box means is the field's
+    // to decide when it is left. Only while the box still reads exactly the held value: a term
+    // being edited keeps the caret it has.
     document.addEventListener("keydown", e => {
         const t = e.target;
 
