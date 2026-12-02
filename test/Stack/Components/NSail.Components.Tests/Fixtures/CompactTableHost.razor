@@ -7,7 +7,7 @@
 
 @* A contact list's shape: the name that leads the row, a number the row's own act carries
    (Hidden), the act drawn on the compact row only, and the action column. *@
-<NsTable TRow="TestModel" Rows="Page" Compact="Compact" OnRowClick="RowClicked">
+<NsTable TRow="TestModel" Rows="Page" Compact="Compact" MaxHeight="@MaxHeight" OnRowClick="RowClicked">
     <HeaderContent>
         <NsTh For="() => context.Name" />
         <NsTh For="() => context.Age" Compact="NsCompact.Hidden" />
@@ -27,6 +27,9 @@
 
     [Parameter]
     public bool Compact { get; set; }
+
+    [Parameter]
+    public string? MaxHeight { get; set; }
 
     [Parameter]
     public EventCallback<TestModel> RowClicked { get; set; }

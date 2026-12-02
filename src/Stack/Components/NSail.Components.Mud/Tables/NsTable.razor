@@ -294,10 +294,11 @@
 
 @if (OnQuery.HasDelegate && Scrolls)
 {
-    <div class="@GetHostClasses()">
+    <div class="@GetHostClasses()" style="@GetBoundStyle()">
         <MudTable T="TRow"
                   Items="_scrolled"
                   Class="@GetClasses()"
+                  Style="@GetBoundStyle()"
                   RowClassFunc="@((row, _) => GetRowClasses(row))"
                   OnRowClick="RowClick"
                   Hover="true"
@@ -334,11 +335,12 @@
 }
 else if (OnQuery.HasDelegate)
 {
-    <div class="@GetHostClasses()">
+    <div class="@GetHostClasses()" style="@GetBoundStyle()">
         <MudTable T="TRow"
                   ServerData="LoadPage"
                   @ref="_table"
                   Class="@GetClasses()"
+                  Style="@GetBoundStyle()"
                   RowClassFunc="@((row, _) => GetRowClasses(row))"
                   OnRowClick="RowClick"
                   Hover="true"
@@ -371,6 +373,7 @@ else
     <MudTable T="TRow"
               Items="HeldRows"
               Class="@GetClasses()"
+                  Style="@GetBoundStyle()"
               RowClassFunc="@((row, _) => GetRowClasses(row))"
               OnRowClick="RowClick"
               Hover="true"
@@ -525,6 +528,11 @@ else
     [Parameter]
     public bool Compact { get; set; }
 
+    /// <summary>A CSS length the table never grows past: its own container is then the only
+    /// scroller, header and pager staying put. Unset leaves the height to the page, as before.</summary>
+    [Parameter]
+    public string? MaxHeight { get; set; }
+
     /// <summary>Names the table in a bar rendered above it, with the add control at the bar's
     /// right edge — the collection-editor chrome. Unset draws no bar at all, so there is
     /// no add control a hand can press: a grid wired to add rows and left unnamed is refused by
@@ -590,6 +598,7 @@ else
             .Add("ns-table-editing", _editing is not null)
             .Add("ns-table-pages", OnQuery.HasDelegate && !Scrolls)
             .Add("ns-table-compact", Compact)
+            .Add("ns-table-bounded", Bounded)
             .Add(_instance)
             .Add(Class)
             .ToString();
@@ -606,7 +615,16 @@ else
     {
         return new NsClassBuilder("ns-table-loading-host d-flex flex-column min-h-0")
             .Add("flex-grow-1", Grow)
+            .Add("ns-table-bounded", Bounded)
             .ToString();
+    }
+
+    bool Bounded => !string.IsNullOrWhiteSpace(MaxHeight);
+
+    // The value only; the rule that reads it is ns-table-bounded in ns-mud.css.
+    string? GetBoundStyle()
+    {
+        return Bounded ? $"--ns-table-max-height:{MaxHeight}" : null;
     }
 
     string GetRowClasses(TRow row)

@@ -439,6 +439,13 @@
     }
 }
 
+/* MaxHeight: the host and the root both stop at the page's length, so the root (a flex column
+   with min-h-0) shrinks its container below its rows and the container, already overflow-y:
+   auto, is the one scroller with the pager pinned under it. */
+.ns-table-bounded {
+    max-height: var(--ns-table-max-height);
+}
+
 /* Column headers left at text-primary weigh exactly as much as the data underneath;
    dropping them to secondary is what gives the grid a spine. */
 .ns-table .mud-table-head .mud-table-cell {

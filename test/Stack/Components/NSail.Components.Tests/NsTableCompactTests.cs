@@ -52,6 +52,28 @@ public sealed class NsTableCompactTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public void A_table_given_a_max_height_carries_the_marker_and_the_length_it_reads()
+    {
+        var cut = Render<CompactTableHost>(p => p.Add(x => x.MaxHeight, "16rem"));
+
+        var table = cut.Find(".ns-table");
+
+        Assert.Contains("ns-table-bounded", table.ClassList);
+        Assert.Contains("--ns-table-max-height:16rem", table.GetAttribute("style"));
+    }
+
+    [Fact]
+    public void A_table_given_no_max_height_carries_neither()
+    {
+        var cut = Render<CompactTableHost>();
+
+        var table = cut.Find(".ns-table");
+
+        Assert.DoesNotContain("ns-table-bounded", table.ClassList);
+        Assert.DoesNotContain("--ns-table-max-height", table.GetAttribute("style") ?? "");
+    }
+
+    [Fact]
     public void The_first_drawn_column_leads_the_compact_row()
     {
         var cut = Render<CompactTableHost>(p => p.Add(x => x.Compact, true));
