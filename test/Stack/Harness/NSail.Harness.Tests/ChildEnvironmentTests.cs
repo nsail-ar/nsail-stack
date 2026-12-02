@@ -86,7 +86,7 @@ public class ChildEnvironmentTests
     [FactOn("unix"), System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task AFakeSudoOutlivesAnOverlappingHolderThatLeavesFirst()
     {
-        var first = new FakeSudo();
+        using var first = new FakeSudo();
         using var second = new FakeSudo();
         first.Dispose();
 
@@ -228,6 +228,7 @@ public class ChildEnvironmentTests
         static int _holders;
         static string? _bin;
         static string? _path;
+        bool _left;
 
         [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
         public FakeSudo()
@@ -246,6 +247,8 @@ public class ChildEnvironmentTests
         {
             lock (Gate)
             {
+                if (_left) return;
+                _left = true;
                 if (--_holders > 0) return;
                 Environment.SetEnvironmentVariable("PATH", _path);
                 Directory.Delete(_bin!, recursive: true);
