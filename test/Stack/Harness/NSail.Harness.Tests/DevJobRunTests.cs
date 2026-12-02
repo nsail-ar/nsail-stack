@@ -904,6 +904,12 @@ public class DevJobRunTests : IDisposable
         Assert.Null(Markers.GateAt(bodies, head, "a1b2c3"));
         Assert.Null(Markers.VerdictAt(bodies, head));
         Assert.Equal((head, "pending"), Assert.Single(((GatedRepository)Repo).Statuses));
+
+        // The planner plans no round on a waiting head; one run anyway is the first voyage, not a stall.
+        await Run(new Acting(_ => Task.CompletedTask, file: file, exit: exit), board, new Lines(), item: Round(head));
+
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.Voyage));
     }
 
     // A red with a failure of its own is the round's, and so is the red-main story's own red: nothing
