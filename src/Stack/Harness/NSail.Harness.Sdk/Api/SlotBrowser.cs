@@ -5,7 +5,7 @@ namespace NSail.Harness.Api;
 
 // A slot's browser check: whether Playwright's Chromium launched there as a seat's suite would launch
 // it. State is `ok`, `failed` (no build round starts on the slot; Error holds the last lines of the launch,
-// or of the `install chromium` that could not bring its revision) or `unchecked` (nothing was launched: no
+// followed by those of the `install chromium` that could not bring its revision) or `unchecked` (nothing was launched: no
 // Playwright library is built in the slot yet, or Error says why).
 public sealed class SlotBrowser
 {

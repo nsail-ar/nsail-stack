@@ -17,7 +17,7 @@ public sealed class BrowserCheckTests : IDisposable
 
     readonly string _root = Directory.CreateTempSubdirectory("browser-check").FullName;
     readonly Lines _log = new();
-    readonly List<(string File, IReadOnlyList<string> Args, string Dir, IDictionary<string, string> Env, string? RunAs, CancellationToken Ct)> _runs = [];
+    readonly List<(string File, IReadOnlyList<string> Args, string Dir, IDictionary<string, string> Env, string? RunAs, TimeSpan Timeout, CancellationToken Ct)> _runs = [];
     readonly Queue<ShellResult> _answers = new();
 
     // What the library's `install chromium` answers, in order; one with none queued succeeds.
@@ -62,9 +62,9 @@ public sealed class BrowserCheckTests : IDisposable
     {
         return new BrowserCheck(n => [Slot(n)], _ => Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string> { ["SEAT_ONLY"] = "1" }), () => "seat", _log)
         {
-            Run = (file, args, dir, env, runAs, ct) =>
+            Run = (file, args, dir, env, runAs, timeout, ct) =>
             {
-                _runs.Add((file, args, dir, env, runAs, ct));
+                _runs.Add((file, args, dir, env, runAs, timeout, ct));
                 if (Installing(args)) return Task.FromResult(_installs.TryDequeue(out var installed) ? installed : new ShellResult(0, "", false));
                 File.WriteAllBytes(args[^1], []);
                 if (_throws is { } e) throw e;
@@ -119,6 +119,9 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Equal(bin, install.Env["PLAYWRIGHT_DRIVER_SEARCH_PATH"]);
         Assert.Contains(Path.Combine(bin, "Microsoft.Playwright.dll"), install.Args);
         Assert.Contains(Path.Combine(bin, "App.E2E.runtimeconfig.json"), install.Args);
+        Assert.Equal(BrowserCheck.InstallTimeout, install.Timeout);
+        Assert.Equal(BrowserCheck.Timeout, _runs[2].Timeout);
+        Assert.True(BrowserCheck.InstallTimeout > BrowserCheck.Timeout);
         Assert.Equal(2, Installs.Count());
         Assert.Equal(4, Launches.Count());
     }
@@ -135,10 +138,12 @@ public sealed class BrowserCheckTests : IDisposable
         check.ReportMachine();
 
         Assert.Equal(SlotBrowser.Failed, result.State);
-        Assert.Equal("install chromium: exit 1: Downloading Chromium | Error: getaddrinfo EAI_AGAIN cdn.playwright.dev", result.Error);
+        Assert.StartsWith("exit 1: Navigating to about:blank | Executable doesn't exist", result.Error, StringComparison.Ordinal);
+        Assert.EndsWith(" — install chromium: exit 1: Downloading Chromium | Error: getaddrinfo EAI_AGAIN cdn.playwright.dev", result.Error, StringComparison.Ordinal);
         Assert.Single(_log.Errors, e => e.Contains("EAI_AGAIN", StringComparison.Ordinal) && e.Contains("slot 4", StringComparison.Ordinal));
         Assert.Single(_log.Errors, e => e.Contains("every slot", StringComparison.Ordinal));
         Assert.Single(Launches);
+        Assert.Equal(2, _runs.Count);
     }
 
     [Fact]
@@ -291,6 +296,7 @@ public sealed class BrowserCheckTests : IDisposable
         // An ok slot is not launched again.
         Assert.True(await check.Usable(4));
         Assert.Equal(5, Launches.Count());
+        Assert.Equal(2, Installs.Count());
     }
 
     static WorkItem Dev(int story)
@@ -344,6 +350,7 @@ public sealed class BrowserCheckTests : IDisposable
         var second = await HarnessLoop.Place([Dev(7)], ([4], new Dictionary<int, string>()), s => check.Usable(s));
         Assert.Equal([Dev(7)], second.Placed);
         Assert.Equal(5, Launches.Count());
+        Assert.Equal(2, Installs.Count());
     }
 
     [Fact]
@@ -387,6 +394,7 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Empty(placed);
         Assert.Single(held);
         Assert.Equal(2, Launches.Count());
+        Assert.Single(Installs);
     }
 
     [Fact]
@@ -427,7 +435,7 @@ public sealed class BrowserCheckTests : IDisposable
         Built(5);
         var check = new BrowserCheck(n => [Slot(n)], _ => Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string>()), () => "seat", _log)
         {
-            Run = (_, _, _, _, _, _) => _answers.TryDequeue(out var r) ? Task.FromResult(r) : throw new System.ComponentModel.Win32Exception("No such file or directory"),
+            Run = (_, _, _, _, _, _, _) => _answers.TryDequeue(out var r) ? Task.FromResult(r) : throw new System.ComponentModel.Win32Exception("No such file or directory"),
         };
         _answers.Enqueue(Launch(ok: false));
         _answers.Enqueue(new ShellResult(0, "", false));
@@ -458,7 +466,7 @@ public sealed class BrowserCheckTests : IDisposable
             return Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string>());
         }, () => "seat", _log)
         {
-            Run = (_, _, _, _, _, _) => Task.FromResult(_answers.TryDequeue(out var r) ? r : Launch(ok: true)),
+            Run = (_, _, _, _, _, _, _) => Task.FromResult(_answers.TryDequeue(out var r) ? r : Launch(ok: true)),
         };
 
         await check.Check(4);
@@ -483,6 +491,7 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Null(await HarnessLoop.HeldBy(check, new WorkItem(WorkKind.Gate, 9, 90, "gate", "gate"), free, CancellationToken.None));
         Assert.Null(await HarnessLoop.HeldBy(check, Dev(7), free, CancellationToken.None));
         Assert.Equal(5, Launches.Count());
+        Assert.Equal(2, Installs.Count());
     }
 
     [Fact]
