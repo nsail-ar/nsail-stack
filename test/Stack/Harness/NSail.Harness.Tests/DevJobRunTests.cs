@@ -392,20 +392,19 @@ public class DevJobRunTests : IDisposable
     }
 
     [Fact]
-    public async Task TwoElsewheresInARowOnAnOpenPrThatPushedNothingStallTheStory()
+    public async Task AnElsewhereOnAnOpenPrThatPushedNothingGoesToTheAnalystWithNoVoyageCounted()
     {
         await Seed();
         Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
         var board = Board();
 
         var first = await Run(new Asking("elsewhere.md", "What is left belongs in the harness."), board, new Lines());
-        await Run(new Asking("elsewhere.md", "Still the harness's."), board, new Lines());
-        var third = await Run(new Asking("elsewhere.md", "never written"), board, new Lines());
+        var second = await Run(new Asking("elsewhere.md", "Still the harness's."), board, new Lines());
+        var third = await Run(new Asking("elsewhere.md", "Once more."), board, new Lines());
 
-        Assert.Equal("Reanalyze", first.Event);
-        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
-        Assert.Equal("two dead voyages — stalled", third.Summary);
-        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("never written"));
+        Assert.All(new[] { first, second, third }, o => Assert.Equal("Reanalyze", o.Event));
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body));
     }
 
     [Fact]

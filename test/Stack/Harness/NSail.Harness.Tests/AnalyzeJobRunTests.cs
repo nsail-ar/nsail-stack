@@ -479,6 +479,18 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains(Markers.Elsewhere, story.Comments[^1].Body);
     }
 
+    [Fact]
+    public async Task AStalledStorysAnalysisCanEndElsewhereAndFilesThePart()
+    {
+        var (board, outcome) = await Run(Sender(), "a story", Known, Labels.Stalled);
+
+        Assert.Equal("Elsewhere", outcome.Event);
+        Assert.False(outcome.Failed);
+        Assert.Equal("The framework's seam", board.Cards[100].Title);
+        Assert.Equal([100], board.Cards[1].Blockers);
+        Assert.Contains(Labels.Blocked, board.Cards[1].Labels);
+    }
+
     [Theory]
     [InlineData("no-walk\n")]
     [InlineData("area:shop\n")]
