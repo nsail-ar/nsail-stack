@@ -450,7 +450,7 @@
    lands under the last card, and a short scroller of cards with the pager pinned over them is
    the shape they exist to prevent. */
 @media (max-width: 960px) {
-    .ns-table.ns-table-pages.mud-sm-table.ns-table-bounded,
+    .ns-table-pages.mud-sm-table.ns-table-bounded,
     .ns-table-loading-host.ns-table-bounded:has(> .ns-table-pages.mud-sm-table) {
         max-height: none;
     }
@@ -1216,7 +1216,7 @@
             min-height: auto;
         }
 
-        .ns-table.ns-table-pages.mud-sm-table.ns-table-bounded,
+        .ns-table-pages.mud-sm-table.ns-table-bounded,
         .ns-table-loading-host.ns-table-bounded:has(> .ns-table-pages.mud-sm-table) {
             max-height: none;
         }
