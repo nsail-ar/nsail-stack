@@ -101,6 +101,7 @@ public class GateOnceTests
         Assert.Contains(HarnessTexts.Fill(new HarnessTexts().GateWaits, ("main", main[..8])), said);
         Assert.Equal((Sha, "pending"), Assert.Single(repo.Statuses));
         Assert.Equal(CiState.Pending, Markers.GateAt([said], Sha, main));
+        Assert.Null(Markers.GateAt([said], Sha, UngatedMain()));
         Assert.Null(Markers.VerdictAt([said], Sha));
     }
 
