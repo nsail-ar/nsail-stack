@@ -59,7 +59,7 @@ public class MainGateTests
     static async Task ReportRed(MemoryBoard board, MainHistory main, Merge? merge, string head)
     {
         var job = Job(board, new DevJobRunTests.FileRepository(main.Dir) { Landed = merge }, head);
-        await job.ReportRed(head, main.Dir, null, "red", "Foo", "gate.log", CancellationToken.None);
+        await job.ReportRed(head, main.Dir, null, "red", "Foo", new HashSet<string> { "Foo" }, "gate.log", CancellationToken.None);
     }
 
     static async Task<JobOutcome> Green(MemoryBoard board, MainHistory main, DevJobRunTests.FileRepository repo, string head, DevJobRunTests.Lines? logs = null)

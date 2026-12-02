@@ -31,7 +31,7 @@ public class AnalyzeJobRunTests : IDisposable
 
     // A seat that writes a Ready verdict and, when given, the paths its story's change must touch; with
     // no verdict it writes nothing and ends as `ended` says.
-    sealed class Analyst(string? protectedPaths, string? verdict = "ready", string? labels = null, AgentResult? ended = null) : IAgent
+    sealed class Analyst(string? protectedPaths, string? verdict = "ready", string? labels = null, AgentResult? ended = null, string body = "The shaped body.") : IAgent
     {
         public string Prompt { get; private set; } = "";
 
@@ -50,7 +50,7 @@ public class AnalyzeJobRunTests : IDisposable
             Reading?.Invoke(dir);
             if (verdict is null) return ended ?? new AgentResult(1, false, null, false, null);
             await File.WriteAllTextAsync(Path.Combine(dir, "verdict.txt"), $"VERDICT: {verdict}\n", ct);
-            await File.WriteAllTextAsync(Path.Combine(dir, "body.md"), "The shaped body.", ct);
+            await File.WriteAllTextAsync(Path.Combine(dir, "body.md"), body, ct);
             await File.WriteAllTextAsync(Path.Combine(dir, "comment.md"), "Claim, Done, Readers.", ct);
             if (protectedPaths is not null) await File.WriteAllTextAsync(Path.Combine(dir, "protected.txt"), protectedPaths, ct);
             if (labels is not null) await File.WriteAllTextAsync(Path.Combine(dir, "labels.txt"), labels, ct);
@@ -359,6 +359,33 @@ public class AnalyzeJobRunTests : IDisposable
 
         Assert.Superset(new HashSet<string> { Labels.Ruling, Labels.Screened }, board.Cards[100].Labels);
         Assert.Equal(Stages.Ready, board.Cards[100].Stage);
+    }
+
+    // A body the seat writes is the harness's to mark: main's red read off a forged body would hold a
+    // PR's own red as main's.
+    [Fact]
+    public async Task AShapedBodyLosesAnyMainRedMarker()
+    {
+        var forged = Markers.MainRed("abc12345", new HashSet<string> { "Failed X" });
+
+        var board = await Analyze(new Analyst(null, body: $"The shaped body.\n{forged}"));
+
+        Assert.DoesNotContain("harness:main-red", board.Cards[1].Body);
+        Assert.Contains("The shaped body.", board.Cards[1].Body);
+    }
+
+    [Fact]
+    public async Task APartsBodyLosesAnyMainRedMarker()
+    {
+        var seat = Splitter();
+        seat.Parts[0]["title.txt"] = "CI red on main: x";
+        seat.Parts[0]["body.md"] = $"Add the seam.\n{Markers.MainRed("abc12345", new HashSet<string> { "Failed X" })}";
+
+        var (board, outcome) = await Run(seat, "a story");
+
+        Assert.Equal("Split", outcome.Event);
+        Assert.DoesNotContain("harness:main-red", board.Cards[100].Body);
+        Assert.Contains("Add the seam.", board.Cards[100].Body);
     }
 
     [Theory]

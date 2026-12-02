@@ -332,7 +332,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         string Out(string file)
         {
             var path = Path.Combine(dir, Voyage, "out", file);
-            return File.Exists(path) ? File.ReadAllText(path).Trim() : "";
+            return File.Exists(path) ? Markers.StripStory(File.ReadAllText(path)).Trim() : "";
         }
 
         var remote = await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], dir);
@@ -448,6 +448,38 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return $"{HarnessTexts.Fill(ctx.Texts.HeadMoved, ("pr", moved.Pr), ("head", moved.Head[..Math.Min(8, moved.Head.Length)]))} {ctx.Texts.Signature}";
         }
 
+        // A round that pushed nothing on a PR whose head's red is all main's own at the main its gate merged
+        // (the gate judged it before main's red was known to it) is no voyage: the harness takes the red
+        // back and the head waits for main to move, as one the gate found so. The red-main story's own red
+        // is its work, never main's.
+        async Task<(int Pr, string Head, string Main)?> OnMainsRed(int? pr)
+        {
+            if (pushed || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
+            var number = pr ?? (await repo.PrsOf(n, "open", ct)).FirstOrDefault(p => p.Head == branch)?.Number;
+            if (number is not { } open) return null;
+            var head = (await repo.Pr(open, ct)).HeadSha;
+            var bodies = ctx.Markers.Bodies(await repo.Thread(open, ct), await repo.Login(ct)).ToList();
+            if (Markers.VerdictAt(bodies, head) != CiState.Red || Markers.FailedAt(bodies, head) is not { } red) return null;
+            return await MainGateJob.RedAt(ctx, red.Main, ct) is { } mains && red.Failed.IsSubsetOf(mains) ? (open, head, red.Main) : null;
+        }
+
+        async Task<Ending> WaitsOnMain((int Pr, string Head, string Main) on, string? words)
+        {
+            var said = HarnessTexts.Fill(ctx.Texts.RoundOnMainsRed, ("pr", on.Pr), ("head", on.Head[..Math.Min(8, on.Head.Length)]), ("main", on.Main[..Math.Min(8, on.Main.Length)]));
+            await repo.Comment(on.Pr, $"{said} {ctx.Texts.Signature}\n{Markers.GateLapsed(on.Head, on.Main)}\n{Markers.GateWaits(on.Head, on.Main)}");
+            try
+            {
+                await repo.SetStatus(on.Head, Markers.GateContext, "pending", $"red only where main is red at {on.Main[..Math.Min(8, on.Main.Length)]}", ct);
+            }
+            catch (ProviderException e)
+            {
+                log.LogDebug("no gate status on {Sha}: {Error}", on.Head[..Math.Min(8, on.Head.Length)], e.Message);
+            }
+            await board.Comment(n, words is null ? $"{said} {ctx.Texts.Signature}" : $"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
+            log.LogInformation("#{Story}: nothing pushed on PR #{Pr}, red only where main is red at {Main}", n, on.Pr, on.Main);
+            return new Ending($"PR #{on.Pr}: nothing pushed, red only where main is red at {on.Main[..Math.Min(8, on.Main.Length)]} — waits for main to move");
+        }
+
         if (Out("wall.md") is { Length: > 0 } wall)
         {
             if (await NothingToBuild(wall) is { } landed) return landed;
@@ -507,6 +539,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 await board.Comment(n, $"{JobContext.Signed(handoff, Seat)}\n\n{HeadMoved(movedOff)}");
                 return new Ending($"handed off with nothing pushed, PR #{movedOff.Pr} moved under the round — the gate judges its new head");
             }
+            if (await OnMainsRed(null) is { } mainsOff) return await WaitsOnMain(mainsOff, handoff);
             await board.Comment(n, $"{JobContext.Signed(handoff, Seat)}\n{Markers.Voyage}");
             return new Ending("handed off, nothing pushed", "HandedOff");
         }
@@ -530,6 +563,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                     await board.Comment(n, HeadMoved(moved));
                     return new Ending($"PR #{moved.Pr} moved under the round, nothing pushed — the gate judges its new head");
                 }
+                if (await OnMainsRed(open.Number) is { } mains) return await WaitsOnMain(mains, null);
                 await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.NothingPushed, ("pr", open.Number))));
                 return new Ending($"PR #{open.Number} open, nothing pushed — dead", Failed: true);
             }
@@ -548,6 +582,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             await board.Comment(n, HeadMoved(movedDead));
             return new Ending($"voyage ended ({why}) with nothing pushed, PR #{movedDead.Pr} moved under the round — the gate judges its new head");
         }
+        if (await OnMainsRed(null) is { } mainsDead) return await WaitsOnMain(mainsDead, null);
         await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.DeadVoyage, ("why", why), ("pushed", pushed ? ctx.Texts.WorkPushed : ""))));
         if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
         return new Ending($"dead voyage ({why})", Failed: true);

@@ -41,7 +41,13 @@ public class GateOnceTests
     }
 
     // One harness's gate job on the shared thread. Its machine has no workspace: a job that builds throws.
-    static (GateJob Job, DevJobRunTests.Lines Log) Gate(OneThread repo, string machine, string title = "a story")
+    static (GateJob Job, DevJobRunTests.Lines Log) Gate(OneThread repo, string machine, string title = "a story", MemoryBoard? board = null)
+    {
+        var (ctx, log) = Context(repo, machine, title, board);
+        return (new GateJob(new WorkItem(WorkKind.Gate, 4237, Pr, "gate", "no gate at this head", Worker: "verify-pr"), ctx), log);
+    }
+
+    static (JobContext Ctx, DevJobRunTests.Lines Log) Context(OneThread repo, string machine, string title = "a story", MemoryBoard? board = null)
     {
         var options = new HarnessOptions
         {
@@ -50,14 +56,98 @@ public class GateOnceTests
             Workers = { ["verify-pr"] = new WorkerOptions { Type = "Verify", Minutes = 45 } },
         };
         var log = new DevJobRunTests.Lines();
-        var board = new MemoryBoard();
+        board ??= new MemoryBoard();
         board.Add(4237, title, stage: "In Progress");
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace>(),
             new NoAgent(), options, [], log, new BuildLeases(1))
         {
             Pressure = new FixedPressure(null),
         };
-        return (new GateJob(new WorkItem(WorkKind.Gate, 4237, Pr, "gate", "no gate at this head", Worker: "verify-pr"), ctx), log);
+        return (ctx, log);
+    }
+
+    // A main no process of this test run has gated: its red is known only from what a gate wrote.
+    static string UngatedMain()
+    {
+        return Guid.NewGuid().ToString("N")[..16];
+    }
+
+    // The open red-main story as main's gate on another harness left it: its report carries main's red at `main`.
+    static MemoryBoard RedOnTheBoard(string main, string author = "harness", params string[] failed)
+    {
+        var board = new MemoryBoard();
+        var card = board.Add(9001, "CI red on main: NSail.A.T.One", stage: Stages.Ready);
+        card.Author = author;
+        card.Comments.Add(new Board.StoryComment(DateTimeOffset.UtcNow, $"`main`'s gate went red\n{Markers.MainRed(main, failed.ToHashSet())}\n\n— harness", author));
+        return board;
+    }
+
+    // Main's red is read off the red-main story by a gate on a box that did not gate main, or that restarted
+    // since: a PR red only with those failures waits, with a pending status and no round.
+    [Fact]
+    public async Task ARedOnlyWhereMainIsRedWaitsOnABoxThatDidNotGateMain()
+    {
+        var main = UngatedMain();
+        var red = new ShellResult(1, "  Failed NSail.A.T.One [57 ms]\n", TimedOut: false);
+        var repo = new OneThread();
+        var (job, log) = Gate(repo, "emma-i9", board: RedOnTheBoard(main, failed: ["Failed NSail.A.T.One", "Failed NSail.A.T.Two"]));
+
+        var outcome = await job.Judge(Pr, Sha, main, "/w/slots/slot-1", red, log, CancellationToken.None);
+
+        Assert.True(outcome.Idle);
+        Assert.False(outcome.Failed);
+        var said = Assert.Single(repo.Said).Body;
+        Assert.Contains(Markers.GateWaits(Sha, main), said);
+        Assert.Contains(HarnessTexts.Fill(new HarnessTexts().GateWaits, ("main", main[..8])), said);
+        Assert.Equal((Sha, "pending"), Assert.Single(repo.Statuses));
+        Assert.Equal(CiState.Pending, Markers.GateAt([said], Sha, main));
+        Assert.Null(Markers.GateAt([said], Sha, UngatedMain()));
+        Assert.Null(Markers.VerdictAt([said], Sha));
+    }
+
+    // A failure main's gate did not find at that main is the PR's own: red, with what failed and the main
+    // it merged for the round's end to read; so is a red read off a report nobody of the fleet wrote.
+    [Fact]
+    public async Task ARedWithAFailureMainsReportDoesNotNameIsTheRounds()
+    {
+        var main = UngatedMain();
+        var red = new ShellResult(1, "  Failed NSail.A.T.One [57 ms]\n  Failed NSail.A.T.Mine [3 ms]\n", TimedOut: false);
+        var repo = new OneThread();
+        var (job, log) = Gate(repo, "emma-i9", board: RedOnTheBoard(main, failed: ["Failed NSail.A.T.One"]));
+
+        var outcome = await job.Judge(Pr, Sha, main, "/w/slots/slot-1", red, log, CancellationToken.None);
+
+        Assert.True(outcome.Failed);
+        var said = Assert.Single(repo.Said).Body;
+        Assert.Contains(Markers.Gate(false, Sha), said);
+        var failed = Markers.FailedAt([said], Sha);
+        Assert.Equal(main, failed?.Main);
+        Assert.Equal(["Failed NSail.A.T.Mine", "Failed NSail.A.T.One"], failed!.Value.Failed.Order());
+        Assert.Equal((Sha, "failure"), Assert.Single(repo.Statuses));
+
+        var unsigned = UngatedMain();
+        var (other, otherLog) = Gate(new OneThread(), "emma-i9", board: RedOnTheBoard(unsigned, author: "someone", failed: ["Failed NSail.A.T.One"]));
+        var judged = await other.Judge(Pr, Sha, unsigned, "/w/slots/slot-1", new ShellResult(1, "  Failed NSail.A.T.One [57 ms]\n", TimedOut: false), otherLog, CancellationToken.None);
+
+        Assert.True(judged.Failed);
+    }
+
+    // What main's gate reports on the red-main story is what a gate on another box reads back.
+    [Fact]
+    public async Task MainsReportIsTheRedEveryHarnessReads()
+    {
+        var main = UngatedMain() + "cccccccccccccccccccccccc";
+        var board = new MemoryBoard();
+        var (ctx, _) = Context(new OneThread(), "dev1", board: board);
+        var found = GateJob.FailureSet("  Failed NSail.A.T.One [57 ms]\n/w/slots/slot-2/A.cs(1,1): error CS0001: x\n", "/w/slots/slot-2");
+        await new MainGateJob(new WorkItem(WorkKind.Main, null, null, "main", "main moved", Sha: main), ctx)
+            .ReportRed(main, "/w/slots/slot-2", null, "red", "  Failed NSail.A.T.One", found, "gate.log", CancellationToken.None);
+
+        var (elsewhere, _) = Context(new OneThread(), "emma-i9", board: board);
+        var read = await MainGateJob.RedAt(elsewhere, main, CancellationToken.None);
+
+        Assert.Equal(found.Order(), read!.Order());
+        Assert.Null(await MainGateJob.RedAt(elsewhere, UngatedMain(), CancellationToken.None));
     }
 
     static Task<JobOutcome> Judge(GateJob job, ShellResult result, DevJobRunTests.Lines log)
@@ -89,6 +179,14 @@ public class GateOnceTests
         Assert.True(judged.Failed);
         Assert.Contains(Markers.Gate(false, Sha), Assert.Single(fix.Said).Body);
         Assert.Equal((Sha, "failure"), Assert.Single(fix.Statuses));
+
+        var shared = UngatedMain();
+        var read = new OneThread();
+        var (fromBoard, boardLog) = Gate(read, "box-c", "CI red on main: NSail.A.T.Two", RedOnTheBoard(shared, failed: ["Failed NSail.A.T.One"]));
+        var redOnBoard = await fromBoard.Judge(Pr, Sha, shared, "/w/slots/slot-1", red, boardLog, CancellationToken.None);
+
+        Assert.True(redOnBoard.Failed);
+        Assert.Contains(Markers.Gate(false, Sha), Assert.Single(read.Said).Body);
     }
 
     [Fact]

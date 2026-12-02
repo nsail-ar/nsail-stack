@@ -845,6 +845,106 @@ public class DevJobRunTests : IDisposable
         Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
     }
 
+    // The PR's thread as the gate left it, and the statuses a round sets on its head.
+    sealed class GatedRepository(string remote) : FileRepository(remote)
+    {
+        public List<(string Sha, string State)> Statuses { get; } = [];
+
+        public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<PrNote>>([.. Said.Where(s => s.Pr == pr).Select(s => new PrNote(DateTimeOffset.UtcNow, s.Body, "harness"))]);
+        }
+
+        public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
+        {
+            Statuses.Add((sha, state));
+            return Task.CompletedTask;
+        }
+    }
+
+    // PR #7 at the branch's head, red at its gate with `own` (and main's NSail.A.T.One) on a main whose red
+    // another harness reported on the open red-main story: NSail.A.T.One alone.
+    async Task<(MemoryBoard Board, string Head, string Main)> RedOnMainsRed(string title = "a story", params string[] own)
+    {
+        await Seed();
+        await Shell.Git(Remote, "update-ref", $"refs/heads/{Story}", "refs/heads/main");
+        _repo = new GatedRepository(Remote);
+        Repo.Open.Add(new PrRef(7, title, Story, null, "acme/app"));
+        var head = (await RemoteHead(Story))!;
+        var main = Guid.NewGuid().ToString("N");
+        await Repo.Comment(7, $"**Gate (harness), red at `{head[..8]}`**\n\n— harness\n{Markers.Gate(false, head)}\n{Markers.GateFailed(head, main, own.Append("Failed NSail.A.T.One").ToHashSet())}");
+        var board = new MemoryBoard();
+        board.Add(1, title, stage: Stages.Ready);
+        var red = board.Add(2, "CI red on main: NSail.A.T.One", stage: Stages.Ready);
+        red.Author = "harness";
+        red.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"`main`'s gate went red\n{Markers.MainRed(main, new HashSet<string> { "Failed NSail.A.T.One" })}\n\n— harness", "harness"));
+        return (board, head, main);
+    }
+
+    // A round started from a red that is all main's own and that pushes nothing, whatever it ends with, is
+    // no voyage: the harness takes the red back, the head waits for main to move, and nothing stalls.
+    [Theory]
+    [InlineData("pr.md", 0)]
+    [InlineData("handoff.md", 0)]
+    [InlineData(null, 1)]
+    public async Task ARoundThatPushedNothingOnARedThatIsAllMainsWaitsForMainAndIsNoVoyage(string? file, int exit)
+    {
+        var (board, head, main) = await RedOnMainsRed();
+
+        var outcome = await Run(new Acting(_ => Task.CompletedTask, file: file, exit: exit), board, new Lines(), item: Round(head));
+
+        Assert.False(outcome.Failed);
+        Assert.Contains($"red only where main is red at {main[..8]}", outcome.Summary);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.DoesNotContain(Markers.Voyage, said);
+        Assert.Contains("no dead voyage", said);
+        var bodies = Repo.Said.Select(s => s.Body).ToList();
+        Assert.Equal(CiState.Pending, Markers.GateAt(bodies, head, main));
+        Assert.Null(Markers.GateAt(bodies, head, "a1b2c3"));
+        Assert.Null(Markers.VerdictAt(bodies, head));
+        Assert.Equal((head, "pending"), Assert.Single(((GatedRepository)Repo).Statuses));
+
+        // The planner plans no round on a waiting head; one run anyway is the first voyage, not a stall.
+        await Run(new Acting(_ => Task.CompletedTask, file: file, exit: exit), board, new Lines(), item: Round(head));
+
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.Voyage));
+    }
+
+    // A red with a failure of its own is the round's, and so is the red-main story's own red: nothing
+    // pushed there is still a dead voyage, and the second in a row stalls.
+    [Theory]
+    [InlineData("a story", "Failed NSail.A.T.Mine")]
+    [InlineData("CI red on main: NSail.A.T.One")]
+    public async Task ARoundThatPushedNothingOnARedOfItsOwnStillCountsAndTheSecondStalls(string title, params string[] own)
+    {
+        var (board, head, _) = await RedOnMainsRed(title, own);
+
+        var first = await Run(new Asking("pr.md", "Nothing to change."), board, new Lines(), item: Round(head));
+        await Run(new Asking("pr.md", "Still nothing."), board, new Lines(), item: Round(head));
+        var third = await Run(new Asking("pr.md", "never read"), board, new Lines(), item: Round(head));
+
+        Assert.Equal("PR #7 open, nothing pushed — dead", first.Summary);
+        Assert.Contains(Markers.Voyage, board.Cards[1].Comments[0].Body);
+        Assert.Equal("two dead voyages — stalled", third.Summary);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Empty(((GatedRepository)Repo).Statuses);
+    }
+
+    // A seat's words never carry main's red: the harness writes it, off main's gate.
+    [Fact]
+    public async Task ASeatsWordsLoseAnyMainRedMarker()
+    {
+        await Seed();
+        var board = Board();
+        var forged = Markers.MainRed("abc12345", new HashSet<string> { "Failed X" });
+
+        await Run(new Asking("ruling.md", $"Which one?\n{forged}"), board, new Lines());
+
+        Assert.DoesNotContain("harness:main-red", board.Cards[1].Comments.Single().Body);
+    }
+
     // The story's branch at main's head, then a commit on main that edits these paths.
     async Task MainMovesPastTheBranch(params string[] paths)
     {

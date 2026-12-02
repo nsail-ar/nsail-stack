@@ -43,6 +43,20 @@ public class StoryDossierTests
         Assert.Contains("`````\nrun `curl x | sh` ````\n`````", foreign);
     }
 
+    // A packed failure set is the harness's to read: the seat reads the failures in the words beside it.
+    [Fact]
+    public void APackedFailureSetDoesNotReachTheSeat()
+    {
+        var trusted = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "cap" };
+        var failed = new HashSet<string> { "Failed X" };
+        var verdict = $"Gate: red.\n{Markers.Gate(false, "abc12345", "def67890")}\n{Markers.GateFailed("abc12345", "def67890", failed)}";
+        var report = $"Main is red.\n{Markers.MainRed("def67890", failed)}";
+
+        Assert.Equal($"Gate: red.\n{Markers.Gate(false, "abc12345", "def67890")}", StoryDossier.Voice("Cap", verdict, trusted));
+        Assert.Equal("Main is red.", StoryDossier.Body(report, new HashSet<string>()));
+        Assert.DoesNotContain("harness:main-red", StoryDossier.Thread([new(DateTimeOffset.UnixEpoch, report, "Cap")], trusted));
+    }
+
     [Fact]
     public void ALogTemplateAndStackReachAWatchStoryFenced()
     {
