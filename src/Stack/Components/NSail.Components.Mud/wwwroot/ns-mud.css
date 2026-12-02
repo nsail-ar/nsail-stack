@@ -1681,8 +1681,8 @@
 /* The vendor's label wrapper (.mud-nav-link-text) is a plain div, not a row, so a count
    riding inside it has no flex line to auto-margin against. This is that row, scoped to the
    drawer AND to a wrapper that actually holds a count, so .ns-nav-count's own margin-left:
-   auto below does the pushing without touching a leaf with no number or a group's own title
-   row, which shares the same class. */
+   auto below does the pushing without touching a row with no number. A collapsed group's title
+   row shares the class and carries its entries' sum the same way, ahead of its chevron. */
 .ns-nav-drawer .mud-nav-link-text:has(.ns-nav-count) {
     display: flex;
     align-items: center;
