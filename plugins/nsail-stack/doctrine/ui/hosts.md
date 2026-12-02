@@ -384,6 +384,12 @@ are asked in that same breath, for the reason and through the walk the list's ar
   back to the page shown, answered from the rows in hand with no second query, and the failure
   strip (whose Retry rereads the shown page) stands over them.
 
+**A table a page bounds takes `NsTable MaxHeight`** (a CSS length): the table never grows past it
+and its own container is the only scroller, the pager staying in place. The rule is
+`ns-table-bounded` in `ns-mud.css`; a page never wraps a table in a box of its own height. A paged
+grid stacked as cards is the exception: it grows to its rows, so its pager lands under the last
+card. Unset, the table sizes as before (`Grow`, `Compact`).
+
 ### Selection
 
 **Selection is `Selection` plus `RowKey`, and the act that uses it carries it.** Handing the
