@@ -24,7 +24,8 @@ namespace NSail.Harness.Jobs;
 // once per story; the same exceptions). A death with no verdict is
 // sent again on the next pass; the second in a row (or the first of a story that was already stalled)
 // stamps `stalled` and `ruling`, and it is not taken again. One the agent's API ended is no death: the
-// provider's, said on the story and sent again after the backoff.
+// provider's, said on the story and sent again after the backoff. A `telemetry` story whose error
+// did not recur is closed as completed (Closed); the watch files it again if the error comes back.
 public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory history) : IJob
 {
     const string Out = ".analysis";
@@ -190,6 +191,13 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             case "VERDICT: unwalkable" when comment.Trim().Length > 0 && !ctx.Texts.IsRed(title):
                 await Post();
                 return new Ending("unwalkable", "Unwalkable");
+            case "VERDICT: closed" when !(await board.Labels(n, ct)).Contains(Labels.Telemetry):
+                // Counted as a death below: only the watch's stories are refiled when the error recurs.
+                await board.Comment(n, $"{ctx.Texts.ClosedNotTelemetry} {ctx.Texts.Signature}");
+                break;
+            case "VERDICT: closed" when comment.Trim().Length > 0:
+                await Post();
+                return new Ending("closed as completed", "Closed");
             case "VERDICT: done" when comment.Trim().Length > 0:
                 var (fix, refused) = await NamedFix(n, title, dir, Read("fix.txt"), ct);
                 if (refused is not null)
