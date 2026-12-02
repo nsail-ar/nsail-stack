@@ -416,30 +416,64 @@ public class GitHubRateLimitTests
     }
 
     // A call nothing answers, as HttpClient's own timeout ends it.
-    sealed class Silent : HttpMessageHandler
+    // `answer`, when given, is what every send after the first gets.
+    sealed class Silent(Func<HttpResponseMessage>? answer = null) : HttpMessageHandler
     {
+        public int Sent { get; private set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (++Sent > 1 && answer is not null) return answer();
             await Task.Delay(Timeout.Infinite, ct);
             throw new UnreachableException();
         }
     }
 
-    static GitHubClient Unanswered()
+    static GitHubClient Unanswered(Silent silent)
     {
-        return new GitHubClient(new HttpClient(new Silent()) { BaseAddress = new Uri("https://api.github.com/"), Timeout = TimeSpan.FromMilliseconds(50) });
+        return new GitHubClient(new HttpClient(silent) { BaseAddress = new Uri("https://api.github.com/"), Timeout = TimeSpan.FromMilliseconds(50) });
+    }
+
+    [Fact]
+    public async Task AReadNothingAnswersInTimeIsSentOnceMoreAndReturnsTheSecondAnswer()
+    {
+        var get = new Silent(() => Ok("""{"a":1}"""));
+        Assert.Equal(1, (await Unanswered(get).Get("repos/acme/app/pulls")).GetProperty("a").GetInt32());
+        Assert.Equal(2, get.Sent);
+
+        var query = new Silent(() => Ok("""{"data":{"a":1}}"""));
+        Assert.Equal(1, (await Unanswered(query).GraphQl("query{a}")).GetProperty("a").GetInt32());
+        Assert.Equal(2, query.Sent);
     }
 
     [Fact]
     public async Task ACallTheClientTimesOutThrowsTheProvidersFailureWithItsCall()
     {
-        var e = await Assert.ThrowsAsync<ProviderTimeoutException>(() => Unanswered().Send(HttpMethod.Post, "repos/acme/app/statuses/abc", new { state = "success" }));
-
+        var post = new Silent(() => Ok());
+        var e = await Assert.ThrowsAsync<ProviderTimeoutException>(() => Unanswered(post).Send(HttpMethod.Post, "repos/acme/app/statuses/abc", new { state = "success" }));
         Assert.StartsWith("timed out POST /repos/acme/app/statuses/abc: ", e.Message, StringComparison.Ordinal);
         Assert.Null(e.Status);
         Assert.IsType<TaskCanceledException>(e.InnerException);
-        await Assert.ThrowsAsync<ProviderTimeoutException>(() => Unanswered().Get("repos/acme/app/pulls"));
-        await Assert.ThrowsAsync<ProviderTimeoutException>(() => Unanswered().Upload("https://uploads.github.com/repos/acme/app/assets", new MemoryStream([1]), "image/png"));
+        Assert.Equal(1, post.Sent);
+
+        var mutation = new Silent(() => Ok("""{"data":{}}"""));
+        await Assert.ThrowsAsync<ProviderTimeoutException>(() => Unanswered(mutation).GraphQl("mutation{a}"));
+        Assert.Equal(1, mutation.Sent);
+
+        var upload = new Silent(() => Ok());
+        await Assert.ThrowsAsync<ProviderTimeoutException>(() => Unanswered(upload).Upload("https://uploads.github.com/repos/acme/app/assets", new MemoryStream([1]), "image/png"));
+        Assert.Equal(1, upload.Sent);
+
+        var get = new Silent();
+        e = await Assert.ThrowsAsync<ProviderTimeoutException>(() => Unanswered(get).Get("repos/acme/app/pulls"));
+        Assert.StartsWith("timed out GET /repos/acme/app/pulls: ", e.Message, StringComparison.Ordinal);
+        Assert.Null(e.Status);
+        Assert.Equal(2, get.Sent);
+
+        var query = new Silent();
+        e = await Assert.ThrowsAsync<ProviderTimeoutException>(() => Unanswered(query).GraphQl("query{a}"));
+        Assert.StartsWith("timed out POST /graphql: ", e.Message, StringComparison.Ordinal);
+        Assert.Equal(2, query.Sent);
     }
 
     [Fact]
@@ -451,5 +485,11 @@ public class GitHubRateLimitTests
         var e = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.Send(HttpMethod.Post, "repos/acme/app/statuses/abc", ct: stop.Token));
 
         Assert.IsNotAssignableFrom<ProviderException>(e);
+
+        var get = new Silent(() => Ok());
+        using var stopRead = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        e = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new GitHubClient(new HttpClient(get) { BaseAddress = new Uri("https://api.github.com/") }).Get("repos/acme/app/pulls", stopRead.Token));
+        Assert.IsNotAssignableFrom<ProviderException>(e);
+        Assert.Equal(1, get.Sent);
     }
 }
