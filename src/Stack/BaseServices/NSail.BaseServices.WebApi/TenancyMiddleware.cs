@@ -20,8 +20,9 @@ namespace NSail.BaseServices.WebApi;
 /// what it is checked against: off the roster is the same 404, before anything is planted for it,
 /// and a roster that cannot be read fails the request. A cell that declares none has only the
 /// proxy's whitelist, and a well-formed slug IS its tenant. A malformed one is refused in every
-/// mode rather than repaired. Installed by every mode that resolves a tenant: under
-/// <c>None</c> no header is read at all.</summary>
+/// mode rather than repaired. The tenant's first touch runs here, on the host's stopping token
+/// rather than the request's, so a caller that leaves mid-touch does not cancel it. Installed by
+/// every mode that resolves a tenant: under <c>None</c> no header is read at all.</summary>
 public sealed class TenancyMiddleware : IMiddleware
 {
     public const string TenantHeader = "X-NSail-Tenant";
@@ -68,18 +69,23 @@ public sealed class TenancyMiddleware : IMiddleware
 
         services.GetRequiredService<ResolvedTenancyProvider>().Enter(tenant);
 
+        // The first touch is the tenant's work, not this caller's: on the request's abort token a
+        // reload mid-touch cancels a step's transaction in flight. It ends only with the host,
+        // so a touch in progress never holds a shutdown.
+        var stopping = services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+
         // Only a per-tenant connection has a database of its own to bring up to the chain; a
         // shared one was migrated at startup like any install's.
         if (services.GetService<TenantMigrator>() is { } migrator)
         {
-            await migrator.MigrateCurrent(context.RequestAborted);
+            await migrator.MigrateCurrent(stopping);
         }
 
         // And the shared one's own first touch: the schema is already there, what a new slug
         // has none of is rows.
         if (services.GetService<TenantBootstrap>() is { } bootstrap)
         {
-            await bootstrap.TouchCurrent(context.RequestAborted);
+            await bootstrap.TouchCurrent(stopping);
         }
 
         await next(context);

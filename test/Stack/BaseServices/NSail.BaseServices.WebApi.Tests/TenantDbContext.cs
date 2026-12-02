@@ -35,6 +35,14 @@ public sealed class TenantDbContext : DbContext, ITenanted, IHasOrgScope
         get { return OrgScope.Everywhere; }
     }
 
+    // Inert unless a test arms it for a database (FirstTouchAbortTests).
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(optionsBuilder);
+
+        optionsBuilder.AddInterceptors(ChainGate.Instance);
+    }
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         configurationBuilder.ApplyTenancy();

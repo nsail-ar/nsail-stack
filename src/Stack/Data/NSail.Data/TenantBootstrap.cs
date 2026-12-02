@@ -21,7 +21,9 @@ public abstract class TenantBootstrap
 {
     /// <summary>Plants this scope's own tenant, once per tenant and under a lock that crosses
     /// processes. A scope with no tenant resolved does nothing: there is nobody to plant, and
-    /// the rows would be refused by the stamp anyway.</summary>
+    /// the rows would be refused by the stamp anyway. The token is the host's, never the
+    /// triggering request's: the touch is the tenant's and runs to its end whoever
+    /// leaves.</summary>
     public abstract Task TouchCurrent(CancellationToken cancellationToken = default);
 }
 
