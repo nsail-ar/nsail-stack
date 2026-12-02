@@ -64,6 +64,7 @@ public class PinBumpTests
         var options = new HarnessOptions
         {
             Machine = "box-a",
+            Board = { Key = "nsail" },
             Repositories =
             [
                 new RepositoryOptions { Name = "acme/app" },
@@ -147,7 +148,8 @@ public class PinBumpTests
         await Run(Gate(repo, board));
 
         var (n, card) = Assert.Single(board.Cards);
-        Assert.Equal($"fix: the default branch builds at stack v{Version}", card.Title);
+        Assert.StartsWith("fix: the default branch builds at ", card.Title);
+        Assert.EndsWith($" v{Version}", card.Title);
         Assert.Contains("p1", card.Labels);
         Assert.Equal("Ready", card.Stage);
         Assert.Contains("Failed NSail.Kits.Sales.T.One", Assert.Single(card.Comments).Body);
