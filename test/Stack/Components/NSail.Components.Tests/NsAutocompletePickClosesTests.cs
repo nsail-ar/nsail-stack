@@ -35,7 +35,7 @@ namespace NSail.Components.Tests;
 /// the cases below are what spends it: a search begun AFTER the pick — a typed term, or a bare
 /// press on the box, which asks for the same term the refused refocus would have — and, where no
 /// search is coming, the next key the box takes, which is how a field left by the keyboard answers
-/// the focus it is come back with. The (x) takes no mark at all: it hands no cursor back, and a
+/// the focus it is come back with. The (x) takes no mark at all: it is no pick, and a
 /// mark taken there would cost the empty box it leaves the create entry, the only list a Lazy
 /// field has to show. A pick the field makes closes its own list outright, since no mark can reach
 /// a list that is not open yet.</summary>
@@ -87,11 +87,10 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
     Guid _value;
 
-    IRenderedComponent<SearchLookupHost> Mount(bool clearable, bool lazy = false)
+    IRenderedComponent<SearchLookupHost> Mount(bool lazy = false)
     {
         return Render<SearchLookupHost>(p => p
             .Add(x => x.Rows, Chart)
-            .Add(x => x.Clearable, clearable)
             .Add(x => x.Lazy, lazy)
             .Add(x => x.Gate, term => Gate(term).Task)
             .Bind(x => x.Value, _value, value => _value = value, () => _value));
@@ -111,9 +110,9 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
     // The list standing on screen when the pick is made: the answer to the search BEFORE the
     // one left out, which is what a person clicks while the next one is still travelling.
-    async Task<IRenderedComponent<SearchLookupHost>> OpenedOnTheWholeChart(bool clearable = false)
+    async Task<IRenderedComponent<SearchLookupHost>> OpenedOnTheWholeChart()
     {
-        var cut = Mount(clearable);
+        var cut = Mount();
 
         var focus = cut.Find("input").FocusAsync(new FocusEventArgs());
 
@@ -269,7 +268,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
     [Fact]
     public async Task APickAKeystrokeResolvesLeavesNoListOpen()
     {
-        var cut = Mount(clearable: false, lazy: true);
+        var cut = Mount(lazy: true);
 
         var input = cut.Find("input");
 
@@ -320,7 +319,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
         // run, since the search it asks for is what puts the list on screen.
         Services.AddSingleton<TimeProvider>(clock);
 
-        var cut = Mount(clearable: false, lazy: true);
+        var cut = Mount(lazy: true);
 
         var input = cut.Find("input");
 
@@ -386,18 +385,21 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
     }
 
-    /// <summary>The (x) is not a pick: it hands no cursor back — the vendor withdraws its own
-    /// focus features for the whole clearing chain — and the box it leaves is the one state
+    /// <summary>The (x) is not a pick: the cursor it puts back in the box is the field's own,
+    /// for the next term, and no pick's refocus to refuse — and the box it leaves is the one state
     /// where the focus open is all the field has, since an empty box's list is the create entry
     /// alone (NsLookupCreateEntryTests). So the mark a pick takes is not taken here.</summary>
     [Fact]
     public async Task TheBoxClearedAfterAPickStillOpensOnItsNextFocus()
     {
-        var cut = await OpenedOnTheWholeChart(clearable: true);
+        var cut = await OpenedOnTheWholeChart();
 
         await Pick(cut, Caja.DisplayName);
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+
+        // The caller's own render handing the picked value back, which is what a held value is.
+        cut.Render(p => p.Add(x => x.Value, _value));
 
         // The browser's own order for the gesture this is about: the pick hands the cursor back,
         // and the hand that then reaches the (x) takes it out of the box again.

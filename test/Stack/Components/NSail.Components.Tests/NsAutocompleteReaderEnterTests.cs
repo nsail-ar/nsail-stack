@@ -487,6 +487,34 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         Assert.Null(cut.Find("input").GetAttribute("data-ns-commits"));
     }
 
+    /// <summary>A scan into a field already holding an article selects the article the new code
+    /// names (nsail#4787: Optical's Armazón): the burst replaces the held reading — ns.js selects
+    /// it under the first character — and its Enter is answered like any other.</summary>
+    [Fact]
+    public async Task AReaderBurstOverAHeldValueTakesTheArticleTheCodeNames()
+    {
+        var tostado = Guid.Parse("33333333-3333-3333-3333-333333333333");
+
+        var cut = Render<SearchLookupHost>(p => p
+            .Add(x => x.Rows, Shelf)
+            .Add(x => x.Lazy, true)
+            .Add(x => x.Gate, Gate)
+            .Add(x => x.Value, tostado)
+            .Add(x => x.ValueChanged, EventCallback.Factory.Create<Guid>(this, value => _picked = value)));
+
+        cut.WaitForAssertion(
+            () => Assert.Equal("Armazón Vulk tostado", cut.Find("input").GetAttribute("value")),
+            TimeSpan.FromSeconds(5));
+
+        var entered = await Burst(cut, "7798123456789");
+
+        _gates["7798123456789"].TrySetResult();
+
+        await entered;
+
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked), TimeSpan.FromSeconds(5));
+    }
+
     /// <summary>A field nobody may write to resolves nothing: it asks no question, so there is no
     /// keystroke of its own for the key to be taken from the form for — and nothing was typed into
     /// it to resolve either way.</summary>

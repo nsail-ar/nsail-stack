@@ -27,16 +27,15 @@
    wide one is unchanged: min-width holds the list at the field it drops from. What bounds it
    above is the measure in ns-mud.css (.ns-lookup-list), never the cell. *@
 
-@* The adornment is a BUTTON — it opens the field's own list — so it owes a name
-   (ui/actions.md): one word for one gesture. Unnamed it is anonymous to a screen reader and
-   bare to the pointer, and the vendor sets nothing of its own here.
+@* Every lookup ends in the magnifying glass, Lazy or browsed: it is what tells a lookup from a
+   text box at a glance, so no caller can omit it. It is a BUTTON — pressed, it asks the field's
+   own search for the text in the box — so it owes a name (ui/actions.md), the one word for that
+   gesture.
 
-   A LAZY field draws none. Its list is what a term answers, so the one gesture that button
-   offers it cannot keep: pressing it focuses the box and opens nothing, which is a control
-   that says a lookup can be browsed when the whole point of Lazy is that it cannot.
-   What the field is for is said by the word in the box — the "Buscar
-   {concept}" placeholder, which GetPlaceholder composes — and that reads at every width,
-   which a glyph never did. *@
+   The (x) is drawn while a value is held and never on an empty field, and no caller decides it:
+   clearing a held answer is a gesture every lookup owes, a Required one included — the form then
+   says the question is unanswered. A field nobody may write to draws neither the (x) nor the
+   keys that clear (data-ns-held is what ns.js reads to answer those). *@
 
 @* ShrinkLabel is declared off the VALUE for the reason NsSelect's is: the vendor floats the
    label off the box's own text, and a bound value reads as text only once OnLoad has resolved
@@ -50,7 +49,7 @@
    menu's block it is handed to the block (OnSpanKeyDown): the list closes on it, and so does the
    menu the cursor leaves. display:contents keeps the field the box its parent sized
    (.ns-menu-keys). *@
-<span class="ns-lookup-keys" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="_open">
+<span class="ns-lookup-keys" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="_open">
     <MudAutocomplete T="TItem"
                      RelativeWidth="DropdownWidth.Adaptive"
                      @ref="_autocomplete"
@@ -65,13 +64,15 @@
                      Required="IsRequired"
                      Disabled="IsDisabled"
                      ReadOnly="IsReadOnly"
-                     Clearable="Clearable"
+                     Clearable="@Clears"
+                     ResetValueOnEmptyText="true"
+                     OnClearButtonClick="OnCleared"
                      Variant="Variant.Outlined"
                      Margin="Margin.Dense"
                      Class="@GrowClass"
-                     Adornment="@(Lazy ? Adornment.None : Adornment.End)"
-                     AdornmentIcon="@NsIcons.DropDown.Markup"
-                     AdornmentAriaLabel="@Strings.Translate("Common.ShowOptions")"
+                     Adornment="Adornment.End"
+                     AdornmentIcon="@NsIcons.Search.Markup"
+                     AdornmentAriaLabel="@Strings.Translate("Common.Search")"
                      MinCharacters="0"
                      OpenOnFocus="@(!_refocusIsStale)"
                      OpenChanged="OnOpenChanged"
@@ -125,14 +126,6 @@
     [Parameter]
     public EventCallback<SearchEventArgs<TItem>> OnSearch { get; set; }
 
-    /// <summary>Adds the clear (x) adornment once a value is chosen, raising ValueChanged with
-    /// default — the same contract NsSelect's carries, and the ONLY gesture that un-answers a
-    /// lookup: emptying the box is how a new term is typed, so the vendor coerces the text back
-    /// to the value it still holds on blur. For a field whose question is genuinely optional;
-    /// leave it off and a chosen value can only be replaced by another.</summary>
-    [Parameter]
-    public bool Clearable { get; set; }
-
     /// <summary>Resolves the item for an already-bound value (edit forms load with the id
     /// alone); raised when the value has no matching item in Items.</summary>
     [Parameter]
@@ -152,8 +145,7 @@
     public RenderFragment<TItem>? ItemTemplate { get; set; }
 
     /// <summary>Search-first, for tables too big to browse (parties, products): the field
-    /// shows a magnifier instead of the dropdown arrow and doesn't query until something is
-    /// typed. It still opens on focus — on an empty box that shows the create entry alone,
+    /// doesn't query until something is typed. It still opens on focus — on an empty box that shows the create entry alone,
     /// which is the only discoverability the field has; the one focus it does not answer is the
     /// one a pick of its own handed back, and the next key or search gives even that one back.
     /// Off, it behaves like a select over a short list.</summary>
@@ -382,12 +374,12 @@
         return base.FallbackLabel(key);
     }
 
-    // The word a LAZY box carries, where the adornment the posture dropped was the only other
-    // thing saying the field is searched rather than browsed. It is the same composed prompt,
-    // so a lookup still carries no search string of its own, and it reads at REST: the vendor
-    // floats the label off a placeholder, which is what keeps the word from waiting for focus
-    // the glyph never waited for. A caller's own Placeholder wins — blank included, the way a
-    // blank Label asks for no label — and a browsed field, which draws the chevron, gets none.
+    // The word a LAZY box carries: it says the field is searched rather than browsed, and that
+    // its list waits for a term. It is the same composed prompt, so a lookup still carries no
+    // search string of its own, and it reads at REST: the vendor floats the label off a
+    // placeholder, which is what keeps the word from waiting for focus. A caller's own
+    // Placeholder wins — blank included, the way a blank Label asks for no label — and a browsed
+    // field, whose list opens on focus, gets none.
     string? GetPlaceholder()
     {
         if (Placeholder is not null || !Lazy)
@@ -688,6 +680,25 @@
 
     bool Searches => (Lazy || OnSearch.HasDelegate) && !IsReadOnly && !IsDisabled;
 
+    // Off the item the box shows rather than the bound Value: a pick is held the moment it is
+    // drawn, before the caller's own render hands the value back.
+    bool Clears => _selectedItem is not null && !IsReadOnly && !IsDisabled;
+
+    // The reading of the held value, while the field clears: ns.js selects the box's text when a
+    // Delete, a Backspace or a typed character lands on exactly this reading, so the key replaces
+    // the answer whole rather than editing a character of its name.
+    string? HeldReading => Clears ? GetItemText(_selectedItem) : null;
+
+    // The vendor has already emptied the value and the box; the cursor goes back to the box, ready
+    // for the next term or scan.
+    async Task OnCleared(MouseEventArgs args)
+    {
+        if (_autocomplete is not null)
+        {
+            await _autocomplete.FocusAsync();
+        }
+    }
+
     // ArrowDown past the last row the vendor can reach lands on the first entry and walks on
     // through the rest, the offer's controls one by one; ArrowUp walks back and, from the first,
     // returns to that row. The vendor clamps at its ends, so the key that ran out of rows is the
@@ -920,6 +931,16 @@
         if (args.Key is "ArrowDown" or "ArrowUp")
         {
             await Walk(args.Key == "ArrowDown");
+
+            return;
+        }
+
+        // One press clears a held answer, whatever the caret stands on: the box reads the value's
+        // name, and a character taken off a name is no term anybody typed. The browser's own
+        // deletion of the text ns.js selected lands after this, on a box already empty.
+        if (args.Key is "Delete" or "Backspace" && HeldReading is { } held && _typed == held)
+        {
+            await _autocomplete.ClearAsync();
 
             return;
         }
@@ -1243,10 +1264,10 @@
         // under way knows nothing of a selection.
         _reopenIsStale = item is not null;
 
-        // Only a pick hands a cursor back. The (x) raises this with no item at all — the vendor
-        // withdraws its own focus features for the whole clearing chain, so there is no open to
-        // refuse — and an empty box that could not open on focus would lose the create entry,
-        // which is the only discoverability a Lazy field has.
+        // Only a pick's refocus is refused. The (x) and the keys that clear raise this with no
+        // item at all, and the box they leave is asked for its next term — an empty box that
+        // could not open on focus would lose the create entry, which is the only
+        // discoverability a Lazy field has.
         _refocusIsStale = item is not null;
 
         Show(item);

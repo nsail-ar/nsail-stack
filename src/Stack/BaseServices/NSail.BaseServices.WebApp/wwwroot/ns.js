@@ -1471,6 +1471,27 @@
             t.select();
     });
 
+    // A lookup holding a value (NsAutocomplete, data-ns-held: the value's reading) is replaced
+    // whole by the key that lands on it: a Delete or Backspace clears it in one press and a typed
+    // character -- a reader's first included -- starts a new term. Selecting the box before the
+    // key's default action is what makes that action take the whole reading; the emptied box is
+    // the field's to answer (its own keydown, the vendor's reset on empty text). Only while the box
+    // still reads exactly the held value: a term being edited keeps the caret it has.
+    document.addEventListener("keydown", e => {
+        const t = e.target;
+
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !(t instanceof HTMLInputElement))
+            return;
+
+        if (e.key !== "Delete" && e.key !== "Backspace" && e.key.length !== 1)
+            return;
+
+        const held = t.closest(".ns-lookup-keys[data-ns-held]");
+
+        if (held && t.value === held.getAttribute("data-ns-held"))
+            t.select();
+    }, true);
+
     // The first editable control inside a freshly opened create form, so the person can type
     // at once instead of clicking into the page first. Scoped to the form's own id rather than
     // asked of `document` because a surface can hold more than one form (an aside over the main
