@@ -71,7 +71,7 @@ public static class WorkerTypes
         // cannot be proven by a walk and nothing in it can be changed so it can — it waits where it is
         // for a hand to provide what is missing, and asks nobody a question. Either way a stalled
         // story's analysis ends its stall. Split: filed again as parts under it, which are what is built.
-        // Elsewhere: its parts in other repositories are filed first, and it waits for them blocked.
+        // Elsewhere: its parts in other repositories are filed first, and it waits for them blocked, and it ends a stall too.
         // Closed: a `telemetry` story whose error did not recur, closed as completed — the watch files it again.
         ["Analyze"] = new("Analyze", WorkKind.Analyze, true, true,
             new FilterOptions { Status = Stages.Analyze, SubIssues = "0", Pr = "none", Labels = Holds },

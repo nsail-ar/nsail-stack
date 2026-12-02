@@ -392,7 +392,7 @@ public class DevJobRunTests : IDisposable
     }
 
     [Fact]
-    public async Task AnElsewhereOnAnOpenPrThatPushedNothingGoesToTheAnalystWithNoVoyageCounted()
+    public async Task AnElsewhereOnAnOpenPrReachesTheAnalystThroughStalledWithNoVoyageCounted()
     {
         await Seed();
         Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
@@ -403,7 +403,7 @@ public class DevJobRunTests : IDisposable
         var third = await Run(new Asking("elsewhere.md", "Once more."), board, new Lines());
 
         Assert.All(new[] { first, second, third }, o => Assert.Equal("Reanalyze", o.Event));
-        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
         Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body));
     }
 

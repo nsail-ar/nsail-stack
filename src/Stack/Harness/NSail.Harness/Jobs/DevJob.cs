@@ -494,6 +494,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         {
             if (await NothingToBuild(elsewhere) is { } landed) return landed;
             await board.Comment(n, JobContext.Signed(elsewhere, Seat));
+            // The analysis reads a story with a PR open only through `stalled`; the label routes it, it counts no voyage.
+            if ((await ctx.Repos.PrsOf(n, "open", ct)).Count > 0) await board.AddLabels(n, Labels.Stalled);
             return new Ending("needs a change in another repository first — to the analyst", "Reanalyze");
         }
 
