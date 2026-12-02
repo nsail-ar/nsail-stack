@@ -47,12 +47,12 @@
    entries alone — the span stops the keys it hears, so the Escape the vendor closes the list on
    (its key UP) never reaches the routed surface around the box, and a hosted dialog's own
    listener is withdrawn through EscapeHolds. A field holding a value stops them too, since its
-   next Escape clears the value (OnBoxKeyDown); the stop a key reads is the render's before it. Tab is stopped with the rest, and inside a
-   menu's block it is handed to the block (OnSpanKeyDown): the list closes on it, and so does the
-   menu the cursor leaves. display:contents keeps the field the box its parent sized
-   (.ns-menu-keys). *@
+   next Escape clears the value (OnBoxKeyDown); the stop a key reads is the render's before it.
+   Tab is stopped with the rest, and inside a menu's block it is handed to the block
+   (OnSpanKeyDown): the list closes on it, and so does the menu the cursor leaves.
+   display:contents keeps the field the box its parent sized (.ns-menu-keys). *@
 <span class="@(Lazy ? "ns-lookup-keys ns-lookup-lazy" : "ns-lookup-keys")" style="@(Lazy ? LookupGlyph : null)" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)"
-      @onfocusin="() => _focused = true" @onfocusout="() => _focused = false">
+      @onfocusin="OnFocusIn" @onfocusout="OnFocusOut">
     <MudAutocomplete T="TItem"
                      RelativeWidth="DropdownWidth.Adaptive"
                      @ref="_autocomplete"
@@ -148,10 +148,10 @@
     public RenderFragment<TItem>? ItemTemplate { get; set; }
 
     /// <summary>Search-first, for tables too big to browse (parties, products): the field
-    /// doesn't query until something is typed. It still opens on focus — on an empty box that shows the create entry alone,
-    /// which is the only discoverability the field has; the one focus it does not answer is the
-    /// one a pick of its own handed back, and the next key or search gives even that one back.
-    /// Off, it behaves like a select over a short list.</summary>
+    /// doesn't query until something is typed. It still opens on focus — on an empty box that
+    /// shows the create entry alone, which is the only discoverability the field has; the one
+    /// focus it does not answer is the one a pick of its own handed back, and the next key or
+    /// search gives even that one back. Off, it behaves like a select over a short list.</summary>
     [Parameter]
     public bool Lazy { get; set; }
 
@@ -869,13 +869,15 @@
             _typedSince++;
         }
 
-        // The held reading arriving after an emptied box is no term: it leaves the mark standing
-        // for Settle to read.
+        // The held reading arriving after an emptied box leaves the mark standing for Decide to
+        // read when the vendor coerces it back with the list closed; written while the list is
+        // still open, it is the held row picked again (the vendor raises no change for that), and
+        // the box is answered.
         if (string.IsNullOrEmpty(text))
         {
             _emptied = true;
         }
-        else if (_selectedItem is null || text != GetItemText(_selectedItem))
+        else if (_selectedItem is null || text != GetItemText(_selectedItem) || _autocomplete is { Open: true })
         {
             _emptied = false;
         }
@@ -883,16 +885,26 @@
         _typed = text;
     }
 
+    void OnFocusIn()
+    {
+        _focused = true;
+    }
+
+    void OnFocusOut()
+    {
+        _focused = false;
+    }
+
     // A leave toward the open list is a row, an entry or the offer being reached, so the list
     // closing after the focus left is the other moment the box is left (OnOpenChanged).
     Task OnLeft(FocusEventArgs args)
     {
-        return _autocomplete is { Open: true } ? Task.CompletedTask : Settle();
+        return _autocomplete is { Open: true } ? Task.CompletedTask : Decide();
     }
 
     // The value is decided when the box is left, never halfway through retyping: an emptied box
     // left clears it, and a term left unpicked gives the box back the held reading.
-    async Task Settle()
+    async Task Decide()
     {
         var emptied = _emptied;
 
@@ -1195,7 +1207,7 @@
 
         if (!open && !_focused)
         {
-            await Settle();
+            await Decide();
         }
 
         if (!open || !_reopenIsStale || _autocomplete is null)

@@ -197,6 +197,41 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty);
     }
 
+    // Picking the row the field already holds is an answer: the vendor raises no change for it,
+    // and the box it fills is no longer emptied when it is left.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task TheHeldRowPickedAgainAfterEmptyingStaysWhenTheBoxIsLeft(bool lazy, bool byEnter)
+    {
+        var cut = Holding(lazy);
+
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+
+        if (byEnter)
+        {
+            await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
+            await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "ArrowDown" });
+            await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+            await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
+        }
+        else
+        {
+            await cut.Find(".mud-list-item").ClickAsync(new MouseEventArgs());
+        }
+
+        await cut.Find("input").BlurAsync(new FocusEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, cut.Find("input").GetAttribute("value")), TimeSpan.FromSeconds(5));
+
+        Assert.Equal(Caja.Id, _value);
+        Assert.Empty(_changes);
+    }
+
     // The vendor leaves a term nobody picked standing in the box; the field gives it the held
     // reading back, and the value never moved.
     [Fact]
