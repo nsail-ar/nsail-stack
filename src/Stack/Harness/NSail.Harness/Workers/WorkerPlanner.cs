@@ -43,7 +43,7 @@ public static class WorkerPlanner
         var release = ReleaseAndon.Stories(issues, andon, options);
         foreach (var a in andon)
         {
-            notes.Add($"release andon ({a.Product}): no merge to {board.Repo}'s default branch but its fix's until its cut ships — waits for {a.Waits}");
+            notes.Add($"release andon ({a.Product}): no merge to {board.Repo}'s default branch but its fix's (and a green pin's) until its cut ships — waits for {a.Waits}");
         }
         var lookup = new StoryLookup(issues, board.Prs, board.MergedStories, board.AwaitingRelease);
         var flight = board.Flight;

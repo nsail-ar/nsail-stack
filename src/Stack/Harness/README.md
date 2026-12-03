@@ -460,7 +460,9 @@ the files it leaves.
   branch a broken release is fixed on moves only by its fix. A clean read of any other PR ends
   `Approved` (the reviewer's marker and status on the head, a line on the story, Texts `MergeHeld`)
   and waits; once nothing holds it the same reviewer lands it with no second read, if the head has
-  not moved. The red story's own merge and a red main's are never held. The hold is the fleet's: it
+  not moved. The red story's own merge and a red main's are never held, nor is a green pin's PR (it
+  carries no story, and a Stack fix reaches the product only by a pin, so holding it would lock the
+  andon on its own fix; main's gate judges the pin after it lands). The hold is the fleet's: it
   is read off the board against every product a Release worker names, enabled on the machine or not
   (`PlannerOptions.ReleaseProducts`), and read again when a read ends (`ReleaseAndon.HoldsMerge`).
   The line runs on (analysis, builds, gates, reads, walks, other products' cuts) and the release's
