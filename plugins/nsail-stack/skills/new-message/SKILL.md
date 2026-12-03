@@ -22,7 +22,9 @@ names both types:
 
 Writes are `Create{Entity}` / `Update{Entity}` / `Delete{Entity}`. **There is no `Save`**:
 separate contracts are what make it impossible for an update to carry an immutable field.
-Search is a filter *inside* `List{Entity}s`, never its own verb.
+Search is a filter *inside* `List{Entity}s`, never its own verb: `Contains` over the text
+columns, or `query.Search(message.Search)` where the entity declares a search key (data.md,
+Indexes rule 3).
 
 `Create` and `Update` carry their own flat fields, duplicated on purpose — the two
 contracts must be free to differ, and `[PolicyField]` marks flat fields.

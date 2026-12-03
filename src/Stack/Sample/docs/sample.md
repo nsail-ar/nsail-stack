@@ -14,9 +14,11 @@ The handler copies nothing by hand: `Contact` declares its messages (`[MapFrom]`
 `CreateContact` and `UpdateContact`, `[MapTo]` for `ContactRow` and `ContactModel`) and the
 generated `EntityMapper` writes and reads them (data.md, *Mapping*; the `new-mapping` skill). What
 stays in `ContactHandler` is the rule work: the create's already-exists guard and trimming the
-name. `UpdateContact` carries `Version` and the mapper holds the save to it, so a stale edit is a
-conflict with no `ExpectVersion` call. The token is the contact row's own: an edit that changes
-only addresses leaves `Version` and `UpdatedAt` where they were, and is never a conflict.
+name. The list's search is `query.Search(...)` over the search key `DbContextSetup` declares —
+name and email as words, phone as a number (data.md, Indexes rule 3). `UpdateContact` carries
+`Version` and the mapper holds the save to it, so a stale edit is a conflict with no
+`ExpectVersion` call. The token is the contact row's own: an edit that changes only addresses
+leaves `Version` and `UpdatedAt` where they were, and is never a conflict.
 
 A contact owns its addresses: `Contact.Addresses` is a `[Composition]` of `ContactAddress`, and
 `UpdateContact.Addresses` is the whole set, never a diff. An address with a known `Id` is merged

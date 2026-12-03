@@ -22,7 +22,8 @@ namespace NSail.Harness.Tests;
 // A job that ends on the provider's limit or its server's failure is not the story's break: nothing
 // is said on the story, nothing counts toward stalled, the story goes back as a break puts it, and
 // the item waits what the provider asked. A workspace the machine cannot prepare backs off the worker,
-// not the story. Any other ending still breaks.
+// not the story. A gate that runs out its clock on a saturated machine is the machine's ending too.
+// Any other ending still breaks.
 [Collection(nameof(JobLimitTests))]
 public sealed class JobLimitTests : IDisposable
 {
@@ -394,6 +395,47 @@ public sealed class JobLimitTests : IDisposable
         Assert.True(_loop.BackedOff(new WorkItem(WorkKind.Release, null, null, "rest", "rest", Worker: "release", ProductName: "therapy")));
         Assert.Empty(_board.Cards[Story].Comments);
         Assert.Empty(_locks.Released);
+    }
+
+    static WorkItem Gate()
+    {
+        return new WorkItem(WorkKind.Gate, Story, 9, "rest", "rest", Worker: "gate");
+    }
+
+    static GateJob.MachineSaturated Saturated()
+    {
+        return new GateJob.MachineSaturated("it passed the 30 min while the machine was saturated: memory full avg60 23.4 ≥ 10", "memory full avg60 23.4 ≥ 10");
+    }
+
+    [Fact]
+    public async Task ASaturatedGateEndsAsTheMachinesAndNeverStalls()
+    {
+        using var jobs = new Jobs();
+
+        var first = await End(Saturated(), Gate());
+        await End(Saturated(), Gate());
+
+        Assert.Equal(HarnessLoop.MachineResult, first.Result);
+        Assert.Equal("machine saturated — memory full avg60 23.4 ≥ 10", first.Outcome);
+        Assert.Equal(new[] { "machine", "machine" }, jobs.Outcomes);
+        Assert.Empty(_board.Cards[Story].Comments);
+        Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
+        // A gate holds no lock label and its story has a PR: as a break, it only releases the story's lock.
+        Assert.Equal(Stages.InProgress, _board.Cards[Story].Stage);
+        Assert.Equal(new[] { Story, Story }, _locks.Released);
+        Assert.True(_loop.BackedOff(Gate()));
+    }
+
+    [Fact]
+    public async Task ASaturatedGateIsLoggedOnceNamingTheMachineThePrAndTheReading()
+    {
+        await End(Saturated(), Gate());
+
+        var error = Assert.Single(_logs.Written, l => l.Level == LogLevel.Error);
+        Assert.Contains("box", error.Text);
+        Assert.Contains("#9", error.Text);
+        Assert.Contains("memory full avg60 23.4 ≥ 10", error.Text);
+        Assert.DoesNotContain(_logs.Written, l => l.Text.Contains("failed", StringComparison.Ordinal));
     }
 
     static SharedStepException Shared(Func<Task> probe)

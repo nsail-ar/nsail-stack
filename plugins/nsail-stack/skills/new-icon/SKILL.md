@@ -5,22 +5,20 @@ description: Add an icon to an NSail icon catalog (NsIcons, a kit's or app's lik
 
 # Adding an icon
 
-Icons are named through catalogs, never `Icons.Material.*` in kits or apps
-(intentional-ui.md). Four kinds of catalog exist and all of them grow on demand:
+Icons are named through catalogs, never `Icons.Material.*` in kits or apps (intentional-ui.md;
+the plural/singular naming is naming.md). Four kinds of catalog, all grown on demand — pick by
+who speaks the concept:
 
-- **`NsIcons`** (`NSail.Components.Mud`) — the generic UI vocabulary: `Search`, `Add`,
-  `Directory`, `People`, … An icon belongs here when it means a UI gesture, or a concept the
-  whole house speaks rather than one domain: `Send` and `Receive` are here because anything
-  leaves and anything arrives.
+- **`NsIcons`** (`NSail.Components.Mud`) — a UI gesture, or a concept the whole house speaks
+  rather than one domain (`Send`, `Receive`: anything leaves and anything arrives).
 - **`{Kit}Icons`** (the kit's Shared project) — what a kit speaks and no single product owns.
   Two unrelated reasons for one: a domain concept every product that composes the kit says
   the same way (`ProductsIcons.LowStock`), or a **vendor's own mark** (`AppleIcons`,
   `GoogleIcons`, `MetaIcons`, `WhatsAppIcons`) — a brand's drawing is not a Material Symbol,
   so nothing below about the 20px asset or the 960 grid applies to it: it is pasted in the
   host's own `0 0 24 24` space with no transform.
-- **`{App}Icons`** (the app's Shared project) — the domain vocabulary of one product:
-  `OpticalIcons.Prescription`. An icon belongs here when only that product speaks the
-  concept.
+- **`{App}Icons`** (the app's Shared project) — a concept only that product speaks
+  (`OpticalIcons.Prescription`).
 - **`{StackLib}Icons`** (a Stack project below `NSail.Components.Mud`, like `ExportingIcons`
   in `NSail.Exporting`) — a concept that project's own vocabulary owns and that `NsIcons`
   cannot carry because the dependency runs the other way (`NSail.Components.Mud` already
@@ -28,16 +26,10 @@ Icons are named through catalogs, never `Icons.Material.*` in kits or apps
   where that layering forces it; where a product can reach `NsIcons` or its own catalog
   instead, it does, so a concept never has two homes to choose between.
 
-**One drawing, one entry**, across every catalog in the tree: an entry pasting a symbol
-another entry already declares, or holding markup another entry already holds, fails a
-product's Architecture sweep (`CatalogGlyphTests`). Two entries for one picture compare
-unequal, which leaves every rule a board states about its glyphs as deep as the byte and no
-deeper. Name the entry that exists — a kit's, if the app references the kit — and add a second
-drawing only for a second meaning.
-
-The catalogs are plural because `NsIcon` is the component that renders one (naming.md).
-Most icons reach the screen through a control's `Icon` parameter; `<NsIcon />` is for the
-rest.
+**One drawing, one entry**, across every catalog in the tree — a duplicate symbol or markup fails
+a product's Architecture sweep (`CatalogGlyphTests`). Name the entry that exists (a kit's, if the
+app references the kit); a second drawing only for a second meaning. Most icons reach the screen
+through a control's `Icon` parameter; `<NsIcon />` is for the rest.
 
 ## The value is SVG markup, not a vendor constant
 
@@ -79,8 +71,7 @@ attributes and inline each shape (`ui/styling.md`, inlined SVG).
 
 ## Sizing is set once, not per icon
 
-`.mud-icon-size-{small|medium|large}` in `ns-mud.css` (16/20/24px) defines the size
-steps — never per control, because each control renders its own icon and none of them
+`.mud-icon-size-{small|medium|large}` in `ns-mud.css` defines the size steps — never per control, because each control renders its own icon and none of them
 consults `NsIcon`. Material's own 20/24/36 are drawn for touch and read as illustrations
 beside 14px text; do not reintroduce them.
 

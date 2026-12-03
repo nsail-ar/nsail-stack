@@ -40,9 +40,9 @@ sealed class Fixture
         return this;
     }
 
-    public Fixture Pr(int story, int number, CiState ci = CiState.Green, string? word = null, string repo = Repo, string sha = "abcdef1234567890", CiState? gate = null, TimeSpan? greenFor = null, bool shared = false)
+    public Fixture Pr(int story, int number, CiState ci = CiState.Green, string? word = null, string repo = Repo, string sha = "abcdef1234567890", CiState? gate = null, TimeSpan? greenFor = null, bool shared = false, bool queued = false)
     {
-        _prs.Add(new StoryPr(story, number, sha, ci, repo, word, gate, _now - greenFor, shared));
+        _prs.Add(new StoryPr(story, number, sha, ci, repo, word, gate, _now - greenFor, shared, queued));
         return this;
     }
 
@@ -94,9 +94,9 @@ sealed class Fixture
         return this;
     }
 
-    public Fixture Bump(int number, string version, CiState? gate = null, bool conflict = false)
+    public Fixture Bump(int number, string version, CiState? gate = null, bool conflict = false, bool waits = false, int? story = null)
     {
-        _bumps.Add(new PinBump(number, "b0b0b0b0b0b0", version, gate, conflict));
+        _bumps.Add(new PinBump(number, "b0b0b0b0b0b0", version, gate, conflict, waits, story));
         return this;
     }
 

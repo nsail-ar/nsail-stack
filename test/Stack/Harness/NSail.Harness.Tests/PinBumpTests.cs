@@ -128,16 +128,7 @@ public class PinBumpTests
         var outcome = await Run(Gate(repo, Lit()));
 
         Assert.Equal((Pr, Sha), Assert.Single(repo.Merges));
-        Assert.Contains("landed past Shop's andon", outcome.Summary);
-    }
-
-    [Fact]
-    public async Task AStoryPrIsStillHeldWhileTheSameAndonIsLit()
-    {
-        var board = Lit();
-        board.Add(2, title: "Some story", stage: Stages.InProgress);
-
-        Assert.Equal("Shop", await ReleaseAndon.HoldsMerge(board, Options(), 2, CancellationToken.None));
+        Assert.Contains("landed", outcome.Summary);
     }
 
     [Fact]
@@ -248,5 +239,27 @@ public class PinBumpTests
 
         Assert.Equal(["gate PR #10 (pin to 0.1.10, no gate at this head)", "gate PR #11 (pin to 0.1.11, green: lands)", "gate PR #12 (pin to 0.1.12, red: to the story that owns the adaptation)"], Lines(f));
         Assert.Empty(Lines(new Fixture().Bump(10, "0.1.10"), gate: false));
+    }
+
+    [Fact]
+    public void APinOutsideItsWindowWaitsButAFailedReleasesFixGoesAtOnce()
+    {
+        var f = new Fixture().Story(1, "Ready", title: "Regression red on main (Shop)").Due("release-shop.yml")
+            .Bump(10, "0.1.10", CiState.Green, waits: true, story: 9).Bump(11, "0.1.11", CiState.Green, waits: true, story: 1);
+
+        var plan = SampleWorkers.Plan(f.Build(), new PlannerOptions(Gate: true));
+
+        Assert.DoesNotContain(plan.Items, i => i.Pr == 10);
+        Assert.Contains(plan.Notes, n => n.Contains("pin PR #10 (to 0.1.10) waits for its window"));
+        Assert.Contains(plan.Items, i => i.Pr == 11 && i.Kind == WorkKind.Gate);
+    }
+
+    [Fact]
+    public void ThePinsWindowOpensFromItsStartToItsEnd()
+    {
+        var window = new ScheduleCondition { Start = "0 0 * * *", End = "0 2 * * *", TimeZone = "America/Argentina/Buenos_Aires" };
+
+        Assert.True(NSail.Harness.Workers.Conditions.IsOpen(window, DateTimeOffset.Parse("2026-12-04T04:00:00Z")));
+        Assert.False(NSail.Harness.Workers.Conditions.IsOpen(window, DateTimeOffset.Parse("2026-12-03T19:00:00Z")));
     }
 }

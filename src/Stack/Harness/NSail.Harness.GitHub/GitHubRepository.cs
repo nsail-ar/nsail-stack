@@ -13,7 +13,7 @@ namespace NSail.Harness.GitHub;
 public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options, StoryNames names, string token) : IRepository
 {
     const string PrsQuery = """
-        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){pullRequests(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title headRefName headRefOid isDraft mergeable updatedAt headRepository{nameWithOwner} author{login}}}}}
+        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){pullRequests(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title headRefName headRefOid baseRefName isDraft mergeable updatedAt headRepository{nameWithOwner} author{login}}}}}
         """;
 
     const string StatusesQuery = """
@@ -75,7 +75,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             return new OpenPr(pr.GetProperty("number").GetInt32(), pr.GetProperty("title").GetString() ?? "",
                 pr.GetProperty("headRefName").GetString() ?? "", sha, ci, repo, pr.GetProperty("updatedAt").GetString() ?? "",
                 ci == CiState.Green ? GreenAtOf(shaRuns) : null,
-                NestedString(pr, "headRepository", "nameWithOwner"), NestedString(pr, "author", "login"));
+                NestedString(pr, "headRepository", "nameWithOwner"), NestedString(pr, "author", "login"),
+                pr.TryGetProperty("baseRefName", out var b) ? b.GetString() ?? "" : "");
         }).ToList();
     }
 
@@ -185,7 +186,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             head.GetProperty("ref").GetString() ?? "", head.GetProperty("sha").GetString() ?? "",
             pr.TryGetProperty("mergeable_state", out var ms) && ms.GetString() == "dirty",
             pr.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString()! : "",
-            head.TryGetProperty("repo", out var hr) && hr.ValueKind == JsonValueKind.Object ? hr.GetProperty("full_name").GetString() ?? "" : "");
+            head.TryGetProperty("repo", out var hr) && hr.ValueKind == JsonValueKind.Object ? hr.GetProperty("full_name").GetString() ?? "" : "",
+            pr.TryGetProperty("base", out var bs) && bs.ValueKind == JsonValueKind.Object ? bs.GetProperty("ref").GetString() ?? "" : "");
     }
 
     public async Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
@@ -229,9 +231,9 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         await gh.Send(HttpMethod.Post, $"repos/{repo}/issues/{pr}/comments", new { body });
     }
 
-    public async Task<int> CreatePr(string branch, string title, string body, CancellationToken ct = default)
+    public async Task<int> CreatePr(string branch, string title, string body, CancellationToken ct = default, string? onto = null)
     {
-        var created = await gh.Send(HttpMethod.Post, $"repos/{repo}/pulls", new { head = branch, @base = options.DefaultBranch, title, body }, ct);
+        var created = await gh.Send(HttpMethod.Post, $"repos/{repo}/pulls", new { head = branch, @base = onto ?? options.DefaultBranch, title, body }, ct);
         return created.GetProperty("number").GetInt32();
     }
 
@@ -261,7 +263,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         var head = read.HeadRef;
         var ownHead = string.Equals(read.HeadRepo, repo, StringComparison.OrdinalIgnoreCase);
         var merged = await gh.Send(HttpMethod.Put, $"repos/{repo}/pulls/{pr}/merge", new { merge_method = "squash", sha }, ct);
-        if (!ownHead) return;
+        // A release branch outlives its merge-back: its cut and its later fixes still use it.
+        if (!ownHead || Jobs.ReleaseJob.IsBranch(head)) return;
         // The provider's list shows a merge a moment late: this harness's own is known at once.
         if (names.StoryOf(read.Title, head) is { } story && merged.ValueKind == JsonValueKind.Object && merged.TryGetProperty("sha", out var commit) && commit.ValueKind == JsonValueKind.String)
         {

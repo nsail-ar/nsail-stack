@@ -20,7 +20,7 @@ public sealed class HarnessMetrics : IDisposable
 
     public HarnessMetrics()
     {
-        _jobs = _meter.CreateCounter<long>("harness.jobs", description: "Jobs that ended, by kind and outcome (ok, broke, provider: the provider's limit, its server's failure or a call it did not answer, stopped: the host's stop, machine: the machine's own workspace could not be prepared, shared: the mirror's fetch failed and the harness paused).");
+        _jobs = _meter.CreateCounter<long>("harness.jobs", description: "Jobs that ended, by kind and outcome (ok, broke, provider: the provider's limit, its server's failure or a call it did not answer, stopped: the host's stop, machine: the machine's own workspace could not be prepared or a gate ran out its clock while the machine was saturated, shared: the mirror's fetch failed and the harness paused).");
         _passes = _meter.CreateCounter<long>("harness.passes", description: "Passes over the board, by outcome (ok, failed) and, when the provider answered a failed one, its status.");
         _meter.CreateObservableGauge("harness.paused", () => _paused(), unit: "s", description: "How long the harness has stood paused; 0 when it is not.");
     }
