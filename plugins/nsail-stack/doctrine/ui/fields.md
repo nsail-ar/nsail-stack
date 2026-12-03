@@ -707,28 +707,32 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   whisper reaches by selector and names off `aria-label` ([actions.md](actions.md)). The copy
   button is icon-only and the vendor's too, and the whisper does not reach it yet: a known gap,
   not a rule.
-- **A `Lazy` lookup ends in the lookup glyph, and the glyph is not a button.** Its list is what a
-  term answers, so a press has nothing to open: a button there focused the box and opened
-  nothing. What the glyph says is what the field IS, and it has to say it also when a value is
-  held and the placeholder is gone, or the field reads as a plain text box. It is
-  `NsIcons.LookupSearch` — a magnifier over list lines, never the plain `Search` of a text
+- **A `Lazy` lookup's end holds one passive mark: the (x) while it stands, the lookup glyph
+  otherwise.** Material 3's text field has one trailing icon slot and a clear icon is one of its
+  uses, so a held name keeps the width a second mark would cut from it. The glyph is drawn
+  whenever the (x) is not: on an empty field, on one holding a value read-only or disabled, and
+  on one whose box was emptied while its value waits for the box to be left — the vendor draws
+  the (x) off the box's text. The glyph is not a button: the list is what a term answers, so a
+  press has nothing to open, and a button there focused the box and opened nothing. What it says
+  is what the field IS, once the placeholder is gone, or the field reads as a plain text box. It
+  is `NsIcons.LookupSearch` — a magnifier over list lines, never the plain `Search` of a text
   filter — drawn by the field as a passive end adornment with no name (the label and the
   placeholder name the field). The vendor's adornment is always a button, so the glyph is not
   one of those: `ns-mud.css` draws it on the box (`.ns-lookup-lazy`) from the custom property
-  `NsAutocomplete` puts on its span, after the (x). No screen omits it or swaps it — the field
-  has no parameter for it; a search-first lookup without it is a defect.
-- **Every lookup can be emptied, and says how.** The Clear (x) shows while a value is held, on
-  every lookup and `Required` ones included (emptying one is how the form says it is required),
-  and no screen switches it off. The keys are the same everywhere: Esc closes an open list and,
-  pressed again with the list closed, clears the value; a focused lookup holding a value selects
-  its text, so Delete or Backspace empties the box; **emptying the box and leaving it clears the
-  value**, while text typed and not picked goes back to the value held when the box is left. The
-  value is only decided when the box is left or a row is picked, so retyping a new term never
-  un-answers the field halfway. `NsAutocomplete` owns all of it and no caller decides any of it
-  (there is no `Clearable`): the (x) puts the cursor back in the box; the box is left when it
-  blurs with the list closed, or when the list closes after the focus left, since a blur toward
-  the open list is a row being reached; the vendor selects the reading on focus, and `ns.js`
-  selects it again before a Delete, a Backspace or a typed character lands on exactly that
+  `NsAutocomplete` puts on its span. No screen omits it or swaps it — the field has no parameter
+  for it; a search-first lookup whose end is bare is a defect.
+- **Every lookup can be emptied, and says how.** The Clear (x) shows while a value is held and the
+  box has text, on every lookup and `Required` ones included (emptying one is how the form says it
+  is required), and no screen switches it off. The keys are the same everywhere: Esc closes an
+  open list and, pressed again with the list closed, clears the value; a focused lookup holding a
+  value selects its text, so Delete or Backspace empties the box; **emptying the box and leaving
+  it clears the value**, while text typed and not picked goes back to the value held when the box
+  is left. The value is only decided when the box is left or a row is picked, so retyping a new
+  term never un-answers the field halfway. `NsAutocomplete` owns all of it and no caller decides
+  any of it (there is no `Clearable`): the (x) puts the cursor back in the box; the box is left
+  when it blurs with the list closed, or when the list closes after the focus left, since a blur
+  toward the open list is a row being reached; the vendor selects the reading on focus, and
+  `ns.js` selects it again before a Delete, a Backspace or a typed character lands on exactly that
   reading (`data-ns-held`), so a reader's burst replaces it too. The Escape that clears is the
   field's while it holds a value: its span stops the key, a hosted dialog's listener is withdrawn
   (`EscapeHolds`, while the box has focus) and a page's Escape control yields to it (`ns.js`,
@@ -739,7 +743,8 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   carries the same prompt the fallback label composes (below), a caller's own `Placeholder` wins,
   and a browsed field carries none — it has the chevron instead. It reads at rest because the
   vendor floats the label off a placeholder, so the word is there before the box has focus; once
-  a value is held the glyph is what keeps saying lookup.
+  a value is held the placeholder is gone, and the glyph says lookup wherever the (x) does not
+  stand.
 - **A list that holds more answers than it shows says so under its rows.** The list draws the
   first ten rows of what a search answers (the vendor's `MaxItems`, left at its default), and when
   the answer held more, a line under them — `Common.MoreResults`, «Hay más resultados: seguí

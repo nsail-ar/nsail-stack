@@ -32,9 +32,11 @@
    button: its list is what a term answers, so a press has nothing to open. It says what the field
    IS, which the placeholder stops saying once a value is held; the label names the field, so the
    glyph has no name of its own and is no element: ns-mud.css draws it on the box
-   (.ns-lookup-lazy) from the custom property the span carries.
+   (.ns-lookup-lazy) from the custom property the span carries. The box's end holds one passive
+   mark: while the (x) stands it takes the glyph's place and gives its width back to the text,
+   and the glyph is drawn whenever it does not (DrawsGlyph).
 
-   The (x) is drawn while a value is held and never on an empty field, and no caller decides it:
+   The vendor draws the (x) while a value is held and the box has text, and no caller decides it:
    clearing a held answer is a gesture every lookup owes, a Required one included — the form then
    says the question is unanswered. A field nobody may write to draws neither the (x) nor the
    keys that clear (data-ns-held is what ns.js reads to answer those). *@
@@ -51,7 +53,7 @@
    Tab is stopped with the rest, and inside a menu's block it is handed to the block
    (OnSpanKeyDown): the list closes on it, and so does the menu the cursor leaves.
    display:contents keeps the field the box its parent sized (.ns-menu-keys). *@
-<span class="@(Lazy ? "ns-lookup-keys ns-lookup-lazy" : "ns-lookup-keys")" style="@(Lazy ? LookupGlyph : null)" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)"
+<span class="@(DrawsGlyph ? "ns-lookup-keys ns-lookup-lazy" : "ns-lookup-keys")" style="@(DrawsGlyph ? LookupGlyph : null)" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)"
       @onfocusin="OnFocusIn" @onfocusout="OnFocusOut">
     <MudAutocomplete T="TItem"
                      RelativeWidth="DropdownWidth.Adaptive"
@@ -695,6 +697,12 @@
     // Off the item the box shows rather than the bound Value: a pick is held the moment it is
     // drawn, before the caller's own render hands the value back.
     bool Clears => _selectedItem is not null && !IsReadOnly && !IsDisabled;
+
+    // The vendor draws its (x) off the box's text, not the held value: an emptied box keeps the
+    // value until it is left (Decide), and its end would be bare without the glyph.
+    bool DrawsClear => Clears && !string.IsNullOrEmpty(_typed);
+
+    bool DrawsGlyph => Lazy && !DrawsClear;
 
     // The reading of the held value, while the field clears: ns.js selects the box's text when a
     // Delete, a Backspace or a typed character lands on exactly this reading, so the key replaces

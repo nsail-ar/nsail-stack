@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using NSail.Components.Tests.Fixtures;
@@ -18,10 +20,10 @@ namespace NSail.Components.Tests;
 ///
 /// A LAZY lookup draws no such button: its list is what a term answers, so the button's one
 /// gesture is one it cannot keep — pressed, it focused the box and opened nothing (nsail#2168).
-/// It ends in the lookup glyph instead, which says what the field is once a value is held and
-/// the placeholder is gone (nsail#4787: a frame field holding its article read as a text box) and
-/// is no control: ns-mud.css draws it on the box off the custom property the field carries. The
-/// (x) is a different control and the posture keeps it.
+/// It ends in the lookup glyph instead, which says what the field is once the placeholder is gone
+/// and is no control: ns-mud.css draws it on the box off the custom property the field carries.
+/// The end holds one passive mark: while the (x) stands it takes the glyph's place, so a held
+/// name keeps the width; wherever the (x) is not drawn, the glyph is.
 ///
 /// The hover half of the named button is the house's one bubble, placed by ns.js in the top
 /// layer (CollapsedLabelWhisperTests reads the mechanism, a browser paints it), but the selector
@@ -139,5 +141,69 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
             .Add(host => host.Value, row.Id));
 
         Assert.Single(cut.FindAll(Clear));
+    }
+
+    // The end holds one passive mark: a held value the field can clear ends in the (x) alone, so
+    // the name keeps the width a second mark would cut from it.
+    [Fact]
+    public void ALazyLookupHoldingAValueItClearsDrawsNoGlyph()
+    {
+        var row = new SelectRef(Guid.NewGuid(), "Nacional de Armazones S.A.");
+
+        var cut = Render<SearchLookupHost>(parameters => parameters
+            .Add(host => host.Lazy, true)
+            .Add(host => host.Rows, [row])
+            .Add(host => host.Value, row.Id));
+
+        var keys = cut.Find(".ns-lookup-keys");
+
+        Assert.Single(cut.FindAll(Clear));
+        Assert.DoesNotContain("ns-lookup-lazy", keys.ClassList);
+        Assert.Null(keys.GetAttribute("style"));
+    }
+
+    // The vendor draws its (x) off the box's text, and an emptied box keeps the value until it is
+    // left: the glyph comes back with the (x) gone, so the end is never bare.
+    [Fact]
+    public async Task ALazyLookupWhoseBoxIsEmptiedEndsInTheGlyphWhileTheValueIsHeld()
+    {
+        var row = new SelectRef(Guid.NewGuid(), "Nacional de Armazones S.A.");
+
+        var cut = Render<SearchLookupHost>(parameters => parameters
+            .Add(host => host.Lazy, true)
+            .Add(host => host.Rows, [row])
+            .Add(host => host.Value, row.Id));
+
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
+
+        var keys = cut.Find(".ns-lookup-keys");
+
+        Assert.NotNull(keys.GetAttribute("data-ns-held"));
+        Assert.Empty(cut.FindAll(Clear));
+        Assert.Contains("ns-lookup-lazy", keys.ClassList);
+        Assert.Contains(NsIcons.LookupSearch.Markup, Uri.UnescapeDataString(keys.GetAttribute("style") ?? string.Empty), StringComparison.Ordinal);
+    }
+
+    // No (x) is drawn where nobody may write, so the glyph stays and still says what the field is.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ALazyLookupHoldingAValueItCannotClearKeepsTheGlyph(bool readOnly, bool disabled)
+    {
+        var row = new SelectRef(Guid.NewGuid(), "Nacional de Armazones S.A.");
+
+        var cut = Render<SearchLookupHost>(parameters => parameters
+            .Add(host => host.Lazy, true)
+            .Add(host => host.Rows, [row])
+            .Add(host => host.Value, row.Id)
+            .Add(host => host.ReadOnly, readOnly)
+            .Add(host => host.Disabled, disabled));
+
+        var keys = cut.Find(".ns-lookup-keys");
+
+        Assert.Empty(cut.FindAll(Clear));
+        Assert.Contains("ns-lookup-lazy", keys.ClassList);
+        Assert.Contains(NsIcons.LookupSearch.Markup, Uri.UnescapeDataString(keys.GetAttribute("style") ?? string.Empty), StringComparison.Ordinal);
     }
 }
