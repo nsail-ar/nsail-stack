@@ -15,7 +15,9 @@ namespace NSail.Data;
 /// column and declares itself here too, while a text column carrying neither this nor
 /// <see cref="NotPersonalAttribute"/> reds the suite that sweeps the model. The pair is
 /// exhaustive on purpose — silence would read as "not personal" and that is the answer
-/// nobody should be able to give by forgetting.</para></summary>
+/// nobody should be able to give by forgetting. A search key's columns are the one exception
+/// (<see cref="SearchKeys.IsKey"/>): derived by the database from the declared columns, they
+/// are faked by faking those.</para></summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class PersonalAttribute : Attribute
 {

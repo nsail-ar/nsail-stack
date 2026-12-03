@@ -139,7 +139,7 @@ so handlers keep writing plain `Contains`. Deliberate consequences:
   `LIKE` against such a column, which is what `Contains` compiles to.
 - That `LIKE` is unanchored and nondeterministic, so no index serves it: a search over a table
   that grows past a few thousand rows declares a **search key** instead (Indexes, rule 3), whose
-  column is the one text column the collation skips.
+  two columns the collation skips besides the `[CaseSensitive]` ones: they hold the value folded.
 - A string the model stores as a type that is **not text** — `jsonb`
   (`TenantState.Entitlements`) and its kin — is not a text column and takes no collation:
   Postgres refuses one there and the migration would not apply (`Collations.Collatable` holds
@@ -857,7 +857,8 @@ The index audit's rules; every new entity answers to them before its migration l
      with a letter in it is a name and asks only the words, every word, in any order — so
      «Óptica 9 de Julio» never matches a number holding a 9. One column per term, never an OR
      across both: the planner answers that OR by reading the tenant's whole slice of the index.
-     An entity that declares no number columns asks the words for a number term, as text.
+     An entity that declares no number columns keeps its numbers in the words, separators and
+     all, so there a number term is a name like any other: «0001-00001234» finds itself as typed.
    - `Search` on an entity with no key throws when the query is built, blank term or not.
    - Both columns share one GIN index (`gin_trgm_ops`) the tenant leads (rule 9), which is why
      a declared key brings `btree_gin` beside `pg_trgm`. The tenant and org filters apply to
