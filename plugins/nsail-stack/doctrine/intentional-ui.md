@@ -208,8 +208,8 @@ add it (the `new-icon` skill) rather than borrow a neighbour's (cases).
   unfiltered data is meaningless** — parties, products — and nothing else.
 - **Creation lives inside the dropdown, never beside the field**: one create entry, the
   dropdown's permanent last item. The field's edge belongs to the dropdown arrow on a browsed
-  lookup and to the lookup glyph on a `Lazy` one, or the (x) in its place while it stands
-  ([ui/fields.md](ui/fields.md)).
+  lookup and to the lookup glyph on a `Lazy` one, or the (x) in its place while it stands, with
+  the camera's button beside it on a `Lazy` lookup that asks for one ([ui/fields.md](ui/fields.md)).
   **The one exception is an empty set**, where the dropdown is a place nobody opens: the picker
   then draws `NsNoOptions` UNDER the field — the concept by name and a link to where one is made —
   in the under-field zone the hint and the refusal share, and only while there is genuinely
