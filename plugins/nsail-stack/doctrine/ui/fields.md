@@ -72,7 +72,8 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   last. The camera is stopped by the field's id, never by its video, because a stop must still
   reach it after the render that removed the video — a field disposed mid-read is stopped the
   same way.
-  The button takes the end slot a `Suffix` would print in; `Copy` with a value keeps it.
+  The button takes the end slot a `Suffix` would print in; `Copy` with a value keeps it. The
+  surface is one component, `NsCamera`, which `NsAutocomplete.Camera` opens too (below).
 - **`NsHelp` says its paragraph with `Key` or `Text`.** `Key` is a **global** localization key,
   because the component cannot see the page whose prefix would scope it; `Text` is already
   resolved — a per-row fact that changes with the data — and doubles as the button's name; a
@@ -702,7 +703,8 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   balance, a count — belongs on the option alone: a field that kept it would go on saying a
   number from whenever it was picked (`ProductVariantLookup`).
 - **The end adornment is a button and carries a name** (`AdornmentAriaLabel`): the chevron that
-  opens a browsed lookup's list, and the text field's copy and camera. The chevron and the camera
+  opens a browsed lookup's list, and the text field's copy and camera (a `Lazy` lookup's camera
+  is the same button). The chevron and the camera
   are icon-only at every width and the vendor draws them, so they are two of the four faces the
   whisper reaches by selector and names off `aria-label` ([actions.md](actions.md)). The copy
   button is icon-only and the vendor's too, and the whisper does not reach it yet: a known gap,
@@ -720,7 +722,22 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   placeholder name the field). The vendor's adornment is always a button, so the glyph is not
   one of those: `ns-mud.css` draws it on the box (`.ns-lookup-lazy`) from the custom property
   `NsAutocomplete` puts on its span. No screen omits it or swaps it — the field has no parameter
-  for it; a search-first lookup whose end is bare is a defect.
+  for it; a search-first lookup whose end is bare is a defect. A disabled field greys it with the
+  rest of the box, in the vendor's own disabled ink (`.mud-disabled`).
+- **A `Lazy` lookup that asks for the camera (`Camera`) carries the text field's**: the same
+  named button, the same `NsCamera` surface, the same strings and the same `BarcodeDetector`
+  gate (`NsTextField`'s `Camera`, above). The button is the vendor's adornment, which a `Lazy`
+  field leaves free, so the end's passive mark stays beside it; a browsed lookup's adornment is
+  its chevron and draws no camera. A code the camera reads is answered as a reader's code and
+  Enter (below): one answer is taken, several are left in the open list, none says so. A lookup
+  that does not ask draws no camera and asks the browser nothing.
+- **A scan box is a lookup in its no-value mode (`OnPick`)**, never a second control. Set, the
+  field holds nothing: every pick — Enter on one answer, a click, an arrow and Enter, a quick
+  add, a code the camera read — is handed to `OnPick`, and the box comes back empty with the
+  cursor in it for the next code, so no (x) is ever drawn and the glyph stays. The box is
+  emptied by the render after the pick, and a reader's next burst can land before that render
+  reaches the browser, typed onto the spent text: the field cuts the spent text off the front of
+  what the box reports, the vendor's own search included, so the burst is answered whole.
 - **A lookup that is reading says so at its end, with the house's one spinner.** While a search,
   the resolve of a held value or a quick add is out, the end's mark turns into `NsIcons.Progress`
   — the glyph a page's title and a running action show, in primary — and nothing else: no bar
@@ -761,6 +778,13 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   not a row: the arrows never reach it and Enter never acts on it, and it sits above the create
   entry, the quick add and the offer, which stay the list's last rows. How many rows a server
   answers is each lookup message's own cap.
+- **A search that answered no rows says so in the open list**, quoting the term:
+  `Common.NoMatch`, «Ningún resultado para «7799000004787».», on every lookup, whether the term
+  was typed and paused on or ended by a reader's Enter. It is status like the line above, never a
+  row the arrows or Enter reach, and the create entry, the quick add and the offer still follow
+  it as the list's last rows. It is drawn only once the search for the text the box holds has
+  answered — never on an empty box, never while that search is out — and an answer with rows
+  takes it away.
 
 - **A picker answers to the form's writability the way a field does, and reads it off
   `NsPickerBase`.** A `*Lookup` or a hand-rolled `*Select` is not an `NsFieldBase` — it
@@ -875,7 +899,8 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   UP, so the field withholds that key-up from it, raising the withholding before it awaits the
   answer because the key-up does not wait), because an exact code that also spells other articles
   is a choice and not a match; **none** leaves the box exactly as it was, which is what the
-  caller's own offer and the create entry quote. **The one answer it takes closes the list,
+  caller's own offer and the create entry quote, and the open list says so (`Common.NoMatch`,
+  above). **The one answer it takes closes the list,
   whichever side of the pick that list is on** — the pick promise above read on the one path the
   vendor cannot keep it on, since it was never told a selection happened. Where the key WAITED for its answer the list opened on the
   way in and is already up at the pick; where the key BEAT the vendor's interval nothing is open

@@ -34,7 +34,8 @@
    glyph has no name of its own and is no element: ns-mud.css draws it on the box
    (.ns-lookup-lazy) from the custom property the span carries. The box's end holds one passive
    mark: while the (x) stands it takes the glyph's place and gives its width back to the text,
-   and the glyph is drawn whenever it does not (DrawsGlyph).
+   and the glyph is drawn whenever it does not (DrawsGlyph). A Lazy field leaves the vendor's
+   adornment free, which is where its camera button goes when it asks for one (Camera).
 
    The vendor draws the (x) while a value is held and the box has text, and no caller decides it:
    clearing a held answer is a gesture every lookup owes, a Required one included — the form then
@@ -1195,7 +1196,8 @@
     // itself instead: it asks the search the box was about to ask and reads the answer the way
     // the scan box over the grid reads it — ONE answer is taken,
     // several are left in the list to choose from, and none leaves the box exactly as it was,
-    // which is what the caller's own offer and the create entry are about.
+    // which is what the caller's own offer and the create entry are about, and which the list
+    // says (NoMatchContent).
     //
     // Only where the list is not already this text's own answer: a hand typing at its own speed
     // leaves the vendor a settled list, and that Enter is the vendor's — it picks what the list
