@@ -206,4 +206,39 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
         Assert.Contains("ns-lookup-lazy", keys.ClassList);
         Assert.Contains(NsIcons.LookupSearch.Markup, Uri.UnescapeDataString(keys.GetAttribute("style") ?? string.Empty), StringComparison.Ordinal);
     }
+
+    // A disabled field greys its glyph with the rest of it: the box carries the vendor's disabled
+    // class, and the house's rule for the drawn glyph answers it in the vendor's own disabled ink.
+    [Fact]
+    public void ADisabledLazyLookupGreysItsGlyph()
+    {
+        var cut = Render<SearchLookupHost>(parameters => parameters
+            .Add(host => host.Lazy, true)
+            .Add(host => host.Disabled, true));
+
+        Assert.Single(cut.FindAll(".ns-lookup-lazy .mud-input.mud-disabled"));
+        Assert.Contains(
+            ".ns-lookup-lazy .mud-input.mud-disabled::after {\n    background-color: var(--mud-palette-text-disabled);\n}",
+            ReadStylesheet().Replace("\r\n", "\n", StringComparison.Ordinal),
+            StringComparison.Ordinal);
+    }
+
+    static string ReadStylesheet()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "NSail.sln")))
+            {
+                return File.ReadAllText(Path.Combine(
+                    directory.FullName,
+                    "src/Stack/Components/NSail.Components.Mud/wwwroot/ns-mud.css"));
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new DirectoryNotFoundException($"NSail.sln was not found above {AppContext.BaseDirectory}.");
+    }
 }

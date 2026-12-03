@@ -461,6 +461,7 @@
     {
         get
         {
+            var none = NoMatchContent;
             var quick = QuickAddContent;
             var offer = OfferContent;
             string? label = null;
@@ -470,13 +471,14 @@
                 label = string.Format(Strings.Translate("Common.CreateNew"), concept);
             }
 
-            if (label is null && quick is null && offer is null)
+            if (none is null && label is null && quick is null && offer is null)
             {
                 return null;
             }
 
             return
                 @<CascadingValue Value="Surface" IsFixed="true">
+                    @none
                     @if (label is not null)
                     {
                         <NsStack Horizontal Gap="NsSize.Xs" Align="NsAlign.Center" Class="@EntryClass(Entry.Create)">
@@ -509,6 +511,25 @@
     // highlight nor Enter can land here.
     RenderFragment MoreContent =>
         @<div class="ns-lookup-more">@Strings.Translate("Common.MoreResults")</div>;
+
+    // A term the search answered with no rows says so, quoting it, so a code nothing answers is
+    // never a silent box. Status like the line above, not a row: the arrows walk the entries alone
+    // (Walk), which stay the list's last rows below it. Held to the term the box shows and the
+    // search for it having answered, so it never quotes a term still out or one already retyped.
+    RenderFragment? NoMatchContent
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_text) || _answered != _text || _typed != _text || _results.Any())
+            {
+                return null;
+            }
+
+            var line = string.Format(Strings.Translate("Common.NoMatch"), _text.Trim());
+
+            return @<div class="ns-lookup-more ns-lookup-none" role="status">@line</div>;
+        }
+    }
 
     // The caller's own entry, held to the same two conditions the quick add is: there has to be
     // text in the box, and the search for THAT text has to have answered. The offer is about the
