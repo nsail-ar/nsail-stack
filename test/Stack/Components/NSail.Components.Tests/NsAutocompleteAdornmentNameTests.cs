@@ -219,26 +219,7 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
         Assert.Single(cut.FindAll(".ns-lookup-lazy .mud-input.mud-disabled"));
         Assert.Contains(
             ".ns-lookup-lazy .mud-input.mud-disabled::after {\n    background-color: var(--mud-palette-text-disabled);\n}",
-            ReadStylesheet().Replace("\r\n", "\n", StringComparison.Ordinal),
+            HouseStylesheet.Read(),
             StringComparison.Ordinal);
-    }
-
-    static string ReadStylesheet()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "NSail.sln")))
-            {
-                return File.ReadAllText(Path.Combine(
-                    directory.FullName,
-                    "src/Stack/Components/NSail.Components.Mud/wwwroot/ns-mud.css"));
-            }
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"NSail.sln was not found above {AppContext.BaseDirectory}.");
     }
 }

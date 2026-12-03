@@ -557,7 +557,7 @@
 
             var line = string.Format(Strings.Translate("Common.NoMatch"), _text.Trim());
 
-            return @<div class="ns-lookup-more ns-lookup-none" role="status">@line</div>;
+            return @<div class="ns-lookup-none" role="status">@line</div>;
         }
     }
 
@@ -844,13 +844,16 @@
 
     // The code is answered as a reader's code and Enter: written to the box, then resolved. One
     // answer is taken; several or none are left in the list, which no debounced search of the
-    // vendor's is coming to open, so it is opened here — none then says so (NoMatchContent).
+    // vendor's is coming to open, so it is opened here — none then says so (NoMatchContent). A read
+    // never came from the box, so the spent text a burst can land on (Unspent) is not cut off it.
     async Task OnCameraRead(string code)
     {
         if (_autocomplete is null)
         {
             return;
         }
+
+        _spent = null;
 
         OnBoxText(code);
 
@@ -1061,10 +1064,6 @@
         if (text != _typed)
         {
             _cameraFailure = null;
-        }
-
-        if (text != _typed)
-        {
             _typedSince++;
         }
 

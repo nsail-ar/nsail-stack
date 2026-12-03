@@ -2129,14 +2129,15 @@
     text-transform: none;
 }
 
-/* The line under a list that holds more answers than it shows (NsAutocomplete.MoreContent):
-   status about the list, not a row of it, so it reads in the secondary ink at caption size, on
-   the rows' own 16px gutter. */
+/* The line under a list that holds more answers than it shows (NsAutocomplete.MoreContent), and
+   the line of a search that answered none (NoMatchContent): status about the list, not a row of
+   it, so they read in the secondary ink at caption size, on the rows' own 16px gutter. */
 .ns-lookup-list .mud-autocomplete-more-items:not(:empty) {
     padding: 0;
 }
 
-.ns-lookup-more {
+.ns-lookup-more,
+.ns-lookup-none {
     padding: 8px 16px;
     font-size: var(--mud-typography-caption-size);
     line-height: var(--mud-typography-caption-lineheight);

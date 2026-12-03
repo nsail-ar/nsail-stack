@@ -74,7 +74,7 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
         cut.Find(Button).Click();
         Assert.Single(cut.FindAll(".ns-camera video"));
 
-        var call = Assert.Single(JSInterop.Invocations, invocation => invocation.Identifier == "nsapp.scanStart");
+        var call = JSInterop.Invocations.Last(invocation => invocation.Identifier == "nsapp.scanStart");
         var reader = Assert.IsType<DotNetObjectReference<NsCamera.CameraReader>>(call.Arguments[2]).Value;
 
         await cut.InvokeAsync(() => reader.Read(code));
@@ -151,5 +151,25 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => Assert.Equal([Frame], _picked), TimeSpan.FromSeconds(5));
         cut.WaitForAssertion(() => Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty), TimeSpan.FromSeconds(5));
         Assert.Empty(_values);
+    }
+
+    // The spent text is cut only off what the box reports; a read code never came from the box,
+    // so one that starts with the last pick's code is answered whole.
+    [Fact]
+    public async Task InTheNoValueModeACodeReadAfterAPickIsAnsweredWhole()
+    {
+        var cut = Mount(noValue: true);
+
+        await Read(cut, "7798123456789");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame], _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty), TimeSpan.FromSeconds(5));
+
+        await Read(cut, "77981234567890");
+
+        cut.WaitForAssertion(
+            () => Assert.Equal("Ningún resultado para «77981234567890».", cut.Find(".ns-lookup-none").TextContent.Trim()),
+            TimeSpan.FromSeconds(5));
+        Assert.Equal([Frame], _picked);
     }
 }

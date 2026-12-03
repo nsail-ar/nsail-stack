@@ -737,7 +737,8 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   cursor in it for the next code, so no (x) is ever drawn and the glyph stays. The box is
   emptied by the render after the pick, and a reader's next burst can land before that render
   reaches the browser, typed onto the spent text: the field cuts the spent text off the front of
-  what the box reports, the vendor's own search included, so the burst is answered whole.
+  what the box reports, the vendor's own search included, so the burst is answered whole. A
+  code the camera reads never came from the box and is never cut.
 - **A lookup that is reading says so at its end, with the house's one spinner.** While a search,
   the resolve of a held value or a quick add is out, the end's mark turns into `NsIcons.Progress`
   — the glyph a page's title and a running action show, in primary — and nothing else: no bar
