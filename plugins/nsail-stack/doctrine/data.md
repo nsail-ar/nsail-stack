@@ -43,6 +43,7 @@ Infrastructure only. No domain entities, no shared DbContext type.
 | `DeclaredFeature` | The entitlement keys this build declares, published by the install at startup for whoever writes the bag above — the third Stack table, and the only one the app writes outwards (data-tenancy.md, What this build declares) |
 | `WellKnownRows` / `TenancyProvider.Row` | The ids code names by constant, and which scope's copy one means (data-tenancy.md, A frozen id) |
 | `[Personal]` / `[NotPersonal]` / `PersonalDataComment` | What a column holds about a person, declared on the property and carried to the column's comment — see Provider |
+| `SearchKeys` (`HasSearchKey`, `Search`) | The indexed search seam: a folded key the database computes, its trigram index, and the term helper — see Indexes |
 
 Connection string: app `{App}Options` with `[Required] ConnectionString`, loaded via
 `configuration.Load<OpticalOptions>()` from `NSail.Configuration`. See
@@ -136,6 +137,9 @@ so handlers keep writing plain `Contains`. Deliberate consequences:
   keyed or serialized belongs on it — folding case there widens what counts as a match.
 - Nondeterministic collations require **PostgreSQL 18 or newer** — earlier versions reject
   `LIKE` against such a column, which is what `Contains` compiles to.
+- That `LIKE` is unanchored and nondeterministic, so no index serves it: a search over a table
+  that grows past a few thousand rows declares a **search key** instead (Indexes, rule 3), whose
+  column is the one text column the collation skips.
 - A string the model stores as a type that is **not text** — `jsonb`
   (`TenantState.Entitlements`) and its kin — is not a text column and takes no collation:
   Postgres refuses one there and the migration would not apply (`Collations.Collatable` holds
@@ -833,8 +837,26 @@ The index audit's rules; every new entity answers to them before its migration l
 2. **A soft reference** (an id column with no navigation/FK) **earns no free index** — only a
    query that actually traverses it does.
 3. **A `search=` column is never btree-indexed**: `Contains` compiles to unanchored
-   `LIKE '%term%'`, which btree cannot serve. GIN/trigram is a separate decision demanding its
-   own evidence.
+   `LIKE '%term%'`, which btree cannot serve — and under the nondeterministic collation nothing
+   can. A search that has to scale declares a **search key** (`HasSearchKey` in the kit's
+   setup, `query.Search(term)` in the handler); the rest keep `Contains`.
+   - The key is a **stored generated column**: the declared text columns joined and folded
+     (lowercase, accents out, one table shared with the term's fold), deterministic, with no
+     collation. The database computes it on every write from any door — handler, mapper, seed
+     SQL, import — and for every existing row when the migration adds it, so nothing backfills
+     by hand and no handler assigns it.
+   - Number columns (a document, a CUIT, a phone) go to a second generated column of their
+     digits alone. A term of digits and separators asks that column for the whole number
+     (equality: «28.456.789» and «28456789» reach the same row, «456» reaches none); a term
+     with a letter in it is a name and asks only the words, every word, in any order — so
+     «Óptica 9 de Julio» never matches a number holding a 9. One column per term, never an OR
+     across both: the planner answers that OR by reading the tenant's whole slice of the index.
+   - Both columns share one GIN index (`gin_trgm_ops`) the tenant leads (rule 9), which is why
+     a declared key brings `btree_gin` beside `pg_trgm`. The tenant and org filters apply to
+     `Search` as to any query.
+   - The evidence: over 80k rows a word search went from 354 ms (seq scan, the collation `LIKE`
+     over two columns) to 8 ms on the index, two words to 4 ms, a number to under 2 ms; a test
+     in `NSail.Data.Tests` proves the index answers with sequential scans denied.
 4. **A natural key always gets a unique index, no exception** — a handler's existence check is
    not the guarantee (races, and seeds/imports bypass it).
 5. **`Code` is the natural key where it exists; `Name` where there is no `Code`.**
