@@ -81,10 +81,11 @@
                      OnBlur="OnLeft"
                      Variant="Variant.Outlined"
                      Margin="Margin.Dense"
-                     Class="@GrowClass"
-                     Adornment="@(Lazy ? Adornment.None : Adornment.End)"
-                     AdornmentIcon="@(ShowsSpinner ? NsIcons.Progress.Markup : NsIcons.DropDown.Markup)"
-                     AdornmentAriaLabel="@Strings.Translate(ShowsSpinner ? "Common.Loading" : "Common.ShowOptions")"
+                     Class="@FieldClass"
+                     Adornment="@(Lazy && !CanScan ? Adornment.None : Adornment.End)"
+                     AdornmentIcon="@EndIcon"
+                     AdornmentAriaLabel="@EndLabel"
+                     OnAdornmentClick="@EndClick"
                      MinCharacters="0"
                      OpenOnFocus="@(!_refocusIsStale)"
                      OpenChanged="OnOpenChanged"
@@ -100,7 +101,11 @@
                      MoreItemsTemplate="@MoreContent"
                      AfterItemsTemplate="@CreateContent" />
 </span>
-<NsFieldHelper Text="@Helper" Message="@GetErrorText()" DescribedBy="@DescribedBy" />
+<NsFieldHelper Text="@(_cameraFailure ?? Helper)" Message="@GetErrorText()" DescribedBy="@DescribedBy" />
+@if (Camera && Lazy)
+{
+    <NsCamera @ref="_camera" OnRead="OnCameraRead" OnFailed="OnCameraFailed" OnClosed="OnCameraClosed" />
+}
 
 @code {
 
@@ -210,6 +215,21 @@
     /// the vendor's disabled styling would otherwise mute.</summary>
     [Parameter]
     public Func<TItem, bool>? ItemDisabledFunc { get; set; }
+
+    /// <summary>The no-value mode, for a scan box: set it and the field holds nothing. Every pick
+    /// — Enter on one answer, a click, an arrow and Enter, a quick add, a code the camera read — is
+    /// handed here, and the box comes back empty with the cursor in it for the next code, so no (x)
+    /// is ever drawn. Value and ValueChanged are not read.</summary>
+    [Parameter]
+    public EventCallback<TItem> OnPick { get; set; }
+
+    /// <summary>Draws the text field's camera button on a <see cref="Lazy"/> lookup (a browsed
+    /// one's end is its chevron): the same named button, camera surface and strings, where the
+    /// browser has its own <c>BarcodeDetector</c>. A code it reads is answered as a reader's code
+    /// and Enter: one answer is taken, several are left in the open list, none says so. The end's
+    /// passive mark stays beside it.</summary>
+    [Parameter]
+    public bool Camera { get; set; }
 
     string _text = string.Empty;
 
@@ -332,6 +352,15 @@
 
     // The box emptied since the last pick or leave (OnBoxText).
     bool _emptied;
+
+    // What the box held at the last pick of the no-value mode, longest first, until the box is
+    // seen without it (Unspent).
+    string[]? _spent;
+
+    // A pick of the no-value mode whose own render has not ended: the vendor writes the picked
+    // reading into its box after it raises the pick and keeps the item as its value, so the box is
+    // read as empty meanwhile and the vendor is cleared once the render is done (OnAfterRenderAsync).
+    bool _handing;
 
     // The row the vendor highlighted when the last key finished, and null until one did: a list
     // that has only just opened says nothing about whether ArrowDown is walking it or opened it.
@@ -750,6 +779,112 @@
         _ => "ns-lookup-keys",
     };
 
+    NsCamera? _camera;
+
+    // Whether this browser reads codes, asked once after the first render that drew the camera.
+    bool? _scans;
+
+    // A camera that could not open, said in the helper line until the next keystroke.
+    string? _cameraFailure;
+
+    bool CanScan => Camera && Lazy && _scans == true && !IsReadOnly && !IsDisabled;
+
+    // The camera button takes the vendor's adornment, which a Lazy field leaves free; the class
+    // is the one the whisper reaches the camera's face by, as on the text field.
+    string? FieldClass => CanScan ? $"{GrowClass} ns-camera-field".Trim() : GrowClass;
+
+    string EndIcon
+    {
+        get
+        {
+            if (CanScan)
+            {
+                return NsIcons.BarcodeScanner.Markup;
+            }
+
+            return ShowsSpinner ? NsIcons.Progress.Markup : NsIcons.DropDown.Markup;
+        }
+    }
+
+    string? EndLabel
+    {
+        get
+        {
+            if (CanScan)
+            {
+                return _camera?.Label;
+            }
+
+            return Strings.Translate(ShowsSpinner ? "Common.Loading" : "Common.ShowOptions");
+        }
+    }
+
+    EventCallback<MouseEventArgs> EndClick => CanScan ? EventCallback.Factory.Create<MouseEventArgs>(this, OpenCamera) : default;
+
+    void OpenCamera()
+    {
+        _cameraFailure = null;
+        _camera?.Open();
+    }
+
+    void OnCameraFailed(string failure)
+    {
+        _cameraFailure = failure;
+    }
+
+    // A refusal already standing takes the helper line whole (NsFieldHelper), so the camera's
+    // answer to the press takes the refusal's place until the next keystroke.
+    protected override string? GetErrorText()
+    {
+        var refusal = base.GetErrorText();
+
+        return refusal is { Length: > 0 } && _cameraFailure is not null ? _cameraFailure : refusal;
+    }
+
+    // The code is answered as a reader's code and Enter: written to the box, then resolved. One
+    // answer is taken; several or none are left in the list, which no debounced search of the
+    // vendor's is coming to open, so it is opened here — none then says so (NoMatchContent).
+    async Task OnCameraRead(string code)
+    {
+        if (_autocomplete is null)
+        {
+            return;
+        }
+
+        OnBoxText(code);
+
+        StateHasChanged();
+
+        var taken = await ResolveTyped(code);
+
+        SkipEnterKeyUp?.SetValue(_autocomplete, false);
+
+        if (!taken && _typed == code)
+        {
+            await _autocomplete.OpenMenuAsync();
+        }
+    }
+
+    // Every way out of the camera hands the cursor back to the box, after the render that removed
+    // it: after a read as after a reader's burst (ui/focus.md), and after a close or a failure so
+    // the next code can be typed or scanned.
+    async Task OnCameraClosed()
+    {
+        if (_autocomplete is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _autocomplete.FocusAsync();
+        }
+        catch (Exception failure) when (failure is JSException or InvalidOperationException or ObjectDisposedException or TaskCanceledException)
+        {
+            // The box went with its entry.
+        }
+    }
+
     string? SpanStyle => DrawsGlyph ? (ShowsSpinner ? ProgressGlyph : LookupGlyph) : null;
 
     // The reading of the held value, while the field clears: ns.js selects the box's text when a
@@ -918,8 +1053,15 @@
         return _selectedItem is null || GetItemText(_selectedItem) != typed;
     }
 
-    void OnBoxText(string text)
+    void OnBoxText(string? text)
     {
+        text = Unspent(text);
+
+        if (text != _typed)
+        {
+            _cameraFailure = null;
+        }
+
         if (text != _typed)
         {
             _typedSince++;
@@ -939,6 +1081,47 @@
         }
 
         _typed = text;
+    }
+
+    // The no-value mode empties the box in the render after a pick, and a reader's next burst can
+    // land before that render reaches the browser: typed onto the spent text, it would be read as
+    // one code. So the spent text is cut off the front of what the box reports, for as long as
+    // the box keeps reporting it.
+    string Unspent(string? text)
+    {
+        var rest = Strip(text);
+
+        if (_spent is not null && !string.IsNullOrEmpty(text) && rest == text)
+        {
+            _spent = null;
+        }
+
+        return rest;
+    }
+
+    // The vendor searches its own text, which still carries the spent one: the term it asks is cut
+    // the same way, without ending the cut.
+    string Strip(string? text)
+    {
+        if (string.IsNullOrEmpty(text) || _spent is null)
+        {
+            return text ?? string.Empty;
+        }
+
+        if (_handing && _spent.Contains(text, StringComparer.Ordinal))
+        {
+            return string.Empty;
+        }
+
+        foreach (var spent in _spent)
+        {
+            if (text.Length > spent.Length && text.StartsWith(spent, StringComparison.Ordinal))
+            {
+                return text[spent.Length..];
+            }
+        }
+
+        return text;
     }
 
     void OnFocusIn()
@@ -1103,6 +1286,18 @@
             return;
         }
 
+        await ResolveTyped(typed);
+    }
+
+    // The reader's Enter on the text it resolves, and a code the camera read: true where the one
+    // answer was taken.
+    async Task<bool> ResolveTyped(string typed)
+    {
+        if (_autocomplete is null)
+        {
+            return false;
+        }
+
         // The same gesture asking again (the same text, so the same wait) is not a second take, and
         // its key UP must not reach the vendor with the flag down: it would pick whatever row is
         // on screen. An Enter on another text is a new reading and waits on its own.
@@ -1110,7 +1305,7 @@
         {
             SkipEnterKeyUp?.SetValue(_autocomplete, true);
 
-            return;
+            return false;
         }
 
         // Raised before the await: the key UP of this Enter does not wait for the answer, and a
@@ -1146,7 +1341,7 @@
                 SkipEnterKeyUp?.SetValue(_autocomplete, false);
             }
 
-            return;
+            return false;
         }
 
         // One answer is the only one this key can take. Several are a choice, which is the list
@@ -1160,7 +1355,7 @@
                 SkipEnterKeyUp?.SetValue(_autocomplete, false);
             }
 
-            return;
+            return false;
         }
 
         SkipEnterKeyUp?.SetValue(_autocomplete, false);
@@ -1180,6 +1375,8 @@
 
         // Inside a grid row the key that took the answer is the row's Enter as well.
         await ConfirmRow();
+
+        return true;
     }
 
     // The grid's Enter for the row the cursor stands in, which the grid leaves to this field
@@ -1278,11 +1475,31 @@
 
     // A focused field holding a value answers the next Escape too (OnBoxKeyDown), so a hosted
     // dialog's own listener is withdrawn for it as for an open list.
-    protected override Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         WatchSpinner();
 
-        return Holds?.Set(this, _open || (_focused && Clears)) ?? Task.CompletedTask;
+        if (_camera is not null && _scans is null)
+        {
+            _scans = await _camera.CanScanAsync();
+
+            if (_scans == true)
+            {
+                StateHasChanged();
+            }
+        }
+
+        if (_handing && _autocomplete is not null)
+        {
+            _handing = false;
+
+            await _autocomplete.ClearAsync();
+        }
+
+        if (Holds is not null)
+        {
+            await Holds.Set(this, _open || (_focused && Clears));
+        }
     }
 
     // Every Runner renders the field as it starts and as it ends, so the render is where a read
@@ -1437,6 +1654,13 @@
     // the last word after it — a refused change then really changes the parameter back.
     async Task OnItemChanged(TItem? item)
     {
+        if (OnPick.HasDelegate)
+        {
+            await Hand(item);
+
+            return;
+        }
+
         // Every pick can be landed on by an open of its own, whichever side of the pick the
         // search under it is: what reaches the vendor is a Value change, and an open already
         // under way knows nothing of a selection.
@@ -1457,6 +1681,39 @@
         if (item is null || !EqualityComparer<TValue>.Default.Equals(GetItemValue(item), Value!))
         {
             Show(Resolve(Value));
+        }
+    }
+
+    // The no-value mode's pick: the item goes to the caller and the box is emptied, holding
+    // nothing, with the cursor still in it. The vendor's own clear raises no item, and there is
+    // nothing held for it to clear.
+    async Task Hand(TItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        _reopenIsStale = true;
+        _refocusIsStale = true;
+        _spent = [.. new[] { _typed, GetItemText(item) }
+            .Where(text => !string.IsNullOrEmpty(text))
+            .Select(text => text!)
+            .Distinct(StringComparer.Ordinal)
+            .OrderByDescending(text => text.Length)];
+
+        _selectedItem = default;
+        _typed = string.Empty;
+        _emptied = false;
+        _handing = true;
+
+        StateHasChanged();
+
+        await OnPick.InvokeAsync(item);
+
+        if (_autocomplete is not null)
+        {
+            await _autocomplete.FocusAsync();
         }
     }
 
@@ -1503,7 +1760,7 @@
 
         try
         {
-            return await Ask(text);
+            return await Ask(Strip(text));
         }
         finally
         {

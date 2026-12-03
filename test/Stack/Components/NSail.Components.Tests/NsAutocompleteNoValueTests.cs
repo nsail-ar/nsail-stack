@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using System.Collections.Concurrent;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor.Services;
+using NSail.Components.Tests.Fixtures;
+using NSail.Localization;
+using NSail.Metadata;
+
+namespace NSail.Components.Tests;
+
+/// <summary>nsail#5052: a scan box is a lookup in its no-value mode (OnPick). Every pick hands the
+/// item to the caller and the box comes back empty with the cursor in it, holding nothing — so the
+/// next reader burst lands in an empty box and is answered whole, even one that arrives before the
+/// render that empties it.</summary>
+public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
+{
+    const string Clear = ".mud-autocomplete .mud-input-clear-button";
+
+    static readonly SelectRef Frame = new(Guid.Parse("11111111-1111-1111-1111-111111111111"), "7798123456789 Armazón Ray-Ban");
+    static readonly SelectRef Case = new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "7790000000002 Estuche");
+    static readonly SelectRef Black = new(Guid.Parse("33333333-3333-3333-3333-333333333333"), "Armazón Vulk negro");
+    static readonly SelectRef Tan = new(Guid.Parse("44444444-4444-4444-4444-444444444444"), "Armazón Vulk tostado");
+
+    static readonly SelectRef[] Shelf = [Frame, Case, Black, Tan];
+
+    readonly ConcurrentDictionary<string, TaskCompletionSource> _gates = new(StringComparer.Ordinal);
+    readonly List<SelectRef> _picked = [];
+    readonly List<Guid> _values = [];
+
+    public NsAutocompleteNoValueTests()
+    {
+        Services.AddMudServices(config => config.PopoverOptions.CheckForPopoverProvider = false);
+        Services.AddScoped<MudBlazor.IKeyInterceptorService, NoopKeyInterceptorService>();
+        Services.AddSingleton(new StringCatalog([]));
+        Services.AddSingleton<LanguageProvider>();
+        Services.AddSingleton<MetadataProvider>();
+        Services.AddSingleton<StringManager>();
+        Services.AddSingleton(new RouteTable(typeof(NsAutocompleteNoValueTests).Assembly, []));
+        Services.AddScoped<RootSurface>();
+        Services.AddScoped<SurfaceHistory>();
+        JSInterop.Mode = JSRuntimeMode.Loose;
+    }
+
+    Task IAsyncLifetime.InitializeAsync()
+    {
+        return Task.CompletedTask;
+    }
+
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        await DisposeAsync();
+    }
+
+    TaskCompletionSource Held(string? term)
+    {
+        return _gates.GetOrAdd(term ?? string.Empty, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+    }
+
+    IRenderedComponent<SearchLookupHost> Mount(Func<string?, Task>? gate = null, bool quickAdd = false)
+    {
+        return Render<SearchLookupHost>(p =>
+        {
+            p.Add(x => x.Rows, Shelf)
+                .Add(x => x.Lazy, true)
+                .Add(x => x.Gate, gate)
+                .Add(x => x.OnPick, EventCallback.Factory.Create<SelectRef>(this, item => _picked.Add(item)))
+                .Add(x => x.ValueChanged, EventCallback.Factory.Create<Guid>(this, value => _values.Add(value)));
+
+            if (quickAdd)
+            {
+                p.Add(x => x.OnQuickAdd, EventCallback.Factory.Create<QuickAddEventArgs<SelectRef>>(this, args => args.Item = Case));
+            }
+        });
+    }
+
+    // A reader's code and its Enter, the search for it left out until the key has landed.
+    async Task Burst(IRenderedComponent<SearchLookupHost> cut, string text, string? answered = null)
+    {
+        var input = cut.Find("input");
+
+        await input.FocusAsync(new FocusEventArgs());
+
+        _ = input.InputAsync(new ChangeEventArgs { Value = text });
+
+        var entered = input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+
+        Held(answered ?? text).TrySetResult();
+
+        await entered;
+    }
+
+    // The field holds nothing after a pick: the box is empty, no (x) is drawn, the glyph stays,
+    // the cursor was asked back into the box, and no value was ever raised.
+    void Spent(IRenderedComponent<SearchLookupHost> cut)
+    {
+        cut.WaitForAssertion(() => Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty), TimeSpan.FromSeconds(5));
+        Assert.Empty(cut.FindAll(Clear));
+        Assert.Contains("ns-lookup-lazy", cut.Find(".ns-lookup-keys").ClassList);
+        Assert.Null(cut.Find(".ns-lookup-keys").GetAttribute("data-ns-held"));
+        Assert.Contains(JSInterop.Invocations, invocation => invocation.Identifier.Contains("focus", StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(_values);
+    }
+
+    [Fact]
+    public async Task AReaderCodeWithOneAnswerIsHandedOverAndTheBoxEmpties()
+    {
+        var cut = Mount(Gate);
+
+        await Burst(cut, "7798123456789");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame], _picked), TimeSpan.FromSeconds(5));
+        Spent(cut);
+    }
+
+    [Fact]
+    public async Task AClickOnARowIsHandedOverAndTheBoxEmpties()
+    {
+        var cut = Mount();
+
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" });
+
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+
+        await cut.FindAll(".mud-list-item")[1].ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Equal([Tan], _picked), TimeSpan.FromSeconds(5));
+        Spent(cut);
+    }
+
+    [Fact]
+    public async Task AnArrowAndEnterIsHandedOverAndTheBoxEmpties()
+    {
+        var cut = Mount();
+        var input = cut.Find("input");
+
+        await input.FocusAsync(new FocusEventArgs());
+        await input.InputAsync(new ChangeEventArgs { Value = "Vulk" });
+
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+
+        await input.KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
+        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
+
+        cut.WaitForAssertion(() => Assert.Equal([Tan], _picked), TimeSpan.FromSeconds(5));
+        Spent(cut);
+    }
+
+    [Fact]
+    public async Task AQuickAddIsHandedOverAndTheBoxEmpties()
+    {
+        var cut = Mount(quickAdd: true);
+
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" });
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-quick-add")), TimeSpan.FromSeconds(5));
+
+        await cut.Find(".ns-lookup-quick-add").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Equal([Case], _picked), TimeSpan.FromSeconds(5));
+        Spent(cut);
+    }
+
+    [Fact]
+    public async Task TheSameRowPickedTwiceIsHandedOverTwice()
+    {
+        var cut = Mount();
+
+        for (var i = 0; i < 2; i++)
+        {
+            await cut.Find("input").FocusAsync(new FocusEventArgs());
+            await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" });
+
+            cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+
+            await cut.FindAll(".mud-list-item")[0].ClickAsync(new MouseEventArgs());
+
+            cut.WaitForAssertion(() => Assert.Equal(i + 1, _picked.Count), TimeSpan.FromSeconds(5));
+        }
+
+        Assert.Equal([Black, Black], _picked);
+        Spent(cut);
+    }
+
+    [Fact]
+    public async Task TheNextBurstLandsInTheEmptyBoxAndIsAnsweredWhole()
+    {
+        var cut = Mount(Gate);
+
+        await Burst(cut, "7798123456789");
+        cut.WaitForAssertion(() => Assert.Single(_picked), TimeSpan.FromSeconds(5));
+
+        await Burst(cut, "7790000000002");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked), TimeSpan.FromSeconds(5));
+        Spent(cut);
+    }
+
+    // The browser still shows the spent code when the next burst lands — the render that empties
+    // the box has not reached it — so the box reports the two codes as one text.
+    [Fact]
+    public async Task ABurstTypedOntoTheSpentCodeIsAnsweredWhole()
+    {
+        var cut = Mount(Gate);
+
+        await Burst(cut, "7798123456789");
+        cut.WaitForAssertion(() => Assert.Single(_picked), TimeSpan.FromSeconds(5));
+
+        await Burst(cut, "7798123456789" + "7790000000002", answered: "7790000000002");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked), TimeSpan.FromSeconds(5));
+        Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
+        Spent(cut);
+    }
+
+    Task Gate(string? term)
+    {
+        return Held(term).Task;
+    }
+}
