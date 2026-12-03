@@ -204,8 +204,8 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   races below — ten isolated runs of the two cases pass on a hosted runner, six at once do not.
   Each host runs the whole assembly, and the load is counted in hosts: `JobPoolTests`' first
   pass, stopped between a pass's own signal and the runner counting it, went red at 24 hosts on
-  16 cores and never at 12, while a filter down to the one test, which drops the rest of the
-  assembly's load, was never seen red. Raise the hosts before calling a race unreproducible.
+  16 cores and never at 12. Raise the hosts before calling a race unreproducible, and read a red
+  against the test's own bound: past it, a loaded box fails the wait, not the race.
   What a wait that ends in nothing may not do is keep why to itself: the drop says what it cut
   and the client composes a logging provider, so the timeout carries both ends' story.
 - **A test that cannot run on this platform reports a skip, never a pass.** An early `return;`
