@@ -841,6 +841,17 @@ sum over the whole ledger grows with every row the business writes, so a screen 
 instant in the first month is the slowest one in the third year. A report over a range the
 reader picks may still aggregate — bounded by that range, and by the stored figure at its start.
 
+### Paged lists count once
+
+An exact count is a second scan, so a list pays it only when the total can have changed: the
+first page, or a read that carries no `KnownTotal`. A handler pages through
+`ToDataPageAsync(message, project)` (`NSail.Data`) on an ordered query and never calls
+`CountAsync` for a page by hand; the seam also recounts a later page that comes back empty, so
+a total that went stale cannot strand the pager. The client holds the total per filter: Blazor's
+`NsTable` sends it as `QueryEventArgs.KnownTotal` (the screen copies it onto its message), a
+React screen keeps it in its filter state; both drop it on a filter, search or reload, so the
+displayed total stays exact.
+
 ---
 
 ## Indexes

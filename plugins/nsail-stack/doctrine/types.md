@@ -106,6 +106,10 @@ handler's own default answers it; `MaxPageSize` is where a page stops being a pa
 becomes an export; `MaxPageIndex` keeps `PageIndex * PageSize` inside an int for the
 `Skip(PageIndex * PageSize)` a handler writes.
 
+`PagedMessage.KnownTotal` is the total the client already holds for the same filter. A grid
+sends it with every page after the first and drops it on any reload, filter or search change;
+the handler never reads it — see Paged lists in [data.md](data.md).
+
 ---
 
 ## NSail.BclExtensions
