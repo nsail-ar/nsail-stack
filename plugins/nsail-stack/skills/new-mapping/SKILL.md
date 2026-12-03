@@ -46,8 +46,7 @@ compile time: no reflection, nothing saved until the handler's `SaveChanges`.
 The mapper copies; it does not decide. Keep, in this order: **guards** (`Ensure*`, uniqueness,
 exists), then **the call**, then **what the mapper does not write** — the constants a Create
 sets (`IsEnabled = true`, `IsSystem = false`), anything `[MapIgnore]`d — then `SaveChanges`. Never
-the stamps: an entity with `CreatedAt` and `UpdatedAt` implements `IAudited` and the save writes
-them (an entity not yet on `IAudited` gets it as part of converting its handler).
+the stamps: an `IAudited` entity's save writes them (data.md, *Mapping*).
 
 - A guard that needs the row's old state (`channel.IsEnabled` before the merge) loads it first;
   the mapper's load returns the same tracked instance and merges onto it.
@@ -55,22 +54,9 @@ them (an entity not yet on `IAudited` gets it as part of converting its handler)
   is `[MapIgnore]`d: it is verified against the row, never written.
 - Side effects that need the old value (`previousPartyId` for a publish) capture it before the call.
 
-## Graph boundaries
-
-**Aggregations are the boundary of a map; compositions are its nodes.** A member typed as an
-entity (or a `CustomerId`) is attached by key and never written: an `UpdateInvoice` cannot
-rewrite the `InvoiceType` it points at. A `[Composition]` is the root's own: matched by key,
-what the message no longer carries is deleted, a child with no key (`Guid.Empty`) is created
-with a new id. So a message carries the **whole** set of a composition, never a diff.
-
-## One message per act
-
-C# has no *undefined*, so `null` cannot mean "leave it". The house answer is Detached's first
-one: small specific messages, one per act (`RetargetTenderMethod` carries one field), never a
-`Save` and never a patch type. Create and Update are separate messages with their own
-`[MapFrom]`, which is also the answer to Detached's *profiles*: what differs between them (a
-constant the create sets) is the handler's step after the call. The audit stamps are not: an
-`IAudited` entity's save writes them.
+The graph rules — aggregations are the boundary of a map and compositions its nodes (a message
+carries the **whole** set, never a diff), one message per act (no `Save`, no patch type, no
+profiles) — are data.md, *Mapping*.
 
 ## What not to convert
 
@@ -90,12 +76,6 @@ stale version refused — an edit of the compositions alone included, since the 
 guards its parts (data.md, *Mapping*) — and a zero version not held; a missing row is `NotFound`. Precedents in
 `test/Kits/Accounting/NSail.Accounting.WebApi.Tests`: `CurrencyCrudTests`,
 `TenderMethodModalitiesTests`, `SalesChannelConcurrencyTests`. A build error is the generator
-speaking: `NSG004` an organization axis mapped by name alone, `NSG005` a `[Primitive]` of another
-type, `NSG006` a member with no conversion, `NSG007` no parameterless constructor, `NSG008`
-a `[MapFrom]` that names a non-class, `NSG009` a projection that cannot carry a derived type,
-`NSG010` an open generic, `NSG013` an `Ignore` naming a member that does not exist, `NSG025` a
-`[MapFrom]` reading a nullable into a non-nullable member that is not the key (answer: make a
-side nullable or non-nullable, `[MapIgnore]` the member in both directions, or
-`Ignore = [nameof(M.X)]` on the `[MapFrom]` to drop it from that pairing only, so `[MapTo]`
-projections still read it). `NSG011` and
-`NSG012` are warnings, not errors: the build is green and the data is gone.
+speaking: each `NSG` code and its message is `NSail.SourceGenerator/Generation/GeneratorDiagnostics.cs`,
+and the answers to NSG004, NSG011–NSG013 and NSG025 are data.md, *Mapping*. `NSG011` and `NSG012` are
+warnings, not errors: the build is green and the data is gone.
