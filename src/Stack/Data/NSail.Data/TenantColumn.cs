@@ -404,6 +404,13 @@ static class TenantColumn
         {
             replacement.SetAnnotation(annotation.Name, annotation.Value);
         }
+
+        // Operator classes are positional, so the tenant in front takes its default one. An array,
+        // because that is the only shape the provider's migration generator reads.
+        if (replacement.GetOperators() is { } operators)
+        {
+            replacement.SetOperators(operators.Prepend(string.Empty).ToArray());
+        }
     }
 
     static void Cover(IMutableEntityType entity, IMutableForeignKey foreignKey, IMutableProperty? lead)
