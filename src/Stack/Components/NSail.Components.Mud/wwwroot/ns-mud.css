@@ -1826,8 +1826,9 @@
 /* A Lazy lookup's end glyph (NsIcons.LookupSearch, handed in as --ns-lookup-glyph), drawn on the
    box itself rather than as the vendor's adornment, which is always a button: the glyph says what
    the field is and opens nothing, so it is no control, takes no pointer and no Tab, and has no
-   name. It is the box's last flex item, after the (x), at the medium step the browsed lookup's
-   chevron draws at (.mud-icon-size-medium). */
+   name. NsAutocomplete puts the class on only while the field draws no (x), so the box ends in
+   one mark; the glyph is its last flex item, at the medium step the browsed lookup's chevron
+   draws at (.mud-icon-size-medium). */
 .ns-lookup-lazy .mud-input::after {
     content: "";
     flex: none;

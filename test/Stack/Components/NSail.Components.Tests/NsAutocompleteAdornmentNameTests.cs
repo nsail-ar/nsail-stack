@@ -140,4 +140,45 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
 
         Assert.Single(cut.FindAll(Clear));
     }
+
+    // The end holds one passive mark: a held value the field can clear ends in the (x) alone, so
+    // the name keeps the width a second mark would cut from it.
+    [Fact]
+    public void ALazyLookupHoldingAValueItClearsDrawsNoGlyph()
+    {
+        var row = new SelectRef(Guid.NewGuid(), "Nacional de Armazones S.A.");
+
+        var cut = Render<SearchLookupHost>(parameters => parameters
+            .Add(host => host.Lazy, true)
+            .Add(host => host.Rows, [row])
+            .Add(host => host.Value, row.Id));
+
+        var keys = cut.Find(".ns-lookup-keys");
+
+        Assert.Single(cut.FindAll(Clear));
+        Assert.DoesNotContain("ns-lookup-lazy", keys.ClassList);
+        Assert.Null(keys.GetAttribute("style"));
+    }
+
+    // No (x) is drawn where nobody may write, so the glyph stays and still says what the field is.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ALazyLookupHoldingAValueItCannotClearKeepsTheGlyph(bool readOnly, bool disabled)
+    {
+        var row = new SelectRef(Guid.NewGuid(), "Nacional de Armazones S.A.");
+
+        var cut = Render<SearchLookupHost>(parameters => parameters
+            .Add(host => host.Lazy, true)
+            .Add(host => host.Rows, [row])
+            .Add(host => host.Value, row.Id)
+            .Add(host => host.ReadOnly, readOnly)
+            .Add(host => host.Disabled, disabled));
+
+        var keys = cut.Find(".ns-lookup-keys");
+
+        Assert.Empty(cut.FindAll(Clear));
+        Assert.Contains("ns-lookup-lazy", keys.ClassList);
+        Assert.Contains(NsIcons.LookupSearch.Markup, Uri.UnescapeDataString(keys.GetAttribute("style") ?? string.Empty), StringComparison.Ordinal);
+    }
 }

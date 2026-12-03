@@ -709,14 +709,17 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   not a rule.
 - **A `Lazy` lookup ends in the lookup glyph, and the glyph is not a button.** Its list is what a
   term answers, so a press has nothing to open: a button there focused the box and opened
-  nothing. What the glyph says is what the field IS, and it has to say it also when a value is
-  held and the placeholder is gone, or the field reads as a plain text box. It is
-  `NsIcons.LookupSearch` — a magnifier over list lines, never the plain `Search` of a text
+  nothing. What the glyph says is what the field IS, and it says it also when a value is held
+  read-only or disabled and the placeholder is gone, or the field reads as a plain text box. It
+  is `NsIcons.LookupSearch` — a magnifier over list lines, never the plain `Search` of a text
   filter — drawn by the field as a passive end adornment with no name (the label and the
   placeholder name the field). The vendor's adornment is always a button, so the glyph is not
   one of those: `ns-mud.css` draws it on the box (`.ns-lookup-lazy`) from the custom property
-  `NsAutocomplete` puts on its span, after the (x). No screen omits it or swaps it — the field
-  has no parameter for it; a search-first lookup without it is a defect.
+  `NsAutocomplete` puts on its span. **The end holds one passive mark:** while the field holds a
+  value it can clear, the (x) takes the glyph's place — Material 3's text field has one
+  trailing icon slot and a clear icon is one of its uses — so a held name keeps the width a
+  second mark would cut from it. No screen omits it or swaps it — the field has no parameter
+  for it; a search-first lookup without it is a defect.
 - **Every lookup can be emptied, and says how.** The Clear (x) shows while a value is held, on
   every lookup and `Required` ones included (emptying one is how the form says it is required),
   and no screen switches it off. The keys are the same everywhere: Esc closes an open list and,
