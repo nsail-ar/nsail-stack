@@ -39,4 +39,10 @@ public sealed class PinOptions
     // the pin: the gate judges it, a green one lands with no read, and a red one goes to the story that
     // owns the adaptation (PinBumps). None: the pin moves by no PR of the harness's.
     public string? Branch { get; set; }
+
+    // The window its PR is gated and lands in (a Start and an End, read like a worker's Schedule): every
+    // pin moves every project, so each landing lapses every green of the default repository. Outside it
+    // the PR waits, and so do the stories that wait for the pin; one whose released story is a failed
+    // release's fix goes at once. None: it lands whenever its gate is green.
+    public ScheduleCondition? Lands { get; set; }
 }

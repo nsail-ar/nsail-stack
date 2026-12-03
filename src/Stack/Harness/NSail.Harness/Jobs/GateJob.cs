@@ -91,7 +91,8 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateRed, ("why", ctx.Texts.GateUnreadable)), unreadable,
                 "red", new JobOutcome($"red — {unreadable}", Failed: true), log, ct);
         }
-        // A workspace the machine cannot prepare is said in the machine's log alone (HarnessLoop.Sail).
+        // A workspace the machine cannot prepare is said in the machine's log alone, and a saturated run
+        // already wrote its own comment (HarnessLoop.Sail).
         catch (Exception e) when (!ct.IsCancellationRequested && e is not (WorkspaceFault or SharedStepException or MachineSaturated))
         {
             // Infrastructure is not the PR's red: the comment carries no gate marker and no status is set,
@@ -133,12 +134,16 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
         var tip = onto == ctx.Repo.DefaultBranch ? ctx.Workspace.Tip : $"origin/{onto}";
         var main = await Shell.Git(dir, "rev-parse", tip);
-        var merge = await Shell.Run("git", ["merge", "--no-edit", "-q", tip], dir, log: w);
+        // A head in the merge queue goes on top of the queued heads before it (MergeQueue): the tests are
+        // the ones its own change touches, on the stack it will land on.
+        var (stacked, onStack) = onto == ctx.Repo.DefaultBranch ? await Stack(dir, sha, main, Markers.Ahead(Item.Ahead), w) : ([], null);
+        var merge = onStack is null ? await Shell.Run("git", ["merge", "--no-edit", "-q", tip], dir, log: w) : new ShellResult(0, "", false);
         if (merge.ExitCode != 0)
         {
             await Shell.Run("git", ["merge", "--abort"], dir);
             return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateConflict, ("base", onto)), null, "red", new JobOutcome($"red — conflicts with {onto}", Failed: true), log, ct);
         }
+        var tree = await Shell.Git(dir, "rev-parse", "HEAD^{tree}");
 
         // The gate takes its build turn before its clock starts: time waiting in line is not the build's.
         var lease = await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), BuildTurn.Gate, ct);
@@ -153,14 +158,50 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             env["TEST_OUTPUT"] = Path.Combine(env["GATE_WORK"], "test-output.txt");
             Directory.CreateDirectory(env["GATE_WORK"]);
             result = Step.Command is { } command
-                ? await ctx.Run(command, [main], dir, env, Timeout(Step), w, ct, keep: IsKeptLine, runsCode: true)
-                : await ctx.Builder!.Gate(dir, main, env, Timeout(Step), w, ct, ctx.Options.RunCodeAs);
+                ? await ctx.Run(command, [onStack ?? main], dir, env, Timeout(Step), w, ct, keep: IsKeptLine, runsCode: true)
+                : await ctx.Builder!.Gate(dir, onStack ?? main, env, Timeout(Step), w, ct, ctx.Options.RunCodeAs);
         }
         finally
         {
             ctx.Leases.Release(lease.Id);
         }
-        return await Judge(prNumber, sha, main, dir, result, log, ct);
+        return await Judge(prNumber, sha, main, dir, result, log, ct, Markers.GateStack(sha, tree, stacked));
+    }
+
+    // The queued heads before this one (WorkItem.Ahead) merged onto main in their order, each one that
+    // does not merge left out, then the head itself on top: the stack's commit before the head, or null
+    // with nothing stacked, or when the head does not merge onto the stack — then it is gated on main
+    // alone, and its green lapses once what it did not merge with lands.
+    internal static async Task<(IReadOnlyList<(int Pr, string Sha)> Stacked, string? OnStack)> Stack(string dir, string sha, string main, IReadOnlyList<(int Pr, string Sha)> ahead, TextWriter w)
+    {
+        if (ahead.Count == 0) return ([], null);
+        await Shell.Git(dir, "checkout", "-q", "--detach", "-f", main);
+        var stacked = new List<(int, string)>();
+        foreach (var (pr, head) in ahead)
+        {
+            if ((await Shell.Run("git", ["merge", "--no-edit", "-q", head], dir, log: w)).ExitCode == 0)
+            {
+                stacked.Add((pr, head));
+                continue;
+            }
+            await Shell.Run("git", ["merge", "--abort"], dir);
+            await w.WriteLineAsync($"== #{pr} at {head[..Math.Min(8, head.Length)]} left out of the stack: it does not merge");
+        }
+        if (stacked.Count == 0)
+        {
+            await Shell.Git(dir, "checkout", "-q", "--detach", "-f", sha);
+            return ([], null);
+        }
+        var onStack = await Shell.Git(dir, "rev-parse", "HEAD");
+        if ((await Shell.Run("git", ["merge", "--no-edit", "-q", sha], dir, log: w)).ExitCode == 0)
+        {
+            await w.WriteLineAsync($"== stacked on the queue: {string.Join(", ", stacked.Select(s => $"#{s.Item1}"))}");
+            return (stacked, onStack);
+        }
+        await Shell.Run("git", ["merge", "--abort"], dir);
+        await w.WriteLineAsync("== the head does not merge onto the queue: gated on main alone");
+        await Shell.Git(dir, "checkout", "-q", "--detach", "-f", sha);
+        return ([], null);
     }
 
     // Whether the PR is the fix of a red main: its story is one main's gate filed.
@@ -172,7 +213,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // What a run says of the head. A clock run out on a machine the kernel reports saturated is the
     // machine's, once per head: said as infrastructure (no verdict, no status) and gated again after
     // the backoff. Any other run out of time with nothing red is red by time alone (OutOfTime).
-    internal async Task<JobOutcome> Judge(int prNumber, string sha, string main, string dir, ShellResult result, ILogger log, CancellationToken ct)
+    internal async Task<JobOutcome> Judge(int prNumber, string sha, string main, string dir, ShellResult result, ILogger log, CancellationToken ct, string? stack = null)
     {
         if (result.TimedOut && ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading
             && await Bodies(prNumber, ct) is var bodies && !Markers.SaturatedAt(bodies, sha))
@@ -180,11 +221,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             if (Dropped(bodies, prNumber, sha, "a run out of time", log) is { } dropped) return dropped;
             var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Step.Minutes), ("reading", reading));
             await Broke(prNumber, sha, error, log, Markers.GateSaturated(sha));
-            throw new MachineSaturated(error);
+            throw new MachineSaturated(error, reading);
         }
         if (result.ExitCode == 0)
         {
-            return await Verdict(prNumber, sha, green: true, ctx.Texts.GateGreen, null, "green", new JobOutcome("green"), log, ct, main);
+            return await Verdict(prNumber, sha, green: true, ctx.Texts.GateGreen, null, "green", new JobOutcome("green"), log, ct, main, marker: stack);
         }
         var failures = FailureSet(result.Output, dir);
         if (result.TimedOut && failures.Count == 0) return await OutOfTime(prNumber, sha, result.Output, log, ct);
@@ -197,7 +238,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         var why = ctx.Texts.GateRedTests;
         return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateRed, ("why", why)), Failures(result.Output),
-            "red", new JobOutcome($"red — {why}", Failed: true), log, ct, failed: Markers.GateFailed(sha, main, failures));
+            "red", new JobOutcome($"red — {why}", Failed: true), log, ct, marker: Markers.GateFailed(sha, main, failures));
     }
 
     // Red by time alone: the clock ran out with nothing red. The verdict says what was green and fires
@@ -231,13 +272,13 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // The verdict, unless the head already carries one: then the run's outcome is the drop.
-    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? failed = null)
+    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? marker = null)
     {
         if (Dropped(await Bodies(pr, ct), pr, sha, word, log) is { } dropped) return dropped;
         var body = HarnessTexts.Fill(ctx.Texts.GateVerdict, ("word", green ? "green" : "red"), ("sha", sha[..8]), ("text", text))
             + (detail is null ? "" : $"\n\n```\n{detail}\n```")
             + $"\n\n{ctx.Texts.Signature}\n{Markers.Gate(green, sha, main)}"
-            + (failed is null ? "" : $"\n{failed}");
+            + (marker is null ? "" : $"\n{marker}");
         await ctx.Repo.Comment(pr, body);
         try
         {
@@ -315,8 +356,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return string.Join('\n', lines.Where(l => l.Length > 0).TakeLast(30));
     }
 
-    // A gate that ran out its clock on a saturated machine: its comment is written, the job ends as a break.
-    internal sealed class MachineSaturated(string message) : Exception(message);
+    // A gate that ran out its clock on a saturated machine: its comment is written, the job ends as the machine's (HarnessLoop.Sail).
+    internal sealed class MachineSaturated(string message, string reading) : Exception(message)
+    {
+        public string Reading { get; } = reading;
+    }
 
     [GeneratedRegex(@"^\s*Failed \S")] private static partial Regex FailedTest();
     [GeneratedRegex(@": error [A-Z]+\d+:")] private static partial Regex BuildError();

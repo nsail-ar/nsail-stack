@@ -113,7 +113,7 @@ public static class WorkerPlanner
         // lands one or sends its red on.
         if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate)
         {
-            items.AddRange(Bumps(gate, board));
+            items.AddRange(Bumps(gate, board, release, notes));
             items.AddRange(MergeBacks(gate, board));
         }
         // A red main's or red suite's story is swept with the p1 ones, whatever its labels, and the WIP
@@ -178,6 +178,12 @@ public static class WorkerPlanner
     }
 
     // The red-main story: its PR is the one that moves main, so main's red is never a wait of its own.
+    // A story no hold keeps from landing: its queued head holds a place in the merge queue.
+    static Func<int, bool> Free(BoardSnapshot board, PlannerOptions options)
+    {
+        return story => board.Issues.FirstOrDefault(i => i.Number == story) is { } i && Planner.HoldOf(i, options) is null;
+    }
+
     static bool FixesMain(Issue i, PlannerOptions options)
     {
         return i.Title.StartsWith(options.MainRedPrefix, StringComparison.Ordinal);
@@ -215,7 +221,7 @@ public static class WorkerPlanner
             foreach (var p in free)
             {
                 var s = StateOf(p, board, options, fixesMain);
-                if (s == "approved" && p.Repo == board.Repo && w is { Kind: WorkKind.Review, Options.Merge: true }) s = "unread";
+                if (s == "approved" && p.Repo == board.Repo && w is { Kind: WorkKind.Review, Options.Merge: true }) s = MergeQueue.Ahead(p, board, Free(board, options), fixesMain).Count > 0 ? "queued" : "unread";
                 if (w.Takes(i, p, s, lookup)) return (p, s);
             }
         }
@@ -293,12 +299,18 @@ public static class WorkerPlanner
         }
     }
 
-    // Every open pin PR no job here works, but one red only where main is red: it waits for main to move.
-    static IEnumerable<WorkItem> Bumps(Worker w, BoardSnapshot board)
+    // Every open pin PR no job here works, but one red only where main is red: it waits for main to move;
+    // and one outside its window (PinOptions.Lands), unless it carries a failed release's fix.
+    static IEnumerable<WorkItem> Bumps(Worker w, BoardSnapshot board, IReadOnlySet<int> release, List<string> notes)
     {
         foreach (var b in board.Bumps)
         {
             if (board.Flight.ReviewPrs.Contains(b.Number) || b.Gate == CiState.Pending && !b.Conflict) continue;
+            if (b.Waits && !(b.Story is { } s && release.Contains(s)))
+            {
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits for its window");
+                continue;
+            }
             var why = b.Conflict ? "does not merge with main" : b.Gate switch
             {
                 CiState.Green => "green: lands",
@@ -335,7 +347,8 @@ public static class WorkerPlanner
             var where = home ? $"PR #{pr.Number}" : $"{pr.Repo.Split('/')[1]} PR #{pr.Number}";
             return w.Kind switch
             {
-                WorkKind.Gate => new WorkItem(WorkKind.Gate, i.Number, pr.Number, bug ? "bug" : red ? "red" : "gate", "no gate at this head", Worker: w.Name),
+                WorkKind.Gate => new WorkItem(WorkKind.Gate, i.Number, pr.Number, bug ? "bug" : red ? "red" : "gate", "no gate at this head", Worker: w.Name,
+                    Ahead: MergeQueue.Ahead(pr, board, Free(board, options), FixesMain(i, options)) is { Count: > 0 } ahead ? Markers.Ahead(ahead) : null),
                 WorkKind.Review => new WorkItem(WorkKind.Review, i.Number, pr.Number, bug ? "bug" : red ? "red" : "review", pr.Word == "approved" ? Lands : "green, unread", Worker: w.Name),
                 _ => new WorkItem(w.Kind!.Value, i.Number, pr.Number, bug ? "bug" : red ? "red" : "round", state switch
                 {

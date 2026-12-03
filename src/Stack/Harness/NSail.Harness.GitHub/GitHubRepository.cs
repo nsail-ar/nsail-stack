@@ -13,7 +13,7 @@ namespace NSail.Harness.GitHub;
 public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options, StoryNames names, string token) : IRepository
 {
     const string PrsQuery = """
-        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){pullRequests(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title headRefName headRefOid isDraft mergeable updatedAt headRepository{nameWithOwner} author{login}}}}}
+        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){pullRequests(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title headRefName headRefOid baseRefName isDraft mergeable updatedAt headRepository{nameWithOwner} author{login}}}}}
         """;
 
     const string StatusesQuery = """
@@ -75,7 +75,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             return new OpenPr(pr.GetProperty("number").GetInt32(), pr.GetProperty("title").GetString() ?? "",
                 pr.GetProperty("headRefName").GetString() ?? "", sha, ci, repo, pr.GetProperty("updatedAt").GetString() ?? "",
                 ci == CiState.Green ? GreenAtOf(shaRuns) : null,
-                NestedString(pr, "headRepository", "nameWithOwner"), NestedString(pr, "author", "login"));
+                NestedString(pr, "headRepository", "nameWithOwner"), NestedString(pr, "author", "login"),
+                pr.TryGetProperty("baseRefName", out var b) ? b.GetString() ?? "" : "");
         }).ToList();
     }
 

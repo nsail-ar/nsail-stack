@@ -55,7 +55,13 @@ the files it leaves.
     builds on, or the head a project that change builds on (`IBuilder.Meets`; two changes that only share a dependent do not
     meet, and one that cannot be proven narrower than everything does), the green has lapsed — the PR says so
     (`harness:gate:lapsed:<sha>:<main>`), the clean read stands as an approval, and the head is gated again on today's main
-    and lands with no second read; a gate that broke on infrastructure — git, the provider, the disk — writes
+    and lands with no second read. The approved heads for the default branch are the merge queue, in PR order
+    (`MergeQueue`): a queued head is gated on top of the queued heads before it (`WorkItem.Ahead`: each that merges, in
+    order, leaving out one that does not, then the head; the affected set is what the head changes over that stack), and
+    its green names the tree it tested and the heads it stacked (`harness:gate:stack:<sha>:<tree>:<pr-sha,...>`). It lands
+    after them: while one it stacked is still open at that head and not red, it waits (`ReviewJob.Behind`), and the planner
+    lands no approved head with a queued one before it. A green stands whenever landing it makes the tree its gate tested,
+    whatever moved on main; a stacked one that does not make that tree has lapsed; a gate that broke on infrastructure — git, the provider, the disk — writes
     no verdict and no status, only an unmarked comment, and the head is gated again after the backoff,
     and so does the first gate at a head that runs out its clock while the machine is saturated (its
     comment carries `harness:gate:saturated:<sha>`, which is no verdict); any other run that passed its `Minutes` with
@@ -76,7 +82,10 @@ the files it leaves.
     story that owns the adaptation — the open stories the released story (`{key}#{n}` in the PR's body)
     blocks, else the ones an earlier red pin went to (`Texts:BumpOwns` in a comment, still being built),
     else a new p1 in Ready (`Texts:BumpRedTitle`). One main has caught up with, or that no longer merges
-    with it, is closed. Main never takes a pin its gate found red.
+    with it, is closed. Main never takes a pin its gate found red. A pin's `Lands` (a Start and an End, read like a worker's `Schedule`) is the window its PR is gated
+    and lands in: every pin moves every project, so each landing lapses every green of the default
+    repository. Outside it the PR waits, and with it the stories that wait for the pin; one whose released
+    story is a lit andon's fix goes at once.
     A story's merged PRs are read off the repository's own list of merged PRs, whole once and then
     only what changed since (never the search index, whose budget every job on the token shares).
     A PR no gate judges (another repository's, or any with no Verify worker) whose red CI failed only
@@ -333,7 +342,12 @@ the files it leaves.
     slot shares, as the mirror's fetch does when it follows a new tag, so each waits for the mirror's
     turn (`Workspace.Fetch`): two writers of one tag race for its lock, and git fails the one that finds
     it taken. Repairing the clone is a hand's work
-    on the machine. A story whose body or refinery comment names a blocker
+    on the machine. Nor is the first gate at a head that runs out its clock while the machine is
+    saturated (`GateJob.MachineSaturated`): its PR already carries the saturated comment, so nothing
+    more is said on the PR or the story, nothing counts toward `stalled`, the story goes back as a
+    break's does, and the head is gated again after the break's back-off. The machine's log says it
+    once at error level, naming the machine, the PR and the reading. Its result is `machine`, its
+    outcome `machine saturated — <reading>`, and it adds nothing to the crew's job stats. A story whose body or refinery comment names a blocker
     in words (`blocked by #N`, `waits on #N`, a `Waits:` line) gets the board's link and `blocked` at
     its analysis and before its first voyage (`Board/WrittenBlockers.cs`); a `Waits` line that answers
     `nothing`, `none`, `nada`, `ninguna` or `ninguno` names no blocker, whatever else it mentions. A
