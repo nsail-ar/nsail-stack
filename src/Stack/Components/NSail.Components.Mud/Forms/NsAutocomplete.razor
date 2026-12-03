@@ -33,10 +33,10 @@
    IS, which the placeholder stops saying once a value is held; the label names the field, so the
    glyph has no name of its own and is no element: ns-mud.css draws it on the box
    (.ns-lookup-lazy) from the custom property the span carries. The box's end holds one passive
-   mark: while the value clears, the (x) takes the glyph's place and gives its width back to the
-   text (DrawsGlyph).
+   mark: while the (x) stands it takes the glyph's place and gives its width back to the text,
+   and the glyph is drawn whenever it does not (DrawsGlyph).
 
-   The (x) is drawn while a value is held and never on an empty field, and no caller decides it:
+   The vendor draws the (x) while a value is held and the box has text, and no caller decides it:
    clearing a held answer is a gesture every lookup owes, a Required one included — the form then
    says the question is unanswered. A field nobody may write to draws neither the (x) nor the
    keys that clear (data-ns-held is what ns.js reads to answer those). *@
@@ -698,7 +698,11 @@
     // drawn, before the caller's own render hands the value back.
     bool Clears => _selectedItem is not null && !IsReadOnly && !IsDisabled;
 
-    bool DrawsGlyph => Lazy && !Clears;
+    // The vendor draws its (x) off the box's text, not the held value: an emptied box keeps the
+    // value until it is left (Decide), and its end would be bare without the glyph.
+    bool DrawsClear => Clears && !string.IsNullOrEmpty(_typed);
+
+    bool DrawsGlyph => Lazy && !DrawsClear;
 
     // The reading of the held value, while the field clears: ns.js selects the box's text when a
     // Delete, a Backspace or a typed character lands on exactly this reading, so the key replaces
