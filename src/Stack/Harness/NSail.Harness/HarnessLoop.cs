@@ -56,7 +56,8 @@ public sealed class HarnessLoop(
     // A job's result when the host's stop cancelled it: neither its break nor the provider's.
     public const string StoppedResult = "stopped";
 
-    // A job's result when this machine's workspace could not be prepared: the machine's fault, not the story's.
+    // A job's result when this machine's workspace could not be prepared, or a gate ran out its clock while
+    // the machine was saturated: the machine's fault, not the story's.
     public const string MachineResult = "machine";
 
     readonly SemaphoreSlim _wake = new(0);

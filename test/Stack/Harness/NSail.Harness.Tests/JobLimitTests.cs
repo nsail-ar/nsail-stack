@@ -22,7 +22,8 @@ namespace NSail.Harness.Tests;
 // A job that ends on the provider's limit or its server's failure is not the story's break: nothing
 // is said on the story, nothing counts toward stalled, the story goes back as a break puts it, and
 // the item waits what the provider asked. A workspace the machine cannot prepare backs off the worker,
-// not the story. Any other ending still breaks.
+// not the story. A gate that runs out its clock on a saturated machine is the machine's ending too.
+// Any other ending still breaks.
 [Collection(nameof(JobLimitTests))]
 public sealed class JobLimitTests : IDisposable
 {

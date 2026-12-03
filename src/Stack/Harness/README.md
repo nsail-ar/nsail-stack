@@ -318,17 +318,17 @@ the files it leaves.
     machine for the break's back-off, whatever the story; other workers, and the worker on other
     machines, go on. The machine's log says it once at error level, naming the worker, the machine and
     the step. Its result is `machine` (`harness.jobs{outcome=machine}`), its outcome `machine fault —
-    <step>`, and it adds nothing to the crew's job stats. Nor is the first gate at a head that runs out
-    its clock while the machine is saturated (`GateJob.MachineSaturated`): its PR already carries the
-    saturated comment, so nothing more is said on the PR or the story, nothing counts toward `stalled`,
-    the story goes back as a break's does, and the head is gated again after the break's back-off. The
-    machine's log says it once at error level, naming the machine, the PR and the reading. Its result is
-    `machine`, its outcome `machine saturated — <reading>`, and it adds nothing to the crew's job stats. A fetch a job runs inside its own work (the
+    <step>`, and it adds nothing to the crew's job stats. A fetch a job runs inside its own work (the
     tag fetches of a QA walk, a ship or a release) still breaks. Those fetches write the tag store every
     slot shares, as the mirror's fetch does when it follows a new tag, so each waits for the mirror's
     turn (`Workspace.Fetch`): two writers of one tag race for its lock, and git fails the one that finds
     it taken. Repairing the clone is a hand's work
-    on the machine. A story whose body or refinery comment names a blocker
+    on the machine. Nor is the first gate at a head that runs out its clock while the machine is
+    saturated (`GateJob.MachineSaturated`): its PR already carries the saturated comment, so nothing
+    more is said on the PR or the story, nothing counts toward `stalled`, the story goes back as a
+    break's does, and the head is gated again after the break's back-off. The machine's log says it
+    once at error level, naming the machine, the PR and the reading. Its result is `machine`, its
+    outcome `machine saturated — <reading>`, and it adds nothing to the crew's job stats. A story whose body or refinery comment names a blocker
     in words (`blocked by #N`, `waits on #N`, a `Waits:` line) gets the board's link and `blocked` at
     its analysis and before its first voyage (`Board/WrittenBlockers.cs`); a `Waits` line that answers
     `nothing`, `none`, `nada`, `ninguna` or `ninguno` names no blocker, whatever else it mentions. A
