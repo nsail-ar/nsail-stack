@@ -436,6 +436,10 @@ Actualizar) are ordinary header actions, disabled while `Selection.IsEmpty`.
 - **The shown tab reaches the query only when the screen asks: `NsTabs BindQuery`.** Key is the
   fixed word `tab`, so one screen binds at most one strip; a tab with no `Name` answers to its
   index. Off by default — turned on by screens something comes *back* to. Inert in a dialog.
+  **A bound strip follows every navigation of its surface**, not only the one it arrived on: a
+  link that changes only `?tab=` (a door on one tab to a sibling) and Back both show the tab the
+  address names, and an address that names none shows the tab the screen opens on — so a page
+  never answers its own doors.
 - **Whether the panel owns a scroll is inherited, not assumed**: `NsCard`/`NsPanel` cascade
   whether their content stands on a definite height and `NsTabs` reads it — an unset `Grow`
   means "whatever my host said". A call site may overrule (cases).

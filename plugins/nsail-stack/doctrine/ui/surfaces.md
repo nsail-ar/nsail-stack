@@ -161,7 +161,9 @@ no-op.
 
 **A component may ride this seam, and exactly one does: `NsTabs BindQuery`.** The shape to copy
 if another earns it: opt-in from the call site, a fixed key rather than one derived per
-instance, an invariant name the caller declares, both ends through the surface.
+instance, an invariant name the caller declares, both ends through the surface, and the read answered
+again on every `LocationChanged` — a same-page navigation remounts nothing, so a rider that reads
+only while it renders misses it.
 
 ---
 
