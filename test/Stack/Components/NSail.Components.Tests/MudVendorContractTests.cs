@@ -11,8 +11,9 @@ namespace NSail.Components.Tests;
 
 /// <summary>What the Stack takes from MudBlazor without a compile-time check: the localizer keys
 /// its components request (accessible names MudBlazor would otherwise show in English) and the
-/// private fields and defaults NsAutocomplete relies on. Each requested key must exist in MudBlazor's
-/// own resources and in both strings files; an upgrade that renames a key or the field fails here.</summary>
+/// private fields and defaults NsAutocomplete and NsSelect rely on. Each requested key must exist
+/// in MudBlazor's own resources and in both strings files; an upgrade that renames a key or the
+/// field fails here.</summary>
 public sealed class MudVendorContractTests
 {
     // Keys requested by the Mud components the Stack renders; add a key when a component starts asking for it.
