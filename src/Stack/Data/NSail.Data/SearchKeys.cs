@@ -167,10 +167,12 @@ public static class SearchKeys
         }
     }
 
-    /// <summary>Whether the pass put this column there, so the collation pass leaves it
-    /// deterministic.</summary>
-    internal static bool IsKey(IReadOnlyProperty property)
+    /// <summary>Whether this is one of the generated key columns: no collation, and nothing a
+    /// person declares — its value is the database's, derived from the declared columns.</summary>
+    public static bool IsKey(IReadOnlyProperty property)
     {
+        ArgumentNullException.ThrowIfNull(property);
+
         return property.FindAnnotation(KeyAnnotation) is not null;
     }
 
