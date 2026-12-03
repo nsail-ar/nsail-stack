@@ -7,7 +7,8 @@ namespace NSail.Data;
 public static class Collations
 {
     /// <summary>Case- and accent-insensitive comparison. Every text column uses it unless
-    /// the property is marked <see cref="CaseSensitiveAttribute"/>.</summary>
+    /// the property is marked <see cref="CaseSensitiveAttribute"/> or is a search key's column
+    /// (<see cref="SearchKeys.IsKey"/>), which folds its value instead.</summary>
     public const string CaseInsensitive = "case_insensitive";
 
     internal const string CaseInsensitiveLocale = "und-u-ks-level1";

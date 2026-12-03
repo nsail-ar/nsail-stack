@@ -39,15 +39,14 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var sha = pr.HeadSha;
         var n = ctx.Names.StoryOf(pr.Title, head);
 
-        // A head already read clean, whose merge a red release held: it lands with no second read, or
-        // goes on waiting.
+        // A head already read clean, whose green lapsed under it: it lands with no second read once
+        // gated again.
         if (Step.Worker.Merge && n is { } approved
             && ctx.Markers.ReviewAt(ctx.Markers.Bodies(await ctx.Repo.Thread(prNumber, ct), await ctx.Repo.Login(ct)), sha) == "approved"
             && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
-            if (await HeldBy(approved, ct) is { } product) return new JobOutcome($"approved — {product}'s release still holds its merge", Idle: true);
             if (await Lapsed(prNumber, sha, () => ctx.Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"approved — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
-            return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct)).Outcome(null);
+            return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct, pr.Base)).Outcome(null);
         }
 
         if (n is { } s0) await board.AddLabels(s0, Labels.Review);
@@ -157,12 +156,10 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             return new Ending("no verdict — stalled", Failed: true);
         }
 
-        // A red release holds every merge but its fix's: the clean read stands as an approval.
-        var holder = kind == "clean" && Step.Worker.Merge ? await HeldBy(n, ct) : null;
-        // So does a green that lapsed: the head is gated again and lands with no second read.
-        var moved = kind == "clean" && Step.Worker.Merge && holder is null && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
+        // A green that lapsed stands as an approval: the head is gated again and lands with no second read.
+        var moved = kind == "clean" && Step.Worker.Merge && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
         // The marker counts rounds; the body is what people read.
-        var body = ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd() + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || holder is not null || moved is not null) ? "approved" : kind, sha);
+        var body = ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd() + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || moved is not null) ? "approved" : kind, sha);
         await ctx.Repo.Comment(prNumber, body);
 
         // What a narrow read saw out of its scope stays in that comment, on the record: it is not
@@ -200,12 +197,6 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var now = await ctx.Repo.Pr(prNumber, ct);
         await board.RemoveLabel(story, Labels.Review);
         if (now.HeadSha != sha) return "clean, but the head moved during the read";
-        if (holder is not null)
-        {
-            await ctx.Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.ApprovedHeld, ("pr", prNumber), ("product", holder)), ct);
-            await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeHeld, ("pr", prNumber), ("product", holder)), Seat));
-            return new Ending($"clean — approved, {holder}'s release holds its merge", "Approved");
-        }
         if (!Step.Worker.Merge)
         {
             await ctx.Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
@@ -217,13 +208,14 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeLapsed, ("pr", prNumber)), Seat));
             return new Ending("clean — approved, main moved under its gate: gated again", "Approved");
         }
-        return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct);
+        return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct, now.Base);
     }
 
     // The whole green ending: merge, then say what landed; the move to Merged and the claim's release
     // are the Clean event's (WorkerTypes). A story with a half still open is StillOpen instead — back
-    // to Ready: it rides main only when nothing of it is left open.
-    async Task<Ending> Land(int pr, string sha, int story, string what, ILogger log, CancellationToken ct)
+    // to Ready: it rides main only when nothing of it is left open. A merge onto a release branch (a red
+    // release's fix) gets that branch its merge-back PR (MergeBack).
+    async Task<Ending> Land(int pr, string sha, int story, string what, ILogger log, CancellationToken ct, string onto = "")
     {
         var board = ctx.Board;
         try
@@ -238,6 +230,19 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             return new Ending("clean, merge refused — back to Ready", Failed: true);
         }
 
+        if (onto.Length > 0 && onto != ctx.Repo.DefaultBranch && ReleaseJob.IsBranch(onto))
+        {
+            try
+            {
+                if (await new MergeBack(ctx).Ensure(onto, story, ct) is { } back) log.LogInformation("{Branch}: merge-back PR #{Back} opened", onto, back);
+            }
+            catch (ProviderException e)
+            {
+                log.LogError("{Branch}: no merge-back PR: {Error}", onto, e.Message);
+                await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeBackNotOpened, ("branch", onto), ("error", e.Message)), Seat));
+            }
+        }
+
         var rest = (await ctx.Repos.PrsOf(story, "open", ct)).Where(p => !(p.Number == pr && p.Repo == ctx.Repo.Name)).ToList();
         if (rest.Count > 0)
         {
@@ -250,17 +255,19 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return new Ending("landed", "Clean");
     }
 
-    // A green is of the main its gate merged. Before a merge, when the default branch has since
-    // changed a project the head changes or builds on (or the head one that change builds on), the
-    // green has lapsed: said on the PR, and the head is gated again. What moved elsewhere leaves it
-    // standing, since nothing the gate judged reads it. The main it lapsed at, or null.
+    // A green is of the base its gate merged: the default branch, or the release branch a red
+    // release's fix goes into. Before a merge, when that branch has since changed a project the head
+    // changes or builds on (or the head one that change builds on), the green has lapsed: said on the
+    // PR, and the head is gated again. What moved elsewhere leaves it standing, since nothing the gate
+    // judged reads it. The base head it lapsed at, or null.
     async Task<string?> Lapsed(int pr, string sha, Func<Task<string>> checkout, ILogger log, CancellationToken ct)
     {
         if (!ctx.Options.Gate || !ctx.Repos.IsDefault(ctx.Repo.Name) || ctx.Builder is not { } builder) return null;
         var bodies = ctx.Markers.Bodies(await ctx.Repo.Thread(pr, ct), await ctx.Repo.Login(ct));
         if (Markers.GatedOn(bodies, sha) is not { } gated) return null;
+        var onto = (await ctx.Repo.Pr(pr, ct)).Base;
         var dir = await checkout();
-        var main = await ctx.Workspace.RemoteTip(dir);
+        var main = await ctx.Workspace.RemoteTip(dir, onto.Length == 0 ? null : onto);
         if (main == gated) return null;
 
         await Shell.Git(dir, "checkout", "-q", "--detach", "-f", sha);
@@ -289,13 +296,6 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             log.LogDebug("no gate status on {Sha}: {Error}", sha[..Math.Min(8, sha.Length)], e.Message);
         }
         return main;
-    }
-
-    // The product whose red release holds this PR's merge: only the default repository's branch is
-    // the one a release is cut from.
-    async Task<string?> HeldBy(int? story, CancellationToken ct)
-    {
-        return ctx.Repos.IsDefault(ctx.Repo.Name) ? await ReleaseAndon.HoldsMerge(ctx.Board, ctx.Options, story, ct) : null;
     }
 
     async Task Stall(int story, string why, ILogger log, CancellationToken ct)

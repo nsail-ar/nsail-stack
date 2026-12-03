@@ -51,6 +51,9 @@ public sealed record BoardSnapshot(
     // The open PRs of the default repository that move a pin (SnapshotReader.ReadPrs).
     public IReadOnlyList<PinBump> Bumps { get; init; } = [];
 
+    // The open PRs of the default repository that merge a release branch back (SnapshotReader.ReadPrs).
+    public IReadOnlyList<MergeBackPr> MergeBacks { get; init; } = [];
+
     // Per product (lowercase), its newest published release whose stories are not walked yet.
     public IReadOnlyDictionary<string, string> Unshipped { get; init; } = new Dictionary<string, string>();
 }

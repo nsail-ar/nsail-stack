@@ -20,9 +20,10 @@ namespace NSail.Harness.Jobs;
 // order, so nothing is tagged whose image did not push.
 // A red suite still releases the last sha the suite passed, unless the product's last tag
 // already holds it, and files the red as the product's one red-suite story, born with the red labels
-// and Ready: the crew fixes it on main like any story.
-// When that fix merges — or the story's analysis names the commits of main that already hold it — the
-// fix is carried to the newest release branch (cherry-picked, so main's newer work stays out of the cut) and only the tests that failed run again: green cuts the branch,
+// and Ready: the crew fixes it on the newest release branch (DevJob), and the fix goes back to main by
+// the branch's merge-back PR (MergeBack). When that fix merges on the branch — or a fix of it lands on
+// main (a pin's, or the commits its analysis names), and is carried to the branch cherry-picked, so
+// main's newer work stays out of the cut — only the tests that failed run again: green cuts the branch,
 // red sends the story back to Ready with what still fails. A branch, a list or a pick that is not
 // there falls back to the whole suite on main's head.
 // Its verdicts live on the commits: the day's cut tried and the suite's word, as commit statuses.
@@ -420,6 +421,23 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         return branch;
     }
 
+    // Whether a head is a release branch: its PR is the branch's merge-back (MergeBack).
+    public static bool IsBranch(string head)
+    {
+        return head.StartsWith("release/", StringComparison.Ordinal);
+    }
+
+    // The newest release branch of the product whose red story bears this title: the branch its fix is
+    // built on (DevJob). Null for any other story, or a product with no release branch yet.
+    internal static async Task<string?> RedBranch(HarnessOptions options, string title, string dir)
+    {
+        foreach (var product in options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)).Select(w => w.Product).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", product))) return (await Branches(product.ToLowerInvariant(), dir)).FirstOrDefault();
+        }
+        return null;
+    }
+
     // The product's release branches on the remote, newest first.
     static async Task<IReadOnlyList<string>> Branches(string p, string dir)
     {
@@ -455,8 +473,9 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         }
     }
 
-    // The red story's fix, carried to the newest release branch, and the tests that failed there run
-    // again. Null: something it needs is not there, and the cut goes the whole way on main's head.
+    // The red story's fix on the newest release branch, merged there by its own PR or carried there
+    // from main, and the tests that failed run again. Null: something it needs is not there, and the
+    // cut goes the whole way on main's head.
     async Task<JobOutcome?> FixOnBranch(string p, string product, int red, string dir, JobStep step, TextWriter w, string logPath, CancellationToken ct)
     {
         if ((await Branches(p, dir)).FirstOrDefault() is not { } branch)
@@ -465,8 +484,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             return null;
         }
         // Only the harness's own reds name what a run here must pass: another runner's list is its own.
+        // The first red is the story's body, which the analysis rewrites quoting it: its `Failed` lines
+        // stand there when its marker is gone.
         var failed = (await ctx.Board.Comments(red, ct)).Where(c => c.Body.Contains(FailedMarker, StringComparison.Ordinal))
-            .OrderBy(c => c.At).Select(c => FailedIn(c.Body)).LastOrDefault(f => f.Count > 0);
+            .OrderBy(c => c.At).Select(c => FailedIn(c.Body)).LastOrDefault(f => f.Count > 0)
+            ?? (FailedIn((await ctx.Board.Story(red, ct)).Body) is { Count: > 0 } first ? first : null);
         if (failed is null)
         {
             await w.WriteLineAsync($"#{red} names no failed tests — the whole suite on main's head");
@@ -479,12 +501,15 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         // The story's fix on main past the branch: its own merges (a squash names its PR at the end of
         // its subject) and the commits its analysis named as already holding its work.
         var prs = (await ctx.Repo.PrsOf(red, "merged", ct)).Select(pr => pr.Number).ToList();
+        // A fix merged in a pinned repository lands on main as the commit that moved the pin.
         var named = ctx.Markers.FixOf(await ctx.Board.Comments(red, ct), await ctx.Repo.Login(ct))?.Shas ?? [];
+        if (await ctx.Repos.LandingOf(red, ct) is { } landing && !named.Contains(landing.Sha)) named = [.. named, landing.Sha];
         var fixes = FixesIn(await Shell.Git(dir, "log", "--reverse", "--format=%H %s", $"{bas}..origin/main"), prs, named)
             .Where(s => !picked.Contains($"cherry picked from commit {s}", StringComparison.Ordinal)).ToList();
-        if (fixes.Count == 0)
+        var landed = await LandedOn(dir, bas, prs);
+        if (fixes.Count == 0 && landed.Count == 0)
         {
-            await w.WriteLineAsync($"no commit of #{red} on main past {branch} — the whole suite on main's head");
+            await w.WriteLineAsync($"no commit of #{red} on main past {branch}, nor on it — the whole suite on main's head");
             await Shell.Git(dir, "checkout", "-q", "--detach", "origin/main");
             return null;
         }
@@ -499,8 +524,15 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             return null;
         }
         var tip = await Shell.Git(dir, "rev-parse", "HEAD");
-        await Shell.Git(dir, [.. ctx.Workspace.Guard, "push", "-q", ctx.Workspace.Url, $"HEAD:refs/heads/{branch}"]);
-        await w.WriteLineAsync($"carried {string.Join(", ", fixes.Select(f => f[..8]))} to {branch} at {tip[..8]}; again: {string.Join(", ", failed)}");
+        if (fixes.Count > 0)
+        {
+            await Shell.Git(dir, [.. ctx.Workspace.Guard, "push", "-q", ctx.Workspace.Url, $"HEAD:refs/heads/{branch}"]);
+            await w.WriteLineAsync($"carried {string.Join(", ", fixes.Select(f => f[..8]))} to {branch} at {tip[..8]}; again: {string.Join(", ", failed)}");
+        }
+        else
+        {
+            await w.WriteLineAsync($"#{red}'s fix merged on {branch} ({string.Join(", ", landed.Select(f => f[..8]))}), at {tip[..8]}; again: {string.Join(", ", failed)}");
+        }
 
         var unpublished = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry);
         var version = unpublished is null ? await NextVersion(p, dir, step, w, ct) : null;
@@ -566,7 +598,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     internal const string FailedMarker = "<!-- harness:failed";
 
     // The failed tests a text names: the harness's own marker when it carries one, else the runner's
-    // `Failed <name>` lines; a theory's arguments are dropped, its name runs every case.
+    // `Failed <name>` lines, quoted or not; a theory's arguments are dropped, its name runs every case.
     internal static IReadOnlyList<string> FailedIn(string text)
     {
         var marker = text.IndexOf(FailedMarker, StringComparison.Ordinal);
@@ -577,6 +609,13 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             return (end < 0 ? rest : rest[..end]).Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToList();
         }
         return FailedLine().Matches(text).Select(m => m.Groups[1].Value).Distinct().ToList();
+    }
+
+    // A fix built on the branch itself (DevJob) is there already, as its PR's squash: the commits past
+    // `bas` to the checked-out head that squash one of these PRs, the ones carried from main left out.
+    internal static async Task<IReadOnlyList<string>> LandedOn(string dir, string bas, IReadOnlyCollection<int> prs)
+    {
+        return FixesIn(await Shell.Git(dir, "log", "--reverse", "--invert-grep", "--grep=cherry picked from commit", "--format=%H %s", $"{bas}..HEAD"), prs);
     }
 
     // From `git log --format="%H %s"`, the commits whose subject ends naming one of these PRs and the
@@ -601,6 +640,6 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         return string.Join('|', names.Select(n => $"FullyQualifiedName~{n}"));
     }
 
-    [GeneratedRegex(@"^\s*Failed ([\w.]+)", RegexOptions.Multiline)] private static partial Regex FailedLine();
+    [GeneratedRegex(@"^[\s>]*Failed ([\w.]+)", RegexOptions.Multiline)] private static partial Regex FailedLine();
     [GeneratedRegex(@"\(#(\d+)\)$")] private static partial Regex SquashOf();
 }

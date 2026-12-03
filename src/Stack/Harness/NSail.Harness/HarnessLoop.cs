@@ -56,7 +56,8 @@ public sealed class HarnessLoop(
     // A job's result when the host's stop cancelled it: neither its break nor the provider's.
     public const string StoppedResult = "stopped";
 
-    // A job's result when this machine's workspace could not be prepared: the machine's fault, not the story's.
+    // A job's result when this machine's workspace could not be prepared, or a gate ran out its clock while
+    // the machine was saturated: the machine's fault, not the story's.
     public const string MachineResult = "machine";
 
     readonly SemaphoreSlim _wake = new(0);
@@ -1533,6 +1534,20 @@ public sealed class HarnessLoop(
                 log.LogError(e, "machine fault on {Machine}: worker {Worker} cannot prepare its workspace ({Step}) — no job of it starts here for {Minutes} minutes", options.Value.Machine, running.Item.Worker ?? running.Item.Kind.ToString().ToLowerInvariant(), e.Step, Backoff.TotalMinutes);
             }
             _backoff[key] = DateTimeOffset.UtcNow + Backoff;
+            if (story is { } n)
+            {
+                await LockLabelOff(running.Item, n);
+                await BackToReady(running.Item, n);
+            }
+        }
+        // A gate that ran out its clock while the kernel reports the machine saturated: the PR already says so
+        // (GateJob.Judge), the machine's log says it once, and the head is gated again after the back-off.
+        catch (GateJob.MachineSaturated e)
+        {
+            machine = true;
+            outcome = $"machine saturated — {e.Reading}";
+            _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
+            log.LogError("machine saturated on {Machine}: the gate of PR #{Pr} ran out its clock ({Reading}) — gated again in {Minutes} minutes", options.Value.Machine, running.Item.Pr, e.Reading, Backoff.TotalMinutes);
             if (story is { } n)
             {
                 await LockLabelOff(running.Item, n);
