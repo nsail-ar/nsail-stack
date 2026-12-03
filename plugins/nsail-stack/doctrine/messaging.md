@@ -210,9 +210,27 @@ The boundaries, each deliberate:
   waiting for is about a commit that stood, and raising would report a failure for a save that
   did not fail. The one caller is `PartyHandler.Invite`, whose `DeferredWork.Enqueue` the runner
   would otherwise win the race against — see the fire-and-forget section above.
+- **A batch of independent operations sends each item with `Mediator.SendApart`.** The send
+  starts with no unit on its flow, so it opens a scope, a `DbContext` and a transaction of its
+  own, commits when it returns, and drains its own `AfterCommit` there. A refused item undoes
+  only its own work: the batch sees the exception and goes on, and nothing the item tracked
+  reaches the batch's next save. A thousand items cost a thousand times one, because no context
+  accumulates them. Everything else on the flow still reaches it — the session (including one
+  the caller assigned on a scope of its own), the tenant, the gate's verdict — so the gate
+  judges it as it judges a nested send, delegated or not; its headers are the call's, as
+  `Send`'s are. A plain `Send` after it still joins the batch.
+  **The limit:** only for items that are each an operation on their own — a row a person would
+  re-run alone. Never for steps of one operation that must stand or fall together; those use
+  `Send`, and a step sent apart would outlive a refusal of the rest (the torn transactions above).
+  A plain `Send` from a scope the caller opened does NOT do this: the ambient travels by flow,
+  not by scope, so it joins. The item commits on its own connection while the batch's
+  transaction is still open, so it cannot see the batch's uncommitted rows, and one that writes
+  a row the batch already locked waits for the batch: the batch writes what is its own after
+  its items, or not at all. Pinned by `AmbientUnitOfWorkTests` and `SendApartTests`
+  (`NSail.Data.Tests`, Postgres).
 - **There is otherwise no escape hatch** — no ambient to inspect, no way to suppress it. A fact that
-  does not belong to the operation is written through a **scope of its own**
-  (`CreateAsyncScope` — own `DbContext`, own connection, committed where written). The bar:
+  does not belong to the operation, written outside any send, is written through a **scope of its own**
+  (`CreateAsyncScope` — own `DbContext` used directly, own connection, committed where written). The bar:
   the write is about something the operation did not do and cannot undo. The three cases, each
   pinned by a test that finds its row standing:
   - `AccessTickets` (`NSail.Arca.WebApi`): WSAA issues an access ticket and refuses a second
