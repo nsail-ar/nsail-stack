@@ -495,10 +495,10 @@ card or among a form's fields leaves it off and stands at its frame (cases).
 
 **A day that qualifies as a whole — closed, borrowed — is `Tints`**: `DateOnly` →
 `NsTimeTint(Color, Label)`, drawn as the column's wash rather than as a block, so it takes no
-lane, widens no frame and takes no click of its own. It wears a background block's dashed edge in its color
-so it reads as a stretch of time; the label sits at the hour the frame opens, and the wash itself
-answers the pointer on bare closed time with the day's name, while every block — positioned,
-with a z-index — stays above it and keeps its own click and hover.
+lane, widens no frame and takes no click of its own. It wears a background block's dashed edge
+in its color so it reads as a stretch of time; the label sits at the hour the frame opens, and
+the wash itself answers the pointer on bare closed time with the day's name, while every block —
+positioned, with a z-index — stays above it and keeps its own click and hover.
 
 **`OnClickAt` hears a click on bare time**: the column's date plus the time of day at the click's
 height on the whole-day track, floored to the minute — snapping it to a slot is the caller's.

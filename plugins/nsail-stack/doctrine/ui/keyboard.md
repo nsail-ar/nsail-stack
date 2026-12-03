@@ -37,6 +37,7 @@ number, in the product that walks; nothing is silenced.
 | `NsTabs` | the tab strip is one tab stop; arrows move between tabs |
 | Toggles (`NsCheckBox`) | Space toggles |
 | `NsPasswordField` | the eye is a button in the tab order and Enter / Space reveal |
+| `NsTimeGrid`, `NsTimeBlock` | a block with a click is a native button, so Tab reaches it and Enter / Space press it; a column's bare time is time, not a control: it takes no tab stop and no key reports a time on it, so a screen listening to `OnClickAt` offers the same action through a control of its own ([hosts.md](hosts.md)) |
 
 An interactive element is a native button, link or field. A `div` with a click handler is not
 reached by Tab and does not answer Enter.
@@ -51,7 +52,8 @@ the keys that clear), and the structure a Tab stop needs — a native
 element, no `tabindex="-1"`, not
 disabled (`KeyboardContractSelectTests`, the sortable heading in `NsTableOrderTests`, a row's actions in
 `NsTableActionsChromeTests`, the pager's controls in `NsTablePagerShrinkTests`, the date box in
-`NsDateFieldTests`, a menu's trigger in `NsMenuTests`, the toggle in `NsCheckBoxDirtyTrackingTests`). The controls that lack that structure are the Known reds
+`NsDateFieldTests`, a menu's trigger in `NsMenuTests`, the toggle in `NsCheckBoxDirtyTrackingTests`, a time grid's listening column without one in
+`NsTimeGridClickTests`). The controls that lack that structure are the Known reds
 below, each pinned as it is. A key the vendor reads through its JS key interceptor never reaches
 bUnit; those keys, the visible ring and the whole-page order are the browser walk's, in each
 product.

@@ -239,6 +239,22 @@ public sealed class NsTimeGridClickTests : BunitContext
         Assert.Empty(_reported);
     }
 
+    /// <summary>A listening column is time, not a control: it hears the pointer and stays out of
+    /// the tab order, the keyboard contract's NsTimeGrid row.</summary>
+    [Fact]
+    public void AListeningColumn_TakesNoTabStop()
+    {
+        var cut = Grid();
+
+        foreach (var column in cut.FindAll(".ns-time-grid-column"))
+        {
+            Assert.True(column.HasAttribute("blazor:onclick"));
+            Assert.Equal("DIV", column.TagName);
+            Assert.Null(column.GetAttribute("tabindex"));
+            Assert.Null(column.GetAttribute("role"));
+        }
+    }
+
     /// <summary>A grid nobody listens to wires no handler on its columns and measures nothing.</summary>
     [Fact]
     public void AGridWithNoListener_WiresNoClick()
