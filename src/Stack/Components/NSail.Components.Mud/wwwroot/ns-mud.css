@@ -1823,6 +1823,11 @@
     display: contents;
 }
 
+/* NsSelect's type-ahead span, for the same reason. */
+.ns-select-keys {
+    display: contents;
+}
+
 /* A Lazy lookup's end glyph (NsIcons.LookupSearch, handed in as --ns-lookup-glyph), drawn on the
    box itself rather than as the vendor's adornment, which is always a button: the glyph says what
    the field is and opens nothing, so it is no control, takes no pointer and no Tab, and has no

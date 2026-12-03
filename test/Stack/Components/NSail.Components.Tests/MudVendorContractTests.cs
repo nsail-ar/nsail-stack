@@ -102,6 +102,26 @@ public sealed class MudVendorContractTests
         Assert.True(new MudAutocomplete<object>().SelectOnActivation);
     }
 
+    [Theory]
+    [InlineData("_activeItemId", typeof(string))]
+    [InlineData("_needsHighlightAfterRender", typeof(bool))]
+    public void MudSelect_still_has_the_highlight_NsSelect_writes(string name, Type type)
+    {
+        var field = typeof(MudSelect<object>).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+
+        Assert.NotNull(field);
+        Assert.Equal(type, field.FieldType);
+    }
+
+    [Fact]
+    public void MudSelectItem_still_has_the_id_NsSelect_highlights_by()
+    {
+        var property = typeof(MudSelectItem<object>).GetProperty("ItemId", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        Assert.NotNull(property);
+        Assert.Equal(typeof(string), property.PropertyType);
+    }
+
     [Fact]
     public void MudMenu_still_has_the_keyboard_opening_NsMenuBlock_spends()
     {

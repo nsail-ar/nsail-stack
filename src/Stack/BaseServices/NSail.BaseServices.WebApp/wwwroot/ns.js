@@ -367,6 +367,34 @@
 
     document.addEventListener("keydown", onDocumentKeyDown, true);
 
+    // A SELECT's type-ahead is the house's (NsSelect.OnTyped): the vendor's key interceptor,
+    // delegated on the select, would jump on the letter alone and choose what it lands on. So a
+    // printable key typed in the box never reaches it, and is handed instead to the span NsSelect
+    // wraps around the select -- outside the interceptor, inside Blazor's own delegation. Space
+    // stays the vendor's: it opens the list.
+    function onSelectTyped(e) {
+        if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey)
+            return;
+
+        if (typeof e.key !== "string" || e.key.length !== 1 || e.key.trim() === "")
+            return;
+
+        const target = e.target;
+
+        if (!target || typeof target.closest !== "function" || target.getAttribute("role") !== "combobox")
+            return;
+
+        const keys = target.closest(".ns-select-keys");
+
+        if (!keys)
+            return;
+
+        e.stopPropagation();
+        keys.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, bubbles: true }));
+    }
+
+    document.addEventListener("keydown", onSelectTyped, true);
+
     // The grid's move, which is the one half of the policy that is not a prevention: the press is
     // literally the row's own control (.ns-row-commit, .ns-row-edit, .ns-cells-add, written by
     // NsTable and NsListEditor), so the key runs the code the button runs and the host keeps
