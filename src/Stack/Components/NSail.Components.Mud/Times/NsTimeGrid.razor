@@ -109,6 +109,8 @@
 
     const int HoursInDay = 24;
 
+    const int MinutesInDay = HoursInDay * 60;
+
     static readonly TimeOnly[] Hours = [.. Enumerable.Range(0, HoursInDay).Select(hour => new TimeOnly(hour, 0))];
 
     static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
@@ -269,7 +271,9 @@
             return;
         }
 
-        var minutes = Math.Min(Math.Floor(fraction * HoursInDay * 60), HoursInDay * 60 - 1);
+        // Rounded before it is floored: 0.7 of a day is 1008 minutes, which a double reads as
+        // 1007.999… and a bare floor would report a minute early.
+        var minutes = Math.Min(Math.Floor(Math.Round(fraction * MinutesInDay, 6)), MinutesInDay - 1);
 
         await OnClickAt.InvokeAsync(date.ToDateTime(TimeOnly.MinValue).AddMinutes(minutes));
     }

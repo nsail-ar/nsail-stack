@@ -134,10 +134,18 @@ public sealed class NsTimeGridClickTests : BunitContext
             builder.CloseComponent();
         });
 
+        // bUnit dispatches no click to an element with no handler, so the inert face is read
+        // off its markup: the stop the browser honours is what keeps the column from hearing it.
+        if (face == "inert")
+        {
+            Assert.True(cut.Find(".ns-time-block").HasAttribute("blazor:onclick:stopPropagation"));
+            return;
+        }
+
         await Click(cut, ".ns-time-block");
 
         Assert.Empty(_reported);
-        Assert.Equal(face == "inert" ? 0 : 1, clicked);
+        Assert.Equal(1, clicked);
     }
 
     /// <summary>A block wired for position still hears its own fraction, the grid nothing.</summary>
