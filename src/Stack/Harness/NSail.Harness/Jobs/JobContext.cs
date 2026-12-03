@@ -190,7 +190,7 @@ public sealed class JobContext(
         env["VOYAGE_AXE"] = axe.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         env["DOTNET_NOLOGO"] = "1";
-        await PlaywrightNode.Lend(env);
+        await PlaywrightNode.Lend(env, Logs.CreateLogger(typeof(PlaywrightNode).FullName!), ct);
         // A step that runs a PR's or a branch's code holds a credential only where its Variables name one (GH_TOKEN).
         var credentials = !runsCode || step?.Variables.ContainsKey("GH_TOKEN") == true;
         foreach (var e in environments) e.Lane(env, credentials);

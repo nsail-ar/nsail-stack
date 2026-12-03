@@ -440,7 +440,9 @@ the files it leaves.
   lane's PATH (`PLAYWRIGHT_NODEJS_PATH`, `Lanes/PlaywrightNode.cs`), rather than the one the library bundles:
   that one needs `libatomic.so.1`, which a minimal Linux image lacks, so it fails every slot of such a box
   while Chromium itself starts. One the lane's `Variables` name stays; one older than
-  `PlaywrightNode.Oldest` is not lent, nor is any when the PATH has none. The
+  `PlaywrightNode.Oldest` is not lent, nor is any when the PATH has none; each such decline is logged once as
+  a warning with its reason, so a box left on the bundled node reads apart from one where the lent node fails.
+  A node's version is read once and kept; a read that fails or times out is read again by the next lane. The
   check installs no system library (a missing `libnss3.so`): that needs root, and a hand fixes the box. `/status` carries each slot's check
   (`Browsers`: `slot-4: failed — TargetClosedException: Process exited`). When every slot the check
   knows is `failed`, it is read as the check's own failure or a box with no working browser: the log

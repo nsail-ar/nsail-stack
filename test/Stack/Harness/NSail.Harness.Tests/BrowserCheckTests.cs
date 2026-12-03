@@ -133,9 +133,9 @@ public sealed class BrowserCheckTests : IDisposable
     }
 
     // A node on the machine's PATH, as an npm step finds it.
-    string MachineNode()
+    string MachineNode(string name = "node")
     {
-        var dir = Directory.CreateDirectory(Path.Combine(_root, "node", "bin")).FullName;
+        var dir = Directory.CreateDirectory(Path.Combine(_root, name, "bin")).FullName;
         var node = Path.Combine(dir, OperatingSystem.IsWindows() ? "node.exe" : "node");
         File.WriteAllText(node, "");
         return node;
@@ -149,7 +149,7 @@ public sealed class BrowserCheckTests : IDisposable
         var check = new BrowserCheck(n => [Slot(n)], async _ =>
         {
             var env = new Dictionary<string, string> { ["PATH"] = Path.GetDirectoryName(node) + Path.PathSeparator + Path.Combine(_root, "elsewhere") };
-            await PlaywrightNode.Lend(env, _ => Task.FromResult<string?>("v22.23.5\n"));
+            await PlaywrightNode.Lend(env, version: (_, _) => Task.FromResult<string?>("v22.23.5\n"));
             return env;
         }, () => "seat", _log)
         {
@@ -180,15 +180,53 @@ public sealed class BrowserCheckTests : IDisposable
         var named = new Dictionary<string, string> { ["PATH"] = path, [PlaywrightNode.Variable] = "/opt/node/bin/node" };
         var old = new Dictionary<string, string> { ["PATH"] = path };
         var none = new Dictionary<string, string> { ["PATH"] = Path.Combine(_root, "elsewhere") };
-        var broken = new Dictionary<string, string> { ["PATH"] = path };
+        var broken = new Dictionary<string, string> { ["PATH"] = Path.GetDirectoryName(MachineNode("broken"))! };
 
-        await PlaywrightNode.Lend(named, _ => Task.FromResult<string?>("v22.0.0"));
-        await PlaywrightNode.Lend(old, _ => Task.FromResult<string?>("v16.20.2"));
-        await PlaywrightNode.Lend(none, _ => Task.FromResult<string?>("v22.0.0"));
-        await PlaywrightNode.Lend(broken, _ => Task.FromResult<string?>(null));
+        await PlaywrightNode.Lend(named, version: (_, _) => Task.FromResult<string?>("v22.0.0"));
+        await PlaywrightNode.Lend(old, version: (_, _) => Task.FromResult<string?>("v16.20.2"));
+        await PlaywrightNode.Lend(none, version: (_, _) => Task.FromResult<string?>("v22.0.0"));
+        await PlaywrightNode.Lend(broken, version: (_, _) => Task.FromResult<string?>(null));
 
         Assert.Equal("/opt/node/bin/node", named[PlaywrightNode.Variable]);
         Assert.All([old, none, broken], env => Assert.False(env.ContainsKey(PlaywrightNode.Variable)));
+    }
+
+    // A read that failed (no answer, a timeout, an answer with no version) is read again by the next lane, so one
+    // busy start does not leave the process on the bundled node; one that answered is kept. Each decline is logged once.
+    [Fact]
+    public async Task AFailedVersionReadIsReadAgainAndAnAnswerIsKeptWithEachDeclineLoggedOnce()
+    {
+        var node = MachineNode();
+        var old = MachineNode("old");
+        var answers = new Dictionary<string, Queue<string?>>
+        {
+            [node] = new(["", null, "v22.23.5\n", null]),
+            [old] = new(["v16.20.2", "v22.0.0"]),
+        };
+        var reads = 0;
+        Task<string?> Read(string n, CancellationToken _)
+        {
+            reads++;
+            return Task.FromResult(answers[n].Dequeue());
+        }
+        async Task<Dictionary<string, string>> Lane(string n)
+        {
+            var env = new Dictionary<string, string> { ["PATH"] = Path.GetDirectoryName(n)! };
+            await PlaywrightNode.Lend(env, _log, version: Read);
+            return env;
+        }
+
+        var lanes = new List<Dictionary<string, string>>();
+        for (var i = 0; i < 4; i++) lanes.Add(await Lane(node));
+        var olds = new[] { await Lane(old), await Lane(old) };
+
+        Assert.All(lanes[..2], env => Assert.False(env.ContainsKey(PlaywrightNode.Variable)));
+        Assert.All(lanes[2..], env => Assert.Equal(node, env[PlaywrightNode.Variable]));
+        Assert.All(olds, env => Assert.False(env.ContainsKey(PlaywrightNode.Variable)));
+        Assert.Equal(4, reads);
+        Assert.Single(_log.Warnings, w => w.Contains(node, StringComparison.Ordinal));
+        Assert.Contains($"{node} did not report its version", _log.Warnings.Single(w => w.Contains(node, StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Contains($"{old} is version 16, older than {PlaywrightNode.Oldest}", _log.Warnings.Single(w => w.Contains(old, StringComparison.Ordinal)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -201,7 +239,7 @@ public sealed class BrowserCheckTests : IDisposable
         var check = new BrowserCheck(n => [Slot(n)], async _ =>
         {
             var env = new Dictionary<string, string> { ["PATH"] = Path.GetDirectoryName(node)! };
-            await PlaywrightNode.Lend(env, _ => Task.FromResult<string?>("v22.23.5"));
+            await PlaywrightNode.Lend(env, version: (_, _) => Task.FromResult<string?>("v22.23.5"));
             return env;
         }, () => "seat", _log)
         {
