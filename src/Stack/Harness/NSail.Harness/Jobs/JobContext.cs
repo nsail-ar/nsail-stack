@@ -169,7 +169,7 @@ public sealed class JobContext(
     }
 
     // The environment every lane's tools see: the providers' credentials (a step that runs code, only if it declares them), the harness's build-turn
-    // door, the clock, and the project's variables (HarnessOptions.Variables, then the worker's own).
+    // door, the clock, the node Playwright drives through (PlaywrightNode), and the project's variables (HarnessOptions.Variables, then the worker's own).
     public async Task<Dictionary<string, string>> LaneEnv(DateTimeOffset axe, WorkItem item, JobStep? step = null, CancellationToken ct = default, bool runsCode = false)
     {
         var shims = Path.Combine(AppContext.BaseDirectory, "shims");
@@ -190,6 +190,7 @@ public sealed class JobContext(
         env["VOYAGE_AXE"] = axe.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         env["DOTNET_NOLOGO"] = "1";
+        await PlaywrightNode.Lend(env);
         // A step that runs a PR's or a branch's code holds a credential only where its Variables name one (GH_TOKEN).
         var credentials = !runsCode || step?.Variables.ContainsKey("GH_TOKEN") == true;
         foreach (var e in environments) e.Lane(env, credentials);

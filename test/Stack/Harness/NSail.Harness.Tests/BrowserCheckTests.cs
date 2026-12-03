@@ -126,6 +126,113 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Equal(4, Launches.Count());
     }
 
+    // What the library's bundled node answers on a box without libatomic.so.1, to a launch and to an install alike.
+    static ShellResult NoLibatomic(string bin)
+    {
+        return new ShellResult(127, $"{bin}/.playwright/node/linux-x64/node: error while loading shared libraries: libatomic.so.1: cannot open shared object file: No such file or directory\n", false);
+    }
+
+    // A node on the machine's PATH, as an npm step finds it.
+    string MachineNode()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(_root, "node", "bin")).FullName;
+        var node = Path.Combine(dir, OperatingSystem.IsWindows() ? "node.exe" : "node");
+        File.WriteAllText(node, "");
+        return node;
+    }
+
+    [Fact]
+    public async Task ABoxWhosePlaywrightNodeCannotLoadLaunchesEverySlotThroughTheMachinesNode()
+    {
+        var node = MachineNode();
+        var bins = new[] { 1, 2, 3 }.Select(n => Built(n)).ToList();
+        var check = new BrowserCheck(n => [Slot(n)], async _ =>
+        {
+            var env = new Dictionary<string, string> { ["PATH"] = Path.GetDirectoryName(node) + Path.PathSeparator + Path.Combine(_root, "elsewhere") };
+            await PlaywrightNode.Lend(env, _ => Task.FromResult<string?>("v22.23.5\n"));
+            return env;
+        }, () => "seat", _log)
+        {
+            Run = (file, args, dir, env, runAs, timeout, ct) =>
+            {
+                _runs.Add((file, args, dir, env, runAs, timeout, ct));
+                var bin = Path.GetDirectoryName(args.First(a => a.EndsWith("Microsoft.Playwright.dll", StringComparison.Ordinal)))!;
+                return Task.FromResult(env.TryGetValue(PlaywrightNode.Variable, out var lent) && lent == node ? Launch(ok: true) : NoLibatomic(bin));
+            },
+        };
+
+        foreach (var n in new[] { 1, 2, 3 }) await check.Check(n);
+        check.ReportMachine();
+
+        Assert.Null(check.MachineFailure);
+        Assert.Empty(_log.Errors);
+        Assert.All(check.Slots, s => Assert.Equal(SlotBrowser.Ok, s.State));
+        Assert.All(_runs, r => Assert.Equal(node, r.Env[PlaywrightNode.Variable]));
+        Assert.Equal(3, Launches.Count());
+        Assert.Equal(bins, _runs.Select(r => r.Env["PLAYWRIGHT_DRIVER_SEARCH_PATH"]));
+    }
+
+    [Fact]
+    public async Task ANodeTheLaneNamesOneTooOldOrNoneOnThePathLendsNothingOfItsOwn()
+    {
+        var node = MachineNode();
+        var path = Path.GetDirectoryName(node)!;
+        var named = new Dictionary<string, string> { ["PATH"] = path, [PlaywrightNode.Variable] = "/opt/node/bin/node" };
+        var old = new Dictionary<string, string> { ["PATH"] = path };
+        var none = new Dictionary<string, string> { ["PATH"] = Path.Combine(_root, "elsewhere") };
+        var broken = new Dictionary<string, string> { ["PATH"] = path };
+
+        await PlaywrightNode.Lend(named, _ => Task.FromResult<string?>("v22.0.0"));
+        await PlaywrightNode.Lend(old, _ => Task.FromResult<string?>("v16.20.2"));
+        await PlaywrightNode.Lend(none, _ => Task.FromResult<string?>("v22.0.0"));
+        await PlaywrightNode.Lend(broken, _ => Task.FromResult<string?>(null));
+
+        Assert.Equal("/opt/node/bin/node", named[PlaywrightNode.Variable]);
+        Assert.All([old, none, broken], env => Assert.False(env.ContainsKey(PlaywrightNode.Variable)));
+    }
+
+    [Fact]
+    public async Task AChromiumThatDoesNotStartThroughTheMachinesNodeStillFailsTheSlotLoggedOnce()
+    {
+        var node = MachineNode();
+        Built(4);
+        _answers.Enqueue(new ShellResult(1, "Navigating to about:blank\nerror while loading shared libraries: libnss3.so: cannot open shared object file\n", false));
+        _answers.Enqueue(new ShellResult(1, "Navigating to about:blank\nerror while loading shared libraries: libnss3.so: cannot open shared object file\n", false));
+        var check = new BrowserCheck(n => [Slot(n)], async _ =>
+        {
+            var env = new Dictionary<string, string> { ["PATH"] = Path.GetDirectoryName(node)! };
+            await PlaywrightNode.Lend(env, _ => Task.FromResult<string?>("v22.23.5"));
+            return env;
+        }, () => "seat", _log)
+        {
+            Run = (file, args, dir, env, runAs, timeout, ct) =>
+            {
+                _runs.Add((file, args, dir, env, runAs, timeout, ct));
+                return Task.FromResult(Installing(args) ? new ShellResult(0, "", false) : _answers.Dequeue());
+            },
+        };
+
+        var result = await check.Check(4);
+        check.ReportMachine();
+        check.ReportMachine();
+
+        Assert.Equal(SlotBrowser.Failed, result.State);
+        Assert.Contains("libnss3.so", result.Error, StringComparison.Ordinal);
+        Assert.Single(_log.Errors, e => e.Contains("slot 4", StringComparison.Ordinal));
+        Assert.Single(_log.Errors, e => e.Contains("every slot", StringComparison.Ordinal));
+        Assert.Equal(node, _runs[0].Env[PlaywrightNode.Variable]);
+    }
+
+    [Theory]
+    [InlineData("v22.23.5\n", 22)]
+    [InlineData("v18.0.0", 18)]
+    [InlineData("node: not found", null)]
+    [InlineData("", null)]
+    public void ANodesVersionIsReadByItsMajor(string version, int? major)
+    {
+        Assert.Equal(major, PlaywrightNode.Major(version));
+    }
+
     [Fact]
     public async Task ARevisionThatCannotBeBroughtFailsTheSlotWithTheInstallsLastLinesLoggedOnce()
     {
