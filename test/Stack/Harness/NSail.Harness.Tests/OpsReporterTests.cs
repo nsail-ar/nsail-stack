@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using NSail.Harness.Api;
+using NSail.Harness.Board;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
@@ -31,13 +32,14 @@ public sealed class OpsReporterTests : IDisposable
         public List<HttpStatusCode> Answers { get; } = [];
         public List<string> Bodies { get; } = [];
         public List<string?> Tokens { get; } = [];
+        public string? Reply { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
             Tokens.Add(request.Headers.Authorization?.Parameter);
             var answer = Answers.Count >= Bodies.Count ? Answers[Bodies.Count - 1] : HttpStatusCode.OK;
-            return new HttpResponseMessage(answer);
+            return new HttpResponseMessage(answer) { Content = new StringContent(Reply ?? "") };
         }
 
         public IReadOnlyList<EndedJob> Jobs(int post)
@@ -79,10 +81,10 @@ public sealed class OpsReporterTests : IDisposable
         return new JobHistory(_root);
     }
 
-    static OpsReporter Reporter(JobHistory history, string root, Ops ops, Warnings? log = null)
+    static OpsReporter Reporter(JobHistory history, string root, Ops ops, Warnings? log = null, IBoard? board = null)
     {
         var options = new HarnessOptions { Machine = "box", Ops = new OpsOptions { Url = "https://ops.example.com/", Token = Token } };
-        return new OpsReporter(null!, options, new Clients(ops), new OpsLedger(root, history), log ?? new Warnings());
+        return new OpsReporter(null!, options, new Clients(ops), new OpsLedger(root, history), board ?? new MemoryBoard(), log ?? new Warnings());
     }
 
     static Task<HarnessReport> Read(int running = 0, Pass? last = null)
@@ -239,7 +241,7 @@ public sealed class OpsReporterTests : IDisposable
         var ops = new Ops();
         var options = new HarnessOptions { Machine = "box", Ops = new OpsOptions { Url = "https://ops.example.com/", Token = Token, MaxBytes = 0 } };
 
-        await new OpsReporter(null!, options, new Clients(ops), new OpsLedger(_root, history), new Warnings()).Tick(_ => Read(running: 16, last: Passed(Board())), default);
+        await new OpsReporter(null!, options, new Clients(ops), new OpsLedger(_root, history), new MemoryBoard(), new Warnings()).Tick(_ => Read(running: 16, last: Passed(Board())), default);
 
         Assert.Equal(["job-0", "job-1", "job-2"], ops.Jobs(0).Select(j => j.Id));
         Assert.NotNull(Body(ops, 0).Status.Last!.Board);
@@ -378,5 +380,113 @@ public sealed class OpsReporterTests : IDisposable
 
         Assert.Equal(["job-0", "job-1", "job-2"], ops.Jobs(1).Select(j => j.Id));
         Assert.Empty(again.Jobs(0));
+    }
+
+    // A board with story 4107 on `ruling`, asked twice, and its report read.
+    static (MemoryBoard Board, Func<CancellationToken, Task<HarnessReport>> Read) Asked()
+    {
+        var board = new MemoryBoard();
+        var card = board.Add(4107, "the report carries the board", stage: "Ready", labels: "ruling");
+        card.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "first", "harness", 11));
+        card.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "which one?", "harness", 12));
+        return (board, _ => Read(last: Passed(Board())));
+    }
+
+    static string Reply(params RulingAnswer[] answers)
+    {
+        return JsonSerializer.Serialize(new HarnessReply { Answers = answers }, JsonSerializerOptions.Web);
+    }
+
+    [Fact]
+    public async Task AReportCarriesEachStoryOnRulingWithItsNewestComment()
+    {
+        var ops = new Ops();
+        var (board, read) = Asked();
+
+        await Reporter(History(), _root, ops, board: board).Tick(read, default);
+
+        var ask = Assert.Single(Body(ops, 0).Rulings!);
+        Assert.Equal(new RulingAsk(4107, "the report carries the board", 12, "which one?"), ask);
+    }
+
+    [Fact]
+    public async Task AnAnswerForTheQuestionStillAskedIsPostedTheRulingLiftedAndItsOutcomeReported()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 4107, 12, "Option 2. — Ana (Ops)")) };
+        var (board, read) = Asked();
+        var reporter = Reporter(History(), _root, ops, board: board);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        var card = board.Cards[4107];
+        Assert.Equal("Option 2. — Ana (Ops)", card.Comments[^1].Body);
+        Assert.DoesNotContain("ruling", card.Labels);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 1).Answered);
+    }
+
+    [Fact]
+    public async Task AnAnswerToAQuestionThatMovedOnComesBackStaleAndPostsNothing()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 4107, 11, "late")) };
+        var (board, read) = Asked();
+        var reporter = Reporter(History(), _root, ops, board: board);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.Equal(2, board.Cards[4107].Comments.Count);
+        Assert.Contains("ruling", board.Cards[4107].Labels);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Stale)], Body(ops, 1).Answered);
+    }
+
+    [Fact]
+    public async Task AnAnswerForAStoryNoLongerOnRulingComesBackStale()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 4107, 12, "late")) };
+        var (board, read) = Asked();
+        board.Cards[4107].Labels.Remove("ruling");
+        var reporter = Reporter(History(), _root, ops, board: board);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.Equal(2, board.Cards[4107].Comments.Count);
+        Assert.Equal(AnswerOutcome.Stale, Body(ops, 1).Answered![0].Result);
+    }
+
+    [Fact]
+    public async Task AnOutcomeIsReportedUntilOpsAcceptsAReportAndOnceAfter()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 4107, 12, "ok")) };
+        ops.Answers.AddRange([HttpStatusCode.OK, HttpStatusCode.BadGateway]);
+        var (board, read) = Asked();
+        var reporter = Reporter(History(), _root, ops, board: board);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+        ops.Reply = null;
+        await reporter.Tick(read, default);
+
+        Assert.Empty(Body(ops, 0).Answered!);
+        Assert.Single(Body(ops, 1).Answered!);
+        Assert.Single(Body(ops, 2).Answered!);
+        Assert.True(Body(ops, 3).Answered is null or { Count: 0 });
+    }
+
+    [Fact]
+    public async Task AnAnswerThatCannotBePostedIsReportedFailedWithItsReason()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 99, 1, "ok")) };
+        var (board, read) = Asked();
+        var reporter = Reporter(History(), _root, ops, board: board);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        var outcome = Assert.Single(Body(ops, 1).Answered!);
+        Assert.Equal(AnswerOutcome.Failed, outcome.Result);
+        Assert.NotEmpty(outcome.Reason!);
     }
 }

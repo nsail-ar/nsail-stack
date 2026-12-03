@@ -332,7 +332,7 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
     {
         var all = await gh.GetAll($"repos/{repo}/issues/{story}/comments?per_page=100", ct: ct);
         return all.Select(c => new StoryComment(c.GetProperty("created_at").GetDateTimeOffset(), c.GetProperty("body").GetString() ?? "",
-            c.GetProperty("user").GetProperty("login").GetString() ?? "")).ToList();
+            c.GetProperty("user").GetProperty("login").GetString() ?? "", c.TryGetProperty("id", out var id) ? id.GetInt64() : 0)).ToList();
     }
 
     public async Task<IReadOnlyDictionary<string, DateTimeOffset>> LabeledAt(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)

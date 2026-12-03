@@ -649,6 +649,17 @@ list no longer is. The jobs go oldest first, as many as keep the body under `Max
 reports, and a report that owes jobs and fits none costs a warning. The token travels only in the header. Ops
 down or refusing costs one warning per report and never touches a pass.
 
+The report also carries `rulings`: each open story of the repository on `ruling`
+(`RulingAsk`: story, title, and the id and body of its newest comment, the body cut to
+`OpsReporter.QuestionChars`), read from the pass's own board plus one comment read per story; a board
+that cannot be read costs the report its rulings. The reply may carry `answers` (`HarnessReply`:
+`RulingAnswer` id, story, `commentId`, and a body Ops composed and signed). For each, the Harness
+re-reads the story: still on `ruling` and its newest comment still `commentId`, or the answer is
+`stale`; otherwise it posts the body as a comment and lifts `ruling`. Its outcome (`AnswerOutcome`:
+id, `posted`, `stale` or `failed`, and the reason) goes in the next reports' `answered` until Ops
+accepts one, and an answer whose outcome is still waiting is not handled again. Ops reaches no
+GitHub and no Harness; the token never leaves the machine.
+
 The last pass (`Pass`, in the status and the report to Ops) carries the board it planned from
 (`Pass.Board`, a `BoardView`, from the pass's own read, never a second one): the repository, when it
 was read, the open stories in each stage of `Stages.Open` (a stage with none reads 0), and the held

@@ -6,6 +6,8 @@ using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text.Json;
 using NSail.Harness.Api;
+using NSail.Harness.Board;
+using NSail.Harness.Planning;
 using NSail.Harness.Lanes;
 
 namespace NSail.Harness;
@@ -13,13 +15,20 @@ namespace NSail.Harness;
 // Posts this Harness's state to its Ops every so often, with the ended jobs it owes (OpsLedger),
 // oldest first, as many as fit under Ops:MaxBytes; what is left goes with the next reports. Ops down
 // or refusing costs one warning and the next report goes on time: nothing here may touch a pass.
-public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions options, IHttpClientFactory clients, OpsLedger ledger, ILogger<OpsReporter> log) : BackgroundService
+// The report also carries the stories waiting on a ruling; the reply hands back answers, each posted
+// only if its story still waits on the question it answers, and its outcome rides the next report.
+public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions options, IHttpClientFactory clients, OpsLedger ledger, IBoard board, ILogger<OpsReporter> log) : BackgroundService
 {
     const string Route = "api/ops/node/harness";
     // A failure's outcome can carry a whole command's output; cut on the wire, every job fits a report.
     internal const int OutcomeChars = 1000;
     // Under this a report holds no job beside a busy status.
     internal const int MinBytes = 16 * 1024;
+    // A ruling's question is cut on the wire like an outcome.
+    internal const int QuestionChars = 4000;
+
+    readonly Lock _gate = new();
+    readonly List<AnswerOutcome> _outcomes = [];
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -58,10 +67,92 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         };
     }
 
+    // A board that cannot be read costs the report its rulings, never the report.
+    async Task<IReadOnlyList<RulingAsk>?> Rulings(HarnessReport report, CancellationToken stop)
+    {
+        try
+        {
+            return await ReadRulings(report, stop);
+        }
+        catch (Exception e) when (!stop.IsCancellationRequested)
+        {
+            log.LogWarning("the rulings for {Url} could not be read: {Why}", options.Ops.Url, e.Message);
+            return null;
+        }
+    }
+
+    async Task<IReadOnlyList<RulingAsk>> ReadRulings(HarnessReport report, CancellationToken stop)
+    {
+        var asks = new List<RulingAsk>();
+        var held = report.Status.Last?.Board?.Held.Where(h => h.Hold == Labels.Ruling) ?? [];
+        foreach (var story in held.DistinctBy(h => h.Story))
+        {
+            var newest = (await board.Comments(story.Story, stop)).LastOrDefault();
+            if (newest is null) continue;
+            asks.Add(new RulingAsk(story.Story, story.Title, newest.Id, Cut(newest.Body, QuestionChars)!));
+        }
+        return asks;
+    }
+
+    async Task<AnswerOutcome> Answer(RulingAnswer answer, CancellationToken stop)
+    {
+        try
+        {
+            var story = answer.Story;
+            var newest = (await board.Comments(story, stop)).LastOrDefault();
+            if (!(await board.Labels(story, stop)).Contains(Labels.Ruling) || newest is null || newest.Id != answer.CommentId)
+            {
+                return new AnswerOutcome(answer.Id, AnswerOutcome.Stale);
+            }
+            await board.Comment(story, answer.Body);
+            await board.RemoveLabel(story, Labels.Ruling);
+            return new AnswerOutcome(answer.Id, AnswerOutcome.Posted);
+        }
+        catch (Exception e) when (!stop.IsCancellationRequested)
+        {
+            return new AnswerOutcome(answer.Id, AnswerOutcome.Failed, Cut(e.Message, OutcomeChars));
+        }
+    }
+
+    async Task Handle(HarnessReply? reply, CancellationToken stop)
+    {
+        foreach (var answer in reply?.Answers ?? [])
+        {
+            lock (_gate)
+            {
+                if (_outcomes.Any(o => o.Id == answer.Id)) continue;
+            }
+            var outcome = await Answer(answer, stop);
+            lock (_gate)
+            {
+                _outcomes.Add(outcome);
+            }
+        }
+    }
+
+    static async Task<HarnessReply?> ReplyOf(HttpResponseMessage answer, CancellationToken stop)
+    {
+        try
+        {
+            var text = await answer.Content.ReadAsStringAsync(stop);
+            return string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<HarnessReply>(text, Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     async Task Report(HarnessReport report, CancellationToken stop)
     {
         var ops = options.Ops;
         var owed = ledger.Owed();
+        IReadOnlyList<AnswerOutcome> outcomes;
+        lock (_gate)
+        {
+            outcomes = [.. _outcomes];
+        }
+        report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Rulings = await Rulings(report, stop), Answered = outcomes };
         var limit = Math.Max(MinBytes, ops.MaxBytes);
         var (body, sent) = Piece(report, owed, limit);
         if (sent.Count == 0 && owed.Count > 0) log.LogWarning("{Owed} ended jobs are owed to {Url} and none fits a report under {Limit} bytes", owed.Count, ops.Url, limit);
@@ -71,6 +162,12 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         using var answer = await clients.CreateClient(nameof(OpsReporter)).SendAsync(request, stop);
         answer.EnsureSuccessStatusCode();
         ledger.Accepted(sent);
+        // Handled before the settled outcomes go: an answer re-handed beside its own outcome is skipped.
+        await Handle(await ReplyOf(answer, stop), stop);
+        lock (_gate)
+        {
+            _outcomes.RemoveAll(outcomes.Contains);
+        }
     }
 
     // The report with the owed jobs that fit under the limit; a job that does not fit beside the
@@ -92,16 +189,16 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         return (With(report, jobs), sent);
     }
 
-    static string? Cut(string? outcome)
+    static string? Cut(string? outcome, int limit = OutcomeChars)
     {
-        if (outcome is not { Length: > OutcomeChars }) return outcome;
-        var keep = char.IsHighSurrogate(outcome[OutcomeChars - 2]) ? OutcomeChars - 2 : OutcomeChars - 1;
+        if (outcome is not { } || outcome.Length <= limit) return outcome;
+        var keep = char.IsHighSurrogate(outcome[limit - 2]) ? limit - 2 : limit - 1;
         return outcome[..keep] + "…";
     }
 
     static byte[] With(HarnessReport report, IReadOnlyList<EndedJob> jobs)
     {
-        return JsonSerializer.SerializeToUtf8Bytes(new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Jobs = jobs }, Json);
+        return JsonSerializer.SerializeToUtf8Bytes(new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Jobs = jobs, Rulings = report.Rulings, Answered = report.Answered }, Json);
     }
 
     static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;

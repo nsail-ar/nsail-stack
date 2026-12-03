@@ -3,4 +3,4 @@
 
 namespace NSail.Harness.Board;
 
-public sealed record StoryComment(DateTimeOffset At, string Body, string Author);
+public sealed record StoryComment(DateTimeOffset At, string Body, string Author, long Id = 0);
