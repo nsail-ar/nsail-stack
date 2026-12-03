@@ -172,6 +172,45 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Equal(bins, _runs.Select(r => r.Env["PLAYWRIGHT_DRIVER_SEARCH_PATH"]));
     }
 
+    // The check keeps the seat's environment it built at start; a version read that failed then leaves it with no
+    // node, and the check's next launch is lent one once a read answers, with no restart.
+    [Fact]
+    public async Task ASeatsEnvironmentBuiltWhileTheVersionReadFailedIsLentTheNodeByALaterCheck()
+    {
+        var node = MachineNode();
+        Built(1);
+        var answers = new Queue<string?>([null, null, "v22.23.5\n"]);
+        Task<string?> Read(string n, CancellationToken _)
+        {
+            return Task.FromResult(answers.Dequeue());
+        }
+        var built = 0;
+        var check = new BrowserCheck(n => [Slot(n)], async _ =>
+        {
+            built++;
+            var env = new Dictionary<string, string> { ["PATH"] = Path.GetDirectoryName(node)! };
+            await PlaywrightNode.Lend(env, version: Read);
+            return env;
+        }, () => "seat", _log)
+        {
+            LendNode = (env, ct) => PlaywrightNode.Lend(env, ct: ct, version: Read),
+            Run = (file, args, dir, env, runAs, timeout, ct) =>
+            {
+                _runs.Add((file, args, dir, env, runAs, timeout, ct));
+                var bin = Path.GetDirectoryName(args.First(a => a.EndsWith("Microsoft.Playwright.dll", StringComparison.Ordinal)))!;
+                return Task.FromResult(env.TryGetValue(PlaywrightNode.Variable, out var lent) && lent == node ? Launch(ok: true) : NoLibatomic(bin));
+            },
+        };
+
+        Assert.Equal(SlotBrowser.Failed, (await check.Check(1)).State);
+        Assert.Equal(SlotBrowser.Ok, (await check.Check(1)).State);
+
+        Assert.Equal(1, built);
+        Assert.Empty(answers);
+        Assert.Equal(node, _runs[^1].Env[PlaywrightNode.Variable]);
+        Assert.Contains(_log.Infos, i => i.Contains("slot 1: the browser check passes again", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ANodeTheLaneNamesOneTooOldOrNoneOnThePathLendsNothingOfItsOwn()
     {

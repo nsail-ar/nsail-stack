@@ -159,8 +159,8 @@ public class ControlGateTests
     }
 
     // The environment the harness gives every lane, the seat's and the browser check's alike, carries the node
-    // Playwright drives through: the PATH's own, as PlaywrightNode reads it, or none when it lends none.
-    [Fact]
+    // Playwright drives through: the PATH's own, as PlaywrightNode reads it.
+    [FactWithNode]
     public async Task ALaneCarriesTheNodePlaywrightDrivesThrough()
     {
         var o = Options();
@@ -174,7 +174,7 @@ public class ControlGateTests
         var probe = new Dictionary<string, string> { ["PATH"] = lane["PATH"] };
         await NSail.Harness.Lanes.PlaywrightNode.Lend(probe);
 
-        Assert.Equal(probe.GetValueOrDefault(NSail.Harness.Lanes.PlaywrightNode.Variable), lane.GetValueOrDefault(NSail.Harness.Lanes.PlaywrightNode.Variable));
+        Assert.Equal(probe[NSail.Harness.Lanes.PlaywrightNode.Variable], lane.GetValueOrDefault(NSail.Harness.Lanes.PlaywrightNode.Variable));
         Assert.Equal(lane.GetValueOrDefault(NSail.Harness.Lanes.PlaywrightNode.Variable), ctx.SeatEnv(lane).GetValueOrDefault(NSail.Harness.Lanes.PlaywrightNode.Variable));
     }
 

@@ -14,8 +14,9 @@ namespace NSail.Harness.Lanes;
 // keeps the last verdict one that launched gave. A launch that fails has the same library's CLI bring the
 // Chromium revision it wants, as the seat, as a suite does on its first run, and launches once more: a
 // Playwright bump leaves the seat's cache a revision behind, and a held slot never runs that suite. It
-// never installs system libraries: those need root, a hand's step. The seat's environment carries the node
-// Playwright drives through, the machine's (PlaywrightNode), as a suite's does.
+// never installs system libraries: those need root, a hand's step. Each launch carries the node Playwright
+// drives through, the machine's (PlaywrightNode), as a suite's does: lent again to a launch whose kept
+// environment has none, so a version read that failed at start does not hold the check on the bundled node.
 public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func<CancellationToken, Task<IDictionary<string, string>>> seatEnv, Func<string?> runAs, ILogger log)
 {
     // How a check runs a command: the file, its arguments, its folder, its environment, account and time limit.
@@ -47,6 +48,9 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
     readonly SemaphoreSlim _envGate = new(1, 1);
 
     public Runner Run { get; init; } = (file, args, dir, env, account, timeout, ct) => Shell.Run(file, args, dir, env, timeout, ct: ct, runAs: account);
+
+    // Lends a launch's environment the machine's node when it carries none.
+    public Func<IDictionary<string, string>, CancellationToken, Task> LendNode { get; init; } = (env, ct) => PlaywrightNode.Lend(env, log, ct);
 
     public IReadOnlyList<SlotBrowser> Slots => [.. _slots.Values.OrderBy(s => s.Slot)];
 
@@ -140,6 +144,7 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         try
         {
             env = new Dictionary<string, string>(await SeatEnv(ct)) { ["PLAYWRIGHT_DRIVER_SEARCH_PATH"] = at };
+            await LendNode(env, ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {

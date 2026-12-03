@@ -442,7 +442,8 @@ the files it leaves.
   while Chromium itself starts. One the lane's `Variables` name stays; one older than
   `PlaywrightNode.Oldest` is not lent, nor is any when the PATH has none; each such decline is logged once as
   a warning with its reason, so a box left on the bundled node reads apart from one where the lent node fails.
-  A node's version is read once and kept; a read that fails or times out is read again by the next lane. The
+  A node's version is read once and kept; a read that fails or times out is read again by the next lane, and
+  by the check's next launch, which is lent the node again while its kept environment has none. The
   check installs no system library (a missing `libnss3.so`): that needs root, and a hand fixes the box. `/status` carries each slot's check
   (`Browsers`: `slot-4: failed — TargetClosedException: Process exited`). When every slot the check
   knows is `failed`, it is read as the check's own failure or a box with no working browser: the log

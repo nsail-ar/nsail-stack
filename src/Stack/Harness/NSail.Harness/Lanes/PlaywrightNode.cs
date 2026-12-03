@@ -88,7 +88,7 @@ public static class PlaywrightNode
 
     static async Task<string?> VersionOf(string node, CancellationToken ct)
     {
-        var r = await Shell.Run(node, ["--version"], Path.GetTempPath(), timeout: TimeSpan.FromSeconds(30), ct: ct);
+        var r = await Shell.Run(node, ["--version"], Path.GetTempPath(), timeout: TimeSpan.FromSeconds(30), ct: ct, stdoutOnly: true);
         return r.ExitCode == 0 ? r.Output : null;
     }
 }
