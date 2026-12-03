@@ -32,10 +32,10 @@ public sealed class SendApartTests : IAsyncLifetime
         services.AddUnitOfWork();
         services.AddMessaging();
         services.AddSingleton<Probe>();
-        services.AddScoped<ISender<ImportBatch>, InProcessSender<ImportBatch>>();
-        services.AddScoped<ISender<ImportItem>, InProcessSender<ImportItem>>();
-        services.AddScoped<IHandler<ImportBatch>, BatchHandler>();
-        services.AddScoped<IHandler<ImportItem>, ItemHandler>();
+        services.AddScoped<ISender<ProcessBatch>, InProcessSender<ProcessBatch>>();
+        services.AddScoped<ISender<ProcessItem>, InProcessSender<ProcessItem>>();
+        services.AddScoped<IHandler<ProcessBatch>, BatchHandler>();
+        services.AddScoped<IHandler<ProcessItem>, ItemHandler>();
 
         _provider = services.BuildServiceProvider();
 
@@ -56,7 +56,7 @@ public sealed class SendApartTests : IAsyncLifetime
     [Fact]
     public async Task Items_sent_apart_stand_after_the_batch_rolls_back()
     {
-        await Assert.ThrowsAsync<BusinessException>(() => Send(new ImportBatch { Count = 2, FailAfter = true }));
+        await Assert.ThrowsAsync<BusinessException>(() => Send(new ProcessBatch { Count = 2, FailAfter = true }));
 
         Assert.Equal(["item 0", "item 1"], await Names());
     }
@@ -64,7 +64,7 @@ public sealed class SendApartTests : IAsyncLifetime
     [Fact]
     public async Task A_refused_item_undoes_only_its_own_row_and_reaches_nothing_the_batch_saves()
     {
-        await Send(new ImportBatch { Count = 3, RefuseAt = 1 });
+        await Send(new ProcessBatch { Count = 3, RefuseAt = 1 });
 
         var probe = _provider.GetRequiredService<Probe>();
 
@@ -77,7 +77,7 @@ public sealed class SendApartTests : IAsyncLifetime
     [Fact]
     public async Task Many_items_sent_apart_one_after_another_each_start_on_an_empty_context()
     {
-        await Send(new ImportBatch { Count = 40 });
+        await Send(new ProcessBatch { Count = 40 });
 
         var probe = _provider.GetRequiredService<Probe>();
 
@@ -92,12 +92,12 @@ public sealed class SendApartTests : IAsyncLifetime
     {
         AmbientTenant.Enter(Tenant.For("lumina", _database));
 
-        await Send(new ImportBatch { Count = 1 });
+        await Send(new ProcessBatch { Count = 1 });
 
         Assert.Equal(["lumina"], _provider.GetRequiredService<Probe>().Tenants);
     }
 
-    async Task Send(ImportBatch batch)
+    async Task Send(ProcessBatch batch)
     {
         await using var scope = _provider.CreateAsyncScope();
 
@@ -125,7 +125,7 @@ public sealed class SendApartTests : IAsyncLifetime
         await command.ExecuteNonQueryAsync();
     }
 
-    sealed record ImportBatch : IMessage
+    sealed record ProcessBatch : IMessage
     {
         public int Count { get; init; }
 
@@ -134,7 +134,7 @@ public sealed class SendApartTests : IAsyncLifetime
         public bool FailAfter { get; init; }
     }
 
-    sealed record ImportItem : IMessage
+    sealed record ProcessItem : IMessage
     {
         public required string Name { get; init; }
 
@@ -150,7 +150,7 @@ public sealed class SendApartTests : IAsyncLifetime
         public List<string?> Tenants { get; } = [];
     }
 
-    sealed class BatchHandler : IHandler<ImportBatch>
+    sealed class BatchHandler : IHandler<ProcessBatch>
     {
         readonly Mediator _mediator;
         readonly ItemDbContext _db;
@@ -163,13 +163,13 @@ public sealed class SendApartTests : IAsyncLifetime
             _probe = probe;
         }
 
-        public async Task Handle(ImportBatch message, CancellationToken cancellationToken = default)
+        public async Task Handle(ProcessBatch message, CancellationToken cancellationToken = default)
         {
             for (var index = 0; index < message.Count; index++)
             {
                 try
                 {
-                    await _mediator.SendApart(new ImportItem { Name = "item " + index, Refuse = index == message.RefuseAt }, cancellationToken);
+                    await _mediator.SendApart(new ProcessItem { Name = "item " + index, Refuse = index == message.RefuseAt }, cancellationToken);
                 }
                 catch (BusinessException)
                 {
@@ -187,7 +187,7 @@ public sealed class SendApartTests : IAsyncLifetime
         }
     }
 
-    sealed class ItemHandler : IHandler<ImportItem>
+    sealed class ItemHandler : IHandler<ProcessItem>
     {
         readonly ItemDbContext _db;
         readonly Probe _probe;
@@ -198,7 +198,7 @@ public sealed class SendApartTests : IAsyncLifetime
             _probe = probe;
         }
 
-        public async Task Handle(ImportItem message, CancellationToken cancellationToken = default)
+        public async Task Handle(ProcessItem message, CancellationToken cancellationToken = default)
         {
             _db.Items.Add(new Item { Id = Guid.NewGuid(), Name = message.Name });
 

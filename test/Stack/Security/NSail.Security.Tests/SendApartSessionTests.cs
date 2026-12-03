@@ -13,7 +13,7 @@ namespace NSail.Security.Tests;
 /// session.</summary>
 public sealed class SendApartSessionTests
 {
-    static readonly Session Importer = new()
+    static readonly Session Caller = new()
     {
         IsAuthenticated = true,
         UserId = Guid.NewGuid(),
@@ -43,8 +43,8 @@ public sealed class SendApartSessionTests
         var seen = provider.GetRequiredService<SeenItem>();
 
         Assert.NotNull(seen.Session);
-        Assert.Equal(Importer.UserId, seen.Session.UserId);
-        Assert.Equal(Importer.PartyId, seen.Session.PartyId);
+        Assert.Equal(Caller.UserId, seen.Session.UserId);
+        Assert.Equal(Caller.PartyId, seen.Session.PartyId);
     }
 
     sealed record RunBatch : IMessage;
@@ -69,7 +69,7 @@ public sealed class SendApartSessionTests
         {
             await using var scope = _scopes.CreateAsyncScope();
 
-            scope.ServiceProvider.GetRequiredService<SessionProvider>().Session = Importer;
+            scope.ServiceProvider.GetRequiredService<SessionProvider>().Session = Caller;
 
             await scope.ServiceProvider.GetRequiredService<Mediator>().SendApart(new RunItem(), cancellationToken);
         }
