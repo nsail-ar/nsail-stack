@@ -345,7 +345,8 @@ the files it leaves.
     `db-up` the test database answering, `quota-5h`/`quota-week` the agent's quota walls).
   - `Variables` for every lane, and a worker's own: literal, or `${vars:NAME}`, `${env:NAME}`, `${file:PATH}`.
   - What a process the harness starts sees: the machine's own names (PATH, home, temp, locale, the docker daemon a rootless install names in `DOCKER_HOST`; `Shell.Inherited`) plus
-    the lane's `Variables` (a proxy or CA name — `HTTPS_PROXY`, `SSL_CERT_FILE` — is declared there too) — never the harness's credentials. A Gate (PR or main) or Release step, which runs a PR's or a branch's
+    the lane's `Variables` (a proxy or CA name — `HTTPS_PROXY`, `SSL_CERT_FILE` — is declared there too) and the node
+    Playwright drives through (`PLAYWRIGHT_NODEJS_PATH`, under the browser check below) — never the harness's credentials. A Gate (PR or main) or Release step, which runs a PR's or a branch's
     code, gets `GH_TOKEN` only where its `Variables` list it; any other lane step keeps it. With `RunCodeAs` set (a Linux
     account), that step — its `Command` or the builder's own `dotnet` — starts as the account through `sudo -n -H -u`,
     so the code reads neither the harness user's files nor the harness process's environment; it needs what `RunAs` below
@@ -434,8 +435,16 @@ the files it leaves.
   a hand fixed takes the next round with no restart. Other work still runs there. A check that could not
   launch (the seat's environment failed, `dotnet` did not start) is `unchecked` with its reason, logged once
   as a warning, and proves nothing: a failed slot stays failed until a launch passes, even when its `bin`
-  is gone (the browser lives in the seat's home). The seat's environment is built once. The
-  check installs no system library (a missing `libatomic.so.1`): that needs root, and a hand fixes the box. `/status` carries each slot's check
+  is gone (the browser lives in the seat's home). The seat's environment is built once. Every lane's
+  Playwright, the check's and a suite's alike, drives through the machine's own node, the first on the
+  lane's PATH (`PLAYWRIGHT_NODEJS_PATH`, `Lanes/PlaywrightNode.cs`), rather than the one the library bundles:
+  that one needs `libatomic.so.1`, which a minimal Linux image lacks, so it fails every slot of such a box
+  while Chromium itself starts. One the lane's `Variables` name stays; one older than
+  `PlaywrightNode.Oldest` is not lent, nor is any when the PATH has none; each such decline is logged once as
+  a warning with its reason, so a box left on the bundled node reads apart from one where the lent node fails.
+  A node's version is read once and kept; a read that fails or times out is read again by the next lane, and
+  by the check's next launch, which is lent the node again while its kept environment has none. The
+  check installs no system library (a missing `libnss3.so`): that needs root, and a hand fixes the box. `/status` carries each slot's check
   (`Browsers`: `slot-4: failed — TargetClosedException: Process exited`). When every slot the check
   knows is `failed`, it is read as the check's own failure or a box with no working browser: the log
   says so once, after the start's checks or a pass, and again once a slot passes. `/status` carries

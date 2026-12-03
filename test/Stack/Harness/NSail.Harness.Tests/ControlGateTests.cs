@@ -158,6 +158,26 @@ public class ControlGateTests
         }
     }
 
+    // The environment the harness gives every lane, the seat's and the browser check's alike, carries the node
+    // Playwright drives through: the PATH's own, as PlaywrightNode reads it.
+    [FactWithNode]
+    public async Task ALaneCarriesTheNodePlaywrightDrivesThrough()
+    {
+        var o = Options();
+        o.Repositories = [new RepositoryOptions { Name = "acme/app" }];
+        var repo = new NSail.Harness.GitHub.GitHubRepository(null!, o.Repositories[0], o.Names(), "t");
+        var ctx = new NSail.Harness.Jobs.JobContext(new MemoryBoard(), new RepositorySet([(repo, o.Repositories[0])]), new Dictionary<string, NSail.Harness.Lanes.Workspace>(), new NoAgent(), o, [],
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, new NSail.Harness.Planning.BuildLeases(1));
+        var item = new NSail.Harness.Planning.WorkItem(NSail.Harness.Planning.WorkKind.Dev, 1, null, "t", "r");
+
+        var lane = await ctx.LaneEnv(DateTimeOffset.UtcNow, item);
+        var probe = new Dictionary<string, string> { ["PATH"] = lane["PATH"] };
+        await NSail.Harness.Lanes.PlaywrightNode.Lend(probe);
+
+        Assert.Equal(probe[NSail.Harness.Lanes.PlaywrightNode.Variable], lane.GetValueOrDefault(NSail.Harness.Lanes.PlaywrightNode.Variable));
+        Assert.Equal(lane.GetValueOrDefault(NSail.Harness.Lanes.PlaywrightNode.Variable), ctx.SeatEnv(lane).GetValueOrDefault(NSail.Harness.Lanes.PlaywrightNode.Variable));
+    }
+
     [Fact]
     public void AnUnsetLeaseTokenIsRandomAndStable()
     {
