@@ -218,6 +218,54 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:gate:{(green ? "green" : "red")}:{sha}{(main is null ? "" : $":{main}")} -->";
     }
 
+    // Beside a green: the tree its gate built and tested, and the queued heads it merged before the head
+    // (MergeQueue). Its own word, which no older harness reads as a verdict.
+    public static string GateStack(string sha, string tree, IReadOnlyList<(int Pr, string Sha)> ahead)
+    {
+        return $"<!-- harness:gate:stack:{sha}:{tree}:{(ahead.Count == 0 ? "-" : Ahead(ahead))} -->";
+    }
+
+    // Queued heads as a gate item and a stack marker carry them: `pr-sha,pr-sha`.
+    public static string Ahead(IEnumerable<(int Pr, string Sha)> ahead)
+    {
+        return string.Join(',', ahead.Select(a => $"{a.Pr}-{a.Sha}"));
+    }
+
+    public static IReadOnlyList<(int Pr, string Sha)> Ahead(string? text)
+    {
+        if (string.IsNullOrEmpty(text) || text == "-") return [];
+        return [.. text.Split(',').Select(a => a.Split('-')).Where(p => p.Length == 2 && int.TryParse(p[0], out _) && Regex.IsMatch(p[1], "^[0-9a-f]+$"))
+            .Select(p => (int.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture), p[1]))];
+    }
+
+    // The stack of the head's standing green, written in the same verdict as the green GatedOn reads:
+    // its tree and the heads merged before it; null with no green standing, or one that wrote none. A
+    // lapse takes it with the green.
+    public static (string Tree, IReadOnlyList<(int Pr, string Sha)> Ahead)? StackOf(IEnumerable<string> bodies, string sha)
+    {
+        (string, IReadOnlyList<(int, string)>)? stack = null;
+        var green = false;
+        foreach (var body in bodies)
+        {
+            foreach (Match m in GateMatches(body))
+            {
+                if (m.Groups[2].Value != sha) continue;
+                if (m.Groups[1].Value == "lapsed")
+                {
+                    (green, stack) = (false, null);
+                }
+                else if (m.Groups[1].Value == "green" && !green)
+                {
+                    green = true;
+                    var own = Regex.Matches(body, @"^<!-- harness:gate:stack:([0-9a-f]+):([0-9a-f]+):([0-9a-f,\-]+) -->[ \t]*\r?$", RegexOptions.Multiline)
+                        .FirstOrDefault(s => s.Groups[1].Value == sha);
+                    stack = own is null ? null : (own.Groups[2].Value, Ahead(own.Groups[3].Value));
+                }
+            }
+        }
+        return stack;
+    }
+
     // A green whose main has since changed what the head changes or builds on: no verdict stands at
     // the head, and it is gated again before it merges.
     public static string GateLapsed(string sha, string main)
