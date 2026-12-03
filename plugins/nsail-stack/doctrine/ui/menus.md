@@ -14,7 +14,7 @@ mechanism these rows are modelled on is [actions.md](actions.md).
 | Component | Is |
 |---|---|
 | `NsMenu` | the menu: a trigger (`Icon` or `Content`, named by `Label`, sized by `Size`, `Disabled` when its list has nothing to say yet) and a body |
-| `NsMenuItem` | a row — an `ActionItem`, so a row is a link (a page, or an address) or a command and nothing new is modelled |
+| `NsMenuItem` | a row — an `ActionItem`, so a row is a link (a page, or an address) or a command and nothing new is modelled; an item that carries a `View` draws no row, since a row cannot draw in place ([actions.md](actions.md)) |
 | `NsMenuBlock` | what the menu *says* rather than offers: an identity header, fine print at the foot — or the field it holds, a menu's own search |
 | `NsMenuDivider` | the rule between two families of rows, for a list whose separation position cannot draw — the toolbar's kebab emits it where `ActionItem.Group` changes ([actions.md](actions.md)) |
 
