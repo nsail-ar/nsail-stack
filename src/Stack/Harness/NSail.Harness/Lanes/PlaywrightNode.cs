@@ -7,7 +7,7 @@ using System.Globalization;
 namespace NSail.Harness.Lanes;
 
 // The node a lane's Playwright drives its browser through: the machine's own, the one on the lane's PATH,
-// never the one the library bundles beside it (`bin/.playwright/node`). That one is linked against
+// rather than the one the library bundles beside it (`bin/.playwright/node`). That one is linked against
 // libatomic.so.1, which a minimal Linux image lacks and only root installs, so it fails on every slot
 // of such a box while Chromium itself starts; the machine's node already runs every npm step there.
 // One the lane's Variables name stays, and one older than Playwright accepts is not lent.

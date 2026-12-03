@@ -14,7 +14,8 @@ namespace NSail.Harness.Lanes;
 // keeps the last verdict one that launched gave. A launch that fails has the same library's CLI bring the
 // Chromium revision it wants, as the seat, as a suite does on its first run, and launches once more: a
 // Playwright bump leaves the seat's cache a revision behind, and a held slot never runs that suite. It
-// never installs system libraries: those need root, a hand's step.
+// never installs system libraries: those need root, a hand's step. The seat's environment carries the node
+// Playwright drives through, the machine's (PlaywrightNode), as a suite's does.
 public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func<CancellationToken, Task<IDictionary<string, string>>> seatEnv, Func<string?> runAs, ILogger log)
 {
     // How a check runs a command: the file, its arguments, its folder, its environment, account and time limit.
