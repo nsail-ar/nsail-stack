@@ -21,6 +21,27 @@ public class ReleaseBranchTests
         Assert.Equal(["NSail.Shop.E2E.WhatsAppPlanTests.With_WhatsApp_in_the_plan", "NSail.Shop.E2E.ToolBarTests.Reads_whole"], ReleaseJob.FailedIn(output));
     }
 
+    // The first red is the story's body: the analysis rewrites it, quoting the red under its request,
+    // and the marker does not survive the quote.
+    [Fact]
+    public void ARedQuotedInARewrittenBodyStillNamesItsTests()
+    {
+        var body = """
+            ## Summary
+
+            Optical's release suite went red.
+
+            ### Original request
+
+            > **Optical**'s suite went red on `28b7a0ae` (main's head).
+            >
+            > Failed NSail.Optical.E2E.SettlementAsideWidthTests.On_a_phone_the_Cobro_fills_the_screen_one_field_per_row [17 s]
+            > Failed NSail.Optical.E2E.JobCardEyesLineUpTests.The_eyes_share_rows(width: 1920) [21 s]
+            """;
+
+        Assert.Equal(["NSail.Optical.E2E.SettlementAsideWidthTests.On_a_phone_the_Cobro_fills_the_screen_one_field_per_row", "NSail.Optical.E2E.JobCardEyesLineUpTests.The_eyes_share_rows"], ReleaseJob.FailedIn(body));
+    }
+
     [Fact]
     public void TheMarkerWinsOverTheLinesAroundIt()
     {

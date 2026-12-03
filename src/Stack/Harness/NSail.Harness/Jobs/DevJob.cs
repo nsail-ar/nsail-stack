@@ -106,6 +106,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         await dossier.WriteStory(n, voyage, ct);
         await dossier.WritePrs(n, voyage, ct);
         var env = await ctx.LaneEnv(axe, Item, Step, ct);
+        if (!home) Beside(env, dir, voyage);
         await using (var w = new StreamWriter(logPath, append: true) { AutoFlush = true })
         {
             await w.WriteLineAsync($"== {ctx.Names.Ref(n)} {title} — {model} on {ctx.Options.Machine} slot {slot}, voyage {tries + 1}");
@@ -185,6 +186,18 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var open = (await ctx.Repos.PrsOf(n, "open", ct)).Select(p => p.Repo).Distinct().ToList();
         if (open.Count == 1) return ctx.Repos.Of(open[0]);
         return open.Count > 1 ? ctx.Repo : await ctx.Repos.RoutedBy(n, labels, ct);
+    }
+
+    // A voyage in another repository than the default gets the default's checkout of this slot, at its
+    // main, and a folder for packages packed from its own tree: a change there is proved against the
+    // default repository's own tests before it is offered. The next voyage's Prepare resets that
+    // checkout, and nothing in it is delivered.
+    internal static void Beside(IDictionary<string, string> env, string home, string voyage)
+    {
+        var feed = Path.Combine(voyage, "feed");
+        Directory.CreateDirectory(feed);
+        env["HARNESS_HOME_CHECKOUT"] = home;
+        env["HARNESS_LOCAL_FEED"] = feed;
     }
 
     // The dossier never rides a commit: the clone's own exclude list hides it, in whatever repository.
