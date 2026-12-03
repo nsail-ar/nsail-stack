@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
-using System.Globalization;
 using System.Linq.Expressions;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -77,8 +76,9 @@ public static class SearchKeys
     /// <summary>Keeps the rows whose key holds the term. A name term asks the words column for
     /// every word of it, in any order; a number term (digits and separators alone) asks the
     /// numbers column for those digits as a whole number — the words column where the entity
-    /// declared no numbers. A blank term keeps every row. <typeparamref name="T"/> is the entity that declared
-    /// the key, before any projection.</summary>
+    /// declared no numbers. A blank term keeps every row; an entity with no key throws whatever
+    /// the term. <typeparamref name="T"/> is the entity that declared the key, before any
+    /// projection.</summary>
     public static IQueryable<T> Search<T>(this IQueryable<T> query, string? term)
         where T : class
     {
@@ -341,11 +341,10 @@ public static class SearchKeys
     static (string From, string To) FoldTable()
     {
         var pairs = Fold.OrderBy(pair => pair.Key).ToArray();
-        var marks = Marks.Order();
 
         return (
-            string.Concat(pairs.Select(pair => pair.Key.ToString(CultureInfo.InvariantCulture)).Concat(marks.Select(mark => mark.ToString(CultureInfo.InvariantCulture)))),
-            string.Concat(pairs.Select(pair => pair.Value.ToString(CultureInfo.InvariantCulture))));
+            new string([.. pairs.Select(pair => pair.Key), .. Marks.Order()]),
+            new string([.. pairs.Select(pair => pair.Value)]));
     }
 
     sealed class RootFinder : ExpressionVisitor

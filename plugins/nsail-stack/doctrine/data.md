@@ -31,7 +31,7 @@ Infrastructure only. No domain entities, no shared DbContext type.
 |---|---|
 | `IDbContextSetup` | Kit/app registers EF model configuration |
 | `Setup.AddDbContextSetup<T>` | Registers a kit's `IDbContextSetup` in DI |
-| `DbContextExtensions.ApplySetups` | Applies `IDbContextSetup` instances to a `ModelBuilder`, then the Stack's own three tables (seed history, tenant state, declared features) and the model-wide rules (row version, collation, personal-data comment, tenant column, org filter) |
+| `DbContextExtensions.ApplySetups` | Applies `IDbContextSetup` instances to a `ModelBuilder`, then the Stack's own three tables (seed history, tenant state, declared features) and the model-wide rules (search keys, row version, collation, personal-data comment, tenant column, org filter) |
 | `DbContextExtensions.ApplyTenancy` | What a product's context states in `ConfigureConventions` — see Tenancy |
 | `DbContextExtensions.SetDefaultDbContext<T>` | `DbContext` resolves to the scope's registered `T` (one instance) for handler injection |
 | `Setup.AddDataAccess<T>` | The tenancy seam plus the app's context — what a host calls instead of `AddDbContext` |
@@ -169,6 +169,10 @@ forget, and nobody may forget this one. Deliberate consequences:
 - **Allowed on any property, demanded on text.** A date of birth identifies a person as plainly
   as a name does and declares itself the same way; the sweep insists only where it cannot judge
   for itself, which is every `string`.
+- **A search key's columns are the one exception** (Indexes, rule 3): shadow properties with no
+  property to wear either attribute, and no comment. They hold the declared columns folded, and
+  the database recomputes them from those columns on every write, so whatever fakes the sources
+  fakes the key. The sweep skips them by `SearchKeys.IsKey(property)`.
 
 **Dates split by meaning** — three shapes, each with its own storage:
 
@@ -840,9 +844,11 @@ The index audit's rules; every new entity answers to them before its migration l
    `LIKE '%term%'`, which btree cannot serve — and under the nondeterministic collation nothing
    can. A search that has to scale declares a **search key** (`HasSearchKey` in the kit's
    setup, `query.Search(term)` in the handler); the rest keep `Contains`.
-   - The key is a **stored generated column**: the declared text columns joined and folded
-     (lowercase, accents out, one table shared with the term's fold), deterministic, with no
-     collation. The database computes it on every write from any door — handler, mapper, seed
+   - The key is a **stored generated column**: the declared text columns joined and folded,
+     deterministic, with no collation. The fold reads the value decomposed (NFD) and drops the
+     marks, lowers every letter, takes the stroked ones (ø, ł, đ) to their base and expands ß, æ
+     and œ — what the collation equated, «Ødegård» and «odegard» alike, through one table the
+     term's fold shares. The database computes it on every write from any door — handler, mapper, seed
      SQL, import — and for every existing row when the migration adds it, so nothing backfills
      by hand and no handler assigns it.
    - Number columns (a document, a CUIT, a phone) go to a second generated column of their
@@ -851,6 +857,8 @@ The index audit's rules; every new entity answers to them before its migration l
      with a letter in it is a name and asks only the words, every word, in any order — so
      «Óptica 9 de Julio» never matches a number holding a 9. One column per term, never an OR
      across both: the planner answers that OR by reading the tenant's whole slice of the index.
+     An entity that declares no number columns asks the words for a number term, as text.
+   - `Search` on an entity with no key throws when the query is built, blank term or not.
    - Both columns share one GIN index (`gin_trgm_ops`) the tenant leads (rule 9), which is why
      a declared key brings `btree_gin` beside `pg_trgm`. The tenant and org filters apply to
      `Search` as to any query.

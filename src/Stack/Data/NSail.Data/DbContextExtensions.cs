@@ -19,10 +19,10 @@ public static class DbContextExtensions
 {
     /// <summary>Applies every kit's model configuration, the Stack's own three tables — the seed
     /// history, the tenant state and the keys this build declares — the search keys entities
-    /// declared (<see cref="SearchKeys"/>), and then the five rules the Stack sets over the whole model: the row version, the case-insensitive
-    /// collation, the personal-data comment each declaration carries to its column, the tenant
-    /// column with the filter that rides it, and the org filter over what
-    /// the map classifies as having happened at a branch. The context is a parameter because
+    /// declared (<see cref="SearchKeys"/>), and then the five rules the Stack sets over the whole
+    /// model: the row version, the case-insensitive collation, the personal-data comment each
+    /// declaration carries to its column, the tenant column with the filter that rides it, and
+    /// the org filter over what the map classifies as having happened at a branch. The context is a parameter because
     /// both filters have to reach the scope of whichever context runs the query — see
     /// <see cref="ITenanted"/> and <see cref="IHasOrgScope"/>.</summary>
     public static void ApplySetups<TDbContext>(
