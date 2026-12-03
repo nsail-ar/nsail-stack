@@ -134,11 +134,14 @@ public sealed class NsTimeGridClickTests : BunitContext
             builder.CloseComponent();
         });
 
-        // bUnit dispatches no click to an element with no handler, so the inert face is read
-        // off its markup: the stop the browser honours is what keeps the column from hearing it.
+        // The inert face has no handler of its own: its stop ends the bubble before the column's,
+        // the only handler on the way, so the dispatch finds none to call.
         if (face == "inert")
         {
-            Assert.True(cut.Find(".ns-time-block").HasAttribute("blazor:onclick:stopPropagation"));
+            var block = cut.Find(".ns-time-block");
+
+            await Assert.ThrowsAsync<MissingEventHandlerException>(() => cut.InvokeAsync(() => block.Click(Pointer)));
+            Assert.Empty(_reported);
             return;
         }
 
@@ -187,6 +190,26 @@ public sealed class NsTimeGridClickTests : BunitContext
         await Click(cut, selector);
 
         Assert.Equal([new DateTime(2026, 12, 3, 6, 0, 0)], _reported);
+    }
+
+    /// <summary>A grid moved to another range reports the dates it shows now, in every column.</summary>
+    [Fact]
+    public async Task ANewRange_IsReportedInItsOwnDates()
+    {
+        Measures(0.25);
+
+        var cut = Grid();
+
+        var week = Thursday.AddDays(7);
+
+        cut.Render(p => p.Add(x => x.From, week).Add(x => x.To, week.AddDays(1)));
+
+        await Click(cut, ".ns-time-grid-column");
+        await Click(cut, ".ns-time-grid-column", 1);
+
+        Assert.Equal(
+            [new DateTime(2026, 12, 10, 6, 0, 0), new DateTime(2026, 12, 11, 6, 0, 0)],
+            _reported);
     }
 
     [Fact]

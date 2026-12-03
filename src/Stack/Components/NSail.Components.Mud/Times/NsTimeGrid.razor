@@ -60,9 +60,14 @@
             </div>
 
             <div class="d-flex flex-1">
-                @foreach (var date in _dates)
+                @for (var i = 0; i < _dates.Count; i++)
                 {
-                    <div class="@GetColumnClasses(date) ns-time-grid-column" @ref="_columns[date]" @onclick="ColumnClick(date)">
+                    var index = i;
+                    var date = _dates[index];
+                    @* Captured by position: Blazor runs a @ref's capture only when the element is
+                       inserted, and a new range keeps the same column elements, so a capture by
+                       date would hold the dates the columns were first built with. *@
+                    <div class="@GetColumnClasses(date) ns-time-grid-column" @ref="_columns[index]" @onclick="ColumnClick(index, date)">
                         @* The column's own wash, drawn before anything else in it: a day that
                            qualifies as a whole is the column, never a block spanning it — a
                            block would be handed a lane, would be swept into whatever the
@@ -116,7 +121,7 @@
     static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
 
     List<DateOnly> _dates = [];
-    readonly Dictionary<DateOnly, ElementReference> _columns = [];
+    readonly Dictionary<int, ElementReference> _columns = [];
     ElementReference _scroll;
     System.Threading.Timer? _timer;
     DateTime? _given;
@@ -254,19 +259,19 @@
     }
 
     // No delegate when nobody listens, so a grid without OnClickAt wires no handler at all.
-    EventCallback<MouseEventArgs> ColumnClick(DateOnly date)
+    EventCallback<MouseEventArgs> ColumnClick(int index, DateOnly date)
     {
         if (!OnClickAt.HasDelegate)
         {
             return default;
         }
 
-        return EventCallback.Factory.Create<MouseEventArgs>(this, e => ClickAt(date, e));
+        return EventCallback.Factory.Create<MouseEventArgs>(this, e => ClickAt(index, date, e));
     }
 
-    async Task ClickAt(DateOnly date, MouseEventArgs e)
+    async Task ClickAt(int index, DateOnly date, MouseEventArgs e)
     {
-        if (await FractionAt(date, e) is not { } fraction)
+        if (await FractionAt(index, e) is not { } fraction)
         {
             return;
         }
@@ -280,9 +285,9 @@
 
     // Detail is the click count, zero for an activation with no pointer behind it; measuring
     // one would report midnight as if somebody had aimed there.
-    async Task<double?> FractionAt(DateOnly date, MouseEventArgs e)
+    async Task<double?> FractionAt(int index, MouseEventArgs e)
     {
-        if (e.Detail <= 0 || !_columns.TryGetValue(date, out var column))
+        if (e.Detail <= 0 || !_columns.TryGetValue(index, out var column))
         {
             return null;
         }
