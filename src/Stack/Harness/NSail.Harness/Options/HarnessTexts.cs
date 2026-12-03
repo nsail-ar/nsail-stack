@@ -36,7 +36,7 @@ public sealed class HarnessTexts
     public string Merged { get; set; } = "Merged: PR #{pr} — {title}";
     public string Approved { get; set; } = "Clean read: PR #{pr} waits for a hand's merge";
     public string ApprovedHeld { get; set; } = "Clean read: PR #{pr} waits for {product}'s release";
-    public string MergeHeld { get; set; } = "PR #{pr} read clean. {product}'s release is red, and until its cut ships nothing merges but its fix: this one lands by itself then.";
+    public string MergeHeld { get; set; } = "PR #{pr} read clean. {product}'s release is red, and until its cut ships nothing merges but its fix (and a green Stack pin): this one lands by itself then.";
     public string ApprovedLapsed { get; set; } = "Clean read: PR #{pr} is gated again on today's main";
     public string MergeLapsed { get; set; } = "PR #{pr} read clean. `main` moved under its gate, in what the PR changes or builds on: it is gated again on today's `main` and lands by itself when green.";
     public string StillOpen { get; set; } = "Still open for this story: {prs}. Back to **Ready** instead of Merged: the story rides main only when none is left.";
