@@ -306,6 +306,25 @@ jobs:
             echo "nsail#$N — nsail-stack PR #$PR merged, $REST still open: back to Ready, not Merged"
             exit 0
           fi
+          # A story that names another area beside area:stack has two halves, the Stack's first
+          # (the Harness's RepositorySet.RoutedBy): its nsail half follows, PR or no PR yet, until
+          # a PR of it merged in nsail. Unreadable labels or PRs go to Merged, loudly.
+          AREAS=$(gh issue view "$N" -R "$Q" --json labels --jq '[.labels[].name | select(startswith("area:"))] | length') \
+            || { echo "::warning::nsail#$N — its labels were unreadable after the merge; it goes to Merged"; AREAS=1; }
+          HOME_MERGED=$( set -o pipefail; gh pr list -R "$Q" --search "$N in:title" --state merged --json title \
+            | jq --arg n "$N" 'map(select(.title | test("^nsail#" + $n + ": "))) | length') \
+            || { echo "::warning::nsail#$N — its nsail PRs were unreadable after the merge; it goes to Merged"; HOME_MERGED=1; }
+          if [ "$AREAS" -gt 1 ] && [ "$HOME_MERGED" -eq 0 ]; then
+            gh issue comment "$N" -R "$Q" --body "Mergeado en nsail-stack: PR #$PR — $TITLE
+
+          Esta era una mitad: la otra se construye en nsail. Vuelve a **Ready** en vez de Merged: la story anda sobre main sólo cuando las dos mitades mergearon.
+
+          — Vigía (QA)"
+            gh issue edit "$N" -R "$Q" --remove-label claimed --remove-label review 2>/dev/null || true
+            stage "$N" Ready
+            echo "nsail#$N — nsail-stack PR #$PR merged, the nsail half follows: back to Ready, not Merged"
+            exit 0
+          fi
           stage "$N" Merged
           gh issue comment "$N" -R "$Q" --body "Mergeado en nsail-stack: PR #$PR — $TITLE
 
