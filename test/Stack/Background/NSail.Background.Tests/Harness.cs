@@ -250,6 +250,16 @@ static class Harness
     /// moved proves as little here as it does about a cadence.</summary>
     public static async Task Run(ServiceProvider provider, Func<bool> reached)
     {
+        var met = await Until(provider, reached);
+
+        Assert.True(met, $"the instruments did not reach the expected reading within {_bound.TotalSeconds} seconds.");
+    }
+
+    /// <summary>The same bounded start-and-stop without its verdict: whether the reading was
+    /// reached before the stop. For a test whose own assertions say more about a miss than the
+    /// bound can — a starved pool's logged error, a count short of its target.</summary>
+    public static async Task<bool> Until(ServiceProvider provider, Func<bool> reached)
+    {
         var runner = Runner(provider);
 
         await runner.StartAsync(CancellationToken.None);
@@ -265,7 +275,7 @@ static class Harness
 
         await runner.StopAsync(CancellationToken.None);
 
-        Assert.True(met, $"the instruments did not reach the expected reading within {_bound.TotalSeconds} seconds.");
+        return met;
     }
 
     /// <summary>The same bounded start-and-stop, until the job's passes are counted. A job files
@@ -273,8 +283,21 @@ static class Harness
     /// and a pass the stop catches still running is abandoned and counted nowhere — the runner's
     /// contract, not the subject of a test that asserts what was counted. Such a test waits for
     /// the count.</summary>
-    public static Task Run(ServiceProvider provider, Meters meters, string job, int passes)
+    public static async Task Run(ServiceProvider provider, Meters meters, string job, int passes)
     {
-        return Run(provider, () => meters.Passes(job, BackgroundJobMetrics.Succeeded) + meters.Passes(job, BackgroundJobMetrics.Failed) >= passes);
+        var met = await Until(provider, meters, job, passes);
+
+        Assert.True(met, $"{Counted(meters, job)} of {passes} passes of {job} were counted within {_bound.TotalSeconds} seconds.");
+    }
+
+    /// <summary>The counted-passes wait without its verdict, as <see cref="Until(ServiceProvider, Func{bool})"/>.</summary>
+    public static Task<bool> Until(ServiceProvider provider, Meters meters, string job, int passes)
+    {
+        return Until(provider, () => Counted(meters, job) >= passes);
+    }
+
+    static int Counted(Meters meters, string job)
+    {
+        return meters.Passes(job, BackgroundJobMetrics.Succeeded) + meters.Passes(job, BackgroundJobMetrics.Failed);
     }
 }
