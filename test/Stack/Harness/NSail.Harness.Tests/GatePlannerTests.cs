@@ -16,6 +16,32 @@ public class GatePlannerTests
         return SampleWorkers.Plan(f.Build(), WithGate).Items.Select(i => i.ToString()).ToList();
     }
 
+    // The merge queue: a queued head is gated on the queued heads before it, and lands after them.
+    [Fact]
+    public void AQueuedHeadIsGatedOnTheQueueBeforeItAndARedOneLeavesIt()
+    {
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "approved", sha: "a10", gate: CiState.Green, queued: true)
+            .Story(2, "In-Progress").Pr(2, 20, sha: "a20", gate: CiState.Red, queued: true)
+            .Story(3, "In-Progress").Pr(3, 30, sha: "a30", queued: true)
+            .Story(4, "In-Progress").Pr(4, 40, sha: "a40");
+
+        var plan = SampleWorkers.Plan(f.Build(), WithGate);
+
+        Assert.Equal("10-a10", Assert.Single(plan.Items, i => i.Pr == 30).Ahead);
+        Assert.Null(Assert.Single(plan.Items, i => i.Pr == 40).Ahead);
+    }
+
+    [Fact]
+    public void AnApprovedGreenHeadWaitsForTheQueueBeforeIt()
+    {
+        var first = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "approved", gate: CiState.Green, queued: true);
+        var behind = new Fixture().Story(1, "In-Progress").Pr(1, 10, sha: "a10", gate: null, queued: true)
+            .Story(2, "In-Progress").Pr(2, 20, word: "approved", gate: CiState.Green, queued: true);
+
+        Assert.Contains("review PR #10 (story #1)", Lines(first));
+        Assert.DoesNotContain("review PR #20 (story #2)", Lines(behind));
+    }
+
     [Fact]
     public void AHeadWithNoGateIsGatedWhateverActionsSays()
     {

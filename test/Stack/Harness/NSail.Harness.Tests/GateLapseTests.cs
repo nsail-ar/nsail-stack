@@ -131,9 +131,89 @@ public sealed class GateLapseTests : IDisposable
         Assert.Equal([7], repo.Merges);
     }
 
+    [Fact]
+    public void AStackRidesBesideItsGreenAndGoesWithItsLapse()
+    {
+        string[] green = [Markers.Gate(true, "abc", "111"), Markers.GateStack("abc", "fee", [(6, "a6"), (9, "b9")])];
+
+        var stack = Markers.StackOf(green, "abc");
+
+        Assert.Equal("fee", stack?.Tree);
+        Assert.Equal([(6, "a6"), (9, "b9")], stack?.Ahead);
+        Assert.Equal(CiState.Green, Markers.GateAt(green, "abc"));
+        Assert.Null(Markers.StackOf([.. green, Markers.GateLapsed("abc", "222")], "abc"));
+        Assert.Empty(Markers.StackOf([Markers.Gate(true, "abc", "111"), Markers.GateStack("abc", "fee", [])], "abc")!.Value.Ahead);
+        Assert.Empty(Markers.Ahead("-"));
+        Assert.Equal("6-a6,9-b9", Markers.Ahead([(6, "a6"), (9, "b9")]));
+    }
+
+    // A head approved and green on the queue: the heads before it, then main as it stood.
+    async Task<(ReviewJob Job, Repo Repo, string Sha)> Queued(string mains, Func<string, string, Task<string>> tree)
+    {
+        var origin = await Origin();
+        var gated = await Head(origin);
+        var sha = await Work(origin, "src/Kit/Thing.cs");
+        var main = await Move(origin, mains);
+        var (job, repo, _, _) = Arrange(origin, sha, gated);
+        repo.Before.Add(Note(Markers.GateStack(sha, await tree(origin, main), [(6, "a6a6a6a6")])));
+        repo.Before.Add(Note($"read\n\n<!-- harness:review:approved:{sha} -->"));
+        return (job, repo, sha);
+    }
+
+    // The tree that landing the head on main makes.
+    static async Task<string> Landing(string origin, string head, string main)
+    {
+        await Shell.Git(origin, "checkout", "-q", "--detach", head);
+        await Shell.Git(origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "--no-edit", "-q", main);
+        var tree = (await Shell.Git(origin, "rev-parse", "HEAD^{tree}")).Trim();
+        await Shell.Git(origin, "checkout", "-q", "main");
+        return tree;
+    }
+
+    [Fact]
+    public async Task AStackedGreenLandsOnceTheHeadBeforeItLandedAsTheTreeItTested()
+    {
+        var (job, repo, _) = await Queued("src/Kit/More.cs", (origin, main) => Landing(origin, Branch, main));
+        repo.Others[6] = new PullRequest(6, "landed", false, "story/app-6", "a6a6a6a6", false);
+
+        await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.Equal([7], repo.Merges);
+        Assert.DoesNotContain(repo.Said, s => s.Body.Contains("harness:gate:lapsed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AStackedGreenWaitsWhileTheHeadBeforeItIsOpen()
+    {
+        var (job, repo, _) = await Queued("src/Kit/More.cs", (_, _) => Task.FromResult("feedfeed"));
+        repo.Others[6] = new PullRequest(6, "queued", true, "story/app-6", "a6a6a6a6", false);
+
+        var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.True(outcome.Idle);
+        Assert.Contains("waits for #6", outcome.Summary);
+        Assert.Empty(repo.Merges);
+        Assert.DoesNotContain(repo.Said, s => s.Body.Contains("harness:gate:lapsed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AStackThatTestedAnotherTreeLapsesWhereverMainMoved()
+    {
+        var (job, repo, sha) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
+        repo.Others[6] = new PullRequest(6, "closed", false, "story/app-6", "a6a6a6a6", false);
+
+        await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.Empty(repo.Merges);
+        Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
+    }
+
     sealed class Repo(string remote, string sha) : DevJobRunTests.FileRepository(remote)
     {
         public List<PrNote> Before { get; } = [];
+
+        // Other PRs as the provider reads them (the queued heads before this one).
+        public Dictionary<int, PullRequest> Others { get; } = [];
 
         public List<int> Merges { get; } = [];
 
@@ -146,12 +226,13 @@ public sealed class GateLapseTests : IDisposable
 
         public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
         {
+            if (Others.ContainsKey(pr)) return Task.FromResult<IReadOnlyList<PrNote>>([]);
             return Task.FromResult<IReadOnlyList<PrNote>>([.. Before, .. Said.Select(s => new PrNote(DateTimeOffset.UtcNow, s.Body, "bot"))]);
         }
 
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
-            return Task.FromResult(new PullRequest(number, "a story", true, Branch, sha, false));
+            return Task.FromResult(Others.TryGetValue(number, out var other) ? other : new PullRequest(number, "a story", true, Branch, sha, false));
         }
 
         public override Task Merge(int pr, string sha, CancellationToken ct = default)

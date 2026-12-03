@@ -45,6 +45,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             && ctx.Markers.ReviewAt(ctx.Markers.Bodies(await ctx.Repo.Thread(prNumber, ct), await ctx.Repo.Login(ct)), sha) == "approved"
             && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
+            if (await Behind(prNumber, sha, ct) is { } ahead) return new JobOutcome($"approved — waits for #{ahead}, ahead in the merge queue", Idle: true);
             if (await Lapsed(prNumber, sha, () => ctx.Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"approved — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
             return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct, pr.Base)).Outcome(null);
         }
@@ -157,7 +158,10 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         }
 
         // A green that lapsed stands as an approval: the head is gated again and lands with no second read.
-        var moved = kind == "clean" && Step.Worker.Merge && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
+        // One stacked on a queued head still open waits for it the same way, gated on nothing new.
+        var behind = kind == "clean" && Step.Worker.Merge && n is not null ? await Behind(prNumber, sha, ct) : null;
+        var moved = behind is null && kind == "clean" && Step.Worker.Merge && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
+        moved ??= behind is { } b ? $"#{b}" : null;
         // The marker counts rounds; the body is what people read.
         var body = ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd() + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || moved is not null) ? "approved" : kind, sha);
         await ctx.Repo.Comment(prNumber, body);
@@ -201,6 +205,11 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         {
             await ctx.Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
             return new Ending("clean — approved, a hand merges", "Approved");
+        }
+        if (behind is { } queuedAhead)
+        {
+            await ctx.Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
+            return new Ending($"clean — approved, waits for #{queuedAhead}, ahead in the merge queue", "Approved");
         }
         if (moved is not null)
         {
@@ -255,6 +264,24 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return new Ending("landed", "Clean");
     }
 
+    // The first queued head the standing green was stacked on that is still open at the head the gate
+    // merged: this one lands after it (MergeQueue). One gone, or moved on, is no wait — the tree tells.
+    async Task<int?> Behind(int pr, string sha, CancellationToken ct)
+    {
+        if (!ctx.Options.Gate || !ctx.Repos.IsDefault(ctx.Repo.Name)) return null;
+        var bodies = ctx.Markers.Bodies(await ctx.Repo.Thread(pr, ct), await ctx.Repo.Login(ct));
+        if (Markers.StackOf(bodies, sha) is not { Ahead.Count: > 0 } stack) return null;
+        foreach (var (number, head) in stack.Ahead)
+        {
+            var ahead = await ctx.Repo.Pr(number, ct);
+            if (!ahead.Open || ahead.HeadSha != head) continue;
+            // A red one lands no more at that head: it is no wait.
+            var thread = ctx.Markers.Bodies(await ctx.Repo.Thread(number, ct), await ctx.Repo.Login(ct));
+            if (Markers.GateAt(thread, head) != CiState.Red) return number;
+        }
+        return null;
+    }
+
     // A green is of the base its gate merged: the default branch, or the release branch a red
     // release's fix goes into. Before a merge, when that branch has since changed a project the head
     // changes or builds on (or the head one that change builds on), the green has lapsed: said on the
@@ -265,16 +292,26 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         if (!ctx.Options.Gate || !ctx.Repos.IsDefault(ctx.Repo.Name) || ctx.Builder is not { } builder) return null;
         var bodies = ctx.Markers.Bodies(await ctx.Repo.Thread(pr, ct), await ctx.Repo.Login(ct));
         if (Markers.GatedOn(bodies, sha) is not { } gated) return null;
+        var stack = Markers.StackOf(bodies, sha);
         var onto = (await ctx.Repo.Pr(pr, ct)).Base;
         var dir = await checkout();
         var main = await ctx.Workspace.RemoteTip(dir, onto.Length == 0 ? null : onto);
-        if (main == gated) return null;
+        // A stacked green is of more than main: its heads must land first, or it is gated again.
+        if (main == gated && stack is not { Ahead.Count: > 0 }) return null;
 
         await Shell.Git(dir, "checkout", "-q", "--detach", "-f", sha);
         bool? meets = null;
         if ((await Shell.Run("git", ["merge", "--no-edit", "-q", main], dir, ct: ct)).ExitCode == 0)
         {
-            meets = await builder.Meets(dir, gated, main, ct);
+            // The tree it would land is the tree its gate tested: the green stands, whatever moved. A
+            // stack that tested other heads beside it lapses unless it is that tree.
+            var tree = await Shell.Git(dir, "rev-parse", "HEAD^{tree}");
+            meets = stack switch
+            {
+                { Tree: var tested } when tested == tree => false,
+                { Ahead.Count: > 0 } => true,
+                _ => await builder.Meets(dir, gated, main, ct),
+            };
         }
         else
         {
