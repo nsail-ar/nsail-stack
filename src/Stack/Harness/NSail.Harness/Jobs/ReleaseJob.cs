@@ -465,8 +465,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             return null;
         }
         // Only the harness's own reds name what a run here must pass: another runner's list is its own.
+        // The first red is the story's body, which the analysis rewrites quoting it: its `Failed` lines
+        // stand there when its marker is gone.
         var failed = (await ctx.Board.Comments(red, ct)).Where(c => c.Body.Contains(FailedMarker, StringComparison.Ordinal))
-            .OrderBy(c => c.At).Select(c => FailedIn(c.Body)).LastOrDefault(f => f.Count > 0);
+            .OrderBy(c => c.At).Select(c => FailedIn(c.Body)).LastOrDefault(f => f.Count > 0)
+            ?? (FailedIn((await ctx.Board.Story(red, ct)).Body) is { Count: > 0 } first ? first : null);
         if (failed is null)
         {
             await w.WriteLineAsync($"#{red} names no failed tests — the whole suite on main's head");
@@ -479,7 +482,9 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         // The story's fix on main past the branch: its own merges (a squash names its PR at the end of
         // its subject) and the commits its analysis named as already holding its work.
         var prs = (await ctx.Repo.PrsOf(red, "merged", ct)).Select(pr => pr.Number).ToList();
+        // A fix merged in a pinned repository lands on main as the commit that moved the pin.
         var named = ctx.Markers.FixOf(await ctx.Board.Comments(red, ct), await ctx.Repo.Login(ct))?.Shas ?? [];
+        if (await ctx.Repos.LandingOf(red, ct) is { } landing && !named.Contains(landing.Sha)) named = [.. named, landing.Sha];
         var fixes = FixesIn(await Shell.Git(dir, "log", "--reverse", "--format=%H %s", $"{bas}..origin/main"), prs, named)
             .Where(s => !picked.Contains($"cherry picked from commit {s}", StringComparison.Ordinal)).ToList();
         if (fixes.Count == 0)
@@ -566,7 +571,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     internal const string FailedMarker = "<!-- harness:failed";
 
     // The failed tests a text names: the harness's own marker when it carries one, else the runner's
-    // `Failed <name>` lines; a theory's arguments are dropped, its name runs every case.
+    // `Failed <name>` lines, quoted or not; a theory's arguments are dropped, its name runs every case.
     internal static IReadOnlyList<string> FailedIn(string text)
     {
         var marker = text.IndexOf(FailedMarker, StringComparison.Ordinal);
@@ -601,6 +606,6 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         return string.Join('|', names.Select(n => $"FullyQualifiedName~{n}"));
     }
 
-    [GeneratedRegex(@"^\s*Failed ([\w.]+)", RegexOptions.Multiline)] private static partial Regex FailedLine();
+    [GeneratedRegex(@"^[\s>]*Failed ([\w.]+)", RegexOptions.Multiline)] private static partial Regex FailedLine();
     [GeneratedRegex(@"\(#(\d+)\)$")] private static partial Regex SquashOf();
 }
