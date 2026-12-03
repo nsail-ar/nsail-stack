@@ -3,6 +3,7 @@
 
 @namespace NSail.Components
 @using System.Globalization
+@using Microsoft.AspNetCore.Components.Web
 @using Microsoft.JSInterop
 @using NSail.Localization
 
@@ -61,7 +62,7 @@
             <div class="d-flex flex-1">
                 @foreach (var date in _dates)
                 {
-                    <div class="@GetColumnClasses(date) ns-time-grid-column">
+                    <div class="@GetColumnClasses(date) ns-time-grid-column" @ref="_columns[date]" @onclick="ColumnClick(date)">
                         @* The column's own wash, drawn before anything else in it: a day that
                            qualifies as a whole is the column, never a block spanning it — a
                            block would be handed a lane, would be swept into whatever the
@@ -113,6 +114,7 @@
     static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
 
     List<DateOnly> _dates = [];
+    readonly Dictionary<DateOnly, ElementReference> _columns = [];
     ElementReference _scroll;
     System.Threading.Timer? _timer;
     DateTime? _given;
@@ -179,6 +181,14 @@
     [Parameter]
     public IReadOnlyDictionary<DateOnly, NsTimeTint>? Tints { get; set; }
 
+    /// <summary>A click on a column's bare time, told the column's date plus the time of day
+    /// at the click's height, floored to the minute. A click a block takes never reaches it,
+    /// and neither does one the browser could not measure — a keyboard activation or a failed
+    /// read reports nothing rather than a guessed hour. The column stays no button and takes no
+    /// tab stop: a listener offers its own keyboard path to the same action.</summary>
+    [Parameter]
+    public EventCallback<DateTime> OnClickAt { get; set; }
+
     /// <summary>The blocks: NsTimeBlock elements carrying their own start and duration. The
     /// content renders once per column and each block places itself in the one it falls on,
     /// so a block outside the day range renders nowhere.</summary>
@@ -238,6 +248,52 @@
         _clock = DateTime.Now;
 
         StateHasChanged();
+    }
+
+    // No delegate when nobody listens, so a grid without OnClickAt wires no handler at all.
+    EventCallback<MouseEventArgs> ColumnClick(DateOnly date)
+    {
+        if (!OnClickAt.HasDelegate)
+        {
+            return default;
+        }
+
+        return EventCallback.Factory.Create<MouseEventArgs>(this, e => ClickAt(date, e));
+    }
+
+    async Task ClickAt(DateOnly date, MouseEventArgs e)
+    {
+        if (await FractionAt(date, e) is not { } fraction)
+        {
+            return;
+        }
+
+        var minutes = Math.Min(Math.Floor(fraction * HoursInDay * 60), HoursInDay * 60 - 1);
+
+        await OnClickAt.InvokeAsync(date.ToDateTime(TimeOnly.MinValue).AddMinutes(minutes));
+    }
+
+    // Detail is the click count, zero for an activation with no pointer behind it; measuring
+    // one would report midnight as if somebody had aimed there.
+    async Task<double?> FractionAt(DateOnly date, MouseEventArgs e)
+    {
+        if (e.Detail <= 0 || !_columns.TryGetValue(date, out var column))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await JS.InvokeAsync<double>("nsapp.fractionAt", column, e.ClientY);
+        }
+        catch (JSException)
+        {
+            return null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     string GetClasses()
