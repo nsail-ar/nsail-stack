@@ -656,10 +656,11 @@ the send's transaction — and inside a send that instance already has it, so
 `Database.BeginTransactionAsync` on the injected context throws (`TransactionAlreadyStarted`).
 Work that needs a transaction of its own takes a context of its own: a scope of its own
 ([messaging.md](messaging.md#the-ambient-unit-of-work)) or `IDbContextFactory<T>`, as
-`TenantBootstrap` does.
+`TenantBootstrap` does. A send that is an operation of its own — an item of a batch — goes
+through `Mediator.SendApart` (same section).
 
 **`SaveChanges` is not a commit.** The outermost in-process `Send` owns a transaction every
-nested send joins, so a handler's saves — its own and every nested handler's — are visible to
+nested send joins (one sent apart excepted), so a handler's saves — its own and every nested handler's — are visible to
 the rest of the operation at once and durable only when that outermost send returns. A handler
 writes and saves exactly where the work is, and never orders its steps to make a half-failure
 survivable. `SetDefaultDbContext<T>()` enlists the scope's context (`DbContextUnitOfWork` as

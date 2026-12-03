@@ -15,10 +15,13 @@ namespace NSail.Messaging.Runtime.UnitOfWork;
 // The ambient travels by AsyncLocal because that is the only channel a handler cannot forget to
 // pass: composing handlers send exactly as they did, and the cure lives once, here.
 //
-// It is deliberately not reachable from a handler: there is no ambient to inspect and no way to
-// suppress it. The one thing a handler may say about it is AfterCommit — work that must not race
-// the rows this operation has not committed yet, run strictly after the commit and never at all
-// after a rollback, which suppresses nothing.
+// It is deliberately not reachable from a handler: there is no ambient to inspect. A handler may
+// say two things about it. AfterCommit — work that must not race the rows this operation has not
+// committed yet, run strictly after the commit and never at all after a rollback. And
+// Mediator.SendApart — a send that is an operation of its own, for a batch whose items are
+// independent operations: it starts with no ambient on its flow, so it opens a scope and a
+// transaction of its own and commits where it returns. Everything else on the flow (session,
+// tenant, grant) still reaches it.
 static class AmbientUnitOfWork
 {
     static readonly AsyncLocal<Unit?> Current = new();
@@ -93,6 +96,12 @@ static class AmbientUnitOfWork
         return result;
     }
 
+    public static TTask Apart<TTask>(Func<TTask> start)
+        where TTask : Task
+    {
+        return Invoke(null, 0, start);
+    }
+
     static async Task<TResult> Join<TResult>(
         Unit ambient,
         string messageType,
@@ -120,7 +129,8 @@ static class AmbientUnitOfWork
     // the caller has not awaited — and a caller that starts two sends before awaiting either is
     // exactly the case the depth key exists to catch. Undoing the write at once is what keeps the
     // second send reading the depth it was really started at.
-    static Task<TResult> Invoke<TResult>(Unit? unit, int depth, Func<Task<TResult>> start)
+    static TTask Invoke<TTask>(Unit? unit, int depth, Func<TTask> start)
+        where TTask : Task
     {
         var previousUnit = Current.Value;
         var previousDepth = Depth.Value;

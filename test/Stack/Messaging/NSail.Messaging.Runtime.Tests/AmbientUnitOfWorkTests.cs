@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Microsoft.Extensions.DependencyInjection;
+using NSail.Messaging.Runtime.Context;
 using NSail.Messaging.Runtime.Pipelines;
 using NSail.Messaging.Runtime.Sending;
 using NSail.Messaging.Runtime.UnitOfWork;
@@ -329,6 +330,96 @@ public sealed class AmbientUnitOfWorkTests
         Assert.Equal(["begin", "commit", "after-commit"], log.Steps);
     }
 
+    // A batch whose items are independent operations: each item sent apart owns its scope and
+    // its transaction and stands on its own commit, whatever the batch does afterwards.
+    [Fact]
+    public async Task A_send_apart_stands_after_the_operation_it_was_sent_from_rolls_back()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+        var ledger = services.GetRequiredService<Ledger>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await Assert.ThrowsAsync<BusinessException>(
+                () => scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Batch { Item = new Watched(), FailAfter = true }));
+        }
+
+        Assert.Equal(["interceptor", "handler"], ledger.Entries);
+        Assert.Equal(["begin", "begin", "commit", "after the item", "rollback"], log.Steps);
+        Assert.Equal(2, log.Scopes.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task A_refused_send_apart_undoes_only_its_own_work_and_the_batch_carries_on()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+        var ledger = services.GetRequiredService<Ledger>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Batch { Item = new Watched { Refuse = true } });
+        }
+
+        Assert.Equal(["batch"], ledger.Entries);
+        Assert.Equal(["begin", "begin", "rollback", "item refused", "after the item", "commit"], log.Steps);
+    }
+
+    // The item's own commit is the one its registration waits for — unlike a nested send's,
+    // which waits for the outermost (A_nested_sends_registration_waits_for_the_outermost_commit).
+    [Fact]
+    public async Task A_send_aparts_registration_runs_after_its_own_commit()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Batch { Item = new Noticing() });
+        }
+
+        Assert.Equal(["begin", "begin", "commit", "after-commit", "after the item", "commit"], log.Steps);
+    }
+
+    [Fact]
+    public async Task A_send_apart_reads_the_headers_it_was_sent_with()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Mediator>().Send(
+                new Batch { Item = new Heard(), Headers = new Dictionary<string, string> { ["Correlation"] = "row-7" } });
+        }
+
+        Assert.Contains("heard row-7", log.Steps);
+    }
+
+    // Sending an item apart leaves the batch's own ambient where it was: the batch's next plain
+    // send, and everything nested in it, joins the batch.
+    [Fact]
+    public async Task A_plain_send_after_a_send_apart_still_joins_the_batch()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Batch { Item = new Inner(), ThenJoin = true });
+        }
+
+        Assert.Equal(4, log.Scopes.Count);
+        Assert.Equal(2, log.Scopes.Distinct().Count());
+        Assert.Equal(log.Scopes[0], log.Scopes[3]);
+    }
+
     static ServiceProvider Build()
     {
         var services = new ServiceCollection();
@@ -352,6 +443,8 @@ public sealed class AmbientUnitOfWorkTests
         services.AddScoped<ISender<Noticing>, InProcessSender<Noticing>>();
         services.AddScoped<ISender<Composing>, InProcessSender<Composing>>();
         services.AddScoped<ISender<Abandoned>, InProcessSender<Abandoned>>();
+        services.AddScoped<ISender<Batch>, InProcessSender<Batch>>();
+        services.AddScoped<ISender<Heard>, InProcessSender<Heard>>();
 
         services.AddScoped<IHandler<Outer>, OuterHandler>();
         services.AddScoped<IHandler<Inner>, InnerHandler>();
@@ -362,6 +455,8 @@ public sealed class AmbientUnitOfWorkTests
         services.AddScoped<IHandler<Noticing>, NoticingHandler>();
         services.AddScoped<IHandler<Composing>, ComposingHandler>();
         services.AddScoped<IHandler<Abandoned>, AbandonedHandler>();
+        services.AddScoped<IHandler<Batch>, BatchHandler>();
+        services.AddScoped<IHandler<Heard>, HeardHandler>();
 
         services.AddScoped<IInterceptor<Watched>, WatchingInterceptor>();
         services.AddScoped<IInterceptor<Counted, int>, CountingInterceptor>();
@@ -393,6 +488,19 @@ public sealed class AmbientUnitOfWorkTests
     {
         public bool Stop { get; init; }
     }
+
+    sealed record Batch : IMessage
+    {
+        public required IMessage Item { get; init; }
+
+        public IReadOnlyDictionary<string, string>? Headers { get; init; }
+
+        public bool FailAfter { get; init; }
+
+        public bool ThenJoin { get; init; }
+    }
+
+    sealed record Heard : IMessage;
 
     // The HTTP caller whose request is aborted while the operation runs.
     sealed class Caller : CancellationTokenSource;
@@ -654,6 +762,66 @@ public sealed class AmbientUnitOfWorkTests
             await _mediator.Send(new Noticing(), cancellationToken);
 
             _log.Step("after the nested send");
+        }
+    }
+
+    sealed class BatchHandler : IHandler<Batch>
+    {
+        readonly Mediator _mediator;
+        readonly ScopeMarker _marker;
+        readonly Book _book;
+        readonly Log _log;
+
+        public BatchHandler(Mediator mediator, ScopeMarker marker, Book book, Log log)
+        {
+            _mediator = mediator;
+            _marker = marker;
+            _book = book;
+            _log = log;
+        }
+
+        public async Task Handle(Batch message, CancellationToken cancellationToken = default)
+        {
+            _log.Add(_marker.Id);
+            _book.Write("batch");
+
+            try
+            {
+                await _mediator.SendApart(message.Item, message.Headers, cancellationToken);
+            }
+            catch (BusinessException)
+            {
+                _log.Step("item refused");
+            }
+
+            _log.Step("after the item");
+
+            if (message.ThenJoin)
+            {
+                await _mediator.Send(new Outer(), cancellationToken);
+            }
+
+            if (message.FailAfter)
+                throw new BusinessException(BusinessProblem.RuleViolation("Refused", "The batch says no after its item committed."));
+        }
+    }
+
+    sealed class HeardHandler : IHandler<Heard>
+    {
+        readonly MessageContextAccessor _context;
+        readonly Log _log;
+
+        public HeardHandler(MessageContextAccessor context, Log log)
+        {
+            _context = context;
+            _log = log;
+        }
+
+        public Task Handle(Heard message, CancellationToken cancellationToken = default)
+        {
+            _log.Step("heard " + _context.Context?.GetHeader("Correlation"));
+
+            return Task.CompletedTask;
         }
     }
 
