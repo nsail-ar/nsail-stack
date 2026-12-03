@@ -222,6 +222,16 @@ public sealed class NsTimeGridTintTests : BunitContext
             .Add(x => x.Tints, tints));
     }
 
+    /// <summary>A sticky head sticks only inside its parent's box, so the scroller must not
+    /// stretch the gutter and the day column to its bounded height; and the head cells and the
+    /// columns share a zero flex base, or the day names drift from their columns.</summary>
+    [Fact]
+    public void TheScroller_LetsItsChildrenGrowSoTheHeadStaysPinned()
+    {
+        Assert.Contains("align-items: flex-start", Rule(".ns-time-grid-scroll"), StringComparison.Ordinal);
+        Assert.Contains("flex-basis: 0%", Rule(".ns-time-grid-head > div,\n.ns-time-grid-column"), StringComparison.Ordinal);
+    }
+
     static IReadOnlyDictionary<DateOnly, NsTimeTint> Map(DateOnly date, string color)
     {
         return new Dictionary<DateOnly, NsTimeTint> { [date] = new(color) };
