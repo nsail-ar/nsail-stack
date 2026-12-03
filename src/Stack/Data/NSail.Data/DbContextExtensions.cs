@@ -18,8 +18,8 @@ namespace NSail.Data;
 public static class DbContextExtensions
 {
     /// <summary>Applies every kit's model configuration, the Stack's own three tables — the seed
-    /// history, the tenant state and the keys this build declares — and then
-    /// the five rules the Stack sets over the whole model: the row version, the case-insensitive
+    /// history, the tenant state and the keys this build declares — the search keys entities
+    /// declared (<see cref="SearchKeys"/>), and then the five rules the Stack sets over the whole model: the row version, the case-insensitive
     /// collation, the personal-data comment each declaration carries to its column, the tenant
     /// column with the filter that rides it, and the org filter over what
     /// the map classifies as having happened at a branch. The context is a parameter because
@@ -41,6 +41,7 @@ public static class DbContextExtensions
         ApplySeedHistory(modelBuilder);
         ApplyTenantState(modelBuilder);
         ApplyDeclaredFeatures(modelBuilder);
+        SearchKeys.Apply(modelBuilder);
         ApplyRowVersion(modelBuilder);
         ApplyCaseInsensitiveText(modelBuilder);
         ApplyPersonalData(modelBuilder);
@@ -175,7 +176,9 @@ public static class DbContextExtensions
     // Postgres compares text byte for byte, so every `search=` filter would stop matching
     // the moment a lowercase term met a capitalized name. The rule is set once over the
     // whole model instead of per query: a case- and accent-insensitive collation on every
-    // text column, so handlers keep writing plain Contains and no call site can forget.
+    // text column, so handlers keep writing plain Contains and no call site can forget. That
+    // Contains is an unanchored LIKE no index serves; an entity whose search has to scale declares
+    // a search key instead (SearchKeys), whose column stays deterministic so its index can.
     static void ApplyCaseInsensitiveText(ModelBuilder modelBuilder)
     {
         modelBuilder.HasCollation(
@@ -202,7 +205,8 @@ public static class DbContextExtensions
                     continue;
                 }
 
-                if (property.PropertyInfo?.IsDefined(typeof(CaseSensitiveAttribute), inherit: true) == true)
+                if (property.PropertyInfo?.IsDefined(typeof(CaseSensitiveAttribute), inherit: true) == true
+                    || SearchKeys.IsKey(property))
                 {
                     continue;
                 }
