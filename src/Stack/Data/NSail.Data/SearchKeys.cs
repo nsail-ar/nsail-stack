@@ -39,7 +39,18 @@ public static class SearchKeys
     // a wildcard.
     const string Escape = "\\";
 
+    // The letters the collation reads as one base letter and that no decomposition reaches.
+    const string Stroked = "ØøŁłĐđÐðĦħŦŧı";
+
+    const string StrokedBase = "oollddddhhtti";
+
+    // The collation expands these; translate() maps one character to one, so a replace() after it
+    // does, in both ends.
+    static readonly (string Letter, string Letters)[] Expansions = [("ß", "ss"), ("æ", "ae"), ("œ", "oe")];
+
     static readonly Dictionary<char, char> Fold = BuildFold();
+
+    static readonly HashSet<char> Marks = BuildMarks();
 
     /// <summary>Declares the entity's search key: <paramref name="words"/> are the text columns a
     /// name is looked for in, <paramref name="numbers"/> the columns a number is (a document, a
@@ -73,17 +84,17 @@ public static class SearchKeys
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        if (string.IsNullOrWhiteSpace(term))
-        {
-            return query;
-        }
-
         var entity = Root(query);
 
         if (entity?.FindProperty(Column) is null)
         {
             throw new InvalidOperationException(
                 $"{typeof(T).Name} declares no search key, so Search has no column to ask. Declare one with HasSearchKey in its IDbContextSetup.");
+        }
+
+        if (string.IsNullOrWhiteSpace(term))
+        {
+            return query;
         }
 
         // One column per term, never an OR across both: the planner answers an OR of two LIKEs by
@@ -112,17 +123,23 @@ public static class SearchKeys
         return query;
     }
 
-    /// <summary>The term folded as the key is: what a test or a caller compares against
-    /// <see cref="Column"/>.</summary>
-    public static string Folded(string value)
+    // The term folded as the key is: decomposed, its marks dropped, the table applied, then the
+    // expansions.
+    static string Folded(string value)
     {
-        ArgumentNullException.ThrowIfNull(value);
-
         var folded = new StringBuilder(value.Length);
 
-        foreach (var character in value)
+        foreach (var character in value.Normalize(NormalizationForm.FormD))
         {
-            folded.Append(Fold.TryGetValue(character, out var plain) ? plain : character);
+            if (!Marks.Contains(character))
+            {
+                folded.Append(Fold.TryGetValue(character, out var plain) ? plain : character);
+            }
+        }
+
+        foreach (var (letter, letters) in Expansions)
+        {
+            folded.Replace(letter, letters);
         }
 
         return folded.ToString();
@@ -198,8 +215,14 @@ public static class SearchKeys
     {
         var joined = string.Join(" || ' ' || ", words.Select(word => $"coalesce(({Source(entity, word)})::text COLLATE \"C\", '')"));
         var (from, to) = FoldTable();
+        var folded = $"translate(normalize({joined}, NFD), '{from}', '{to}')";
 
-        return $"translate({joined}, '{from}', '{to}')";
+        foreach (var (letter, letters) in Expansions)
+        {
+            folded = $"replace({folded}, '{letter}', '{letters}')";
+        }
+
+        return folded;
     }
 
     static string Numbers(IMutableEntityType entity, string[] numbers)
@@ -276,37 +299,52 @@ public static class SearchKeys
     }
 
     // One table read by both ends — the generated column's translate() and the term's fold — so
-    // the two cannot disagree. A-Z lowered, and every Latin letter whose decomposition starts with
-    // an ASCII letter (á, Ñ, ü, ç) reduced to that letter lowercased: one character for one, which
-    // is what translate() does, with nothing left to the database's locale.
+    // the two cannot disagree, with nothing left to the database's locale. Both read the value
+    // decomposed (NFD), so an accent is a mark of its own and is dropped; what is left is lowered
+    // one character for one, the stroked letters taken to their base.
     static Dictionary<char, char> BuildFold()
     {
         var fold = new Dictionary<char, char>();
 
-        for (var character = 'A'; character <= 'Z'; character++)
+        for (var character = 'A'; character <= 'ӿ'; character++)
         {
-            fold[character] = char.ToLowerInvariant(character);
+            var lower = char.ToLowerInvariant(character);
+
+            if (lower != character && character.ToString().Normalize(NormalizationForm.FormD).Length == 1)
+            {
+                fold[character] = lower;
+            }
         }
 
-        for (var character = 'À'; character <= 'ɏ'; character++)
+        for (var index = 0; index < Stroked.Length; index++)
         {
-            var decomposed = character.ToString().Normalize(NormalizationForm.FormD);
-
-            if (decomposed.Length > 1 && char.IsAsciiLetter(decomposed[0]))
-            {
-                fold[character] = char.ToLowerInvariant(decomposed[0]);
-            }
+            fold[Stroked[index]] = StrokedBase[index];
         }
 
         return fold;
     }
 
+    // The combining diacritical marks, U+0300 to U+036F.
+    static HashSet<char> BuildMarks()
+    {
+        var marks = new HashSet<char>();
+
+        for (var mark = '\u0300'; mark <= '\u036F'; mark++)
+        {
+            marks.Add(mark);
+        }
+
+        return marks;
+    }
+
+    // translate() deletes what its from holds past the end of its to: the marks go last.
     static (string From, string To) FoldTable()
     {
         var pairs = Fold.OrderBy(pair => pair.Key).ToArray();
+        var marks = Marks.Order();
 
         return (
-            string.Concat(pairs.Select(pair => pair.Key.ToString(CultureInfo.InvariantCulture))),
+            string.Concat(pairs.Select(pair => pair.Key.ToString(CultureInfo.InvariantCulture)).Concat(marks.Select(mark => mark.ToString(CultureInfo.InvariantCulture)))),
             string.Concat(pairs.Select(pair => pair.Value.ToString(CultureInfo.InvariantCulture))));
     }
 

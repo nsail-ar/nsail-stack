@@ -51,7 +51,7 @@ public sealed class SearchKeyTests : IAsyncLifetime
 
         Assert.Contains("CREATE EXTENSION IF NOT EXISTS pg_trgm", script, StringComparison.Ordinal);
         Assert.Contains("CREATE EXTENSION IF NOT EXISTS btree_gin", script, StringComparison.Ordinal);
-        Assert.Contains("\"SearchKey\" text GENERATED ALWAYS AS (translate(", script, StringComparison.Ordinal);
+        Assert.Contains("\"SearchKey\" text GENERATED ALWAYS AS (replace(replace(replace(translate(normalize(", script, StringComparison.Ordinal);
         Assert.Contains("\"SearchNumbers\" text GENERATED ALWAYS AS (", script, StringComparison.Ordinal);
         Assert.Contains(
             "USING gin (\"TenantId\", \"SearchKey\" gin_trgm_ops, \"SearchNumbers\" gin_trgm_ops)",
@@ -131,6 +131,28 @@ public sealed class SearchKeyTests : IAsyncLifetime
         await Seed(Person(Guid.NewGuid(), "Pedro", "Pérez"));
 
         Assert.Equal([juan], await Found(term));
+    }
+
+    /// <summary>The fold reaches the letters that do not decompose (ø, đ, ł), the ones the
+    /// collation expands (ß, æ, œ), and a value or a term stored decomposed.</summary>
+    [Theory]
+    [InlineData("Søren", "Ødegård", "soren odegard", "ødegard søren")]
+    [InlineData("Søren", "Ødegård", "soren odegard", "SØREN")]
+    [InlineData("Novak", "Đoković", "novak dokovic", "đoković")]
+    [InlineData("Paweł", "ŁUKASZ", "pawel lukasz", "łukasz")]
+    [InlineData("Klaus", "Straße", "klaus strasse", "STRASSE")]
+    [InlineData("Ægir", "Œuvre", "aegir oeuvre", "æGIR œuvre")]
+    [InlineData("Jose\u0301", "Nun\u0303ez", "jose nunez", "josé núñez")]
+    [InlineData("José", "Núñez", "jose nunez", "Jose\u0301 nu\u0301n\u0303ez")]
+    public async Task Every_letter_folds_to_one_lowercase_unaccented_key(string first, string last, string key, string term)
+    {
+        var person = await Seed(Person(Guid.NewGuid(), first, last));
+        await Seed(Person(Guid.NewGuid(), "Pedro", "Pérez"));
+
+        await using var db = Context(Lumina);
+
+        Assert.Equal(key, await Key(db, person));
+        Assert.Equal([person], await Found(term));
     }
 
     [Fact]
@@ -230,6 +252,14 @@ public sealed class SearchKeyTests : IAsyncLifetime
         var refusal = Assert.Throws<InvalidOperationException>(() => db.Set<Unsearched>().Search("x"));
 
         Assert.Contains(nameof(Unsearched), refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_entity_with_no_key_is_refused_before_anyone_types()
+    {
+        await using var db = Context(Lumina);
+
+        Assert.Throws<InvalidOperationException>(() => db.Set<Unsearched>().Search(null));
     }
 
     [Fact]
