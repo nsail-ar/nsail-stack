@@ -1,0 +1,55 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using Microsoft.AspNetCore.Components.Web
+@using NSail.Components
+
+@* A presenter that draws in place, the shape a kit's card takes: its acts as plain buttons, and
+   the view of the one tapped drawn where the list was, on a surface whose close is counted. *@
+<CascadingValue Value="RouteTable">
+    <NsSurfaceContext Name="@Surfaces.Aside" Close="() => Closes++">
+        @if (_drawing is not null)
+        {
+            <div class="in-place">@_drawing.View!(new ActionView(Values, End))</div>
+        }
+        else
+        {
+            <div class="before">
+                @foreach (var item in Actions)
+                {
+                    <button class="act-@item.Name" @onclick="() => _drawing = item">@item.Name</button>
+                }
+            </div>
+        }
+    </NsSurfaceContext>
+</CascadingValue>
+
+@code {
+
+    ActionItem? _drawing;
+
+    [Parameter, EditorRequired]
+    public RouteTable RouteTable { get; set; } = default!;
+
+    [Parameter]
+    public IReadOnlyList<ActionItem> Actions { get; set; } = [];
+
+    /// <summary>What the presenter adds at the moment it draws.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<string, object?> Values { get; set; } = new Dictionary<string, object?>();
+
+    public int Ends { get; private set; }
+
+    public int Closes { get; private set; }
+
+    Task End()
+    {
+        Ends++;
+        _drawing = null;
+        StateHasChanged();
+
+        return Task.CompletedTask;
+    }
+}

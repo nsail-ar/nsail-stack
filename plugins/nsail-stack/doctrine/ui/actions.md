@@ -341,7 +341,7 @@ reference or a refresh callback — "something changed" is an event (`PartySaved
 
 - `ActionItem` (`NSail.Components/Actions/`): `Name`, `Icon`, `Weight`, `Group`, `Heading`,
   `HeadingIcon`, `Disabled`, `Running`, `Severity`, `Writes`, `As`, and exactly
-  one of `PageType` (+ optional `Parameters`/`Target`), `Url`, `OnClick` or `Menu`. A page's URL
+  one of `PageType` (+ optional `Parameters`/`Target`), `Url`, `OnClick`, `Menu` or `View`. A page's URL
   derives from the route table at render. **Links render as real anchors, commands as buttons**
   — the golden rule at the model level. **`Url` is the one written address**, for a destination
   the route table does not hold (a document the host serves outside the router, another site):
@@ -355,6 +355,19 @@ reference or a refresh callback — "something changed" is an event (`PartySaved
   (`Writes = false`) or a form that refuses writes withholds it. **`Menu` is the third kind of
   act: offering a CHOICE** rather than a destination or a deed — a `RenderFragment` the host
   renders in an `NsMenu` anchored on this item's own face ([menus.md](menus.md)).
+- **`View` is the fourth kind: a view the presenter DRAWS IN PLACE** — a wallet's QR, a reader's
+  wait, inside the card that offered the act, with no surface opened over it and no address
+  changed. A `RenderFragment<ActionView>` the contributor's own kit builds, for the reason
+  `Menu` is a fragment. The presenter hands it an `ActionView`: the values it adds at that
+  moment (`Values`, `Get<T>`), the way a presenter adds query values to a page's address, and
+  `End()`, which the view calls when it is done or cancelled and which hands the presenter back
+  what it showed before. **A view ends through `End`, never by closing the surface it sits in**
+  — the surface is the presenter's, not the view's. Gated like a command: no page to ask, so the
+  contributor decides (`CanSend`). **Drawn, not ruled, like `Heading`: no Stack presenter draws
+  it** — the toolbar (row, kebab and door), `NsMenuItem` and `NsAction` withhold the item, the
+  toolbar before its cap, so none draws a dead act; the presenter that draws in place is the
+  kit's. `Writes` and `Disabled` keep their meaning: that presenter withholds a writing act
+  under a form that refuses writes and does not draw a disabled one.
 - **`Writes` is whether this act changes what the form around it holds** (default `true`): an
   act drawn under an `NsForm` is a way IN unless it says otherwise, and a form that refuses
   writes — `ReadOnly`, `Disabled`, or frozen for the length of a submit — withholds it. The act
