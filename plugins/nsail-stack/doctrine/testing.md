@@ -202,6 +202,9 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   of `PushTests`'s drop, each burning its full patience (nsail#2082). The cure is the wait, never
   a longer patience. The load that lands it is concurrent test hosts, as it is for the bUnit
   races below — ten isolated runs of the two cases pass on a hosted runner, six at once do not.
+  Each host runs the whole assembly: a filter down to the one test leaves it green, because the
+  load that opens the window is the rest of the assembly running beside it (`JobPoolTests`'
+  first pass, stopped between a pass's own signal and the runner counting it, went red only so).
   What a wait that ends in nothing may not do is keep why to itself: the drop says what it cut
   and the client composes a logging provider, so the timeout carries both ends' story.
 - **A test that cannot run on this platform reports a skip, never a pass.** An early `return;`
@@ -289,8 +292,8 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   What the hunt taught:
   - **The load that reproduces it is concurrent test HOSTS, not a busy CPU** — six copies of
     the same assembly at once on 16 cores lands it red, while 32 spinning burners leave it
-    green. Reach for `dotnet test` ×6 in parallel before believing a race is
-    unreproducible.
+    green. Reach for `dotnet test` ×6 in parallel, each over the whole assembly, before
+    believing a race is unreproducible.
   - **bUnit's own advice in that exception's text is not enough.** Wrapping the `Find` and the
     click in one `InvokeAsync` does not help: the render that retires the id runs inside that
     same dispatch. A race whose cure is not available to the test belongs to the component.
