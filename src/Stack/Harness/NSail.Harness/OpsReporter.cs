@@ -7,7 +7,6 @@ using System.Reflection;
 using System.Text.Json;
 using NSail.Harness.Api;
 using NSail.Harness.Board;
-using NSail.Harness.Planning;
 using NSail.Harness.Lanes;
 
 namespace NSail.Harness;
@@ -29,6 +28,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
 
     readonly Lock _gate = new();
     readonly List<AnswerOutcome> _outcomes = [];
+    HashSet<int> _asked = [];
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -89,7 +89,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         {
             var newest = (await board.Comments(story.Story, stop)).LastOrDefault();
             if (newest is null) continue;
-            asks.Add(new RulingAsk(story.Story, story.Title, newest.Id, Cut(newest.Body, QuestionChars)!));
+            asks.Add(new RulingAsk(story.Story, story.Title, newest.Id, Cut(Markers.StripStory(newest.Body), QuestionChars)!));
         }
         return asks;
     }
@@ -130,7 +130,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         }
     }
 
-    static async Task<HarnessReply?> ReplyOf(HttpResponseMessage answer, CancellationToken stop)
+    async Task<HarnessReply?> ReplyOf(HttpResponseMessage answer, CancellationToken stop)
     {
         try
         {
@@ -139,6 +139,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         }
         catch (JsonException)
         {
+            log.LogWarning("the reply of {Url} is not a reply; its answers are dropped", options.Ops.Url);
             return null;
         }
     }
@@ -153,12 +154,17 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
             outcomes = [.. _outcomes];
         }
         var limit = Math.Max(MinBytes, ops.MaxBytes);
-        var bare = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats };
-        var size = With(bare, []).Length;
-        var answered = Fit(outcomes, size, limit / 4);
-        size += answered.Sum(Cost);
+        var answered = Fit(outcomes, limit / 4);
         var rulings = await Rulings(report, stop);
-        report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Rulings = rulings is null ? null : Fit(rulings, size, limit / 2), Answered = answered };
+        var asked = rulings is null ? null : Fit(Rotate(rulings), limit / 4);
+        report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Rulings = asked, Answered = answered };
+        if (asked is not null)
+        {
+            lock (_gate)
+            {
+                _asked.UnionWith(asked.Select(a => a.Story));
+            }
+        }
         var (body, sent) = Piece(report, owed, limit);
         if (sent.Count == 0 && owed.Count > 0) log.LogWarning("{Owed} ended jobs are owed to {Url} and none fits a report under {Limit} bytes", owed.Count, ops.Url, limit);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{ops.Url!.TrimEnd('/')}/{Route}") { Content = new ByteArrayContent(body) };
@@ -180,15 +186,27 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         return JsonSerializer.SerializeToUtf8Bytes(item, Json).Length + 1;
     }
 
-    // The items that fit while the report stays under the ceiling; the rest wait for a later report,
-    // so the questions and outcomes never crowd the owed jobs out.
-    static List<T> Fit<T>(IEnumerable<T> items, int size, int ceiling)
+    // The questions already sent in this round of the stories come after the ones not yet sent, so a
+    // ruling that does not fit beside the others is carried by a later report.
+    List<RulingAsk> Rotate(IReadOnlyList<RulingAsk> rulings)
+    {
+        lock (_gate)
+        {
+            if (rulings.All(r => _asked.Contains(r.Story))) _asked.Clear();
+            return [.. rulings.OrderBy(r => _asked.Contains(r.Story))];
+        }
+    }
+
+    // The items that fit in a budget of their own, whatever the status weighs; one that does not fit
+    // waits rather than holding back the ones after it.
+    static List<T> Fit<T>(IEnumerable<T> items, int budget)
     {
         var fit = new List<T>();
+        var size = 0;
         foreach (var item in items)
         {
             var cost = Cost(item);
-            if (size + cost > ceiling) break;
+            if (size + cost > budget) continue;
             size += cost;
             fit.Add(item);
         }

@@ -507,18 +507,44 @@ public sealed class OpsReporterTests : IDisposable
     }
 
     [Fact]
-    public async Task TheQuestionsOfAReportAreCountedUnderTheCeilingAndTheRestWaitForTheNext()
+    public async Task TheQuestionsOfAReportKeepToTheirOwnBudgetAndTheOnesLeftOutGoInTheNextReport()
+    {
+        var ops = new Ops();
+        var board = new MemoryBoard();
+        var fixture = new Fixture();
+        for (var story = 100; story < 110; story++)
+        {
+            board.Add(story, $"story {story}", stage: "Ready", labels: "ruling")
+                .Comments.Add(new StoryComment(DateTimeOffset.UtcNow, new string('q', 3900), "harness", story));
+            fixture.Story(story, "Ready", labels: "ruling", title: $"story {story}");
+        }
+        var view = BoardViews.Of(fixture.Build());
+        var reporter = Reporter(History(), _root, ops, board: board);
+
+        await reporter.Tick(_ => Read(last: Passed(view)), default);
+        await reporter.Tick(_ => Read(last: Passed(view)), default);
+        await reporter.Tick(_ => Read(last: Passed(view)), default);
+        await reporter.Tick(_ => Read(last: Passed(view)), default);
+
+        var first = Body(ops, 0).Rulings!.Select(r => r.Story).ToList();
+        Assert.InRange(first.Count, 1, 4);
+        Assert.All(ops.Bodies, b => Assert.True(Encoding.UTF8.GetByteCount(b) <= new OpsOptions().MaxBytes));
+        Assert.Empty(first.Intersect(Body(ops, 1).Rulings!.Select(r => r.Story)));
+        Assert.Equal(10, ops.Bodies.SelectMany((_, n) => Body(ops, n).Rulings!.Select(r => r.Story)).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task AQuestionIsCutToItsLimitAndLosesItsStoryMarkers()
     {
         var ops = new Ops();
         var (board, read) = Asked();
-        for (var n = 0; n < 40; n++)
-        {
-            board.Cards[4107].Comments.Add(board.Cards[4107].Comments[^1]);
-        }
-        var reporter = Reporter(History(), _root, ops, board: board);
+        var sha = new string('b', 40);
+        board.Cards[4107].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"<!-- harness:fix {sha} -->\n{new string('x', 5000)}", "harness", 13));
 
-        await reporter.Tick(read, default);
+        await Reporter(History(), _root, ops, board: board).Tick(read, default);
 
-        Assert.True(Encoding.UTF8.GetByteCount(ops.Bodies[0]) <= new OpsOptions().MaxBytes);
+        var ask = Assert.Single(Body(ops, 0).Rulings!);
+        Assert.True(ask.Body.Length <= OpsReporter.QuestionChars);
+        Assert.DoesNotContain("harness:fix", ask.Body);
     }
 }
