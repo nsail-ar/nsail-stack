@@ -299,8 +299,13 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   - **bUnit's own advice in that exception's text is not enough.** Wrapping the `Find` and the
     click in one `InvokeAsync` does not help: the render that retires the id runs inside that
     same dispatch. A race whose cure is not available to the test belongs to the component.
-  - **The component's own method, never a lambda over what the render built**, is the shape —
-    every other `@onclick` in the Stack has it.
+  - **The component's own method, never a lambda over what the render built**, is the shape.
+    Where the handler needs a position the method group cannot carry, the other shape is one
+    callback per key, created the first time it is asked for, kept for the component's life
+    and closed over the key alone, with whatever else it needs read when the click lands:
+    the delegate is the same instance every render, so it compares equal. `NsTimeGrid`'s
+    columns are that case (`NsTimeGridClickTests.AReRender_KeepsEachColumnsHandler`); a
+    lambda minted per render without the cache is the race above.
 
 ### Browser suites (E2E)
 
