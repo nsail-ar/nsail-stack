@@ -215,6 +215,7 @@ public sealed class NsTabsQueryTests : BunitContext
         Assert.Equal(0, tabs.Instance.ActiveTab);
     }
 
+    /// <summary>Back to an address that names an earlier tab shows that tab again.</summary>
     [Fact]
     public async Task BackToAnEarlierTab_ShowsItAgain()
     {
@@ -335,7 +336,8 @@ public sealed class NsTabsQueryTests : BunitContext
     [Fact]
     public async Task InsideAnAside_ALinkThatChangesTheTabOfItsRoute_MovesTheStrip()
     {
-        var tabs = RenderTabs($"/optical/clients?aside={Uri.EscapeDataString("directory/parties/edit")}", surface: Surfaces.Aside);
+        var aside = Uri.EscapeDataString("directory/parties/edit");
+        var tabs = RenderTabs($"/optical/clients?aside={aside}", surface: Surfaces.Aside);
 
         var inner = Uri.EscapeDataString("directory/parties/edit?tab=accounts");
         await tabs.InvokeAsync(() => Navigation.NavigateTo($"/optical/clients?aside={inner}"));
@@ -344,15 +346,18 @@ public sealed class NsTabsQueryTests : BunitContext
         Assert.Equal(2, tabs.Instance.ActiveTab);
     }
 
-    /// <summary>The main address's own ?tab= belongs to the page underneath, not to the aside.</summary>
+    /// <summary>The main address's own ?tab= belongs to the page underneath, not to the
+    /// aside.</summary>
     [Fact]
     public async Task InsideAnAside_AChangeOfTheMainAddressOnly_LeavesTheStripAlone()
     {
         var inner = Uri.EscapeDataString("directory/parties/edit?tab=accounts");
         var tabs = RenderTabs($"/optical/clients?aside={inner}", surface: Surfaces.Aside);
 
-        await tabs.InvokeAsync(() => Navigation.NavigateTo($"/optical/clients?tab=locations&aside={inner}"));
-        await tabs.InvokeAsync(() => Navigation.NavigateTo($"/optical/clients?tab=identity&aside={inner}"));
+        await tabs.InvokeAsync(() =>
+            Navigation.NavigateTo($"/optical/clients?tab=locations&aside={inner}"));
+        await tabs.InvokeAsync(() =>
+            Navigation.NavigateTo($"/optical/clients?tab=identity&aside={inner}"));
 
         Assert.Equal(2, ShownPanel(tabs));
         Assert.Equal(2, tabs.Instance.ActiveTab);

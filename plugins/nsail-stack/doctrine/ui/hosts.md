@@ -439,7 +439,8 @@ Actualizar) are ordinary header actions, disabled while `Selection.IsEmpty`.
   **A bound strip follows every navigation of its surface**, not only the one it arrived on: a
   link that changes only `?tab=` (a door on one tab to a sibling) and Back both show the tab the
   address names, and an address that names none shows the tab the screen opens on — so a page
-  never answers its own doors.
+  never answers its own doors. The door pushes on the main surface and Back returns to the tab
+  it left; a click on the strip replaces ([surfaces.md](surfaces.md), Opening and matching).
 - **Whether the panel owns a scroll is inherited, not assumed**: `NsCard`/`NsPanel` cascade
   whether their content stands on a definite height and `NsTabs` reads it — an unset `Grow`
   means "whatever my host said". A call site may overrule (cases).
