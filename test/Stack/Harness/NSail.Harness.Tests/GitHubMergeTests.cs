@@ -71,6 +71,33 @@ public class GitHubMergeTests
         }
     }
 
+    // A merge-back's head is the release branch itself: its cut and later fixes still use it.
+    sealed class MergeBackHead : HttpMessageHandler
+    {
+        public List<string> Sent { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Sent.Add($"{request.Method} {request.RequestUri!.AbsolutePath}");
+            var pr = """{"title":"Merge back release/shop/20261203","state":"open","head":{"ref":"release/shop/20261203","sha":"abc","repo":{"full_name":"o/r"}},"base":{"ref":"main"}}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(request.Method == HttpMethod.Get ? pr : "{}", Encoding.UTF8, "application/json") });
+        }
+    }
+
+    [Fact]
+    public async Task AMergedBackReleaseBranchIsKeptAndThePrNamesItsBase()
+    {
+        var handler = new MergeBackHead();
+        var gh = new GitHubClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") });
+        var repo = new GitHubRepository(gh, new RepositoryOptions { Name = "o/r" }, new StoryNames("app", ["story"]), "t");
+
+        await repo.Merge(1, "abc");
+
+        Assert.Contains("PUT /repos/o/r/pulls/1/merge", handler.Sent);
+        Assert.DoesNotContain(handler.Sent, s => s.StartsWith("DELETE"));
+        Assert.Equal("main", (await repo.Pr(1)).Base);
+    }
+
     [Fact]
     public async Task AMergeNamesTheReviewedHeadAndIsRefusedWhenTheHeadMoved()
     {

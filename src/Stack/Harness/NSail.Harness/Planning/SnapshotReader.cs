@@ -24,8 +24,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var issues = (await board.Stories(ct)).ToList();
         var prs = new List<StoryPr>();
         var bumps = new List<PinBump>();
+        var backs = new List<MergeBackPr>();
         var main = await home.Head(home.DefaultBranch, ct);
-        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps));
+        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, backs));
         var releases = await home.Releases(ct);
         var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct);
         return new BoardSnapshot(issues, prs, flight, candidates, null, releases.FirstOrDefault()?.PublishedAt,
@@ -34,6 +35,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             LockHolders = await locks.Holders(ct),
             MainSha = main,
             Bumps = bumps,
+            MergeBacks = backs,
             MergedStories = await ReadMerged(issues, prs, flight, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct),
@@ -121,8 +123,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return options.Releases.Any(r => r.Workflow == workflow);
     }
 
-    // A pin's PR (PinOptions.Branch) names no story: it goes to bumps, read only where the gate judges.
-    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null)
+    // A pin's PR (PinOptions.Branch) names no story: it goes to bumps, and a release branch's merge-back
+    // to backs, read only where the gate judges.
+    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null, List<MergeBackPr>? backs = null)
     {
         var home = repo == repos.Default;
         var result = new List<StoryPr>();
@@ -141,6 +144,10 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                 if (bumps is not null && home && options.Gate && repos.BumpOf(pr.Head) is { } bump)
                 {
                     bumps.Add(new PinBump(pr.Number, pr.Sha, bump.Version, Markers.GateAt(await Bodies(repo, pr, ct), pr.Sha, main), pr.Ci == CiState.Conflict));
+                }
+                else if (backs is not null && home && options.Gate && Jobs.ReleaseJob.IsBranch(pr.Head))
+                {
+                    backs.Add(new MergeBackPr(pr.Number, pr.Sha, pr.Head, Markers.GateAt(await Bodies(repo, pr, ct), pr.Sha, main), pr.Ci == CiState.Conflict));
                 }
                 continue;
             }

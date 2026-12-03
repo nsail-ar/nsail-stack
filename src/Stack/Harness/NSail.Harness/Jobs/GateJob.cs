@@ -47,28 +47,43 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
                 return await pins.Close(pr, HarnessTexts.Fill(ctx.Texts.BumpConflict, ("repo", stale.Repository.Split('/')[^1])), "does not merge with main", ct);
             }
         }
+        // A release branch's merge-back: judged the same way, and a conflict goes to a story at once.
+        var back = Item.Story is null && bump is null && ReleaseJob.IsBranch(pr.HeadRef) ? new MergeBack(ctx) : null;
+        if (back is not null && pr.Conflicting) return await back.Red(pr, "", ct);
         // The plan read the thread before this job held the story: another harness may have judged the head since.
         var bodies = await Bodies(prNumber, ct);
         if (Markers.VerdictAt(bodies, sha) is { } said)
         {
             if (bump is { } judged) return await pins.Land(pr, judged, said, bodies, log, ct);
+            if (back is not null) return await back.Land(pr, said, bodies, log, ct);
             log.LogInformation("PR #{Pr}: {Said} at {Sha} already — no gate", prNumber, said, sha[..8]);
             return new JobOutcome($"{said.ToString().ToLowerInvariant()} at {sha[..8]} already — no gate", Idle: true);
         }
 
-        var outcome = await Judged(prNumber, sha, slot, logPath, log, ct);
+        var outcome = await Judged(prNumber, sha, OntoOf(pr), slot, logPath, log, ct);
         if (bump is { } gated && !outcome.Idle && await Bodies(prNumber, ct) is var now && Markers.VerdictAt(now, sha) is { } verdict)
         {
             return await pins.Land(pr, gated, verdict, now, log, ct);
         }
+        if (back is not null && !outcome.Idle && await Bodies(prNumber, ct) is var after && Markers.VerdictAt(after, sha) is { } word)
+        {
+            return await back.Land(pr, word, after, log, ct);
+        }
         return outcome;
     }
 
-    async Task<JobOutcome> Judged(int prNumber, string sha, int slot, string logPath, ILogger log, CancellationToken ct)
+    // The branch the head is merged with: the one the PR merges into (a release branch for a red
+    // release's fix), the default branch when it names none.
+    internal string OntoOf(Repositories.PullRequest pr)
+    {
+        return pr.Base.Length == 0 || pr.Base == ctx.Repo.DefaultBranch ? ctx.Repo.DefaultBranch : pr.Base;
+    }
+
+    async Task<JobOutcome> Judged(int prNumber, string sha, string onto, int slot, string logPath, ILogger log, CancellationToken ct)
     {
         try
         {
-            return await Gate(prNumber, sha, slot, logPath, log, ct);
+            return await Gate(prNumber, sha, onto, slot, logPath, log, ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested && IsOwnRed(e))
         {
@@ -109,19 +124,20 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return e is System.Xml.XmlException or FileNotFoundException or DirectoryNotFoundException;
     }
 
-    async Task<JobOutcome> Gate(int prNumber, string sha, int slot, string logPath, ILogger log, CancellationToken ct)
+    async Task<JobOutcome> Gate(int prNumber, string sha, string onto, int slot, string logPath, ILogger log, CancellationToken ct)
     {
         // Straight to the PR's head: in the slot its builder built it in, only what main brought is new.
         var dir = await ctx.Workspace.Prepare(slot, sha);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
         await w.WriteLineAsync($"== gate PR #{prNumber} at {sha[..8]} on {ctx.Options.Machine} slot {slot}");
 
-        var main = await Shell.Git(dir, "rev-parse", ctx.Workspace.Tip);
-        var merge = await Shell.Run("git", ["merge", "--no-edit", "-q", ctx.Workspace.Tip], dir, log: w);
+        var tip = onto == ctx.Repo.DefaultBranch ? ctx.Workspace.Tip : $"origin/{onto}";
+        var main = await Shell.Git(dir, "rev-parse", tip);
+        var merge = await Shell.Run("git", ["merge", "--no-edit", "-q", tip], dir, log: w);
         if (merge.ExitCode != 0)
         {
             await Shell.Run("git", ["merge", "--abort"], dir);
-            return await Verdict(prNumber, sha, green: false, ctx.Texts.GateConflict, null, "red", new JobOutcome("red — conflicts with main", Failed: true), log, ct);
+            return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateConflict, ("base", onto)), null, "red", new JobOutcome($"red — conflicts with {onto}", Failed: true), log, ct);
         }
 
         // The gate takes its build turn before its clock starts: time waiting in line is not the build's.

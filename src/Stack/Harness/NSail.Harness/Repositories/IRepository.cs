@@ -35,8 +35,8 @@ public interface IRepository
 
     Task Comment(int pr, string body);
 
-    // Opens a PR from this branch onto the default branch and returns its number.
-    Task<int> CreatePr(string branch, string title, string body, CancellationToken ct = default);
+    // Opens a PR from this branch onto `onto` (the default branch when null) and returns its number.
+    Task<int> CreatePr(string branch, string title, string body, CancellationToken ct = default, string? onto = null);
 
     Task ClosePr(int pr, string why, CancellationToken ct = default);
 
