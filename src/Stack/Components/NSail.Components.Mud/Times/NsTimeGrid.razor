@@ -177,7 +177,8 @@
     /// the way a background block is so it reads as a stretch of time and not as a different
     /// ground. A date this names nothing for is untinted, and the grid never asks WHY a day is
     /// tinted: the meaning is the caller's. It changes no hour the grid frames and takes no
-    /// click, so a day can qualify without moving or blocking anything.</summary>
+    /// click of its own (a click on it is the column's bare time, OnClickAt's), so a day can
+    /// qualify without moving or blocking anything.</summary>
     [Parameter]
     public IReadOnlyDictionary<DateOnly, NsTimeTint>? Tints { get; set; }
 

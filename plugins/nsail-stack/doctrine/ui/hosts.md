@@ -495,10 +495,19 @@ card or among a form's fields leaves it off and stands at its frame (cases).
 
 **A day that qualifies as a whole — closed, borrowed — is `Tints`**: `DateOnly` →
 `NsTimeTint(Color, Label)`, drawn as the column's wash rather than as a block, so it takes no
-lane, widens no frame and takes no click. It wears a background block's dashed edge in its color
+lane, widens no frame and takes no click of its own. It wears a background block's dashed edge in its color
 so it reads as a stretch of time; the label sits at the hour the frame opens, and the wash itself
 answers the pointer on bare closed time with the day's name, while every block — positioned,
 with a z-index — stays above it and keeps its own click and hover.
+
+**`OnClickAt` hears a click on bare time**: the column's date plus the time of day at the click's
+height on the whole-day track, floored to the minute — snapping it to a slot is the caller's.
+Whatever the column draws over that time (a tint's wash, the now line, an hour line) is still bare
+time; **a block's click never also reaches the grid** — every face of `NsTimeBlock`, clickable or
+not, stops it at its edge. A click the browser cannot measure (a keyboard activation, a failed
+read) reports nothing rather than a guessed hour. The column is no button and takes no tab stop,
+so a listener offers its own keyboard path to the same action; a grid without `OnClickAt` wires
+no handler at all.
 
 **A color reaches a `style` only through `NsColorText`**: a block's `Color` and a tint's `Color`
 are strings a model can carry, so each is written only if it is a hex, an `rgb()`/`rgba()` of
