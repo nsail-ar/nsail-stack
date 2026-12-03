@@ -38,10 +38,11 @@ public static class SearchKeys
     // a wildcard.
     const string Escape = "\\";
 
-    // The letters the collation reads as one base letter and that no decomposition reaches.
-    const string Stroked = "ØøŁłĐđÐðĦħŦŧı";
+    // The letters the collation reads as one base letter and that no decomposition reaches; the
+    // final sigma is the one a capital Σ never lowers to.
+    const string Stroked = "ØøŁłĐđÐðĦħŦŧıς";
 
-    const string StrokedBase = "oollddddhhtti";
+    const string StrokedBase = "oollddddhhttiσ";
 
     // The collation expands these; translate() maps one character to one, so a replace() after it
     // does, in both ends.
@@ -75,8 +76,8 @@ public static class SearchKeys
 
     /// <summary>Keeps the rows whose key holds the term. A name term asks the words column for
     /// every word of it, in any order; a number term (digits and separators alone) asks the
-    /// numbers column for those digits as a whole number — the words column where the entity
-    /// declared no numbers. A blank term keeps every row; an entity with no key throws whatever
+    /// numbers column for those digits as a whole number; where the entity declared no numbers it
+    /// is a name like any other, its words as typed. A blank term keeps every row; an entity with no key throws whatever
     /// the term. <typeparamref name="T"/> is the entity that declared the key, before any
     /// projection.</summary>
     public static IQueryable<T> Search<T>(this IQueryable<T> query, string? term)
@@ -99,21 +100,16 @@ public static class SearchKeys
 
         // One column per term, never an OR across both: the planner answers an OR of two LIKEs by
         // reading the tenant's whole slice of the index and filtering after.
-        if (Digits(term) is { } digits)
+        // A number goes to the numbers column only where there is one: the words keep their
+        // separators, so there it is looked for as typed, a word like any other.
+        if (entity.FindProperty(NumbersColumn) is not null && Digits(term) is { } digits)
         {
-            if (entity.FindProperty(NumbersColumn) is null)
-            {
-                var text = Contains(digits);
-
-                return query.Where(row => EF.Functions.Like(EF.Property<string>(row, Column), text, Escape));
-            }
-
             var number = $"% {digits} %";
 
             return query.Where(row => EF.Functions.Like(EF.Property<string>(row, NumbersColumn), number, Escape));
         }
 
-        foreach (var word in Folded(term).Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var word in Folded(term).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
             var pattern = Contains(word);
 

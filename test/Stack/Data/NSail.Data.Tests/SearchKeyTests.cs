@@ -68,7 +68,9 @@ public sealed class SearchKeyTests : IAsyncLifetime
 
         var lines = db.Database.GenerateCreateScript().Split('\n');
 
-        Assert.DoesNotContain("COLLATE case_insensitive", lines.Single(line => line.Contains("\"SearchKey\" text", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.All(
+            lines.Where(line => line.Contains("\"SearchKey\" text", StringComparison.Ordinal)),
+            key => Assert.DoesNotContain("COLLATE case_insensitive", key, StringComparison.Ordinal));
         Assert.Contains(Collations.CaseInsensitive, lines.Single(line => line.Contains("\"Last\" ", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
 
@@ -144,6 +146,7 @@ public sealed class SearchKeyTests : IAsyncLifetime
     [InlineData("Ægir", "Œuvre", "aegir oeuvre", "æGIR œuvre")]
     [InlineData("Jose\u0301", "Nun\u0303ez", "jose nunez", "josé núñez")]
     [InlineData("José", "Núñez", "jose nunez", "Jose\u0301 nu\u0301n\u0303ez")]
+    [InlineData("Οδυσσεύς", "Λαέρτιος", "οδυσσευσ λαερτιοσ", "ΟΔΥΣΣΕΥΣ")]
     public async Task Every_letter_folds_to_one_lowercase_unaccented_key(string first, string last, string key, string term)
     {
         var person = await Seed(Person(Guid.NewGuid(), first, last));
@@ -161,6 +164,16 @@ public sealed class SearchKeyTests : IAsyncLifetime
         await Seed(Person(Guid.NewGuid(), "Juan", "García"));
 
         Assert.Empty(await Found("garcia pedro"));
+    }
+
+    /// <summary>A space pasted from another application (U+00A0) parts the words as a typed one
+    /// does.</summary>
+    [Fact]
+    public async Task A_hard_space_parts_the_words()
+    {
+        var juan = await Seed(Person(Guid.NewGuid(), "Juan", "García"));
+
+        Assert.Equal([juan], await Found("garcia\u00A0juan"));
     }
 
     [Fact]
@@ -210,6 +223,34 @@ public sealed class SearchKeyTests : IAsyncLifetime
         await Seed(person);
 
         Assert.Empty(await Found("456"));
+    }
+
+    /// <summary>An entity that declares no number columns keeps its numbers in the words, separators
+    /// and all: a number is looked for there as typed, so it finds what it is stored as.</summary>
+    [Theory]
+    [InlineData("0001-00001234", "0001-00001234")]
+    [InlineData("11 4555-1234", "11 4555-1234")]
+    [InlineData("28.456.789", "28.456.789")]
+    [InlineData("123-456", "123")]
+    public async Task A_number_without_number_columns_is_looked_for_as_typed(string stored, string term)
+    {
+        Guid voucher;
+
+        await using (var db = Context(Lumina))
+        {
+            var row = new Voucher { Id = Guid.NewGuid(), Number = stored, Holder = "Juan García" };
+
+            db.Add(row);
+            db.Add(new Voucher { Id = Guid.NewGuid(), Number = "9999-99999999", Holder = "Pedro Pérez" });
+
+            await db.SaveChangesAsync();
+
+            voucher = row.Id;
+        }
+
+        await using var check = Context(Lumina);
+
+        Assert.Equal([voucher], await check.Set<Voucher>().Search(term).Select(row => row.Id).ToListAsync());
     }
 
     [Fact]
@@ -433,6 +474,13 @@ sealed class SearchSetup : IDbContextSetup
                 entity => new { entity.Document, entity.Cuit, entity.Phone });
         });
 
+        modelBuilder.Entity<Voucher>(voucher =>
+        {
+            voucher.ToTable("Vouchers");
+            voucher.HasKey(entity => entity.Id);
+            voucher.HasSearchKey(entity => new { entity.Number, entity.Holder });
+        });
+
         modelBuilder.Entity<Unsearched>(entity =>
         {
             entity.ToTable("Unsearched");
@@ -456,6 +504,15 @@ public sealed class SearchPerson : IOrgScoped
     public string? Cuit { get; set; }
 
     public string? Phone { get; set; }
+}
+
+public sealed class Voucher
+{
+    public Guid Id { get; set; }
+
+    public string Number { get; set; } = string.Empty;
+
+    public string Holder { get; set; } = string.Empty;
 }
 
 public sealed class Unsearched
