@@ -823,6 +823,15 @@ wins over a row another writer moved under it, instead of throwing).
 Write boundaries stay clear while reads stay pragmatic in a shared database. Extracting a module
 to a service later means replacing joins with IDs + remote calls.
 
+### A figure a daily screen reads is stored
+
+A balance, a debt, a stock on hand, a "settled" or "closed" state that a screen shows every day
+is **kept, never summed over all history per read**: a balance row or a period's closing figure
+updated by the command that moves it, or a status column set by the event that changes it. A
+sum over the whole ledger grows with every row the business writes, so a screen that was
+instant in the first month is the slowest one in the third year. A report over a range the
+reader picks may still aggregate — bounded by that range, and by the stored figure at its start.
+
 ---
 
 ## Indexes
@@ -859,6 +868,16 @@ The index audit's rules; every new entity answers to them before its migration l
    `TenantId` by hand.
 10. **A bounded table needs no ordering index** — only unbounded ledgers/documents do
     (`Voucher.Date`, `JournalEntry.Date`).
+11. **A high-volume row that is listed on its own carries its own scope column.** A row that
+    reaches its `OrganizationId` only through a parent (`Voucher` through its point of sale)
+    cannot have the `(OrganizationId, Date)` index rule 9 wants, so the list walks every
+    organization's rows and discards the others. It copies the scope when it is created — the
+    parent's scope never changes under it — and the index leads with it.
+12. **A table that fills by itself prunes or indexes its open set.** A queue, a task log, a
+    schedule of outgoing messages: either a retention deletes what is done past its keep, or a
+    partial index covers only the pending rows its pollers scan (`WHERE "State" = 'Pending'`).
+    One of the two, decided when the table is created; a poller over an unbounded table with
+    neither is the scan that grows without anyone writing a line.
 
 ---
 
