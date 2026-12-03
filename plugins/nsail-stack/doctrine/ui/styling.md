@@ -118,11 +118,14 @@ marked *(cases)* has its story there.
     field's root, the box's direct child.
     **The `?` beside a labelled field in a top-aligned row** is the same partner: whatever renders
     the `.ns-help` root (`NsHelp` and the components built on it) after a field with a label — or
-    after a wrapper holding one, or past what the house draws in the field's under-field zone as
-    its siblings (the hint or the refusal's described twin, a password's strength bar, an empty
-    picker's door) — in a horizontal row aligned to the start takes the field's 8px gutter and a
-    40px box its glyph is centred in, so it sits on the input whether a refusal is drawn under the field or not. The
-    labelled class it keys on rides the field's root, the row's direct child. Keyed on the
+    after a wrapper holding one, or after `NsSelect`'s key span (`.ns-select-keys`, drawn with no
+    box of its own) around the vendor's wrapper holding one, or past what the house draws in the
+    field's under-field zone as its siblings (the hint or the refusal's described twin, a
+    password's strength bar, an empty picker's door) — in a horizontal row aligned to the start
+    takes the field's 8px gutter and a 40px box its glyph is centred in, so it sits on the input
+    whether a refusal is drawn under the field or not. The labelled class it keys on rides the
+    field's root, the row's direct child, its child, or for `NsSelect` its grandchild through the
+    key span. Keyed on the
     vendor's `align-start` and on the labelled field, so a centred row, a column, a `?` beside a
     boolean control and a row's second `?` keep their place. A product
     that top-aligns a row of fields writes `Align="NsAlign.Start"` and nothing else.

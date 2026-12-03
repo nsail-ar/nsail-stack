@@ -29,7 +29,7 @@ number, in the product that walks; nothing is silenced.
 | Control | Keys |
 |---|---|
 | `NsAutocomplete` and every lookup | the box is a tab stop; a browsed lookup opens its list with the first row highlighted, a `Lazy` one shows the create entry alone until something is typed; Arrow Down / Arrow Up move the highlight; Enter picks the highlighted row and closes the list, except on a searched term (`Lazy` or `OnSearch`) with several answers, where the first Enter leaves the list open to walk and the next one picks (one answer is taken by the first Enter, which in a `.ns-cells` row then also confirms the row and opens the next); on a lookup's create entry, quick add or offer (the last rows Arrow Down reaches, in the order drawn, each enabled control of the offer a row of its own, past the line a list holding more answers than it shows draws, which no key reaches) Enter does what its click does — opens the create route, adds the typed text, presses the offer's lit control, opening a menu with the cursor on its first control, which rows arriving after do not take, whose first Esc or Tab out returns it to the box — and picks nothing; the walk holds the same in a `.ns-cells` row, where the arrows and Enter are the row's again once the list is closed; Esc closes it and picks nothing, and with the list closed the next Esc clears a held value (the surface's Esc is the one after); a focused lookup holding a value has its text selected, so Delete or Backspace empties the box in one press and a character typed over it replaces it (a reader's burst included); the box emptied and left clears the value, and a term typed and left unpicked goes back to the held value; the (x), drawn only while a value is held, clears and puts the cursor back in the box; a `ReadOnly` or `Disabled` lookup has neither the (x) nor those keys; the cursor staying in the box is the browser walk's ([fields.md](fields.md), *keyboard-complete* and *Every lookup can be emptied*) |
-| `NsSelect`, `NsMultiSelect` | the readonly box is a tab stop with `role="combobox"`; Arrow Down, Enter and Space open the list, Esc closes it |
+| `NsSelect`, `NsMultiSelect` | the readonly box is a tab stop with `role="combobox"`; Arrow Down, Enter and Space open the list, Esc closes it. In `NsSelect` alone (the WAI-ARIA select-only combobox): letters typed in quick succession make one prefix (a pause starts a new one) that marks the first option whose text starts with it, case and accents aside, opening the list if it was closed; Home and End mark the first and the last option the same way, and the arrows mark too; only Enter or a click chooses, and Esc leaves the value as it was. `NsMultiSelect`'s other keys are the vendor's |
 | `NsDateField`, `NsDateTimeField`, `NsTimeField` | typed in the box; the picker opens from the keyboard and Esc returns the cursor to the box |
 | `NsTable` | a sortable heading, a row action and a pager control are buttons or links, never a bare element with a click handler; a clickable row has a key for what the click does |
 | `NsMenu`, `NsNavMenu` | the trigger is a tab stop; Enter or Space opens (Arrow Down walks a menu already open); a menu opened by key is dismissed by Esc and Tab from inside its list; one opened by a click, from the span around the trigger; either, from a field a block of it holds; Arrow Right or Enter on a submenu's row opens it; a menu or submenu opened by key puts the cursor on its first row, or on its first control where it holds no row, which rows its search draws after do not take, and an Esc that closes it returns the cursor to the trigger or row it came from ([menus.md](menus.md)) |
@@ -47,14 +47,18 @@ The Stack proves in bUnit what the DOM expresses: the keys the vendor binds in B
 (`KeyboardContractLookupTests` for a browsed lookup, `NsAutocompleteReaderEnterTests` for a
 searching one, `NsLookupCreateKeyboardTests` for the create entry, `NsAutocompleteQuickAddTests`
 and `NsAutocompleteOfferTests` for the other two, `NsAutocompleteClearTests` for the (x) and
-the keys that clear), and the structure a Tab stop needs — a native
-element, no `tabindex="-1"`, not
-disabled (`KeyboardContractSelectTests`, the sortable heading in `NsTableOrderTests`, a row's actions in
-`NsTableActionsChromeTests`, the pager's controls in `NsTablePagerShrinkTests`, the date box in
-`NsDateFieldTests`, a menu's trigger in `NsMenuTests`, the toggle in `NsCheckBoxDirtyTrackingTests`). The controls that lack that structure are the Known reds
-below, each pinned as it is. A key the vendor reads through its JS key interceptor never reaches
-bUnit; those keys, the visible ring and the whole-page order are the browser walk's, in each
-product.
+the keys that clear, `NsSelectTypeAheadTests` for `NsSelect`'s keys — the type-ahead, Home and
+End as ns.js hands them to the house, and the arrows, Enter, Space and Esc driven through the
+vendor's interceptor in process), and the structure a Tab stop needs — a native element, no
+`tabindex="-1"`, not disabled (`KeyboardContractSelectTests`, the sortable heading in
+`NsTableOrderTests`, a row's actions in `NsTableActionsChromeTests`, the pager's controls in
+`NsTablePagerShrinkTests`, the date box in `NsDateFieldTests`, a menu's trigger in
+`NsMenuTests`, the toggle in `NsCheckBoxDirtyTrackingTests`). The controls that lack that
+structure are the Known reds below, each pinned as it is. A key the vendor reads through its key
+interceptor has two halves: the browser half (its JS listener, and ns.js taking a key from it)
+never runs in bUnit; the C# half answers a key handed to the interceptor service in process
+([testing.md](../testing.md), *bUnit*). The browser half, the visible ring and the whole-page
+order are the browser walk's, in each product.
 
 ## Known reds
 
@@ -67,8 +71,9 @@ product.
 
 ## Owed
 
-Not red, not yet proved: Arrow Down / Enter / Space / Esc on `NsSelect` and `NsMultiSelect`
-(the vendor's JS interceptor), the date-and-time and time boxes' structure, the vendor's own
-answer to a menu's keys (bUnit pins the house's: the face's Enter and a block's Esc and Tab, in
-`NsMenuTests`), dialogs and wizards, tabs. Each is the browser walk's or a bUnit
-case still to write; none is claimed by the tests above.
+Not red, not yet proved: every key on `NsMultiSelect` (a bUnit case through the interceptor
+still to write), ns.js handing a letter, Home or End typed in an `NsSelect` box to the house
+instead of the vendor, the date-and-time and time boxes' structure, the vendor's own answer to a
+menu's keys (bUnit pins the house's: the face's Enter and a block's Esc and Tab, in
+`NsMenuTests`), dialogs and wizards, tabs. Each is the browser walk's or a bUnit case still to
+write; none is claimed by the tests above.
