@@ -25,8 +25,9 @@ public sealed class NuGetFeed(HttpClient http, string index, string user, string
         {
             return await Send(file, ct);
         }
-        catch (Exception e) when (e is HttpRequestException or JsonException or IOException)
+        catch (Exception e) when (e is HttpRequestException or JsonException or IOException || (e is TaskCanceledException && !ct.IsCancellationRequested))
         {
+            // The client's timeout cancels the call as the caller's stop does; only the caller's is a stop.
             return $"{Path.GetFileName(file)} not pushed to {index}: {e.Message}";
         }
     }

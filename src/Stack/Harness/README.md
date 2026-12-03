@@ -187,7 +187,7 @@ the files it leaves.
     machine's own docker configuration, and the login and the pushes reach the daemon at its default address. A red fix
     on its release branch is cut the same way at the branch's tip; the last green of a red suite is always the
     workflow's (its build is not on the machine); a check takes no `Image`. A Release that names its `Packages` in
-    place of an `Image` cuts by itself everywhere and presses nothing, on `main`'s head with no release branch: its
+    place of an `Image` cuts by itself on any machine that holds the registry's token (one without leaves the round to another) and presses nothing, on `main`'s head with no release branch: its
     `Suite` (never a `Command`) builds and tests at the version, `Pack` is packed from that build (`dotnet pack
     --no-build`), each `Npm` workspace folder is set to the version (a dependency one already declares on another moves
     with it) and built and packed, the `.nupkg` files are pushed to `Feed` (a refusal or a failed request is the cut's red) over the NuGet protocol from the harness's

@@ -60,6 +60,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         var step = ctx.StepOf(Item);
         var product = step.Worker.Product ?? char.ToUpperInvariant(p[0]) + p[1..];
 
+        // A Packages cut has no workflow to press: a machine without the token leaves the day due for one that has it.
+        if (step.Worker.Packages is not null && step.Worker.Workflow is null && ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry) is { } cannot)
+        {
+            return new JobOutcome($"{p}'s cut is not this machine's: {cannot}", Idle: true);
+        }
+
         var dir = await Workspace.Prepare(slot);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
         await Workspace.Fetch(dir, prune: true, $"+refs/tags/{step.Worker.TagPrefixOf(p)}v*:refs/tags/{step.Worker.TagPrefixOf(p)}v*", $"+refs/heads/{BranchPrefix(p)}*:refs/remotes/origin/{BranchPrefix(p)}*");

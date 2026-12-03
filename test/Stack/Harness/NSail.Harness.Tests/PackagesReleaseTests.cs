@@ -101,6 +101,26 @@ public class PackagesReleaseTests
         Directory.Delete(Path.GetDirectoryName(file)!, true);
     }
 
+    [Fact]
+    public async Task AFeedThatTimesOutRefusesInsteadOfThrowing()
+    {
+        var file = Path.Combine(Directory.CreateTempSubdirectory("push-").FullName, "Acme.Stack.0.2.0.nupkg");
+        await File.WriteAllBytesAsync(file, [1]);
+
+        var refused = await new NuGetFeed(new HttpClient(new Hung()), "https://feed.example/index.json", "acme-bot", "s3cret").Push(file);
+
+        Assert.Contains("not pushed", refused);
+        Directory.Delete(Path.GetDirectoryName(file)!, true);
+    }
+
+    sealed class Hung : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            throw new TaskCanceledException("timed out", new TimeoutException());
+        }
+    }
+
     sealed class Down : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
