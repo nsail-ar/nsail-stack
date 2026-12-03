@@ -227,14 +227,14 @@ The boundaries, each deliberate:
   not by scope, so it joins. The item commits on its own connection while the batch's
   transaction is still open, so it cannot see the batch's uncommitted rows, and one that writes
   a row the batch already locked deadlocks it — the batch is awaiting the item, so the wait
-  ends only at the database's lock or statement timeout: the batch writes what is its own after
-  its items, or not at all. Pinned by `AmbientUnitOfWorkTests` and `SendApartTests`
-  (`NSail.Data.Tests`, Postgres).
-- **There is otherwise no escape hatch** — no ambient to inspect, no way to suppress it. A fact that
-  does not belong to the operation, written outside any send, is written through a **scope of its own**
-  (`CreateAsyncScope` — own `DbContext` used directly, own connection, committed where written). The bar:
-  the write is about something the operation did not do and cannot undo. The three cases, each
-  pinned by a test that finds its row standing:
+  ends only at the database's lock or statement timeout, and never where none is set: the batch
+  writes what is its own after its items, or not at all. Pinned by `AmbientUnitOfWorkTests`
+  and `SendApartTests` (`NSail.Data.Tests`, Postgres).
+- **There is otherwise no escape hatch** — no ambient to inspect, no way to suppress it. A
+  fact that does not belong to the operation, and is not a send, is written through a **scope of
+  its own** (`CreateAsyncScope` — own `DbContext` used directly, own connection, committed where
+  written). The bar: the write is about something the operation did not do and cannot undo.
+  The three cases, each pinned by a test that finds its row standing:
   - `AccessTickets` (`NSail.Arca.WebApi`): WSAA issues an access ticket and refuses a second
     inside the twelve-hour window, so a ticket row rolled back with a refused invoice would
     leave the next attempt asking for a ticket the authority still counts as held
