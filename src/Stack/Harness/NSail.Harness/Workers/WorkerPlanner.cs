@@ -113,7 +113,7 @@ public static class WorkerPlanner
         // lands one or sends its red on.
         if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate)
         {
-            items.AddRange(Bumps(gate, board));
+            items.AddRange(Bumps(gate, board, release, notes));
             items.AddRange(MergeBacks(gate, board));
         }
         // A red main's or red suite's story is swept with the p1 ones, whatever its labels, and the WIP
@@ -293,12 +293,18 @@ public static class WorkerPlanner
         }
     }
 
-    // Every open pin PR no job here works, but one red only where main is red: it waits for main to move.
-    static IEnumerable<WorkItem> Bumps(Worker w, BoardSnapshot board)
+    // Every open pin PR no job here works, but one red only where main is red: it waits for main to move;
+    // and one outside its window (PinOptions.Lands), unless it carries a failed release's fix.
+    static IEnumerable<WorkItem> Bumps(Worker w, BoardSnapshot board, IReadOnlySet<int> release, List<string> notes)
     {
         foreach (var b in board.Bumps)
         {
             if (board.Flight.ReviewPrs.Contains(b.Number) || b.Gate == CiState.Pending && !b.Conflict) continue;
+            if (b.Waits && !(b.Story is { } s && release.Contains(s)))
+            {
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits for its window");
+                continue;
+            }
             var why = b.Conflict ? "does not merge with main" : b.Gate switch
             {
                 CiState.Green => "green: lands",

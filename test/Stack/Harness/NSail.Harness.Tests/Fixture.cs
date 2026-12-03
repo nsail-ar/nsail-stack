@@ -94,9 +94,9 @@ sealed class Fixture
         return this;
     }
 
-    public Fixture Bump(int number, string version, CiState? gate = null, bool conflict = false)
+    public Fixture Bump(int number, string version, CiState? gate = null, bool conflict = false, bool waits = false, int? story = null)
     {
-        _bumps.Add(new PinBump(number, "b0b0b0b0b0b0", version, gate, conflict));
+        _bumps.Add(new PinBump(number, "b0b0b0b0b0b0", version, gate, conflict, waits, story));
         return this;
     }
 
