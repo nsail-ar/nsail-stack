@@ -5,6 +5,7 @@ using System.Globalization;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
+using NSail.Components.Tests.Fixtures;
 using NSail.Localization;
 using NSail.Metadata;
 
@@ -247,9 +248,7 @@ public sealed class NsTimeGridTintTests : BunitContext
 
     static string Rule(string selector)
     {
-        var css = File.ReadAllText(Path.Combine(
-            RepoRoot(),
-            "src/Stack/Components/NSail.Components.Mud/wwwroot/ns-mud.css"));
+        var css = HouseStylesheet.Read();
 
         var start = css.IndexOf($"{selector} {{", StringComparison.Ordinal);
 
@@ -258,22 +257,5 @@ public sealed class NsTimeGridTintTests : BunitContext
         var end = css.IndexOf('}', start);
 
         return css[start..end];
-    }
-
-    static string RepoRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "NSail.sln")))
-            {
-                return directory.FullName;
-            }
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"NSail.sln was not found above {AppContext.BaseDirectory}.");
     }
 }
