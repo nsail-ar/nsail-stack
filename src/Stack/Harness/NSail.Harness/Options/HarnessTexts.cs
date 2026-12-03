@@ -79,6 +79,8 @@ public sealed class HarnessTexts
     public string BumpRedStory { get; set; } = "Every release of {repo} waits on this one: the first comment says what is red.";
     public string BumpRed { get; set; } = "{repo} `{ref}` is released, but the gate is red at it on PR #{pr}, so the pin did not move. {owns}: its PR moves the pin in `{file}` to this version or a newer one together with it.\n\n```\n{failed}\n```";
     public string BumpRedClosed { get; set; } = "Red at `{sha}`: closed, and the red went to {owners}, whose PR moves the pin together with the adaptation.";
+    public string PinPr { get; set; } = "{repo} `{ref}` is released: this moves the pin from `{from}` to `{version}`. The gate judges the default branch at it; green lands it, red goes to the story that owns the adaptation.";
+    public string PinSuperseded { get; set; } = "Superseded by the pin to `{ref}` (#{pr}).";
     public string BumpBehind { get; set; } = "`{file}` on `main` pins `{at}` already, at or past `{version}`: nothing to move.";
     public string BumpConflict { get; set; } = "The pin does not merge with `main`: closed. The next release of {repo} opens it again.";
 

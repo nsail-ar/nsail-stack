@@ -12,7 +12,9 @@ namespace NSail.Harness.Planning;
 // by its fix (the red story's own merge and a red main's). The line itself runs on, and the
 // release's work (the red story's analysis, build and PR work, a red main's, main's gate and the
 // product's own cut) takes the first turn. A hand lifts it by closing the story or moving it to
-// Released, or its product published a release after the fix merged (ShippedFixes).
+// Released, or its product published a release after the fix merged (ShippedFixes). A release of
+// another repository (WorkerOptions.Repository) lights none: its red holds nothing of the default
+// branch, which takes its work only through a pin's PR.
 public static class ReleaseAndon
 {
     // The tier above `bug`: the most urgent turn there is.
@@ -26,7 +28,7 @@ public static class ReleaseAndon
     public static IReadOnlyList<Andon> Read(IReadOnlyList<Issue> issues, IReadOnlySet<int> shipped, IReadOnlyList<Worker> workers, PlannerOptions options)
     {
         var lit = new List<Andon>();
-        foreach (var product in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null).Select(w => w.Options.Product!)
+        foreach (var product in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null && w.Options.Repository is null).Select(w => w.Options.Product!)
             .Concat(options.ReleaseProducts).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var title = options.SuiteRedTitleOf(product);
@@ -49,7 +51,7 @@ public static class ReleaseAndon
         var red = await board.OpenTitled(slot < 0 ? texts.SuiteRedTitle : texts.SuiteRedTitle[..slot], ct);
         if (red.Count == 0) return null;
         if (story is { } own && (red.Any(r => r.Number == own) || texts.IsRed((await board.Story(own, ct)).Title))) return null;
-        var products = options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null)
+        var products = options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null && w.Repository is null)
             .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var r in red.OrderBy(r => r.Number))
         {

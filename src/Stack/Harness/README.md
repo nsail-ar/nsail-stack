@@ -38,7 +38,7 @@ the files it leaves.
     issues (the list API, never the search index), so labels stay free to edit.
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository
     says its `DefaultBranch`, and its `Build` (`Kind` DotNet: the solution, the `Roots` whose changes
-    seed projects (a non-Markdown change outside them builds it all), the `Everything` files that build it all (by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over both), the `Tests` and their `TestFilter`, and `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run): the
+    seed projects (a non-Markdown change outside them builds it all), the `Everything` files that build it all (by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over both), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run, and `Npm`: the root npm scripts each gate and suite runs after `npm ci` and the build, before the tests): the
     gate builds and tests what a change affects through the solution's ProjectReference graph (the
     `Solution` itself, when its change only adds projects — their entries, configurations, nesting and new solution
     folders, `DotNetBuilder.AddedOnly` — seeds those projects instead of building it all, so a new kit builds itself and
@@ -186,7 +186,17 @@ the files it leaves.
     the login is kept in a docker configuration of the cut's own, removed when the cut ends — so the builds read the
     machine's own docker configuration, and the login and the pushes reach the daemon at its default address. A red fix
     on its release branch is cut the same way at the branch's tip; the last green of a red suite is always the
-    workflow's (its build is not on the machine); a check takes no `Image`. A Test walks one story with its seat in a fresh browser
+    workflow's (its build is not on the machine); a check takes no `Image`. A Release that names its `Packages` in
+    place of an `Image` cuts by itself everywhere and presses nothing, on `main`'s head with no release branch: its
+    `Suite` (never a `Command`) builds and tests at the version, `Pack` is packed from that build (`dotnet pack
+    --no-build`), each `Npm` workspace folder is set to the version (a dependency one already declares on another moves
+    with it) and built and packed, the `.nupkg` files are pushed to `Feed` over the NuGet protocol from the harness's
+    process with the registry's token in a request header, and the sha is tagged and the release's page published
+    with every package attached, so a later push to a public shelf ships the files the suite tested. Its red fails the
+    cut and ships nothing. Its `Repository` names the repository it cuts when that is not the default one, and
+    `TagPrefix` the tags' prefix (by default `{product}/`; empty tags the version alone). A cut of another repository
+    whose `Pin` has a `Branch` opens the PR that moves the default repository's pin to its tag (`HarnessTexts.PinPr`),
+    once, and closes an older open one in its favour; it lights no andon. A Test walks one story with its seat in a fresh browser
     (its `Mcp` servers; `Tools` adds what the walker may call): the harness lays down the story, its
     PRs, and which build each of `Products` runs — the build its tenant serves, the tag `Live.Tag` plus the value
     of its `Live.Header` on `Live.Url` (the tenant's own address when it names none) — or the commit itself when the
@@ -461,7 +471,7 @@ the files it leaves.
   `Approved` (the reviewer's marker and status on the head, a line on the story, Texts `MergeHeld`)
   and waits; once nothing holds it the same reviewer lands it with no second read, if the head has
   not moved. The red story's own merge and a red main's are never held. The hold is the fleet's: it
-  is read off the board against every product a Release worker names, enabled on the machine or not
+  is read off the board against every product a Release worker of the default repository names, enabled on the machine or not
   (`PlannerOptions.ReleaseProducts`), and read again when a read ends (`ReleaseAndon.HoldsMerge`).
   The line runs on (analysis, builds, gates, reads, walks, other products' cuts) and the release's
   own work takes the first turn: that story's analysis, build, PR rounds, gate, review and merge

@@ -88,6 +88,14 @@ public interface IRepository
     // by the code host. One already published is left as it is.
     Task CreateRelease(string tag, CancellationToken ct = default);
 
+    // A file attached to the published release of the tag, by its file name; one of that name already
+    // there stands.
+    Task Attach(string tag, string file, CancellationToken ct = default);
+
+    // One file written as a new branch cut at the default branch's head, as the harness: the commit's
+    // sha back. A branch of that name already there is refused, never moved.
+    Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default);
+
     // The newest tag whose name starts with the prefix, by its commit's date; null with none.
     Task<string?> NewestTag(string prefix, CancellationToken ct = default);
 

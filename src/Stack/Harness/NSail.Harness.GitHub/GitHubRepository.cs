@@ -516,6 +516,33 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         }
     }
 
+    public async Task Attach(string tag, string file, CancellationToken ct = default)
+    {
+        var release = await gh.Get($"repos/{repo}/releases/tags/{Uri.EscapeDataString(tag)}", ct);
+        var name = Path.GetFileName(file);
+        if (release.GetProperty("assets").EnumerateArray().Any(a => a.GetProperty("name").GetString() == name)) return;
+        var template = release.GetProperty("upload_url").GetString()!;
+        var address = $"{template[..template.IndexOf('{', StringComparison.Ordinal)]}?name={Uri.EscapeDataString(name)}";
+        await using var content = File.OpenRead(file);
+        await gh.Upload(address, content, "application/octet-stream", ct);
+    }
+
+    public async Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default)
+    {
+        var head = await Head(options.DefaultBranch, ct);
+        await gh.Send(HttpMethod.Post, $"repos/{repo}/git/refs", new { @ref = $"refs/heads/{branch}", sha = head }, ct);
+        var escaped = string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
+        var current = await gh.Get($"repos/{repo}/contents/{escaped}?ref={Uri.EscapeDataString(branch)}", ct);
+        var written = await gh.Send(HttpMethod.Put, $"repos/{repo}/contents/{escaped}", new
+        {
+            message,
+            content = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(content)),
+            sha = current.GetProperty("sha").GetString(),
+            branch,
+        }, ct);
+        return written.GetProperty("commit").GetProperty("sha").GetString()!;
+    }
+
     public async Task<string?> NewestTag(string prefix, CancellationToken ct = default)
     {
         // The query matches anywhere in the name: the prefix is checked here.

@@ -259,7 +259,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (release?.ReleaseKey is not { } wf) continue;
             if (await StoryLanding.Of(repos, board, _markers, i.Number, ct) is not { } merge) continue;
             var product = release.Product!;
-            if (releases.Any(r => r.Tag.StartsWith($"{product.ToLowerInvariant()}/v", StringComparison.Ordinal) && r.PublishedAt > merge.At))
+            // A release of another repository publishes there, under its own tags.
+            var published = release.Repository is { } other ? await repos.Of(other).Releases(ct) : releases;
+            if (published.Any(r => r.Tag.StartsWith($"{release.TagPrefixOf(product)}v", StringComparison.Ordinal) && r.PublishedAt > merge.At))
             {
                 shipped.Add(i.Number);
                 continue;

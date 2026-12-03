@@ -57,6 +57,27 @@ public sealed class WorkerOptions
     // version, build, suite, image, tag, release page. Elsewhere its Workflow cuts, as with no Image.
     public ImageOptions? Image { get; set; }
 
+    // A Release that ships packages instead of an image, under the same conditions (PackagesOptions).
+    public PackagesOptions? Packages { get; set; }
+
+    // A Release of a repository other than the default one (`owner/name`, one of Harness:Repositories):
+    // its checkout, its builder, its marks, its tags and its release pages are that repository's.
+    public string? Repository { get; set; }
+
+    // What a Release's tags start with before `v{version}`; none, `{product}/` (the lowercase
+    // product). Empty tags the version alone, as a repository that releases one thing does.
+    public string? TagPrefix { get; set; }
+
+    // Whether a Release ships from this machine (an Image or Packages) rather than pressing a Workflow
+    // or being a check.
+    public bool Ships => Image is not null || Packages is not null;
+
+    // The prefix of this Release's tags, before `v{version}`.
+    public string TagPrefixOf(string product)
+    {
+        return TagPrefix ?? $"{product.ToLowerInvariant()}/";
+    }
+
     // What a Release is known by among the cuts planned and running: its Workflow, or, for one that
     // presses nothing, a name of its own.
     public string? ReleaseKey => Workflow ?? (Product is null ? null : $"suite:{Product.ToLowerInvariant()}");

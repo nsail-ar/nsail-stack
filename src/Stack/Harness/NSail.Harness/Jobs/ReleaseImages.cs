@@ -10,12 +10,12 @@ public static class ReleaseImages
 {
     public const string Docker = "docker";
 
-    // Why this worker's cut is its Workflow's and not the machine's own; null when the machine cuts:
-    // the worker names its Image and the registry's token is here to read. The file is opened, not
+    // Why this worker's cut is not the machine's own; null when the machine cuts: the worker names
+    // its Image or its Packages and the registry's token is here to read. The file is opened, not
     // read: the token is read once, by the login.
     public static string? Unpublished(WorkerOptions worker, RegistryOptions registry)
     {
-        if (worker.Image is null) return "the worker names no Image";
+        if (!worker.Ships) return "the worker names no Image and no Packages";
         if (string.IsNullOrWhiteSpace(registry.TokenFile)) return "Harness:Registry names no TokenFile";
         try
         {

@@ -26,4 +26,8 @@ public sealed class BuildOptions
     public List<string> Integration { get; set; } = [];
     public string Configuration { get; set; } = "Release";
     public List<string> RestoreArgs { get; set; } = [];
+
+    // The root npm scripts a gate and a suite run, after `npm ci` and the .NET build and before its
+    // tests (a repository that ships an npm workspace beside its solution). Empty: npm is not run.
+    public List<string> Npm { get; set; } = [];
 }

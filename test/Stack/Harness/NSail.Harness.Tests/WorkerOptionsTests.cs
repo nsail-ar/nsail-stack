@@ -93,6 +93,33 @@ public class WorkerOptionsTests
         Assert.Contains("a check cuts nothing", Problem([.. Cut.Where(s => s.Item1 != "Workers:r:Suite"), .. integration, .. Image]));
     }
 
+    static readonly (string, string)[] Stack =
+    [
+        ("Repositories:0:Name", "acme/app"), ("Repositories:0:Build:Solution", "S.sln"),
+        ("Repositories:1:Name", "acme/stack"), ("Repositories:1:Label", "area:stack"), ("Repositories:1:Build:Solution", "Stack.sln"),
+        ("Workers:s:Type", "Release"), ("Workers:s:Product", "Stack"), ("Workers:s:Repository", "acme/stack"), ("Workers:s:TagPrefix", ""),
+        ("Workers:s:Paths", "release.paths"), ("Workers:s:Suite", "Stack.sln"), ("Workers:s:When:Schedule:Start", "*/20 * * * *"),
+        ("Workers:s:Packages:Pack", "Stack.sln"), ("Workers:s:Packages:Feed", "https://feed.example/index.json"),
+    ];
+
+    // A cut of packages ships what its suite built, on the repository it names: no workflow presses it.
+    [Fact]
+    public void PackagesArePackedFromTheSuitesBuild()
+    {
+        var worker = Assert.Single(Worker.Compile(Bind([.. Stack, ("Workers:s:Packages:Npm:0", "src/ui")])));
+        Assert.Equal(("acme/stack", "", "src/ui"), (worker.Options.Repository, worker.Options.TagPrefixOf("Stack"), Assert.Single(worker.Options.Packages!.Npm)));
+        Assert.Equal("web/", new WorkerOptions().TagPrefixOf("Web"));
+
+        Assert.Contains("Packages needs a Pack", Problem([.. Stack.Where(s => s.Item1 != "Workers:s:Packages:Pack")]));
+        Assert.Contains("Packages needs a Feed", Problem([.. Stack.Where(s => s.Item1 != "Workers:s:Packages:Feed")]));
+        Assert.Contains("a Suite, and no Command", Problem([.. Stack.Where(s => s.Item1 != "Workers:s:Suite")]));
+        Assert.Contains("a Suite, and no Command", Problem([.. Stack, ("Workers:s:Command", "make release")]));
+        Assert.Contains("Repository acme/other is not one of Harness:Repositories", Problem([.. Stack.Where(s => s.Item1 != "Workers:s:Repository"), ("Workers:s:Repository", "acme/other")]));
+        Assert.Contains("Packages are packed by the repository's Build", Problem([.. Stack.Where(s => s.Item1 != "Repositories:1:Build:Solution")]));
+        Assert.Contains("an Image or Packages, one of them", Problem([.. Stack, ("Workers:s:Workflow", "release.yml"), ("Workers:s:Image:Project", "p.csproj"), ("Workers:s:Image:Dockerfile", "Dockerfile"), ("Workers:s:Image:Name", "registry.example/acme/stack")]));
+        Assert.Contains("TokenFile needs a User", Problem([.. Stack, ("Registry:TokenFile", "/run/keys/registry")]));
+    }
+
     [Fact]
     public void AnAgentWorkerNeedsASeat()
     {
