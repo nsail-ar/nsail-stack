@@ -76,7 +76,10 @@ the files it leaves.
     story that owns the adaptation — the open stories the released story (`{key}#{n}` in the PR's body)
     blocks, else the ones an earlier red pin went to (`Texts:BumpOwns` in a comment, still being built),
     else a new p1 in Ready (`Texts:BumpRedTitle`). One main has caught up with, or that no longer merges
-    with it, is closed. Main never takes a pin its gate found red.
+    with it, is closed. Main never takes a pin its gate found red. A pin's `Lands` (a Start and an End, read like a worker's `Schedule`) is the window its PR is gated
+    and lands in: every pin moves every project, so each landing lapses every green of the default
+    repository. Outside it the PR waits, and with it the stories that wait for the pin; one whose released
+    story is a lit andon's fix goes at once.
     A story's merged PRs are read off the repository's own list of merged PRs, whole once and then
     only what changed since (never the search index, whose budget every job on the token shares).
     A PR no gate judges (another repository's, or any with no Verify worker) whose red CI failed only

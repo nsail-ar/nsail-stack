@@ -143,7 +143,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             {
                 if (bumps is not null && home && options.Gate && repos.BumpOf(pr.Head) is { } bump)
                 {
-                    bumps.Add(new PinBump(pr.Number, pr.Sha, bump.Version, Markers.GateAt(await Bodies(repo, pr, ct), pr.Sha, main), pr.Ci == CiState.Conflict));
+                    var waits = bump.Pin.Lands is { End.Length: > 0 } window && !Workers.Conditions.IsOpen(window, DateTimeOffset.UtcNow);
+                    var released = waits ? Jobs.PinBumps.StoryOf((await repo.Pr(pr.Number, ct)).Body, _names.Key) : null;
+                    bumps.Add(new PinBump(pr.Number, pr.Sha, bump.Version, Markers.GateAt(await Bodies(repo, pr, ct), pr.Sha, main), pr.Ci == CiState.Conflict, waits, released));
                 }
                 else if (backs is not null && home && options.Gate && Jobs.ReleaseJob.IsBranch(pr.Head))
                 {
