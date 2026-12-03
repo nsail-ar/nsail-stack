@@ -1539,6 +1539,20 @@ public sealed class HarnessLoop(
                 await BackToReady(running.Item, n);
             }
         }
+        // A gate that ran out its clock while the kernel reports the machine saturated: the PR already says so
+        // (GateJob.Judge), the machine's log says it once, and the head is gated again after the back-off.
+        catch (GateJob.MachineSaturated e)
+        {
+            machine = true;
+            outcome = $"machine saturated — {e.Reading}";
+            _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
+            log.LogError("machine saturated on {Machine}: the gate of PR #{Pr} ran out its clock ({Reading}) — gated again in {Minutes} minutes", options.Value.Machine, running.Item.Pr, e.Reading, Backoff.TotalMinutes);
+            if (story is { } n)
+            {
+                await LockLabelOff(running.Item, n);
+                await BackToReady(running.Item, n);
+            }
+        }
         catch (Exception e)
         {
             outcome = $"failed: {e.Message}";
