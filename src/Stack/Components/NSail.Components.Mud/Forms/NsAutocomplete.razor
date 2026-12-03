@@ -39,7 +39,14 @@
    The vendor draws the (x) while a value is held and the box has text, and no caller decides it:
    clearing a held answer is a gesture every lookup owes, a Required one included — the form then
    says the question is unanswered. A field nobody may write to draws neither the (x) nor the
-   keys that clear (data-ns-held is what ns.js reads to answer those). *@
+   keys that clear (data-ns-held is what ns.js reads to answer those).
+
+   While a read is out — a search, the resolve of a held value, a quick add — the end shows the
+   house's one spinner (NsIcons.Progress, the glyph a page's title and a running action show) in
+   the place of whatever mark it holds: on a browsed lookup the chevron's own glyph turns, on a
+   Lazy one the drawn glyph does and the (x) steps aside for it (.ns-lookup-busy), so the box
+   still ends in one mark. It waits SpinnerDelay before showing, so an answer that lands at
+   once does not flash it. *@
 
 @* ShrinkLabel is declared off the VALUE for the reason NsSelect's is: the vendor floats the
    label off the box's own text, and a bound value reads as text only once OnLoad has resolved
@@ -53,7 +60,7 @@
    Tab is stopped with the rest, and inside a menu's block it is handed to the block
    (OnSpanKeyDown): the list closes on it, and so does the menu the cursor leaves.
    display:contents keeps the field the box its parent sized (.ns-menu-keys). *@
-<span class="@(DrawsGlyph ? "ns-lookup-keys ns-lookup-lazy" : "ns-lookup-keys")" style="@(DrawsGlyph ? LookupGlyph : null)" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)"
+<span class="@SpanClass" style="@SpanStyle" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)"
       @onfocusin="OnFocusIn" @onfocusout="OnFocusOut">
     <MudAutocomplete T="TItem"
                      RelativeWidth="DropdownWidth.Adaptive"
@@ -76,16 +83,14 @@
                      Margin="Margin.Dense"
                      Class="@GrowClass"
                      Adornment="@(Lazy ? Adornment.None : Adornment.End)"
-                     AdornmentIcon="@NsIcons.DropDown.Markup"
-                     AdornmentAriaLabel="@Strings.Translate("Common.ShowOptions")"
+                     AdornmentIcon="@(ShowsSpinner ? NsIcons.Progress.Markup : NsIcons.DropDown.Markup)"
+                     AdornmentAriaLabel="@Strings.Translate(ShowsSpinner ? "Common.Loading" : "Common.ShowOptions")"
                      MinCharacters="0"
                      OpenOnFocus="@(!_refocusIsStale)"
                      OpenChanged="OnOpenChanged"
                      OnKeyDown="OnBoxKeyDown"
                      Text="@_typed"
                      TextChanged="OnBoxText"
-                     ShowProgressIndicator="@IsBusy"
-                     ProgressIndicatorColor="Color.Primary"
                      Error="@HasError()"
                      ErrorText="@GetErrorText()"
                      UserAttributes="InputAttributes"
@@ -313,6 +318,17 @@
     static readonly string LookupGlyph = "--ns-lookup-glyph: url('data:image/svg+xml,"
         + Uri.EscapeDataString($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">{NsIcons.LookupSearch.Markup}</svg>")
         + "')";
+
+    static readonly string ProgressGlyph = "--ns-lookup-glyph: url('data:image/svg+xml,"
+        + Uri.EscapeDataString($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">{NsIcons.Progress.Markup}</svg>")
+        + "')";
+
+    static readonly TimeSpan SpinnerDelay = TimeSpan.FromMilliseconds(150);
+
+    // Set once a read has been out for SpinnerDelay; dropped on the first render after it ends.
+    bool _spinnerDue;
+
+    CancellationTokenSource? _spinnerWait;
 
     // The box emptied since the last pick or leave (OnBoxText).
     bool _emptied;
@@ -702,7 +718,18 @@
     // value until it is left (Decide), and its end would be bare without the glyph.
     bool DrawsClear => Clears && !string.IsNullOrEmpty(_typed);
 
-    bool DrawsGlyph => Lazy && !DrawsClear;
+    bool DrawsGlyph => Lazy && (!DrawsClear || ShowsSpinner);
+
+    bool ShowsSpinner => IsBusy && _spinnerDue;
+
+    string SpanClass => (DrawsGlyph, ShowsSpinner) switch
+    {
+        (true, true) => "ns-lookup-keys ns-lookup-lazy ns-lookup-busy",
+        (true, false) => "ns-lookup-keys ns-lookup-lazy",
+        _ => "ns-lookup-keys",
+    };
+
+    string? SpanStyle => DrawsGlyph ? (ShowsSpinner ? ProgressGlyph : LookupGlyph) : null;
 
     // The reading of the held value, while the field clears: ns.js selects the box's text when a
     // Delete, a Backspace or a typed character lands on exactly this reading, so the key replaces
@@ -1232,7 +1259,51 @@
     // dialog's own listener is withdrawn for it as for an open list.
     protected override Task OnAfterRenderAsync(bool firstRender)
     {
+        WatchSpinner();
+
         return Holds?.Set(this, _open || (_focused && Clears)) ?? Task.CompletedTask;
+    }
+
+    // Every Runner renders the field as it starts and as it ends, so the render is where a read
+    // going out or coming back is seen; the wait is what holds the spinner back for a fast answer.
+    void WatchSpinner()
+    {
+        if (!IsBusy)
+        {
+            _spinnerWait?.Cancel();
+            _spinnerWait = null;
+            _spinnerDue = false;
+
+            return;
+        }
+
+        if (_spinnerDue || _spinnerWait is not null)
+        {
+            return;
+        }
+
+        _spinnerWait = new CancellationTokenSource();
+        _ = ShowSpinnerLater(_spinnerWait.Token);
+    }
+
+    async Task ShowSpinnerLater(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(SpinnerDelay, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        _spinnerWait = null;
+
+        if (IsBusy)
+        {
+            _spinnerDue = true;
+            await InvokeAsync(StateHasChanged);
+        }
     }
 
     protected override void DisposeCore()
@@ -1241,6 +1312,7 @@
 
         _ = Holds?.Set(this, false);
 
+        _spinnerWait?.Cancel();
         Resolver.Dispose();
         Adder.Dispose();
 

@@ -202,6 +202,10 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   of `PushTests`'s drop, each burning its full patience (nsail#2082). The cure is the wait, never
   a longer patience. The load that lands it is concurrent test hosts, as it is for the bUnit
   races below — ten isolated runs of the two cases pass on a hosted runner, six at once do not.
+  Each host runs the whole assembly, and the load is counted in hosts: `JobPoolTests`' first
+  pass, stopped between a pass's own signal and the runner counting it, went red at 24 hosts on
+  16 cores and never at 12. Raise the hosts before calling a race unreproducible, and read a red
+  against the test's own bound: past it, a loaded box fails the wait, not the race.
   What a wait that ends in nothing may not do is keep why to itself: the drop says what it cut
   and the client composes a logging provider, so the timeout carries both ends' story.
 - **A test that cannot run on this platform reports a skip, never a pass.** An early `return;`
@@ -256,6 +260,11 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   `NsExpander`, `NsDropdown`) is the browser suites' to prove, the flag at that instant
   is bUnit's — dispatch without awaiting, read the `blazor:onkeydown:stoppropagation` attribute,
   then await. Otherwise await `KeyDownAsync` and read dry.
+- **A key the vendor's key interceptor reads is drivable in process.** Its JS listener never
+  runs in bUnit, but its C# half does: resolve the interceptor service from the container and
+  dispatch the key against the field's element id, and the vendor's own key handler answers it
+  (`NsSelectTypeAheadTests`). What the JS listener itself does with a key stays the browser
+  walk's.
 - bUnit drives REAL DOM events; `form_input`-style value-writing without events is the
   documented automation trap and proves nothing about bindings.
 - **`AddAuthorization()` cannot test a state CHANGE.** Its doubles answer from a context the
@@ -289,13 +298,18 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   What the hunt taught:
   - **The load that reproduces it is concurrent test HOSTS, not a busy CPU** — six copies of
     the same assembly at once on 16 cores lands it red, while 32 spinning burners leave it
-    green. Reach for `dotnet test` ×6 in parallel before believing a race is
-    unreproducible.
+    green. Reach for `dotnet test` ×6 in parallel, each over the whole assembly, before
+    believing a race is unreproducible.
   - **bUnit's own advice in that exception's text is not enough.** Wrapping the `Find` and the
     click in one `InvokeAsync` does not help: the render that retires the id runs inside that
     same dispatch. A race whose cure is not available to the test belongs to the component.
-  - **The component's own method, never a lambda over what the render built**, is the shape —
-    every other `@onclick` in the Stack has it.
+  - **The component's own method, never a lambda over what the render built**, is the shape.
+    Where the handler needs a position the method group cannot carry, the other shape is one
+    callback per key, created the first time it is asked for, kept for the component's life
+    and closed over the key alone, with whatever else it needs read when the click lands:
+    the delegate is the same instance every render, so it compares equal. `NsTimeGrid`'s
+    columns are that case (`NsTimeGridClickTests.AReRender_KeepsEachColumnsHandler`); a
+    lambda minted per render without the cache is the race above.
 
 ### Browser suites (E2E)
 

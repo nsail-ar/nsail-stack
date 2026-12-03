@@ -721,6 +721,14 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   one of those: `ns-mud.css` draws it on the box (`.ns-lookup-lazy`) from the custom property
   `NsAutocomplete` puts on its span. No screen omits it or swaps it — the field has no parameter
   for it; a search-first lookup whose end is bare is a defect.
+- **A lookup that is reading says so at its end, with the house's one spinner.** While a search,
+  the resolve of a held value or a quick add is out, the end's mark turns into `NsIcons.Progress`
+  — the glyph a page's title and a running action show, in primary — and nothing else: no bar
+  under the box, no second spinner. A browsed lookup's chevron takes the glyph in its own button
+  (named `Common.Loading` meanwhile); a `Lazy` one's drawn glyph does, and the (x) steps aside, so
+  the end still holds one mark. It waits a beat before showing (`NsAutocomplete.SpinnerDelay`), so
+  an answer that lands at once does not flash it: a large catalog is where a person needs to tell
+  slow from nothing found.
 - **Every lookup can be emptied, and says how.** The Clear (x) shows while a value is held and the
   box has text, on every lookup and `Required` ones included (emptying one is how the form says it
   is required), and no screen switches it off. The keys are the same everywhere: Esc closes an

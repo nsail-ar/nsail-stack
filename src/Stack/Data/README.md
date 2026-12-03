@@ -134,8 +134,10 @@ string may not set Npgsql `No Reset On Close`; startup refuses it (Npgsql itself
 | `IOrgScoped` | Puts the org filter on an entity: reads narrow to the branches in `OrgScope`. `OrgScope.Everywhere` (the default) and `OrgScope.Of(ids)`; `OrgScopeProvider.Enter` and `ReadEverywhere` set it |
 | `[CaseSensitive]` | Opts a text column out of the case- and accent-insensitive collation every text column gets (needs PostgreSQL 18+) |
 | `[Personal(PersonalData.X)]` / `[NotPersonal]` | Every text column declares one; the kind is written to the column comment |
+| `HasSearchKey(x => new { x.First, x.Last }, x => new { x.Document, x.Phone })` | In the kit's `IDbContextSetup`: adds the generated columns `SearchKey` (the text columns folded: lowercase, no accents, the stroked letters to their base, ß æ œ expanded) and `SearchNumbers` (each number column's digits), the `pg_trgm` and `btree_gin` extensions and a GIN index the tenant leads. `query.Search(term)` filters by it: a name by every word, a number by its digits as a whole — as typed, a word like any other, where the entity declared no numbers. The numbers argument is optional. The two columns wear no `[Personal]`/`[NotPersonal]`: a personal-data sweep skips them by `SearchKeys.IsKey(property)` |
 
-**Migrations.** `migrationBuilder.AddTenantPolicies("Table")` walls a tenant-scoped table with a
+**Migrations.** A search key's migration needs no backfill: adding a generated column computes it
+for every existing row. `migrationBuilder.AddTenantPolicies("Table")` walls a tenant-scoped table with a
 Postgres row-level security policy, in the migration that creates it; `DropTenantPolicies` brackets
 a data migration that must touch tenants' rows. Scaffold migrations with the Data project as its own
 startup project.

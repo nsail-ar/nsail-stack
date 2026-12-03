@@ -59,9 +59,14 @@
             </div>
 
             <div class="d-flex flex-1">
-                @foreach (var date in _dates)
+                @for (var i = 0; i < _dates.Count; i++)
                 {
-                    <div class="@GetColumnClasses(date) ns-time-grid-column">
+                    var index = i;
+                    var date = _dates[index];
+                    @* Captured by position: Blazor runs a @ref's capture only when the element is
+                       inserted, and a new range keeps the same column elements, so a capture by
+                       date would hold the dates the columns were first built with. *@
+                    <div class="@GetColumnClasses(date) ns-time-grid-column" @ref="_columns[index]" @onclick="ColumnClick(index)">
                         @* The column's own wash, drawn before anything else in it: a day that
                            qualifies as a whole is the column, never a block spanning it — a
                            block would be handed a lane, would be swept into whatever the
@@ -108,11 +113,15 @@
 
     const int HoursInDay = 24;
 
+    const int MinutesInDay = HoursInDay * 60;
+
     static readonly TimeOnly[] Hours = [.. Enumerable.Range(0, HoursInDay).Select(hour => new TimeOnly(hour, 0))];
 
     static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
 
     List<DateOnly> _dates = [];
+    readonly Dictionary<int, ElementReference> _columns = [];
+    readonly Dictionary<int, EventCallback<MouseEventArgs>> _clicks = [];
     ElementReference _scroll;
     System.Threading.Timer? _timer;
     DateTime? _given;
@@ -175,9 +184,18 @@
     /// the way a background block is so it reads as a stretch of time and not as a different
     /// ground. A date this names nothing for is untinted, and the grid never asks WHY a day is
     /// tinted: the meaning is the caller's. It changes no hour the grid frames and takes no
-    /// click, so a day can qualify without moving or blocking anything.</summary>
+    /// click of its own (a click on it is the column's bare time, OnClickAt's), so a day can
+    /// qualify without moving or blocking anything.</summary>
     [Parameter]
     public IReadOnlyDictionary<DateOnly, NsTimeTint>? Tints { get; set; }
+
+    /// <summary>A click on a column's bare time, told the column's date plus the time of day
+    /// at the click's height, floored to the minute. A click a block takes never reaches it,
+    /// and neither does one the browser could not measure — a keyboard activation or a failed
+    /// read reports nothing rather than a guessed hour. The column stays no button and takes no
+    /// tab stop: a listener offers its own keyboard path to the same action.</summary>
+    [Parameter]
+    public EventCallback<DateTime> OnClickAt { get; set; }
 
     /// <summary>The blocks: NsTimeBlock elements carrying their own start and duration. The
     /// content renders once per column and each block places itself in the one it falls on,
@@ -238,6 +256,64 @@
         _clock = DateTime.Now;
 
         StateHasChanged();
+    }
+
+    // No delegate when nobody listens, so a grid without OnClickAt wires no handler at all.
+    // One callback per column for the component's life, closed over the position alone: Blazor
+    // keeps an element's handler id across a render only while the old and new delegates
+    // compare equal, and the grid re-renders every minute its clock ticks. The date is read at
+    // the click, for the same reason the column is captured by position.
+    EventCallback<MouseEventArgs> ColumnClick(int index)
+    {
+        if (!OnClickAt.HasDelegate)
+        {
+            return default;
+        }
+
+        if (!_clicks.TryGetValue(index, out var click))
+        {
+            click = EventCallback.Factory.Create<MouseEventArgs>(this, e => ClickAt(index, e));
+            _clicks[index] = click;
+        }
+
+        return click;
+    }
+
+    async Task ClickAt(int index, MouseEventArgs e)
+    {
+        if (index >= _dates.Count || await FractionAt(index, e) is not { } fraction)
+        {
+            return;
+        }
+
+        // Rounded before it is floored: 0.7 of a day is 1008 minutes, which a double reads as
+        // 1007.999… and a bare floor would report a minute early.
+        var minutes = Math.Min(Math.Floor(Math.Round(fraction * MinutesInDay, 6)), MinutesInDay - 1);
+
+        await OnClickAt.InvokeAsync(_dates[index].ToDateTime(TimeOnly.MinValue).AddMinutes(minutes));
+    }
+
+    // Detail is the click count, zero for an activation with no pointer behind it; measuring
+    // one would report midnight as if somebody had aimed there.
+    async Task<double?> FractionAt(int index, MouseEventArgs e)
+    {
+        if (e.Detail <= 0 || !_columns.TryGetValue(index, out var column))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await JS.InvokeAsync<double>("nsapp.fractionAt", column, e.ClientY);
+        }
+        catch (JSException)
+        {
+            return null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     string GetClasses()

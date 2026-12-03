@@ -11,8 +11,9 @@ namespace NSail.Components.Tests;
 
 /// <summary>What the Stack takes from MudBlazor without a compile-time check: the localizer keys
 /// its components request (accessible names MudBlazor would otherwise show in English) and the
-/// private fields and defaults NsAutocomplete relies on. Each requested key must exist in MudBlazor's
-/// own resources and in both strings files; an upgrade that renames a key or the field fails here.</summary>
+/// private fields and defaults NsAutocomplete and NsSelect rely on. Each requested key must exist
+/// in MudBlazor's own resources and in both strings files; an upgrade that renames a key or the
+/// field fails here.</summary>
 public sealed class MudVendorContractTests
 {
     // Keys requested by the Mud components the Stack renders; add a key when a component starts asking for it.
@@ -100,6 +101,26 @@ public sealed class MudVendorContractTests
     public void MudAutocomplete_still_selects_its_text_on_focus()
     {
         Assert.True(new MudAutocomplete<object>().SelectOnActivation);
+    }
+
+    [Theory]
+    [InlineData("_activeItemId", typeof(string))]
+    [InlineData("_needsHighlightAfterRender", typeof(bool))]
+    public void MudSelect_still_has_the_highlight_NsSelect_writes(string name, Type type)
+    {
+        var field = typeof(MudSelect<object>).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+
+        Assert.NotNull(field);
+        Assert.Equal(type, field.FieldType);
+    }
+
+    [Fact]
+    public void MudSelectItem_still_has_the_id_NsSelect_highlights_by()
+    {
+        var property = typeof(MudSelectItem<object>).GetProperty("ItemId", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        Assert.NotNull(property);
+        Assert.Equal(typeof(string), property.PropertyType);
     }
 
     [Fact]

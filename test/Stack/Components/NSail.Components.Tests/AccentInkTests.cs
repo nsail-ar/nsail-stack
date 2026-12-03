@@ -49,6 +49,10 @@ public sealed class AccentInkTests : BunitContext
         // The grid's own loading overlay (NsTableLoadingOverlayTests) — the same spinner, drawn
         // once more because a table is not a window and carries no title-bar slot to share.
         ".ns-table-loading-overlay .mud-icon-root",
+
+        // A browsed lookup's chevron while its read is out (NsAutocompleteSpinnerTests) — the
+        // same spinner in the end adornment's slot; a Lazy one's is a mask over background-color.
+        ".ns-lookup-keys .mud-input-adornment-end:has(.ns-spin) .mud-icon-root",
     ];
 
     public AccentInkTests()

@@ -375,8 +375,8 @@
     opacity: 0.6;
 }
 
-/* Primary, like every other progress indicator in the house (NsAutocomplete's own
-   ProgressIndicatorColor="Color.Primary") — stated rather than left to the icon's default ink,
+/* Primary, like every other progress indicator in the house (a lookup's spinner included,
+   .ns-lookup-busy) — stated rather than left to the icon's default ink,
    which painted the spinner in whatever colour the row under it happened to carry. Positioned
    relative so normal document order (it paints after the scrim) is what puts it on top, rather
    than a z-index this slot has no sibling to be out-ranked by. */
@@ -1823,6 +1823,11 @@
     display: contents;
 }
 
+/* NsSelect's type-ahead span, for the same reason. */
+.ns-select-keys {
+    display: contents;
+}
+
 /* A Lazy lookup's end glyph (NsIcons.LookupSearch, handed in as --ns-lookup-glyph), drawn on the
    box itself rather than as the vendor's adornment, which is always a button: the glyph says what
    the field is and opens nothing, so it is no control, takes no pointer and no Tab, and has no
@@ -1839,6 +1844,29 @@
     -webkit-mask: var(--ns-lookup-glyph) center / contain no-repeat;
     mask: var(--ns-lookup-glyph) center / contain no-repeat;
     pointer-events: none;
+}
+
+/* While a read is out the drawn glyph is NsIcons.Progress, turned the way .ns-spin turns it and
+   in the ink every house spinner wears; the (x) steps aside so the end keeps one mark. A browsed
+   lookup needs none of this: its chevron's own svg takes the Progress glyph, and .ns-spin turns
+   it there. */
+.ns-lookup-busy .mud-input::after {
+    background-color: var(--mud-palette-primary);
+    animation: ns-spin 900ms linear infinite;
+}
+
+.ns-lookup-busy .mud-input-clear-button {
+    display: none;
+}
+
+.ns-lookup-keys .mud-input-adornment-end:has(.ns-spin) .mud-icon-root {
+    color: var(--mud-palette-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ns-lookup-busy .mud-input::after {
+        animation-duration: 2.4s;
+    }
 }
 
 /* NsMenu's custom-face activator (Content), the chip's actual clickable surface — a plain
@@ -2019,16 +2047,17 @@
    and a 40px box its glyph is centred in -- so it sits on the INPUT whether a refusal grows the
    field below it or not. The field is the vendor's .mud-input-control, which wears
    .mud-input-outlined-with-label on its root, or a wrapper holding that root directly (a stored
-   box, a dropdown's anchor). Between the field and the ? may stand what the house draws in the
-   field's under-field zone as the field's siblings -- its hint or the refusal's described twin
-   (NsFieldHelper), a password's strength bar, an empty picker's door (NsNoOptions) -- one or
-   two of them, since the strength bar comes before the helper; a second ? in the row is not
-   reached, being none of them. Keyed on the vendor's align-start, so a centred row, a
-   stretched one and a column are left alone, and on the labelled field, so a ? beside a boolean
-   control (no gutter, no outline) keeps its place. */
-.align-start:not(.flex-column):not(.flex-column-reverse) > :is(.mud-input-outlined-with-label, :has(> .mud-input-outlined-with-label)) + .ns-help,
-.align-start:not(.flex-column):not(.flex-column-reverse) > :is(.mud-input-outlined-with-label, :has(> .mud-input-outlined-with-label)) + :is(.ns-field-helper, .ns-field-described, .ns-password-strength, .ns-field-missing) + .ns-help,
-.align-start:not(.flex-column):not(.flex-column-reverse) > :is(.mud-input-outlined-with-label, :has(> .mud-input-outlined-with-label)) + :is(.ns-field-helper, .ns-field-described, .ns-password-strength, .ns-field-missing) + :is(.ns-field-helper, .ns-field-described, .ns-password-strength, .ns-field-missing) + .ns-help {
+   box, a dropdown's anchor), or NsSelect's key span around the select holding it. Between the
+   field and the ? may stand what the house draws in the field's under-field zone as the
+   field's siblings -- its hint or the refusal's described twin (NsFieldHelper), a password's
+   strength bar, an empty picker's door (NsNoOptions) -- one or two of them, since the strength
+   bar comes before the helper; a second ? in the row is not reached, being none of them. Keyed
+   on the vendor's align-start, so a centred row, a stretched one and a column are left alone,
+   and on the labelled field, so a ? beside a boolean control (no gutter, no outline) keeps its
+   place. */
+.align-start:not(.flex-column):not(.flex-column-reverse) > :is(.mud-input-outlined-with-label, :has(> .mud-input-outlined-with-label), .ns-select-keys:has(> * > .mud-input-outlined-with-label)) + .ns-help,
+.align-start:not(.flex-column):not(.flex-column-reverse) > :is(.mud-input-outlined-with-label, :has(> .mud-input-outlined-with-label), .ns-select-keys:has(> * > .mud-input-outlined-with-label)) + :is(.ns-field-helper, .ns-field-described, .ns-password-strength, .ns-field-missing) + .ns-help,
+.align-start:not(.flex-column):not(.flex-column-reverse) > :is(.mud-input-outlined-with-label, :has(> .mud-input-outlined-with-label), .ns-select-keys:has(> * > .mud-input-outlined-with-label)) + :is(.ns-field-helper, .ns-field-described, .ns-password-strength, .ns-field-missing) + :is(.ns-field-helper, .ns-field-described, .ns-password-strength, .ns-field-missing) + .ns-help {
     margin-top: 0.5rem;
     height: 2.5rem;
 }

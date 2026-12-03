@@ -34,6 +34,15 @@ surface: two of the three callers sit inside something else under a growing `NsP
 grid item, and a dashboard card whose cell would be free to squash a grid that had given up its
 content floor.
 
+**Bare time is the column's, covered time is the block's.** `OnClickAt` hangs on the column,
+and a click on a block bubbles to it in the DOM, so every face of a block stops the click at its
+edge — even an inert one, which has no handler of its own: a positioned block with nothing wired
+is still time somebody holds, and reporting it as free time would offer to book over it. The block
+stops it rather than the grid filtering targets because the block is the one that knows it is a
+block; a grid inspecting what was under the pointer would restate the block's markup. The column
+takes no tab stop: twenty-four hours times seven days of focusable cells is not a keyboard path,
+so a listener offers its own (a «Nuevo» in its header).
+
 ## `NsDashboard`
 
 The host marks each card's slot and hides the item whose slot stayed empty — no card opts in,
