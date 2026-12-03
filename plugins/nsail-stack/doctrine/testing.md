@@ -202,9 +202,10 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   of `PushTests`'s drop, each burning its full patience (nsail#2082). The cure is the wait, never
   a longer patience. The load that lands it is concurrent test hosts, as it is for the bUnit
   races below — ten isolated runs of the two cases pass on a hosted runner, six at once do not.
-  Each host runs the whole assembly: a filter down to the one test leaves it green, because the
-  load that opens the window is the rest of the assembly running beside it (`JobPoolTests`'
-  first pass, stopped between a pass's own signal and the runner counting it, went red only so).
+  Each host runs the whole assembly, and the load is counted in hosts: `JobPoolTests`' first
+  pass, stopped between a pass's own signal and the runner counting it, went red at 24 hosts on
+  16 cores and never at 12, while a filter down to the one test, which drops the rest of the
+  assembly's load, was never seen red. Raise the hosts before calling a race unreproducible.
   What a wait that ends in nothing may not do is keep why to itself: the drop says what it cut
   and the client composes a logging provider, so the timeout carries both ends' story.
 - **A test that cannot run on this platform reports a skip, never a pass.** An early `return;`
