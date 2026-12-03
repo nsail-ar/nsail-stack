@@ -3,7 +3,6 @@
 
 @namespace NSail.Components
 @using System.Globalization
-@using Microsoft.AspNetCore.Components.Web
 @using Microsoft.JSInterop
 @using NSail.Localization
 
@@ -67,7 +66,7 @@
                     @* Captured by position: Blazor runs a @ref's capture only when the element is
                        inserted, and a new range keeps the same column elements, so a capture by
                        date would hold the dates the columns were first built with. *@
-                    <div class="@GetColumnClasses(date) ns-time-grid-column" @ref="_columns[index]" @onclick="ColumnClick(index, date)">
+                    <div class="@GetColumnClasses(date) ns-time-grid-column" @ref="_columns[index]" @onclick="ColumnClick(index)">
                         @* The column's own wash, drawn before anything else in it: a day that
                            qualifies as a whole is the column, never a block spanning it — a
                            block would be handed a lane, would be swept into whatever the
@@ -122,6 +121,7 @@
 
     List<DateOnly> _dates = [];
     readonly Dictionary<int, ElementReference> _columns = [];
+    readonly Dictionary<int, EventCallback<MouseEventArgs>> _clicks = [];
     ElementReference _scroll;
     System.Threading.Timer? _timer;
     DateTime? _given;
@@ -259,19 +259,29 @@
     }
 
     // No delegate when nobody listens, so a grid without OnClickAt wires no handler at all.
-    EventCallback<MouseEventArgs> ColumnClick(int index, DateOnly date)
+    // One callback per column for the component's life, closed over the position alone: Blazor
+    // keeps an element's handler id across a render only while the old and new delegates
+    // compare equal, and the grid re-renders every minute its clock ticks. The date is read at
+    // the click, for the same reason the column is captured by position.
+    EventCallback<MouseEventArgs> ColumnClick(int index)
     {
         if (!OnClickAt.HasDelegate)
         {
             return default;
         }
 
-        return EventCallback.Factory.Create<MouseEventArgs>(this, e => ClickAt(index, date, e));
+        if (!_clicks.TryGetValue(index, out var click))
+        {
+            click = EventCallback.Factory.Create<MouseEventArgs>(this, e => ClickAt(index, e));
+            _clicks[index] = click;
+        }
+
+        return click;
     }
 
-    async Task ClickAt(int index, DateOnly date, MouseEventArgs e)
+    async Task ClickAt(int index, MouseEventArgs e)
     {
-        if (await FractionAt(index, e) is not { } fraction)
+        if (index >= _dates.Count || await FractionAt(index, e) is not { } fraction)
         {
             return;
         }
@@ -280,7 +290,7 @@
         // 1007.999… and a bare floor would report a minute early.
         var minutes = Math.Min(Math.Floor(Math.Round(fraction * MinutesInDay, 6)), MinutesInDay - 1);
 
-        await OnClickAt.InvokeAsync(date.ToDateTime(TimeOnly.MinValue).AddMinutes(minutes));
+        await OnClickAt.InvokeAsync(_dates[index].ToDateTime(TimeOnly.MinValue).AddMinutes(minutes));
     }
 
     // Detail is the click count, zero for an activation with no pointer behind it; measuring

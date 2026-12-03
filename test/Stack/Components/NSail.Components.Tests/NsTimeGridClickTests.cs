@@ -212,6 +212,26 @@ public sealed class NsTimeGridClickTests : BunitContext
             _reported);
     }
 
+    /// <summary>A re-render — the clock's minute, a parent's own — keeps every column's handler
+    /// id, so a gesture aimed at the id a render before minted still lands.</summary>
+    [Fact]
+    public void AReRender_KeepsEachColumnsHandler()
+    {
+        var cut = Grid();
+
+        var before = HandlerIds(cut);
+
+        cut.Render(p => p.Add(x => x.From, Thursday.AddDays(7)).Add(x => x.To, Thursday.AddDays(8)));
+
+        Assert.Equal(2, before.Count);
+        Assert.Equal(before, HandlerIds(cut));
+    }
+
+    static List<string?> HandlerIds(IRenderedComponent<NsTimeGrid> cut)
+    {
+        return [.. cut.FindAll(".ns-time-grid-column").Select(c => c.GetAttribute("blazor:onclick"))];
+    }
+
     [Fact]
     public async Task AClickWithNoPointer_ReportsNothing()
     {
