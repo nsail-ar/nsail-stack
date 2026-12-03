@@ -2025,12 +2025,13 @@
    field below it or not. The field is the vendor's .mud-input-control, which wears
    .mud-input-outlined-with-label on its root, or a wrapper holding that root directly (a stored
    box, a dropdown's anchor), or NsSelect's key span around the select holding it. Between the
-   field and the ? may stand what the house draws in the field's under-field zone as the field's siblings -- its hint or the refusal's described twin
-   (NsFieldHelper), a password's strength bar, an empty picker's door (NsNoOptions) -- one or
-   two of them, since the strength bar comes before the helper; a second ? in the row is not
-   reached, being none of them. Keyed on the vendor's align-start, so a centred row, a
-   stretched one and a column are left alone, and on the labelled field, so a ? beside a boolean
-   control (no gutter, no outline) keeps its place. */
+   field and the ? may stand what the house draws in the field's under-field zone as the
+   field's siblings -- its hint or the refusal's described twin (NsFieldHelper), a password's
+   strength bar, an empty picker's door (NsNoOptions) -- one or two of them, since the strength
+   bar comes before the helper; a second ? in the row is not reached, being none of them. Keyed
+   on the vendor's align-start, so a centred row, a stretched one and a column are left alone,
+   and on the labelled field, so a ? beside a boolean control (no gutter, no outline) keeps its
+   place. */
 .align-start:not(.flex-column):not(.flex-column-reverse) > :is(.mud-input-outlined-with-label, :has(> .mud-input-outlined-with-label), .ns-select-keys:has(> * > .mud-input-outlined-with-label)) + .ns-help,
 .align-start:not(.flex-column):not(.flex-column-reverse) > :is(.mud-input-outlined-with-label, :has(> .mud-input-outlined-with-label), .ns-select-keys:has(> * > .mud-input-outlined-with-label)) + :is(.ns-field-helper, .ns-field-described, .ns-password-strength, .ns-field-missing) + .ns-help,
 .align-start:not(.flex-column):not(.flex-column-reverse) > :is(.mud-input-outlined-with-label, :has(> .mud-input-outlined-with-label), .ns-select-keys:has(> * > .mud-input-outlined-with-label)) + :is(.ns-field-helper, .ns-field-described, .ns-password-strength, .ns-field-missing) + :is(.ns-field-helper, .ns-field-described, .ns-password-strength, .ns-field-missing) + .ns-help {

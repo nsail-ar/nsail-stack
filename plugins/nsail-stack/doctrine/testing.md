@@ -256,6 +256,11 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   `NsExpander`, `NsDropdown`) is the browser suites' to prove, the flag at that instant
   is bUnit's — dispatch without awaiting, read the `blazor:onkeydown:stoppropagation` attribute,
   then await. Otherwise await `KeyDownAsync` and read dry.
+- **A key the vendor's key interceptor reads is drivable in process.** Its JS listener never
+  runs in bUnit, but its C# half does: resolve the interceptor service from the container and
+  dispatch the key against the field's element id, and the vendor's own key handler answers it
+  (`NsSelectTypeAheadTests`). What the JS listener itself does with a key stays the browser
+  walk's.
 - bUnit drives REAL DOM events; `form_input`-style value-writing without events is the
   documented automation trap and proves nothing about bindings.
 - **`AddAuthorization()` cannot test a state CHANGE.** Its doubles answer from a context the
