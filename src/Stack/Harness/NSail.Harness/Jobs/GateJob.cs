@@ -91,7 +91,8 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateRed, ("why", ctx.Texts.GateUnreadable)), unreadable,
                 "red", new JobOutcome($"red — {unreadable}", Failed: true), log, ct);
         }
-        // A workspace the machine cannot prepare is said in the machine's log alone (HarnessLoop.Sail).
+        // A workspace the machine cannot prepare is said in the machine's log alone, and a saturated run
+        // already wrote its own comment (HarnessLoop.Sail).
         catch (Exception e) when (!ct.IsCancellationRequested && e is not (WorkspaceFault or SharedStepException or MachineSaturated))
         {
             // Infrastructure is not the PR's red: the comment carries no gate marker and no status is set,
@@ -180,7 +181,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             if (Dropped(bodies, prNumber, sha, "a run out of time", log) is { } dropped) return dropped;
             var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Step.Minutes), ("reading", reading));
             await Broke(prNumber, sha, error, log, Markers.GateSaturated(sha));
-            throw new MachineSaturated(error);
+            throw new MachineSaturated(error, reading);
         }
         if (result.ExitCode == 0)
         {
@@ -315,8 +316,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return string.Join('\n', lines.Where(l => l.Length > 0).TakeLast(30));
     }
 
-    // A gate that ran out its clock on a saturated machine: its comment is written, the job ends as a break.
-    internal sealed class MachineSaturated(string message) : Exception(message);
+    // A gate that ran out its clock on a saturated machine: its comment is written, the job ends as the machine's (HarnessLoop.Sail).
+    internal sealed class MachineSaturated(string message, string reading) : Exception(message)
+    {
+        public string Reading { get; } = reading;
+    }
 
     [GeneratedRegex(@"^\s*Failed \S")] private static partial Regex FailedTest();
     [GeneratedRegex(@": error [A-Z]+\d+:")] private static partial Regex BuildError();
