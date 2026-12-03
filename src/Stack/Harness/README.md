@@ -652,7 +652,7 @@ down or refusing costs one warning per report and never touches a pass.
 The report also carries `rulings`: each open story of the repository on `ruling`
 (`RulingAsk`: story, title, and the id and body of its newest comment, the body cut to
 `OpsReporter.QuestionChars`), read from the pass's own board plus one comment read per story; a board
-that cannot be read costs the report its rulings. The reply may carry `answers` (`HarnessReply`:
+that cannot be read costs the report its rulings. Rulings and outcomes are counted in the body: the outcomes take up to a quarter of `MaxBytes` and the rulings, with them, up to half; the rest wait for a later report, so they never crowd the owed jobs out. The posted body loses any story marker (`Markers.StripStory`), like every outsider's word the Harness repeats. The reply may carry `answers` (`HarnessReply`:
 `RulingAnswer` id, story, `commentId`, and a body Ops composed and signed). For each, the Harness
 re-reads the story: still on `ruling` and its newest comment still `commentId`, or the answer is
 `stale`; otherwise it posts the body as a comment and lifts `ruling`. Its outcome (`AnswerOutcome`:

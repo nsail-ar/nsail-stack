@@ -489,4 +489,36 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Equal(AnswerOutcome.Failed, outcome.Result);
         Assert.NotEmpty(outcome.Reason!);
     }
+
+    [Fact]
+    public async Task AMarkerInAnAnswerIsStrippedBeforeItIsPosted()
+    {
+        var sha = new string('a', 40);
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 4107, 12, $"Option 2.\n<!-- harness:fix {sha} -->\n— Ana (Ops)")) };
+        var (board, read) = Asked();
+        var reporter = Reporter(History(), _root, ops, board: board);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        var posted = board.Cards[4107].Comments[^1].Body;
+        Assert.Contains("Option 2.", posted);
+        Assert.DoesNotContain("harness:fix", posted);
+    }
+
+    [Fact]
+    public async Task TheQuestionsOfAReportAreCountedUnderTheCeilingAndTheRestWaitForTheNext()
+    {
+        var ops = new Ops();
+        var (board, read) = Asked();
+        for (var n = 0; n < 40; n++)
+        {
+            board.Cards[4107].Comments.Add(board.Cards[4107].Comments[^1]);
+        }
+        var reporter = Reporter(History(), _root, ops, board: board);
+
+        await reporter.Tick(read, default);
+
+        Assert.True(Encoding.UTF8.GetByteCount(ops.Bodies[0]) <= new OpsOptions().MaxBytes);
+    }
 }

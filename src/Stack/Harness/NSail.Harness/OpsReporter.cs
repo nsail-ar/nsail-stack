@@ -104,7 +104,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
             {
                 return new AnswerOutcome(answer.Id, AnswerOutcome.Stale);
             }
-            await board.Comment(story, answer.Body);
+            await board.Comment(story, Markers.StripStory(answer.Body));
             await board.RemoveLabel(story, Labels.Ruling);
             return new AnswerOutcome(answer.Id, AnswerOutcome.Posted);
         }
@@ -152,8 +152,13 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         {
             outcomes = [.. _outcomes];
         }
-        report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Rulings = await Rulings(report, stop), Answered = outcomes };
         var limit = Math.Max(MinBytes, ops.MaxBytes);
+        var bare = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats };
+        var size = With(bare, []).Length;
+        var answered = Fit(outcomes, size, limit / 4);
+        size += answered.Sum(Cost);
+        var rulings = await Rulings(report, stop);
+        report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Rulings = rulings is null ? null : Fit(rulings, size, limit / 2), Answered = answered };
         var (body, sent) = Piece(report, owed, limit);
         if (sent.Count == 0 && owed.Count > 0) log.LogWarning("{Owed} ended jobs are owed to {Url} and none fits a report under {Limit} bytes", owed.Count, ops.Url, limit);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{ops.Url!.TrimEnd('/')}/{Route}") { Content = new ByteArrayContent(body) };
@@ -166,8 +171,28 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         await Handle(await ReplyOf(answer, stop), stop);
         lock (_gate)
         {
-            _outcomes.RemoveAll(outcomes.Contains);
+            _outcomes.RemoveAll(answered.Contains);
         }
+    }
+
+    static int Cost<T>(T item)
+    {
+        return JsonSerializer.SerializeToUtf8Bytes(item, Json).Length + 1;
+    }
+
+    // The items that fit while the report stays under the ceiling; the rest wait for a later report,
+    // so the questions and outcomes never crowd the owed jobs out.
+    static List<T> Fit<T>(IEnumerable<T> items, int size, int ceiling)
+    {
+        var fit = new List<T>();
+        foreach (var item in items)
+        {
+            var cost = Cost(item);
+            if (size + cost > ceiling) break;
+            size += cost;
+            fit.Add(item);
+        }
+        return fit;
     }
 
     // The report with the owed jobs that fit under the limit; a job that does not fit beside the
