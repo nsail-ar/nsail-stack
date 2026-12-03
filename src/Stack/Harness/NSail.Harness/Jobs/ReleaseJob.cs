@@ -150,7 +150,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         // fix would judge a commit without it, and one the suite already went red on has nothing new
         // to say: the cut asks for the check on main's head and waits for it.
         if (Item is { Story: { } story, Sha: { } fix } && step.Worker.Needs is { } needs && head != main
-            && (!await Repo.Holds(head, fix, ct) || StatusMark.Newest(marks, Markers.SuiteContext(p)) is { Ok: false } stood && stood.Sha == head))
+            && (!await Repo.Holds(head, fix, ct) || StatusMark.Newest(marks, Markers.SuiteContext(p)) is { Ok: false } gone && gone.Sha == head))
         {
             await Repo.SetStatus(main, Markers.AskedContext(needs.ToLowerInvariant()), "success", $"asked by {p}'s cut of #{story}'s fix on {ctx.Options.Machine}", ct);
             return new JobOutcome($"{needs}'s green at {head[..8]} is no place to cut the fix of #{story} — asked for its verdict on main's head", Idle: true);
@@ -177,7 +177,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         var version = check || unpublished is not null ? null : await NextVersion(p, dir, step, w, ct);
 
         var judged = false;
-        if (HasSuite(step) && StatusMark.Newest(marks, Markers.SuiteContext(p)) is { } ran && ran.Sha == head)
+        var stood = HasSuite(step) ? StatusMark.Newest(marks, Markers.SuiteContext(p)) : null;
+        // A packages cut packs the build in this checkout: a green verdict from an earlier round does not
+        // say this slot holds that build, so the suite runs again before anything is packed.
+        if (stood is { } ran && ran.Sha == head && (!ran.Ok || step.Worker.Packages is null))
         {
             if (!ran.Ok) return new JobOutcome($"the suite is already red at {head[..8]} — waits for a new head", Idle: true);
             judged = true;
@@ -371,6 +374,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         }
 
         var nupkgs = Directory.EnumerateFiles(output, "*.nupkg").Order(StringComparer.Ordinal).ToList();
+        var symbols = Directory.EnumerateFiles(output, "*.snupkg").Order(StringComparer.Ordinal).ToList();
         if (nupkgs.Count == 0) return $"packing {packages.Pack} made no package";
         var registry = ctx.Options.Registry;
         string token;
@@ -391,7 +395,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         await w.WriteLineAsync($"pushed {nupkgs.Count} package(s) to {packages.Feed}");
 
         if (await Tagged(dir, Workspace.Guard, Workspace.Url, tag, sha, ctx.Options.CommitName, ctx.Options.CommitEmail, w, ct) is { } untagged) return untagged;
-        var attached = nupkgs.Concat(Directory.EnumerateFiles(npm, "*.tgz").Order(StringComparer.Ordinal)).ToList();
+        var attached = nupkgs.Concat(symbols).Concat(Directory.EnumerateFiles(npm, "*.tgz").Order(StringComparer.Ordinal)).ToList();
         try
         {
             await Repo.CreateRelease(tag, ct);

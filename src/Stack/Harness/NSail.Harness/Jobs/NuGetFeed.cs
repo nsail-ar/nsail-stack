@@ -21,6 +21,18 @@ public sealed class NuGetFeed(HttpClient http, string index, string user, string
     // Null when the feed holds the package; else what refused it.
     public async Task<string?> Push(string file, CancellationToken ct = default)
     {
+        try
+        {
+            return await Send(file, ct);
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException or IOException)
+        {
+            return $"{Path.GetFileName(file)} not pushed to {index}: {e.Message}";
+        }
+    }
+
+    async Task<string?> Send(string file, CancellationToken ct)
+    {
         var at = _publish ??= await PublishAddress(ct);
         if (at is null) return $"{index} names no {PublishResource}";
         using var form = new MultipartFormDataContent();

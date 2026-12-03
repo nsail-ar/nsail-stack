@@ -87,6 +87,28 @@ public class PackagesReleaseTests
         Directory.Delete(Path.GetDirectoryName(file)!, true);
     }
 
+    // A feed that cannot be reached is the cut's red, not an exception out of it.
+    [Fact]
+    public async Task AFeedThatFailsToAnswerRefusesInsteadOfThrowing()
+    {
+        var file = Path.Combine(Directory.CreateTempSubdirectory("push-").FullName, "Acme.Stack.0.2.0.nupkg");
+        await File.WriteAllBytesAsync(file, [1]);
+
+        var refused = await new NuGetFeed(new HttpClient(new Down()), "https://feed.example/index.json", "acme-bot", "s3cret").Push(file);
+
+        Assert.Contains("not pushed", refused);
+        Assert.DoesNotContain("s3cret", refused);
+        Directory.Delete(Path.GetDirectoryName(file)!, true);
+    }
+
+    sealed class Down : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        }
+    }
+
     sealed class Feed(HttpStatusCode answer) : HttpMessageHandler
     {
         public List<(HttpMethod Method, string Uri, string? Key, string? Auth)> Seen { get; } = [];

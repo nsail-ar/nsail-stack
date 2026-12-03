@@ -38,7 +38,7 @@ the files it leaves.
     issues (the list API, never the search index), so labels stay free to edit.
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository
     says its `DefaultBranch`, and its `Build` (`Kind` DotNet: the solution, the `Roots` whose changes
-    seed projects (a non-Markdown change outside them builds it all), the `Everything` files that build it all (by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over both), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run, and `Npm`: the root npm scripts each gate and suite runs after `npm ci` and the build, before the tests): the
+    seed projects (a non-Markdown change outside them builds it all), the `Everything` files that build it all (by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over both), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run, and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests): the
     gate builds and tests what a change affects through the solution's ProjectReference graph (the
     `Solution` itself, when its change only adds projects — their entries, configurations, nesting and new solution
     folders, `DotNetBuilder.AddedOnly` — seeds those projects instead of building it all, so a new kit builds itself and
@@ -190,9 +190,9 @@ the files it leaves.
     place of an `Image` cuts by itself everywhere and presses nothing, on `main`'s head with no release branch: its
     `Suite` (never a `Command`) builds and tests at the version, `Pack` is packed from that build (`dotnet pack
     --no-build`), each `Npm` workspace folder is set to the version (a dependency one already declares on another moves
-    with it) and built and packed, the `.nupkg` files are pushed to `Feed` over the NuGet protocol from the harness's
+    with it) and built and packed, the `.nupkg` files are pushed to `Feed` (a refusal or a failed request is the cut's red) over the NuGet protocol from the harness's
     process with the registry's token in a request header, and the sha is tagged and the release's page published
-    with every package attached, so a later push to a public shelf ships the files the suite tested. Its red fails the
+    with every package (the symbol packages too) attached, so a later push to a public shelf ships the files the suite tested. Its red fails the
     cut and ships nothing. Its `Repository` names the repository it cuts when that is not the default one, and
     `TagPrefix` the tags' prefix (by default `{product}/`; empty tags the version alone). A cut of another repository
     whose `Pin` has a `Branch` opens the PR that moves the default repository's pin to its tag (`HarnessTexts.PinPr`),

@@ -321,7 +321,8 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 
         var build = Filter(dir, BuildFilterName, projects);
         if (await run.Dotnet(["build", build, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } built) return built;
-        if (await NpmScripts(run) is { } scripts) return scripts;
+        // The scripts judge files the whole build writes (a generated client): after a partial build they would judge a stale or missing one.
+        if (affected is null && await NpmScripts(run) is { } scripts) return scripts;
 
         var affectedTests = projects.Where(IsTest).ToList();
         var integration = IntegrationOf(affectedTests, p => Named(dir, p));
