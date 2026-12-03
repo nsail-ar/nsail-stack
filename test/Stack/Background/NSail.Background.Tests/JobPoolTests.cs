@@ -118,7 +118,8 @@ public sealed class JobPoolTests : IAsyncLifetime
 
         try
         {
-            await Harness.Run(provider, meters, "BurstJob`1", Jobs);
+            // A miss falls to the assertions below, so a starved pool's red prints its error.
+            await Harness.Until(provider, meters, "BurstJob`1", Jobs);
         }
         finally
         {
