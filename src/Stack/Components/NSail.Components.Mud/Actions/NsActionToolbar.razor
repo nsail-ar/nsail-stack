@@ -246,12 +246,12 @@
         _door = Door is not null && Draws(Door) && await Allows(Door) ? WithDoorGlyph(Door) : null;
     }
 
-    // An address WebAddress refuses is withheld here, before the cap, for the same reason a
-    // write is: the kebab's row (NsMenuItem) withholds it, and the row must not draw what the
-    // kebab hides.
+    // An address WebAddress refuses, and a view only an in-place presenter draws, are withheld
+    // here, before the cap, for the same reason a write is: the kebab's row (NsMenuItem)
+    // withholds them, and the row must not draw what the kebab hides.
     bool Draws(ActionItem item)
     {
-        return Offers(item) && !item.RefusesUrl;
+        return Offers(item) && !item.RefusesUrl && !item.InPlace;
     }
 
     async Task<List<ActionItem>> Allowed(IReadOnlyList<ActionItem> items)
@@ -309,6 +309,7 @@
             Url = item.Url,
             OnClick = item.OnClick,
             Menu = item.Menu,
+            View = item.View,
             Weight = item.Weight,
             Group = item.Group,
             Heading = item.Heading,

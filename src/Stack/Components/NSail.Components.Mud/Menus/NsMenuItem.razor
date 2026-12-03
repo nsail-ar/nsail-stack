@@ -18,7 +18,7 @@
 @* The form's word reaches a row through the menu that drew it (NsMenu), which is what lets a
    row answer it from inside the vendor's popover: a row whose act is a way IN is not offered
    where the form refuses writes, and the kit that drew the menu names nothing. *@
-@if (_allowed && Offers(Action) && !Refused)
+@if (_allowed && Offers(Action) && !Refused && !Action.InPlace)
 {
     <MudMenuItem @ref="_row"
                  Icon="@(Action.Running ? NsIcons.Progress.Markup : Action.Icon?.Markup)"
