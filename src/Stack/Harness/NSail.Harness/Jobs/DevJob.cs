@@ -15,10 +15,14 @@ namespace NSail.Harness.Jobs;
 // round's branch and the story's dossier in the slot, the builder codes, builds and commits, and
 // leaves its ending in .voyage/out/ — a PR's words, a ruling, a hand-off, a wall. The builder holds no
 // token and pushes nothing: the harness pushes what it committed and acts on its ending, and the
-// gate decides what follows.
+// gate decides what follows. A release's red story is built on the release branch its cut failed on,
+// and its PR goes there (ReleaseAndon).
 public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : IJob
 {
     const string Voyage = ".voyage";
+
+    // The branch the story's PR merges into when it is not the default one: a red release's branch.
+    string? _onto;
 
     public WorkItem Item { get; } = item;
 
@@ -86,8 +90,11 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var repo = await RepositoryOf(n, labels, ct);
         var home = repo == ctx.Repo;
         var work = home ? dir : await ctx.WorkspaceOf(repo).Prepare(slot);
-        var branch = Item.Pr is { } round ? (await repo.Pr(round, ct)).HeadRef : ctx.Names.Branch(ctx.Repos.OptionsOf(repo).BranchPrefix, n);
-        var (startedAt, from) = await Checkout(work, branch, ctx.WorkspaceOf(repo).Tip);
+        var pr = Item.Pr is { } round ? await repo.Pr(round, ct) : null;
+        var branch = pr?.HeadRef ?? ctx.Names.Branch(ctx.Repos.OptionsOf(repo).BranchPrefix, n);
+        _onto = pr is not null ? (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch ? null : pr.Base)
+            : home ? await ReleaseJob.RedBranch(ctx.Options, title, work) : null;
+        var (startedAt, from) = await Checkout(work, branch, _onto is null ? ctx.WorkspaceOf(repo).Tip : $"origin/{_onto}");
         await Exclude(work, Voyage);
         var voyage = Path.Combine(work, Voyage);
         await ctx.Remove(voyage, ct);
@@ -106,6 +113,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         await dossier.WriteStory(n, voyage, ct);
         await dossier.WritePrs(n, voyage, ct);
         var env = await ctx.LaneEnv(axe, Item, Step, ct);
+        env["HARNESS_BASE_BRANCH"] = _onto ?? repo.DefaultBranch;
         if (!home) Beside(env, dir, voyage);
         await using (var w = new StreamWriter(logPath, append: true) { AutoFlush = true })
         {
@@ -120,6 +128,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             ["REPO"] = ctx.Repo.Name,
             ["AXE_AT"] = $"{axe:HH:mm} UTC",
             ["BRANCH"] = branch,
+            ["BASE"] = _onto ?? repo.DefaultBranch,
         }, ct);
 
         AgentResult result;
@@ -286,7 +295,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     {
         var name = $"rescue/{ctx.Names.Key}-{n}";
         if (int.Parse((await Shell.GitOut(dir, "rev-list", "--count", $"{since}..HEAD")).Trim(), CultureInfo.InvariantCulture) == 0) return null;
-        var main = screen.Count > 0 ? await ctx.WorkspaceOf(repo).RemoteTip(dir) : "";
+        var main = screen.Count > 0 ? await ctx.WorkspaceOf(repo).RemoteTip(dir, _onto) : "";
         var rescued = await RescueRef(repo, dir, since, name, screen, main);
         if (rescued is not null)
         {
@@ -354,7 +363,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if (ahead > 0)
         {
             var screen = await ScreenOf(ctx.Options, board, n);
-            var touched = screen.Count == 0 ? [] : SeatOutput.Protected(await SeatOutput.Changed(dir, since, await ctx.WorkspaceOf(repo).RemoteTip(dir)), screen);
+            var touched = screen.Count == 0 ? [] : SeatOutput.Protected(await SeatOutput.Changed(dir, since, await ctx.WorkspaceOf(repo).RemoteTip(dir, _onto)), screen);
             if (touched.Count > 0)
             {
                 try
@@ -567,7 +576,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 var prTitle = ctx.Names.Untitled(lines[0]);
                 var story = HarnessTexts.Fill(ctx.Texts.PrStory, ("story", $"{ctx.Repo.Name}#{n}"));
                 var number = await repo.CreatePr(branch, ctx.Names.PrTitle(n, prTitle.Length > 0 ? prTitle : title),
-                    $"{(lines.Length > 1 ? lines[1].Trim() : "")}\n\n{story}".TrimStart(), ct);
+                    $"{(lines.Length > 1 ? lines[1].Trim() : "")}\n\n{story}".TrimStart(), ct, _onto);
                 return new Ending($"PR #{number} opened; the gate decides", "Opened");
             }
             if (!pushed)

@@ -128,16 +128,7 @@ public class PinBumpTests
         var outcome = await Run(Gate(repo, Lit()));
 
         Assert.Equal((Pr, Sha), Assert.Single(repo.Merges));
-        Assert.Contains("landed past Shop's andon", outcome.Summary);
-    }
-
-    [Fact]
-    public async Task AStoryPrIsStillHeldWhileTheSameAndonIsLit()
-    {
-        var board = Lit();
-        board.Add(2, title: "Some story", stage: Stages.InProgress);
-
-        Assert.Equal("Shop", await ReleaseAndon.HoldsMerge(board, Options(), 2, CancellationToken.None));
+        Assert.Contains("landed", outcome.Summary);
     }
 
     [Fact]

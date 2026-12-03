@@ -53,11 +53,11 @@ public sealed class Workspace
     // network git goes where it was configured to, whatever a seat wrote in the common git directory.
     public string Url => _repoUrl;
 
-    // The default branch's head as the remote holds it, fetched into this checkout by address: no
-    // remote-tracking ref a seat can move is read.
-    public async Task<string> RemoteTip(string dir)
+    // A branch's head (the default one's when null) as the remote holds it, fetched into this checkout by
+    // address: no remote-tracking ref a seat can move is read.
+    public async Task<string> RemoteTip(string dir, string? branch = null)
     {
-        await Shell.Git(dir, [.. Guard, "fetch", "-q", "--no-tags", _repoUrl, $"refs/heads/{_branch}"]);
+        await Shell.Git(dir, [.. Guard, "fetch", "-q", "--no-tags", _repoUrl, $"refs/heads/{branch ?? _branch}"]);
         return (await Shell.GitOut(dir, "rev-parse", "FETCH_HEAD^{commit}")).Trim();
     }
 

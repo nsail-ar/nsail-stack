@@ -37,13 +37,13 @@ public static class WorkerPlanner
         var chores = new List<Chore>();
         var notes = new List<string>();
         var issues = Planner.ReleaseStaleLocks(board, options, chores, notes);
-        // A failed cut holds the merges, not the line: the release's own work goes first below, and a
-        // clean read of anything else is approved and lands once the cut ships (ReviewJob).
+        // A failed cut holds nothing: the release's own work goes first below, and its fix is built on
+        // the release branch (DevJob), so the default branch never waits for it.
         var andon = ReleaseAndon.Read(issues, board.ShippedFixes, workers, options);
         var release = ReleaseAndon.Stories(issues, andon, options);
         foreach (var a in andon)
         {
-            notes.Add($"release andon ({a.Product}): no merge to {board.Repo}'s default branch but its fix's (and a green pin's) until its cut ships — waits for {a.Waits}");
+            notes.Add($"release andon ({a.Product}): its work goes first until its cut ships — waits for {a.Waits}");
         }
         var lookup = new StoryLookup(issues, board.Prs, board.MergedStories, board.AwaitingRelease);
         var flight = board.Flight;
@@ -109,8 +109,13 @@ public static class WorkerPlanner
         {
             items.AddRange(OnItsOwn(w, board, issues, options).Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item));
         }
-        // A pin's PR is the first gate worker's, on its own: its job lands it or sends its red on.
-        if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate) items.AddRange(Bumps(gate, board));
+        // A pin's PR and a release branch's merge-back are the first gate worker's, on their own: its job
+        // lands one or sends its red on.
+        if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate)
+        {
+            items.AddRange(Bumps(gate, board));
+            items.AddRange(MergeBacks(gate, board));
+        }
         // A red main's or red suite's story is swept with the p1 ones, whatever its labels, and the WIP
         // limit does not hold it; the limit's note names the first story it holds.
         Sweep(i => !i.Has(Labels.Bug) && (i.Has(Labels.P1) || Red(i, options)), bug: false);
@@ -141,7 +146,7 @@ public static class WorkerPlanner
                     if (board.LockHolders.ContainsKey(i.Number)) continue;
                     var owned = andon.Count > 0 && release.Contains(i.Number);
                     if (w.Kind == WorkKind.Dev && board.UnjudgedFixes.Contains(i.Number)) continue;
-                    var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup, lands: andon.Count == 0 || owned);
+                    var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup);
                     if (!w.Takes(i, w.Filter.Pr == "open" ? pr : null, state, lookup)) continue;
                     if (holding && !owned && !Red(i, options))
                     {
@@ -198,9 +203,9 @@ public static class WorkerPlanner
 
     // The PR a story's PR work is about: the first open one nobody here is already reading that the
     // worker takes; none taken, the first unread one stands for the story's state.
-    // lands: no red release holds this story's merge. A head its reviewer read clean and could not
-    // merge is that reviewer's again then (unread, to its filter): it lands with no second read.
-    static (StoryPr?, string?) Deciding(Issue i, Worker w, List<StoryPr>? prs, BoardSnapshot board, PlannerOptions options, StoryLookup lookup, bool lands)
+    // A head its reviewer read clean and could not merge yet (its green lapsed) is that reviewer's again
+    // (unread, to its filter): it lands with no second read.
+    static (StoryPr?, string?) Deciding(Issue i, Worker w, List<StoryPr>? prs, BoardSnapshot board, PlannerOptions options, StoryLookup lookup)
     {
         var free = (prs ?? []).Where(p => p.Repo != board.Repo || !board.Flight.ReviewPrs.Contains(p.Number)).ToList();
         if (free.Count == 0) return (null, null);
@@ -210,7 +215,7 @@ public static class WorkerPlanner
             foreach (var p in free)
             {
                 var s = StateOf(p, board, options, fixesMain);
-                if (s == "approved" && lands && p.Repo == board.Repo && w is { Kind: WorkKind.Review, Options.Merge: true }) s = "unread";
+                if (s == "approved" && p.Repo == board.Repo && w is { Kind: WorkKind.Review, Options.Merge: true }) s = "unread";
                 if (w.Takes(i, p, s, lookup)) return (p, s);
             }
         }
@@ -301,6 +306,22 @@ public static class WorkerPlanner
                 _ => "no gate at this head",
             };
             yield return new WorkItem(WorkKind.Gate, null, b.Number, "gate", $"pin to {b.Version}, {why}", Worker: w.Name);
+        }
+    }
+
+    // Every open merge-back no job here works, but one red only where main is red: it waits for main to move.
+    static IEnumerable<WorkItem> MergeBacks(Worker w, BoardSnapshot board)
+    {
+        foreach (var b in board.MergeBacks)
+        {
+            if (board.Flight.ReviewPrs.Contains(b.Number) || b.Gate == CiState.Pending && !b.Conflict) continue;
+            var why = b.Conflict ? "does not merge with main" : b.Gate switch
+            {
+                CiState.Green => "green: lands",
+                CiState.Red => "red: to a story that carries it",
+                _ => "no gate at this head",
+            };
+            yield return new WorkItem(WorkKind.Gate, null, b.Number, "gate", $"merge-back of {b.Branch}, {why}", Worker: w.Name);
         }
     }
 
