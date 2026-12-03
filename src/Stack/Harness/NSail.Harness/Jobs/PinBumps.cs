@@ -13,7 +13,9 @@ namespace NSail.Harness.Jobs;
 // adaptation, whose PR moves the pin together with it: the open stories the released story blocks;
 // else the ones an earlier red pin went to, still being built; else a new p1 in Ready. A green is of
 // the main its gate merged and is not checked for a lapse before it lands: the pin reaches every
-// project, so any later merge would lapse it, and main's own gate judges main after it.
+// project, so any later merge would lapse it, and main's own gate judges main after it. It passes a lit
+// release andon: it carries no story, and a Stack fix reaches the product only by a pin, so holding it
+// would lock the andon on its own fix.
 public sealed class PinBumps(JobContext ctx)
 {
     // The stages a story is still built in: a story past them is no owner of a new red.
@@ -44,10 +46,7 @@ public sealed class PinBumps(JobContext ctx)
     {
         if (verdict == CiState.Green)
         {
-            if (await ReleaseAndon.HoldsMerge(ctx.Board, ctx.Options, null, ct) is { } product)
-            {
-                return new JobOutcome($"pin to {bump.Version} green — {product}'s release holds its merge", Idle: true);
-            }
+            var past = await ReleaseAndon.HoldsMerge(ctx.Board, ctx.Options, null, ct);
             try
             {
                 await ctx.Repo.Merge(pr.Number, pr.HeadSha, ct);
@@ -57,7 +56,7 @@ public sealed class PinBumps(JobContext ctx)
                 log.LogWarning("pin PR #{Pr} green and not merged: {Error}", pr.Number, e.Message);
                 return new JobOutcome($"pin to {bump.Version} green, not merged: {e.Message}", Idle: true);
             }
-            return new JobOutcome($"pin to {bump.Version} landed");
+            return new JobOutcome(past is { } product ? $"pin to {bump.Version} landed past {product}'s andon" : $"pin to {bump.Version} landed");
         }
 
         var repo = bump.Repository.Split('/')[^1];

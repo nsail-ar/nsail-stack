@@ -2,6 +2,8 @@
    Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
 
 @namespace NSail.Components
+@using System.Globalization
+@using System.Reflection
 @typeparam TItem
 @typeparam TValue
 @inherits NsFieldBase<TValue>
@@ -16,12 +18,21 @@
    TEXT, and this control's text is RESOLVED out of Items (GetValueText below) — so a wrapper
    that fills Items from a read holds the value for a render it cannot yet name, and a label at
    rest is a label sitting where the value is about to be painted. *@
+@* Type-ahead is the house's (ui/keyboard.md): the vendor jumps on each letter alone and chooses
+   what it lands on, and so do its Home and End, so ns.js keeps those keys typed in the box from
+   the vendor's interceptor and hands them to this span, where OnTyped marks the option and
+   chooses nothing.
+   display:contents keeps the field the box its parent sized. *@
+<span class="ns-select-keys" @onkeydown="OnTyped">
 <MudSelect T="TValue"
+           @ref="_select"
            Value="_value"
            ValueChanged="OnValueChanged"
            Label="@GetLabel()"
            Placeholder="@Placeholder"
            ShrinkLabel="@HoldsValue"
+           SelectionOnEnter="true"
+           OpenChanged="OnOpenChanged"
            ToStringFunc="GetValueText"
            Required="IsRequired"
            Disabled="IsDisabled"
@@ -49,11 +60,48 @@
         }
     }
 </MudSelect>
+</span>
 <NsFieldHelper Text="@Helper" Message="@GetErrorText()" DescribedBy="@DescribedBy" />
 
 @code {
 
+    // A pause longer than this starts a new prefix: the WAI-ARIA select-only combobox's
+    // type-ahead, at the interval its own example waits.
+    static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(500);
+
+    // The option the vendor highlights is the one its Enter chooses and its arrows move from, and
+    // it is private; so is the flag that re-highlights the value once the list opens, which would
+    // put a typed mark back on the value. MudVendorContractTests pins the names.
+    static readonly FieldInfo? ActiveItem =
+        typeof(MudSelect<TValue>).GetField("_activeItemId", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    static readonly FieldInfo? HighlightsOnOpen =
+        typeof(MudSelect<TValue>).GetField("_needsHighlightAfterRender", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    static readonly PropertyInfo? ItemId =
+        typeof(MudSelectItem<TValue>).GetProperty("ItemId", BindingFlags.Instance | BindingFlags.NonPublic);
+
     TValue? _value;
+
+    MudSelect<TValue>? _select;
+
+    bool _open;
+
+    string _typed = string.Empty;
+
+    DateTimeOffset _typedAt;
+
+    bool _marking;
+
+    TValue? _marked;
+
+    int _markRenders;
+
+    [Inject]
+    TimeProvider Clock { get; set; } = default!;
+
+    [Inject]
+    IScrollManager Scroll { get; set; } = default!;
 
     [Parameter]
     public IEnumerable<TItem>? Items { get; set; }
@@ -85,6 +133,113 @@
         await SetValue(value);
 
         _value = Value;
+    }
+
+    void OnOpenChanged(bool open)
+    {
+        _open = open;
+
+        if (!open)
+        {
+            _marking = false;
+        }
+    }
+
+    // Letters typed within the pause make one prefix, matched case- and accent-insensitively
+    // against the text an option reads as; the first item it starts marks the option. Home and End
+    // mark the first and the last option, which the vendor would choose. Either opens the list if
+    // it was closed, and nothing is chosen: Enter or a click does that.
+    async Task OnTyped(KeyboardEventArgs e)
+    {
+        if (_select is null || Items is null || IsDisabled || IsReadOnly)
+        {
+            return;
+        }
+
+        if (e.CtrlKey || e.AltKey || e.MetaKey)
+        {
+            return;
+        }
+
+        if (e.Key is "Home" or "End")
+        {
+            _typed = string.Empty;
+
+            var items = Items.ToList();
+
+            if (items.Count > 0)
+            {
+                await Mark(e.Key == "Home" ? items[0] : items[^1]);
+            }
+
+            return;
+        }
+
+        if (e.Key is not { Length: 1 } key || char.IsWhiteSpace(key[0]))
+        {
+            return;
+        }
+
+        var now = Clock.GetUtcNow();
+
+        _typed = now - _typedAt > TypingPause ? key : _typed + key;
+        _typedAt = now;
+
+        foreach (var item in Items)
+        {
+            if (CultureInfo.CurrentCulture.CompareInfo.IsPrefix(GetItemText(item), _typed, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace))
+            {
+                await Mark(item);
+
+                return;
+            }
+        }
+    }
+
+    async Task Mark(TItem item)
+    {
+        _marked = GetItemValue(item);
+        _marking = true;
+        _markRenders = 0;
+
+        if (!_open)
+        {
+            await _select!.OpenMenu();
+        }
+    }
+
+    // The options exist only while the list is open, and an opening list registers them over the
+    // renders after it: the mark waits for its option, a bounded number of renders, and is handed
+    // to the vendor once it is there.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_marking || _select is null)
+        {
+            return;
+        }
+
+        var option = _select.Items.FirstOrDefault(item => EqualityComparer<TValue>.Default.Equals(item.Value, _marked!));
+
+        if (option is null || ItemId?.GetValue(option) is not string id)
+        {
+            if (++_markRenders < 20)
+            {
+                await Task.Yield();
+
+                StateHasChanged();
+            }
+
+            return;
+        }
+
+        _marking = false;
+
+        HighlightsOnOpen?.SetValue(_select, false);
+        ActiveItem?.SetValue(_select, id);
+
+        StateHasChanged();
+
+        await Scroll.ScrollToListItemAsync(id);
     }
 
     [Parameter]

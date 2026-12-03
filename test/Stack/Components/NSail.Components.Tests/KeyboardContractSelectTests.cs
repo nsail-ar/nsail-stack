@@ -11,9 +11,9 @@ using NSail.Metadata;
 namespace NSail.Components.Tests;
 
 /// <summary>The keyboard contract of a closed list (keyboard.md): the box is a tab stop and a
-/// combobox. The vendor reads Arrow Down, Enter, Space and Esc through its JS key interceptor,
-/// which bUnit cannot drive, so those keys are the browser walk's (keyboard.md, *Walked where it
-/// can be*).</summary>
+/// combobox. The vendor reads every NsMultiSelect key through its JS key interceptor, which this
+/// suite does not drive, so those keys are the browser walk's (keyboard.md, *Owed*);
+/// NsSelectTypeAheadTests drives it in process for NsSelect's keys.</summary>
 public sealed class KeyboardContractSelectTests : BunitContext, IAsyncLifetime
 {
     public KeyboardContractSelectTests()
