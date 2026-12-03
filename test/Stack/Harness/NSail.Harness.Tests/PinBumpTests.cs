@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Harness.Board;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
@@ -61,7 +62,18 @@ public class PinBumpTests
     // that would build throws.
     static GateJob Gate(BumpRepo repo, MemoryBoard board)
     {
-        var options = new HarnessOptions
+        var options = Options();
+        var repos = new RepositorySet([(repo, options.Repositories[0]), (new BumpRepo(Version), options.Repositories[1])]);
+        var ctx = new JobContext(board, repos, new Dictionary<string, Workspace>(), new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
+        {
+            Pressure = new FixedPressure(null),
+        };
+        return new GateJob(new WorkItem(WorkKind.Gate, null, Pr, "gate", $"pin to {Version}, no gate at this head", Worker: "verify-pr"), ctx);
+    }
+
+    static HarnessOptions Options()
+    {
+        return new HarnessOptions
         {
             Machine = "box-a",
             Board = { Key = "nsail" },
@@ -70,14 +82,19 @@ public class PinBumpTests
                 new RepositoryOptions { Name = "acme/app" },
                 new RepositoryOptions { Name = "acme/stack", Label = "area:stack", Pin = PinOf },
             ],
-            Workers = { ["verify-pr"] = new WorkerOptions { Type = "Verify", Minutes = 45 } },
+            Workers =
+            {
+                ["verify-pr"] = new WorkerOptions { Type = "Verify", Minutes = 45 },
+                ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop" },
+            },
         };
-        var repos = new RepositorySet([(repo, options.Repositories[0]), (new BumpRepo(Version), options.Repositories[1])]);
-        var ctx = new JobContext(board, repos, new Dictionary<string, Workspace>(), new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
-        {
-            Pressure = new FixedPressure(null),
-        };
-        return new GateJob(new WorkItem(WorkKind.Gate, null, Pr, "gate", $"pin to {Version}, no gate at this head", Worker: "verify-pr"), ctx);
+    }
+
+    static MemoryBoard Lit()
+    {
+        var board = new MemoryBoard();
+        board.Add(1, title: "Regression red on main (Shop)", stage: Stages.InProgress);
+        return board;
     }
 
     static Task<JobOutcome> Run(GateJob job)
@@ -102,6 +119,26 @@ public class PinBumpTests
         Assert.Equal((Pr, Sha), Assert.Single(repo.Merges));
         Assert.Empty(repo.Closed);
         Assert.Contains("landed", outcome.Summary);
+    }
+
+    [Fact]
+    public async Task AGreenPinLandsWhileAnAndonIsLit()
+    {
+        var repo = Judged(green: true);
+
+        var outcome = await Run(Gate(repo, Lit()));
+
+        Assert.Equal((Pr, Sha), Assert.Single(repo.Merges));
+        Assert.Contains("landed past Shop's andon", outcome.Summary);
+    }
+
+    [Fact]
+    public async Task AStoryPrIsStillHeldWhileTheSameAndonIsLit()
+    {
+        var board = Lit();
+        board.Add(2, title: "Some story", stage: Stages.InProgress);
+
+        Assert.Equal("Shop", await ReleaseAndon.HoldsMerge(board, Options(), 2, CancellationToken.None));
     }
 
     [Fact]
