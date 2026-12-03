@@ -116,13 +116,9 @@ public sealed class JobPoolTests : IAsyncLifetime
         using var watch = new CancellationTokenSource();
         var peak = Peak(watch.Token);
 
-        var runner = Harness.Runner(provider);
-
         try
         {
-            await runner.StartAsync(CancellationToken.None);
-            await Task.WhenAny(burst.Done.Reached, Task.Delay(TimeSpan.FromSeconds(10)));
-            await runner.StopAsync(CancellationToken.None);
+            await Harness.Run(provider, meters, "BurstJob`1", Jobs);
         }
         finally
         {
