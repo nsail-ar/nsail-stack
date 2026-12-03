@@ -13,31 +13,19 @@ public partial class NsTextField
 {
     const string CopyKey = "Components.NsTextField.Copy";
     const string CopiedKey = "Components.NsTextField.Copied";
-    const string CameraKey = "Components.NsTextField.Camera";
-    const string CameraCloseKey = "Components.NsTextField.CameraClose";
-    const string CameraDeniedKey = "Components.NsTextField.CameraDenied";
-    const string CameraMissingKey = "Components.NsTextField.CameraMissing";
 
     IMask? _mask;
     string? _built;
     string? _copied;
 
     MudTextField<string>? _box;
-    ElementReference _video;
-    DotNetObjectReference<CameraReader>? _reader;
+    NsCamera? _camera;
     bool? _scans;
-    bool _scanning;
-    bool _started;
-    bool _refocus;
-    readonly string _scanId = Guid.NewGuid().ToString("N");
     string? _cameraFailure;
     bool _disposed;
 
     [Inject]
     IJSRuntime JS { get; init; } = default!;
-
-    [CascadingParameter]
-    EscapeHolds? Holds { get; set; }
 
     // Text selects on focus; a masked field (a CUIT, a DNI) stays out, its caret
     // bookkeeping belongs to the vendor's mask engine.
@@ -158,7 +146,7 @@ public partial class NsTextField
 
     string? GetEndLabel()
     {
-        return CanScan ? Strings.Translate(CameraKey) : GetCopyLabel();
+        return CanScan ? _camera?.Label : GetCopyLabel();
     }
 
     string? GetHelperText()
@@ -179,129 +167,30 @@ public partial class NsTextField
     {
         await base.OnAfterRenderAsync(firstRender);
 
-        if (Camera && Holds is not null && !_disposed)
+        if (Camera && _scans is null && _camera is not null)
         {
-            await Holds.Set(this, _scanning);
-        }
-
-        if (Camera && _scans is null)
-        {
-            _scans = await CanScanHere();
+            _scans = await _camera.CanScanAsync();
             if (_scans == true)
             {
                 StateHasChanged();
             }
-        }
-
-        // After the render that took the camera away, so the vendor's focus trap has already
-        // handed the cursor back to its opener and this hand is the last.
-        if (_refocus && !_scanning)
-        {
-            _refocus = false;
-            await FocusBox();
-        }
-
-        if (_scanning && !_started)
-        {
-            _started = true;
-            await StartCamera();
-        }
-    }
-
-    async Task<bool> CanScanHere()
-    {
-        try
-        {
-            return await JS.InvokeAsync<bool>("nsapp.canScan");
-        }
-        catch (Exception failure) when (failure is JSException or InvalidOperationException or ObjectDisposedException or TaskCanceledException)
-        {
-            return false;
         }
     }
 
     void OpenCamera()
     {
         _cameraFailure = null;
-        _scanning = true;
-        _started = false;
+        _camera?.Open();
     }
 
-    async Task StartCamera()
+    void Failed(string failure)
     {
-        _reader ??= DotNetObjectReference.Create(new CameraReader(Read));
-
-        string? failure;
-        try
-        {
-            failure = await JS.InvokeAsync<string?>("nsapp.scanStart", _scanId, _video, _reader);
-        }
-        catch (Exception thrown) when (thrown is JSException or InvalidOperationException or ObjectDisposedException or TaskCanceledException)
-        {
-            failure = "Error";
-        }
-
-        if (failure is null || !_scanning)
-        {
-            return;
-        }
-
-        _scanning = false;
-        _cameraFailure = Strings.Translate(failure is "NotAllowedError" or "SecurityError" ? CameraDeniedKey : CameraMissingKey);
-        _refocus = true;
-        StateHasChanged();
+        _cameraFailure = failure;
     }
 
-    async Task CameraKeyDown(KeyboardEventArgs args)
+    Task Entered(string code)
     {
-        if (args.Key == "Escape")
-        {
-            await CloseCamera();
-        }
-    }
-
-    async Task CloseCamera()
-    {
-        if (!_scanning)
-        {
-            return;
-        }
-
-        _scanning = false;
-        await StopCamera();
-        _refocus = true;
-        StateHasChanged();
-    }
-
-    async Task StopCamera()
-    {
-        try
-        {
-            await JS.InvokeVoidAsync("nsapp.scanStop", _scanId);
-        }
-        catch (Exception failure) when (failure is JSException or JSDisconnectedException or InvalidOperationException or ObjectDisposedException or TaskCanceledException)
-        {
-            // The circuit or the page is already gone, and the camera with it.
-        }
-    }
-
-    Task Read(string code)
-    {
-        return InvokeAsync(() => Enter(code));
-    }
-
-    async Task Enter(string code)
-    {
-        if (!_scanning)
-        {
-            return;
-        }
-
-        _scanning = false;
-        await StopCamera();
-        await EnterWhole(code);
-        _refocus = true;
-        StateHasChanged();
+        return EnterWhole(code);
     }
 
     // The button that opened the camera sat under it, so every way out hands the cursor to the
@@ -327,15 +216,6 @@ public partial class NsTextField
     {
         _disposed = true;
         base.DisposeCore();
-
-        if (_scanning)
-        {
-            _scanning = false;
-            _ = StopCamera();
-        }
-
-        _ = Holds?.Set(this, false);
-        _reader?.Dispose();
     }
 
     bool IsKeyed => KeyHint is { Length: > 0 } && string.IsNullOrEmpty(GetDisplay());
@@ -437,16 +317,5 @@ public partial class NsTextField
         }
 
         return text.ToString();
-    }
-
-    /// <summary>What the camera's script calls back with the code it read; a class of its own so
-    /// the field's public surface carries no invokable.</summary>
-    internal sealed class CameraReader(Func<string, Task> read)
-    {
-        [JSInvokable]
-        public Task Read(string code)
-        {
-            return read(code);
-        }
     }
 }

@@ -143,7 +143,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             {
                 if (bumps is not null && home && options.Gate && repos.BumpOf(pr.Head) is { } bump)
                 {
-                    bumps.Add(new PinBump(pr.Number, pr.Sha, bump.Version, Markers.GateAt(await Bodies(repo, pr, ct), pr.Sha, main), pr.Ci == CiState.Conflict));
+                    var waits = bump.Pin.Lands is { End.Length: > 0 } window && !Workers.Conditions.IsOpen(window, DateTimeOffset.UtcNow);
+                    var released = waits ? Jobs.PinBumps.StoryOf((await repo.Pr(pr.Number, ct)).Body, _names.Key) : null;
+                    bumps.Add(new PinBump(pr.Number, pr.Sha, bump.Version, Markers.GateAt(await Bodies(repo, pr, ct), pr.Sha, main), pr.Ci == CiState.Conflict, waits, released));
                 }
                 else if (backs is not null && home && options.Gate && Jobs.ReleaseJob.IsBranch(pr.Head))
                 {
@@ -171,8 +173,10 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var bodies = home || pr.Ci == CiState.Green ? await Bodies(repo, pr, ct) : [];
             var gate = home && options.Gate ? Markers.GateAt(bodies, pr.Sha, main) : null;
             var green = gate == CiState.Green || (gate is null && pr.Ci == CiState.Green);
-            var word = green ? _markers.ReviewAt(bodies, pr.Sha) : null;
-            result.Add(new StoryPr(story, pr.Number, pr.Sha, pr.Ci, pr.Repo, word, gate, pr.GreenAt, shared));
+            var read = home ? _markers.ReviewAt(bodies, pr.Sha) : null;
+            var word = green ? read ?? _markers.ReviewAt(bodies, pr.Sha) : null;
+            var queued = home && options.Gate && read == "approved" && (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch);
+            result.Add(new StoryPr(story, pr.Number, pr.Sha, pr.Ci, pr.Repo, word, gate, pr.GreenAt, shared, queued));
         }
         return result;
     }

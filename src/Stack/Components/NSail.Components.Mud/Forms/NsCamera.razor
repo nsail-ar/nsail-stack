@@ -1,0 +1,24 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components
+@implements IDisposable
+
+@if (_open)
+{
+    @* Escape is caught here and stopped: the innermost open thing wins it (ui/menus.md), and a
+       hosted dialog's own listener is withdrawn through EscapeHolds while the camera is open. *@
+    <div class="ns-camera" role="dialog" aria-modal="true" aria-label="@Strings.Translate(CameraKey)"
+         @onkeydown="CameraKeyDown" @onkeydown:stopPropagation="true">
+        <MudFocusTrap DefaultFocus="DefaultFocus.FirstChild">
+            <video @ref="_video" class="ns-camera-view" muted playsinline autoplay></video>
+            <div class="ns-camera-close">
+                <NsButton As="NsAs.Inline"
+                          Breakpoint="NsBreakpoint.Never"
+                          Icon="@NsIcons.Close"
+                          Label="@Strings.Translate(CameraCloseKey)"
+                          OnClick="CloseCamera" />
+            </div>
+        </MudFocusTrap>
+    </div>
+}

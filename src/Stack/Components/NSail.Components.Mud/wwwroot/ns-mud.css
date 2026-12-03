@@ -1846,6 +1846,12 @@
     pointer-events: none;
 }
 
+/* A disabled field greys its glyph with the rest of it, in the ink the vendor's own adornment
+   takes there. */
+.ns-lookup-lazy .mud-input.mud-disabled::after {
+    background-color: var(--mud-palette-text-disabled);
+}
+
 /* While a read is out the drawn glyph is NsIcons.Progress, turned the way .ns-spin turns it and
    in the ink every house spinner wears; the (x) steps aside so the end keeps one mark. A browsed
    lookup needs none of this: its chevron's own svg takes the Progress glyph, and .ns-spin turns
@@ -2123,14 +2129,15 @@
     text-transform: none;
 }
 
-/* The line under a list that holds more answers than it shows (NsAutocomplete.MoreContent):
-   status about the list, not a row of it, so it reads in the secondary ink at caption size, on
-   the rows' own 16px gutter. */
+/* The line under a list that holds more answers than it shows (NsAutocomplete.MoreContent), and
+   the line of a search that answered none (NoMatchContent): status about the list, not a row of
+   it, so they read in the secondary ink at caption size, on the rows' own 16px gutter. */
 .ns-lookup-list .mud-autocomplete-more-items:not(:empty) {
     padding: 0;
 }
 
-.ns-lookup-more {
+.ns-lookup-more,
+.ns-lookup-none {
     padding: 8px 16px;
     font-size: var(--mud-typography-caption-size);
     line-height: var(--mud-typography-caption-lineheight);
