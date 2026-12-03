@@ -10,7 +10,7 @@
 @inject StringManager Strings
 @inject MetadataProvider Metadata
 
-@if (Offers(Action))
+@if (Offers(Action) && Action?.InPlace != true)
 {
     <NsButton As="@As"
               Icon="@(Busy ? NsIcons.Progress : Action?.Icon)"

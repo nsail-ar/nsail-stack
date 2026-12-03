@@ -11,7 +11,8 @@ using NSail.Text;
 namespace NSail.Components;
 
 /// <summary>Contributed action: a link (PageType, or Url for an address the route table does not
-/// hold), a command (OnClick) or a menu (Menu) — exactly one of them. A page's URL comes from the
+/// hold), a command (OnClick), a menu (Menu) or a view drawn in place (View) — exactly one of
+/// them. A page's URL comes from the
 /// route table at render, never written. Name drives the localized label ("Actions.{Name}").</summary>
 public sealed class ActionItem
 {
@@ -58,6 +59,16 @@ public sealed class ActionItem
     /// Content is one: the contributor's own kit builds the fragment (its own component,
     /// loading its own data), never named or typed here.</summary>
     public RenderFragment? Menu { get; init; }
+
+    /// <summary>A view the presenter draws in place, where it chooses — nothing navigates and no
+    /// surface opens. The presenter hands it an ActionView: its own values at that moment, and
+    /// the End that tells it the view is over. A plain Blazor primitive for the reason Menu is
+    /// one. Drawn, not ruled: no Stack presenter draws it, and each withholds the item rather
+    /// than draw a dead act.</summary>
+    public RenderFragment<ActionView>? View { get; init; }
+
+    // What every Stack presenter withholds: none of them draws in place.
+    internal bool InPlace => View is not null;
 
     /// <summary>Sort key across all contributors; ties keep contribution order.</summary>
     public int Weight { get; init; }

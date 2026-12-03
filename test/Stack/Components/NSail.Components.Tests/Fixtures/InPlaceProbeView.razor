@@ -1,0 +1,19 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using Microsoft.AspNetCore.Components.Web
+@using NSail.Components
+
+@* A contributed view: it reads the presenter's value and ends itself. *@
+<p class="probe-amount">@Amount</p>
+<button class="probe-done" @onclick="View.End">Done</button>
+
+@code {
+
+    [Parameter, EditorRequired]
+    public ActionView View { get; set; } = default!;
+
+    string Amount => View.Get<decimal>("amount").ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
