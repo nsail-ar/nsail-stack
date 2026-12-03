@@ -4,8 +4,8 @@ A local dispatcher for an AI crew: it reads a board (stories, PRs, CI, what is i
 the next work in one fixed order — finishing before starting — and starts what fits on this
 machine: an analyst shapes a story, a developer builds it to a PR, the harness's own gate builds
 and tests the PR, a reviewer reads it cold and lands it, a release cuts what landed — on a
-release branch: a red suite files a story the crew fixes on main, and its fix is cherry-picked
-onto the branch, where only what failed runs again before the cut; once the cut is published, its
+release branch: a red suite files a story the crew fixes on that branch, where only what failed
+runs again before the cut, and the fix goes back to main by a merge-back PR; once the cut is published, its
 stories go to Released — and a QA walker checks it live. The seats hold no board or code-host token: the harness hands each one its story on disk and acts on
 the files it leaves.
 
@@ -465,22 +465,27 @@ the files it leaves.
 - **The release andon** (`Planning/ReleaseAndon.cs`). A product's failed cut leaves its one open red
   story (`Regression red on main ({product})`, Texts `SuiteRedTitle`), born with `RedLabels` and the
   `area:` label of the `Products` entry of that name, which a later red adds when it lacks it, so QA
-  reads the red's product from it (a check no product names wears none); while that story is out of
-  Released, QA and Closed, the release holds the merges to the default repository's branch: the
-  branch a broken release is fixed on moves only by its fix. A clean read of any other PR ends
-  `Approved` (the reviewer's marker and status on the head, a line on the story, Texts `MergeHeld`)
-  and waits; once nothing holds it the same reviewer lands it with no second read, if the head has
-  not moved. The red story's own merge and a red main's are never held, nor is a green pin's PR (it
-  carries no story, and a Stack fix reaches the product only by a pin, so holding it would lock the
-  andon on its own fix; main's gate judges the pin after it lands). The hold is the fleet's: it
-  is read off the board against every product a Release worker of the default repository names, enabled on the machine or not
-  (`PlannerOptions.ReleaseProducts`), and read again when a read ends (`ReleaseAndon.HoldsMerge`).
-  The line runs on (analysis, builds, gates, reads, walks, other products' cuts) and the release's
-  own work takes the first turn: that story's analysis, build, PR rounds, gate, review and merge
-  (and a red main's story, which may be what keeps the suite red); main's gate; the product's own
-  cut (the day's, or the red fix's on its release branch) and the walk of its published release.
-  The WIP limit does not hold the release's stories; it holds the line as ever, and the approved
-  PRs that wait count in it.
+  reads the red's product from it (a check no product names wears none). While that story is out of
+  Released, QA and Closed, the release's work goes first and holds no merge: the red is fixed on the
+  release branch, so the default branch never waits for a release. A red story's voyage in the
+  default repository checks its branch out from the product's newest `release/{product}/*` and opens
+  its PR onto it (the seat reads its base as `HARNESS_BASE_BRANCH` and the prompt's `__BASE__`, the
+  default branch for any other story); the gate merges the head with that branch, the reviewer's
+  lapse check reads that branch's head, and the merge moves the story to Merged and gives the branch
+  its merge-back PR onto the default branch (`Jobs/MergeBack.cs`, Texts `MergeBack*`): one per
+  branch, which later fixes ride. The red fix's cut runs the failed tests again on the branch's tip
+  and cuts it on green; a fix that landed on main instead (a pin's, or commits the analysis named) is
+  cherry-picked onto the branch first. The merge-back is the gate's, like a pin's PR: green lands
+  with no read, and main's gate judges main after it; red, or a conflict, is closed and becomes a p1
+  story in Ready (`MergeBackRedTitle`) that carries the fixes by hand, said on the red story. A
+  release branch is never deleted by its merge-back's merge. The andon is the fleet's: it is read
+  off the board against every product a Release worker of the default repository names, enabled on the
+  machine or not (`PlannerOptions.ReleaseProducts`); a Release worker of another repository lights none.
+  The line runs on (analysis, builds, gates, reads, merges, walks, other products' cuts) and the
+  release's own work takes the first turn: that story's analysis, build, PR rounds, gate, review and
+  merge (and a red main's story, which may be what keeps the suite red); main's gate; the product's
+  own cut (the day's, or the red fix's on its release branch) and the walk of its published release.
+  The WIP limit does not hold the release's stories; it holds the line as ever.
   A check (a Release with a suite and no `Workflow`) lights it the same way under its own `Product`; it ships
   nothing, so its story is closed by its own first green run on a head that holds the fix's merge, and its
   run goes again when that fix merges. While its newest verdict is red or older than the day's firing, no cut

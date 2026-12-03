@@ -68,17 +68,20 @@ public class DevJobRunTests : IDisposable
             return Task.FromResult<IReadOnlyList<DateTimeOffset>>([]);
         }
 
-        public Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
+        public virtual Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
         {
-            throw new NotSupportedException();
+            return Task.FromResult<IReadOnlyList<OpenPr>>([.. Open.Select(p => new OpenPr(p.Number, p.Title, p.Head, "", CiState.Pending, Name, ""))]);
         }
+
+        // The branch each PR merges into, when it is not the default.
+        public Dictionary<int, string> Bases { get; } = [];
 
         // The head as the remote holds the PR's branch.
         public virtual async Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
             var pr = Open.Concat(Merged).Single(p => p.Number == number);
             var head = Directory.Exists(remote) ? await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/heads/{pr.Head}"], remote) : null;
-            return new PullRequest(pr.Number, pr.Title, Open.Contains(pr), pr.Head, head is { ExitCode: 0 } ? head.Output.Trim() : "", false);
+            return new PullRequest(pr.Number, pr.Title, Open.Contains(pr), pr.Head, head is { ExitCode: 0 } ? head.Output.Trim() : "", false, Base: Bases.GetValueOrDefault(pr.Number, ""));
         }
 
         public virtual Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
@@ -106,9 +109,12 @@ public class DevJobRunTests : IDisposable
 
         public List<(string Branch, string Title, string Body)> Opened { get; } = [];
 
-        public Task<int> CreatePr(string branch, string title, string body, CancellationToken ct = default)
+        public List<string?> Onto { get; } = [];
+
+        public Task<int> CreatePr(string branch, string title, string body, CancellationToken ct = default, string? onto = null)
         {
             Opened.Add((branch, title, body));
+            Onto.Add(onto);
             return Task.FromResult(100 + Opened.Count);
         }
 
@@ -236,6 +242,8 @@ public class DevJobRunTests : IDisposable
     {
         public string Committed { get; private set; } = "";
 
+        public string? Base { get; private set; }
+
         public int Runs { get; private set; }
 
         public string Driver => "test";
@@ -243,6 +251,7 @@ public class DevJobRunTests : IDisposable
         public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
         {
             Runs++;
+            Base = run.Env.GetValueOrDefault("HARNESS_BASE_BRANCH");
             if (words is not null) await File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".voyage", "out", "pr.md"), words, ct);
             if (path is not null)
             {
@@ -338,7 +347,7 @@ public class DevJobRunTests : IDisposable
             Repositories = [new RepositoryOptions { Name = "acme/app" }],
             ProtectedPaths = [".github/workflows/**"],
             Seats = { ["gru"] = new AgentOptions { Signature = "— Gru", Model = "m", Prompt = "build __ISSUE__" } },
-            Workers = { ["develop"] = worker ?? new WorkerOptions { Type = "Develop", Seat = "gru" } },
+            Workers = { ["develop"] = worker ?? new WorkerOptions { Type = "Develop", Seat = "gru" }, ["release-acme"] = new WorkerOptions { Type = "Release", Product = "Acme", Enabled = false } },
         };
         var repo = Repo;
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
@@ -391,6 +400,44 @@ public class DevJobRunTests : IDisposable
         Assert.DoesNotContain(Labels.Ruling, board.Cards[1].Labels);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Where does the fix land?"));
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("waits for no hand"));
+    }
+
+    // A release's red story is built on the newest release branch its cut opened, and its PR goes there.
+    [Fact]
+    public async Task AReleaseRedIsBuiltOnItsReleaseBranchAndItsPrGoesThere()
+    {
+        await Seed();
+        var seed = Path.Combine(_root, "seed");
+        foreach (var day in new[] { "20261202", "20261203" })
+        {
+            await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", day);
+            await Shell.Git(seed, "push", "-q", "origin", $"HEAD:refs/heads/release/acme/{day}");
+        }
+        var board = new MemoryBoard();
+        board.Add(1, title: "Regression red on main (Acme)", stage: Stages.Ready);
+        var seat = new Seat("src/fix.txt", null, "fix: the red\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines());
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal("release/acme/20261203", Assert.Single(Repo.Onto));
+        Assert.Equal("release/acme/20261203", seat.Base);
+        Assert.Equal(await RemoteHead("release/acme/20261203"), await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^"));
+    }
+
+    [Fact]
+    public async Task AnOrdinaryStorysPrGoesToTheDefaultBranch()
+    {
+        await Seed();
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/acme/20261203");
+        var seat = new Seat("src/fix.txt", null, "feat: a story\n\nWords.");
+
+        var outcome = await Run(seat, Board(), new Lines());
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Null(Assert.Single(Repo.Onto));
+        Assert.Equal("main", seat.Base);
     }
 
     [Fact]

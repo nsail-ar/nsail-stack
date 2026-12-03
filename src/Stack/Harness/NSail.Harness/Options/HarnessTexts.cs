@@ -35,8 +35,6 @@ public sealed class HarnessTexts
     public string MergeRefused { get; set; } = "The review came back clean but PR #{pr} did not merge (the head moved after the review read it, a conflict with main, or the API down). Back to Ready: the next round brings main in and asks for a review again.";
     public string Merged { get; set; } = "Merged: PR #{pr} — {title}";
     public string Approved { get; set; } = "Clean read: PR #{pr} waits for a hand's merge";
-    public string ApprovedHeld { get; set; } = "Clean read: PR #{pr} waits for {product}'s release";
-    public string MergeHeld { get; set; } = "PR #{pr} read clean. {product}'s release is red, and until its cut ships nothing merges but its fix (and a green Stack pin): this one lands by itself then.";
     public string ApprovedLapsed { get; set; } = "Clean read: PR #{pr} is gated again on today's main";
     public string MergeLapsed { get; set; } = "PR #{pr} read clean. `main` moved under its gate, in what the PR changes or builds on: it is gated again on today's `main` and lands by itself when green.";
     public string StillOpen { get; set; } = "Still open for this story: {prs}. Back to **Ready** instead of Merged: the story rides main only when none is left.";
@@ -71,7 +69,7 @@ public sealed class HarnessTexts
     public string GateTestsGreen { get; set; } = "the build and {count} test projects green ({names})";
     public string GateBuildGreen { get; set; } = "the build green, no test project finished";
     public string GateNothingGreen { get; set; } = "the build had not finished";
-    public string GateConflict { get; set; } = "the head does not merge with `main`: there are conflicts. The next round brings `main` in and resolves them.";
+    public string GateConflict { get; set; } = "the head does not merge with `{base}`: there are conflicts. The next round brings `{base}` in and resolves them.";
     public string GateBroke { get; set; } = "the gate broke on infrastructure, not on this PR ({error}). The head is gated again after a short wait.";
 
     public string BumpOwns { get; set; } = "This story owns the adaptation";
@@ -83,6 +81,15 @@ public sealed class HarnessTexts
     public string PinSuperseded { get; set; } = "Superseded by the pin to `{ref}` (#{pr}).";
     public string BumpBehind { get; set; } = "`{file}` on `main` pins `{at}` already, at or past `{version}`: nothing to move.";
     public string BumpConflict { get; set; } = "The pin does not merge with `main`: closed. The next release of {repo} opens it again.";
+    public string MergeBackTitle { get; set; } = "Merge back {branch}";
+    public string MergeBackBody { get; set; } = "The fixes made on `{branch}` for {story}, back to the default branch. The gate judges it; green lands with no read.";
+    public string MergeBackRedTitle { get; set; } = "fix: carry {branch}'s fixes to the default branch";
+    public string MergeBackRedStory { get; set; } = "The fixes made on `{branch}` for {story} shipped from there, but did not reach the default branch by themselves: carry them. The first comment says what failed.";
+    public string MergeBackRed { get; set; } = "The merge-back of `{branch}` (PR #{pr}) did not land:\n\n```\n{failed}\n```";
+    public string MergeBackConflict { get; set; } = "it does not merge with the default branch: there are conflicts.";
+    public string MergeBackRedOn { get; set; } = "Its fix did not merge back by itself (PR #{pr}): {story} carries it to the default branch.";
+    public string MergeBackClosed { get; set; } = "Closed: {story} carries these fixes to the default branch.";
+    public string MergeBackNotOpened { get; set; } = "Merged onto `{branch}`, but its merge-back PR did not open ({error}): a hand opens it, from `{branch}` onto the default branch.";
 
     public string SuiteRedTitle { get; set; } = "Regression red on main ({product})";
     public string SuiteRed { get; set; } = "**{product}**'s suite went {why} on `{sha}` ({where}).\n\n**What went red:**\n```\n{failed}\n```\n\nThe run's log and evidence: `{log}` on {machine}.";

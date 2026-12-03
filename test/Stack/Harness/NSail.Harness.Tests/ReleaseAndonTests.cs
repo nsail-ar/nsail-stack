@@ -9,8 +9,7 @@ using NSail.Harness.Workers;
 namespace NSail.Harness.Tests;
 
 // A product whose cut failed has an open red story; until it ships, the release's own work (its
-// fix, main's gate, its own cut) takes the first turn and the line runs behind it. What it holds is
-// the merges, which is the reviewer's to do (ReviewDecideTests).
+// fix, main's gate, its own cut) takes the first turn and the line runs behind it. It holds no merge.
 public class ReleaseAndonTests
 {
     const string ShopRed = "Regression red on main (Shop)";
@@ -45,7 +44,7 @@ public class ReleaseAndonTests
         Assert.Contains(plan.Items, i => i.Story == 8 && i.Kind == WorkKind.Analyze);
         Assert.Contains(plan.Items, i => i.Kind == WorkKind.Release && i.Product == "clinic");
         Assert.All(plan.Items.Where(i => i.Story is not (null or 1)), i => Assert.NotEqual(ReleaseAndon.Tier, i.Tier));
-        Assert.Contains(plan.Notes, n => n.Contains("no merge to", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.Contains("its work goes first", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -334,20 +333,18 @@ public class ReleaseAndonTests
         Assert.False(HarnessLoop.OfTheRelease(open.Items[0]));
     }
 
-    // The reviewer read it clean while the release was red: the head stands approved.
+    // The reviewer read it clean and its green lapsed: the head stands approved.
     static Fixture Approved(Fixture board)
     {
         return board.Story(20, "In-Progress").Pr(20, 200, word: "approved", gate: CiState.Green);
     }
 
     [Fact]
-    public void AnApprovedHeadWaitsWhileTheReleaseIsRedAndLandsOnceItShips()
+    public void AnApprovedHeadLandsWhileTheReleaseIsRed()
     {
         var lit = SampleWorkers.Plan(Approved(Lit()).Build(), Options());
-        var lifted = SampleWorkers.Plan(Approved(Lit("QA")).Build(), Options());
 
-        Assert.DoesNotContain(lit.Items, i => i.Story == 20);
-        var lands = Assert.Single(lifted.Items, i => i.Story == 20);
+        var lands = Assert.Single(lit.Items, i => i.Story == 20);
         Assert.Equal(WorkKind.Review, lands.Kind);
         Assert.Equal(200, lands.Pr);
         Assert.Equal(WorkerPlanner.Lands, lands.Why);
@@ -370,8 +367,8 @@ public class ReleaseAndonTests
 
         Assert.Empty(blind.Andon);
         Assert.Equal("Shop", Assert.Single(told.Andon).Product);
-        Assert.DoesNotContain(told.Items, i => i.Story == 20);
         Assert.Equal(ReleaseAndon.Tier, Assert.Single(told.Items, i => i.Story == 1).Tier);
+        Assert.NotEqual(ReleaseAndon.Tier, Assert.Single(told.Items, i => i.Story == 20).Tier);
     }
 
     [Fact]

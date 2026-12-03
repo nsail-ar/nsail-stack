@@ -7,15 +7,14 @@ using NSail.Harness.Workers;
 namespace NSail.Harness.Planning;
 
 // The release andon. A product whose cut failed has an open red story (the one the Release worker
-// files when its suite is red); until that story ships, the release holds the merges to the default
-// branch: a clean read is approved and waits, so the branch a broken release is fixed on moves only
-// by its fix (the red story's own merge and a red main's; a green Stack pin's PR also passes, since a
-// Stack fix reaches the product only by a pin and holding it would lock the andon on its own fix). The line itself runs on, and the
-// release's work (the red story's analysis, build and PR work, a red main's, main's gate and the
-// product's own cut) takes the first turn. A hand lifts it by closing the story or moving it to
-// Released, or its product published a release after the fix merged (ShippedFixes). A release of
-// another repository (WorkerOptions.Repository) lights none: its red holds nothing of the default
-// branch, which takes its work only through a pin's PR.
+// files when its suite is red); until that story ships, the release's work (the red story's
+// analysis, build and PR work, a red main's, main's gate and the product's own cut) takes the first
+// turn. It holds no merge: the red is fixed on the release branch the cut failed on (DevJob builds a
+// red story there, its PR's base is that branch), the cut is made from it, and the fix goes back to
+// the default branch by the merge-back PR (MergeBack), so the line never waits on a release. A hand
+// lifts it by closing the story or moving it to Released, or its product published a release after
+// the fix merged (ShippedFixes). A release of another repository (WorkerOptions.Repository) lights
+// none: its red is no concern of the default branch's line.
 public static class ReleaseAndon
 {
     // The tier above `bug`: the most urgent turn there is.
@@ -39,28 +38,6 @@ public static class ReleaseAndon
             }
         }
         return lit;
-    }
-
-    // The product whose red release holds this story's merge, read off the board as it stands now
-    // (a read takes long enough for an andon to light or lift under it); null when nothing holds it:
-    // no release is red, or the story is the release's own. A fix its product already published
-    // holds a little longer than the planner says, until the walk moves its story.
-    public static async Task<string?> HoldsMerge(IBoard board, HarnessOptions options, int? story, CancellationToken ct = default)
-    {
-        var texts = options.Texts;
-        var slot = texts.SuiteRedTitle.IndexOf("{product}", StringComparison.Ordinal);
-        var red = await board.OpenTitled(slot < 0 ? texts.SuiteRedTitle : texts.SuiteRedTitle[..slot], ct);
-        if (red.Count == 0) return null;
-        if (story is { } own && (red.Any(r => r.Number == own) || texts.IsRed((await board.Story(own, ct)).Title))) return null;
-        var products = options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null && w.Repository is null)
-            .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        foreach (var r in red.OrderBy(r => r.Number))
-        {
-            if (products.FirstOrDefault(p => r.Title == HarnessTexts.Fill(texts.SuiteRedTitle, ("product", p))) is not { } product) continue;
-            var stage = await board.StageOf(r.Number, ct);
-            if (!Shipped.Contains(stage)) return product;
-        }
-        return null;
     }
 
     // The stories whose work is the release's: each lit product's red story and a red main's, which

@@ -3,4 +3,5 @@
 
 namespace NSail.Harness.Repositories;
 
-public sealed record PullRequest(int Number, string Title, bool Open, string HeadRef, string HeadSha, bool Conflicting, string Body = "", string HeadRepo = "");
+// Base is the branch the PR merges into; empty reads as the default branch.
+public sealed record PullRequest(int Number, string Title, bool Open, string HeadRef, string HeadSha, bool Conflicting, string Body = "", string HeadRepo = "", string Base = "");
