@@ -9,7 +9,8 @@ namespace NSail.Harness.Planning;
 // The release andon. A product whose cut failed has an open red story (the one the Release worker
 // files when its suite is red); until that story ships, the release holds the merges to the default
 // branch: a clean read is approved and waits, so the branch a broken release is fixed on moves only
-// by its fix (the red story's own merge and a red main's). The line itself runs on, and the
+// by its fix (the red story's own merge and a red main's; a green Stack pin's PR also passes, since a
+// Stack fix reaches the product only by a pin and holding it would lock the andon on its own fix). The line itself runs on, and the
 // release's work (the red story's analysis, build and PR work, a red main's, main's gate and the
 // product's own cut) takes the first turn. A hand lifts it by closing the story or moving it to
 // Released, or its product published a release after the fix merged (ShippedFixes).
