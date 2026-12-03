@@ -116,10 +116,12 @@ public sealed class JobPoolTests : IAsyncLifetime
         using var watch = new CancellationTokenSource();
         var peak = Peak(watch.Token);
 
+        bool counted;
+
         try
         {
-            // A miss falls to the assertions below, so a starved pool's red prints its error.
-            await Harness.Until(provider, meters, "BurstJob`1", Jobs);
+            // A miss is asserted below the logs, so a starved pool's red prints its error.
+            counted = await Harness.Until(provider, meters, "BurstJob`1", Jobs);
         }
         finally
         {
@@ -134,6 +136,7 @@ public sealed class JobPoolTests : IAsyncLifetime
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
         Assert.Equal(Jobs, burst.Done.Count);
         Assert.InRange(await peak, 1, Cap);
+        Assert.True(counted, $"the {Jobs} passes were not counted within the harness's bound.");
 
         meters.Poll();
 
