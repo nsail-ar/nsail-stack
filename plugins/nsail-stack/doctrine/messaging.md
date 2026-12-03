@@ -158,13 +158,13 @@ names none.
 
 **One in-process operation is one transaction.** The outermost `Mediator.Send` that resolves
 to `InProcessSender` opens a service scope and a transaction; every send nested inside it —
-at any depth — joins that scope, so the composing handler and everything it sends share one
-`DbContext`, one connection and one transaction. It commits when the outermost send's whole
-pipeline returns (including interceptor work after `next()`) and rolls back entirely when
-anything escapes it. The commit takes no token: a caller that leaves after the pipeline
-returned cancels nothing, because the work is done and a COMMIT cancelled in flight leaves its
-outcome in doubt. Cancellation abandons only work not yet done — a handler that observes it
-and throws rolls the operation back like any other failure.
+at any depth, save one sent apart (below) — joins that scope, so the composing handler and
+everything it sends share one `DbContext`, one connection and one transaction. It commits when
+the outermost send's whole pipeline returns (including interceptor work after `next()`) and
+rolls back entirely when anything escapes it. The commit takes no token: a caller that leaves
+after the pipeline returned cancels nothing, because the work is done and a COMMIT cancelled in
+flight leaves its outcome in doubt. Cancellation abandons only work not yet done — a handler
+that observes it and throws rolls the operation back like any other failure.
 
 **A composing handler writes nothing to get this.** `SaleHandler` sends `CreateVoucher`;
 `WorkOrderHandler` sends `CreateSettlement` and `RegisterStockMovement`. The mechanism lives
@@ -199,22 +199,42 @@ The boundaries, each deliberate:
 - **A fork inside one operation is refused by name.** Two parallel sends from one handler
   would share a `DbContext` that survives neither — `ConcurrentSend` says so. Two
   *top-level* sends (two pages prerendering in one request) are separate operations with
-  separate scopes.
-- **The one thing a handler may say about the unit is `AfterCommit`** — `Register(work)` on the
-  scoped `AfterCommit` (`NSail.Messaging.Runtime.UnitOfWork`), drained once by the outermost
-  send right after `Commit` and never after a `Rollback`. It suppresses nothing and inspects
-  nothing: it is the transactional on-commit hook, for work that must not race the rows this
-  operation has not committed yet. It belongs to the *operation* — a nested send registers on
-  the outermost one's instance, so a composing handler's registrations drain together with its
-  inner handler's. A registration that throws is logged and swallowed: the answer the caller is
-  waiting for is about a commit that stood, and raising would report a failure for a save that
-  did not fail. The one caller is `PartyHandler.Invite`, whose `DeferredWork.Enqueue` the runner
-  would otherwise win the race against — see the fire-and-forget section above.
-- **There is otherwise no escape hatch** — no ambient to inspect, no way to suppress it. A fact that
-  does not belong to the operation is written through a **scope of its own**
-  (`CreateAsyncScope` — own `DbContext`, own connection, committed where written). The bar:
-  the write is about something the operation did not do and cannot undo. The three cases, each
-  pinned by a test that finds its row standing:
+  separate scopes, and so are two sends apart (below) started in parallel.
+- **Within its own operation, a handler says one thing about the unit: `AfterCommit`** (to start
+  one of its own, it sends apart: below) — `Register(work)` on the scoped `AfterCommit`
+  (`NSail.Messaging.Runtime.UnitOfWork`), drained once by the outermost send right after
+  `Commit` and never after a `Rollback`. It suppresses nothing and inspects nothing: it is the
+  transactional on-commit hook, for work that must not race the rows this operation has not
+  committed yet. It belongs to the *operation* — a nested send registers on the outermost one's
+  instance, so a composing handler's registrations drain together with its inner handler's. A
+  registration that throws is logged and swallowed: the answer the caller is waiting for is
+  about a commit that stood, and raising would report a failure for a save that did not fail.
+  The one caller is `PartyHandler.Invite`, whose `DeferredWork.Enqueue` the runner would
+  otherwise win the race against — see the fire-and-forget section above.
+- **A batch of independent operations sends each item with `Mediator.SendApart`.** The send
+  starts with no unit on its flow, so it opens a scope, a `DbContext` and a transaction of its
+  own, commits when it returns, and drains its own `AfterCommit` there. A refused item undoes
+  only its own work: the batch sees the exception and goes on, and nothing the item tracked
+  reaches the batch's next save. A thousand items cost a thousand times one, because no context
+  accumulates them. Everything else on the flow still reaches it — the session (including one
+  the caller assigned on a scope of its own), the tenant, the gate's verdict — so the gate
+  judges it as it judges a nested send, delegated or not; its headers are the call's, as
+  `Send`'s are. A plain `Send` after it still joins the batch.
+  **The limit:** only for items that are each an operation on their own — a row a person would
+  re-run alone. Never for steps of one operation that must stand or fall together; those use
+  `Send`, and a step sent apart would outlive a refusal of the rest (the torn transactions above).
+  A plain `Send` from a scope the caller opened does NOT do this: the ambient travels by flow,
+  not by scope, so it joins. The item commits on its own connection while the batch's
+  transaction is still open, so it cannot see the batch's uncommitted rows, and one that writes
+  a row the batch already locked deadlocks it — the batch is awaiting the item, so the wait
+  ends only at the database's lock or statement timeout, and never where none is set: the batch
+  writes what is its own after its items, or not at all. Pinned by `AmbientUnitOfWorkTests`
+  and `SendApartTests` (`NSail.Data.Tests`, Postgres).
+- **There is otherwise no escape hatch** — no ambient to inspect, no way to suppress it. A
+  fact that does not belong to the operation, and is not a send, is written through a **scope of
+  its own** (`CreateAsyncScope` — own `DbContext` used directly, own connection, committed where
+  written). The bar: the write is about something the operation did not do and cannot undo.
+  The three cases, each pinned by a test that finds its row standing:
   - `AccessTickets` (`NSail.Arca.WebApi`): WSAA issues an access ticket and refuses a second
     inside the twelve-hour window, so a ticket row rolled back with a refused invoice would
     leave the next attempt asking for a ticket the authority still counts as held

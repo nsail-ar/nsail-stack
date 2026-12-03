@@ -52,7 +52,7 @@ so a request a policy would refuse is turned away before ASP.NET binds its body.
 ## One operation, one transaction
 
 **The outermost in-process send opens a scope and a transaction; every send nested inside it
-joins them.** A handler that sends `CreateInvoice` and then `RegisterPayment` writes both in one
+joins them, save one sent apart.** A handler that sends `CreateInvoice` and then `RegisterPayment` writes both in one
 transaction with one `DbContext` — or neither, if anything fails. It commits when the outermost
 send returns and rolls back when anything escapes.
 
@@ -65,9 +65,14 @@ The boundaries are deliberate:
 - **Interceptors and validators run inside the unit**, so their writes roll back with the rest.
 - **Parallel sends inside one operation are refused** (`ConcurrentSend`): they would share a
   `DbContext` that survives neither.
-- **`AfterCommit` is the one hook.** Work that must not see uncommitted rows — enqueueing a
-  notification about a row this operation wrote — registers there and runs right after the
-  commit, never after a rollback.
+- **`AfterCommit` is the one hook within an operation.** Work that must not see uncommitted
+  rows — enqueueing a notification about a row this operation wrote — registers there and runs
+  right after the commit, never after a rollback.
+- **A batch of independent operations sends each item apart** (`Mediator.SendApart`): the item
+  opens a scope and a transaction of its own and commits when it returns, so a refused item
+  undoes only itself and the batch carries on. Only for items that are each an operation on
+  their own, never for steps that must stand or fall together
+  ([messaging.md](../plugins/nsail-stack/doctrine/messaging.md#the-ambient-unit-of-work)).
 - **Facts that are not the operation's** — a fee an external service charged, a ticket it issued —
   are written through a scope of their own, so a rollback cannot erase something that really
   happened outside.

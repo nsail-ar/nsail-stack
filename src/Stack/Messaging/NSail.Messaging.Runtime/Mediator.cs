@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NSail.BclExtensions;
 using NSail.Messaging.Runtime.Pipelines;
 using NSail.Messaging.Runtime.Publishing;
+using NSail.Messaging.Runtime.UnitOfWork;
 
 namespace NSail.Messaging.Runtime;
 
@@ -61,6 +62,36 @@ public class Mediator
         var pipeline = (IPipeline)_serviceProvider.GetRequiredService(pipelineType);
 
         return pipeline.Execute(message, headers, cancellationToken);
+    }
+
+    /// <summary>Send as an operation of its own, even from inside another: its own scope,
+    /// <c>DbContext</c> and transaction, committed when it returns, standing whatever the
+    /// calling operation does afterwards. Only for a batch whose items are independent
+    /// operations — never for steps that must stand or fall together, which a plain
+    /// <c>Send</c> already joins (messaging.md, the ambient unit of work). The caller's
+    /// session and tenant still reach it, and the gate judges it as it judges a nested send.</summary>
+    public Task<TResult> SendApart<TResult>(IMessage<TResult> message, CancellationToken cancellationToken = default)
+    {
+        return SendApart(message, null, cancellationToken);
+    }
+
+    /// <summary>SendApart carrying headers for this call alone (see Send's own).</summary>
+    public Task<TResult> SendApart<TResult>(
+        IMessage<TResult> message, IReadOnlyDictionary<string, string>? headers, CancellationToken cancellationToken = default)
+    {
+        return AmbientUnitOfWork.Apart(() => Send(message, headers, cancellationToken));
+    }
+
+    /// <summary>SendApart for a command (see the result arity).</summary>
+    public Task SendApart(IMessage message, CancellationToken cancellationToken = default)
+    {
+        return SendApart(message, null, cancellationToken);
+    }
+
+    /// <summary>SendApart carrying headers for this call alone (see the result arity).</summary>
+    public Task SendApart(IMessage message, IReadOnlyDictionary<string, string>? headers, CancellationToken cancellationToken = default)
+    {
+        return AmbientUnitOfWork.Apart(() => Send(message, headers, cancellationToken));
     }
 
     /// <summary>Broadcast: delivers the message to every handler and subscription; zero listeners is valid.</summary>

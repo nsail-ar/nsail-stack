@@ -136,6 +136,9 @@ declare the zero member or make the field nullable.
   it. `IUnitOfWork` is the store's side, and its `Commit()` takes no token, so a caller that left
   after the handler returned still commits; `AfterCommit.Register(Func<Task>)` runs work right
   after the commit and never after a rollback. Parallel sends inside one operation are refused.
+  `SendApart(message, [headers], token)` is the one send that does not join: an operation of its
+  own, committed where it returns, for a batch whose items are independent operations
+  ([messaging.md](../../../plugins/nsail-stack/doctrine/messaging.md#the-ambient-unit-of-work)).
 - `Publish` is broadcast: `InProcessPublisher<T>` calls every registered `IHandler<T>` and every
   `Subscribe<T>(SubscriptionDelegate<T>)` subscription (dispose it to unsubscribe). `ISaved`
   marks a `*Saved` event that carries the saved row's `Id`.

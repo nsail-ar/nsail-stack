@@ -22,7 +22,8 @@
                 ValueChanged="ValueChanged"
                 OnQuickAdd="OnQuickAdd"
                 Offer="Offer" ReadOnly="ReadOnly" Disabled="Disabled" Required="Required"
-                ItemDisabledFunc="ItemDisabledFunc" />
+                ItemDisabledFunc="ItemDisabledFunc"
+                OnPick="OnPick" Camera="Camera" />
 
 @code {
 
@@ -79,6 +80,13 @@
     /// own declares it.</summary>
     [Parameter]
     public Func<SelectRef, bool>? ItemDisabledFunc { get; set; }
+
+    /// <summary>The no-value mode, for the tests of a scan box; unset, the field holds its value.</summary>
+    [Parameter]
+    public EventCallback<SelectRef> OnPick { get; set; }
+
+    [Parameter]
+    public bool Camera { get; set; }
 
     /// <summary>Every term the field asked the server for, in order — what says whether a
     /// search that showed the wrong rows ever reached the query at all.</summary>

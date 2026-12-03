@@ -100,11 +100,11 @@ public sealed class NsTextFieldCameraTests : BunitContext, IAsyncLifetime
         JSInterop.Setup<string?>("nsapp.scanStart", _ => true).SetResult(failure);
     }
 
-    NsTextField.CameraReader Reader()
+    NsCamera.CameraReader Reader()
     {
         var call = Assert.Single(JSInterop.Invocations, invocation => invocation.Identifier == "nsapp.scanStart");
 
-        return Assert.IsType<DotNetObjectReference<NsTextField.CameraReader>>(call.Arguments[2]).Value;
+        return Assert.IsType<DotNetObjectReference<NsCamera.CameraReader>>(call.Arguments[2]).Value;
     }
 
     [Theory]
