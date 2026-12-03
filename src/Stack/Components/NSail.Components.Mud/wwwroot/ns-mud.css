@@ -3321,6 +3321,9 @@ div.mud-input-slot.mud-input-root::placeholder {
    does. The sheet is painted for the sticky heads to hide behind; a transparent header would
    let the hour lines run through the day names. */
 .ns-time-grid-scroll {
+    /* A sticky head sticks only inside its parent's box: the gutter and the day column grow to
+       the whole day instead of stretching to the bounded height, or the head leaves with them. */
+    align-items: flex-start;
     max-height: calc(var(--ns-time-hour) * var(--ns-time-window, 24) + 2rem);
     overflow-y: auto;
     /* Explicit: overflow-y alone computes overflow-x to auto, which would offer a second
