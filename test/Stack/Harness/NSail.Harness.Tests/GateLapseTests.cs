@@ -134,7 +134,7 @@ public sealed class GateLapseTests : IDisposable
     [Fact]
     public void AStackRidesBesideItsGreenAndGoesWithItsLapse()
     {
-        string[] green = [Markers.Gate(true, "abc", "111"), Markers.GateStack("abc", "fee", [(6, "a6"), (9, "b9")])];
+        string[] green = [$"{Markers.Gate(true, "abc", "111")}\n{Markers.GateStack("abc", "fee", [(6, "a6"), (9, "b9")])}"];
 
         var stack = Markers.StackOf(green, "abc");
 
@@ -142,7 +142,9 @@ public sealed class GateLapseTests : IDisposable
         Assert.Equal([(6, "a6"), (9, "b9")], stack?.Ahead);
         Assert.Equal(CiState.Green, Markers.GateAt(green, "abc"));
         Assert.Null(Markers.StackOf([.. green, Markers.GateLapsed("abc", "222")], "abc"));
-        Assert.Empty(Markers.StackOf([Markers.Gate(true, "abc", "111"), Markers.GateStack("abc", "fee", [])], "abc")!.Value.Ahead);
+        Assert.Empty(Markers.StackOf([$"{Markers.Gate(true, "abc", "111")}\n{Markers.GateStack("abc", "fee", [])}"], "abc")!.Value.Ahead);
+        // A stack another verdict wrote is not the standing green's.
+        Assert.Null(Markers.StackOf([Markers.Gate(true, "abc", "111"), Markers.GateStack("abc", "fee", [(6, "a6")])], "abc"));
         Assert.Empty(Markers.Ahead("-"));
         Assert.Equal("6-a6,9-b9", Markers.Ahead([(6, "a6"), (9, "b9")]));
     }
@@ -155,7 +157,8 @@ public sealed class GateLapseTests : IDisposable
         var sha = await Work(origin, "src/Kit/Thing.cs");
         var main = await Move(origin, mains);
         var (job, repo, _, _) = Arrange(origin, sha, gated);
-        repo.Before.Add(Note(Markers.GateStack(sha, await tree(origin, main), [(6, "a6a6a6a6")])));
+        repo.Before.Clear();
+        repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, await tree(origin, main), [(6, "a6a6a6a6")])}"));
         repo.Before.Add(Note($"read\n\n<!-- harness:review:approved:{sha} -->"));
         return (job, repo, sha);
     }

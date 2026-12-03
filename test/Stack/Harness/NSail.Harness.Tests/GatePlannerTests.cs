@@ -31,6 +31,17 @@ public class GatePlannerTests
         Assert.Null(Assert.Single(plan.Items, i => i.Pr == 40).Ahead);
     }
 
+    // One waiting on main's red, or whose story a hand holds, would hold the queue forever: it holds no place.
+    [Fact]
+    public void AHeadThatCannotLandHoldsNoPlaceInTheQueue()
+    {
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, sha: "a10", gate: CiState.Pending, queued: true)
+            .Story(2, "In-Progress", "hand").Pr(2, 20, sha: "a20", gate: CiState.Green, queued: true)
+            .Story(3, "In-Progress").Pr(3, 30, word: "approved", gate: CiState.Green, queued: true);
+
+        Assert.Contains("review PR #30 (story #3)", Lines(f));
+    }
+
     [Fact]
     public void AnApprovedGreenHeadWaitsForTheQueueBeforeIt()
     {

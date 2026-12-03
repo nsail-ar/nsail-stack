@@ -274,10 +274,11 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         foreach (var (number, head) in stack.Ahead)
         {
             var ahead = await ctx.Repo.Pr(number, ct);
-            if (!ahead.Open || ahead.HeadSha != head) continue;
-            // A red one lands no more at that head: it is no wait.
+            if (!ahead.Open || ahead.HeadSha != head || ahead.Conflicting) continue;
+            // Only one that can land as it stands is a wait: gated green, or not judged yet; a red one,
+            // or one waiting on main's red, is not.
             var thread = ctx.Markers.Bodies(await ctx.Repo.Thread(number, ct), await ctx.Repo.Login(ct));
-            if (Markers.GateAt(thread, head) != CiState.Red) return number;
+            if (Markers.GateAt(thread, head) is null or CiState.Green) return number;
         }
         return null;
     }

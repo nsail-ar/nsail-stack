@@ -178,6 +178,12 @@ public static class WorkerPlanner
     }
 
     // The red-main story: its PR is the one that moves main, so main's red is never a wait of its own.
+    // A story no hold keeps from landing: its queued head holds a place in the merge queue.
+    static Func<int, bool> Free(BoardSnapshot board, PlannerOptions options)
+    {
+        return story => board.Issues.FirstOrDefault(i => i.Number == story) is { } i && Planner.HoldOf(i, options) is null;
+    }
+
     static bool FixesMain(Issue i, PlannerOptions options)
     {
         return i.Title.StartsWith(options.MainRedPrefix, StringComparison.Ordinal);
@@ -215,7 +221,7 @@ public static class WorkerPlanner
             foreach (var p in free)
             {
                 var s = StateOf(p, board, options, fixesMain);
-                if (s == "approved" && p.Repo == board.Repo && w is { Kind: WorkKind.Review, Options.Merge: true }) s = MergeQueue.Ahead(p, board).Count > 0 ? "queued" : "unread";
+                if (s == "approved" && p.Repo == board.Repo && w is { Kind: WorkKind.Review, Options.Merge: true }) s = MergeQueue.Ahead(p, board, Free(board, options), fixesMain).Count > 0 ? "queued" : "unread";
                 if (w.Takes(i, p, s, lookup)) return (p, s);
             }
         }
@@ -336,7 +342,7 @@ public static class WorkerPlanner
             return w.Kind switch
             {
                 WorkKind.Gate => new WorkItem(WorkKind.Gate, i.Number, pr.Number, bug ? "bug" : red ? "red" : "gate", "no gate at this head", Worker: w.Name,
-                    Ahead: pr.Queued && MergeQueue.Ahead(pr, board) is { Count: > 0 } ahead ? Markers.Ahead(ahead) : null),
+                    Ahead: MergeQueue.Ahead(pr, board, Free(board, options), FixesMain(i, options)) is { Count: > 0 } ahead ? Markers.Ahead(ahead) : null),
                 WorkKind.Review => new WorkItem(WorkKind.Review, i.Number, pr.Number, bug ? "bug" : red ? "red" : "review", pr.Word == "approved" ? Lands : "green, unread", Worker: w.Name),
                 _ => new WorkItem(w.Kind!.Value, i.Number, pr.Number, bug ? "bug" : red ? "red" : "round", state switch
                 {

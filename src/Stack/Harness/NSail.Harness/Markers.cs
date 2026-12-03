@@ -238,17 +238,29 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
             .Select(p => (int.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture), p[1]))];
     }
 
-    // The stack of the head's standing green: its tree and the heads merged before it; null with no
-    // green standing, or one that wrote none. A lapse takes it with the green.
+    // The stack of the head's standing green, written in the same verdict as the green GatedOn reads:
+    // its tree and the heads merged before it; null with no green standing, or one that wrote none. A
+    // lapse takes it with the green.
     public static (string Tree, IReadOnlyList<(int Pr, string Sha)> Ahead)? StackOf(IEnumerable<string> bodies, string sha)
     {
         (string, IReadOnlyList<(int, string)>)? stack = null;
+        var green = false;
         foreach (var body in bodies)
         {
-            if (GateMatches(body).Any(m => m.Groups[1].Value == "lapsed" && m.Groups[2].Value == sha)) stack = null;
-            foreach (Match m in Regex.Matches(body, @"^<!-- harness:gate:stack:([0-9a-f]+):([0-9a-f]+):([0-9a-f,\-]+) -->[ \t]*\r?$", RegexOptions.Multiline))
+            foreach (Match m in GateMatches(body))
             {
-                if (m.Groups[1].Value == sha) stack = (m.Groups[2].Value, Ahead(m.Groups[3].Value));
+                if (m.Groups[2].Value != sha) continue;
+                if (m.Groups[1].Value == "lapsed")
+                {
+                    (green, stack) = (false, null);
+                }
+                else if (m.Groups[1].Value == "green" && !green)
+                {
+                    green = true;
+                    var own = Regex.Matches(body, @"^<!-- harness:gate:stack:([0-9a-f]+):([0-9a-f]+):([0-9a-f,\-]+) -->[ \t]*\r?$", RegexOptions.Multiline)
+                        .FirstOrDefault(s => s.Groups[1].Value == sha);
+                    stack = own is null ? null : (own.Groups[2].Value, Ahead(own.Groups[3].Value));
+                }
             }
         }
         return stack;
