@@ -25,4 +25,9 @@ public abstract class PagedMessage
 
     [Range(0, MaxPageSize)]
     public int PageSize { get; set; } = 10;
+
+    /// <summary>The total the client already holds for this same filter. A list counts only on
+    /// the first page or when this is absent; the client drops it whenever the filter changes.</summary>
+    [Range(0, int.MaxValue)]
+    public int? KnownTotal { get; set; }
 }
