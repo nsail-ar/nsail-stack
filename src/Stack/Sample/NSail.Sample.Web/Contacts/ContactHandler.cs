@@ -35,15 +35,7 @@ public sealed class ContactHandler :
 
         var query = _db.Set<Contact>().AsNoTracking();
 
-        if (!string.IsNullOrWhiteSpace(message.Search))
-        {
-            var term = message.Search.Trim();
-
-            query = query.Where(c =>
-                c.Name.Contains(term) ||
-                (c.Email != null && c.Email.Contains(term)) ||
-                (c.Phone != null && c.Phone.Contains(term)));
-        }
+        query = query.Search(message.Search);
 
         if (message.Kind is { } kind)
         {

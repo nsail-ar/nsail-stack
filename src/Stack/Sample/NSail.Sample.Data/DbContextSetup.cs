@@ -21,6 +21,7 @@ public class DbContextSetup : IDbContextSetup
         builder.Property(x => x.Phone).HasMaxLength(50);
         builder.Property(x => x.Notes).HasMaxLength(500);
         builder.HasIndex(x => x.Name);
+        builder.HasSearchKey(x => new { x.Name, x.Email }, x => x.Phone);
         builder.HasMany(x => x.Addresses)
             .WithOne(x => x.Contact)
             .HasForeignKey(x => x.ContactId)
