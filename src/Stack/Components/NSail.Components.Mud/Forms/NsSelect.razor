@@ -19,8 +19,9 @@
    that fills Items from a read holds the value for a render it cannot yet name, and a label at
    rest is a label sitting where the value is about to be painted. *@
 @* Type-ahead is the house's (ui/keyboard.md): the vendor jumps on each letter alone and chooses
-   what it lands on, so ns.js keeps a printable key typed in the box from the vendor's interceptor
-   and hands it to this span, where OnTyped marks the option and chooses nothing.
+   what it lands on, and so do its Home and End, so ns.js keeps those keys typed in the box from
+   the vendor's interceptor and hands them to this span, where OnTyped marks the option and
+   chooses nothing.
    display:contents keeps the field the box its parent sized. *@
 <span class="ns-select-keys" @onkeydown="OnTyped">
 <MudSelect T="TValue"
@@ -145,8 +146,9 @@
     }
 
     // Letters typed within the pause make one prefix, matched case- and accent-insensitively
-    // against the text an option reads as; the first item it starts marks the option, opening
-    // the list if it was closed. Nothing is chosen: Enter or a click does that.
+    // against the text an option reads as; the first item it starts marks the option. Home and End
+    // mark the first and the last option, which the vendor would choose. Either opens the list if
+    // it was closed, and nothing is chosen: Enter or a click does that.
     async Task OnTyped(KeyboardEventArgs e)
     {
         if (_select is null || Items is null || IsDisabled || IsReadOnly)
@@ -154,7 +156,26 @@
             return;
         }
 
-        if (e.CtrlKey || e.AltKey || e.MetaKey || e.Key is not { Length: 1 } key || char.IsWhiteSpace(key[0]))
+        if (e.CtrlKey || e.AltKey || e.MetaKey)
+        {
+            return;
+        }
+
+        if (e.Key is "Home" or "End")
+        {
+            _typed = string.Empty;
+
+            var items = Items.ToList();
+
+            if (items.Count > 0)
+            {
+                await Mark(e.Key == "Home" ? items[0] : items[^1]);
+            }
+
+            return;
+        }
+
+        if (e.Key is not { Length: 1 } key || char.IsWhiteSpace(key[0]))
         {
             return;
         }
@@ -168,17 +189,22 @@
         {
             if (CultureInfo.CurrentCulture.CompareInfo.IsPrefix(GetItemText(item), _typed, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace))
             {
-                _marked = GetItemValue(item);
-                _marking = true;
-                _markRenders = 0;
-
-                if (!_open)
-                {
-                    await _select.OpenMenu();
-                }
+                await Mark(item);
 
                 return;
             }
+        }
+    }
+
+    async Task Mark(TItem item)
+    {
+        _marked = GetItemValue(item);
+        _marking = true;
+        _markRenders = 0;
+
+        if (!_open)
+        {
+            await _select!.OpenMenu();
         }
     }
 

@@ -14,9 +14,10 @@ namespace NSail.Components.Tests;
 
 /// <summary>An NsSelect's type-ahead (keyboard.md): letters typed in quick succession make one
 /// prefix that marks the first option it starts, case- and accent-insensitively, and nothing is
-/// chosen until Enter or a click. A typed key reaches the field the way ns.js hands it over, on the
-/// span around the vendor's select; Enter and Esc go through the vendor's own key interceptor,
-/// which this suite keeps real and drives.</summary>
+/// chosen until Enter or a click; Home and End mark too, and so do the arrows. A typed key, Home and
+/// End reach the field the way ns.js hands them over, on the span around the vendor's select; the
+/// arrows, Enter, Space and Esc go through the vendor's own key interceptor, which this suite keeps
+/// real and drives.</summary>
 public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
 {
     static readonly string[] Countries =
@@ -66,10 +67,16 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
     {
         foreach (var letter in letters)
         {
-            await cut.InvokeAsync(() => cut.Find("span.ns-select-keys").KeyDownAsync(new KeyboardEventArgs { Key = letter.ToString() }));
+            await Handed(cut, letter.ToString());
 
             _clock.Advance(TimeSpan.FromMilliseconds(100));
         }
+    }
+
+    // A key as ns.js hands it over: on the span, past the vendor's interceptor.
+    static Task Handed(IRenderedComponent<TypeAheadSelectHost> cut, string key)
+    {
+        return cut.InvokeAsync(() => cut.Find("span.ns-select-keys").KeyDownAsync(new KeyboardEventArgs { Key = key }));
     }
 
     Task Press(IRenderedComponent<TypeAheadSelectHost> cut, string key)
@@ -239,6 +246,79 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
         Marked(cut, "Uruguay");
 
         await cut.InvokeAsync(() => cut.FindAll(".mud-list-item").Single(item => item.TextContent.Trim() == "Chile").ClickAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() => Assert.Equal(["Chile"], cut.Instance.Changes));
+    }
+
+    [Fact]
+    public async Task Home_and_End_mark_the_first_and_the_last_option_and_choose_nothing()
+    {
+        var cut = Mount("Argentina");
+
+        await Open(cut);
+
+        await Handed(cut, "End");
+
+        Marked(cut, "Ámsterdam");
+
+        await Handed(cut, "Home");
+
+        Marked(cut, "Alemania");
+        Assert.Empty(cut.Instance.Changes);
+        Assert.Equal("Argentina", cut.Find("input.mud-select-input").GetAttribute("value"));
+    }
+
+    [Fact]
+    public async Task Home_in_the_closed_field_opens_the_list_and_marks_without_choosing()
+    {
+        var cut = Mount("Uruguay");
+
+        await Handed(cut, "Home");
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        Marked(cut, "Alemania");
+        Assert.Empty(cut.Instance.Changes);
+        Assert.Equal("Uruguay", cut.Find("input.mud-select-input").GetAttribute("value"));
+    }
+
+    [Theory]
+    [InlineData("ArrowDown")]
+    [InlineData("Enter")]
+    [InlineData(" ")]
+    public async Task Arrow_Down_Enter_and_Space_open_the_closed_list_and_choose_nothing(string key)
+    {
+        var cut = Mount("Argentina");
+
+        Assert.Empty(cut.FindAll(".mud-list-item"));
+
+        await Press(cut, key);
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        Assert.Empty(cut.Instance.Changes);
+        Assert.Equal("Argentina", cut.Find("input.mud-select-input").GetAttribute("value"));
+    }
+
+    [Fact]
+    public async Task The_arrows_mark_and_only_Enter_chooses()
+    {
+        var cut = Mount("Argentina");
+
+        await Open(cut);
+
+        Marked(cut, "Argentina");
+
+        await Press(cut, "ArrowDown");
+
+        Marked(cut, "Chile");
+
+        await Press(cut, "ArrowDown");
+        await Press(cut, "ArrowUp");
+
+        Marked(cut, "Chile");
+        Assert.Empty(cut.Instance.Changes);
+        Assert.Equal("Argentina", cut.Find("input.mud-select-input").GetAttribute("value"));
+
+        await Press(cut, "Enter");
 
         cut.WaitForAssertion(() => Assert.Equal(["Chile"], cut.Instance.Changes));
     }

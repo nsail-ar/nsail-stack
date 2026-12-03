@@ -368,15 +368,15 @@
     document.addEventListener("keydown", onDocumentKeyDown, true);
 
     // A SELECT's type-ahead is the house's (NsSelect.OnTyped): the vendor's key interceptor,
-    // delegated on the select, would jump on the letter alone and choose what it lands on. So a
-    // printable key typed in the box never reaches it, and is handed instead to the span NsSelect
-    // wraps around the select -- outside the interceptor, inside Blazor's own delegation. Space
-    // stays the vendor's: it opens the list.
+    // delegated on the select, would jump on the letter alone and choose what it lands on, and its
+    // Home and End choose too. So a printable key, Home or End typed in the box never reaches it,
+    // and is handed instead to the span NsSelect wraps around the select -- outside the
+    // interceptor, inside Blazor's own delegation. Space stays the vendor's: it opens the list.
     function onSelectTyped(e) {
-        if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey)
+        if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typeof e.key !== "string")
             return;
 
-        if (typeof e.key !== "string" || e.key.length !== 1 || e.key.trim() === "")
+        if (e.key !== "Home" && e.key !== "End" && (e.key.length !== 1 || e.key.trim() === ""))
             return;
 
         const target = e.target;
