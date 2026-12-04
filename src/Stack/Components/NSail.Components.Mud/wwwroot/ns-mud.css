@@ -4043,7 +4043,8 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* NsWizard's progress rail, mounted in the layout's menu slot so it collapses below the
-   drawer's breakpoint exactly like the nav menu does. Compact on purpose: one line per step,
+   drawer's breakpoint exactly like the nav menu does; a host's brand rides above it in the nav
+   menu's own .ns-nav-brand row. Compact on purpose: one line per step,
    nothing that wraps and nothing that scrolls — a sequence long enough to need a scrollbar is
    too long to read as progress at all. The mark's box is reserved whether or not the check is
    in it, so the titles line up down the rail and none of them moves when a step completes. */

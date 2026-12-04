@@ -88,6 +88,12 @@ and the title bar holds its icon slot's box either way, so the title sits flush 
 hamburger rides the title row, shown only below the drawer's breakpoint — exactly how every
 other screen behaves.
 
+**The host's brand heads the rail.** `NsWizard`'s `Brand` takes the same fragment a host passes
+`NsNavMenu`'s `Brand` — the app's own name and logo — and draws it in the nav menu's brand row
+at the top of the drawer, above the first step: the drawer on desktop, the head of the temporary
+sheet below its breakpoint. The Stack draws no logo of its own; a wizard given none has no brand
+row.
+
 **The rail is compact by construction**: one line per step, a check on completion, nothing that
 scrolls — a sequence long enough to need a scrollbar has stopped reading as progress. An app
 pairs the wizard with a chromeless layout of its own, keeping the nav drawer and its menu off an

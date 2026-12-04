@@ -17,7 +17,7 @@ export function ContactsPage() {
   const contacts = useLoad(ListContacts, filter);
 
   const search = useCallback((term: string | null) => {
-    setFilter((current) => ({ ...current, search: term, pageIndex: 0 }));
+    setFilter((current) => ({ ...current, search: term, pageIndex: 0, knownTotal: undefined }));
   }, []);
 
   async function remove(row: ContactRow) {
@@ -26,6 +26,7 @@ export function ContactsPage() {
     }
 
     await mediator.send(DeleteContact, { id: row.id });
+    setFilter((current) => ({ ...current, knownTotal: undefined }));
     contacts.reload();
   }
 
@@ -39,7 +40,7 @@ export function ContactsPage() {
         <NsEnumSelect<ContactKind>
           field={ListContacts.fields.kind}
           value={filter.kind}
-          onChange={(kind) => setFilter((current) => ({ ...current, kind, pageIndex: 0 }))}
+          onChange={(kind) => setFilter((current) => ({ ...current, kind, pageIndex: 0, knownTotal: undefined }))}
         />
       </NsToolbar>
       <NsLoad load={contacts}>
@@ -54,7 +55,7 @@ export function ContactsPage() {
               onRowClick={(row) => navigate(routes.contact.href({ id: row.id }))}
               actions={(row) => <NsButton text="Actions.Delete" variant="quiet" onClick={() => void remove(row)} />}
             />
-            <NsPager page={page} onPage={(pageIndex) => setFilter((current) => ({ ...current, pageIndex }))} />
+            <NsPager page={page} onPage={(pageIndex) => setFilter((current) => ({ ...current, pageIndex, knownTotal: page.totalCount }))} />
           </>
         )}
       </NsLoad>

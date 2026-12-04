@@ -11,7 +11,7 @@
 
 @* Mode is set explicitly: these tests pin the table's branch itself, not the device
    question that Auto asks to reach it. *@
-<NsTable TRow="TestModel" Rows="Page" OnQuery="Query" Mode="Mode">
+<NsTable @ref="Table" TRow="TestModel" Rows="Page" OnQuery="Query" Mode="Mode">
     <HeaderContent>
         <NsTh For="() => context.Name" />
     </HeaderContent>
@@ -43,11 +43,16 @@
 
     public int Queries { get; private set; }
 
+    public NsTable<TestModel>? Table { get; private set; }
+
+    public List<QueryEventArgs> Asked { get; } = [];
+
     DataPage<TestModel> Page { get; set; } = DataPage<TestModel>.Empty();
 
     async Task Query(QueryEventArgs args)
     {
         Queries++;
+        Asked.Add(args);
 
         if (Failing.Contains(Queries))
         {

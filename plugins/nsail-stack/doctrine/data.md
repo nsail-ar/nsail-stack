@@ -43,6 +43,7 @@ Infrastructure only. No domain entities, no shared DbContext type.
 | `DeclaredFeature` | The entitlement keys this build declares, published by the install at startup for whoever writes the bag above — the third Stack table, and the only one the app writes outwards (data-tenancy.md, What this build declares) |
 | `WellKnownRows` / `TenancyProvider.Row` | The ids code names by constant, and which scope's copy one means (data-tenancy.md, A frozen id) |
 | `[Personal]` / `[NotPersonal]` / `PersonalDataComment` | What a column holds about a person, declared on the property and carried to the column's comment — see Provider |
+| `PagedQueryExtensions.ToDataPageAsync` | The seam every paged list reads through: counts on the first page or without a `KnownTotal`, see Paged lists count once |
 | `SearchKeys` (`HasSearchKey`, `Search`) | The indexed search seam: a folded key the database computes, its trigram index, and the term helper — see Indexes |
 
 Connection string: app `{App}Options` with `[Required] ConnectionString`, loaded via
@@ -840,6 +841,20 @@ updated by the command that moves it, or a status column set by the event that c
 sum over the whole ledger grows with every row the business writes, so a screen that was
 instant in the first month is the slowest one in the third year. A report over a range the
 reader picks may still aggregate — bounded by that range, and by the stored figure at its start.
+
+### Paged lists count once
+
+An exact count is a second scan, so a list pays it only when the total can have changed: the
+first page, or a read that carries no `KnownTotal`. A handler pages through
+`ToDataPageAsync(message, project)` (`NSail.Data`) on an ordered query and never calls
+`CountAsync` for a page by hand. With a client's total, the seam reads one row past the page in
+the same query: a page that ends the list sets the total itself, and an empty page or a row past
+a total the page has reached recounts, so a total that went stale, shrunk or grown, cannot strand
+the pager. The client holds the total per filter and drops it whenever the next read must count:
+Blazor's `NsTable` sends it as `QueryEventArgs.KnownTotal` (the screen copies it onto its
+message) and its `Reload` drops it; a React screen keeps it in its filter state and drops it on a
+filter or search change and before a `reload()`, since `useLoad`'s `reload()` re-sends the filter
+as it stands. A sort change keeps it: an order does not change a count.
 
 ---
 
