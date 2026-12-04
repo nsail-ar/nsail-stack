@@ -207,7 +207,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     [InlineData(true)]
     public async Task TheHeldRowPickedAgainAfterEmptyingStaysWhenTheBoxIsLeft(bool byEnter)
     {
-        var cut = Holding();
+        var cut = Holding(lazy: false);
 
         await cut.Find("input").FocusInAsync(new FocusEventArgs());
         await cut.Find("input").FocusAsync(new FocusEventArgs());
