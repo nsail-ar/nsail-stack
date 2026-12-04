@@ -738,11 +738,13 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   emptied by the render after the pick, and a reader's next burst can land before that render
   reaches the browser, typed onto the spent text: the field cuts the spent text off the front of
   what the box reports, the vendor's own search included, so the burst is answered whole. A
-  code the camera reads never came from the box and is never cut. **A reader's Enter ends its
-  entry even while that entry's search is still out**, because a reader scans faster than the
-  search answers: the keys after it are the next entry, the ended one is cut off the front of the
-  box the same way, and each entry is handed only after the one before it, so a burst is handed in
-  the order it was scanned. A line break inside inserted text ends an entry the same way (no key
+  code the camera reads never came from the box, so no spent text is cut off it; once its wait
+  starts it is an entry like a reader's (next). **A reader's Enter ends its entry even while that
+  entry's search is still out**, because a reader scans faster than the search answers: the keys
+  after it are the next entry, the ended one is cut off the front of the box the same way, and
+  each entry is handed only after the one before it, so a burst is handed in the order it was
+  scanned. The cut goes by place, never by text: the same code scanned twice is two entries
+  handed twice, and a code that opens with an ended one is cut once, never down to its tail. A line break inside inserted text ends an entry the same way (no key
   types one into the box), and every line of such a text is an entry, the last included. An entry
   the box still shows when its answer lands is answered as a single code is (below); one the box
   has moved past is handed with one answer and dropped with none or several, so it never merges

@@ -357,8 +357,14 @@
     bool _emptied;
 
     // What the box held at the picks of the no-value mode, and the entries a reader's Enter or a
-    // line break ended there, longest first, until the box is seen without any of them (Unspent).
-    string[]? _spent;
+    // line break ended there, in the order they were typed, each with the texts the box can show
+    // for it, until the box is seen without them (Unspent). Kept by place, not by text: the same
+    // code scanned twice is two entries, and a code that starts with another is cut once.
+    List<string[]>? _spent;
+
+    // What the box last reported, before the cut: the same code typed onto its own ended entry
+    // leaves the cut text as it was, and is still a key (OnBoxText).
+    string? _boxText;
 
     // The no-value mode's last entry still being answered or handed: each entry hands only after
     // the one before it, so a burst is handed in the order it was scanned (ResolveEntry).
@@ -856,7 +862,8 @@
     // The code is answered as a reader's code and Enter: written to the box, then resolved. One
     // answer is taken; several or none are left in the list, which no debounced search of the
     // vendor's is coming to open, so it is opened here — none then says so (NoMatchContent). A read
-    // never came from the box, so the spent text a burst can land on (Unspent) is not cut off it.
+    // never came from the box, so the spent text a burst can land on (Unspent) is not cut off it;
+    // in the no-value mode the read is then an entry like a reader's, cut once its wait starts.
     async Task OnCameraRead(string code)
     {
         if (_autocomplete is null)
@@ -1070,6 +1077,8 @@
 
     void OnBoxText(string? text)
     {
+        var reported = text;
+
         text = Unspent(text);
 
         // No key types a line break into the box: one inside the text is a reader that inserts
@@ -1081,14 +1090,14 @@
             {
                 Cut(line);
 
-                _ = ResolveEntry(line, ended: true);
+                _ = Observed(ResolveEntry(line, ended: true));
             }
 
             text = string.Empty;
             _handing = true;
         }
 
-        if (text != _typed)
+        if (text != _typed || (OnPick.HasDelegate && text.Length > 0 && reported != _boxText))
         {
             _cameraFailure = null;
             _typedSince++;
@@ -1119,6 +1128,7 @@
         }
 
         _typed = text;
+        _boxText = reported;
     }
 
     // The no-value mode empties the box in the render after a pick, and a reader's next burst can
@@ -1130,7 +1140,7 @@
     {
         var rest = Strip(text);
 
-        if (_spent is not null && !string.IsNullOrEmpty(text) && rest == text && !_spent.Contains(text, StringComparer.Ordinal))
+        if (_spent is not null && !string.IsNullOrEmpty(text) && rest == text && !Spends(text))
         {
             _spent = null;
         }
@@ -1139,8 +1149,10 @@
     }
 
     // The vendor searches its own text, which still carries the spent ones: the term it asks is cut
-    // the same way, without ending the cut. A burst can carry several, each with the line break
-    // that ended it.
+    // the same way, without ending the cut. The box opens at an entry, since a render writes what
+    // the cut left, so the longest run of entries up to the last one it opens with is cut; a run
+    // that is the whole box leaves its last entry, the one still waiting, unless a pick's render is
+    // pending.
     string Strip(string? text)
     {
         if (string.IsNullOrEmpty(text) || _spent is null)
@@ -1148,33 +1160,89 @@
             return text ?? string.Empty;
         }
 
-        var rest = text;
-
-        while (_spent.FirstOrDefault(spent => rest.Length > spent.Length && rest.StartsWith(spent, StringComparison.Ordinal)) is { } cut)
+        for (var first = 0; first < _spent.Count; first++)
         {
-            rest = rest[cut.Length..].TrimStart('\r', '\n');
+            if (After(text, first) is { } rest && (rest.Length > 0 || _handing))
+            {
+                return rest;
+            }
         }
 
-        if (_handing && (rest.Length == 0 || _spent.Contains(rest, StringComparer.Ordinal)))
-        {
-            return string.Empty;
-        }
-
-        return rest;
+        return text;
     }
 
+    bool Spends(string text)
+    {
+        for (var first = 0; first < _spent?.Count; first++)
+        {
+            if (After(text, first) is { Length: 0 })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // What is left of the text once the entries from this one to the last are cut off its front,
+    // each with the line break that ended it; null where the text does not open with them.
+    string? After(string text, int entry)
+    {
+        if (entry == _spent!.Count)
+        {
+            return text;
+        }
+
+        foreach (var shown in _spent[entry])
+        {
+            if (text.StartsWith(shown, StringComparison.Ordinal) && After(text[shown.Length..].TrimStart('\r', '\n'), entry + 1) is { } rest)
+            {
+                return rest;
+            }
+        }
+
+        return null;
+    }
+
+    // One entry, with every text the box can show for it.
     void Cut(params string?[] texts)
     {
-        _spent = [.. (_spent ?? []).Concat(texts.Where(text => !string.IsNullOrEmpty(text)).Select(text => text!))
-            .Distinct(StringComparer.Ordinal)
-            .OrderByDescending(text => text.Length)];
+        string[] shown = [.. texts.Where(text => !string.IsNullOrEmpty(text)).Select(text => text!).Distinct(StringComparer.Ordinal)];
+
+        if (shown.Length > 0)
+        {
+            (_spent ??= []).Add(shown);
+        }
     }
 
-    // An entry that stayed the box's own text, answered with no row to hand: it is the term the
-    // list and the offer quote, and what is typed onto it next refines it.
+    // An entry that stayed the box's own text: answered with no row to hand, it is the term the
+    // list and the offer quote, and what is typed onto it next refines it; answered with one, the
+    // pick cuts it again with the reading the vendor writes for it (Hand).
     void Uncut(string text)
     {
-        _spent = _spent?.Where(spent => spent != text).ToArray() is { Length: > 0 } rest ? rest : null;
+        if (_spent?.FindLastIndex(shown => shown is [var only] && only == text) is >= 0 and var at)
+        {
+            _spent.RemoveAt(at);
+
+            if (_spent.Count == 0)
+            {
+                _spent = null;
+            }
+        }
+    }
+
+    // A task no caller awaits: a fault of the caller's own OnPick reaches the error boundary as any
+    // other pick's does.
+    async Task Observed(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch (Exception exception)
+        {
+            await DispatchExceptionAsync(exception);
+        }
     }
 
     void OnFocusIn()
@@ -1508,6 +1576,8 @@
 
                 SkipEnterKeyUp?.SetValue(_autocomplete, false);
 
+                Uncut(typed);
+
                 await Take(rows[0]);
 
                 await ConfirmRow();
@@ -1524,6 +1594,10 @@
             {
                 return false;
             }
+
+            // A pick, so its refocus is refused as Hand's is: the vendor opens nothing on it.
+            _reopenIsStale = true;
+            _refocusIsStale = true;
 
             await OnPick.InvokeAsync(rows[0]);
 

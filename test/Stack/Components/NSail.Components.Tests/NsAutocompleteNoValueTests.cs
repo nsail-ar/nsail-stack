@@ -28,6 +28,10 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
     static readonly SelectRef[] Shelf = [Frame, Case, Black, Tan];
 
+    // Codes of different lengths, where one opens with another.
+    static readonly SelectRef Nut = new(Guid.Parse("55555555-5555-5555-5555-555555555555"), "1001 Tuerca");
+    static readonly SelectRef Washer = new(Guid.Parse("66666666-6666-6666-6666-666666666666"), "1002 Arandela");
+
     readonly ConcurrentDictionary<string, TaskCompletionSource> _gates = new(StringComparer.Ordinal);
     readonly List<SelectRef> _picked = [];
     readonly List<Guid> _values = [];
@@ -61,11 +65,11 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         return _gates.GetOrAdd(term ?? string.Empty, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
     }
 
-    IRenderedComponent<SearchLookupHost> Mount(Func<string?, Task>? gate = null, bool quickAdd = false)
+    IRenderedComponent<SearchLookupHost> Mount(Func<string?, Task>? gate = null, bool quickAdd = false, SelectRef[]? rows = null)
     {
         return Render<SearchLookupHost>(p =>
         {
-            p.Add(x => x.Rows, Shelf)
+            p.Add(x => x.Rows, rows ?? Shelf)
                 .Add(x => x.Lazy, true)
                 .Add(x => x.Gate, gate)
                 .Add(x => x.OnPick, EventCallback.Factory.Create<SelectRef>(this, item => _picked.Add(item)))
@@ -297,6 +301,51 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await entered;
         Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Length > unknown.Length && term.Contains(unknown, StringComparison.Ordinal));
         Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Length > 13 && term.All(char.IsDigit));
+        Spent(cut);
+    }
+
+    // The entry is its place in the burst, not its text: the same code scanned twice is two lines.
+    [Fact]
+    public async Task TheSameCodeScannedTwiceInABurstIsHandedTwice()
+    {
+        var cut = Mount(Gate);
+
+        var entered = await Scans(cut, "7798123456789", "7798123456789");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Frame], _picked));
+        await entered;
+        Assert.DoesNotContain("77981234567897798123456789", cut.Instance.Asked);
+        Spent(cut);
+    }
+
+    // The first code answered before the second lands: the second is cut off the spent reading of
+    // the first and is a code of its own.
+    [Fact]
+    public async Task TheSameCodeScannedAfterItsAnswerIsHandedAgain()
+    {
+        var cut = Mount(Gate);
+
+        Held("7798123456789").TrySetResult();
+
+        var entered = await Scans(cut, "7798123456789", "7798123456789");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Frame], _picked));
+        await entered;
+        Spent(cut);
+    }
+
+    // An ended entry is cut off the box once: a longer code that opens with it is not cut again.
+    [Fact]
+    public async Task ACodeThatOpensWithAnEndedOneIsAnsweredWhole()
+    {
+        var cut = Mount(Gate, rows: [Nut, Washer]);
+
+        var entered = await Scans(cut, "100", "1001");
+
+        cut.WaitForAssertion(() => Assert.Equal([Nut], _picked));
+        await entered;
+        Assert.DoesNotContain("1", cut.Instance.Asked);
+        Assert.DoesNotContain("1001001", cut.Instance.Asked);
         Spent(cut);
     }
 
