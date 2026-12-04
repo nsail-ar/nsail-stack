@@ -51,9 +51,10 @@ picks, so a brand saved with its defaults is marked and never moved. **Adding a 
 its display name**: `BrandSchemeTests` holds every row, in both lit schemes, to what the band
 draws — its ink and its quiet ink, `AccentOnChrome` on the band and on its wash — and to the
 button label and the accent's ink on every rung; `BrandThemeContrastTests` sweeps its ladder. The
-raw accent against the chrome is not a floor, because the band never paints it: what marks a row
-there is `AccentOnChrome` (below), and a filled button carries its label, which needs no contrast
-against the ground it stands on (WCAG 2.2 SC 1.4.11). Everything else is either a scheme constant or
+raw accent against the chrome is not a floor: what the band draws in the accent as a mark or a word
+reads `AccentOnChrome` (below), and the faces it fills with the raw accent — a nav entry's count,
+the skip link — carry their label at the button's floor, and a filled face that carries its own
+label needs no contrast against the ground it stands on (WCAG 2.2 SC 1.4.11). Everything else is either a scheme constant or
 derived. The derivations below still run over any hex: a row stored before the catalogue stays
 until its migration, and `Brand.Checked()` admits any hex the API takes, so the floors are swept
 over the cube and not only over the rows.

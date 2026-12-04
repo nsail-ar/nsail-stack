@@ -124,7 +124,8 @@ public static class BrandTone
     // brand to the one thing the brand must not claim. That ink is a scheme constant
     // (BrandTheme.TextDisabled), the same rank TextPrimary and TextSecondary sit on.
     // The label is whichever of the two inks reads better on the accent by WCAG's own ratio, not
-    // by the perceived rank Ink uses: a saturated sky blue ranks dark yet reads white at 2.7:1.
+    // by the perceived rank Ink uses: a saturated sky blue ranks dark, so the rank would give it
+    // white, which reads 2.7:1 on it.
     public static BrandAccents Accents(string accent)
     {
         var label = Luminance(accent) is not null && Contrast(accent, LabelDark) > Contrast(accent, White) ? LabelDark : White;
