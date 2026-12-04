@@ -49,15 +49,15 @@ The Stack proves in bUnit what the DOM expresses: the keys the vendor binds in B
 searching one, `NsLookupCreateKeyboardTests` for the create entry, `NsAutocompleteQuickAddTests`
 and `NsAutocompleteOfferTests` for the other two, `NsAutocompleteClearTests` for the (x) and
 the keys that clear, `NsSelectTypeAheadTests` for `NsSelect`'s keys — the type-ahead, Home and
-End as ns.js hands them to the house, and the arrows, Enter, Space and Esc driven through the
-vendor's interceptor in process), and the structure a Tab stop needs — a native element, no
-`tabindex="-1"`, not disabled (`KeyboardContractSelectTests`, the sortable heading in
-`NsTableOrderTests`, a row's actions in `NsTableActionsChromeTests`, the pager's controls in
-`NsTablePagerShrinkTests`, the date box in `NsDateFieldTests`, a menu's trigger in
-`NsMenuTests`, the toggle in `NsCheckBoxDirtyTrackingTests`). The controls that lack that
-structure are the Known reds below, each pinned as it is. A time grid's listening column is
-pinned without one, being no control (`NsTimeGridClickTests`). A key the vendor reads through its
-key interceptor has two halves: the browser half (its JS listener, and ns.js taking a key from
+End as ns.js hands them to the house, a letter that joins the prefix marked as a repeat, and the
+arrows, Enter, Space and Esc driven through the vendor's interceptor in process), and the
+structure a Tab stop needs — a native element, no `tabindex="-1"`, not disabled
+(`KeyboardContractSelectTests`, the sortable heading in `NsTableOrderTests`, a row's actions in
+`NsTableActionsChromeTests`, the pager's controls in `NsTablePagerShrinkTests`, the date box in
+`NsDateFieldTests`, a menu's trigger in `NsMenuTests`, the toggle in
+`NsCheckBoxDirtyTrackingTests`). The controls that lack that structure are the Known reds below,
+each pinned as it is. A time grid's listening column is pinned without one, being no control
+(`NsTimeGridClickTests`). A key the vendor reads through its key interceptor has two halves: the browser half (its JS listener, and ns.js taking a key from
 it) never runs in bUnit; the C# half answers a key handed to the interceptor service in process
 ([testing.md](../testing.md), *bUnit*). The browser half, the visible ring and the whole-page
 order are the browser walk's, in each product.
@@ -75,7 +75,9 @@ order are the browser walk's, in each product.
 
 Not red, not yet proved: every key on `NsMultiSelect` (a bUnit case through the interceptor
 still to write), ns.js handing a letter, Home or End typed in an `NsSelect` box to the house
-instead of the vendor, the date-and-time and time boxes' structure, the vendor's own answer to a
-menu's keys (bUnit pins the house's: the face's Enter and a block's Esc and Tab, in
-`NsMenuTests`), dialogs and wizards, tabs. Each is the browser walk's or a bUnit case still to
-write; none is claimed by the tests above.
+instead of the vendor, and measuring the pause from the moment the field finished answering the
+last letter (in a closed box the first letter renders the whole list before it is answered), the
+date-and-time and time boxes' structure, the vendor's own answer to a menu's keys (bUnit pins
+the house's: the face's Enter and a block's Esc and Tab, in `NsMenuTests`), dialogs and wizards,
+tabs. Each is the browser walk's or a bUnit case still to write; none is claimed by the tests
+above.
