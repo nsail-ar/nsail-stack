@@ -52,8 +52,6 @@ public sealed class NsAutocompleteSpinnerTests : BunitContext, IAsyncLifetime
 
     const string Adornment = ".mud-autocomplete .mud-input-adornment-icon-button";
 
-    static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
-
     [Fact]
     public async Task ALazyLookupWhoseSearchIsOut_DrawsTheSpinnerAndDropsItWhenTheAnswerLands()
     {
@@ -67,11 +65,11 @@ public sealed class NsAutocompleteSpinnerTests : BunitContext, IAsyncLifetime
         await input.FocusAsync(new FocusEventArgs());
         await input.InputAsync(new ChangeEventArgs { Value = "caja" });
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-busy")), Patience);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-busy")));
 
         held.SetResult();
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-lookup-busy")), Patience);
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-lookup-busy")));
         Assert.Single(cut.FindAll(".ns-lookup-lazy"));
     }
 
@@ -94,7 +92,7 @@ public sealed class NsAutocompleteSpinnerTests : BunitContext, IAsyncLifetime
 
             Assert.Contains("ns-spin", adornment.InnerHtml, StringComparison.Ordinal);
             Assert.Equal(Loading, adornment.GetAttribute("aria-label"));
-        }, Patience);
+        });
 
         held.SetResult();
 
@@ -104,6 +102,6 @@ public sealed class NsAutocompleteSpinnerTests : BunitContext, IAsyncLifetime
 
             Assert.DoesNotContain("ns-spin", adornment.InnerHtml, StringComparison.Ordinal);
             Assert.Equal(ShowOptions, adornment.GetAttribute("aria-label"));
-        }, Patience);
+        });
     }
 }

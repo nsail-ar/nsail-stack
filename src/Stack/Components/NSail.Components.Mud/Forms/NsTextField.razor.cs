@@ -24,6 +24,7 @@ public partial class NsTextField
     bool? _scans;
     string? _cameraFailure;
     bool _disposed;
+    bool _readable;
 
     [Inject]
     IJSRuntime JS { get; init; } = default!;
@@ -89,9 +90,9 @@ public partial class NsTextField
 
     /// <summary>The caller's read is out — a scan box's search, say. Once it has been out as
     /// long as a lookup waits, the box's end shows the house's one spinner, the lookup's own, in
-    /// place of the <see cref="KeyHint"/> cap, a <see cref="Copy"/> or a <see cref="Suffix"/>, and
-    /// beside a <see cref="Camera"/> button, never over it. A read that ends sooner draws
-    /// nothing.</summary>
+    /// place of the <see cref="KeyHint"/> cap or a <see cref="Suffix"/>, and beside a
+    /// <see cref="Camera"/> or <see cref="Copy"/> button, never over it. A read that ends sooner
+    /// draws nothing.</summary>
     [Parameter]
     public bool Reading { get; set; }
 
@@ -99,15 +100,13 @@ public partial class NsTextField
 
     bool ShowsSpinner => Reading && Spinner.Due;
 
-    // A box with a key cap or a camera is wrapped whatever its state, so a read going out never
-    // rebuilds the input under the cursor of a reader's burst.
-    bool IsBoxed => KeyHint is { Length: > 0 } || Camera;
+    // A box whose caller passes Reading at all is wrapped from its first render, read out or
+    // not, so a read going out never rebuilds the input under the cursor of a reader's burst.
+    bool IsBoxed => KeyHint is { Length: > 0 } || _readable;
 
-    bool EndsInSpinner => ShowsSpinner && !CanScan;
+    bool HoldsEnd => CanCopy || CanScan;
 
-    bool SpinsBesideCamera => ShowsSpinner && CanScan;
-
-    bool HoldsEnd => CanCopy || CanScan || EndsInSpinner;
+    bool ShowsSuffix => Suffix is { Length: > 0 } && !HoldsEnd && !ShowsSpinner;
 
     bool CanCopy => Copy && !string.IsNullOrEmpty(Value);
 
@@ -156,11 +155,6 @@ public partial class NsTextField
     {
         get
         {
-            if (EndsInSpinner)
-            {
-                return default;
-            }
-
             if (CanCopy)
             {
                 return CopyClick;
@@ -172,21 +166,11 @@ public partial class NsTextField
 
     string? GetEndIcon()
     {
-        if (EndsInSpinner)
-        {
-            return NsIcons.Progress.Markup;
-        }
-
         return CanScan ? NsIcons.BarcodeScanner.Markup : GetCopyIcon();
     }
 
     string? GetEndLabel()
     {
-        if (EndsInSpinner)
-        {
-            return Strings.Translate(LoadingKey);
-        }
-
         return CanScan ? _camera?.Label : GetCopyLabel();
     }
 
@@ -202,6 +186,13 @@ public partial class NsTextField
         var refusal = base.GetErrorText();
 
         return refusal is { Length: > 0 } && _cameraFailure is not null ? _cameraFailure : refusal;
+    }
+
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        _readable |= parameters.TryGetValue<bool>(nameof(Reading), out _);
+
+        return base.SetParametersAsync(parameters);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -270,7 +261,8 @@ public partial class NsTextField
             .Add(GrowClass)
             .Add("ns-search-keyed", IsKeyed)
             .Add("ns-search-scans", CanScan)
-            .Add("ns-search-reading", SpinsBesideCamera)
+            .Add("ns-search-reading", ShowsSpinner)
+            .Add("ns-search-held", ShowsSpinner && HoldsEnd)
             .ToString();
     }
 

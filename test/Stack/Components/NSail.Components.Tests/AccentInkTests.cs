@@ -54,8 +54,8 @@ public sealed class AccentInkTests : BunitContext
         // same spinner in the end adornment's slot; a Lazy one's is a mask over background-color.
         ".ns-lookup-keys .mud-input-adornment-end:has(.ns-spin) .mud-icon-root",
 
-        // A scan box's spinner beside its camera button while its caller's read is out
-        // (NsTextFieldReadingTests) — the same spinner where the key cap stands.
+        // A text field's spinner while its caller's read is out (NsTextFieldReadingTests) — the
+        // same spinner, drawn on the box where the key cap stands.
         ".ns-search-busy .mud-icon-root",
     ];
 

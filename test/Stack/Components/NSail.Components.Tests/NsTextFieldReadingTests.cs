@@ -11,16 +11,15 @@ namespace NSail.Components.Tests;
 
 /// <summary>A scan box built on the text field says its caller's search is out the way a lookup
 /// does: once the read has been out as long as a lookup waits, the house's one spinner stands at
-/// the box's end, in the key cap's place, beside a camera button and never over it; when the read
-/// ends the end is what it was. A read that ends sooner never shows it.</summary>
+/// the box's end, a passive mark in the key cap's place, beside a camera or copy button and never
+/// over it; when the read ends the end is what it was. A read that ends sooner never shows it.</summary>
 public sealed class NsTextFieldReadingTests : BunitContext, IAsyncLifetime
 {
     const string Adornment = ".mud-input-adornment-end";
     const string Cap = ".ns-search-key";
-    const string CameraButton = ".mud-input-adornment button";
+    const string Busy = ".ns-search-busy";
+    const string EndButton = ".mud-input-adornment button";
     const string Loading = "Cargando";
-
-    static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
 
     readonly HandWoundClock _clock = new();
 
@@ -43,15 +42,16 @@ public sealed class NsTextFieldReadingTests : BunitContext, IAsyncLifetime
         await DisposeAsync();
     }
 
-    IRenderedComponent<NsTextField> Render(bool reading, string? value = null, bool camera = false)
+    IRenderedComponent<NsTextField> Render(bool reading, string? value = null, bool camera = false, bool copy = false, string? keyHint = "Enter")
     {
         Services.GetRequiredService<LanguageProvider>().Current = "es";
         JSInterop.Setup<bool>("nsapp.canScan").SetResult(camera);
 
         return Render<NsTextField>(ps => ps
             .Add(p => p.Label, "Buscar producto")
-            .Add(p => p.KeyHint, "Enter")
+            .Add(p => p.KeyHint, keyHint)
             .Add(p => p.Camera, camera)
+            .Add(p => p.Copy, copy)
             .Add(p => p.Value, value)
             .Add(p => p.Reading, reading));
     }
@@ -60,7 +60,7 @@ public sealed class NsTextFieldReadingTests : BunitContext, IAsyncLifetime
     // taken only once it is.
     void Outlast(IRenderedComponent<NsTextField> cut, TimeSpan span)
     {
-        cut.WaitForState(() => _clock.Armed > 0, Patience);
+        cut.WaitForState(() => _clock.Armed > 0);
         _clock.Advance(span);
     }
 
@@ -69,22 +69,26 @@ public sealed class NsTextFieldReadingTests : BunitContext, IAsyncLifetime
         cut.Render(ps => ps.Add(p => p.Reading, false));
     }
 
-    void ShowsSpinnerAtTheEnd(IRenderedComponent<NsTextField> cut)
+    // The mark is drawn on the box, never in the vendor's end slot, which is a button: a press on
+    // it would answer nothing.
+    static void ShowsSpinner(IRenderedComponent<NsTextField> cut)
     {
         cut.WaitForAssertion(() =>
         {
-            var end = Assert.Single(cut.FindAll(Adornment));
+            var spinner = Assert.Single(cut.FindAll($".ns-search-reading > {Busy}"));
 
-            Assert.Contains("ns-spin", end.InnerHtml, StringComparison.Ordinal);
-            Assert.Contains("mud-primary-text", end.InnerHtml, StringComparison.Ordinal);
-            Assert.Equal(Loading, end.QuerySelector("[aria-label]")?.GetAttribute("aria-label"));
-        }, Patience);
+            Assert.Contains("ns-spin", spinner.InnerHtml, StringComparison.Ordinal);
+            Assert.Equal(Loading, spinner.QuerySelector("title")?.TextContent);
+            Assert.Null(spinner.QuerySelector("button"));
+        });
         Assert.Empty(cut.FindAll(Cap));
+        Assert.All(cut.FindAll(EndButton), button => Assert.DoesNotContain("ns-spin", button.InnerHtml, StringComparison.Ordinal));
     }
 
     static void NeverSpins(IRenderedComponent<NsTextField> cut)
     {
         Assert.DoesNotContain("ns-spin", cut.Markup, StringComparison.Ordinal);
+        Assert.Empty(cut.FindAll(".ns-search-reading"));
     }
 
     [Fact]
@@ -97,7 +101,9 @@ public sealed class NsTextFieldReadingTests : BunitContext, IAsyncLifetime
 
         Outlast(cut, SpinnerWait.Delay);
 
-        ShowsSpinnerAtTheEnd(cut);
+        ShowsSpinner(cut);
+        Assert.Empty(cut.FindAll(Adornment));
+        Assert.Empty(cut.FindAll(".ns-search-held"));
 
         Release(cut);
 
@@ -113,7 +119,8 @@ public sealed class NsTextFieldReadingTests : BunitContext, IAsyncLifetime
 
         Outlast(cut, SpinnerWait.Delay);
 
-        ShowsSpinnerAtTheEnd(cut);
+        ShowsSpinner(cut);
+        Assert.Empty(cut.FindAll(Adornment));
 
         Release(cut);
 
@@ -155,25 +162,54 @@ public sealed class NsTextFieldReadingTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
-    public void ABoxThatScans_KeepsItsNamedCameraButtonWithTheSpinnerBesideIt()
+    public void ABoxWhoseCallerNeverPassesReading_IsNotWrapped()
+    {
+        Services.GetRequiredService<LanguageProvider>().Current = "es";
+
+        var cut = Render<NsTextField>(ps => ps
+            .Add(p => p.Label, "Nombre")
+            .Add(p => p.Value, "Ana"));
+
+        Assert.Empty(cut.FindAll(".ns-search-box"));
+        Assert.Equal(0, _clock.Armed);
+    }
+
+    [Fact]
+    public void ABoxThatScans_KeepsItsNamedCameraButtonWithTheSpinnerBesideItAndThenItsCap()
     {
         var cut = Render(reading: true, camera: true);
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(CameraButton)), Patience);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(EndButton)));
 
         Outlast(cut, SpinnerWait.Delay);
 
-        cut.WaitForAssertion(() =>
-        {
-            var spinner = Assert.Single(cut.FindAll(".ns-search-reading .ns-search-busy"));
+        ShowsSpinner(cut);
+        Assert.Single(cut.FindAll(".ns-search-held"));
+        Assert.Equal("Leer con la cámara", Assert.Single(cut.FindAll(EndButton)).GetAttribute("aria-label"));
 
-            Assert.Contains("ns-spin", spinner.InnerHtml, StringComparison.Ordinal);
-        }, Patience);
-        Assert.Empty(cut.FindAll(Cap));
+        Release(cut);
 
-        var camera = Assert.Single(cut.FindAll(CameraButton));
+        Assert.Single(cut.FindAll(".ns-search-scans > " + Cap));
+        Assert.Equal("Leer con la cámara", Assert.Single(cut.FindAll(EndButton)).GetAttribute("aria-label"));
+        NeverSpins(cut);
+    }
 
-        Assert.Equal("Leer con la cámara", camera.GetAttribute("aria-label"));
-        Assert.DoesNotContain("ns-spin", camera.InnerHtml, StringComparison.Ordinal);
+    [Fact]
+    public void ABoxThatCopies_KeepsItsLiveCopyButtonWithTheSpinnerBesideIt()
+    {
+        var cut = Render(reading: true, value: "7790070", copy: true, keyHint: null);
+
+        Outlast(cut, SpinnerWait.Delay);
+
+        ShowsSpinner(cut);
+        Assert.Single(cut.FindAll(".ns-search-held"));
+
+        var copy = Assert.Single(cut.FindAll(EndButton));
+
+        Assert.Equal("Copiar", copy.GetAttribute("aria-label"));
+
+        copy.Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("Copiado", cut.Find(EndButton).GetAttribute("aria-label")));
     }
 }

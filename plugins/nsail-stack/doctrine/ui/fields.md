@@ -749,8 +749,11 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   `TimeProvider`), so an answer that lands at once does not flash it: a large catalog is where a
   person needs to tell slow from nothing found. A scan box built on `NsTextField` searches on its
   caller's side, so the caller says the read is out (`Reading`), and the field draws the same glyph
-  after the same wait: in the end slot, where the `KeyHint` cap, a `Copy` or a `Suffix` step
-  aside, or beside the camera's button, never over it (`ns-search-busy`); typed text ends before it.
+  after the same wait, on the box and passive (`ns-search-busy`): the vendor's end slot is a
+  button and the spinner answers no press. It stands where the `KeyHint` cap does, which steps
+  aside, as a `Suffix` does; beside a camera or copy button, which keeps its gesture, never over
+  it. Typed text ends before it. A box whose caller passes `Reading` is wrapped from its first
+  render, so a read going out never rebuilds the input under a reader's burst.
 - **Every lookup can be emptied, and says how.** The Clear (x) shows while a value is held and the
   box has text, on every lookup and `Required` ones included (emptying one is how the form says it
   is required), and no screen switches it off. The keys are the same everywhere: Esc closes an
