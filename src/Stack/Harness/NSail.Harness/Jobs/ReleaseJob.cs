@@ -210,6 +210,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
                 if (check || step.Worker.Workflow is null) return new JobOutcome($"suite {why} at {head[..8]}", Failed: true);
                 return await CutLastGreen(p, dir, last, StatusMark.Newest(marks, Markers.SuiteContext(p), ok: true)?.Sha, $"suite {why} at {head[..8]}", ct);
             }
+            if (check && step.Worker.Publish is { } publish && await PublishOutput(publish, dir, head, w) is { } notPublished)
+            {
+                return new JobOutcome($"suite green at {head[..8]}, its output not published: {notPublished}", Failed: true);
+            }
         }
 
         if (check)
@@ -612,6 +616,45 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             if (title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", product))) return (await Branches(product.ToLowerInvariant(), dir)).FirstOrDefault();
         }
         return null;
+    }
+
+    // A green check's output, as the one commit of its branch: what the command wrote, in a repository
+    // of its own so nothing of the checkout's history travels with it. Null once published, else why
+    // not: the suite stays green, and its day is not run again for a publish that failed.
+    async Task<string?> PublishOutput(PublishOptions publish, string dir, string head, TextWriter w)
+    {
+        var from = Path.Combine(dir, publish.Path);
+        if (!Directory.Exists(from) || !Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories).Any())
+        {
+            return $"nothing under {publish.Path}";
+        }
+
+        var stage = Directory.CreateTempSubdirectory("harness-publish-").FullName;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+            {
+                var to = Path.Combine(stage, Path.GetRelativePath(from, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(file, to);
+            }
+
+            await Shell.Git(stage, "init", "-q");
+            await Shell.Git(stage, "add", "-A");
+            await Shell.Git(stage, "-c", $"user.name={ctx.Options.CommitName}", "-c", $"user.email={ctx.Options.CommitEmail}", "commit", "-q", "-m", $"{publish.Branch} at {head}");
+            await Shell.Git(stage, [.. ctx.Workspace.Guard, "push", "-q", "--force", ctx.Workspace.Url, $"HEAD:refs/heads/{publish.Branch}"]);
+            await w.WriteLineAsync($"published {publish.Path} on {publish.Branch} at {head[..8]}");
+            return null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            await w.WriteLineAsync($"publishing {publish.Path} on {publish.Branch} failed: {e.Message}");
+            return e.Message;
+        }
+        finally
+        {
+            Directory.Delete(stage, recursive: true);
+        }
     }
 
     // The product's release branches on the remote, newest first.

@@ -90,10 +90,11 @@ public static class BrandTone
     const string Black = "#000000";
     const string White = "#ffffff";
     const string Grey = "#808080";
+    const string LabelDark = "#1a1a1a";
 
-    // Anything brighter than this reads as a light colour, so the ladder inverts and text on
-    // the accent turns dark. Perceived luminance, not the raw average: a saturated yellow and
-    // a saturated blue of the same average are nowhere near as bright to the eye.
+    // Anything brighter than this reads as a light colour, so the chrome's ink turns dark.
+    // Perceived luminance, not the raw average: a saturated yellow and a saturated blue of the
+    // same average are nowhere near as bright to the eye.
     const double LightThreshold = 0.55;
 
     // The chrome is picked freely and paints the appbar and the drawer alone, so what makes it
@@ -122,15 +123,18 @@ public static class BrandTone
     // a tone leaned toward a tenant's colour would be the whole app's inert ink lending the
     // brand to the one thing the brand must not claim. That ink is a scheme constant
     // (BrandTheme.TextDisabled), the same rank TextPrimary and TextSecondary sit on.
+    // The label is whichever of the two inks reads better on the accent by WCAG's own ratio, not
+    // by the perceived rank Ink uses: a saturated sky blue ranks dark, so the rank would give it
+    // white, which reads 2.7:1 on it.
     public static BrandAccents Accents(string accent)
     {
-        var luminance = Luminance(accent);
+        var label = Luminance(accent) is not null && Contrast(accent, LabelDark) > Contrast(accent, White) ? LabelDark : White;
 
         return new BrandAccents(
             Mix(accent, White, HoverLift),
             Mix(accent, Black, PressedDrop),
             Mix(accent, White, FocusLift),
-            luminance >= LightThreshold ? "#1a1a1a" : White);
+            label);
     }
 
     // The accent AS INK: the soft rung's label, a link, the active tab, the chapter the reader
