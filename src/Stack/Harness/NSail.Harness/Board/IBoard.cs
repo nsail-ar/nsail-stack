@@ -53,6 +53,12 @@ public interface IBoard
         return Task.FromResult<Uri?>(null);
     }
 
+    // Where a person opens the story; null on a board with no page for it.
+    Uri? Link(int story)
+    {
+        return null;
+    }
+
     // The labels travel in the create call: a cut after it leaves a story the next pass can find.
     Task<int> CreateStory(string title, string body, IReadOnlyCollection<string> labels, CancellationToken ct = default);
 

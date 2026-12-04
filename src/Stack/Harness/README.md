@@ -244,10 +244,12 @@ the files it leaves.
     its error. A Standup mails its `To` once per firing of its `When` schedule, by whichever harness
     takes it first (the lock `standup-{name}`, then the mark `harness/standup/{name}` on main's head): the
     stories closed since its last mail, those In-Progress or in Review, those merged and waiting for their
-    release or walk, those a hand holds (`ruling`, `blocked`, `stalled`, `unwalkable`), Ready with `p1` first,
-    the releases published since, each product's newest release and each Release worker's newest suite
-    verdict, its times in the schedule's `TimeZone`. It sends through `Mail` (`Host`, `Port`, `From`, and a
-    sign-in as `User`/`Password`, each also as a `...File`); a host that registers its own `IMailSender`
+    release or walk, those held (`ruling`, `blocked`, `stalled`, `unwalkable`, `hand`) grouped by who can free
+    them (the people they are assigned to, named by `People`, login to name; the crew for one that waits only
+    on open blockers; nobody), Ready with `p1` first, the release andon of the loop's last plan, the releases
+    published since and each product's newest, its times in the schedule's `TimeZone`; as text and as HTML,
+    each story linked to the board. It sends through `Mail` (`Host`, `Port`, `From`, a sign-in as
+    `User`/`Password`, each also as a `...File`, and a `Logo`, a PNG the HTML shows inside the mail); a host that registers its own `IMailSender`
     before the harness's services keeps it. A
     seat's `PromptFile` beside the harness's configuration (`prompts/`) is the harness's, for every
     repository; any other is the repository's. A pass: the UpdateBoard keepers, every story worker over

@@ -25,6 +25,9 @@ public sealed record Issue(
     // When the board says the story was filed.
     public DateTimeOffset? CreatedAt { get; init; }
 
+    // Who the story is assigned to, by their login on the board.
+    public IReadOnlyList<string> Assignees { get; init; } = [];
+
     public bool Has(string label)
     {
         return Labels.Contains(label);

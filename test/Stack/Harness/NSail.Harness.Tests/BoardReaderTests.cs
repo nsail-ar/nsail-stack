@@ -116,6 +116,7 @@ public class BoardReaderTests
              "subIssuesSummary":{"total":0,"percentCompleted":0},
              "parent":{"number":9,"subIssuesSummary":{"percentCompleted":40}},
              "blockedBy":{"nodes":[{"number":3,"state":"OPEN"},{"number":4,"state":"CLOSED"}]},
+             "assignees":{"nodes":[{"login":"ana"},{"login":"bo"}]},
              "projectItems":{"nodes":[{"id":"i1","project":{"number":1},"fieldValueByName":{"name":"Ready"}}]}}
             """).RootElement;
 
@@ -126,6 +127,7 @@ public class BoardReaderTests
         Assert.Equal(40, issue.ParentPercent);
         Assert.Equal(9, issue.Parent);
         Assert.True(issue.Has("p1"));
+        Assert.Equal(["ana", "bo"], issue.Assignees);
         Assert.False(issue.InVersion);
     }
 
