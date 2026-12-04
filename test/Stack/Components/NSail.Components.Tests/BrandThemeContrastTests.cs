@@ -68,6 +68,12 @@ public sealed class BrandThemeContrastTests
             schemes.Add($"light {chrome}", Worn(BrandTheme.DefaultLight(), chrome));
         }
 
+        foreach (var scheme in BrandSchemes.All)
+        {
+            schemes.Add($"dark {scheme.Key}", scheme.Wear(BrandTheme.DefaultDark()));
+            schemes.Add($"light {scheme.Key}", scheme.Wear(BrandTheme.DefaultLight()));
+        }
+
         return schemes;
     }
 

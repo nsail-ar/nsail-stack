@@ -35,8 +35,18 @@ because the brand name itself renders through `NsText`'s `As="Title"`, which is 
 family on H1-H6 is both the titles and the name, and nothing below them. `NsTheme` emits the
 `@font-face` the browser loads it from, keyed the same way.
 
-**A brand is picked in exactly two colours — `Chrome` and `Accent`.** Everything else is either
-a scheme constant or derived.
+**A brand is picked in exactly two colours — `Chrome` and `Accent` — and only from the
+catalogue.** `BrandSchemes.All` is a curated list of `BrandScheme` pairs (warm, cool, neutral,
+dark and light chromes, the house's among them); an editor offers each as a swatch preview of
+the app — band, a button, a selected tab — and never a free colour field, because a free pick
+is what leaves text and marks unreadable and every derivation added to rescue one is another
+rule that can still lose. `BrandScheme.Wear` lays a pair on a `BrandTheme` with its derived
+states and inks, as a save does; `BrandSchemes.Nearest` maps a brand stored from a free pick to
+its closest scheme, for the migration that retires it, and the tenant is shown which one it got.
+**Adding a scheme is a row and nothing else**: `BrandSchemeTests` holds every row to the band's
+ink, the accent mark, the button label and the accent's ink in both lit schemes, and
+`BrandThemeContrastTests` sweeps its ladder. Everything else is either a scheme constant or
+derived.
 
 - **`Primary` is the stored name of the `Accent`.** Above the Data entity — `BrandTheme`, the Sdk
   model, `EditModel`, the editor — the colour is `Accent`; `BrandingHandler` maps at the edge, so

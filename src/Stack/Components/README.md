@@ -83,7 +83,8 @@ services.AddSingleton<IBrandProvider>(new StaticBrandProvider(new Brand { Name =
 ```
 
 A `BrandTheme` stores only what is picked (`Accent`, `Chrome`, logo, status colours); surfaces and
-inks are derived from it. `IThemeProvider` answers per-user `ThemeSettings` (`DarkMode`, null
+inks are derived from it. `Accent` and `Chrome` are picked from `BrandSchemes.All` (`BrandScheme.Wear`
+lays a pair on a theme, `BrandSchemes.Nearest` maps an older free pick to one). `IThemeProvider` answers per-user `ThemeSettings` (`DarkMode`, null
 follows the OS).
 
 **Icons.** `NsIcons` is the generic vocabulary (`Home`, `Add`, `Edit`, `Delete`, `Save`, ...), each a
