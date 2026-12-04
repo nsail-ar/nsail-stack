@@ -57,6 +57,10 @@ public sealed class WorkerOptions
     // version, build, suite, image, tag, release page. Elsewhere its Workflow cuts, as with no Image.
     public ImageOptions? Image { get; set; }
 
+    // A check's output, published on its green: the files its command left under Publish.Path,
+    // committed alone as the whole of Publish.Branch.
+    public PublishOptions? Publish { get; set; }
+
     // What a Release is known by among the cuts planned and running: its Workflow, or, for one that
     // presses nothing, a name of its own.
     public string? ReleaseKey => Workflow ?? (Product is null ? null : $"suite:{Product.ToLowerInvariant()}");
@@ -205,4 +209,12 @@ public sealed class ActionOptions
             : Close is not null ? "Close"
             : "(empty)";
     }
+}
+
+// Where a check publishes its output (WorkerOptions.Publish): the branch its one commit is forced
+// onto, and the checkout-relative folder the command writes.
+public sealed class PublishOptions
+{
+    public string Branch { get; set; } = "";
+    public string Path { get; set; } = "";
 }
