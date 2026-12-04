@@ -198,7 +198,10 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     }
 
     // Picking the row the field already holds is an answer: the vendor raises no change for it,
-    // and the box it fills is no longer emptied when it is left.
+    // and the box it fills is no longer emptied when it is left. The focus comes as the browser's
+    // does, with its focusin, or the list closing while the box is still in use reads as the box left
+    // (OnOpenChanged). An emptied Lazy box lists nothing once its search answers, so its reader types
+    // the row's term to reach it.
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -208,9 +211,15 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         var cut = Holding(lazy);
 
         await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.Find("input").FocusInAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        if (lazy)
+        {
+            await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Caja" });
+        }
+
+        cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, Assert.Single(cut.FindAll(".mud-list-item")).TextContent.Trim()), TimeSpan.FromSeconds(5));
 
         if (byEnter)
         {
