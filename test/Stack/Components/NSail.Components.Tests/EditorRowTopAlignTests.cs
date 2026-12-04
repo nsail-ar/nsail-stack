@@ -18,7 +18,7 @@ public sealed class EditorRowTopAlignTests
         Assert.Contains(
             """
             @container (min-width: 740px) {
-                .ns-table .mud-table-cell.ns-cell-editing {
+                .ns-table .mud-table-cell.ns-cell-editing:not(.ns-actions) {
                     vertical-align: top;
                 }
             }
