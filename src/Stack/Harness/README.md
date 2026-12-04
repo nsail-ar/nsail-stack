@@ -202,7 +202,8 @@ the files it leaves.
     --no-build`), each `Npm` workspace folder is set to the version (a dependency one already declares on another moves
     with it) and built and packed on the `node_modules` the suite installed (so the repository's `Build` names an `Npm`), the `.nupkg` files are pushed to `Feed` (its service index read once; a refusal or a failed request is the cut's red) over the NuGet protocol from the harness's
     process with the registry's token in a request header, and the sha is tagged and the release's page published
-    with every package (the symbol packages too) attached, so a later push to a public shelf ships the files the suite tested. Its red fails the
+    with every package (the symbol packages too) attached — a draft until the last file is on it, so a failed upload
+    publishes no page short of files and the next cut moves past its tag — so a later push to a public shelf ships the files the suite tested. Its red fails the
     cut and ships nothing. Its `Repository` names the repository it cuts when that is not the default one, and
     `TagPrefix` the tags' prefix (by default `{product}/`; empty tags the version alone). A cut of another repository
     whose `Pin` has a `Branch` opens the PR that moves the default repository's pin to its tag (`HarnessTexts.PinPr`,

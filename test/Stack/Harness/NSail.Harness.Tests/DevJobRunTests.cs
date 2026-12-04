@@ -204,9 +204,9 @@ public class DevJobRunTests : IDisposable
 
         public List<(string Tag, string File)> Attached { get; } = [];
 
-        public Task Attach(string tag, string file, CancellationToken ct = default)
+        public Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default)
         {
-            Attached.Add((tag, Path.GetFileName(file)));
+            Attached.AddRange(files.Select(f => (tag, Path.GetFileName(f))));
             return Task.CompletedTask;
         }
 

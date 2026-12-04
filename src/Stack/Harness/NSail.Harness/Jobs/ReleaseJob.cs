@@ -416,12 +416,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         var attached = nupkgs.Concat(symbols).Concat((Directory.Exists(npm) ? Directory.EnumerateFiles(npm, "*.tgz") : []).Order(StringComparer.Ordinal)).ToList();
         try
         {
-            await Repo.CreateRelease(tag, ct);
-            foreach (var file in attached) await Repo.Attach(tag, file, ct);
+            await Repo.PublishRelease(tag, attached, ct);
         }
         catch (ProviderException e)
         {
-            return $"its packages are pushed and the sha tagged, but the release's page was not published whole: {e.Message}";
+            return $"its packages are pushed and the sha tagged, but the release's page was not published: {e.Message}";
         }
         await w.WriteLineAsync($"published {tag} at {sha[..8]}: {attached.Count} file(s) on its page");
         return await OpenPin(version, sha, dir, w, ct);

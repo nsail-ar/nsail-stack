@@ -253,9 +253,10 @@ public class PackagesReleaseTests
 
         public List<string> Released { get; } = [];
 
-        public new Task CreateRelease(string tag, CancellationToken ct = default)
+        public new Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default)
         {
             Released.Add(tag);
+            Attached.AddRange(files.Select(f => (tag, Path.GetFileName(f))));
             return Task.CompletedTask;
         }
     }

@@ -493,41 +493,65 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             .OrderByDescending(r => r.PublishedAt).ToList();
     }
 
-    // A tag pushed a moment ago is not yet a tag to the releases API: it answers "must have a valid tag"
-    // for some seconds after the push has landed. That one answer is waited out; any other is the caller's.
+    // How often, and how far apart, a tag the releases API does not see yet is asked again (Settled).
     internal const int TagSettleAttempts = 6;
     internal static readonly TimeSpan TagSettleWait = TimeSpan.FromSeconds(5);
 
     public async Task CreateRelease(string tag, CancellationToken ct = default)
     {
+        try
+        {
+            await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", new { tag_name = tag, name = tag, generate_release_notes = true }, ct), ct);
+        }
+        // GitHub refuses a second release of one tag: the first one stands.
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("already_exists", StringComparison.Ordinal))
+        {
+        }
+    }
+
+    // A draft until its last file is on it, so a cut that fails between leaves no published page short of
+    // files; a page already published takes the files it lacks.
+    public async Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default)
+    {
+        JsonElement release;
+        try
+        {
+            release = await gh.Get($"repos/{repo}/releases/tags/{Uri.EscapeDataString(tag)}", ct);
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
+        {
+            release = await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", new { tag_name = tag, name = tag, draft = true, generate_release_notes = true }, ct), ct);
+        }
+        var held = release.GetProperty("assets").EnumerateArray().Select(a => a.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
+        var template = release.GetProperty("upload_url").GetString()!;
+        var upload = template[..template.IndexOf('{', StringComparison.Ordinal)];
+        foreach (var file in files)
+        {
+            var name = Path.GetFileName(file);
+            if (held.Contains(name)) continue;
+            await using var content = File.OpenRead(file);
+            await gh.Upload($"{upload}?name={Uri.EscapeDataString(name)}", content, "application/octet-stream", ct);
+        }
+        if (!release.GetProperty("draft").GetBoolean()) return;
+        var id = release.GetProperty("id").GetInt64();
+        await Settled(() => gh.Send(HttpMethod.Patch, $"repos/{repo}/releases/{id}", new { draft = false }, ct), ct);
+    }
+
+    // A tag pushed a moment ago is not yet a tag to the releases API: it answers "must have a valid tag"
+    // for some seconds after the push has landed. That one answer is waited out; any other is the caller's.
+    async Task<JsonElement> Settled(Func<Task<JsonElement>> send, CancellationToken ct)
+    {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                await gh.Send(HttpMethod.Post, $"repos/{repo}/releases", new { tag_name = tag, name = tag, generate_release_notes = true }, ct);
-                return;
-            }
-            // GitHub refuses a second release of one tag: the first one stands.
-            catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("already_exists", StringComparison.Ordinal))
-            {
-                return;
+                return await send();
             }
             catch (GitHubException e) when (attempt < TagSettleAttempts && e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("must have a valid tag", StringComparison.Ordinal))
             {
                 await gh.Delay(TagSettleWait, ct);
             }
         }
-    }
-
-    public async Task Attach(string tag, string file, CancellationToken ct = default)
-    {
-        var release = await gh.Get($"repos/{repo}/releases/tags/{Uri.EscapeDataString(tag)}", ct);
-        var name = Path.GetFileName(file);
-        if (release.GetProperty("assets").EnumerateArray().Any(a => a.GetProperty("name").GetString() == name)) return;
-        var template = release.GetProperty("upload_url").GetString()!;
-        var address = $"{template[..template.IndexOf('{', StringComparison.Ordinal)]}?name={Uri.EscapeDataString(name)}";
-        await using var content = File.OpenRead(file);
-        await gh.Upload(address, content, "application/octet-stream", ct);
     }
 
     public async Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default)
