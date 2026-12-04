@@ -744,8 +744,11 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   after it are the next entry, the ended one is cut off the front of the box the same way, and
   each entry is handed only after the one before it, so a burst is handed in the order it was
   scanned. The cut goes by place, never by text: the same code scanned twice is two entries
-  handed twice, and a code that opens with an ended one is cut once, never down to its tail. A line break inside inserted text ends an entry the same way (no key
-  types one into the box), and every line of such a text is an entry, the last included. An entry
+  handed twice, and a code that opens with an ended one is cut once, never down to its tail. A
+  pick's place holds both texts the box can show for it, the term typed and the item's reading,
+  and the longer is cut first, since a reading often opens with its term. A line break inside
+  inserted text ends an entry the same way (no key types one into the box), and every line of
+  such a text is an entry, the last included. An entry
   the box still shows when its answer lands is answered as a single code is (below); one the box
   has moved past is handed with one answer and dropped with none or several, so it never merges
   into the next. A held lookup keeps the rule below: the key typed after its Enter abandons the

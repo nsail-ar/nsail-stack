@@ -224,6 +224,43 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         Spent(cut);
     }
 
+    // A row picked off part of its code: the vendor writes the row's reading, which opens with what
+    // was typed, and the next burst lands on that reading. The whole reading is cut, never just the
+    // typed part, so no tail of it is asked and the next code is answered whole.
+    [Fact]
+    public async Task ABurstTypedOntoAPickedReadingIsAnsweredWhole()
+    {
+        var cut = Mount(Gate);
+
+        Held("7798").TrySetResult();
+
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798" });
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-list-item")));
+
+        await cut.Find(".mud-list-item").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame], _picked));
+
+        // The Enter is returned, not awaited: cut short, it would wait on the tail's search forever.
+        Task entered = Task.CompletedTask;
+
+        await cut.InvokeAsync(() =>
+        {
+            _ = cut.Find("input").InputAsync(new ChangeEventArgs { Value = Frame.DisplayName + "7790000000002" });
+
+            entered = cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        });
+
+        Held("7790000000002").TrySetResult();
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
+        await entered;
+        Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Contains("Ray-Ban", StringComparison.Ordinal));
+        Spent(cut);
+    }
+
     // nsail#5100: a reader scans faster than the search answers. Each code's Enter lands while its
     // search is still out, and the browser reports the next code typed onto the one before it. The
     // Enters are returned, not awaited: one whose entry ran into the next waits on a search for the

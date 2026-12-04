@@ -1204,10 +1204,12 @@
         return null;
     }
 
-    // One entry, with every text the box can show for it.
+    // One entry, with every text the box can show for it, longest first: a pick's reading often
+    // opens with the term typed for it, and the box showing the reading is cut whole, not to its
+    // tail.
     void Cut(params string?[] texts)
     {
-        string[] shown = [.. texts.Where(text => !string.IsNullOrEmpty(text)).Select(text => text!).Distinct(StringComparer.Ordinal)];
+        string[] shown = [.. texts.Where(text => !string.IsNullOrEmpty(text)).Select(text => text!).Distinct(StringComparer.Ordinal).OrderByDescending(text => text.Length)];
 
         if (shown.Length > 0)
         {
