@@ -74,6 +74,16 @@ public sealed class BrandSchemeTests
     }
 
     [Fact]
+    public void OfFindsARowByValueAndNothingThatIsOnlyClose()
+    {
+        Assert.Equal(BrandSchemes.HouseKey, BrandSchemes.Of("#201F1B", "#f68e1e")!.Key);
+        Assert.Equal("black", BrandSchemes.Of("#000", "#FFF")!.Key);
+        Assert.Null(BrandSchemes.Of("#0c1830", "#3aa0f0"));
+        Assert.Null(BrandSchemes.Of("#201f1b", "rgb(1,2,3)"));
+        Assert.Null(BrandSchemes.Of(null, null));
+    }
+
+    [Fact]
     public void ASchemeIsItsOwnNearest()
     {
         foreach (var scheme in BrandSchemes.All)

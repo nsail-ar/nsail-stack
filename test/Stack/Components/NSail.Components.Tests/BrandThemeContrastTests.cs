@@ -43,8 +43,8 @@ public sealed class BrandThemeContrastTests
     // left for the step to collapse to.
     const double LightStepCeiling = 1.08;
 
-    // The most OKLCH chroma the light canvas may carry under a chrome a colour field cannot
-    // refuse — nsail#2335, where the house's own SurfaceTint read on a canvas mask that still had
+    // The most OKLCH chroma the light canvas may carry under a chrome the API admits — nsail#2335,
+    // where the house's own SurfaceTint read on a canvas mask that still had
     // gamut to spare (unlike the near-white card masks, which already back their own chroma off)
     // and turned `#3b7091` into a sky-blue page. Loose enough that a genuinely steel chrome still
     // tints the canvas a hair, tight enough that it never reads as a coloured page again.

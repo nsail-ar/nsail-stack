@@ -8,7 +8,7 @@ namespace NSail.Components;
 
 /// <summary>One curated pair of <see cref="BrandTheme.Chrome"/> and <see cref="BrandTheme.Accent"/>,
 /// the only way a tenant picks its brand's colours. A tenant stores the pair, never the key: the
-/// editor marks the scheme whose pair equals the stored one. <see cref="Key"/> names the row and
+/// editor marks the scheme <see cref="BrandSchemes.Of"/> finds for the stored one. <see cref="Key"/> names the row and
 /// is what its display name is keyed from.</summary>
 public sealed record BrandScheme(string Key, string Chrome, string Accent)
 {
@@ -32,7 +32,7 @@ public sealed record BrandScheme(string Key, string Chrome, string Accent)
     }
 }
 
-/// <summary>The catalogue of colour schemes. Adding one is a row here and nothing else:
+/// <summary>The catalogue of colour schemes. Adding one is a row here and its display name:
 /// <c>BrandSchemeTests</c> holds every row to the contrast floors in both lit schemes.</summary>
 public static class BrandSchemes
 {
@@ -75,12 +75,29 @@ public static class BrandSchemes
         return key is null ? null : All.FirstOrDefault(s => s.Key == key);
     }
 
+    /// <summary>The scheme whose pair is the stored one, or null when none is: hex compares by
+    /// value, whatever its case or length (<c>#000</c> is <c>#000000</c>), so a pair the retired
+    /// picker wrote in lower case still finds its row. Unlike <see cref="Nearest"/> it never
+    /// answers a scheme that is only close.</summary>
+    public static BrandScheme? Of(string? chrome, string? accent)
+    {
+        var pickedChrome = Rgb(chrome);
+        var pickedAccent = Rgb(accent);
+
+        if (pickedChrome is null || pickedAccent is null)
+        {
+            return null;
+        }
+
+        return All.FirstOrDefault(s => Rgb(s.Chrome) == pickedChrome && Rgb(s.Accent) == pickedAccent);
+    }
+
     /// <summary>The scheme closest to a free pick, for a brand stored before the catalogue: the
     /// chrome weighs as much as the accent, distance in sRGB with the red-mean weighting. A slot that
     /// does not parse takes the house's, as <c>Brand.Checked</c> does, and the other slot decides.</summary>
     public static BrandScheme Nearest(string? chrome, string? accent)
     {
-        var house = All[0];
+        var house = Find(HouseKey)!;
         var pickedChrome = Rgb(chrome) ?? Rgb(house.Chrome)!.Value;
         var pickedAccent = Rgb(accent) ?? Rgb(house.Accent)!.Value;
 

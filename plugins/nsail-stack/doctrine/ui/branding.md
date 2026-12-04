@@ -44,10 +44,11 @@ rule that can still lose. `BrandScheme.Wear` lays a pair on a `BrandTheme` with 
 states and inks, as a save does; `BrandSchemes.Nearest` maps a brand stored from a free pick to
 its closest scheme, for the migration that retires it (a slot that does not parse takes the
 house's, so the readable one decides), and the tenant is shown which one it got. A tenant stores
-the pair, never a key — `Brand` carries colours — so the editor marks the scheme whose pair equals
-the stored one. **Adding a scheme is a row and its display name**: `BrandSchemeTests` holds every row to the band's
-ink, the accent mark, the button label and the accent's ink in both lit schemes, and
-`BrandThemeContrastTests` sweeps its ladder. Everything else is either a scheme constant or
+the pair, never a key — `Brand` carries colours — so the editor marks `BrandSchemes.Of(chrome,
+accent)`, which compares hex by value (any case or length) and is null for a pair in no row, where
+`Nearest` always answers. **Adding a scheme is a row and its display name**: `BrandSchemeTests`
+holds every row to the band's ink, the accent mark, the button label and the accent's ink in both
+lit schemes, and `BrandThemeContrastTests` sweeps its ladder. Everything else is either a scheme constant or
 derived. The derivations below still run over any hex: a row stored before the catalogue stays
 until its migration, and `Brand.Checked()` admits any hex the API takes, so the floors are swept
 over the cube and not only over the rows.
