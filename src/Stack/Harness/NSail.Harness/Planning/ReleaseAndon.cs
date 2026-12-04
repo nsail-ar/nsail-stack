@@ -71,7 +71,7 @@ public static class ReleaseAndon
         return story.Stage switch
         {
             Stages.Merged => $"the cut: the fix of #{story.Number} merged",
-            Stages.InProgress => $"the fix of #{story.Number}: its PR, then its merge",
+            Stages.InProgress or Stages.Review => $"the fix of #{story.Number}: its PR, then its merge",
             Stages.Ready => $"a builder for the fix of #{story.Number}",
             _ => $"the analysis of #{story.Number} ({story.Stage})",
         };

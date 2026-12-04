@@ -9,8 +9,9 @@ namespace NSail.Components.Tests;
 /// <summary>A surface is a place: opening one is a navigation the user made, so Back closes it
 /// and leaves the screen they opened it from standing (Leonardo, 2026-09-05/06). Four
 /// transitions carry that, and every test below says which one it pins — closed→open pushes,
-/// open→open replaces, open→closed pops the entry its own open pushed, and a move that changes
-/// only the fragment pushes when it addresses no overlay, and replaces when it addresses one.
+/// open→open replaces, open→closed pops the entry its own open pushed, and a same-page link (one
+/// that changes only the fragment or the page's own query) pushes when it addresses no overlay,
+/// and replaces when it addresses one.
 ///
 /// Leonardo's 2026-08-05 resurrection — "hago pa atrás y vuelvo a 'nueva receta'" — is still
 /// real and is not answered by refusing every surface an entry. It has one shape: the lookup's
@@ -307,8 +308,8 @@ public sealed class SurfaceHistoryTests
 
     /// <summary>The fourth transition, which the other three leave to the same-path arm: a write
     /// that changes nothing but the fragment. A section of a document is a place the reader came
-    /// from — Back owes them the one they were reading before it — unlike a tab or a filter,
-    /// which is a view of where they already stand and replaces.</summary>
+    /// from — Back owes them the one they were reading before it. A tab's own write (SetQuery)
+    /// never comes through here and replaces; a link is what pushes.</summary>
     [Fact]
     public void A_write_that_only_changes_the_fragment_pushes_on_the_main_surface()
     {
@@ -318,6 +319,34 @@ public sealed class SurfaceHistoryTests
         surface.Follow("/guide/sales#registrar-una-venta");
 
         Assert.False(Assert.Single(navigation.Navigations).Replace);
+    }
+
+    /// <summary>The fourth transition's other half: a link that changes nothing but the page's own
+    /// query — a door to a sibling tab. The tab the user was on is a place they came from, so Back
+    /// owes it to them.</summary>
+    [Fact]
+    public void A_write_that_only_changes_the_page_query_pushes_on_the_main_surface()
+    {
+        var navigation = new FakeNavigation("https://app.test/status");
+        var surface = Build(null, navigation);
+
+        surface.Follow("/status?tab=secrets");
+
+        Assert.False(Assert.Single(navigation.Navigations).Replace);
+    }
+
+    /// <summary>A link on main that only drops the open aside is leaving an overlay, not going to
+    /// another place: the surface keys are set aside when the queries are compared.</summary>
+    [Fact]
+    public void A_write_that_only_drops_an_overlay_key_does_not_read_as_a_place()
+    {
+        var navigation = new FakeNavigation(
+            "https://app.test/status?tab=secrets&aside=guide%2Fsales");
+        var surface = Build(null, navigation);
+
+        surface.Follow("/status?tab=secrets");
+
+        Assert.True(Assert.Single(navigation.Navigations).Replace);
     }
 
     /// <summary>The same section link, drawn inside the guide's own aside and so resolved against

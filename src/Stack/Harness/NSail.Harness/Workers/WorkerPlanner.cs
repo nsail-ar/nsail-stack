@@ -59,13 +59,13 @@ public static class WorkerPlanner
         }
 
         // A stalled story the analyst cannot take from where it stands is a hand's to move.
-        foreach (var i in issues.Where(i => i.Has(Labels.Stalled) && !i.Has(Labels.Ruling) && i.Stage is not (Stages.Ready or Stages.InProgress or Stages.Analyze)))
+        foreach (var i in issues.Where(i => i.Has(Labels.Stalled) && !i.Has(Labels.Ruling) && i.Stage is not (Stages.Ready or Stages.InProgress or Stages.Review or Stages.Analyze)))
         {
             notes.Add($"#{i.Number}: stalled in {i.Stage}, not Analyze — a hand moves it");
         }
 
         // Another repository's review is its CI's to start; one that never came is said, not repaired.
-        foreach (var i in issues.Where(i => i.Stage == Stages.InProgress && Planner.HoldOf(i, options) is null))
+        foreach (var i in issues.Where(i => Stages.Building(i.Stage) && Planner.HoldOf(i, options) is null))
         {
             foreach (var pr in prsByStory.GetValueOrDefault(i.Number) ?? [])
             {
@@ -76,7 +76,7 @@ public static class WorkerPlanner
             }
         }
 
-        foreach (var pr in board.Prs.Where(p => p.Shared && issues.Any(i => i.Number == p.Story && i.Stage == Stages.InProgress && Planner.HoldOf(i, options) is null && !FixesMain(i, options))))
+        foreach (var pr in board.Prs.Where(p => p.Shared && issues.Any(i => i.Number == p.Story && Stages.Building(i.Stage) && Planner.HoldOf(i, options) is null && !FixesMain(i, options))))
         {
             notes.Add($"#{pr.Story}: {(pr.Repo == board.Repo ? "" : pr.Repo.Split('/')[1] + " ")}PR #{pr.Number} red only where main's own CI is red — no round until main moves");
         }
@@ -202,7 +202,7 @@ public static class WorkerPlanner
     // ending whose PR is still opening.
     static bool Settling(Worker keeper, Issue i, BoardSnapshot board, PlannerOptions options)
     {
-        if (keeper.Filter.Pr != "none" || i.Stage != Stages.InProgress) return false;
+        if (keeper.Filter.Pr != "none" || !Stages.Building(i.Stage)) return false;
         if (board.LockHolders.ContainsKey(i.Number)) return true;
         return i.TouchedAt is { } at && board.ReadAt - at <= options.OrphanGrace;
     }
