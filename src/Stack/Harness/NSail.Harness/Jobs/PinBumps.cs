@@ -17,7 +17,7 @@ namespace NSail.Harness.Jobs;
 public sealed class PinBumps(JobContext ctx)
 {
     // The stages a story is still built in: a story past them is no owner of a new red.
-    static readonly string[] Building = [Stages.Backlog, Stages.Analyze, Stages.Ready, Stages.InProgress];
+    static readonly string[] Building = [Stages.Backlog, Stages.Analyze, Stages.Ready, Stages.InProgress, Stages.Review];
 
     // The version main pins, when it is at or past this one: nothing left to move.
     public async Task<string?> PinnedAt(PinOptions pin, string version, CancellationToken ct)

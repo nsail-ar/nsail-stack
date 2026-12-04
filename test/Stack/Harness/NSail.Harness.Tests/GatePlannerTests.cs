@@ -54,6 +54,14 @@ public class GatePlannerTests
     }
 
     [Fact]
+    public void AStoryInReviewIsGatedAndRoundedAsInProgress()
+    {
+        Assert.Equal(["gate PR #10 (story #1)"], Lines(new Fixture().Story(1, "Review").Pr(1, 10, CiState.Pending)));
+        Assert.Equal(["review PR #10 (story #1)"], Lines(new Fixture().Story(1, "Review").Pr(1, 10, gate: CiState.Green)));
+        Assert.Equal(["dev #1 (round (PR #10: gate red))"], Lines(new Fixture().Story(1, "Review").Pr(1, 10, gate: CiState.Red)));
+    }
+
+    [Fact]
     public void AHeadWithNoGateIsGatedWhateverActionsSays()
     {
         Assert.Equal(["gate PR #10 (story #1)"], Lines(new Fixture().Story(1, "In-Progress").Pr(1, 10, CiState.Pending)));
