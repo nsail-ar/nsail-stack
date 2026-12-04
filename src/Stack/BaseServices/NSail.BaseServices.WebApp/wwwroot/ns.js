@@ -405,6 +405,7 @@
 
         keys.nsTypedAt = letter ? performance.now() : undefined;
 
+        // The key's own task runs on past the dispatch; its end is when the field has answered.
         if (letter) {
             const answered = keys.nsTypedAt;
 
