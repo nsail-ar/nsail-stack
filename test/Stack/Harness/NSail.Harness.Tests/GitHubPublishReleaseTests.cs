@@ -8,9 +8,16 @@ using NSail.Harness.GitHub;
 namespace NSail.Harness.Tests;
 
 // A packages' release page: a draft until its last file is on it, so a refused upload publishes nothing.
-public class GitHubPublishReleaseTests
+public sealed class GitHubPublishReleaseTests : IDisposable
 {
     const string Upload = "https://uploads.github.com/repos/o/r/releases/9/assets";
+
+    readonly string _dir = Directory.CreateTempSubdirectory("page-").FullName;
+
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
 
     sealed class Releases(string? published = null, string? refuse = null) : HttpMessageHandler
     {
@@ -43,12 +50,11 @@ public class GitHubPublishReleaseTests
         return new GitHubRepository(gh, new RepositoryOptions { Name = "o/r" }, new StoryNames("app", ["story"]), "t");
     }
 
-    static string[] Files(params string[] names)
+    string[] Files(params string[] names)
     {
-        var dir = Directory.CreateTempSubdirectory("page-").FullName;
         return [.. names.Select(n =>
         {
-            var file = Path.Combine(dir, n);
+            var file = Path.Combine(_dir, n);
             File.WriteAllBytes(file, [1]);
             return file;
         })];

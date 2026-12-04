@@ -480,7 +480,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             var moved = text[..m.Groups[1].Index] + version + text[(m.Groups[1].Index + m.Groups[1].Length)..];
             await home.Commit(branch, pin.File, moved, $"{name}: {reference}", ct);
             var body = HarnessTexts.Fill(ctx.Texts.PinPr, ("repo", Repo.Name), ("ref", reference), ("from", at), ("version", version));
-            if (PinBumps.StoryOf(await Shell.GitOut(dir, "log", "-1", "--format=%s", sha), ctx.Names.Key) is { } story)
+            var subject = await Shell.Run("git", ["log", "-1", "--format=%s", sha], dir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(1), ct: ct, stdoutOnly: true);
+            if (subject.ExitCode == 0 && PinBumps.StoryOf(subject.Output, ctx.Names.Key) is { } story)
             {
                 body += "\n\n" + HarnessTexts.Fill(ctx.Texts.PinStory, ("story", $"{ctx.Names.Key}#{story}"));
             }
