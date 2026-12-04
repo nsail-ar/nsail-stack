@@ -610,10 +610,11 @@
    is align-items: flex-start). The vendor's cell centres its content, so a cell stacking two
    fields would drop every one-field neighbour by half the difference. Keyed on the cell's own
    marker, so a row being read keeps the vendor's alignment; stacked (under 740px) the cell is
-   a flex column that the rule at .mud-sm-table already shapes. The confirm/cancel cell holds
-   no field and stays centred on the fields' line, as the list editor's actions do. */
+   a flex column that the rule at .mud-sm-table already shapes. A cell with no field (the
+   confirm/cancel pair, a computed Total, a check) stays centred on the fields' line, as the
+   list editor's actions do. */
 @container (min-width: 740px) {
-    .ns-table .mud-table-cell.ns-cell-editing:not(.ns-actions) {
+    .ns-table .mud-table-cell.ns-cell-editing:has(.mud-input-control) {
         vertical-align: top;
     }
 }

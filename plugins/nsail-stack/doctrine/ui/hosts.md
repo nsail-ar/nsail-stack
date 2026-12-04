@@ -327,9 +327,9 @@ are asked in that same breath, for the reason and through the walk the list's ar
   row is a form, and a form row keeps its fields' tops flush: the vendor's cell centres its
   content, so a cell holding two stacked fields would drop its one-field neighbours by half the
   difference. `ns-mud.css` keys it on `ns-cell-editing`, so rows being read keep the vendor's
-  alignment and no kit needs a class or an alignment on `NsTd`. The confirm and cancel cell
-  (`ns-actions`) holds no field and stays centred on the fields' line, as the list editor's
-  actions do.
+  alignment and no kit needs a class or an alignment on `NsTd`. A cell holding no field (the confirm
+  and cancel pair, a computed Total, a check) stays centred on the fields' line, as the list
+  editor's actions do.
 - **A growing lookup's cell asks for its width floor from `md` up and for nothing below it.** The
   floor is column arithmetic, and below `md` one number cannot tell rows apart: one row has slack
   where another is already past its table. Between 740px and `md` the open row seats its fields
