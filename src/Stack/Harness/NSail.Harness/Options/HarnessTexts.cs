@@ -12,10 +12,13 @@ public sealed class HarnessTexts
 
     public string TwoDeadVoyages { get; set; } = "Two dead voyages in a row — `stalled` instead of a third try: the analyst reads why. The transcripts are in the harness's log ({machine}).";
     public string QuotaWall { get; set; } = "The voyage died on the account's usage limit, not on the story: the account refused this job until {until} UTC.";
-    public string NothingPushed { get; set; } = "The voyage ended with nothing new pushed on PR #{pr}: the round did not advance. A second in a row goes to `stalled`.";
+    public string NothingPushed { get; set; } = "The voyage ended with nothing new pushed on PR #{pr}: the round did not advance. {next}";
+    public string AnsweredInWords { get; set; } = "The round answered the review of PR #{pr} in words, with nothing to push: they are on the PR, and `{head}` is read again with them. No dead voyage; the review's cap still counts the read.";
+    public string NextDeadStalls { get; set; } = "The story can be taken again; a second dead voyage in a row, with nothing pushed since this one started, goes to `stalled`.";
+    public string ThisDeadStalls { get; set; } = "It is the second dead voyage in a row with nothing pushed since the first started: the next does not sail, and the story goes to `stalled`.";
     public string RoundOnMainsRed { get; set; } = "The round pushed nothing on PR #{pr}, and its gate's red at `{head}` is all `main`'s own at `{main}`: not this story's, and no dead voyage. The PR waits for `main` to move and is gated again then.";
     public string HeadMoved { get; set; } = "PR #{pr} moved to `{head}` under this round, past the head it was planned on and built from: nothing was pushed, and the gate judges the new head.";
-    public string DeadVoyage { get; set; } = "The voyage ended with no PR and no hand-off ({why}{pushed}): the story can be taken again. A second in a row with no progress goes to `stalled`.";
+    public string DeadVoyage { get; set; } = "The voyage ended with no PR and no hand-off ({why}{pushed}). {next}";
     public string PushRefused { get; set; } = "The push to `{branch}` was refused (the branch moved past the head the voyage started from, or the network failed): the builder's commits are on `{rescue}`. A hand reconciles them.";
     public string PushRefusedKept { get; set; } = "The push to `{branch}` was refused and the rescue push failed too: the builder's commits stay on the harness's local branch only. A hand reconciles them before the story's next voyage.";
     public string WorkPushed { get; set; } = ", what it committed pushed";

@@ -14,16 +14,34 @@ public class JobRulesTests
     [Fact]
     public void TwoVoyageCommentsWithNoPushBetweenAreTwoDeadVoyages()
     {
-        Assert.Equal(2, DevJob.Count([T0.AddHours(1), T0.AddHours(2)], [], T0));
+        Assert.Equal(2, DevJob.Count([(null, T0.AddHours(1)), (null, T0.AddHours(2))], [], T0));
     }
 
     [Fact]
-    public void APushInsideASpanForgivesTheVoyagesBeforeIt()
+    public void APushWhileAVoyageRanForgivesTheVoyagesBeforeIt()
     {
-        // The voyage that ended at 3h pushed during its span: it is alive, the count starts over.
-        Assert.Equal(0, DevJob.Count([T0.AddHours(1), T0.AddHours(3)], [T0.AddHours(2)], T0));
-        // A push before the first voyage ended forgives only that one; the next, with no push, counts.
-        Assert.Equal(1, DevJob.Count([T0.AddHours(1), T0.AddHours(3)], [T0.AddMinutes(30)], T0));
+        // The voyage that ran from 2h to 3h saw a push at 2.5h: it is alive, the count starts over.
+        Assert.Equal(0, DevJob.Count([(T0, T0.AddHours(1)), (T0.AddHours(2), T0.AddHours(3))], [T0.AddHours(2.5)], T0));
+        // One that does not say when it started spans from the last voyage's comment, as before.
+        Assert.Equal(0, DevJob.Count([(null, T0.AddHours(1)), (null, T0.AddHours(3))], [T0.AddHours(2)], T0));
+    }
+
+    // The #5000 timeline: d93914e6 pushed by an earlier voyage, then two voyages dead with nothing pushed.
+    [Fact]
+    public void APushBeforeAVoyageStartedForgivesNothing()
+    {
+        var pushed = T0.AddMinutes(-30);
+        Assert.Equal(2, DevJob.Count([(T0.AddMinutes(-13), T0.AddMinutes(6)), (T0.AddMinutes(7), T0.AddMinutes(20))], [pushed], null));
+        Assert.Equal(2, DevJob.Count([(T0.AddMinutes(-13), T0.AddMinutes(6)), (T0.AddMinutes(7), T0.AddMinutes(20))], [pushed], T0.AddHours(-1)));
+    }
+
+    // A push between one voyage's comment and the next one's start is another hand's progress: the run
+    // breaks there, and the next dead voyage is the first of a new one.
+    [Fact]
+    public void APushBetweenTwoVoyagesBreaksTheRun()
+    {
+        Assert.Equal(1, DevJob.Count([(T0, T0.AddHours(1)), (T0.AddHours(2), T0.AddHours(3))], [T0.AddHours(1.5)], null));
+        Assert.Equal(2, DevJob.Count([(T0, T0.AddHours(1)), (T0.AddHours(2), T0.AddHours(3)), (T0.AddHours(4), T0.AddHours(5))], [T0.AddHours(1.5)], null));
     }
 
     [Theory]
