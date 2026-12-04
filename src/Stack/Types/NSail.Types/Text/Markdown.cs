@@ -17,6 +17,9 @@ namespace NSail.Text;
 public static class Markdown
 {
     static readonly Regex Heading = new(@"^(#{1,6})\s+(.*)$", RegexOptions.Compiled);
+    // The header-attribute form Pandoc, PHP Markdown Extra and kramdown share: a trailing
+    // "{#id}" names the heading, so one section keeps one id in every language it is written in.
+    static readonly Regex ExplicitId = new(@"\s*\{#([\p{L}\p{N}_-]+)\}\s*$", RegexOptions.Compiled);
     static readonly Regex OrderedItem = new(@"^\d+\.\s+(.*)$", RegexOptions.Compiled);
     static readonly Regex UnorderedItem = new(@"^[-*]\s+(.*)$", RegexOptions.Compiled);
     // Both emphases in one pattern, and matched in one pass: two passes let the shorter one
@@ -84,7 +87,7 @@ public static class Markdown
 
             var text = Inline(block.Lines[0], html: false, MarkdownStyle.Plain, MarkdownOptions.Prose);
 
-            headings.Add(new MarkdownHeading(block.Level, text, Unique(Slug(block.Lines[0]), seen)));
+            headings.Add(new MarkdownHeading(block.Level, text, Unique(block.Id ?? Slug(block.Lines[0]), seen)));
         }
 
         return headings;
@@ -175,7 +178,7 @@ public static class Markdown
         {
             case MarkdownBlockKind.Heading:
                 var anchor = options.Anchors
-                    ? string.Create(CultureInfo.InvariantCulture, $" id=\"{Unique(Slug(block.Lines[0]), seen)}\"")
+                    ? string.Create(CultureInfo.InvariantCulture, $" id=\"{Unique(block.Id ?? Slug(block.Lines[0]), seen)}\"")
                     : string.Empty;
 
                 html.Append(CultureInfo.InvariantCulture, $"<h{block.Level}{anchor}>{Inline(block.Lines[0], html: true, MarkdownStyle.Plain, options)}</h{block.Level}>");
@@ -304,7 +307,15 @@ public static class Markdown
 
             if (heading.Success)
             {
-                blocks.Add(new MarkdownBlock(MarkdownBlockKind.Heading, [heading.Groups[2].Value], heading.Groups[1].Value.Length));
+                var title = heading.Groups[2].Value;
+                var explicitId = ExplicitId.Match(title);
+
+                if (explicitId.Success)
+                {
+                    title = title[..explicitId.Index];
+                }
+
+                blocks.Add(new MarkdownBlock(MarkdownBlockKind.Heading, [title], heading.Groups[1].Value.Length, explicitId.Success ? explicitId.Groups[1].Value : null));
                 index++;
                 continue;
             }
@@ -662,5 +673,5 @@ public static class Markdown
         Table,
     }
 
-    sealed record MarkdownBlock(MarkdownBlockKind Kind, IReadOnlyList<string> Lines, int Level = 0);
+    sealed record MarkdownBlock(MarkdownBlockKind Kind, IReadOnlyList<string> Lines, int Level = 0, string? Id = null);
 }

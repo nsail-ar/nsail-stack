@@ -171,6 +171,27 @@ public sealed class NsGuideTests : BunitContext, IAsyncLifetime
             cut.FindAll(".ns-guide-rail .ns-guide-section")[0].GetAttribute("href"));
     }
 
+    [Fact]
+    public void AnExplicitIdIsTheAnchorAndTheIndexShowsTheBareText()
+    {
+        Shelf(
+            new Dictionary<string, string>
+            {
+                [$"{Assets}/sales.md"] = "## Kiosk mode {#modo-kiosco}\n\nTexto.",
+            },
+            Chapter("Sales", "sales", 10));
+
+        var cut = Open("sales");
+
+        cut.WaitForAssertion(() => Assert.Equal("modo-kiosco", cut.Find(".ns-guide-body h2").GetAttribute("id")));
+
+        var entry = cut.Find(".ns-guide-rail .ns-guide-section");
+
+        Assert.Equal("Kiosk mode", entry.TextContent);
+        Assert.Equal("/guide/sales#modo-kiosco", entry.GetAttribute("href"));
+        Assert.DoesNotContain("{#", cut.Markup, StringComparison.Ordinal);
+    }
+
     // Only what the reader opened travels: the chapter list is the contributors' answer and
     // costs nothing, and the chapter beside the open one is never asked for.
     [Fact]

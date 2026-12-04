@@ -158,6 +158,13 @@ draws carries `id="{slug}"` — lowercase, accents stripped, everything else a h
 repeated heading's slug takes `-1`, `-2`… in document order. `Markdown.Headings` reads the
 same ids off the same document, so the index and the anchors it points at are one derivation;
 a link from another chapter to a repeat reads them from `Headings`, never `Markdown.Slug`.
+
+**An explicit id outranks the slug.** A heading ending in `{#id}` (the header-attribute form
+Pandoc, PHP Markdown Extra and kramdown share) wears that id and `Headings` reports it as the
+slug; the marker is read off the heading, so no rendered heading, index or `ToText` shows it.
+Give a section one so a topic names it in every language the chapter ships in, where the
+derived slugs differ.
+
 `/guide/{chapter}#{slug}` scrolls to that section on arrival and
 again whenever the fragment changes (`nsapp.scrollToId`).
 
