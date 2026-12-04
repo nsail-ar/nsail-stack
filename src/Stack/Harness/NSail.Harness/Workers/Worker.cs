@@ -253,6 +253,6 @@ public sealed class StoryLookup(IReadOnlyList<Issue> issues, IReadOnlyList<Story
     public bool EpicStarted(Issue epic)
     {
         return epic.OwnPercent > 0
-            || _byNumber.Values.Any(c => c.Parent == epic.Number && c.Stage is Stages.InProgress or Stages.Merged or Stages.Released or Stages.Qa);
+            || _byNumber.Values.Any(c => c.Parent == epic.Number && c.Stage is Stages.InProgress or Stages.Review or Stages.Merged or Stages.Released or Stages.Qa);
     }
 }

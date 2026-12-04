@@ -9,10 +9,12 @@ using NSail.Problems;
 
 namespace NSail.Security.Tests;
 
-// What each case turns on: whether CloseHours' handler marks its derived send.
+// What each case turns on: whether CloseHours' handler marks its derived send, and whether it
+// sends it apart (an operation of its own) or nested in its own.
 internal sealed class Delegation
 {
     public bool Delegated;
+    public bool Apart;
 }
 
 // What the sends behind the door saw: the session, and the verdict the org filter would read.
@@ -42,12 +44,22 @@ internal sealed class DelegatingHandler : IHandler<CloseHours>
 
         if (_delegation.Delegated)
         {
-            await DelegatedSend.Run(() => _mediator.Send(new WithdrawMirror(), cancellationToken));
+            await DelegatedSend.Run(() => Withdraw(cancellationToken));
         }
         else
         {
-            await _mediator.Send(new WithdrawMirror(), cancellationToken);
+            await Withdraw(cancellationToken);
         }
+    }
+
+    Task Withdraw(CancellationToken cancellationToken)
+    {
+        if (_delegation.Apart)
+        {
+            return _mediator.SendApart(new WithdrawMirror(), cancellationToken);
+        }
+
+        return _mediator.Send(new WithdrawMirror(), cancellationToken);
     }
 }
 
@@ -123,7 +135,7 @@ public sealed class DelegatedSendGateTests
         Roles = ["psicologa"],
     };
 
-    static ServiceProvider Build(Seen seen, bool delegated, bool everyOrganization = false)
+    static ServiceProvider Build(Seen seen, bool delegated, bool everyOrganization = false, bool apart = false)
     {
         var services = new ServiceCollection();
 
@@ -147,7 +159,7 @@ public sealed class DelegatedSendGateTests
         });
 
         services.AddSingleton(seen);
-        services.AddSingleton(new Delegation { Delegated = delegated });
+        services.AddSingleton(new Delegation { Delegated = delegated, Apart = apart });
 
         services.AddScoped<ISender<CloseHours>, InProcessSender<CloseHours>>();
         services.AddScoped<ISender<WithdrawMirror>, InProcessSender<WithdrawMirror>>();
@@ -254,5 +266,38 @@ public sealed class DelegatedSendGateTests
         Assert.NotNull(seen.InsideReaction);
         Assert.Equal(seen.InsideReaction, seen.InsideDelegation);
         Assert.Equal(everyOrganization, seen.InsideDelegation!.Value.EveryOrganization);
+    }
+
+    /// <summary>A send apart — an operation of its own from inside the handler's — is judged as
+    /// the nested send is: delegated, it runs as the caller with the door's verdict behind it.</summary>
+    [Fact]
+    public async Task A_delegated_send_apart_runs_as_the_caller_under_the_doors_verdict()
+    {
+        var seen = new Seen();
+
+        var services = Build(seen, delegated: true, apart: true);
+
+        await services.GetRequiredService<Mediator>().Send(new CloseHours());
+
+        Assert.Equal(1, seen.Withdrawn);
+        Assert.Equal(1, seen.Counted);
+        Assert.NotNull(seen.Session);
+        Assert.Equal(Caller.PartyId, seen.Session.PartyId);
+        Assert.Equal(seen.InsideReaction, seen.InsideDelegation);
+    }
+
+    /// <summary>Undelegated, the send apart is the caller's own and the gate refuses it.</summary>
+    [Fact]
+    public async Task An_undelegated_send_apart_of_the_ungranted_message_is_refused()
+    {
+        var seen = new Seen();
+
+        var services = Build(seen, delegated: false, apart: true);
+
+        var refusal = await Assert.ThrowsAsync<BusinessException>(
+            () => services.GetRequiredService<Mediator>().Send(new CloseHours()));
+
+        Assert.Equal("Forbidden", refusal.Code);
+        Assert.Equal(0, seen.Withdrawn);
     }
 }

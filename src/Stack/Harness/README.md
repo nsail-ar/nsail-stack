@@ -162,7 +162,7 @@ the files it leaves.
     `When.Schedule` with no End: its day's cut fires there; one with a suite and no `Workflow` is a check, which cuts nothing and needs no `Paths`, and a Release that `Needs` a check's `Product` cuts only where that check stands green; a red fix's cut that green does not hold, or whose suite already went red there, asks for the check on main's head and the check runs at once), and `On` — per event, a list of actions (`MoveTo`, `AddLabel`,
     `RemoveLabel`, `Comment` — `{report}` quotes what the job wrote —, `Close`) that replaces the type's; a
     comment signs as the worker's `Seat`. A story worker's job moves the board only through its
-    events, at its end or while it runs (a Develop's `Started`, `Unfinished`, `Stalled`, `Landed`; a
+    events, at its end or while it runs (a Develop's `Started` to In-Progress, `Opened` and `Pushed` to Review — in progress with its PR open, which the code reads as In-Progress (`Stages.Building`) —, `Unfinished`, `Stalled`, `Landed`; a
     Review's `MergeRefused`, `Stalled`): an event whose actions name no `MoveTo` leaves the story where
     it stands, so a hand moves it (`"On": { "Ready": [] }`). An ending that moved nothing where its type
     would have leaves the story settled for that worker: not taken again until somebody touches it
@@ -251,7 +251,7 @@ the files it leaves.
     the first story it holds; one job per story per pass. A keeper's (`On.Executed`) `MoveTo` is written
     only while the story's column is still the one the pass read: one a hand set since stays, the pass
     logs the dropped move, and the story gets no other chore that pass. A keeper whose filter asks for
-    no open PR (`Pr: none`) reads an absence, so it takes a story In-Progress only when no job on any
+    no open PR (`Pr: none`) reads an absence, so it takes a story In-Progress or in Review only when no job on any
     harness of the fleet holds the story's lock and nothing touched it (a comment, a label, a column
     move) for `OrphanGraceMinutes` (default 10, as long as a lock with no job behind it waits): a
     job's ending takes its label off before its PR opens. Right before its move is written, the open
@@ -648,6 +648,22 @@ list no longer is. The jobs go oldest first, as many as keep the body under `Max
 `OpsOptions`, under Ops' own ceiling, never below `OpsReporter.MinBytes`); the rest go with the next
 reports, and a report that owes jobs and fits none costs a warning. The token travels only in the header. Ops
 down or refusing costs one warning per report and never touches a pass.
+
+The report also carries `rulings`: each story the last pass saw open on `ruling` and holding a
+comment (`RulingAsk`: story, title, and the id and body of its newest comment, the body cut to
+`OpsReporter.QuestionChars` and stripped of story markers), read from the pass's own board plus a
+read of each story's comments; a board that cannot be read costs the report its rulings. A custom
+`IBoard` must fill `StoryComment.Id`, or the stale check below has nothing to compare. The outcomes
+and the rulings each have a budget of a quarter of `MaxBytes` of their own, whatever the status
+weighs, so they never crowd the owed jobs out; a ruling that does not fit goes behind the ones
+that did the next time, so every one is carried in turn. The posted body loses any story marker
+(`Markers.StripStory`), like every outsider's word the Harness repeats. The reply may carry `answers` (`HarnessReply`:
+`RulingAnswer` id, story, `commentId`, and a body Ops composed and signed). For each, the Harness
+re-reads the story: still on `ruling` and its newest comment still `commentId`, or the answer is
+`stale`; otherwise it posts the body as a comment and lifts `ruling`. Its outcome (`AnswerOutcome`:
+id, `posted`, `stale` or `failed`, and the reason) goes in the next reports' `answered` until Ops
+accepts one, and an answer whose outcome is still waiting is not handled again. Ops reaches no
+GitHub and no Harness; the token never leaves the machine.
 
 The last pass (`Pass`, in the status and the report to Ops) carries the board it planned from
 (`Pass.Board`, a `BoardView`, from the pass's own read, never a second one): the repository, when it

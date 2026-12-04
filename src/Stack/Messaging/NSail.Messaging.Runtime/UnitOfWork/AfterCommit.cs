@@ -25,7 +25,9 @@ namespace NSail.Messaging.Runtime.UnitOfWork;
 /// <para>This is not an escape hatch from the unit of work: there is still no ambient to
 /// inspect and no way to suppress a commit, and what is registered here runs strictly after
 /// one. Nor is it where a fact the operation does not own is written — that stays a scope of
-/// its own, committed where it is written (messaging.md).</para></summary>
+/// its own, committed where it is written (messaging.md). A send made with
+/// <c>Mediator.SendApart</c> is an operation of its own, so what its handler registers drains
+/// at that send's own commit.</para></summary>
 public sealed class AfterCommit
 {
     readonly List<Func<Task>> _registered = [];
