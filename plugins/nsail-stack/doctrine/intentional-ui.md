@@ -824,7 +824,8 @@ and row action never disagree. **Command actions carry no gate**: the contributo
 the Stack's**; **the chrome owns the way forward** — a step never draws its own Next, Back or
 submit; **every step handler is an idempotent upsert**, because Next is pressed twice whenever
 Back was pressed once; and **steps are kit-pure**, reaching every other kit by message.
-`WizardContext`, `IRouteGate` and the frame: [ui/wizard.md](ui/wizard.md).
+`WizardContext`, `IRouteGate` and the frame, whose rail a host's brand heads:
+[ui/wizard.md](ui/wizard.md).
 
 ---
 
