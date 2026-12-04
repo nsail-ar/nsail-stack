@@ -658,9 +658,11 @@ and the rulings each have a budget of a quarter of `MaxBytes` of their own, what
 weighs, so they never crowd the owed jobs out; a ruling that does not fit goes behind the ones
 that did the next time, so every one is carried in turn. The posted body loses any story marker
 (`Markers.StripStory`), like every outsider's word the Harness repeats. The reply may carry `answers` (`HarnessReply`:
-`RulingAnswer` id, story, `commentId`, and a body Ops composed and signed). For each, the Harness
+`RulingAnswer` id, `repository`, story, `commentId`, and the `comment` Ops composed and signed); an
+empty reply carries none and is still a success. An answer for another repository than this
+Harness's (`HarnessStatus.Repository`) is `failed` and posts nothing. For each other, the Harness
 re-reads the story: still on `ruling` and its newest comment still `commentId`, or the answer is
-`stale`; otherwise it posts the body as a comment and lifts `ruling`. Its outcome (`AnswerOutcome`:
+`stale`; otherwise it posts the comment and lifts `ruling`. Its outcome (`AnswerOutcome`:
 id, `posted`, `stale` or `failed`, and the reason) goes in the next reports' `answered` until Ops
 accepts one, and an answer whose outcome is still waiting is not handled again. Ops reaches no
 GitHub and no Harness; the token never leaves the machine.
