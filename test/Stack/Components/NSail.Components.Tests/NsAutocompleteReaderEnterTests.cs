@@ -112,7 +112,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         _ = input.InputAsync(new ChangeEventArgs { Value = code });
 
-        cut.WaitForAssertion(() => Assert.Contains(code, cut.Instance.Asked!), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains(code, cut.Instance.Asked!));
 
         return input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
     }
@@ -137,7 +137,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         await entered;
 
-        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
     }
 
     [Fact]
@@ -151,8 +151,8 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         await entered;
 
-        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked), TimeSpan.FromSeconds(5));
-        cut.WaitForAssertion(() => JSInterop.VerifyInvoke("nsapp.confirmRow", 1), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
+        cut.WaitForAssertion(() => JSInterop.VerifyInvoke("nsapp.confirmRow", 1));
     }
 
     [Fact]
@@ -215,12 +215,12 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         Release("7798123456789");
 
-        cut.WaitForAssertion(() => Assert.Single(Options(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(Options(cut)));
 
         await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
         await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
 
-        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
 
         JSInterop.VerifyNotInvoke("nsapp.confirmRow");
     }
@@ -239,8 +239,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         // The choice is the operator's: the key resolved the text and stopped there, and the
         // list the vendor's own search opens for it is what the choosing happens in.
         cut.WaitForAssertion(
-            () => Assert.Equal(["Armazón Vulk negro", "Armazón Vulk tostado"], Options(cut)),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal(["Armazón Vulk negro", "Armazón Vulk tostado"], Options(cut)));
 
         Assert.Equal(Guid.Empty, _picked);
     }
@@ -263,7 +262,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
 
-        cut.WaitForAssertion(() => Assert.Equal(2, Options(cut).Length), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, Options(cut).Length));
 
         Assert.Equal(Guid.Empty, _picked);
         Assert.Equal("true", cut.Find("input").GetAttribute("aria-expanded"));
@@ -277,8 +276,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
 
         cut.WaitForAssertion(
-            () => Assert.Equal(Guid.Parse("33333333-3333-3333-3333-333333333333"), _picked),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal(Guid.Parse("33333333-3333-3333-3333-333333333333"), _picked));
     }
 
     [Fact]
@@ -295,15 +293,14 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         await entered;
 
-        cut.WaitForAssertion(() => Assert.Equal(2, Options(cut).Length), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, Options(cut).Length));
 
         await input.KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
         await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
         await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
 
         cut.WaitForAssertion(
-            () => Assert.Equal(Guid.Parse("33333333-3333-3333-3333-333333333333"), _picked),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal(Guid.Parse("33333333-3333-3333-3333-333333333333"), _picked));
     }
 
     [Fact]
@@ -322,8 +319,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         // The text is still in the box: it is what the caller's offer and the create entry are
         // about, and a key that emptied it would be a door onto nothing.
         cut.WaitForAssertion(
-            () => Assert.Equal("8888888888882", cut.Find("input").GetAttribute("value")),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal("8888888888882", cut.Find("input").GetAttribute("value")));
 
         Assert.Empty(Options(cut));
     }
@@ -381,8 +377,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         Assert.Equal(Guid.Empty, _picked);
 
         cut.WaitForAssertion(
-            () => Assert.Equal(["7798999999999 Armazón Ray-Ban azul", "Combo 7798999999999 + estuche"], Options(cut)),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal(["7798999999999 Armazón Ray-Ban azul", "Combo 7798999999999 + estuche"], Options(cut)));
     }
 
     /// <summary>The burst's own search against the vendor's debounce, which is the race the live
@@ -408,14 +403,13 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         // Two asks for the one text: the key's own, pressed before the interval, and the vendor's
         // debounced one over it — the ask that cancels the first.
         cut.WaitForAssertion(
-            () => Assert.Equal(["7798123456789", "7798123456789"], cut.Instance.Asked),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal(["7798123456789", "7798123456789"], cut.Instance.Asked));
 
         _gates["7798123456789"].TrySetResult();
 
         await entered;
 
-        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
     }
 
     /// <summary>A SETTLED list is the vendor's keystroke and not this field's — the hand typed at
@@ -437,8 +431,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         Release("Vulk");
 
         cut.WaitForAssertion(
-            () => Assert.Equal(["Armazón Vulk negro", "Armazón Vulk tostado"], Options(cut)),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal(["Armazón Vulk negro", "Armazón Vulk tostado"], Options(cut)));
 
         var box = cut.Find("input");
 
@@ -468,21 +461,19 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         Release("Vulk");
 
-        cut.WaitForAssertion(() => Assert.Equal(2, Options(cut).Length), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, Options(cut).Length));
 
         await cut.FindAll(".mud-list-item")[1].ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(
-            () => Assert.Equal(Guid.Parse("33333333-3333-3333-3333-333333333333"), _picked),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal(Guid.Parse("33333333-3333-3333-3333-333333333333"), _picked));
 
         // What a caller does with the value it is handed: the field is rendered holding it, and
         // the box reads the article — the state the operator's next Enter lands in.
         cut.Render(p => p.Add(x => x.Value, _picked));
 
         cut.WaitForAssertion(
-            () => Assert.Equal("Armazón Vulk tostado", cut.Find("input").GetAttribute("value")),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal("Armazón Vulk tostado", cut.Find("input").GetAttribute("value")));
 
         Assert.Null(cut.Find("input").GetAttribute("data-ns-commits"));
     }
@@ -503,8 +494,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<Guid>(this, value => _picked = value)));
 
         cut.WaitForAssertion(
-            () => Assert.Equal("Armazón Vulk tostado", cut.Find("input").GetAttribute("value")),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal("Armazón Vulk tostado", cut.Find("input").GetAttribute("value")));
 
         // The focus the burst lands in opens on the held reading, whose search answers at once.
         Release("Armazón Vulk tostado");
@@ -516,7 +506,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         await entered;
 
-        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
     }
 
     /// <summary>A field nobody may write to resolves nothing: it asks no question, so there is no
@@ -568,7 +558,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         await entered;
 
-        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
     }
 
     [Fact]
@@ -593,7 +583,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         await first;
         await second;
 
-        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
 
         Assert.Equal(1, picks);
     }
@@ -620,7 +610,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         await first;
 
-        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
     }
 
     /// <summary>A second reading while the first still waits is its own wait, not a repeat.</summary>
@@ -636,7 +626,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         await second;
 
-        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
 
         Release("Vulk");
 
@@ -684,7 +674,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         clock.Advance(TimeSpan.FromSeconds(1));
 
-        cut.WaitForAssertion(() => Assert.Equal(["Vulk"], cut.Instance.Asked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(["Vulk"], cut.Instance.Asked));
 
         var entered = input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
@@ -694,7 +684,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         // answers when both are released is not this key's text.
         clock.Advance(TimeSpan.FromSeconds(1));
 
-        cut.WaitForAssertion(() => Assert.Equal(["Vulk", "Vulkan"], cut.Instance.Asked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(["Vulk", "Vulkan"], cut.Instance.Asked));
 
         Release("Vulk");
         Release("Vulkan");

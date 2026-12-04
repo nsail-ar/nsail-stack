@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.RegularExpressions;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using NSail.Components.Tests.Fixtures;
@@ -50,5 +51,25 @@ public sealed class NsSplashDarkLogoTests : BunitContext
 
         Assert.Empty(cut.FindAll("picture > source"));
         Assert.Null(cut.Find("#ns-splash-logo").GetAttribute("data-dark-logo"));
+    }
+
+    // The ground is read off the computed background, which the browser always writes as
+    // rgb()/rgba() numbers: a pattern that takes none of them leaves the OS scheme to pick the
+    // mark, and an app whose own theme is dark under a light OS wears the light mark.
+    [Theory]
+    [InlineData("rgb(18, 18, 18)", new[] { "18", "18", "18" })]
+    [InlineData("rgba(250, 249, 247, 0.5)", new[] { "250", "249", "247", "0.5" })]
+    public void TheGroundsChannelsAreReadOffItsComputedColour(string computed, string[] channels)
+    {
+        Setup();
+
+        var cut = Render<NsSplash>(parameters => parameters
+            .Add(splash => splash.LogoUrl, "/api/branding/logo")
+            .Add(splash => splash.DarkLogoUrl, "/api/branding/logo?dark=true"));
+
+        var script = string.Concat(cut.FindAll("script").Select(s => s.TextContent));
+        var pattern = Regex.Match(script, @"backgroundColor\.match\(/(.+?)/g\)").Groups[1].Value;
+
+        Assert.Equal(channels, Regex.Matches(computed, pattern).Select(m => m.Value).ToArray());
     }
 }

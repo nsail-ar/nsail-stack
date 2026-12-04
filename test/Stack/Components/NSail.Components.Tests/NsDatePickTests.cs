@@ -71,7 +71,7 @@ public sealed class NsDatePickTests : BunitContext, IAsyncLifetime
 
         await Pick(cut, "25");
 
-        cut.WaitForAssertion(() => Assert.Equal(new DateOnly(2026, 9, 25), cut.Instance.Value), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() => Assert.Equal(new DateOnly(2026, 9, 25), cut.Instance.Value));
         Assert.Equal("25/09/2026", cut.Find("input").GetAttribute("value"));
     }
 
@@ -82,7 +82,7 @@ public sealed class NsDatePickTests : BunitContext, IAsyncLifetime
 
         await Pick(cut, "25");
 
-        cut.WaitForAssertion(() => Assert.NotNull(cut.Instance.Value), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Instance.Value));
         Assert.Equal(25, cut.Instance.Value!.Value.Day);
     }
 }

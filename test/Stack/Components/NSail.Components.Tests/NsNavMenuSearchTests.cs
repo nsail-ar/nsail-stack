@@ -83,7 +83,7 @@ public sealed class NsNavMenuSearchTests : BunitContext, IAsyncLifetime
 
     static void Waits(IRenderedComponent<NsNavMenu> menu, Action assertion)
     {
-        menu.WaitForAssertion(assertion, TimeSpan.FromSeconds(10));
+        menu.WaitForAssertion(assertion);
     }
 
     // The settle point for everything asserted as an ABSENCE: the box debounces, so a drawer

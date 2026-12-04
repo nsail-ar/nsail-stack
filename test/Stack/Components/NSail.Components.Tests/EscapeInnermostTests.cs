@@ -156,11 +156,11 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
         {
             await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zzz9" });
 
-            cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-create button")), TimeSpan.FromSeconds(5));
+            cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-create button")));
         }
         else
         {
-            cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+            cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
         }
 
         if (reach)
@@ -186,7 +186,7 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
 
         await cut.Find("input").KeyUpAsync(Escape);
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
         Assert.Equal(Guid.Empty, cut.Instance.Picked);
 
         await cut.Find("input").KeyDownAsync(Escape);
@@ -202,20 +202,20 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
         var cut = Render("menu-lookup");
 
         await cut.Find(".probe-face").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open input")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open input")));
 
         await cut.Find("input").FocusAsync(new FocusEventArgs());
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
         await cut.Find("input").KeyDownAsync(Escape);
         await cut.Find("input").KeyUpAsync(Escape);
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-list-item")));
         Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open"));
 
         await cut.Find("input").KeyDownAsync(Escape);
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open")));
     }
 
     /// <summary>A Tab is not the open list's to keep: it closes the list and the menu the cursor
@@ -226,14 +226,14 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
         var cut = Render("menu-lookup");
 
         await cut.Find(".probe-face").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open input")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open input")));
 
         await cut.Find("input").FocusAsync(new FocusEventArgs());
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
         await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Tab" });
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open")));
     }
 
     [Fact]
@@ -247,7 +247,7 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
         Assert.Equal(0, _closes);
 
         await cut.Find("input").KeyUpAsync(Escape);
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         await cut.Find("input").KeyDownAsync(Escape);
 
@@ -272,12 +272,12 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zzz9" });
 
-        cut.WaitForAssertion(() => Assert.True(holds.Any), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.True(holds.Any));
 
         await cut.Find("input").KeyDownAsync(Escape);
         await cut.Find("input").KeyUpAsync(Escape);
 
-        cut.WaitForAssertion(() => Assert.False(holds.Any), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.False(holds.Any));
     }
 
     // nsail#4787: a lookup holding a value answers the Escape after its list closed by clearing
@@ -294,17 +294,17 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
 
         await cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-popover-open")));
 
         await cut.Find("input").KeyDownAsync(Escape);
         await cut.Find("input").KeyUpAsync(Escape);
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
         Assert.Equal(Gomez, cut.Instance.Picked);
 
         await cut.Find("input").KeyDownAsync(Escape);
 
-        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, cut.Instance.Picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, cut.Instance.Picked));
         Assert.Equal(0, _closes);
 
         await cut.Find("input").KeyDownAsync(Escape);
@@ -322,7 +322,7 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
             .Add(x => x.Held, Gomez)
             .Add(x => x.Closes, EventCallback.Factory.Create(this, () => _closes++)));
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-ns-held]")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-ns-held]")));
 
         Task dispatch = Task.CompletedTask;
         string? stops = null;
@@ -333,7 +333,7 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
         });
         await dispatch;
 
-        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, cut.Instance.Picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, cut.Instance.Picked));
         Assert.Equal("", stops);
         Assert.Equal(0, _closes);
     }
@@ -351,16 +351,16 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
                 .Add(x => x.Inner, "lookup")
                 .Add(x => x.Held, Gomez)));
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-ns-held]")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-ns-held]")));
         Assert.False(holds.Any);
 
         await cut.Find("input").FocusInAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.True(holds.Any), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.True(holds.Any));
 
         await cut.Find("input").KeyDownAsync(Escape);
 
-        cut.WaitForAssertion(() => Assert.False(holds.Any), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.False(holds.Any));
     }
 
     [Fact]

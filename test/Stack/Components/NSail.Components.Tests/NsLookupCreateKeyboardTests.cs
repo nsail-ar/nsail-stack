@@ -127,7 +127,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
         var cut = await Open();
 
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zzz9" });
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-list-item")));
 
         await Press(cut, "ArrowDown");
 
@@ -160,7 +160,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
         var cut = await Open();
 
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zzz9" });
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-list-item")));
 
         await Press(cut, "ArrowDown");
         await Press(cut, "ArrowUp");
@@ -192,7 +192,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
         await Press(cut, "Escape");
         await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" });
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         Assert.Empty(_changes);
         Assert.Equal(before, Navigation.History.Count);
@@ -237,7 +237,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
         var before = Navigation.History.Count;
 
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Nueva" });
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".ns-lookup-create").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".ns-lookup-create").Count));
 
         await Press(cut, "ArrowDown");
 
@@ -273,7 +273,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
         var cut = await Open(quickAdd: true, offer: offer);
 
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Nueva" });
-        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".ns-lookup-create").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".ns-lookup-create").Count));
 
         await Press(cut, "ArrowDown");
 
@@ -314,7 +314,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
         var cut = await Open(quickAdd: true, offer: offer);
 
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Nueva" });
-        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".ns-lookup-create").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".ns-lookup-create").Count));
 
         await Press(cut, "ArrowDown");
         await Press(cut, "ArrowDown");

@@ -79,7 +79,7 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
 
         await cut.InvokeAsync(() => reader.Read(code));
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-camera")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-camera")));
     }
 
     [Theory]
@@ -111,7 +111,7 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
 
         await Read(cut, "7798123456789");
 
-        cut.WaitForAssertion(() => Assert.Equal([Frame.Id], _values), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal([Frame.Id], _values));
         Assert.Contains(JSInterop.Invocations, invocation => invocation.Identifier.Contains("focus", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -123,8 +123,7 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
         await Read(cut, "Vulk");
 
         cut.WaitForAssertion(
-            () => Assert.Equal([Black.DisplayName, Tan.DisplayName], cut.FindAll(".mud-list-item").Select(item => item.TextContent.Trim())),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal([Black.DisplayName, Tan.DisplayName], cut.FindAll(".mud-list-item").Select(item => item.TextContent.Trim())));
         Assert.Empty(_values);
     }
 
@@ -136,8 +135,7 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
         await Read(cut, "7799000004787");
 
         cut.WaitForAssertion(
-            () => Assert.Equal("Ningún resultado para «7799000004787».", cut.Find(".ns-lookup-none").TextContent.Trim()),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal("Ningún resultado para «7799000004787».", cut.Find(".ns-lookup-none").TextContent.Trim()));
         Assert.Empty(_values);
     }
 
@@ -148,8 +146,8 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
 
         await Read(cut, "7798123456789");
 
-        cut.WaitForAssertion(() => Assert.Equal([Frame], _picked), TimeSpan.FromSeconds(5));
-        cut.WaitForAssertion(() => Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal([Frame], _picked));
+        cut.WaitForAssertion(() => Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty));
         Assert.Empty(_values);
     }
 
@@ -162,14 +160,13 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
 
         await Read(cut, "7798123456789");
 
-        cut.WaitForAssertion(() => Assert.Equal([Frame], _picked), TimeSpan.FromSeconds(5));
-        cut.WaitForAssertion(() => Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal([Frame], _picked));
+        cut.WaitForAssertion(() => Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty));
 
         await Read(cut, "77981234567890");
 
         cut.WaitForAssertion(
-            () => Assert.Equal("Ningún resultado para «77981234567890».", cut.Find(".ns-lookup-none").TextContent.Trim()),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal("Ningún resultado para «77981234567890».", cut.Find(".ns-lookup-none").TextContent.Trim()));
         Assert.Equal([Frame], _picked);
     }
 }

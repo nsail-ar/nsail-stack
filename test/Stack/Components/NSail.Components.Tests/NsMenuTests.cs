@@ -355,7 +355,7 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() => face.ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(() =>
-            Assert.Equal(2, cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item").Count), TimeSpan.FromSeconds(5));
+            Assert.Equal(2, cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item").Count));
     }
 
     /// <summary>nsail#4072: why an offer's Enter opens its menu by the face's click and never
@@ -381,11 +381,11 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
             await cut.InvokeAsync(() => face.ClickAsync(new MouseEventArgs()));
         }
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open .probe-search")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open .probe-search")));
 
         cut.Render(parameters => parameters.Add(host => host.Answered, true));
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item").Count));
 
         var rows = cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item")
             .Select(row => row.GetAttribute("blazor:elementreference"))
@@ -400,7 +400,7 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
 
         if (keyboard)
         {
-            cut.WaitForAssertion(() => Assert.Equal(handed, Handed()), TimeSpan.FromSeconds(5));
+            cut.WaitForAssertion(() => Assert.Equal(handed, Handed()));
         }
         else
         {
@@ -420,13 +420,13 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
 
         await cut.InvokeAsync(() => face.Closest(".mud-menu-activator")!.KeyDownAsync(new KeyboardEventArgs { Key = "Enter", Code = "Enter" }));
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open .probe-search")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open .probe-search")));
 
         await cut.InvokeAsync(() => cut.Find(".probe-search").FocusInAsync(new FocusEventArgs()));
 
         cut.Render(parameters => parameters.Add(host => host.Answered, true));
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item").Count));
 
         var rows = cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item")
             .Select(row => row.GetAttribute("blazor:elementreference"))
@@ -448,7 +448,7 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
 
         await cut.InvokeAsync(() => cut.Find(".ns-menu-activator").Closest(".mud-menu-activator")!.KeyDownAsync(new KeyboardEventArgs { Key = "Enter", Code = "Enter" }));
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open .probe-search")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open .probe-search")));
 
         await cut.InvokeAsync(() => cut.Find(".probe-search").FocusInAsync(new FocusEventArgs()));
 
@@ -456,16 +456,16 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
 
         if (emptied)
         {
-            cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item").Count), TimeSpan.FromSeconds(5));
+            cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item").Count));
 
             cut.Render(parameters => parameters.Add(host => host.Answered, false));
 
-            cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item")), TimeSpan.FromSeconds(5));
+            cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item")));
 
             cut.Render(parameters => parameters.Add(host => host.Answered, true));
         }
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item").Count));
 
         var rows = cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item")
             .Select(row => row.GetAttribute("blazor:elementreference"))
@@ -483,7 +483,7 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
         {
             await cut.InvokeAsync(() => cut.Find(".probe-search").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown", Code = "ArrowDown" }));
 
-            cut.WaitForAssertion(() => Assert.Equal(row, Focused()), TimeSpan.FromSeconds(5));
+            cut.WaitForAssertion(() => Assert.Equal(row, Focused()));
         }
     }
 
@@ -500,12 +500,12 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
 
         await cut.Find(".probe-face").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open .probe-search")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open .probe-search")));
         Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open .mud-menu-item"));
 
         await cut.InvokeAsync(() => cut.Find(".probe-search").KeyDownAsync(new KeyboardEventArgs { Key = key, Code = key }));
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open")));
     }
 
     /// <summary>Any other key from the search is the search's, and the menu stands.</summary>
@@ -516,7 +516,7 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
 
         await cut.Find(".probe-face").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open .probe-search")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-menu-popover.mud-popover-open .probe-search")));
 
         await cut.InvokeAsync(() => cut.Find(".probe-search").KeyDownAsync(new KeyboardEventArgs { Key = "g", Code = "KeyG" }));
 
