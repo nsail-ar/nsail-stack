@@ -46,9 +46,14 @@ its closest scheme, for the migration that retires it (a slot that does not pars
 house's, so the readable one decides), and the tenant is shown which one it got. A tenant stores
 the pair, never a key — `Brand` carries colours — so the editor marks `BrandSchemes.Of(chrome,
 accent)`, which compares hex by value (any case or length) and is null for a pair in no row, where
-`Nearest` always answers. **Adding a scheme is a row and its display name**: `BrandSchemeTests`
-holds every row to the band's ink, the accent mark, the button label and the accent's ink in both
-lit schemes, and `BrandThemeContrastTests` sweeps its ladder. Everything else is either a scheme constant or
+`Nearest` always answers. The catalogue carries a row for every pair a product writes when nobody
+picks, so a brand saved with its defaults is marked and never moved. **Adding a scheme is a row and
+its display name**: `BrandSchemeTests` holds every row, in both lit schemes, to what the band
+draws — its ink and its quiet ink, `AccentOnChrome` on the band and on its wash — and to the
+button label and the accent's ink on every rung; `BrandThemeContrastTests` sweeps its ladder. The
+raw accent against the chrome is not a floor, because the band never paints it: what marks a row
+there is `AccentOnChrome` (below), and a filled button carries its label, which needs no contrast
+against the ground it stands on (WCAG 2.2 SC 1.4.11). Everything else is either a scheme constant or
 derived. The derivations below still run over any hex: a row stored before the catalogue stays
 until its migration, and `Brand.Checked()` admits any hex the API takes, so the floors are swept
 over the cube and not only over the rows.
@@ -148,9 +153,9 @@ What is derived is derived by `BrandTone` (`NSail.Tones`, in `NSail.Types`), *th
 implementation with four entries, never two parallel ones:
 
 - `BrandTone.Accents(accent)` answers the states: hover, pressed, focus and `TextOnAccent` —
-  dark text over a bright accent, light over a deep one, which is what keeps a yellow brand
-  readable. **Disabled is not among them**: a refusal is a state of a CONTROL, not of the
-  accent — every button, glyph and menu row wears it and only a handful are ever the brand's
+  whichever of dark and white text reads better on the accent by WCAG's ratio, which is what
+  keeps a yellow brand and a sky-blue one readable. **Disabled is not among them**: a refusal is a
+  state of a CONTROL, not of the accent — every button, glyph and menu row wears it and only a handful are ever the brand's
   colour — so it is a scheme constant, `BrandTheme.TextDisabled`, on the ink ladder's third rung.
 - `BrandTone.Ink(chrome)` answers the two inks the band is read in, from the chrome's own
   luminance: dark ink on a light chrome in EITHER scheme, so the content's white text never
