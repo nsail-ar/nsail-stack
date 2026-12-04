@@ -27,6 +27,7 @@ export function ContactsPage() {
 
     await mediator.send(DeleteContact, { id: row.id });
     setFilter((current) => ({ ...current, knownTotal: undefined }));
+    contacts.reload();
   }
 
   return (

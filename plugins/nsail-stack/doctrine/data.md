@@ -847,12 +847,14 @@ reader picks may still aggregate — bounded by that range, and by the stored fi
 An exact count is a second scan, so a list pays it only when the total can have changed: the
 first page, or a read that carries no `KnownTotal`. A handler pages through
 `ToDataPageAsync(message, project)` (`NSail.Data`) on an ordered query and never calls
-`CountAsync` for a page by hand; the seam also recounts when the page it read contradicts the client's total (rows past it, or a
-short page that does not end on it), so a total that went stale, shrunk or grown, cannot strand
-the pager. The client holds the total per filter: Blazor's
-`NsTable` sends it as `QueryEventArgs.KnownTotal` (the screen copies it onto its message), a
-React screen keeps it in its filter state; both drop it on a filter, search or reload, so the
-displayed total stays exact. A sort change keeps it: an order does not change a count.
+`CountAsync` for a page by hand. With a client's total, the seam reads one row past the page in
+the same query: a page that ends the list sets the total itself, and an empty page or a row past
+a total the page has reached recounts, so a total that went stale, shrunk or grown, cannot strand
+the pager. The client holds the total per filter and drops it whenever the next read must count:
+Blazor's `NsTable` sends it as `QueryEventArgs.KnownTotal` (the screen copies it onto its
+message) and its `Reload` drops it; a React screen keeps it in its filter state and drops it on a
+filter or search change and before a `reload()`, since `useLoad`'s `reload()` re-sends the filter
+as it stands. A sort change keeps it: an order does not change a count.
 
 ---
 

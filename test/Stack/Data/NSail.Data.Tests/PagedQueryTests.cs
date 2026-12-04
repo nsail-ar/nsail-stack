@@ -10,7 +10,8 @@ using NSail.Paging;
 namespace NSail.Data.Tests;
 
 // The seam pages without counting what the client already knows: a page past the first, with a
-// total in hand, is one query; the first page, a read with no total, and a stale total all count.
+// total in hand, is one query; the first page, a read with no total, an empty page and a row past
+// the total all count, and a page that ends the list is its own total.
 public sealed class PagedQueryTests : IDisposable
 {
     readonly SqliteConnection _connection = new("DataSource=:memory:");
@@ -78,21 +79,35 @@ public sealed class PagedQueryTests : IDisposable
     }
 
     [Fact]
-    public async Task AFullLaterPageThatPassesTheTotalRecounts()
+    public async Task APageThatReachesAStaleTotalWithRowsPastItRecounts()
     {
-        var page = await Page(new Ask { PageIndex = 2, PageSize = 10, KnownTotal = 15 });
+        var page = await Page(new Ask { PageIndex = 1, PageSize = 10, KnownTotal = 20 });
+
+        Assert.Equal(2, _commands.Count);
+        Assert.Equal(25, page.TotalCount);
+        Assert.Equal(10, page.Items.Count);
+    }
+
+    [Fact]
+    public async Task APageThatPassesAStaleTotalRecounts()
+    {
+        var page = await Page(new Ask { PageIndex = 1, PageSize = 10, KnownTotal = 15 });
 
         Assert.Equal(2, _commands.Count);
         Assert.Equal(25, page.TotalCount);
     }
 
-    [Fact]
-    public async Task AShortLastPageThatDisagreesWithTheTotalRecounts()
+    [Theory]
+    [InlineData(2, 10, 15)]
+    [InlineData(2, 10, 40)]
+    [InlineData(4, 5, 25)]
+    public async Task APageThatEndsTheListIsItsOwnTotalInOneQuery(int pageIndex, int pageSize, int knownTotal)
     {
-        var page = await Page(new Ask { PageIndex = 2, PageSize = 10, KnownTotal = 40 });
+        var page = await Page(new Ask { PageIndex = pageIndex, PageSize = pageSize, KnownTotal = knownTotal });
 
-        Assert.Equal(2, _commands.Count);
+        Assert.Equal(1, _commands.Count);
         Assert.Equal(25, page.TotalCount);
+        Assert.Equal("item25", page.Items[^1]);
     }
 
     Task<DataPage<string>> Page(Ask ask)

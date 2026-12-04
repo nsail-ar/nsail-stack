@@ -8,9 +8,10 @@ namespace NSail.Data;
 
 public static class PagedQueryExtensions
 {
-    /// <summary>Reads one page of an ordered query. The exact count runs on the first page, when
-    /// the client holds no total, or when the page read contradicts the client's total (the data
-    /// shrank or grew under it); otherwise the total the client sent is the answer and the page is one query.</summary>
+    /// <summary>Reads one page of an ordered query. The exact count runs on the first page or when
+    /// the client holds no total. A later page with the client's total reads one row past the page
+    /// in the same query: a page that ends the list sets the total itself, and an empty page or a
+    /// row past a total it has reached (the data shrank or grew under it) recounts.</summary>
     public static async Task<DataPage<TRow>> ToDataPageAsync<TEntity, TRow>(
         this IOrderedQueryable<TEntity> query,
         PagedMessage message,
@@ -21,32 +22,54 @@ public static class PagedQueryExtensions
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(project);
 
-        var pageSize = message.PageSize <= 0 ? 10 : message.PageSize;
+        var pageSize = message.PageSize <= 0 ? PagedMessage.DefaultPageSize : message.PageSize;
         var pageIndex = message.PageIndex;
+        var skip = pageIndex * pageSize;
+        var known = pageIndex == 0 ? null : message.KnownTotal;
 
-        var total = pageIndex == 0 ? null : message.KnownTotal;
+        if (known is null)
+        {
+            var counted = await query.CountAsync(cancellationToken);
+            var page = await project(query.Skip(skip).Take(pageSize)).ToListAsync(cancellationToken);
 
-        if (total is null)
+            return Page(page, pageIndex, pageSize, counted);
+        }
+
+        var items = await project(query.Skip(skip).Take(pageSize + 1)).ToListAsync(cancellationToken);
+        var more = items.Count > pageSize;
+
+        if (more)
+        {
+            items.RemoveAt(pageSize);
+        }
+
+        var end = skip + items.Count;
+        int total;
+
+        if (items.Count == 0 || (more && end >= known.Value))
         {
             total = await query.CountAsync(cancellationToken);
         }
-
-        var items = await project(query.Skip(pageIndex * pageSize).Take(pageSize)).ToListAsync(cancellationToken);
-
-        var end = (pageIndex * pageSize) + items.Count;
-        var disagrees = end > total.Value || (items.Count < pageSize && end != total.Value);
-
-        if (disagrees && message.KnownTotal is not null && pageIndex > 0)
+        else if (more)
         {
-            total = await query.CountAsync(cancellationToken);
+            total = known.Value;
+        }
+        else
+        {
+            total = end;
         }
 
+        return Page(items, pageIndex, pageSize, total);
+    }
+
+    static DataPage<TRow> Page<TRow>(List<TRow> items, int pageIndex, int pageSize, int total)
+    {
         return new DataPage<TRow>
         {
             Items = items,
             PageIndex = pageIndex,
             PageSize = pageSize,
-            TotalCount = total.Value
+            TotalCount = total
         };
     }
 }
