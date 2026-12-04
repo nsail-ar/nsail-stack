@@ -80,13 +80,13 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
 
         // The term reaching the sender is what says the field has already redrawn itself busy:
         // the Runner marks itself running, and redraws, before it raises the search.
-        cut.WaitForAssertion(() => Assert.Equal("Zeta", cut.Instance.Asked[^1]), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal("Zeta", cut.Instance.Asked[^1]));
 
         Assert.Empty(Entries(cut));
 
         gates["Zeta"].TrySetResult();
 
-        cut.WaitForAssertion(() => Assert.Single(Entries(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(Entries(cut)));
 
         await typed;
     }
@@ -102,7 +102,7 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Gómez" });
 
-        cut.WaitForAssertion(() => Assert.Contains("Gómez", cut.FindAll(".mud-list-item").Select(item => item.TextContent.Trim())), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains("Gómez", cut.FindAll(".mud-list-item").Select(item => item.TextContent.Trim())));
 
         Assert.Empty(Entries(cut));
     }
@@ -146,7 +146,7 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = text });
 
-        cut.WaitForAssertion(() => Assert.Single(Entries(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(Entries(cut)));
 
         return cut;
     }
@@ -213,7 +213,7 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta Nueva" });
 
-        cut.WaitForAssertion(() => Assert.Single(Entries(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(Entries(cut)));
 
         await Press(cut, "ArrowDown");
 
@@ -222,19 +222,19 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
         // Not awaited: the alta stays open until it is released below.
         var enter = Press(cut, "Enter");
 
-        cut.WaitForAssertion(() => Assert.Equal(["Zeta Nueva"], _added), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(["Zeta Nueva"], _added));
 
         var asked = cut.Instance.Asked.Count;
 
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta Nuev" });
 
-        cut.WaitForAssertion(() => Assert.True(cut.Instance.Asked.Count > asked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.True(cut.Instance.Asked.Count > asked));
 
         alta.TrySetResult();
 
         await enter;
 
-        cut.WaitForAssertion(() => Assert.Equal([made.Id], _changes), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal([made.Id], _changes));
 
         Assert.False(cancelled);
     }
@@ -244,7 +244,7 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
     {
         var cut = await Walkable("Góm");
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
         await Press(cut, "ArrowDown");
 
@@ -288,7 +288,7 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
         await Press(cut, "Escape");
         await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" });
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         Assert.Empty(_added);
         Assert.Empty(_changes);

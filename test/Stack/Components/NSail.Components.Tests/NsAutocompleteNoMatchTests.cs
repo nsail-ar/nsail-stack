@@ -88,7 +88,7 @@ public sealed class NsAutocompleteNoMatchTests : BunitContext, IAsyncLifetime
 
         _ = input.InputAsync(new ChangeEventArgs { Value = text });
 
-        cut.WaitForAssertion(() => Assert.Contains(text, cut.Instance.Asked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains(text, cut.Instance.Asked));
     }
 
     [Theory]
@@ -101,7 +101,7 @@ public sealed class NsAutocompleteNoMatchTests : BunitContext, IAsyncLifetime
         await Type(cut, "7799000004787");
         Held("7799000004787").TrySetResult();
 
-        cut.WaitForAssertion(() => Assert.Equal(said, cut.Find(Line).TextContent.Trim()), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(said, cut.Find(Line).TextContent.Trim()));
         Assert.Empty(cut.FindAll(".mud-list-item"));
     }
 
@@ -119,8 +119,7 @@ public sealed class NsAutocompleteNoMatchTests : BunitContext, IAsyncLifetime
         await entered;
 
         cut.WaitForAssertion(
-            () => Assert.Equal("Ningún resultado para «7799000004787».", cut.Find(Line).TextContent.Trim()),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal("Ningún resultado para «7799000004787».", cut.Find(Line).TextContent.Trim()));
         Assert.Equal("7799000004787", cut.Find("input").GetAttribute("value"));
     }
 
@@ -152,16 +151,16 @@ public sealed class NsAutocompleteNoMatchTests : BunitContext, IAsyncLifetime
         await Type(cut, "7799000004787");
         Held("7799000004787").TrySetResult();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(Line)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(Line)));
 
         await Type(cut, "Vulk");
 
         // Retyped and not yet answered: the line no longer quotes a term the box has left.
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(Line)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(Line)));
 
         Held("Vulk").TrySetResult();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-list-item")));
         Assert.Empty(cut.FindAll(Line));
     }
 
@@ -173,7 +172,7 @@ public sealed class NsAutocompleteNoMatchTests : BunitContext, IAsyncLifetime
         await Type(cut, "7799000004787");
         Held("7799000004787").TrySetResult();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-offer")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-offer")));
 
         var order = cut.FindAll($"{Line}, .ns-lookup-create").Select(node => node.ClassList.Contains("ns-lookup-none") ? "line" : node.ClassList.Contains("ns-lookup-offer") ? "offer" : "entry");
 

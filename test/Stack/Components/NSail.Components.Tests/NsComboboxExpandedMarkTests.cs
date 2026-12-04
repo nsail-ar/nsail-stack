@@ -74,8 +74,7 @@ public sealed class NsComboboxExpandedMarkTests : BunitContext, IAsyncLifetime
     static void Reads(IRenderedComponent<IComponent> cut, string expanded)
     {
         cut.WaitForAssertion(
-            () => Assert.Equal(expanded, Mark(cut, "aria-expanded")),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Equal(expanded, Mark(cut, "aria-expanded")));
     }
 
     /// <summary>The box says what it is before anything is open: a combobox, and the guard reads
@@ -135,7 +134,7 @@ public sealed class NsComboboxExpandedMarkTests : BunitContext, IAsyncLifetime
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Nada" });
 
         Reads(cut, "false");
-        cut.WaitForAssertion(() => Assert.Equal("open", Mark(cut, "data-ns-entries")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal("open", Mark(cut, "data-ns-entries")));
 
         await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
 
@@ -144,7 +143,7 @@ public sealed class NsComboboxExpandedMarkTests : BunitContext, IAsyncLifetime
         await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
         await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" });
 
-        cut.WaitForAssertion(() => Assert.Null(Mark(cut, "data-ns-entries")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Null(Mark(cut, "data-ns-entries")));
     }
 
     /// <summary>A list with neither options nor entries is nothing to walk: the arrows stay the

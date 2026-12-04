@@ -118,7 +118,7 @@ public sealed class NsSelectTests : BunitContext, IAsyncLifetime
     {
         await cut.InvokeAsync(() => cut.Find(".mud-input-control").MouseDownAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs()));
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
 
         return [.. cut.FindAll(".mud-list-item").Select(item => item.TextContent.Trim())];
     }

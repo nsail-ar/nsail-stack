@@ -73,7 +73,7 @@ public sealed class NsFieldRequiredLiftTests : BunitContext, IAsyncLifetime
     {
         await select.Find("div.mud-input-control").MouseDownAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
 
         await cut.FindAll(".mud-list-item")[0].ClickAsync(new MouseEventArgs());
     }
@@ -84,7 +84,7 @@ public sealed class NsFieldRequiredLiftTests : BunitContext, IAsyncLifetime
     {
         await lookup.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
 
         await cut.FindAll(".mud-list-item")[0].ClickAsync(new MouseEventArgs());
     }

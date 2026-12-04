@@ -277,8 +277,11 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
 - **The bUnit suites flake on shared CI runners, a different test each run.** A family, not
   one test — a single red bUnit case on a CI run is a rerun, not a bug hunt. The ceiling is
   already widened (`test/Shared/BunitWaitTimeout.cs` sets `BunitContext.DefaultWaitTimeout`
-  to 30s under `CI=true`, and `Directory.Build.targets` links it into every
-  `bunit`-referencing project automatically, so there is no per-project opt-in gap). A
+  for CI and for a desk, and `Directory.Build.targets` links it into every
+  `bunit`-referencing project automatically, so there is no per-project opt-in gap). **A wait
+  never passes its own timeout:** bUnit takes the site's over the default, so a `WaitFor*(…,
+  TimeSpan.FromSeconds(5))` undercuts the CI ceiling and goes red on a loaded runner at five
+  seconds. A
   contention repro — thousands of renders under oversubscribed CPU and a 2-core-pinned host —
   never landed red: raising the ceiling again or adding a load harness buys nothing, and a
   CPU-saturating guard test would create the contention it guards against. A render (model

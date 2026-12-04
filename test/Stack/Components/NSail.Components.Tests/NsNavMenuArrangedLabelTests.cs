@@ -105,8 +105,7 @@ public sealed class NsNavMenuArrangedLabelTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() => cut.Find(".mud-input-slot").Input(typed));
 
         cut.WaitForAssertion(
-            () => Assert.Equal(found, cut.FindAll("a[href='/arranged/label']").Count > 0),
-            TimeSpan.FromSeconds(10));
+            () => Assert.Equal(found, cut.FindAll("a[href='/arranged/label']").Count > 0));
     }
 
     /// <summary>Hiding is not a permission, and neither is showing: an arrangement that orders,

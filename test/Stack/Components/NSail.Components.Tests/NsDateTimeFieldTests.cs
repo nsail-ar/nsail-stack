@@ -577,7 +577,7 @@ public sealed class NsDateTimeFieldTests : BunitContext, IAsyncLifetime
 
     static void AssertTheClockLanded(IRenderedComponent<BoundDateTimeValueHost> cut)
     {
-        cut.WaitForAssertion(() => Assert.Equal(new DateTime(2026, 11, 19, 15, 15, 0), cut.Instance.Value), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() => Assert.Equal(new DateTime(2026, 11, 19, 15, 15, 0), cut.Instance.Value));
         Assert.Equal("15:15", cut.FindComponent<MudTimePicker>().Find("input").GetAttribute("value"));
     }
 

@@ -133,8 +133,7 @@ public sealed class NsNavMenuSeparatorTests : BunitContext, IAsyncLifetime
             {
                 Assert.Empty(cut.FindAll(".mud-navmenu [role='separator']"));
                 Assert.Single(cut.FindAll("a[href='/probe/clients']"));
-            },
-            TimeSpan.FromSeconds(10));
+            });
     }
 
     [Fact]
@@ -147,14 +146,12 @@ public sealed class NsNavMenuSeparatorTests : BunitContext, IAsyncLifetime
         await Search(cut, "Cli");
 
         cut.WaitForAssertion(
-            () => Assert.Empty(cut.FindAll(".mud-navmenu [role='separator']")),
-            TimeSpan.FromSeconds(10));
+            () => Assert.Empty(cut.FindAll(".mud-navmenu [role='separator']")));
 
         await Search(cut, string.Empty);
 
         cut.WaitForAssertion(
-            () => Assert.Single(cut.FindAll(".mud-navmenu [role='separator']")),
-            TimeSpan.FromSeconds(10));
+            () => Assert.Single(cut.FindAll(".mud-navmenu [role='separator']")));
     }
 
     [Fact]
