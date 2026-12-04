@@ -16,6 +16,9 @@ public sealed class MailOptions
     public string? Password { get; set; }
     public string? PasswordFile { get; set; }
 
+    // An image shown at the top of an HTML mail (a PNG), inside the mail; relative to the host's folder.
+    public string? Logo { get; set; }
+
     public string? ResolveUser()
     {
         return Resolve(User, UserFile);

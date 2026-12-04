@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Microsoft.Extensions.Logging.Abstractions;
+using MimeKit;
+using NSail.Harness.Board;
 using NSail.Harness.GitHub;
 using NSail.Harness.Jobs;
 using NSail.Harness.Mailing;
@@ -14,10 +16,11 @@ namespace NSail.Harness.Tests;
 public class StandupTests
 {
     static readonly DateTimeOffset Fired = new(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
+    static readonly TimeZoneInfo Art = TimeZoneInfo.FindSystemTimeZoneById("America/Argentina/Buenos_Aires");
 
     sealed class Outbox : IMailSender
     {
-        public Task Send(IReadOnlyCollection<string> to, string subject, string body, CancellationToken ct = default)
+        public Task Send(OutgoingMail mail, CancellationToken ct = default)
         {
             return Task.CompletedTask;
         }
@@ -26,6 +29,19 @@ public class StandupTests
     static StatusMark Sent(DateTimeOffset at)
     {
         return new StatusMark("abc", Markers.StandupContext("standup"), true, at);
+    }
+
+    static Issue Held(int n, string label, string[]? assignees = null, int[]? blockers = null)
+    {
+        return new Issue(n, $"acme#{n}: fix(shop): story {n}", new HashSet<string> { label }, Stages.Ready, 0, blockers ?? [], -1, false, 0, 0)
+        {
+            Assignees = assignees ?? [],
+        };
+    }
+
+    static Uri Link(int n)
+    {
+        return new Uri($"https://board.example/{n}");
     }
 
     [Fact]
@@ -54,36 +70,99 @@ public class StandupTests
     }
 
     [Fact]
-    public void TheMailSaysWhatClosedWhatRunsWhatWaitsAndWhatShipped()
+    public void AHeldStoryGoesToWhoeverCanFreeIt()
     {
-        var facts = new StandupFacts(
+        var people = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["ana-g"] = "Ana" };
+        var holders = StandupJob.HoldersOf(
+        [
+            Held(1, Labels.Unwalkable),
+            Held(2, Labels.Ruling, ["ana-g"]),
+            Held(3, Labels.Blocked, blockers: [7, 8]),
+            Held(4, Labels.Hand, ["bo"]),
+            Held(5, Labels.Unwalkable, ["ANA-G"]),
+            Held(6, Labels.Stalled),
+        ], people, Link);
+
+        Assert.Equal(["Ana", "bo", StandupJob.Crew, StandupJob.Nobody], holders.Select(h => h.Owner));
+        Assert.Equal([2, 5], holders[0].Stories.Select(s => s.Number));
+        Assert.Equal(["espera un ruling", "QA no puede probarla"], holders[0].Stories.Select(s => s.Note));
+        Assert.Equal("espera #7, #8", Assert.Single(holders[2].Stories).Note);
+        Assert.Equal([1, 6], holders[3].Stories.Select(s => s.Number));
+        Assert.Equal(Link(1), holders[3].Stories[0].Link);
+    }
+
+    static StandupFacts Facts(IReadOnlyList<Andon>? andon = null)
+    {
+        return new StandupFacts(
             Fired.AddDays(-1),
             Fired,
-            [new StandupStory(10, "Quotes print their total", "")],
-            [new StandupStory(11, "Invoices list by date", "")],
+            [new StandupStory(10, "acme#10: feat(sales): Quotes print their total", "", Link(10))],
+            [new StandupStory(11, "Invoices list by date", "shop", Link(11))],
             [new StandupStory(12, "Logo on the receipt", "")],
-            [new StandupStory(13, "Stock by branch", "ruling")],
-            [new StandupStory(14, "Cash close", ""), .. Enumerable.Range(100, 20).Select(n => new StandupStory(n, $"story {n}", ""))],
+            StandupJob.HoldersOf([Held(13, Labels.Ruling, ["ana-g"]), Held(14, Labels.Unwalkable)], new Dictionary<string, string> { ["ana-g"] = "Ana" }, Link),
+            [new StandupStory(15, "Cash close", "p1"), .. Enumerable.Range(100, 9).Select(n => new StandupStory(n, $"story {n}", ""))],
             [new Release("web/1.4.0", Fired.AddHours(-2))],
             [new Release("api/2.0.1", Fired.AddDays(-3)), new Release("web/1.4.0", Fired.AddHours(-2))],
-            [new StandupSuite("Web", true, "0123456789abcdef", Fired.AddHours(-3)), new StandupSuite("Api", false, "fedcba9876543210", Fired.AddHours(-1)), new StandupSuite("Docs", null, null, null)]);
+            andon ?? []);
+    }
 
-        var (subject, body) = StandupJob.Render(facts, TimeZoneInfo.FindSystemTimeZoneById("America/Argentina/Buenos_Aires"), "dev1");
+    [Fact]
+    public void TheTextSaysWhatClosedWhatRunsWhoHoldsWhatAndWhatShipped()
+    {
+        var mail = StandupJob.Render(Facts(), Art, "dev1", logo: true);
 
-        Assert.Equal("Standup 2026-12-04: 1 cerradas, 1 en curso, 1 releases", subject);
-        Assert.Contains("Desde 03/12 09:00 hasta 04/12 09:00", body, StringComparison.Ordinal);
-        Assert.Contains("Hecho (cerradas): 1\n  #10 Quotes print their total\n", body, StringComparison.Ordinal);
-        Assert.Contains("En curso (In-Progress y Review): 1\n  #11 Invoices list by date\n", body, StringComparison.Ordinal);
-        Assert.Contains("#12 Logo on the receipt", body, StringComparison.Ordinal);
-        Assert.Contains("#13 Stock by branch [ruling]", body, StringComparison.Ordinal);
-        Assert.Contains("Lo que sigue (Ready, p1 primero): 21\n  #14 Cash close\n", body, StringComparison.Ordinal);
-        Assert.Contains("… y 6 más", body, StringComparison.Ordinal);
-        Assert.Contains("Releases publicadas\n  web/1.4.0  (04/12 07:00)\n", body, StringComparison.Ordinal);
-        Assert.Contains("  api/2.0.1  (01/12 09:00)\n  web/1.4.0", body, StringComparison.Ordinal);
-        Assert.Contains("Web: verde en 01234567, 04/12 06:00", body, StringComparison.Ordinal);
-        Assert.Contains("Api: ROJA (frena su release) en fedcba98", body, StringComparison.Ordinal);
-        Assert.Contains("Docs: sin veredicto", body, StringComparison.Ordinal);
-        Assert.EndsWith("— el Harness, desde dev1\n", body, StringComparison.Ordinal);
+        Assert.Equal("Standup 2026-12-04: 1 cerradas, 1 en curso, 2 trabadas, 1 versiones", mail.Subject);
+        Assert.Contains("Desde 03/12 09:00 hasta 04/12 09:00", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("Andon vacío: ninguna release está frenada.", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("Hecho: 1\n  #10 Quotes print their total\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("En curso: 1\n  #11 Invoices list by date [shop]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("Trabado, por quién lo destraba: 2\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("  Ana: 1\n  #13 story 13 [espera un ruling]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains($"  {StandupJob.Nobody}: 1\n  #14 story 14 [QA no puede probarla]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("Lo que sigue (p1 primero): 10\n  #15 Cash close [p1]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("… y 2 más", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("  api/2.0.1  (01/12 09:00)\n  web/1.4.0  (04/12 07:00)  nueva\n", mail.Text, StringComparison.Ordinal);
+        Assert.EndsWith("— el Harness, desde dev1\n", mail.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheHtmlCarriesTheLogoLinksEveryStoryAndLightsTheAndon()
+    {
+        var calm = StandupJob.Render(Facts(), Art, "dev1", logo: true);
+        var lit = StandupJob.Render(Facts([new Andon("Shop", 77, Fired, "the fix of #77: its PR, then its merge")]), Art, "dev1", logo: false);
+
+        Assert.StartsWith("<!DOCTYPE html>", calm.Html, StringComparison.Ordinal);
+        Assert.Contains("src=\"cid:logo\"", calm.Html, StringComparison.Ordinal);
+        Assert.Contains("Viernes 4 de diciembre", calm.Html, StringComparison.Ordinal);
+        Assert.Contains("<a href=\"https://board.example/10\"", calm.Html, StringComparison.Ordinal);
+        Assert.Contains(">Sin dueño <span", calm.Html, StringComparison.Ordinal);
+        Assert.Contains("Andon vacío", calm.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("cid:logo", lit.Html, StringComparison.Ordinal);
+        Assert.Contains("Andon: Shop frenada por #77, the fix of #77: its PR, then its merge", lit.Text, StringComparison.Ordinal);
+        Assert.Contains("#fdecec", lit.Html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AMailGoesAsTextAndHtmlWithItsLogoInside()
+    {
+        var logo = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(logo, [0x89, 0x50, 0x4E, 0x47]);
+            using var message = SmtpMailSender.Compose(new OutgoingMail(["a@example.com"], "s", "text", "<img src=\"cid:logo\">")
+            {
+                Images = [new MailImage("logo", logo), new MailImage("gone", logo + ".missing")],
+            }, "Harness <h@example.com>");
+
+            Assert.Equal("text", message.TextBody);
+            Assert.Contains("cid:logo", message.HtmlBody, StringComparison.Ordinal);
+            var image = Assert.Single(message.BodyParts.OfType<MimePart>(), p => p.ContentId is not null);
+            Assert.Equal("logo", image.ContentId);
+        }
+        finally
+        {
+            File.Delete(logo);
+        }
     }
 
     [Fact]
@@ -107,7 +186,7 @@ public class StandupTests
         var log = Path.GetTempFileName();
         try
         {
-            return await new StandupJob(new WorkItem(WorkKind.Standup, null, null, "standup", "due", Worker: "standup"), ctx).Run(0, log, CancellationToken.None);
+            return await new StandupJob(new WorkItem(WorkKind.Standup, null, null, "standup", "due", Worker: "standup"), ctx, () => []).Run(0, log, CancellationToken.None);
         }
         finally
         {

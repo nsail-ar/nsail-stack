@@ -826,6 +826,7 @@ public sealed class HarnessLoop(
     }
 
     IReadOnlyList<string> _andon = [];
+    IReadOnlyList<Andon> _lit = [];
 
     // The andon lights and lifts out loud: nothing else says why the harness runs one product's work only.
     void NoteAndon(IReadOnlyList<Andon> lit)
@@ -834,6 +835,7 @@ public sealed class HarnessLoop(
         foreach (var product in now.Except(_andon)) log.LogWarning("release andon lit ({Product}): only its fix and cut start until it ships", product);
         foreach (var product in _andon.Except(now)) log.LogWarning("release andon lifted ({Product}): the line runs again", product);
         _andon = now;
+        _lit = lit;
     }
 
     // A lit andon with none of the release's work planned or running waits on something outside the
@@ -1415,7 +1417,7 @@ public sealed class HarnessLoop(
             WorkKind.Release => new ReleaseJob(item, jobs),
             WorkKind.Ship => new ShipJob(item, jobs),
             WorkKind.Watch => new WatchJob(item, jobs, watches),
-            WorkKind.Standup => new StandupJob(item, jobs),
+            WorkKind.Standup => new StandupJob(item, jobs, () => _lit),
             _ => new AnalyzeJob(item, jobs, history),
         };
         try

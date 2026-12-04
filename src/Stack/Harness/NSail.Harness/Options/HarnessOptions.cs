@@ -40,6 +40,9 @@ public sealed class HarnessOptions
     // The relay the harness sends its own mail through: a Standup worker's (MailOptions).
     public MailOptions Mail { get; set; } = new();
 
+    // A person by their login on the board, as the harness's own mail names them (a Standup's holds).
+    public Dictionary<string, string> People { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     // Run in a fresh checkout before a seat starts there (a doctrine checkout, a tool restore).
     public List<CommandOptions> Prepare { get; set; } = [];
 

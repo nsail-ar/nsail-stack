@@ -3,8 +3,9 @@
 
 namespace NSail.Harness.Mailing;
 
-// Sends the harness's own mail: one message, plain text, to every address given.
+// How the harness sends its own mail (a Standup worker's): SmtpMailSender through Harness:Mail, or a
+// host's own.
 public interface IMailSender
 {
-    Task Send(IReadOnlyCollection<string> to, string subject, string body, CancellationToken ct = default);
+    Task Send(OutgoingMail mail, CancellationToken ct = default);
 }
