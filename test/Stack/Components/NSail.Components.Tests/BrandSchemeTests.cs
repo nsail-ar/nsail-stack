@@ -89,6 +89,12 @@ public sealed class BrandSchemeTests
         Assert.Equal(BrandSchemes.HouseKey, BrandSchemes.Nearest("nope", null).Key);
     }
 
+    [Fact]
+    public void AnUnreadableSlotDoesNotDiscardTheReadableOne()
+    {
+        Assert.Equal("navy", BrandSchemes.Nearest("#0b1626", "rgb(56,163,245)").Key);
+    }
+
     static double Ratio(string first, string second)
     {
         var high = Math.Max(Relative(first), Relative(second));

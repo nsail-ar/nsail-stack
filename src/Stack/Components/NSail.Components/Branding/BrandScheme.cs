@@ -7,8 +7,9 @@ using NSail.Tones;
 namespace NSail.Components;
 
 /// <summary>One curated pair of <see cref="BrandTheme.Chrome"/> and <see cref="BrandTheme.Accent"/>,
-/// the only way a tenant picks its brand's colours. <see cref="Key"/> is what a tenant stores
-/// and what its display name is keyed from.</summary>
+/// the only way a tenant picks its brand's colours. A tenant stores the pair, never the key: the
+/// editor marks the scheme whose pair equals the stored one. <see cref="Key"/> names the row and
+/// is what its display name is keyed from.</summary>
 public sealed record BrandScheme(string Key, string Chrome, string Accent)
 {
     /// <summary>Lays the pair on a theme with everything derived from it — the accent's states
@@ -75,16 +76,13 @@ public static class BrandSchemes
     }
 
     /// <summary>The scheme closest to a free pick, for a brand stored before the catalogue: the
-    /// chrome weighs as much as the accent, distance in sRGB with the red-mean weighting. A pick
-    /// that does not parse answers the house's.</summary>
+    /// chrome weighs as much as the accent, distance in sRGB with the red-mean weighting. A slot that
+    /// does not parse takes the house's, as <c>Brand.Checked</c> does, and the other slot decides.</summary>
     public static BrandScheme Nearest(string? chrome, string? accent)
     {
-        var pick = (Rgb(chrome), Rgb(accent));
-
-        if (pick.Item1 is not { } pickedChrome || pick.Item2 is not { } pickedAccent)
-        {
-            return All[0];
-        }
+        var house = All[0];
+        var pickedChrome = Rgb(chrome) ?? Rgb(house.Chrome)!.Value;
+        var pickedAccent = Rgb(accent) ?? Rgb(house.Accent)!.Value;
 
         return All.MinBy(s => Distance(pickedChrome, Rgb(s.Chrome)!.Value) + Distance(pickedAccent, Rgb(s.Accent)!.Value))!;
     }
