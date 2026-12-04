@@ -195,6 +195,38 @@ public class ReviewDecideTests : IDisposable
         Assert.Equal(Stages.Analyze, board.Cards[1].Stage);
     }
 
+    // A builder's words answering findings at an unchanged head send it back for a read, and that read
+    // counts: words-only rounds that keep drawing findings stall at the same cap.
+    [Fact]
+    public async Task FindingsOnTheFourthReadOfOneHeadAnsweredInWordsStallTheStory()
+    {
+        var (job, repo, board) = Arrange();
+        for (var i = 0; i < 3; i++)
+        {
+            repo.Before.Add(new PrNote(DateTimeOffset.UtcNow.AddHours(-1), $"x\n\n<!-- harness:review:findings:{Sha} -->", "bot"));
+            repo.Before.Add(new PrNote(DateTimeOffset.UtcNow.AddHours(-1), $"The EXPLAIN.\n\n— Gru\n<!-- harness:review:answered:{Sha} -->", "bot"));
+        }
+
+        var ending = await Decide(job, "VERDICT: findings\n1. still no EXPLAIN");
+
+        Assert.True(ending.Failed);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Fourth read with findings"));
+    }
+
+    // A head read twice with findings and never answered (two harnesses' reads) is one round.
+    [Fact]
+    public async Task TwoReadsOfOneHeadWithNoAnswerBetweenAreOneRound()
+    {
+        var (job, repo, board) = Arrange();
+        foreach (var sha in new[] { "a1", "a1", "b2", Sha }) repo.Before.Add(new PrNote(DateTimeOffset.UtcNow.AddHours(-1), $"x\n\n<!-- harness:review:findings:{sha} -->", "bot"));
+
+        var ending = await Decide(job, "VERDICT: findings\n1. still a bug");
+
+        Assert.Equal("Findings", ending.Event);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+    }
+
     [Fact]
     public async Task ARulingSendsTheStoryBackToAnalyzeWithTheWordsOnIt()
     {
