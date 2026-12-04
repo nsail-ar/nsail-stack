@@ -642,7 +642,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             await Shell.Git(stage, "init", "-q");
             await Shell.Git(stage, "add", "-A");
             await Shell.Git(stage, "-c", $"user.name={ctx.Options.CommitName}", "-c", $"user.email={ctx.Options.CommitEmail}", "commit", "-q", "-m", $"{publish.Branch} at {head}");
-            await Shell.Git(stage, [.. ctx.Workspace.Guard, "push", "-q", "--force", ctx.Workspace.Url, $"HEAD:refs/heads/{publish.Branch}"]);
+            await Shell.Git(stage, [.. Workspace.Guard, "push", "-q", "--force", Workspace.Url, $"HEAD:refs/heads/{publish.Branch}"]);
             await w.WriteLineAsync($"published {publish.Path} on {publish.Branch} at {head[..8]}");
             return null;
         }
