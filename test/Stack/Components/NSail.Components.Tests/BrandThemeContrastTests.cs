@@ -43,14 +43,14 @@ public sealed class BrandThemeContrastTests
     // left for the step to collapse to.
     const double LightStepCeiling = 1.08;
 
-    // The most OKLCH chroma the light canvas may carry under a chrome a colour field cannot
-    // refuse — nsail#2335, where the house's own SurfaceTint read on a canvas mask that still had
+    // The most OKLCH chroma the light canvas may carry under a chrome the API admits — nsail#2335,
+    // where the house's own SurfaceTint read on a canvas mask that still had
     // gamut to spare (unlike the near-white card masks, which already back their own chroma off)
     // and turned `#3b7091` into a sky-blue page. Loose enough that a genuinely steel chrome still
     // tints the canvas a hair, tight enough that it never reads as a coloured page again.
     const double LightCanvasChromaCeiling = 0.01;
 
-    // Each scheme as it ships, and worn under chromes a colour field cannot refuse: the ladder
+    // Each scheme as it ships, and worn under chromes the API admits: the ladder
     // takes the chrome's hue (BrandTone.Tint), so a floor met on the default warm greys has to
     // be met on a navy, a steel, a neon and a black band's greys too. The tint holds each rung's
     // luminance, which is why one set of floors serves them all.
@@ -66,6 +66,12 @@ public sealed class BrandThemeContrastTests
         {
             schemes.Add($"dark {chrome}", Worn(BrandTheme.DefaultDark(), chrome));
             schemes.Add($"light {chrome}", Worn(BrandTheme.DefaultLight(), chrome));
+        }
+
+        foreach (var scheme in BrandSchemes.All)
+        {
+            schemes.Add($"dark {scheme.Key}", scheme.Wear(BrandTheme.DefaultDark()));
+            schemes.Add($"light {scheme.Key}", scheme.Wear(BrandTheme.DefaultLight()));
         }
 
         return schemes;
@@ -111,7 +117,7 @@ public sealed class BrandThemeContrastTests
         return faces;
     }
 
-    // Picks a colour field cannot refuse — CreateBranding constrains the accent to a length and
+    // Hexes the API admits — CreateBranding constrains the accent to a length and
     // nothing else — each of them in both schemes. The neon is Óptica Lúmina's, the pastels are
     // the case the flat blend this replaced could not read.
     public static TheoryData<string, BrandTheme, string> Picks()
