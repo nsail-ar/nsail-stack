@@ -75,7 +75,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
     {
         var cut = await Typed("Zeta");
 
-        cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)));
     }
 
     // And it is drawn with rows too: what the entry is about is the TEXT, not the emptiness — a
@@ -86,8 +86,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         var cut = await Typed("Gómez");
 
         cut.WaitForAssertion(
-            () => Assert.Contains("Gómez", cut.FindAll(".mud-list-item").Select(item => item.TextContent.Trim())),
-            TimeSpan.FromSeconds(5));
+            () => Assert.Contains("Gómez", cut.FindAll(".mud-list-item").Select(item => item.TextContent.Trim())));
 
         Assert.Contains(Offered, Entries(cut));
     }
@@ -101,11 +100,11 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
     {
         var cut = await Typed("Zeta");
 
-        cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)));
 
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
 
-        cut.WaitForAssertion(() => Assert.DoesNotContain(Offered, Entries(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.DoesNotContain(Offered, Entries(cut)));
     }
 
     // And nothing is offered about a term nobody has looked up yet: until the search answers, no
@@ -129,13 +128,13 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         // Not awaited: the search is deliberately left out, the round trip a loaded box pays.
         var typed = cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" });
 
-        cut.WaitForAssertion(() => Assert.Equal("Zeta", cut.Instance.Asked[^1]), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal("Zeta", cut.Instance.Asked[^1]));
 
         Assert.DoesNotContain(Offered, Entries(cut));
 
         gates["Zeta"].TrySetResult();
 
-        cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)));
 
         await typed;
     }
@@ -176,7 +175,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = text });
 
-        cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)));
 
         return cut;
     }
@@ -229,7 +228,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
     {
         var cut = await Walkable("Góm", row => row.DisplayName == "Gómora");
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
         await Press(cut, "ArrowDown");
 
@@ -272,7 +271,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         await Press(cut, "Escape");
         await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" });
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         Assert.Equal(0, Pressed);
         Assert.Empty(_changes);
@@ -303,7 +302,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
 
         await cut.InvokeAsync(() => control.ClickAsync(new MouseEventArgs()));
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-menu-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-menu-item").Count));
         Assert.Empty(_changes);
     }
 
@@ -321,7 +320,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" });
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-create")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-create")));
 
         Assert.Empty(cut.FindAll(".ns-lookup-offer"));
 
@@ -349,8 +348,8 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Gómez" });
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-more")), TimeSpan.FromSeconds(5));
-        cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-more")));
+        cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)));
 
         for (var i = 0; i < 9; i++)
         {
@@ -410,7 +409,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = text });
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-offer")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-offer")));
 
         return cut;
     }
@@ -490,7 +489,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
     {
         var cut = await WalkableTwo("Góm");
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
         // The list opens on the first row: one key walks to the second, the next to the offer's
         // first control and the third to its second.
@@ -526,7 +525,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" });
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-offer")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-offer")));
 
         var controls = cut.Find(".ns-lookup-offer").QuerySelectorAll(OfferControlSelector());
 

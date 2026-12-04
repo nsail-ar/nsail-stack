@@ -35,8 +35,23 @@ because the brand name itself renders through `NsText`'s `As="Title"`, which is 
 family on H1-H6 is both the titles and the name, and nothing below them. `NsTheme` emits the
 `@font-face` the browser loads it from, keyed the same way.
 
-**A brand is picked in exactly two colours — `Chrome` and `Accent`.** Everything else is either
-a scheme constant or derived.
+**A brand is picked in exactly two colours — `Chrome` and `Accent` — and only from the
+catalogue.** `BrandSchemes.All` is a curated list of `BrandScheme` pairs (warm, cool, neutral,
+dark and light chromes, the house's among them); an editor offers each as a swatch preview of
+the app — band, a button, a selected tab — and never a free colour field, because a free pick
+is what leaves text and marks unreadable and every derivation added to rescue one is another
+rule that can still lose. `BrandScheme.Wear` lays a pair on a `BrandTheme` with its derived
+states and inks, as a save does; `BrandSchemes.Nearest` maps a brand stored from a free pick to
+its closest scheme, for the migration that retires it (a slot that does not parse takes the
+house's, so the readable one decides), and the tenant is shown which one it got. A tenant stores
+the pair, never a key — `Brand` carries colours — so the editor marks `BrandSchemes.Of(chrome,
+accent)`, which compares hex by value (any case or length) and is null for a pair in no row, where
+`Nearest` always answers. **Adding a scheme is a row and its display name**: `BrandSchemeTests`
+holds every row to the band's ink, the accent mark, the button label and the accent's ink in both
+lit schemes, and `BrandThemeContrastTests` sweeps its ladder. Everything else is either a scheme constant or
+derived. The derivations below still run over any hex: a row stored before the catalogue stays
+until its migration, and `Brand.Checked()` admits any hex the API takes, so the floors are swept
+over the cube and not only over the rows.
 
 - **`Primary` is the stored name of the `Accent`.** Above the Data entity — `BrandTheme`, the Sdk
   model, `EditModel`, the editor — the colour is `Accent`; `BrandingHandler` maps at the edge, so
@@ -45,7 +60,7 @@ a scheme constant or derived.
   on save so an old row still satisfies the `NOT NULL` it was written under.
 - **Chrome does not derive from the accent** — mixing a yellow accent into a dark surface reads
   brown. Nothing derives from the accent but the accent's own states.
-- **The surfaces wear the chrome's hue, never the accent's** — the two picks stay free of each
+- **The surfaces wear the chrome's hue, never the accent's** — the two picks stay independent of each
   other, so an orange accent over steel-blue surfaces and the same orange over black ones are
   both a brand. A grey or black chrome leaves neutral greys.
 
@@ -189,11 +204,11 @@ luminance.
 
 **That ink is derived in code and not in CSS, which is the one thing it does not share with the
 status channel's lean above: a severity is a CONSTANT, so a fixed fraction of it can be mixed in a
-stylesheet, and an accent is a free pick. It is NOT `AccentHover` either.** Over the light scheme the house
+stylesheet, and an accent can be any hex. It is NOT `AccentHover` either.** Over the light scheme the house
 accent's wash is `#faecdc` and its hover `#f79c39`, which reads 1.85:1 on it. A CSS blend (55%
 accent, 45% the scheme's ink) fails the other way, because it never asks how bright the accent is:
 4.53:1 for the house orange, 3.3:1 for a pastel pick, 2.97:1 for black over the dark scheme. **A
-tenant's accent is a free pick, and a free colour is never an illegible one**, so the derivation
+stored accent can be any hex, and none is ever an illegible one**, so the derivation
 branches on the pick's own luminance, which `color-mix` cannot do. `BrandTone.AccentInk` leans the
 scheme's own ink toward the accent as far as 4.5:1 holds **on every ground it is given** and no
 further — less for a pastel, none at all for a colour that does not parse.
@@ -210,8 +225,8 @@ for no visible label at all ([hosts.md](hosts.md)) — and widening to it would 
 brand two more steps of its own hue on every tab in the app to answer a screen that does not
 exist.
 
-**On the chrome it is a second derivation, `BrandTheme.AccentOnChrome`.** The band is picked
-freely while only the luminance of the content's surfaces is fixed, so a card's answer would land on a chrome of any
+**On the chrome it is a second derivation, `BrandTheme.AccentOnChrome`.** The band is any hex
+while only the luminance of the content's surfaces is fixed, so a card's answer would land on a chrome of any
 luminance; the drawer leans from `TextOnChrome` and reads against the chrome and the wash it marks
 a row with. `ns-mud.css` names it `--ns-rail-accent`, with the band's own ink as the fallback, and
 the entry a reader is on — nav and guide rail alike, one gutter, one pair — wears it; so does the
@@ -220,7 +235,7 @@ or `.ns-nav-drawer` instead of a card.
 
 `NsTheme` emits both for the scheme that is lit, and `ns-mud.css` only reads them. The floors are
 swept, not sampled: `BrandThemeContrastTests` walks the accent cube in both schemes. On the
-chrome, a floor cannot be promised over two free picks at once — a mid-luminance chrome whose own
+chrome, a floor cannot be promised over two arbitrary hexes at once — a mid-luminance chrome whose own
 `Ink` does not clear it has nothing legible to lean from — so what is promised there is that
 marking the row never reads worse than the band's plain ink.
 
@@ -228,7 +243,7 @@ marking the row never reads worse than the band's plain ink.
 
 ## Scheme-only tokens
 
-Not every `--ns-*` variable is about a free pick's luminance — `--ns-elevation-ring` (a card's
+Not every `--ns-*` variable is about an arbitrary hex's luminance — `--ns-elevation-ring` (a card's
 and a popover's edge) and `--ns-alert-info-bg`/`-border`/`-ink` (a filled info alert's face) are
 about which of the two FIXED schemes is lit, the one thing MudThemeProvider answers by swapping
 a palette's worth of `--mud-palette-*` variables in place with no lasting selector of its own a

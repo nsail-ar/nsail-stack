@@ -9,7 +9,7 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness;
 
 // The harness's own protocol on a PR's thread, in HTML comments people do not see: the gate's verdict
-// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>` and `harness:gate:failed:<sha>:<main>:<set>` are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`).
+// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>` and `harness:gate:failed:<sha>:<main>:<set>` are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`; `<review marker>:answered:<sha>` is a builder's words answering findings at an unchanged head).
 // A marker counts only as a whole HTML comment on its own line, written by the harness's own login or
 // by one of the fleet's (`authors`).
 public sealed class Markers(string review, IReadOnlyCollection<string>? authors = null)
@@ -55,6 +55,21 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // What a dead voyage's comment on the story carries, so the next one can count them.
     public const string Voyage = "<!-- harness:voyage -->";
 
+    // Beside the voyage marker: when the voyage started, so a push before it forgives nothing (DevJob.Count).
+    public static string VoyageFrom(DateTimeOffset at)
+    {
+        return $"<!-- harness:voyage-from:{at.ToUnixTimeSeconds()} -->";
+    }
+
+    // When the voyage whose comment this is started; null on a comment that does not say, or one not the harness's.
+    public DateTimeOffset? VoyageFromOf(Board.StoryComment comment, string login)
+    {
+        var mine = string.Equals(comment.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(comment.Author, StringComparer.OrdinalIgnoreCase);
+        if (!mine) return null;
+        var found = Regex.Matches(comment.Body, @"^<!-- harness:voyage-from:(\d+) -->[ \t]*\r?$", RegexOptions.Multiline).LastOrDefault();
+        return found is null ? null : DateTimeOffset.FromUnixTimeSeconds(long.Parse(found.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     // An analysis that ended without a verdict, and a job that broke: counted the same way.
     public const string AnalysisDied = "<!-- harness:analysis-died -->";
 
@@ -77,7 +92,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     static readonly Regex FixLine = new(@"^<!-- harness:fix ([0-9a-f]{40}(?:\|[0-9a-f]{40})*) -->[ \t]*\r?$", RegexOptions.Multiline);
 
     // The markers the harness writes on a story's thread, which a seat's words never carry.
-    static readonly Regex AnyStoryMarker = new(@"<!--\s*harness:(fix|main-red)[^>]*-->");
+    static readonly Regex AnyStoryMarker = new(@"<!--\s*harness:(fix|main-red|voyage-from)[^>]*-->");
 
     public static string Fix(IEnumerable<string> shas)
     {
@@ -405,7 +420,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     }
 
     // The reviewer's last word at a head (clean, approved: clean from a reviewer that does not merge,
-    // findings), null when nobody read it.
+    // findings), null when nobody read it or a builder answered its findings since: the head is read again.
     public string? ReviewAt(IEnumerable<string> bodies, string sha)
     {
         string? word = null;
@@ -413,20 +428,29 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         {
             foreach (Match m in ReviewMatches(body))
             {
-                if (m.Groups[2].Value == sha) word = m.Groups[1].Value;
+                if (m.Groups[2].Value == sha) word = m.Groups[1].Value == "answered" ? null : m.Groups[1].Value;
             }
         }
         return word;
     }
 
-    // The heads a reviewer read with findings, oldest first.
+    // The heads a reviewer read with findings, oldest first: a head once, and once more for each read
+    // after a builder answered it in words, so those rounds count toward the cap like any other.
     public IReadOnlyList<string> Findings(IEnumerable<string> bodies)
     {
-        return bodies.SelectMany(b => ReviewMatches(b).Where(m => m.Groups[1].Value == "findings").Select(m => m.Groups[2].Value)).Distinct().ToList();
+        var reads = new List<string>();
+        var open = new HashSet<string>();
+        foreach (var m in bodies.SelectMany(ReviewMatches))
+        {
+            var sha = m.Groups[2].Value;
+            if (m.Groups[1].Value == "answered") open.Remove(sha);
+            else if (m.Groups[1].Value == "findings" && open.Add(sha)) reads.Add(sha);
+        }
+        return reads;
     }
 
-    MatchCollection ReviewMatches(string body)
+    IEnumerable<Match> ReviewMatches(string body)
     {
-        return Regex.Matches(body, $@"^<!-- {Regex.Escape(review)}:(clean|approved|findings):([0-9a-f]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+        return Regex.Matches(body, $@"^<!-- {Regex.Escape(review)}:(clean|approved|findings|answered):([0-9a-f]+) -->[ \t]*\r?$", RegexOptions.Multiline);
     }
 }

@@ -128,7 +128,7 @@ public sealed class NsTableRunnerTests : BunitContext, IAsyncLifetime
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             await cut.InvokeAsync(() => cut.Find(".ns-table-more button").Click());
-            await cut.WaitForAssertionAsync(() => Assert.Fail("waiting for the renderer's report"), TimeSpan.FromMilliseconds(500));
+            await cut.WaitForAssertionAsync(() => Assert.Fail("waiting for the renderer's report"));
         });
 
         gate.SetResult();

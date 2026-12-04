@@ -58,7 +58,7 @@ public sealed class KeyboardContractLookupTests : BunitContext, IAsyncLifetime
 
         await cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
         return cut;
     }
@@ -79,8 +79,8 @@ public sealed class KeyboardContractLookupTests : BunitContext, IAsyncLifetime
         await Press(cut, "ArrowDown");
         await Press(cut, "Enter");
 
-        cut.WaitForAssertion(() => Assert.Equal(Beta.Id, _picked), TimeSpan.FromSeconds(5));
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Beta.Id, _picked));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class KeyboardContractLookupTests : BunitContext, IAsyncLifetime
         await Press(cut, "ArrowUp");
         await Press(cut, "Enter");
 
-        cut.WaitForAssertion(() => Assert.Equal(Alpha.Id, _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Alpha.Id, _picked));
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class KeyboardContractLookupTests : BunitContext, IAsyncLifetime
 
         await Press(cut, "Escape");
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
         Assert.Equal(Guid.Empty, _picked);
     }
 

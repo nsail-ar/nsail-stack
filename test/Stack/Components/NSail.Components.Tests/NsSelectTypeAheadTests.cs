@@ -60,7 +60,7 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
     {
         await cut.InvokeAsync(() => cut.Find(".mud-input-control").MouseDownAsync(new MouseEventArgs()));
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
     }
 
     async Task Type(IRenderedComponent<TypeAheadSelectHost> cut, string letters)
@@ -97,7 +97,7 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
 
             Assert.False(string.IsNullOrEmpty(active), "nothing is marked");
             Assert.Equal(option, cut.Find($"[id='{active}']").TextContent.Trim());
-        }, TimeSpan.FromSeconds(5));
+        });
     }
 
     [Fact]
@@ -229,7 +229,7 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
 
         await Type(cut, "Ur");
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
         Marked(cut, "Uruguay");
         Assert.Empty(cut.Instance.Changes);
         Assert.Equal("Argentina", cut.Find("input.mud-select-input").GetAttribute("value"));
@@ -275,7 +275,7 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
 
         await Handed(cut, "Home");
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
         Marked(cut, "Alemania");
         Assert.Empty(cut.Instance.Changes);
         Assert.Equal("Uruguay", cut.Find("input.mud-select-input").GetAttribute("value"));
@@ -293,7 +293,7 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
 
         await Press(cut, key);
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
         Assert.Empty(cut.Instance.Changes);
         Assert.Equal("Argentina", cut.Find("input.mud-select-input").GetAttribute("value"));
     }

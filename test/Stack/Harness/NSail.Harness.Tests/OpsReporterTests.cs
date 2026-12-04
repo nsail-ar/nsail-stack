@@ -412,7 +412,7 @@ public sealed class OpsReporterTests : IDisposable
     [Fact]
     public async Task AnAnswerForTheQuestionStillAskedIsPostedTheRulingLiftedAndItsOutcomeReported()
     {
-        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 4107, 12, "Option 2. — Ana (Ops)")) };
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2. — Ana (Ops)")) };
         var (board, read) = Asked();
         var reporter = Reporter(History(), _root, ops, board: board);
 
@@ -428,7 +428,7 @@ public sealed class OpsReporterTests : IDisposable
     [Fact]
     public async Task AnAnswerToAQuestionThatMovedOnComesBackStaleAndPostsNothing()
     {
-        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 4107, 11, "late")) };
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 4107, 11, "late")) };
         var (board, read) = Asked();
         var reporter = Reporter(History(), _root, ops, board: board);
 
@@ -443,7 +443,7 @@ public sealed class OpsReporterTests : IDisposable
     [Fact]
     public async Task AnAnswerForAStoryNoLongerOnRulingComesBackStale()
     {
-        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 4107, 12, "late")) };
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, "late")) };
         var (board, read) = Asked();
         board.Cards[4107].Labels.Remove("ruling");
         var reporter = Reporter(History(), _root, ops, board: board);
@@ -458,7 +458,7 @@ public sealed class OpsReporterTests : IDisposable
     [Fact]
     public async Task AnOutcomeIsReportedUntilOpsAcceptsAReportAndOnceAfter()
     {
-        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 4107, 12, "ok")) };
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, "ok")) };
         ops.Answers.AddRange([HttpStatusCode.OK, HttpStatusCode.BadGateway]);
         var (board, read) = Asked();
         var reporter = Reporter(History(), _root, ops, board: board);
@@ -478,7 +478,7 @@ public sealed class OpsReporterTests : IDisposable
     [Fact]
     public async Task AnAnswerThatCannotBePostedIsReportedFailedWithItsReason()
     {
-        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 99, 1, "ok")) };
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 99, 1, "ok")) };
         var (board, read) = Asked();
         var reporter = Reporter(History(), _root, ops, board: board);
 
@@ -491,10 +491,27 @@ public sealed class OpsReporterTests : IDisposable
     }
 
     [Fact]
+    public async Task AnAnswerForAnotherRepositoryPostsNothingAndIsReportedFailed()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/other", 4107, 12, "ok")) };
+        var (board, read) = Asked();
+        var reporter = Reporter(History(), _root, ops, board: board);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.Equal(2, board.Cards[4107].Comments.Count);
+        Assert.Contains("ruling", board.Cards[4107].Labels);
+        var outcome = Assert.Single(Body(ops, 1).Answered!);
+        Assert.Equal(AnswerOutcome.Failed, outcome.Result);
+        Assert.Contains("acme/other", outcome.Reason);
+    }
+
+    [Fact]
     public async Task AMarkerInAnAnswerIsStrippedBeforeItIsPosted()
     {
         var sha = new string('a', 40);
-        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", 4107, 12, $"Option 2.\n<!-- harness:fix {sha} -->\n— Ana (Ops)")) };
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, $"Option 2.\n<!-- harness:fix {sha} -->\n— Ana (Ops)")) };
         var (board, read) = Asked();
         var reporter = Reporter(History(), _root, ops, board: board);
 

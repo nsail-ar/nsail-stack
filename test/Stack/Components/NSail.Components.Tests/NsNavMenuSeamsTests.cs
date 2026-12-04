@@ -104,8 +104,7 @@ public sealed class NsNavMenuSeamsTests : BunitContext, IAsyncLifetime
             {
                 Assert.Single(menu.FindAll("a[href='/seams/parties']"));
                 Assert.Empty(menu.FindAll(".ns-nav-nomatch"));
-            },
-            TimeSpan.FromSeconds(10));
+            });
     }
 
     /// <summary>Filtered to nothing, the app's entry is the ONE thing in the list — nothing above
@@ -124,8 +123,7 @@ public sealed class NsNavMenuSeamsTests : BunitContext, IAsyncLifetime
 
                 Assert.Equal("cuanto sale un multifocal", row.QuerySelector("button")!.TextContent);
                 Assert.Empty(menu.FindAll(".ns-nav-entry"));
-            },
-            TimeSpan.FromSeconds(10));
+            });
     }
 
     /// <summary>The mark the Enter policy reads: the row's own control is what the keystroke
@@ -140,8 +138,7 @@ public sealed class NsNavMenuSeamsTests : BunitContext, IAsyncLifetime
         await Type(menu, "sin coincidencias");
 
         menu.WaitForAssertion(
-            () => Assert.Single(menu.FindAll(".ns-nav-nomatch button")),
-            TimeSpan.FromSeconds(10));
+            () => Assert.Single(menu.FindAll(".ns-nav-nomatch button")));
     }
 
     /// <summary>An app that offers nothing for a question keeps today's empty list: the seam is
@@ -158,8 +155,7 @@ public sealed class NsNavMenuSeamsTests : BunitContext, IAsyncLifetime
             {
                 Assert.Empty(menu.FindAll(".ns-nav-entry"));
                 Assert.Empty(menu.FindAll(".ns-nav-nomatch"));
-            },
-            TimeSpan.FromSeconds(10));
+            });
     }
 
     /// <summary>Whitespace is not a question, and a box holding only whitespace is not a filter
@@ -179,8 +175,7 @@ public sealed class NsNavMenuSeamsTests : BunitContext, IAsyncLifetime
             {
                 Assert.Empty(menu.FindAll(".ns-nav-entry"));
                 Assert.Empty(menu.FindAll(".ns-nav-nomatch"));
-            },
-            TimeSpan.FromSeconds(10));
+            });
     }
 
     /// <summary>The other half of the same agreement: whatever text the row IS drawn with is a
@@ -196,8 +191,7 @@ public sealed class NsNavMenuSeamsTests : BunitContext, IAsyncLifetime
         var carried = string.Empty;
 
         menu.WaitForAssertion(
-            () => carried = menu.Find(".ns-nav-nomatch button").TextContent,
-            TimeSpan.FromSeconds(10));
+            () => carried = menu.Find(".ns-nav-nomatch button").TextContent);
 
         var region = new Companion();
 

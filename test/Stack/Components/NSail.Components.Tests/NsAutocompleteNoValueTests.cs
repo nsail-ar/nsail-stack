@@ -98,7 +98,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     // the cursor was asked back into the box, and no value was ever raised.
     void Spent(IRenderedComponent<SearchLookupHost> cut)
     {
-        cut.WaitForAssertion(() => Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty));
         Assert.Empty(cut.FindAll(Clear));
         Assert.Contains("ns-lookup-lazy", cut.Find(".ns-lookup-keys").ClassList);
         Assert.Null(cut.Find(".ns-lookup-keys").GetAttribute("data-ns-held"));
@@ -113,7 +113,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
         await Burst(cut, "7798123456789");
 
-        cut.WaitForAssertion(() => Assert.Equal([Frame], _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal([Frame], _picked));
         Spent(cut);
     }
 
@@ -125,11 +125,11 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" });
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
         await cut.FindAll(".mud-list-item")[1].ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Equal([Tan], _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal([Tan], _picked));
         Spent(cut);
     }
 
@@ -142,13 +142,13 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await input.FocusAsync(new FocusEventArgs());
         await input.InputAsync(new ChangeEventArgs { Value = "Vulk" });
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
         await input.KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
         await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
         await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
 
-        cut.WaitForAssertion(() => Assert.Equal([Tan], _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal([Tan], _picked));
         Spent(cut);
     }
 
@@ -160,11 +160,11 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" });
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-quick-add")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-quick-add")));
 
         await cut.Find(".ns-lookup-quick-add").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Equal([Case], _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal([Case], _picked));
         Spent(cut);
     }
 
@@ -178,11 +178,11 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
             await cut.Find("input").FocusAsync(new FocusEventArgs());
             await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" });
 
-            cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+            cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
             await cut.FindAll(".mud-list-item")[0].ClickAsync(new MouseEventArgs());
 
-            cut.WaitForAssertion(() => Assert.Equal(i + 1, _picked.Count), TimeSpan.FromSeconds(5));
+            cut.WaitForAssertion(() => Assert.Equal(i + 1, _picked.Count));
         }
 
         Assert.Equal([Black, Black], _picked);
@@ -195,11 +195,11 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         var cut = Mount(Gate);
 
         await Burst(cut, "7798123456789");
-        cut.WaitForAssertion(() => Assert.Single(_picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(_picked));
 
         await Burst(cut, "7790000000002");
 
-        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
         Spent(cut);
     }
 
@@ -211,11 +211,11 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         var cut = Mount(Gate);
 
         await Burst(cut, "7798123456789");
-        cut.WaitForAssertion(() => Assert.Single(_picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(_picked));
 
         await Burst(cut, "7798123456789" + "7790000000002", answered: "7790000000002");
 
-        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
         Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
         Spent(cut);
     }

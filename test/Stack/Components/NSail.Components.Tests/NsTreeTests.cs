@@ -232,6 +232,6 @@ public sealed class NsTreeTests : BunitContext
     {
         await cut.InvokeAsync(() => cut.Find(".mud-input-slot").Input(term));
 
-        cut.WaitForAssertion(() => Assert.Equal(shown, Shown(cut)), TimeSpan.FromSeconds(10));
+        cut.WaitForAssertion(() => Assert.Equal(shown, Shown(cut)));
     }
 }

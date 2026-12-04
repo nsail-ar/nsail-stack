@@ -359,7 +359,7 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   an image is that parameter, never a class or a `style=` — including on the row *around* the
   image, which would tint every sibling with it.
 - **`NsRemoteImage.Height` is a box the mark is fitted into, never stretched to** (`ns-mud.css`;
-  `NsPageFace`'s own logo is one, at a fixed 160px): the box is that height whichever branch
+  `NsPageFace`'s own logo is one, `NsSplash.MarkHeight` tall): the box is that height whichever branch
   draws — an SVG logo rides the `<img>` until the probe answers, and forever where there is no
   transport to probe with — and the mark keeps its own proportion inside it, by
   `preserveAspectRatio` when it is inlined and by `object-fit` when it is a file. A width
@@ -375,13 +375,19 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   `Alt=""` makes the svg decorative (`aria-hidden`), and an unset `Alt` leaves the served
   markup's own attributes.
   `NsSplash` draws its own markup rather than `NsRemoteImage`, fits the same artwork in the same
-  task that inlines it (one resize, not two). Its mark is drawn in a band of fixed height
-  (`NsSplash.MarkHeight`, the same number `NsPageFace` uses) and stands on its floor: a square mark
-  fills the band's height, a wide lockup the block's width at the height its ratio leaves, so the
-  mark's box is its artwork in both; its name and progress bar take the width its own script measures off the install's
-  name, so they read as one block with the mark.
+  task that inlines it (one resize, not two). **The splash is one block, the same in every app**:
+  a fixed width (`NsSplash.BlockWidth`, never the name's) centred on the screen, four rows with no
+  gap — the mark centred in a square region (`NsSplash.MarkHeight`, the side `NsPageFace` uses),
+  the name only when the brand has one, wrapping inside the block (a word longer than it breaks
+  rather than spilling past the bar), the accent bar the block's full width, and the muted
+  «Cargando N%» — all on one axis. No app carries its own markup or CSS for it: its host renders
+  `<NsSplash …/>` and nothing beside it. Every app whose host renders it pins the block with
+  `SplashBlockTests` in its browser suite, the same class in each: it reads the four rows' boxes on
+  a light and a dark ground, and fails when a row leaves the axis, a gap opens between rows, the bar
+  stops spanning the block, the name's box leaves the block or the block's width follows the
+  name.
   The first-frame `<picture>`/`<img>` and the inlined `<svg>` are all `display:block`, so no baseline
-  band sits under the mark and the swap moves nothing: the only space below it is the block's gap.
+  band sits under the mark and the swap moves nothing.
   A brand's dark mark (`DarkLogoUrl`) is the one it wears when its own painted ground is dark.
   `.ns-brand-column`'s 320px ceiling is the mark's alone: `NsPageFace`'s words are centered on
   the mark's axis and wrap at `.ns-page-face`'s reading measure, or a long message breaks

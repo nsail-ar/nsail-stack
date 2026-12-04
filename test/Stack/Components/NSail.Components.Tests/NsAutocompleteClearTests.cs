@@ -78,7 +78,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
         var cut = Mount(lazy, readOnly, disabled);
 
-        cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, cut.Find("input").GetAttribute("value")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, cut.Find("input").GetAttribute("value")));
 
         return cut;
     }
@@ -130,7 +130,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
         await cut.Find(Clear).ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value));
 
         Assert.Equal([Guid.Empty], _changes);
         Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty);
@@ -150,7 +150,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
         await Key(cut, "Escape");
 
-        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value));
 
         Assert.Single(_changes);
 
@@ -166,7 +166,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
         await cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-popover-open")));
 
         await Key(cut, "Escape");
 
@@ -188,7 +188,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
         await Leave(cut);
 
-        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value));
 
         Assert.Single(_changes);
 
@@ -213,7 +213,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-list-item")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-list-item")));
 
         if (byEnter)
         {
@@ -230,7 +230,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         await cut.Find("input").BlurAsync(new FocusEventArgs());
         await cut.Find("input").FocusOutAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, cut.Find("input").GetAttribute("value")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, cut.Find("input").GetAttribute("value")));
 
         Assert.Equal(Caja.Id, _value);
         Assert.Empty(_changes);
@@ -249,7 +249,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
         await Leave(cut);
 
-        cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, cut.Find("input").GetAttribute("value")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, cut.Find("input").GetAttribute("value")));
 
         Assert.Equal(Caja.Id, _value);
         Assert.Empty(_changes);
@@ -269,11 +269,11 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
             .Add(x => x.Value, _value)
             .Add(x => x.ValueChanged, value => _value = value));
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(Clear)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(Clear)));
 
         await cut.Find(Clear).ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value));
     }
 
     [Theory]
