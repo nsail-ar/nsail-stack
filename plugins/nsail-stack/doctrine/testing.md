@@ -281,8 +281,7 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   `bunit`-referencing project automatically, so there is no per-project opt-in gap). **A wait
   never passes its own timeout:** bUnit takes the site's over the default, so a `WaitFor*(…,
   TimeSpan.FromSeconds(5))` undercuts the CI ceiling and goes red on a loaded runner at five
-  seconds. A
-  contention repro — thousands of renders under oversubscribed CPU and a 2-core-pinned host —
+  seconds; `BunitWaitLeashTests` reads every test source and fails on one. A contention repro — thousands of renders under oversubscribed CPU and a 2-core-pinned host —
   never landed red: raising the ceiling again or adding a load harness buys nothing, and a
   CPU-saturating guard test would create the contention it guards against. A render (model
   swap → `StateHasChanged` → parameter propagation → the field's post-swap value comparison
