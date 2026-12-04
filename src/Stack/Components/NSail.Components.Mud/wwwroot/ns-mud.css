@@ -606,6 +606,21 @@
     }
 }
 
+/* The open row in column mode is a form, and a form row keeps its fields' tops flush (.ns-grid
+   is align-items: flex-start). The vendor's cell centres its content, so a cell stacking two
+   fields would drop every one-field neighbour by half the difference. Keyed on the cell's own
+   marker, so a row being read keeps the vendor's alignment; stacked (under 740px) the cell is
+   a flex column that the rule at .mud-sm-table already shapes. A cell with no field (the
+   confirm/cancel pair, a computed Total) stays centred on the fields' line, as the list
+   editor's actions do. A boolean control (ns-form-check, ns-record-state) is left centred too:
+   it draws no label gutter and no 40px box, and nothing in a table cell pays that offset
+   as .ns-grid does, so at the top it would float high beside its neighbours. */
+@container (min-width: 740px) {
+    .ns-table .mud-table-cell.ns-cell-editing:has(.mud-input-control:not(.ns-form-check, .ns-record-state)) {
+        vertical-align: top;
+    }
+}
+
 /* The grid's action column, sized by the column and never by the grid that mounts it.
    NsTh/NsTd mark it: it is the one column naming no field and carrying no label, which is
    already why it never hides.
