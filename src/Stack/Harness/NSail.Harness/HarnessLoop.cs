@@ -1015,12 +1015,14 @@ public sealed class HarnessLoop(
                 UnjudgedFixes = unjudged,
             };
             seen = BoardViews.Of(snapshot);
-            var limits = new Limits(o.Agents, o.Builds, o.Browsers);
+            var reading = jobs.Pressure.Read();
+            var limits = new Limits(o.Agents, o.Pressure.Turns(o.Builds, o.BuildNodes, leases.Held, reading), o.Browsers);
             leases.Limit = limits.Builds;
             var conditions = _workers.SelectMany(w => w.Options.When.Use.Select(u => o.Conditions[u]).Append(w.Options.When));
             var down = await Down(conditions.SelectMany(c => c.Reachable).Distinct(), stop);
             if (down.Count > 0) log.LogWarning("{Down} not answering: the workers that need it wait", string.Join(", ", down));
-            var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, _workers, PlannerOptionsOf(o), w => WhenHolds(w, o, down)), jobs.Pressure.Read(), o.Pressure);
+            var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, _workers, PlannerOptionsOf(o), w => WhenHolds(w, o, down)), reading, o.Pressure);
+            if (limits.Builds < o.Builds) plan = plan with { Notes = [.. plan.Notes, $"memory holds {limits.Builds} of {o.Builds} build turns here"] };
             _stalled = snapshot.Issues.Count(i => i.Has(Labels.Stalled));
             Unsettle(snapshot.Issues);
             Planned(plan.Items, started);

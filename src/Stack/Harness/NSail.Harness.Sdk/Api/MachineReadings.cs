@@ -20,6 +20,8 @@ public sealed class PressureView
 {
     public double? MemoryFull { get; init; }
     public double? CpuSome { get; init; }
+    public double? AvailableMb { get; init; }
+    public double? TotalMb { get; init; }
 }
 
 public sealed class QuotaReading

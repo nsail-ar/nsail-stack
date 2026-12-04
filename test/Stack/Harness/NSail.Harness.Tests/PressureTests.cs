@@ -6,8 +6,9 @@ using NSail.Harness.Planning;
 
 namespace NSail.Harness.Tests;
 
-// While the kernel reports the machine saturated no new job starts, of any kind, and the plan says
-// why; with no reading nothing is held.
+// While the kernel reports the machine saturated, or its memory available is under the floor, no new
+// job starts, of any kind, and the plan says why; with no reading nothing is held. The build turns are
+// what the machine's memory holds.
 public sealed class PressureTests : IDisposable
 {
     readonly string _root = Directory.CreateTempSubdirectory("pressure").FullName;
@@ -32,13 +33,13 @@ public sealed class PressureTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "memory"), "some avg10=40.00 avg60=35.10 avg300=20.00 total=1\nfull avg10=30.00 avg60=23.40 avg300=10.00 total=1\n");
         File.WriteAllText(Path.Combine(_root, "cpu"), "some avg10=90.00 avg60=81.00 avg300=70.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n");
 
-        Assert.Equal(new PressureReading(23.4, 81), new ProcPressure(_root).Read());
+        Assert.Equal(new PressureReading(23.4, 81), new ProcPressure(_root, Path.Combine(_root, "meminfo")).Read());
     }
 
     [Fact]
     public void AMachineWithNoPressureFilesReadsNothingAndHoldsNothing()
     {
-        var reading = new ProcPressure(Path.Combine(_root, "absent")).Read();
+        var reading = new ProcPressure(Path.Combine(_root, "absent"), Path.Combine(_root, "absent", "meminfo")).Read();
 
         Assert.Null(reading);
         var (plan, held) = HarnessLoop.Saturated(Work, reading, new PressureOptions());
@@ -82,5 +83,53 @@ public sealed class PressureTests : IDisposable
         Assert.Equal("memory full avg60 30.0 ≥ 30", o.Saturated(new PressureReading(30, 0)));
         Assert.Equal(10, new HarnessOptions().Pressure.MemoryFull);
         Assert.Equal(80, new HarnessOptions().Pressure.CpuSome);
+    }
+
+    [Fact]
+    public void TheMemoryIsReadInMegabytes()
+    {
+        File.WriteAllText(Path.Combine(_root, "meminfo"), "MemTotal:       32768000 kB\nMemFree:         1024000 kB\nMemAvailable:    8192000 kB\nSwapTotal:      16777216 kB\n");
+
+        Assert.Equal(new PressureReading(null, null, 8000, 32000), new ProcPressure(Path.Combine(_root, "absent"), Path.Combine(_root, "meminfo")).Read());
+    }
+
+    [Fact]
+    public void UnderTheMemoryFloorNothingStarts()
+    {
+        var o = new PressureOptions();
+
+        var (plan, held) = HarnessLoop.Saturated(Work, new PressureReading(0, 0, 3500, 32000), o);
+
+        Assert.True(held);
+        Assert.Contains("machine saturated (memory available MB 3500 < 4096) — no new job starts", plan.Notes);
+        Assert.Null(o.Saturated(new PressureReading(0, 0, 4096, 32000)));
+    }
+
+    // A build takes NodeMb at each of its nodes: a machine grants the turns its memory beyond the floor
+    // holds, never fewer than one nor more than Builds.
+    [Theory]
+    [InlineData(16384, 4, 1)]
+    [InlineData(32000, 4, 2)]
+    [InlineData(32000, 2, 3)]
+    [InlineData(32000, 1, 3)]
+    [InlineData(49152, 2, 3)]
+    [InlineData(4096, 4, 1)]
+    public void TheBuildTurnsAreWhatTheMemoryHolds(double totalMb, int nodes, int turns)
+    {
+        Assert.Equal(turns, new PressureOptions().Turns(3, nodes, 0, new PressureReading(0, 0, totalMb, totalMb)));
+    }
+
+    // Under the floor no turn is granted beyond those held, and one always is, so a lane is never stuck.
+    [Fact]
+    public void UnderTheFloorTheTurnsHeldAreTheLimit()
+    {
+        var o = new PressureOptions();
+        var low = new PressureReading(0, 0, 2048, 49152);
+
+        Assert.Equal(2, o.Turns(3, 2, 2, low));
+        Assert.Equal(1, o.Turns(3, 2, 0, low));
+        Assert.Equal(3, o.Turns(3, 2, 0, null));
+        Assert.Equal(4096, new HarnessOptions().Pressure.MemoryFloorMb);
+        Assert.Equal(3072, new HarnessOptions().Pressure.NodeMb);
     }
 }
