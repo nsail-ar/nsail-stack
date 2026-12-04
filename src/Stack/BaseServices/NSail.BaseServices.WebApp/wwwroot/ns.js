@@ -404,6 +404,15 @@
         keys.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, repeat: joins, bubbles: true }));
 
         keys.nsTypedAt = letter ? performance.now() : undefined;
+
+        if (letter) {
+            const answered = keys.nsTypedAt;
+
+            setTimeout(() => {
+                if (keys.nsTypedAt === answered)
+                    keys.nsTypedAt = performance.now();
+            });
+        }
     }
 
     document.addEventListener("keydown", onSelectTyped, true);
