@@ -220,6 +220,82 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         Spent(cut);
     }
 
+    // nsail#5100: a reader scans faster than the search answers. Each code's Enter lands while its
+    // search is still out, and the browser reports the next code typed onto the one before it.
+    async Task Scans(IRenderedComponent<SearchLookupHost> cut, params string[] codes)
+    {
+        var box = string.Empty;
+        var entered = new List<Task>();
+
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+
+        foreach (var code in codes)
+        {
+            box += code;
+
+            // Found and raised in one dispatch: the render each key causes replaces the handlers.
+            await cut.InvokeAsync(() =>
+            {
+                _ = cut.Find("input").InputAsync(new ChangeEventArgs { Value = box });
+
+                entered.Add(cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+            });
+        }
+
+        foreach (var code in codes)
+        {
+            Held(code).TrySetResult();
+        }
+
+        await Task.WhenAll(entered);
+    }
+
+    [Fact]
+    public async Task AnEnterWhoseSearchIsStillOutEndsItsEntry()
+    {
+        var cut = Mount(Gate);
+
+        await Scans(cut, "7798123456789", "7790000000002");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
+        Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
+        Spent(cut);
+    }
+
+    [Fact]
+    public async Task EachLineOfAnInsertedTextIsAnEntry()
+    {
+        var cut = Mount(Gate);
+        var input = cut.Find("input");
+
+        await input.FocusAsync(new FocusEventArgs());
+
+        _ = input.InputAsync(new ChangeEventArgs { Value = "7798123456789\n7790000000002" });
+
+        Held("7798123456789").TrySetResult();
+        Held("7790000000002").TrySetResult();
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
+        Assert.All(cut.Instance.Asked, term => Assert.DoesNotContain('\n', term ?? string.Empty));
+        Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
+        Spent(cut);
+    }
+
+    [Theory]
+    [InlineData("0000000000000")]
+    [InlineData("Vulk")]
+    public async Task AnEntryWithNoOneAnswerIsNotHandedAndDoesNotMerge(string unknown)
+    {
+        var cut = Mount(Gate);
+
+        await Scans(cut, "7798123456789", unknown, "7790000000002");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
+        Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Length > unknown.Length && term.Contains(unknown, StringComparison.Ordinal));
+        Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Length > 13 && term.All(char.IsDigit));
+        Spent(cut);
+    }
+
     Task Gate(string? term)
     {
         return Held(term).Task;
