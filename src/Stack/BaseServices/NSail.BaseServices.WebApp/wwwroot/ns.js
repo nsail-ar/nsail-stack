@@ -373,10 +373,11 @@
     // and is handed instead to the span NsSelect wraps around the select -- outside the
     // interceptor, inside Blazor's own delegation. Space stays the vendor's: it opens the list.
     //
-    // The pause that starts a new prefix is measured here, between the keys' own timestamps: the
-    // field answers a key only once the thread is free, and the first letter typed in a closed box
-    // renders the whole list, so a clock read there splits one word in two. The span hears a key
-    // that joins the prefix as a repeat. The interval is the WAI-ARIA select-only example's.
+    // The pause that starts a new prefix is measured here, from the moment the field finished
+    // answering the last letter to the next key's own timestamp: the first letter typed in a closed
+    // box renders the whole list before the dispatch returns, and a key typed meanwhile waits for
+    // it, so a clock read when the field answers splits one word in two. The span hears a key that
+    // joins the prefix as a repeat. The interval is the WAI-ARIA select-only example's.
     const selectTypingPause = 500;
 
     function onSelectTyped(e) {
@@ -399,10 +400,10 @@
         const letter = e.key.length === 1;
         const joins = letter && keys.nsTypedAt !== undefined && e.timeStamp - keys.nsTypedAt <= selectTypingPause;
 
-        keys.nsTypedAt = letter ? e.timeStamp : undefined;
-
         e.stopPropagation();
         keys.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, repeat: joins, bubbles: true }));
+
+        keys.nsTypedAt = letter ? performance.now() : undefined;
     }
 
     document.addEventListener("keydown", onSelectTyped, true);
