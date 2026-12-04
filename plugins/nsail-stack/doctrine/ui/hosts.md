@@ -323,6 +323,11 @@ are asked in that same breath, for the reason and through the walk the list's ar
   than going. It is the seam's, not a screen's: `NsTd` marks the cells of that one row
   (`ns-cell-editing`) and `ns-mud.css` shapes them, so no editor lays its own row out and every
   stacked editor reads the same way (cases).
+- **In column mode (container of 740px and up), the open row's cells align to the top.** The open
+  row is a form, and a form row keeps its fields' tops flush: the vendor's cell centres its
+  content, so a cell holding two stacked fields would drop its one-field neighbours by half the
+  difference. `ns-mud.css` keys it on `ns-cell-editing`, so rows being read keep the vendor's
+  alignment and no kit needs a class or an alignment on `NsTd`.
 - **A growing lookup's cell asks for its width floor from `md` up and for nothing below it.** The
   floor is column arithmetic, and below `md` one number cannot tell rows apart: one row has slack
   where another is already past its table. Between 740px and `md` the open row seats its fields

@@ -606,6 +606,17 @@
     }
 }
 
+/* The open row in column mode is a form, and a form row keeps its fields' tops flush (.ns-grid
+   is align-items: flex-start). The vendor's cell centres its content, so a cell stacking two
+   fields would drop every one-field neighbour by half the difference. Keyed on the cell's own
+   marker, so a row being read keeps the vendor's alignment; stacked (under 740px) the cell is
+   a flex column that the rule at .mud-sm-table already shapes. */
+@container (min-width: 740px) {
+    .ns-table .mud-table-cell.ns-cell-editing {
+        vertical-align: top;
+    }
+}
+
 /* The grid's action column, sized by the column and never by the grid that mounts it.
    NsTh/NsTd mark it: it is the one column naming no field and carrying no label, which is
    already why it never hides.
