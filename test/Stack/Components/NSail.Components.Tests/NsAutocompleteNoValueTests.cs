@@ -221,8 +221,10 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     }
 
     // nsail#5100: a reader scans faster than the search answers. Each code's Enter lands while its
-    // search is still out, and the browser reports the next code typed onto the one before it.
-    async Task Scans(IRenderedComponent<SearchLookupHost> cut, params string[] codes)
+    // search is still out, and the browser reports the next code typed onto the one before it. The
+    // Enters are returned, not awaited: one whose entry ran into the next waits on a search for the
+    // joined text that is never answered, and the picks are what says so.
+    async Task<Task> Scans(IRenderedComponent<SearchLookupHost> cut, params string[] codes)
     {
         var box = string.Empty;
         var entered = new List<Task>();
@@ -247,7 +249,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
             Held(code).TrySetResult();
         }
 
-        await Task.WhenAll(entered);
+        return Task.WhenAll(entered);
     }
 
     [Fact]
@@ -255,9 +257,10 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     {
         var cut = Mount(Gate);
 
-        await Scans(cut, "7798123456789", "7790000000002");
+        var entered = await Scans(cut, "7798123456789", "7790000000002");
 
         cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
+        await entered;
         Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
         Spent(cut);
     }
@@ -288,9 +291,10 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     {
         var cut = Mount(Gate);
 
-        await Scans(cut, "7798123456789", unknown, "7790000000002");
+        var entered = await Scans(cut, "7798123456789", unknown, "7790000000002");
 
         cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
+        await entered;
         Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Length > unknown.Length && term.Contains(unknown, StringComparison.Ordinal));
         Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Length > 13 && term.All(char.IsDigit));
         Spent(cut);
