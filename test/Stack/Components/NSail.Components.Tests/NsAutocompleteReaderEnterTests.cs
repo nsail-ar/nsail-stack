@@ -386,22 +386,33 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     /// search opens by cancelling what it finds running). A cancelled ask filed no answer, so what
     /// it hands back is the list of an older term: read as this key's answer it takes nothing on
     /// the very code it was resolving, or — in a box used once already — the article of the term
-    /// before it. The answer is the one the search that cancelled ours is bringing.</summary>
+    /// before it. The answer is the one the search that cancelled ours is bringing. The interval
+    /// is wound by hand, so the key lands before it by a step this case takes: left to the real
+    /// clock, a loaded runner let the vendor ask first, and the key then had a search to wait on
+    /// and asked nothing of its own (preflight.md, 8).</summary>
     [Fact]
     public async Task AnEnterWhoseOwnSearchTheVendorCancelsReadsTheAnswerThatCancelledIt()
     {
+        var clock = new HandWoundClock();
+
+        Services.AddSingleton<TimeProvider>(clock);
+
         var cut = Mount();
 
         var input = cut.Find("input");
 
         await input.FocusAsync(new FocusEventArgs());
 
-        _ = input.InputAsync(new ChangeEventArgs { Value = "7798123456789" });
+        await input.InputAsync(new ChangeEventArgs { Value = "7798123456789" });
 
         var entered = input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
-        // Two asks for the one text: the key's own, pressed before the interval, and the vendor's
-        // debounced one over it — the ask that cancels the first.
+        // The clock has not moved, so the one ask out is the key's own.
+        cut.WaitForAssertion(() => Assert.Equal(["7798123456789"], cut.Instance.Asked));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        // The vendor's debounced ask for the same text, over the key's — the ask that cancels it.
         cut.WaitForAssertion(
             () => Assert.Equal(["7798123456789", "7798123456789"], cut.Instance.Asked));
 
