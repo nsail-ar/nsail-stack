@@ -27,7 +27,7 @@ public static class WorkerTypes
 {
     // The columns a story with an open PR may stand in while the PR is worked: a Merged story's
     // second PR (a pin, a follow-up) is still read and rounded.
-    const string PrStages = $"{Stages.Ready}|{Stages.InProgress}|{Stages.Analyze}|{Stages.Merged}";
+    const string PrStages = $"{Stages.Ready}|{Stages.InProgress}|{Stages.Review}|{Stages.Analyze}|{Stages.Merged}";
 
     // The holds a story waits under for someone's word; locks (a job's own labels) are the engine's.
     static readonly List<string> Holds = ["!ruling", "!stalled", "!blocked", "!hand", "!unwalkable"];
@@ -87,8 +87,9 @@ public static class WorkerTypes
                 ["Split"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
                 ["Elsewhere"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
             }, Minutes: 45),
-        // Started: a builder took it. Opened, Pushed: the gate decides what follows. Answered: the builder
-        // answered its review's findings in words, with nothing to push, and the same head is read again. Ruling: the builder's
+        // Started: a builder took it. Opened, Pushed: to Review, where the gate decides what follows. Answered:
+        // the builder answered its review's findings in words, with nothing to push: to Review, where the
+        // same head is read again. Ruling: the builder's
         // question waits for a hand's word. Reanalyze: a release red's question, a change that has to land
         // in another repository first, or the builder's word that main already carries the story's work,
         // which goes to the analyst with no hold. HandedOff: the next voyage takes it. Walled: something
@@ -102,6 +103,9 @@ public static class WorkerTypes
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 ["Started"] = [MoveTo(Stages.InProgress)],
+                ["Opened"] = [MoveTo(Stages.Review)],
+                ["Pushed"] = [MoveTo(Stages.Review)],
+                ["Answered"] = [MoveTo(Stages.Review)],
                 ["Ruling"] = [Add(Labels.Ruling), MoveTo(Stages.Analyze)],
                 ["Reanalyze"] = [MoveTo(Stages.Analyze)],
                 ["HandedOff"] = [MoveTo(Stages.Ready)],

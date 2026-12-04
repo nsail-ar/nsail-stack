@@ -163,7 +163,7 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Equal("acme/app", sent.Repository);
         Assert.Equal(board.ReadAt, sent.ReadAt);
         Assert.Equal(
-            [new("Backlog", 2), new("Analyze", 0), new("Ready", 1), new("In-Progress", 2), new("Merged", 0), new("Released", 0), new("QA", 1)],
+            [new("Backlog", 2), new("Analyze", 0), new("Ready", 1), new("In-Progress", 2), new("Review", 0), new("Merged", 0), new("Released", 0), new("QA", 1)],
             sent.Stages);
     }
 
