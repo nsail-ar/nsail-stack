@@ -53,6 +53,16 @@ public sealed class NsSplashTests : BunitContext
     }
 
     [Fact]
+    public void TheInlinedMarkIsFittedToItsArtworkAndKeepsItsRatio()
+    {
+        var cut = Render<NsSplash>(p => p.Add(c => c.LogoUrl, "api/branding/logo"));
+        var script = cut.Find("script").TextContent;
+
+        Assert.Contains("window.nsapp.fitMark(root);", script, StringComparison.Ordinal);
+        Assert.Contains("root.setAttribute(\"preserveAspectRatio\", \"xMidYMid meet\");", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheMarkIsDrawnInASquareRegionCentredOnTheAxis()
     {
         var cut = Render<NsSplash>(p => p.Add(c => c.LogoUrl, "api/branding/logo"));

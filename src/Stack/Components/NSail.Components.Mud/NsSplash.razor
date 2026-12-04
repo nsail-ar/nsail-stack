@@ -16,7 +16,8 @@
 
        #8a8782 below is the CSS fallback for --mud-palette-primary, painted only until
        MudThemeProvider sets the real variable -- a WASM boot's very first frame has no theme yet.
-       It matches NsTheme's own Neutral() grey, never a brand's colour. *@
+       It matches NsTheme's own Neutral() grey (NsSetupBrandTests.NeutralDark), never a brand's
+       colour. *@
     <div id="ns-splash-block" class="d-flex flex-column align-center" style="width:@(BlockWidth)px; max-width:100%;">
         @if (LogoUrl is not null)
         {
@@ -180,6 +181,9 @@
 
                 // The square region is the box: the artwork is fitted inside it by its own
                 // viewBox (meet), centred, so a wide lockup and a square mark share one footprint.
+                // The file's own preserveAspectRatio is overridden: "none" would stretch the
+                // mark to the square.
+                root.setAttribute("preserveAspectRatio", "xMidYMid meet");
                 root.style.width = "100%";
                 root.style.height = "100%";
                 root.style.flex = "none";

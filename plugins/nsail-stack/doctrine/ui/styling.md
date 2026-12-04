@@ -359,7 +359,7 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   an image is that parameter, never a class or a `style=` — including on the row *around* the
   image, which would tint every sibling with it.
 - **`NsRemoteImage.Height` is a box the mark is fitted into, never stretched to** (`ns-mud.css`;
-  `NsPageFace`'s own logo is one, at a fixed 160px): the box is that height whichever branch
+  `NsPageFace`'s own logo is one, `NsSplash.MarkHeight` tall): the box is that height whichever branch
   draws — an SVG logo rides the `<img>` until the probe answers, and forever where there is no
   transport to probe with — and the mark keeps its own proportion inside it, by
   `preserveAspectRatio` when it is inlined and by `object-fit` when it is a file. A width
