@@ -466,9 +466,9 @@ provider drops the system column itself, so `InitialCreate` keeps every
 `xmin = table.Column<uint>(type: "xid", rowVersion: true, …)` the differ writes.
 
 **The model snapshot is one shared generated file.** Two schema stories landing together
-conflict in `OpticalDbContextModelSnapshot.cs`; the resolution is never a manual merge of
-generated code: pull-rebase, **remove your migration, re-add it on top** of what landed. Schema
-stories still sequence softly through Cap, to keep the re-scaffold rare.
+conflict in the app's `{App}DbContextModelSnapshot.cs`; the resolution is never a manual merge
+of generated code: pull-rebase, **remove your migration, re-add it on top** of what landed. Who
+keeps two schema stories apart is the consuming repository's operating model, not the Stack's.
 
 **A kit entity change migrates every composing product in the same story.** A migration
 generated for one product leaves every other product composing that kit with a model that no
