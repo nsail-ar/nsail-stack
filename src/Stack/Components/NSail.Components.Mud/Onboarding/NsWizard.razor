@@ -16,6 +16,14 @@
 {
     <NsFullLayout>
         <Menu>
+            @if (Brand is not null)
+            {
+                @* NsNavMenu's own brand row, so the logo sits where a main layout's does and
+                   centres on the same title row; the drawer carries it into the mobile sheet. *@
+                <div class="d-flex align-center gap-2 ns-nav-brand ns-wizard-brand">
+                    @Brand
+                </div>
+            }
             <div class="ns-wizard-rail">
                 @for (var position = 0; position < wizard.Steps.Count; position++)
                 {
@@ -92,6 +100,11 @@
     /// page derives it from its own title — nothing here invents wording.</summary>
     [Parameter]
     public string? Heading { get; set; }
+
+    /// <summary>The install's own name and logo, at the head of the rail — the fragment a host
+    /// passes NsNavMenu's Brand. Absent draws no brand row.</summary>
+    [Parameter]
+    public RenderFragment? Brand { get; set; }
 
     protected override async Task OnParametersSetAsync()
     {
