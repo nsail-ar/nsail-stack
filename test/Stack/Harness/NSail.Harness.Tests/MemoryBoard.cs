@@ -125,7 +125,7 @@ sealed class MemoryBoard : IBoard
 
     public Task Comment(int story, string body)
     {
-        Cards[story].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, body, "harness"));
+        Cards[story].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, body, "harness", Cards[story].Comments.Count + 1));
         return Task.CompletedTask;
     }
 
