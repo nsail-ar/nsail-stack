@@ -155,6 +155,7 @@ public sealed class Worker
                 if (w.Integration) yield return $"{where}: Packages and no Integration — a check ships nothing";
                 if (w.Suite is null || !string.IsNullOrWhiteSpace(w.Command)) yield return $"{where}: Packages are packed from the build its Suite ran on the repository's builder: a Suite, and no Command";
                 if (home is { Build: null }) yield return $"{where}: Packages are packed by the repository's Build, and it names none";
+                if (packages.Npm.Count > 0 && home?.Build is { Npm.Count: 0 }) yield return $"{where}: Packages:Npm builds its workspaces on the node_modules the suite installs, and the repository's Build names no Npm";
                 if (!string.IsNullOrWhiteSpace(o.Registry.TokenFile) && string.IsNullOrWhiteSpace(o.Registry.User))
                     yield return $"{where}: Packages are pushed with Harness:Registry's token, whose TokenFile needs a User beside it";
             }

@@ -200,13 +200,14 @@ the files it leaves.
     `Suite` (never a `Command`) builds and tests at the version — always a patch past its newest tag, whatever the
     commits, so the line its pins read stays `0.1.N` — `Pack` is packed from that build (`dotnet pack
     --no-build`), each `Npm` workspace folder is set to the version (a dependency one already declares on another moves
-    with it) and built and packed, the `.nupkg` files are pushed to `Feed` (a refusal or a failed request is the cut's red) over the NuGet protocol from the harness's
+    with it) and built and packed on the `node_modules` the suite installed (so the repository's `Build` names an `Npm`), the `.nupkg` files are pushed to `Feed` (its service index read once; a refusal or a failed request is the cut's red) over the NuGet protocol from the harness's
     process with the registry's token in a request header, and the sha is tagged and the release's page published
     with every package (the symbol packages too) attached, so a later push to a public shelf ships the files the suite tested. Its red fails the
     cut and ships nothing. Its `Repository` names the repository it cuts when that is not the default one, and
     `TagPrefix` the tags' prefix (by default `{product}/`; empty tags the version alone). A cut of another repository
-    whose `Pin` has a `Branch` opens the PR that moves the default repository's pin to its tag (`HarnessTexts.PinPr`),
-    once, and closes an older open one in its favour; it lights no andon. A Test walks one story with its seat in a fresh browser
+    whose `Pin` has a `Branch` opens the PR that moves the default repository's pin to its tag (`HarnessTexts.PinPr`,
+    with `PinStory` naming the `{key}#{n}` of the released commit's subject, the story `PinBumps` reads),
+    once, and closes an older open one in its favour (`PinSuperseded`); it lights no andon. A Test walks one story with its seat in a fresh browser
     (its `Mcp` servers; `Tools` adds what the walker may call): the harness lays down the story, its
     PRs, and which build each of `Products` runs — the build its tenant serves, the tag `Live.Tag` plus the value
     of its `Live.Header` on `Live.Url` (the tenant's own address when it names none) — or the commit itself when the

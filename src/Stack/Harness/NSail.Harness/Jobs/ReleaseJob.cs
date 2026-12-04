@@ -424,7 +424,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             return $"its packages are pushed and the sha tagged, but the release's page was not published whole: {e.Message}";
         }
         await w.WriteLineAsync($"published {tag} at {sha[..8]}: {attached.Count} file(s) on its page");
-        return await OpenPin(version, w, ct);
+        return await OpenPin(version, sha, dir, w, ct);
     }
 
     // The npm commands that pack the workspaces, in order: each one built, then all packed into the folder.
@@ -459,8 +459,9 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 
     // The PR that moves the default repository's pin to this release (RepositoryOptions.Pin with a
     // Branch), opened once; an older one still open is closed in its favour. A pin already at or past
-    // the version opens nothing. Null when it is open or nothing was due; else what failed.
-    async Task<string?> OpenPin(string version, TextWriter w, CancellationToken ct)
+    // the version opens nothing. Its body names the story the released commit's subject names, the
+    // one PinBumps sends a red pin's adaptation from. Null when it is open or nothing was due; else what failed.
+    async Task<string?> OpenPin(string version, string sha, string dir, TextWriter w, CancellationToken ct)
     {
         if (ctx.Repos.IsDefault(Repo.Name) || ctx.Repos.OptionsOf(Repo).Pin is not { Branch: { } head } pin) return null;
         var home = ctx.Repo;
@@ -479,8 +480,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             var name = ctx.Repos.OptionsOf(Repo).BranchPrefix;
             var moved = text[..m.Groups[1].Index] + version + text[(m.Groups[1].Index + m.Groups[1].Length)..];
             await home.Commit(branch, pin.File, moved, $"{name}: {reference}", ct);
-            var pr = await home.CreatePr(branch, $"{name}: {reference}",
-                HarnessTexts.Fill(ctx.Texts.PinPr, ("repo", Repo.Name), ("ref", reference), ("from", at), ("version", version)) + $"\n\n{ctx.Texts.Signature}", ct);
+            var body = HarnessTexts.Fill(ctx.Texts.PinPr, ("repo", Repo.Name), ("ref", reference), ("from", at), ("version", version));
+            if (PinBumps.StoryOf(await Shell.GitOut(dir, "log", "-1", "--format=%s", sha), ctx.Names.Key) is { } story)
+            {
+                body += "\n\n" + HarnessTexts.Fill(ctx.Texts.PinStory, ("story", $"{ctx.Names.Key}#{story}"));
+            }
+            var pr = await home.CreatePr(branch, $"{name}: {reference}", $"{body}\n\n{ctx.Texts.Signature}", ct);
             await w.WriteLineAsync($"opened PR #{pr}: the pin from {at} to {version}");
             foreach (var older in await home.OpenPrs(ct))
             {

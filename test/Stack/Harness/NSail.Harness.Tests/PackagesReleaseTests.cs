@@ -91,6 +91,21 @@ public class PackagesReleaseTests
         Directory.Delete(Path.GetDirectoryName(file)!, true);
     }
 
+    // The service index is read once a feed, an answer that names no publish address too.
+    [Fact]
+    public async Task TheServiceIndexIsReadOnce()
+    {
+        var file = Path.Combine(Directory.CreateTempSubdirectory("push-").FullName, "Acme.Stack.0.2.0.nupkg");
+        await File.WriteAllBytesAsync(file, [1]);
+        var bare = new Feed(HttpStatusCode.Created, """{ "version": "3.0.0", "resources": [] }""");
+        var feed = new NuGetFeed(new HttpClient(bare), "https://feed.example/index.json", "acme-bot", "s3cret");
+
+        Assert.Equal("https://feed.example/index.json names no PackagePublish/2.0.0", await feed.Push(file));
+        Assert.Equal("https://feed.example/index.json names no PackagePublish/2.0.0", await feed.Push(file));
+        Assert.Single(bare.Seen);
+        Directory.Delete(Path.GetDirectoryName(file)!, true);
+    }
+
     // A feed that cannot be reached is the cut's red, not an exception out of it.
     [Fact]
     public async Task AFeedThatFailsToAnswerRefusesInsteadOfThrowing()
@@ -119,7 +134,8 @@ public class PackagesReleaseTests
 
     // The Stack's cut from its own checkout: `0.1.N` past the newest `v` tag whatever the commits, the
     // NuGet packages pushed, `v{version}` tagged on the remote, the page carrying every package, the
-    // pin's PR opened in the default repository over an older one — and a line in the log for each.
+    // pin's PR opened in the default repository over an older one, naming the released story — and a
+    // line in the log for each.
     [Fact]
     public async Task TheStacksCutShipsItsLineAndMovesThePin()
     {
@@ -134,7 +150,7 @@ public class PackagesReleaseTests
             await Shell.Git(dir, "tag", "v0.1.1774");
             await Shell.Git(dir, "tag", "v0.1.1775");
             await Shell.Git(dir, "tag", "optical/v0.130.0");
-            await Shell.Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "feat(harness): a pinned header");
+            await Shell.Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "app#12: feat(harness): a pinned header");
             await Shell.Git(dir, "push", "-q", "origin", "HEAD:main");
             var sha = (await Shell.GitOut(dir, "rev-parse", "HEAD")).Trim();
 
@@ -203,6 +219,8 @@ public class PackagesReleaseTests
             Assert.Equal([.. packed.Concat(tarballs).Select(f => ("v0.1.1776", f))], stack.Attached.OrderBy(a => a.File, StringComparer.Ordinal));
             var opened = Assert.Single(home.Opened);
             Assert.Equal("stack/v0.1.1776", opened.Branch);
+            Assert.Contains("Story: app#12.", opened.Body);
+            Assert.Equal(12, PinBumps.StoryOf(opened.Body, "app"));
             Assert.Equal(("stack/v0.1.1776", "Directory.Build.props", "<Project><StackVersion>0.1.1776</StackVersion></Project>"), Assert.Single(home.Committed));
             Assert.Equal(7, Assert.Single(home.Closed).Pr);
             var lines = log.ToString();
@@ -258,7 +276,7 @@ public class PackagesReleaseTests
         }
     }
 
-    sealed class Feed(HttpStatusCode answer) : HttpMessageHandler
+    sealed class Feed(HttpStatusCode answer, string index = """{ "version": "3.0.0", "resources": [ { "@id": "https://feed.example/push", "@type": "PackagePublish/2.0.0" } ] }""") : HttpMessageHandler
     {
         public List<(HttpMethod Method, string Uri, string? Key, string? Auth)> Seen { get; } = [];
 
@@ -266,7 +284,7 @@ public class PackagesReleaseTests
         {
             Seen.Add((request.Method, request.RequestUri!.ToString(), request.Headers.TryGetValues("X-NuGet-ApiKey", out var keys) ? keys.Single() : null, request.Headers.Authorization?.ToString()));
             var (status, body) = request.Method == HttpMethod.Get
-                ? (HttpStatusCode.OK, """{ "version": "3.0.0", "resources": [ { "@id": "https://feed.example/push", "@type": "PackagePublish/2.0.0" } ] }""")
+                ? (HttpStatusCode.OK, index)
                 : (answer, answer == HttpStatusCode.Forbidden ? "no write" : "");
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
         }

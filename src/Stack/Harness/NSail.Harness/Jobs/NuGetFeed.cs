@@ -17,6 +17,7 @@ public sealed class NuGetFeed(HttpClient http, string index, string user, string
     const string PublishResource = "PackagePublish/2.0.0";
 
     string? _publish;
+    bool _read;
 
     // Null when the feed holds the package; else what refused it.
     public async Task<string?> Push(string file, CancellationToken ct = default)
@@ -34,8 +35,12 @@ public sealed class NuGetFeed(HttpClient http, string index, string user, string
 
     async Task<string?> Send(string file, CancellationToken ct)
     {
-        var at = _publish ??= await PublishAddress(ct);
-        if (at is null) return $"{index} names no {PublishResource}";
+        if (!_read)
+        {
+            _publish = await PublishAddress(ct);
+            _read = true;
+        }
+        if (_publish is not { } at) return $"{index} names no {PublishResource}";
         using var form = new MultipartFormDataContent();
         var package = new StreamContent(File.OpenRead(file));
         package.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");

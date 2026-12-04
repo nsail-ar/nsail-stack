@@ -106,7 +106,7 @@ public class WorkerOptionsTests
     [Fact]
     public void PackagesArePackedFromTheSuitesBuild()
     {
-        var worker = Assert.Single(Worker.Compile(Bind([.. Stack, ("Workers:s:Packages:Npm:0", "src/ui")])));
+        var worker = Assert.Single(Worker.Compile(Bind([.. Stack, ("Workers:s:Packages:Npm:0", "src/ui"), ("Repositories:1:Build:Npm:0", "build")])));
         Assert.Equal(("acme/stack", "", "src/ui"), (worker.Options.Repository, worker.Options.TagPrefixOf("Stack"), Assert.Single(worker.Options.Packages!.Npm)));
         Assert.Equal("web/", new WorkerOptions().TagPrefixOf("Web"));
 
@@ -118,6 +118,7 @@ public class WorkerOptionsTests
         Assert.Contains("Packages are packed by the repository's Build", Problem([.. Stack.Where(s => s.Item1 != "Repositories:1:Build:Solution")]));
         Assert.Contains("an Image or Packages, one of them", Problem([.. Stack, ("Workers:s:Workflow", "release.yml"), ("Workers:s:Image:Project", "p.csproj"), ("Workers:s:Image:Dockerfile", "Dockerfile"), ("Workers:s:Image:Name", "registry.example/acme/stack")]));
         Assert.Contains("TokenFile needs a User", Problem([.. Stack, ("Registry:TokenFile", "/run/keys/registry")]));
+        Assert.Contains("the repository's Build names no Npm", Problem([.. Stack, ("Workers:s:Packages:Npm:0", "src/ui")]));
     }
 
     [Fact]
