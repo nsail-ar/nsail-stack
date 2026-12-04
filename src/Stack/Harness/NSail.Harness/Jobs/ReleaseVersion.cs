@@ -7,7 +7,9 @@ using System.Text.RegularExpressions;
 namespace NSail.Harness.Jobs;
 
 // The version a product's cut ships, never typed: the first is 0.1.0; after that a `feat` among the
-// commits that reach the product since its newest tag is a minor, anything else a patch. A number is
+// commits that reach the product since its newest tag is a minor, anything else a patch. A packages
+// cut keeps its line instead: always the patch, whatever the commits, because the consumers that pin
+// it read one `0.1.N` line (WorkerOptions.Packages). A number is
 // claimed by a tag or by a version the board holds (one whose tag was deleted too), and a claimed
 // number is walked past: a version names one build for good. A tag is `{prefix}v{version}`, the
 // prefix `{product}/` for a product (WorkerOptions.TagPrefix), empty for a repository that releases
@@ -30,18 +32,19 @@ public static partial class ReleaseVersion
 
     // The version that follows the tag for these commit subjects, claims aside. A story's commit is
     // titled `{key}#{n}: {type}: ...`, so the story's name comes off before the type is read.
-    public static string After(string prefix, string? last, IEnumerable<string> subjects, string key)
+    public static string After(string prefix, string? last, IEnumerable<string> subjects, string key, bool patches = false)
     {
         if (last is null || NumbersOf(prefix, last) is not { } n) return First;
+        if (patches) return Format(n.Major, n.Minor, n.Patch + 1);
         var story = new Regex($"^{Regex.Escape(key)}#[0-9]+: ", RegexOptions.CultureInvariant);
         var minor = subjects.Any(s => Feature().IsMatch(story.Replace(s, "")));
         return minor ? Format(n.Major, n.Minor + 1, 0) : Format(n.Major, n.Minor, n.Patch + 1);
     }
 
     // The version to cut: the one that follows the newest tag, or the first one after it nobody claims.
-    public static Task<string> Next(string prefix, IReadOnlyCollection<string> tags, IEnumerable<string> subjects, string key, Func<string, Task<bool>> held)
+    public static Task<string> Next(string prefix, IReadOnlyCollection<string> tags, IEnumerable<string> subjects, string key, Func<string, Task<bool>> held, bool patches = false)
     {
-        return Unclaimed(prefix, After(prefix, Last(prefix, tags), subjects, key), tags, held);
+        return Unclaimed(prefix, After(prefix, Last(prefix, tags), subjects, key, patches), tags, held);
     }
 
     // The version, its patch raised while a tag or the board (`held`, asked by the version's tag

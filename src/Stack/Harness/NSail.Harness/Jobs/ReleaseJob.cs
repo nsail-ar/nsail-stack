@@ -53,7 +53,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     Workspace Workspace => ctx.WorkspaceOf(Repo);
     IBuilder? Builder => ctx.BuilderOf(Repo);
 
-    static readonly HttpClient Feeds = new() { Timeout = TimeSpan.FromMinutes(10) };
+    static readonly HttpClient Shared = new() { Timeout = TimeSpan.FromMinutes(10) };
+
+    // The client the packages' feed is reached through.
+    internal HttpClient Feeds { get; init; } = Shared;
 
     public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
     {
@@ -234,7 +237,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 
     // The version of a cut at the checkout's head, from the product's tags as the remote holds them
     // and the commits that reach the product since the newest one.
-    async Task<string> NextVersion(string p, string dir, JobStep step, TextWriter w, CancellationToken ct)
+    internal async Task<string> NextVersion(string p, string dir, JobStep step, TextWriter w, CancellationToken ct)
     {
         const StringSplitOptions lines = StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries;
         var prefix = step.Worker.TagPrefixOf(p);
@@ -242,7 +245,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         var newest = ReleaseVersion.Last(prefix, tags);
         IReadOnlyList<string> subjects = newest is null ? []
             : (await Shell.GitOut(dir, ["log", "--format=%s", $"{newest}..HEAD", "--", .. await Paths(dir, step, ct)])).Split('\n', lines);
-        var version = await ReleaseVersion.Next(prefix, tags, subjects, ctx.Names.Key, tag => ctx.Board.HasVersion(tag, ct));
+        var version = await ReleaseVersion.Next(prefix, tags, subjects, ctx.Names.Key, tag => ctx.Board.HasVersion(tag, ct), patches: step.Worker.Packages is not null);
         await w.WriteLineAsync($"version {version} ({ReleaseVersion.TagOf(prefix, version)}): after {newest ?? "no tag"}, {subjects.Count} commit(s) reaching {p} since");
         return version;
     }
@@ -379,7 +382,15 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         {
             ctx.Leases.Release(lease.Id);
         }
+        return await Deliver(packages, output, version, tag, sha, dir, w, ct);
+    }
 
+    // The packed output delivered: the .nupkg files pushed to the feed, the sha tagged, the release's
+    // page published with every package attached (the npm tarballs from output's npm folder), then the
+    // pin's PR. Null when everything shipped; else what failed.
+    internal async Task<string?> Deliver(PackagesOptions packages, string output, string version, string tag, string sha, string dir, TextWriter w, CancellationToken ct)
+    {
+        var npm = Path.Combine(output, "npm");
         var nupkgs = Directory.EnumerateFiles(output, "*.nupkg").Order(StringComparer.Ordinal).ToList();
         var symbols = Directory.EnumerateFiles(output, "*.snupkg").Order(StringComparer.Ordinal).ToList();
         if (nupkgs.Count == 0) return $"packing {packages.Pack} made no package";
@@ -402,7 +413,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         await w.WriteLineAsync($"pushed {nupkgs.Count} package(s) to {packages.Feed}");
 
         if (await Tagged(dir, Workspace.Guard, Workspace.Url, tag, sha, ctx.Options.CommitName, ctx.Options.CommitEmail, w, ct) is { } untagged) return untagged;
-        var attached = nupkgs.Concat(symbols).Concat(Directory.EnumerateFiles(npm, "*.tgz").Order(StringComparer.Ordinal)).ToList();
+        var attached = nupkgs.Concat(symbols).Concat((Directory.Exists(npm) ? Directory.EnumerateFiles(npm, "*.tgz") : []).Order(StringComparer.Ordinal)).ToList();
         try
         {
             await Repo.CreateRelease(tag, ct);

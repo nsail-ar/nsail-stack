@@ -5,8 +5,12 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSail.Harness.Builds;
 using NSail.Harness.Jobs;
+using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Tests;
 
@@ -111,6 +115,131 @@ public class PackagesReleaseTests
 
         Assert.Contains("not pushed", refused);
         Directory.Delete(Path.GetDirectoryName(file)!, true);
+    }
+
+    // The Stack's cut from its own checkout: `0.1.N` past the newest `v` tag whatever the commits, the
+    // NuGet packages pushed, `v{version}` tagged on the remote, the page carrying every package, the
+    // pin's PR opened in the default repository over an older one — and a line in the log for each.
+    [Fact]
+    public async Task TheStacksCutShipsItsLineAndMovesThePin()
+    {
+        var root = Directory.CreateTempSubdirectory("stack-cut-").FullName;
+        try
+        {
+            var remote = Path.Combine(root, "stack.git");
+            var dir = Path.Combine(root, "checkout");
+            await Shell.Git(root, "init", "-q", "--bare", "-b", "main", remote);
+            await Shell.Git(root, "clone", "-q", remote, dir);
+            await Shell.Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "fix: a lookup's width");
+            await Shell.Git(dir, "tag", "v0.1.1774");
+            await Shell.Git(dir, "tag", "v0.1.1775");
+            await Shell.Git(dir, "tag", "optical/v0.130.0");
+            await Shell.Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "feat(harness): a pinned header");
+            await Shell.Git(dir, "push", "-q", "origin", "HEAD:main");
+            var sha = (await Shell.GitOut(dir, "rev-parse", "HEAD")).Trim();
+
+            var token = Path.Combine(root, "token");
+            await File.WriteAllTextAsync(token, "s3cret\n");
+            var options = new HarnessOptions
+            {
+                Machine = "box",
+                WorkRoot = Path.Combine(root, "work"),
+                Registry = new RegistryOptions { User = "acme-bot", TokenFile = token },
+                Repositories =
+                [
+                    new RepositoryOptions { Name = "acme/app" },
+                    new RepositoryOptions
+                    {
+                        Name = "acme/stack",
+                        Label = "area:stack",
+                        Pin = new PinOptions { File = "Directory.Build.props", Pattern = "<StackVersion>([^<]+)</StackVersion>", Ref = "v{version}", Branch = "stack/v{version}" },
+                    },
+                ],
+                Workers =
+                {
+                    ["stack"] = new WorkerOptions
+                    {
+                        Type = "Release",
+                        Product = "Stack",
+                        Repository = "acme/stack",
+                        TagPrefix = "",
+                        Packages = new PackagesOptions { Pack = "NSail.sln", Feed = "https://feed.example/index.json" },
+                    },
+                },
+            };
+            var home = new Home("<Project><StackVersion>0.1.1775</StackVersion></Project>");
+            home.Open.Add(new PrRef(7, "stack: v0.1.1775", "stack/v0.1.1775", null, "acme/app"));
+            home.Open.Add(new PrRef(8, "a story", "story/nsail-12", null, "acme/app"));
+            var stack = new Stack(remote);
+            var workspaces = new Dictionary<string, Workspace>
+            {
+                ["acme/app"] = new(Path.Combine(root, "ws-app"), remote, null, 1, "Gru", "gru@example.com"),
+                ["acme/stack"] = new(Path.Combine(root, "ws-stack"), remote, null, 1, "Gru", "gru@example.com"),
+            };
+            var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(home, options.Repositories[0]), (stack, options.Repositories[1])]), workspaces,
+                new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+            var feed = new Feed(HttpStatusCode.Created);
+            var job = new ReleaseJob(new WorkItem(WorkKind.Release, null, null, "stack", ReleaseJob.DaysCut, null, Worker: "stack", ProductName: "stack"), ctx)
+            {
+                Feeds = new HttpClient(feed),
+            };
+            var output = Path.Combine(root, "publish");
+            Directory.CreateDirectory(Path.Combine(output, "npm"));
+            string[] packed = ["NSail.Data.0.1.1776.nupkg", "NSail.Data.0.1.1776.snupkg", "NSail.Messaging.0.1.1776.nupkg", "NSail.Messaging.0.1.1776.snupkg"];
+            foreach (var file in packed) await File.WriteAllBytesAsync(Path.Combine(output, file), [1]);
+            string[] tarballs = ["nsail-client-0.1.1776.tgz", "nsail-react-0.1.1776.tgz"];
+            foreach (var file in tarballs) await File.WriteAllBytesAsync(Path.Combine(output, "npm", file), [1]);
+            using var log = new StringWriter();
+
+            var version = await job.NextVersion("stack", dir, ctx.StepOf(job.Item), log, CancellationToken.None);
+            var tag = ReleaseVersion.TagOf(options.Workers["stack"].TagPrefixOf("stack"), version);
+            var failed = await job.Deliver(options.Workers["stack"].Packages!, output, version, tag, sha, dir, log, CancellationToken.None);
+
+            Assert.Null(failed);
+            Assert.Equal(("0.1.1776", "v0.1.1776"), (version, tag));
+            Assert.Equal(2, feed.Seen.Count(s => s.Method == HttpMethod.Put));
+            Assert.Contains($"{sha}\trefs/tags/v0.1.1776^{{}}", await Shell.GitOut(dir, "ls-remote", "--tags", remote));
+            Assert.Equal(["v0.1.1776"], stack.Released);
+            Assert.Equal([.. packed.Concat(tarballs).Select(f => ("v0.1.1776", f))], stack.Attached.OrderBy(a => a.File, StringComparer.Ordinal));
+            var opened = Assert.Single(home.Opened);
+            Assert.Equal("stack/v0.1.1776", opened.Branch);
+            Assert.Equal(("stack/v0.1.1776", "Directory.Build.props", "<Project><StackVersion>0.1.1776</StackVersion></Project>"), Assert.Single(home.Committed));
+            Assert.Equal(7, Assert.Single(home.Closed).Pr);
+            var lines = log.ToString();
+            Assert.Contains("version 0.1.1776 (v0.1.1776): after v0.1.1775", lines);
+            Assert.Contains("pushed 2 package(s) to https://feed.example/index.json", lines);
+            Assert.Contains($"tagged v0.1.1776 at {sha[..8]}", lines);
+            Assert.Contains($"published v0.1.1776 at {sha[..8]}: 6 file(s) on its page", lines);
+            Assert.Contains("opened PR #101: the pin from 0.1.1775 to 0.1.1776", lines);
+        }
+        finally
+        {
+            foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(root, true);
+        }
+    }
+
+    // The default repository, holding the pin's file.
+    sealed class Home(string pinFile) : DevJobRunTests.FileRepository(""), IRepository
+    {
+        public override Task<string?> FileAt(string path, string reference, CancellationToken ct = default)
+        {
+            return Task.FromResult<string?>(path == "Directory.Build.props" ? pinFile : null);
+        }
+    }
+
+    // The repository the cut releases, keeping the pages it publishes.
+    sealed class Stack(string remote) : DevJobRunTests.FileRepository(remote), IRepository
+    {
+        public new string Name => "acme/stack";
+
+        public List<string> Released { get; } = [];
+
+        public new Task CreateRelease(string tag, CancellationToken ct = default)
+        {
+            Released.Add(tag);
+            return Task.CompletedTask;
+        }
     }
 
     sealed class Hung : HttpMessageHandler

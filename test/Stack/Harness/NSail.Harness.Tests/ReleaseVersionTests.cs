@@ -70,6 +70,18 @@ public class ReleaseVersionTests
         Assert.Equal("0.2.0", await ReleaseVersion.Next("", tags, ["app#4940: feat: a pinned header"], "app", _ => Task.FromResult(false)));
     }
 
+    // A packages cut keeps the line its pins read: a patch whatever the commits, the claimed number walked past.
+    [Fact]
+    public async Task APackagesCutIsAlwaysThePatch()
+    {
+        string[] tags = ["v0.1.1774", "v0.1.1775", "optical/v0.130.0"];
+
+        Assert.Equal("0.1.1776", await ReleaseVersion.Next("", tags, ["app#4940: feat: a pinned header", "feat!: prices in cents"], "app", _ => Task.FromResult(false), patches: true));
+        Assert.Equal("0.1.1777", await ReleaseVersion.Next("", tags, ["feat: a cart"], "app", tag => Task.FromResult(tag == "v0.1.1776"), patches: true));
+        Assert.Equal("0.1.1777", await ReleaseVersion.Next("", [.. tags, "v0.1.1776"], ["feat: a cart"], "app", _ => Task.FromResult(false), patches: true));
+        Assert.Equal("0.1.0", await ReleaseVersion.Next("", [], ["feat: a cart"], "app", _ => Task.FromResult(false), patches: true));
+    }
+
     // A number a tag holds or the board's version names is never cut again: the patch walks past it.
     [Fact]
     public async Task AClaimedNumberIsWalkedPast()

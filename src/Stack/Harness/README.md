@@ -197,7 +197,8 @@ the files it leaves.
     on its release branch is cut the same way at the branch's tip; the last green of a red suite is always the
     workflow's (its build is not on the machine); a check takes no `Image`. A Release that names its `Packages` in
     place of an `Image` cuts by itself on any machine that holds the registry's token (one without leaves the round to another) and presses nothing, on `main`'s head with no release branch: its
-    `Suite` (never a `Command`) builds and tests at the version, `Pack` is packed from that build (`dotnet pack
+    `Suite` (never a `Command`) builds and tests at the version — always a patch past its newest tag, whatever the
+    commits, so the line its pins read stays `0.1.N` — `Pack` is packed from that build (`dotnet pack
     --no-build`), each `Npm` workspace folder is set to the version (a dependency one already declares on another moves
     with it) and built and packed, the `.nupkg` files are pushed to `Feed` (a refusal or a failed request is the cut's red) over the NuGet protocol from the harness's
     process with the registry's token in a request header, and the sha is tagged and the release's page published
