@@ -92,7 +92,7 @@ public sealed class BrandSchemeTests
     [Fact]
     public void AnUnreadableSlotDoesNotDiscardTheReadableOne()
     {
-        Assert.Equal("navy", BrandSchemes.Nearest("#0b1626", "rgb(56,163,245)").Key);
+        Assert.Equal("steel", BrandSchemes.Nearest("#285a7a", "rgb(56,163,245)").Key);
     }
 
     static double Ratio(string first, string second)
