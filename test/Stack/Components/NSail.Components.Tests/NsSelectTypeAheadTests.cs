@@ -15,7 +15,8 @@ namespace NSail.Components.Tests;
 /// <summary>An NsSelect's type-ahead (keyboard.md): letters typed in quick succession make one
 /// prefix that marks the first option it starts, case- and accent-insensitively, and nothing is
 /// chosen until Enter or a click; Home and End mark too, and so do the arrows. A typed key, Home and
-/// End reach the field the way ns.js hands them over, on the span around the vendor's select; the
+/// End reach the field the way ns.js hands them over, on the span around the vendor's select, a
+/// letter that joins the prefix as a repeat (ns.js measures the pause, which this suite cannot); the
 /// arrows, Enter, Space and Esc go through the vendor's own key interceptor, which this suite keeps
 /// real and drives.</summary>
 public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
@@ -63,20 +64,25 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
     }
 
-    async Task Type(IRenderedComponent<TypeAheadSelectHost> cut, string letters)
+    // Letters typed in quick succession: each after the first joins the prefix, and so does the
+    // first when it follows what was typed before within the pause.
+    async Task Type(IRenderedComponent<TypeAheadSelectHost> cut, string letters, bool joins = false)
     {
         foreach (var letter in letters)
         {
-            await Handed(cut, letter.ToString());
+            await Handed(cut, letter.ToString(), joins);
+
+            joins = true;
 
             _clock.Advance(TimeSpan.FromMilliseconds(100));
         }
     }
 
-    // A key as ns.js hands it over: on the span, past the vendor's interceptor.
-    static Task Handed(IRenderedComponent<TypeAheadSelectHost> cut, string key)
+    // A key as ns.js hands it over: on the span, past the vendor's interceptor, a repeat when it
+    // came within the pause of the letter before it.
+    static Task Handed(IRenderedComponent<TypeAheadSelectHost> cut, string key, bool joins = false)
     {
-        return cut.InvokeAsync(() => cut.Find("span.ns-select-keys").KeyDownAsync(new KeyboardEventArgs { Key = key }));
+        return cut.InvokeAsync(() => cut.Find("span.ns-select-keys").KeyDownAsync(new KeyboardEventArgs { Key = key, Repeat = joins }));
     }
 
     Task Press(IRenderedComponent<TypeAheadSelectHost> cut, string key)
@@ -112,7 +118,7 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
         Marked(cut, "Uruguay");
         Assert.Empty(cut.Instance.Changes);
 
-        await Type(cut, "u");
+        await Type(cut, "u", joins: true);
 
         Marked(cut, "Uruguay");
         Assert.Empty(cut.Instance.Changes);
@@ -231,6 +237,51 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
 
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
         Marked(cut, "Uruguay");
+        Assert.Empty(cut.Instance.Changes);
+        Assert.Equal("Argentina", cut.Find("input.mud-select-input").GetAttribute("value"));
+    }
+
+    // The first letter renders the whole list before the field hears the next one, so the field's
+    // own clock may have passed the pause by then; the browser's word that the letter joins is what
+    // counts. Enter then chooses the mark once, and the list closes.
+    [Fact]
+    public async Task A_letter_the_closed_field_hears_late_still_joins_the_prefix_and_Enter_chooses_it_once()
+    {
+        var cut = Mount("Argentina");
+
+        await Handed(cut, "U");
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
+        Marked(cut, "Uganda");
+
+        _clock.Advance(TimeSpan.FromSeconds(2));
+
+        await Handed(cut, "r", joins: true);
+
+        Marked(cut, "Uruguay");
+        Assert.Empty(cut.Instance.Changes);
+        Assert.Equal("Argentina", cut.Find("input.mud-select-input").GetAttribute("value"));
+
+        await Press(cut, "Enter");
+
+        cut.WaitForAssertion(() => Assert.Equal(["Uruguay"], cut.Instance.Changes));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-list-item")));
+        Assert.Equal("Uruguay", cut.Find("input.mud-select-input").GetAttribute("value"));
+    }
+
+    [Fact]
+    public async Task Esc_closes_a_list_the_closed_field_opened_by_typing_and_leaves_the_value()
+    {
+        var cut = Mount("Argentina");
+
+        await Type(cut, "Ch");
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
+        Marked(cut, "Chile");
+
+        await Press(cut, "Escape");
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-list-item")));
         Assert.Empty(cut.Instance.Changes);
         Assert.Equal("Argentina", cut.Find("input.mud-select-input").GetAttribute("value"));
     }

@@ -49,8 +49,8 @@ The Stack proves in bUnit what the DOM expresses: the keys the vendor binds in B
 searching one, `NsLookupCreateKeyboardTests` for the create entry, `NsAutocompleteQuickAddTests`
 and `NsAutocompleteOfferTests` for the other two, `NsAutocompleteClearTests` for the (x) and
 the keys that clear, `NsSelectTypeAheadTests` for `NsSelect`'s keys — the type-ahead, Home and
-End as ns.js hands them to the house, and the arrows, Enter, Space and Esc driven through the
-vendor's interceptor in process), and the structure a Tab stop needs — a native element, no
+End as ns.js hands them to the house, a letter that joins the prefix marked as a repeat, and the
+arrows, Enter, Space and Esc driven through the vendor's interceptor in process), and the structure a Tab stop needs — a native element, no
 `tabindex="-1"`, not disabled (`KeyboardContractSelectTests`, the sortable heading in
 `NsTableOrderTests`, a row's actions in `NsTableActionsChromeTests`, the pager's controls in
 `NsTablePagerShrinkTests`, the date box in `NsDateFieldTests`, a menu's trigger in
@@ -75,7 +75,9 @@ order are the browser walk's, in each product.
 
 Not red, not yet proved: every key on `NsMultiSelect` (a bUnit case through the interceptor
 still to write), ns.js handing a letter, Home or End typed in an `NsSelect` box to the house
-instead of the vendor, the date-and-time and time boxes' structure, the vendor's own answer to a
+instead of the vendor, and measuring the pause between letters at the keys' own timestamps (the
+field answers a key only once the thread is free, which in a box the first letter opened is after
+the whole list rendered), the date-and-time and time boxes' structure, the vendor's own answer to a
 menu's keys (bUnit pins the house's: the face's Enter and a block's Esc and Tab, in
 `NsMenuTests`), dialogs and wizards, tabs. Each is the browser walk's or a bUnit case still to
 write; none is claimed by the tests above.
