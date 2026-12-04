@@ -292,6 +292,9 @@ public static class WorkerPlanner
             case WorkKind.Watch when board.DueWatches.Contains(w.Name):
                 yield return new WorkItem(WorkKind.Watch, null, null, "watch", "due", Worker: w.Name);
                 break;
+            case WorkKind.Standup when board.DueStandups.Contains(w.Name):
+                yield return new WorkItem(WorkKind.Standup, null, null, "standup", "due", Worker: w.Name);
+                break;
             // main moved past what the gate last judged: it is judged before anything is built on it.
             case WorkKind.Main when options.Gate && board.MainSha is { } head && head != board.MainGated && !flight.MainGating:
                 yield return new WorkItem(WorkKind.Main, null, null, "red", "main moved", Sha: head, Worker: w.Name);

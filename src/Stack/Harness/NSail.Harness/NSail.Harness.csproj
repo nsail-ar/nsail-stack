@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <PackageReference Include="Cronos" Version="0.13.0" />
+    <PackageReference Include="MailKit" Version="4.17.0" />
     <ProjectReference Include="../../Messaging/NSail.Messaging.WebApi/NSail.Messaging.WebApi.csproj" />
     <ProjectReference Include="../../Injection/NSail.Injection.Annotations/NSail.Injection.Annotations.csproj" />
     <ProjectReference Include="../../Types/NSail.Types/NSail.Types.csproj" />

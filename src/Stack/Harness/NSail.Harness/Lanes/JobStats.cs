@@ -54,7 +54,7 @@ public sealed class JobStats
             WorkKind.Qa => "qa",
             WorkKind.Release or WorkKind.Ship => "release",
             WorkKind.Gate or WorkKind.Main => "gate",
-            WorkKind.Watch => "watch",
+            WorkKind.Watch or WorkKind.Standup => "watch",
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }

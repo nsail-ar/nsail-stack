@@ -153,7 +153,7 @@ the files it leaves.
     `unwalkable` where it stands (the `Unwalkable` event) and waits for a hand, as a walk that found the same
     does. Never on a release red.
   - `Workers` (by name, ordered by `Priority`): everything the harness takes.
-    Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, UpdateBoard) whose defaults
+    Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, Standup, UpdateBoard) whose defaults
     (`Workers/WorkerTypes.cs`: filter, events, what each event does on the board, minutes) it changes only
     where it says: `Filter` (status, labels `x`/`!x`/`a|b`, PR and its checks, sub-issues,
     blockers, title, an epic started or with every child closed), `When` (schedule, CPU, memory, quota, reachable endpoints, named
@@ -241,7 +241,14 @@ the files it leaves.
     when its body does not show that one (a stack opens with the cause chain,
     `exception.inner.stacktrace`, ahead of the outer frames, so a cut keeps the cause); one closed
     and logged again after is filed anew naming it (it broke twice); one closed as not planned mutes
-    its error. A
+    its error. A Standup mails its `To` once per firing of its `When` schedule, by whichever harness
+    takes it first (the lock `standup-{name}`, then the mark `harness/standup/{name}` on main's head): the
+    stories closed since its last mail, those In-Progress or in Review, those merged and waiting for their
+    release or walk, those a hand holds (`ruling`, `blocked`, `stalled`, `unwalkable`), Ready with `p1` first,
+    the releases published since, each product's newest release and each Release worker's newest suite
+    verdict, its times in the schedule's `TimeZone`. It sends through `Mail` (`Host`, `Port`, `From`, and a
+    sign-in as `User`/`Password`, each also as a `...File`); a host that registers its own `IMailSender`
+    before the harness's services keeps it. A
     seat's `PromptFile` beside the harness's configuration (`prompts/`) is the harness's, for every
     repository; any other is the repository's. A pass: the UpdateBoard keepers, every story worker over
     the `bug` stories (broken where a customer runs: before a release too, and past the WIP limit), the
