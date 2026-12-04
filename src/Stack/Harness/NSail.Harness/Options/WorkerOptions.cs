@@ -90,6 +90,9 @@ public sealed class WorkerOptions
     public Dictionary<string, string> Areas { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<string>? NotProd { get; set; }
 
+    // Standup: who its mail goes to.
+    public List<string> To { get; set; } = [];
+
     // Watch: minutes the window's end trails now, for a line the source ingests late (none, five).
     public int? IngestLag { get; set; }
 

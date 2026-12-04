@@ -37,6 +37,9 @@ public sealed class HarnessOptions
     // Where a Release worker with an Image pushes it (RegistryOptions).
     public RegistryOptions Registry { get; set; } = new();
 
+    // The relay the harness sends its own mail through: a Standup worker's (MailOptions).
+    public MailOptions Mail { get; set; } = new();
+
     // Run in a fresh checkout before a seat starts there (a doctrine checkout, a tool restore).
     public List<CommandOptions> Prepare { get; set; } = [];
 

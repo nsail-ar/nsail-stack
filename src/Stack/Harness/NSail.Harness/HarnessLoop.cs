@@ -605,7 +605,8 @@ public sealed class HarnessLoop(
     // The fleet-wide lock a product's cut runs under, whoever planned or sent it.
     internal static string? CutOf(WorkItem item)
     {
-        return item.Kind == WorkKind.Release && item.Product is { } product ? $"release-{product}" : null;
+        return item.Kind == WorkKind.Release && item.Product is { } product ? $"release-{product}"
+            : item.Kind == WorkKind.Standup && item.Worker is { } worker ? $"standup-{worker}" : null;
     }
 
     internal static string? SweepReason(LockHolder h, string machine, string instance, bool owned, DateTimeOffset now)
@@ -711,6 +712,21 @@ public sealed class HarnessLoop(
     {
         var claim = marks.Where(m => m.Context == Markers.HeldContext(product) && m.At >= fired).OrderByDescending(m => m.At).FirstOrDefault();
         return claim is { Ok: false } && now - claim.At < Markers.ClaimLapse;
+    }
+
+    // A Standup worker's mail is due from its schedule's last firing until one is sent after it, by any
+    // harness (its mark on main), and never twice at once.
+    IReadOnlyList<string> DueStandups(IReadOnlyList<StatusMark> marks, DateTimeOffset now)
+    {
+        var running = _running.Values.Where(r => r.Item.Kind == WorkKind.Standup).Select(r => r.Item.Worker).ToHashSet();
+        return _workers.Where(w => w.Kind == WorkKind.Standup && !running.Contains(w.Name) && w.Options.When.Schedule is { } schedule
+                && StandupDue(marks, w.Name, Conditions.LastFiring(schedule, now)))
+            .Select(w => w.Name).ToList();
+    }
+
+    internal static bool StandupDue(IReadOnlyList<StatusMark> marks, string worker, DateTimeOffset? fired)
+    {
+        return fired is { } at && (StatusMark.LastAt(marks, Markers.StandupContext(worker)) is not { } sent || sent < at);
     }
 
     // A Watch worker's pass is due its period after the last one read, and never twice at once.
@@ -991,6 +1007,7 @@ public sealed class HarnessLoop(
                 AwaitedChecks = awaited,
                 DueReleases = DueReleases(marks, DateTimeOffset.UtcNow),
                 DueWatches = DueWatches(DateTimeOffset.UtcNow),
+                DueStandups = DueStandups(marks, DateTimeOffset.UtcNow),
                 MainGated = MainGatedOf(marks, DateTimeOffset.UtcNow, MainPendingFor(_workers)),
                 LastQaAt = StatusMark.LastAt(marks, Markers.QaContext),
                 UnjudgedFixes = unjudged,
@@ -1398,6 +1415,7 @@ public sealed class HarnessLoop(
             WorkKind.Release => new ReleaseJob(item, jobs),
             WorkKind.Ship => new ShipJob(item, jobs),
             WorkKind.Watch => new WatchJob(item, jobs, watches),
+            WorkKind.Standup => new StandupJob(item, jobs),
             _ => new AnalyzeJob(item, jobs, history),
         };
         try

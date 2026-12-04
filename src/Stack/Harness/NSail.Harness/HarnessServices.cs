@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Options;
 using NSail.Harness.Agents;
@@ -78,6 +79,7 @@ public static class HarnessServices
                 sp.GetRequiredService<BuildLeases>())
             {
                 LogSources = sp.GetServices<Watching.ILogSource>().ToList(),
+                Mail = sp.GetService<Mailing.IMailSender>(),
                 Configured = key => configuration[key],
                 Pressure = sp.GetRequiredService<IPressure>(),
             };
@@ -85,6 +87,7 @@ public static class HarnessServices
         services.AddSingleton(sp => new Watching.WatchState(sp.GetRequiredService<HarnessOptions>().WorkRoot, Log<Watching.WatchState>(sp)));
         services.AddSingleton(sp => sp.GetRequiredService<JobContext>().Workspace);
         services.AddSingleton<HarnessMetrics>();
+        services.TryAddSingleton<Mailing.IMailSender>(sp => new Mailing.SmtpMailSender(sp.GetRequiredService<HarnessOptions>()));
         // The load a worker may ask about over the longest window it may ask for.
         services.AddSingleton(sp => new LoadSamples(TimeSpan.FromMinutes(Math.Max(15, LoadWindows(sp.GetRequiredService<HarnessOptions>()).DefaultIfEmpty(0).Max()))));
         services.AddHostedService<MachineLoad>();
