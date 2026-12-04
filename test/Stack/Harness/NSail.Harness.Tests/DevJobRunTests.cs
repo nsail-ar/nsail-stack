@@ -1003,8 +1003,8 @@ public class DevJobRunTests : IDisposable
         var third = await Run(new Acting(_ => Task.CompletedTask, file: null, exit: 1), board, new Lines());
 
         Assert.Equal("dead voyage (exit 1)", third.Summary);
-        Assert.Contains(new HarnessTexts().NextDeadStalls, board.Cards[1].Comments[1].Body);
-        Assert.Contains(new HarnessTexts().ThisDeadStalls, board.Cards[1].Comments[2].Body);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        Assert.All(board.Cards[1].Comments, c => Assert.Contains(new HarnessTexts().NextDeadStalls, c.Body));
     }
 
     // The PR's thread as the gate left it, and the statuses a round sets on its head.
