@@ -139,9 +139,9 @@
     // Letters typed within the pause make one prefix, matched case- and accent-insensitively
     // against the text an option reads as; the first item it starts marks the option. Whether a
     // letter joins the prefix is ns.js's word (the key's repeat): this handler may run long after
-    // the key, behind the list the first letter opened. Home and End
-    // mark the first and the last option, which the vendor would choose. Either opens the list if
-    // it was closed, and nothing is chosen: Enter or a click does that.
+    // the key, behind the list the first letter opened. Home and End mark the first and the last
+    // option, which the vendor would choose. Either opens the list if it was closed, and nothing is
+    // chosen: Enter or a click does that.
     async Task OnTyped(KeyboardEventArgs e)
     {
         if (_select is null || Items is null || IsDisabled || IsReadOnly)

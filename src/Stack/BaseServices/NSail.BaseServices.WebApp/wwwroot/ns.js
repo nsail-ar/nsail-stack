@@ -378,7 +378,7 @@
     // box renders the whole list before the dispatch returns, and a key typed meanwhile waits for
     // it, so a clock read when the field answers splits one word in two. The span hears a key that
     // joins the prefix as a repeat. The interval is the WAI-ARIA select-only example's.
-    const selectTypingPause = 500;
+    const SELECT_TYPING_PAUSE = 500;
 
     function onSelectTyped(e) {
         if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typeof e.key !== "string")
@@ -398,7 +398,7 @@
             return;
 
         const letter = e.key.length === 1;
-        const joins = letter && keys.nsTypedAt !== undefined && e.timeStamp - keys.nsTypedAt <= selectTypingPause;
+        const joins = letter && keys.nsTypedAt !== undefined && e.timeStamp - keys.nsTypedAt <= SELECT_TYPING_PAUSE;
 
         e.stopPropagation();
         keys.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, repeat: joins, bubbles: true }));

@@ -27,12 +27,9 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
         "Uruguay", "Yemen", "Ámsterdam",
     ];
 
-    readonly SteppedClock _clock = new();
-
     public NsSelectTypeAheadTests()
     {
         Services.AddMudServices();
-        Services.AddSingleton<TimeProvider>(_clock);
         Services.AddSingleton(new StringCatalog([]));
         Services.AddSingleton<LanguageProvider>();
         Services.AddSingleton<MetadataProvider>();
@@ -66,15 +63,13 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
 
     // Letters typed in quick succession: each after the first joins the prefix, and so does the
     // first when it follows what was typed before within the pause.
-    async Task Type(IRenderedComponent<TypeAheadSelectHost> cut, string letters, bool joins = false)
+    static async Task Type(IRenderedComponent<TypeAheadSelectHost> cut, string letters, bool joins = false)
     {
         foreach (var letter in letters)
         {
             await Handed(cut, letter.ToString(), joins);
 
             joins = true;
-
-            _clock.Advance(TimeSpan.FromMilliseconds(100));
         }
     }
 
@@ -138,7 +133,7 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_pause_starts_a_new_prefix()
+    public async Task A_letter_that_is_no_repeat_starts_a_new_prefix()
     {
         var cut = Mount();
 
@@ -147,8 +142,6 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
         await Type(cut, "U");
 
         Marked(cut, "Uganda");
-
-        _clock.Advance(TimeSpan.FromSeconds(2));
 
         await Type(cut, "Ch");
 
@@ -165,8 +158,6 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
         await Type(cut, "PERU");
 
         Marked(cut, "Perú");
-
-        _clock.Advance(TimeSpan.FromSeconds(2));
 
         await Type(cut, "am");
 
@@ -241,11 +232,8 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
         Assert.Equal("Argentina", cut.Find("input.mud-select-input").GetAttribute("value"));
     }
 
-    // The first letter renders the whole list before the field hears the next one, so the field's
-    // own clock may have passed the pause by then; the browser's word that the letter joins is what
-    // counts. Enter then chooses the mark once, and the list closes.
     [Fact]
-    public async Task A_letter_the_closed_field_hears_late_still_joins_the_prefix_and_Enter_chooses_it_once()
+    public async Task A_repeat_after_the_letter_that_opened_the_closed_field_joins_the_prefix_and_Enter_chooses_it_once()
     {
         var cut = Mount("Argentina");
 
@@ -253,8 +241,6 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
 
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-list-item")));
         Marked(cut, "Uganda");
-
-        _clock.Advance(TimeSpan.FromSeconds(2));
 
         await Handed(cut, "r", joins: true);
 
@@ -372,20 +358,5 @@ public sealed class NsSelectTypeAheadTests : BunitContext, IAsyncLifetime
         await Press(cut, "Enter");
 
         cut.WaitForAssertion(() => Assert.Equal(["Chile"], cut.Instance.Changes));
-    }
-
-    sealed class SteppedClock : TimeProvider
-    {
-        DateTimeOffset _now = new(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
-
-        public void Advance(TimeSpan by)
-        {
-            _now += by;
-        }
-
-        public override DateTimeOffset GetUtcNow()
-        {
-            return _now;
-        }
     }
 }
