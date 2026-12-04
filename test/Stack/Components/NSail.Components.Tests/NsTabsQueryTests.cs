@@ -188,6 +188,62 @@ public sealed class NsTabsQueryTests : BunitContext
         Assert.Equal(0, tabs.Instance.ActiveTab);
     }
 
+    /// <summary>A door on one tab to a sibling tab of the same page: the link moves only ?tab=,
+    /// the page is not remounted, and the strip still has to follow the address it binds.</summary>
+    [Fact]
+    public async Task ALinkThatChangesOnlyTheTab_ShowsTheTabItNames()
+    {
+        var tabs = RenderTabs("/iam/profile");
+
+        await tabs.InvokeAsync(() => Navigation.NavigateTo("/iam/profile?tab=accounts"));
+
+        Assert.Equal(2, ShownPanel(tabs));
+        Assert.Equal(2, tabs.Instance.ActiveTab);
+    }
+
+    /// <summary>Back from the door lands on the address with no tab, which names the tab the
+    /// screen opens on.</summary>
+    [Fact]
+    public async Task BackToTheAddressWithNoTab_ShowsTheOpeningTab()
+    {
+        var tabs = RenderTabs("/iam/profile");
+
+        await tabs.InvokeAsync(() => Navigation.NavigateTo("/iam/profile?tab=accounts"));
+        await tabs.InvokeAsync(() => Navigation.NavigateTo("/iam/profile"));
+
+        Assert.Equal(0, ShownPanel(tabs));
+        Assert.Equal(0, tabs.Instance.ActiveTab);
+    }
+
+    /// <summary>Back to an address that names an earlier tab shows that tab again.</summary>
+    [Fact]
+    public async Task BackToAnEarlierTab_ShowsItAgain()
+    {
+        var tabs = RenderTabs("/iam/profile?tab=locations");
+
+        await tabs.InvokeAsync(() => Navigation.NavigateTo("/iam/profile?tab=accounts"));
+        await tabs.InvokeAsync(() => Navigation.NavigateTo("/iam/profile?tab=locations"));
+
+        Assert.Equal(1, ShownPanel(tabs));
+        Assert.Equal(1, tabs.Instance.ActiveTab);
+    }
+
+    /// <summary>The strip's own write comes back as a navigation too, and answering it must not
+    /// move anything.</summary>
+    [Fact]
+    public async Task ASwitchFollowedByItsOwnNavigation_StaysOnTheTabChosen()
+    {
+        var tabs = RenderTabs("/iam/profile");
+
+        await Switch(tabs, 1);
+        await Switch(tabs, 2);
+        await Switch(tabs, 0);
+
+        Assert.Equal(0, ShownPanel(tabs));
+        Assert.Equal(0, tabs.Instance.ActiveTab);
+        Assert.Equal("http://localhost/iam/profile?tab=identity", Navigation.Uri);
+    }
+
     // The browser's own NavigationManager, as far as timing goes: a navigation is recorded now and
     // reported only when the test says it landed.
     sealed class LaggingNavigationManager : NavigationManager
@@ -275,6 +331,36 @@ public sealed class NsTabsQueryTests : BunitContext
         Assert.Equal(
             "http://localhost/optical/clients?aside=directory%2Fparties%2Fedit%3Ftab%3Dlocations",
             Navigation.Uri);
+    }
+
+    [Fact]
+    public async Task InsideAnAside_ALinkThatChangesTheTabOfItsRoute_MovesTheStrip()
+    {
+        var aside = Uri.EscapeDataString("directory/parties/edit");
+        var tabs = RenderTabs($"/optical/clients?aside={aside}", surface: Surfaces.Aside);
+
+        var inner = Uri.EscapeDataString("directory/parties/edit?tab=accounts");
+        await tabs.InvokeAsync(() => Navigation.NavigateTo($"/optical/clients?aside={inner}"));
+
+        Assert.Equal(2, ShownPanel(tabs));
+        Assert.Equal(2, tabs.Instance.ActiveTab);
+    }
+
+    /// <summary>The main address's own ?tab= belongs to the page underneath, not to the
+    /// aside.</summary>
+    [Fact]
+    public async Task InsideAnAside_AChangeOfTheMainAddressOnly_LeavesTheStripAlone()
+    {
+        var inner = Uri.EscapeDataString("directory/parties/edit?tab=accounts");
+        var tabs = RenderTabs($"/optical/clients?aside={inner}", surface: Surfaces.Aside);
+
+        await tabs.InvokeAsync(() =>
+            Navigation.NavigateTo($"/optical/clients?tab=locations&aside={inner}"));
+        await tabs.InvokeAsync(() =>
+            Navigation.NavigateTo($"/optical/clients?tab=identity&aside={inner}"));
+
+        Assert.Equal(2, ShownPanel(tabs));
+        Assert.Equal(2, tabs.Instance.ActiveTab);
     }
 
     // The dialog: routed by nothing, carrying no query. The binding is inert there rather than

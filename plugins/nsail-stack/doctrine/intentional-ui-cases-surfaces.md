@@ -65,8 +65,11 @@ same open. Marking the special case is more intuitive than putting history every
   a parameter every lookup must remember.
 - **Four transitions, not one switch.** Moving inside an open surface keeps replacing, or every
   intra-aside click would grow the back-stack; that is not a caller's choice, so it is not a flag.
-  The fragment move is the fourth and it reads the same way: it pushes only where it addresses no
-  surface, because inside one the move is still a move.
+  The same-page link (a fragment, or the page's own query) is the fourth and it reads the same
+  way: it pushes only where it addresses no surface, because inside one the move is still a move.
+  The Stack's surface keys (`aside`, `modal`) are set aside when the queries are compared, so a
+  link that leaves one of those overlays is not read as a place; a product's own surface key is
+  compared like any other.
 - **Two designs were refused for detecting what opened.** Diffing the query keys of the two
   addresses reads a filter or a tab written by a link as a surface opening; filtering that diff
   by "the value matches a route" makes the answer depend on the route table, which a unit test's

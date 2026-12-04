@@ -496,14 +496,27 @@ public sealed class SurfaceContext
         return string.Equals(current.AbsolutePath, target.AbsolutePath, StringComparison.Ordinal);
     }
 
-    // Asked only of a same-path move that opens no surface, where the fragment is the one thing
-    // left that can make the destination a different place than the one the user is standing at.
-    bool MovesFragment(string href)
+    // Asked only of a same-path move on the main surface that opens no surface: the fragment and
+    // the page's own query are what is left that can make the destination a different place than
+    // the one the user is standing at. The Chain's keys (aside, modal) are set aside — a link on
+    // main resolves to the rooted route, so one that drops ?aside= is leaving an overlay, not
+    // going anywhere. A product's own surface is outside the Chain and its key is compared.
+    bool MovesPlace(string href)
     {
         var current = _navigation.ToAbsoluteUri(_navigation.Uri);
         var target = _navigation.ToAbsoluteUri(href);
 
-        return !string.Equals(current.Fragment, target.Fragment, StringComparison.Ordinal);
+        return !string.Equals(current.Fragment, target.Fragment, StringComparison.Ordinal)
+            || !PageQuery(current).SequenceEqual(PageQuery(target));
+    }
+
+    static List<KeyValuePair<string, string>> PageQuery(Uri uri)
+    {
+        return SurfaceQuery.Parse(uri.Query)
+            .Where(pair => !Chain.Any(surface =>
+                string.Equals(surface.Name, pair.Key, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     /// <summary>Navigates to an href this surface already resolved (GetHref), landing it in
@@ -519,9 +532,9 @@ public sealed class SurfaceContext
     /// surface already open whose route changes is moving inside one place and always replaces
     /// — no flag changes that, or the back-stack would grow by one per click inside an open
     /// aside. A path change is a different place and pushes, as any navigation does. And a move
-    /// that changes only the FRAGMENT pushes on the main surface: a section of a document is a
-    /// place the reader came from, unlike a tab or a filter, so Back owes them the one they were
-    /// reading before this one.</summary>
+    /// that changes only the FRAGMENT or the page's own query pushes on the main surface: a section
+    /// of a document, or a door to a sibling tab, is a place the reader came from, so Back owes
+    /// them the one they were on before this one.</summary>
     public void Follow(string href, Surface? target = null, bool noHistory = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(href);
@@ -549,14 +562,15 @@ public sealed class SurfaceContext
 
         if (opened is null)
         {
-            // The fourth transition: same path, nothing opening, and the fragment moved. A
-            // section of a document is a place the reader came from — Back owes them the one they
-            // were reading before it — unlike a tab or a filter, which is a view of where they
-            // already stand. Asked of the DESTINATION rather than of this context: a fragment
-            // that addresses a named surface is a move inside one that is already open, which is
-            // one place (Targets rule 4), and Close spends exactly ONE entry — so pushing there
-            // would cost the reader an X per section read in the guide's own aside.
-            var place = Destination(target) is null && MovesFragment(href);
+            // The fourth transition: same path, nothing opening, and the fragment or the page's
+            // own query moved. A section of a document, or a door on one tab to its sibling, is a
+            // place the reader came from — Back owes them the one they were on before it. The
+            // strip's own write is not a link and never comes through here (SetQuery replaces).
+            // Asked of the DESTINATION rather than of this context: a move that addresses a named
+            // surface is a move inside one that is already open, which is one place (Targets
+            // rule 4), and Close spends exactly ONE entry — so pushing there would cost the reader
+            // an X per section read in the guide's own aside.
+            var place = Destination(target) is null && MovesPlace(href);
 
             _navigation.NavigateTo(href, place ? s_stacked : InPlace);
             return;

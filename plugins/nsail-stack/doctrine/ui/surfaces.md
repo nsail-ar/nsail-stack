@@ -88,13 +88,15 @@ door.** Four transitions, and the caller influences one:
   flag changes it, or a back-stack would grow by one per click inside one open surface.
 - **open → closed** (`Close()`: the X, Escape, the backdrop, a successful save) **pops** the entry
   the matching open pushed, and **replaces** when it pushed none.
-- **a fragment move** (same path, no surface addressed — only `#slug` differs) **pushes**: a
-  section of a document is a place the reader came from, so Back returns them to the section
-  before it. The question is asked of the **destination**, not of the context — a fragment that
+- **a same-page link** (same path, no surface addressed — only `#slug` or the page's own query
+  differs, the surface keys set aside) **pushes**: a section of a document, or a door on one tab
+  to its sibling (`?tab=`), is a place the reader came from, so Back returns them to the one
+  before it. The question is asked of the **destination**, not of the context — a link that
   addresses an open surface is a move inside one place and replaces, like every other move in
   there, which is what keeps one X enough to close it. Asking `IsMain` instead would push for a
-  link rendered on main that points at an already-open aside. Today the manual is the only
-  reader ([guide.md](guide.md), Anchors).
+  link rendered on main that points at an already-open aside. The manual's sections
+  ([guide.md](guide.md), Anchors) and the tab doors (`NsTabs BindQuery`, [hosts.md](hosts.md))
+  are its readers.
 
 **A page marked `[ExcludeFromInteractiveRouting]` keeps its URL.** The server alone serves it, so
 `RouteTable.Match` and the interactive router never see it; `GetUrl` and `GetLink` still resolve
@@ -155,13 +157,16 @@ invariant** and covers nullables, enums and arrays; an absent or unreadable valu
 default, never a throw. **Nothing is cached** (cases).
 
 Writing goes back through the same door, `SetQuery("Name", value)`: onto the route the page is
-*routed by*, always **replacing** the history entry — a tab or a filter is a view of the place
-the user is at, not a place Back owes them. Null removes the key; on a dialog it is a documented
+*routed by*, always **replacing** the history entry — a tab or a filter the user switches is a
+view of the place they are at, not a place Back owes them. A *link* that names another tab is a
+door, and pushes (the same-page link above). Null removes the key; on a dialog it is a documented
 no-op.
 
 **A component may ride this seam, and exactly one does: `NsTabs BindQuery`.** The shape to copy
 if another earns it: opt-in from the call site, a fixed key rather than one derived per
-instance, an invariant name the caller declares, both ends through the surface.
+instance, an invariant name the caller declares, both ends through the surface, and the read
+answered again on every `LocationChanged` — a same-page navigation remounts nothing, so a rider
+that reads only while it renders misses it.
 
 ---
 
