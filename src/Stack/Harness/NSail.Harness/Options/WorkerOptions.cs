@@ -61,7 +61,8 @@ public sealed class WorkerOptions
     public PackagesOptions? Packages { get; set; }
 
     // A Release of a repository other than the default one (`owner/name`, one of Harness:Repositories):
-    // its checkout, its builder, its marks, its tags and its release pages are that repository's.
+    // its checkout, its builder, its marks, its tags, its release pages and a check's Publish are that
+    // repository's.
     public string? Repository { get; set; }
 
     // What a Release's tags start with before `v{version}`; none, `{product}/` (the lowercase
