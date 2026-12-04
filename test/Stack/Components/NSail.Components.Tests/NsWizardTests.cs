@@ -73,6 +73,14 @@ public sealed class NsWizardTests : BunitContext, IAsyncLifetime
         return Render<NsWizard>();
     }
 
+    IRenderedComponent<NsWizard> MountBranded(params OnboardingStep[] steps)
+    {
+        Services.AddSingleton<IOnboardingContributor>(new WizardContributor(steps));
+
+        return Render<NsWizard>(parameters => parameters
+            .Add(wizard => wizard.Brand, builder => builder.AddMarkupContent(0, "<span class=\"ns-probe-brand\">Acme</span>")));
+    }
+
     static string[] RailTitles(IRenderedComponent<NsWizard> cut)
     {
         return cut.FindAll(".ns-wizard-rail-title").Select(node => node.TextContent.Trim()).ToArray();
@@ -302,6 +310,55 @@ public sealed class NsWizardTests : BunitContext, IAsyncLifetime
 
         await cut.InvokeAsync(() => cut.Find("button.ns-wizard-next").Click());
 
+        Assert.Equal("Common.Finish", cut.Find("button.ns-wizard-next").TextContent.Trim());
+    }
+
+    /// <summary>The brand sits where NsNavMenu's does: inside the drawer, which is the mobile
+    /// sheet too, at its head and ahead of the rail.</summary>
+    [Fact]
+    public void ABrandPassedInHeadsTheRailInsideTheDrawer()
+    {
+        var cut = MountBranded(Step("Welcome", typeof(WizardInformationalStepProbe), 10));
+
+        var drawer = cut.Find(".ns-nav-drawer .mud-drawer-content");
+        var children = drawer.Children.ToArray();
+
+        Assert.Equal(2, children.Length);
+        Assert.True(children[0].ClassList.Contains("ns-wizard-brand"));
+        Assert.NotNull(children[0].QuerySelector(".ns-probe-brand"));
+        Assert.True(children[1].ClassList.Contains("ns-wizard-rail"));
+    }
+
+    [Fact]
+    public void AWizardGivenNoBrandDrawsNoBrandRow()
+    {
+        var cut = Mount(Step("Welcome", typeof(WizardInformationalStepProbe), 10));
+
+        var drawer = cut.Find(".ns-nav-drawer .mud-drawer-content");
+
+        Assert.Empty(cut.FindAll(".ns-wizard-brand"));
+        Assert.True(drawer.FirstElementChild!.ClassList.Contains("ns-wizard-rail"));
+    }
+
+    /// <summary>The brand is beside the sequence, never part of it: the rail, its marks, the
+    /// heading, the landing step and the way forward are what they are without one.</summary>
+    [Fact]
+    public async Task ABrandChangesNothingOfTheSequence()
+    {
+        var cut = MountBranded(
+            Step("Done", typeof(FirstTestStep), 10, complete: true),
+            Step("Work", typeof(WizardWorkingStepProbe), 20),
+            Step("Welcome", typeof(WizardInformationalStepProbe), 30));
+
+        Assert.Equal(["Done", "Work", "Welcome"], RailTitles(cut));
+        Assert.True(RailMarked(cut, 0));
+        Assert.NotNull(cut.Find(".ns-probe-working"));
+        Assert.NotNull(cut.Find(".ns-title-icon-slot"));
+
+        await cut.InvokeAsync(() => cut.Find("button.ns-wizard-next").Click());
+
+        Assert.True(RailMarked(cut, 1));
+        Assert.NotNull(cut.Find(".ns-probe-informational"));
         Assert.Equal("Common.Finish", cut.Find("button.ns-wizard-next").TextContent.Trim());
     }
 }
