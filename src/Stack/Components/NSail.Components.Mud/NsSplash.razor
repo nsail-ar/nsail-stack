@@ -84,7 +84,7 @@
 
     function splashIsDark() {
         const splash = document.getElementById("ns-splash");
-        const channels = splash ? getComputedStyle(splash).backgroundColor.match(/[d.]+/g) : null;
+        const channels = splash ? getComputedStyle(splash).backgroundColor.match(/[\d.]+/g) : null;
 
         if (channels && channels.length >= 3 && !(channels.length > 3 && Number(channels[3]) === 0)) {
             const [r, g, b] = channels.map(Number);
