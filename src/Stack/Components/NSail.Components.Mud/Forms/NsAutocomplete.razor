@@ -46,7 +46,7 @@
    house's one spinner (NsIcons.Progress, the glyph a page's title and a running action show) in
    the place of whatever mark it holds: on a browsed lookup the chevron's own glyph turns, on a
    Lazy one the drawn glyph does and the (x) steps aside for it (.ns-lookup-busy), so the box
-   still ends in one mark. It waits SpinnerDelay before showing, so an answer that lands at
+   still ends in one mark. It waits SpinnerWait.Delay before showing, so an answer that lands at
    once does not flash it. *@
 
 @* ShrinkLabel is declared off the VALUE for the reason NsSelect's is: the vendor floats the
@@ -346,12 +346,7 @@
         + Uri.EscapeDataString($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">{NsIcons.Progress.Markup}</svg>")
         + "')";
 
-    static readonly TimeSpan SpinnerDelay = TimeSpan.FromMilliseconds(150);
-
-    // Set once a read has been out for SpinnerDelay; dropped on the first render after it ends.
-    bool _spinnerDue;
-
-    CancellationTokenSource? _spinnerWait;
+    SpinnerWait Spinner => field ??= new(Services, () => IsBusy, () => InvokeAsync(StateHasChanged));
 
     // The box emptied since the last pick or leave (OnBoxText).
     bool _emptied;
@@ -788,7 +783,7 @@
 
     bool DrawsGlyph => Lazy && (!DrawsClear || ShowsSpinner);
 
-    bool ShowsSpinner => IsBusy && _spinnerDue;
+    bool ShowsSpinner => IsBusy && Spinner.Due;
 
     string SpanClass => (DrawsGlyph, ShowsSpinner) switch
     {
@@ -1761,7 +1756,7 @@
     // dialog's own listener is withdrawn for it as for an open list.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        WatchSpinner();
+        Spinner.Watch();
 
         if (_camera is not null && _scans is null)
         {
@@ -1786,55 +1781,13 @@
         }
     }
 
-    // Every Runner renders the field as it starts and as it ends, so the render is where a read
-    // going out or coming back is seen; the wait is what holds the spinner back for a fast answer.
-    void WatchSpinner()
-    {
-        if (!IsBusy)
-        {
-            _spinnerWait?.Cancel();
-            _spinnerWait = null;
-            _spinnerDue = false;
-
-            return;
-        }
-
-        if (_spinnerDue || _spinnerWait is not null)
-        {
-            return;
-        }
-
-        _spinnerWait = new CancellationTokenSource();
-        _ = ShowSpinnerLater(_spinnerWait.Token);
-    }
-
-    async Task ShowSpinnerLater(CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(SpinnerDelay, token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-
-        _spinnerWait = null;
-
-        if (IsBusy)
-        {
-            _spinnerDue = true;
-            await InvokeAsync(StateHasChanged);
-        }
-    }
-
     protected override void DisposeCore()
     {
         Navigation.LocationChanged -= OnLocationChanged;
 
         _ = Holds?.Set(this, false);
 
-        _spinnerWait?.Cancel();
+        Spinner.Dispose();
         Resolver.Dispose();
         Adder.Dispose();
         Scanner.Dispose();

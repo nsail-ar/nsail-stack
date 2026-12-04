@@ -15,6 +15,18 @@ sealed class HandWoundClock : TimeProvider
 
     TimeSpan _wound;
 
+    /// <summary>The timers armed and not yet fired or disposed.</summary>
+    public int Armed
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _winding.Count;
+            }
+        }
+    }
+
     /// <summary>Winds the clock past everything due inside the span, firing each timer once, in
     /// the order it was armed.</summary>
     public void Advance(TimeSpan span)

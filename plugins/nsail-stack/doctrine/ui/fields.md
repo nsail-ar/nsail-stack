@@ -598,6 +598,7 @@ words land under it and the label then travels off them.
   classes — aria-hidden and never in the placeholder, which is the input's name fallback. It
   is a reminder, not a claim: Enter is answered by `OnCommit` whether or not it is drawn. Beside
   the camera's button the cap moves inside the input's edge (`ns-search-scans`), never over it.
+  While the caller's read is out (`Reading`) the reading spinner takes the cap's place.
 - **A permanent suffix is the one shape the derivation cannot reach, and it floats the label
   regardless of value, text or focus.** A `Suffix` or unit prints exactly where a long label
   would otherwise rest at empty, unfocused rest, and no value is coming to lift it. Two shapes
@@ -758,9 +759,15 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   — the glyph a page's title and a running action show, in primary — and nothing else: no bar
   under the box, no second spinner. A browsed lookup's chevron takes the glyph in its own button
   (named `Common.Loading` meanwhile); a `Lazy` one's drawn glyph does, and the (x) steps aside, so
-  the end still holds one mark. It waits a beat before showing (`NsAutocomplete.SpinnerDelay`), so
-  an answer that lands at once does not flash it: a large catalog is where a person needs to tell
-  slow from nothing found.
+  the end still holds one mark. It waits a beat before showing (`SpinnerWait.Delay`, on the app's
+  `TimeProvider`), so an answer that lands at once does not flash it: a large catalog is where a
+  person needs to tell slow from nothing found. A scan box built on `NsTextField` searches on its
+  caller's side, so the caller says the read is out (`Reading`), and the field draws the same glyph
+  after the same wait, on the box and passive (`ns-search-busy`): the vendor's end slot is a
+  button and the spinner answers no press. It stands where the `KeyHint` cap does, which steps
+  aside, as a `Suffix` does; beside a camera or copy button, which keeps its gesture, never over
+  it. Typed text ends before it. A box whose caller passes `Reading` is wrapped from its first
+  render, so a read going out never rebuilds the input under a reader's burst.
 - **Every lookup can be emptied, and says how.** The Clear (x) shows while a value is held and the
   box has text, on every lookup and `Required` ones included (emptying one is how the form says it
   is required), and no screen switches it off. The keys are the same everywhere: Esc closes an
