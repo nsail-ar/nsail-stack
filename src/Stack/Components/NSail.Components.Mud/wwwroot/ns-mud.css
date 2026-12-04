@@ -4000,9 +4000,8 @@ div.mud-input-slot.mud-input-root::placeholder {
     object-fit: contain;
 }
 
-/* The one absolute width ceiling NsSplash and NsPageFace both draw their mark against --
-   named once here instead of each carrying its own copy of the number. A ceiling, not a
-   size: the mark's size is the square NsSplash.MarkHeight names. */
+/* The absolute width ceiling NsPageFace draws its mark against. A ceiling, not a size: the
+   mark's height is NsSplash.MarkHeight, the side of the splash's own square. */
 .ns-brand-column {
     max-width: 320px;
     width: 100%;
