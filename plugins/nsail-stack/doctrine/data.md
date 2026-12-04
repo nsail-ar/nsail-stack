@@ -43,6 +43,7 @@ Infrastructure only. No domain entities, no shared DbContext type.
 | `DeclaredFeature` | The entitlement keys this build declares, published by the install at startup for whoever writes the bag above — the third Stack table, and the only one the app writes outwards (data-tenancy.md, What this build declares) |
 | `WellKnownRows` / `TenancyProvider.Row` | The ids code names by constant, and which scope's copy one means (data-tenancy.md, A frozen id) |
 | `[Personal]` / `[NotPersonal]` / `PersonalDataComment` | What a column holds about a person, declared on the property and carried to the column's comment — see Provider |
+| `PagedQueryExtensions.ToDataPageAsync` | The seam every paged list reads through: counts on the first page or without a `KnownTotal`, see Paged lists count once |
 | `SearchKeys` (`HasSearchKey`, `Search`) | The indexed search seam: a folded key the database computes, its trigram index, and the term helper — see Indexes |
 
 Connection string: app `{App}Options` with `[Required] ConnectionString`, loaded via
@@ -846,11 +847,12 @@ reader picks may still aggregate — bounded by that range, and by the stored fi
 An exact count is a second scan, so a list pays it only when the total can have changed: the
 first page, or a read that carries no `KnownTotal`. A handler pages through
 `ToDataPageAsync(message, project)` (`NSail.Data`) on an ordered query and never calls
-`CountAsync` for a page by hand; the seam also recounts a later page that comes back empty, so
-a total that went stale cannot strand the pager. The client holds the total per filter: Blazor's
+`CountAsync` for a page by hand; the seam also recounts when the page it read contradicts the client's total (rows past it, or a
+short page that does not end on it), so a total that went stale, shrunk or grown, cannot strand
+the pager. The client holds the total per filter: Blazor's
 `NsTable` sends it as `QueryEventArgs.KnownTotal` (the screen copies it onto its message), a
 React screen keeps it in its filter state; both drop it on a filter, search or reload, so the
-displayed total stays exact.
+displayed total stays exact. A sort change keeps it: an order does not change a count.
 
 ---
 

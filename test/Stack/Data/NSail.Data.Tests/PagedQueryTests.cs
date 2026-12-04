@@ -74,6 +74,25 @@ public sealed class PagedQueryTests : IDisposable
 
         Assert.Empty(page.Items);
         Assert.Equal(25, page.TotalCount);
+        Assert.Equal(2, _commands.Count);
+    }
+
+    [Fact]
+    public async Task AFullLaterPageThatPassesTheTotalRecounts()
+    {
+        var page = await Page(new Ask { PageIndex = 2, PageSize = 10, KnownTotal = 15 });
+
+        Assert.Equal(2, _commands.Count);
+        Assert.Equal(25, page.TotalCount);
+    }
+
+    [Fact]
+    public async Task AShortLastPageThatDisagreesWithTheTotalRecounts()
+    {
+        var page = await Page(new Ask { PageIndex = 2, PageSize = 10, KnownTotal = 40 });
+
+        Assert.Equal(2, _commands.Count);
+        Assert.Equal(25, page.TotalCount);
     }
 
     Task<DataPage<string>> Page(Ask ask)
