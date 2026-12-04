@@ -10,113 +10,53 @@
 
 <div id="ns-splash" class="fixed inset-0 z-max d-flex flex-column align-center justify-center pa-6 bg-background">
 
-    <div class="d-flex flex-column align-center gap-4 ns-brand-column">
+    @* One block, four rows, no gap between them, every row centred on the block's axis: the mark in
+       a square region, the name (only when the brand has one), the bar the block's full width, the
+       percentage. The block's width is a constant, never the name's -- a long name wraps inside it,
+       and a word longer than the block breaks rather than spilling past the bar's edges.
 
-        @* The install's name sets the width of the whole block -- the script below measures the
-           name's own single-line width the moment it arrives and writes it here as this box's
-           width, so the logo (width:100%) and the bar track it in lockstep rather than each
-           reaching its own. The 200px floor is what the box sizes against before that measurement
-           lands -- the no-logo, name-not-arrived-yet moment -- and max-width:100% is the ceiling a
-           long name or a narrow phone falls back on: the script writes a width past it freely, and
-           this is what clips it back down, wrapping the name along with it (no JS needed for that
-           half).
-
-           #8a8782 below is the CSS fallback for --mud-palette-primary, painted only until
-           MudThemeProvider sets the real variable -- a WASM boot's very first frame has no
-           theme yet, so this literal is what the eye actually sees for an instant. It matches
-           NsTheme's own Neutral() grey (NsSetupBrandTests.NeutralDark), never a brand's
-           colour: a fallback that guesses would flash the wrong one on every install but the
-           one it guessed right. *@
-        <div id="ns-splash-block" class="d-flex flex-column align-center gap-4" style="width:200px; max-width:100%;">
-            @if (LogoUrl is not null)
-            {
-                @* One band of one height (MarkHeight), whatever the file, and the mark stands on its
-                   floor: a square mark fills the band's height, and a wide lockup the block's width
-                   at the height its ratio leaves, so the mark's box is always its artwork and the gap
-                   under it is the block's own, never the band's unpainted rest (nsail#3109). The
-                   band's height is fixed before the file's bytes decode, so nothing below drops
-                   when the logo answers. *@
-                <div id="ns-splash-logo" data-logo="@LogoUrl" data-dark-logo="@DarkLogoUrl"
-                     style="width:100%; height:@(MarkHeight)px; display:flex; align-items:flex-end; justify-content:center; color:var(--mud-palette-primary, #8a8782);">
-                    @* The first frame, before the inlined mark replaces it: the OS scheme picks the
-                       file here, and the script below picks by the ground the splash is actually
-                       painted on once it has measured it. *@
-                    <picture style="display:block; max-width:100%;">
-                        @if (DarkLogoUrl is not null)
-                        {
-                            <source media="(prefers-color-scheme: dark)" srcset="@DarkLogoUrl" />
-                        }
-                        <img src="@LogoUrl" alt="" style="display:block; width:auto; height:auto; max-width:100%; max-height:@(MarkHeight)px; object-fit:contain;"
-                             onerror="this.style.display='none'; this.closest('#ns-splash-logo').dataset.failed='1';" />
-                    </picture>
-                </div>
-            }
-
-            @* Populated by the script below from the same anonymous branding read the logo
-               inlining uses -- stays display:none until the name arrives so there is no empty
-               gap while the fetch is in flight. width:100% (rather than the shrink-to-fit this
-               flex column gives every other child) is what lets the text wrap inside the
-               measured width instead of pushing the box open to its own single line. *@
-            <div id="ns-splash-name" data-brand-url="@BrandUrl"
-                 style="display:none; width:100%; text-align:center; color:var(--mud-palette-text-primary, #ececea); font-size:1.25rem; font-weight:500; line-height:1.3;">
+       #8a8782 below is the CSS fallback for --mud-palette-primary, painted only until
+       MudThemeProvider sets the real variable -- a WASM boot's very first frame has no theme yet.
+       It matches NsTheme's own Neutral() grey (NsSetupBrandTests.NeutralDark), never a brand's
+       colour. *@
+    <div id="ns-splash-block" class="d-flex flex-column align-center" style="width:@(BlockWidth)px; max-width:100%;">
+        @if (LogoUrl is not null)
+        {
+            <div id="ns-splash-logo" data-logo="@LogoUrl" data-dark-logo="@DarkLogoUrl"
+                 style="width:@(MarkHeight)px; height:@(MarkHeight)px; display:flex; align-items:center; justify-content:center; color:var(--mud-palette-primary, #8a8782);">
+                @* The first frame, before the inlined mark replaces it: the OS scheme picks the
+                   file here, and the script below picks by the ground the splash is painted on. *@
+                <picture style="display:block; max-width:100%; max-height:100%;">
+                    @if (DarkLogoUrl is not null)
+                    {
+                        <source media="(prefers-color-scheme: dark)" srcset="@DarkLogoUrl" />
+                    }
+                    <img src="@LogoUrl" alt="" style="display:block; width:auto; height:auto; max-width:@(MarkHeight)px; max-height:@(MarkHeight)px; object-fit:contain;"
+                         onerror="this.style.display='none'; this.closest('#ns-splash-logo').dataset.failed='1';" />
+                </picture>
             </div>
+        }
 
-            <div class="ns-splash-track rounded-pill overflow-hidden" style="width:100%; height:5px; background:rgba(128,128,128,.24);">
-                <div class="rounded-pill"
-                     style="
-                        width:var(--blazor-load-percentage, 0%);
-                        height:5px;
-                        background:var(--mud-palette-primary, #8a8782);
-                        transition:width 350ms ease-out;
-                        ">
-                </div>
-            </div>
+        <div id="ns-splash-name" data-brand-url="@BrandUrl"
+             style="display:none; width:100%; text-align:center; overflow-wrap:break-word; color:var(--mud-palette-text-primary, #ececea); font-size:1.25rem; font-weight:500; line-height:1.3;">
+        </div>
 
-            @* Centred under the bar and bound to the same width as everything else in the block
-               (width:100%, same reason as the name above) -- a long percentage line wraps
-               rather than stretching the block a fourth width of its own. *@
-            <div style="width:100%; text-align:center; color:var(--mud-palette-text-secondary, #b3b0ab); font-size:0.875rem;">
-                @Strings.Translate("Common.Loading") <span class="ns-splash-percent"></span>
+        <div class="ns-splash-track rounded-pill overflow-hidden" style="width:100%; height:5px; background:rgba(128,128,128,.24);">
+            <div class="rounded-pill"
+                 style="width:var(--blazor-load-percentage, 0%); height:5px; background:var(--mud-palette-primary, #8a8782); transition:width 350ms ease-out;">
             </div>
         </div>
 
+        <div id="ns-splash-loading" style="width:100%; text-align:center; color:var(--mud-palette-text-secondary, #b3b0ab); font-size:0.875rem;">
+            @Strings.Translate("Common.Loading") <span class="ns-splash-percent"></span>
+        </div>
     </div>
 
 </div>
 
 <script>
-    // The name's own single-line width, measured off a throwaway probe rather than off the
-    // visible element: ns-splash-name is already width:100% of the block this figure is about
-    // to size, so reading its OWN box back would read whatever width the block happened to have
-    // a moment ago, not what the name's text actually asks for. nowrap on the probe is what
-    // makes that width independent of how narrow the real element currently is -- a long name
-    // that has not been capped yet still measures as one line.
-    function measureNaturalWidth(text, styleSource) {
-        const probe = document.createElement("div");
-        const style = getComputedStyle(styleSource);
-
-        probe.style.position = "absolute";
-        probe.style.visibility = "hidden";
-        probe.style.whiteSpace = "nowrap";
-        probe.style.left = "-9999px";
-        probe.style.top = "-9999px";
-        probe.style.fontSize = style.fontSize;
-        probe.style.fontWeight = style.fontWeight;
-        probe.style.fontFamily = style.fontFamily;
-        probe.textContent = text;
-
-        document.body.appendChild(probe);
-
-        const width = probe.getBoundingClientRect().width;
-
-        probe.remove();
-
-        return width;
-    }
-
     (function () {
         const nameEl = document.getElementById("ns-splash-name");
-        const block = document.getElementById("ns-splash-block");
 
         if (!nameEl || !nameEl.dataset.brandUrl)
             return;
@@ -131,13 +71,6 @@
 
                 nameEl.textContent = data.name;
                 nameEl.style.display = "";
-
-                // The width this writes is what ns-splash-block's own max-width:100% then caps
-                // for a long name or a narrow phone -- the CSS ceiling takes it from here, and
-                // the name (width:100%, no nowrap) wraps under whatever that ceiling leaves it.
-                if (block) {
-                    block.style.width = `${Math.ceil(measureNaturalWidth(data.name, nameEl))}px`;
-                }
             })
             .catch(() => { });
     })();
@@ -153,7 +86,7 @@
 
     function splashIsDark() {
         const splash = document.getElementById("ns-splash");
-        const channels = splash ? getComputedStyle(splash).backgroundColor.match(/[d.]+/g) : null;
+        const channels = splash ? getComputedStyle(splash).backgroundColor.match(/[\d.]+/g) : null;
 
         if (channels && channels.length >= 3 && !(channels.length > 3 && Number(channels[3]) === 0)) {
             const [r, g, b] = channels.map(Number);
@@ -247,31 +180,19 @@
 
                 host.replaceChildren(root);
 
-                root.style.width = "auto";
+                // The square region is the box: the artwork is fitted inside it by its own
+                // viewBox (meet), centred, so a wide lockup and a square mark share one footprint.
+                // The file's own preserveAspectRatio is overridden: "none" would stretch the
+                // mark to the square.
+                root.setAttribute("preserveAspectRatio", "xMidYMid meet");
+                root.style.width = "100%";
                 root.style.height = "100%";
-                root.style.maxWidth = "100%";
                 root.style.flex = "none";
                 // An inline svg sits on the line box's baseline and adds the descender gap
-                // under the mark; a block has none, so the block's own gap is all that is left.
+                // under the mark; a block has none.
                 root.style.display = "block";
 
-                // In the same task as the inlining, so the one layout the browser draws
-                // is already the artwork's own: the band under the mark is the block's
-                // gap and nothing else, and the fit adds no second resize.
                 window.nsapp.fitMark(root);
-
-                // The artwork's own ratio decides the box: as wide as the band's height gives it,
-                // never wider than the block, and as tall as that width leaves. A width the page
-                // writes also outranks the file's own width and height attributes.
-                const art = root.viewBox.baseVal;
-
-                if (art && art.width > 0 && art.height > 0) {
-                    const ratio = art.width / art.height;
-
-                    root.style.aspectRatio = art.width + " / " + art.height;
-                    root.style.width = "min(100%, " + (host.clientHeight * ratio) + "px)";
-                    root.style.height = "auto";
-                }
             })
             .catch(() => { });
     })();
@@ -290,9 +211,12 @@
 </script>
 
 @code {
-    /// <summary>The height in px of the band the mark is drawn in; <see cref="NsPageFace"/> draws its
+    /// <summary>The side in px of the square region the mark is drawn in; <see cref="NsPageFace"/> draws its
     /// mark at the same height.</summary>
     public const int MarkHeight = 96;
+
+    /// <summary>The block's width in px, the same in every app.</summary>
+    public const int BlockWidth = 240;
 
     static string ToJson(IEnumerable<string> names)
     {

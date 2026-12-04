@@ -94,8 +94,12 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         return asks;
     }
 
-    async Task<AnswerOutcome> Answer(RulingAnswer answer, CancellationToken stop)
+    async Task<AnswerOutcome> Answer(RulingAnswer answer, string repository, CancellationToken stop)
     {
+        if (!string.Equals(answer.Repository, repository, StringComparison.OrdinalIgnoreCase))
+        {
+            return new AnswerOutcome(answer.Id, AnswerOutcome.Failed, $"the answer is for {answer.Repository}, this Harness reports {repository}");
+        }
         try
         {
             var story = answer.Story;
@@ -104,7 +108,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
             {
                 return new AnswerOutcome(answer.Id, AnswerOutcome.Stale);
             }
-            await board.Comment(story, Markers.StripStory(answer.Body));
+            await board.Comment(story, Markers.StripStory(answer.Comment));
             await board.RemoveLabel(story, Labels.Ruling);
             return new AnswerOutcome(answer.Id, AnswerOutcome.Posted);
         }
@@ -114,7 +118,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         }
     }
 
-    async Task Handle(HarnessReply? reply, CancellationToken stop)
+    async Task Handle(HarnessReply? reply, string repository, CancellationToken stop)
     {
         foreach (var answer in reply?.Answers ?? [])
         {
@@ -122,7 +126,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
             {
                 if (_outcomes.Any(o => o.Id == answer.Id)) continue;
             }
-            var outcome = await Answer(answer, stop);
+            var outcome = await Answer(answer, repository, stop);
             lock (_gate)
             {
                 _outcomes.Add(outcome);
@@ -174,7 +178,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         answer.EnsureSuccessStatusCode();
         ledger.Accepted(sent);
         // Handled before the settled outcomes go: an answer re-handed beside its own outcome is skipped.
-        await Handle(await ReplyOf(answer, stop), stop);
+        await Handle(await ReplyOf(answer, stop), report.Status.Repository, stop);
         lock (_gate)
         {
             _outcomes.RemoveAll(answered.Contains);

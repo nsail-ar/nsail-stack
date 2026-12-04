@@ -6,20 +6,20 @@ using Bunit;
 
 namespace NSail.Testing;
 
-// bUnit's one-second default assumes idle iron; the CI runners share their
-// machine with sibling jobs, and a wait that loses the scheduling race fails a
-// correct test. The widened ceiling is only how long a WRONG assertion holds
-// the run — a passing wait returns the moment its condition does — so patience
-// here costs a green run nothing. CI-gated: locally the short leash stays, and
-// a genuinely hung wait still surfaces fast at a developer's desk.
+// The one leash every bUnit wait holds, so no wait site passes its own: bUnit takes a site's
+// timeout over this default, and a site's short one undercuts the CI ceiling it was raised for.
+// bUnit's one-second default assumes idle iron; the CI runners share their machine with sibling
+// jobs, and a wait that loses the scheduling race fails a correct test. The leash is only how
+// long a WRONG assertion holds the run — a passing wait returns the moment its condition does —
+// so patience costs a green run nothing. Locally it is the longest any wait has needed, short
+// enough that a hung wait still surfaces at a developer's desk.
 internal static class BunitWaitTimeout
 {
     [ModuleInitializer]
     internal static void Widen()
     {
-        if (Environment.GetEnvironmentVariable("CI") == "true")
-        {
-            BunitContext.DefaultWaitTimeout = TimeSpan.FromSeconds(30);
-        }
+        BunitContext.DefaultWaitTimeout = Environment.GetEnvironmentVariable("CI") == "true"
+            ? TimeSpan.FromSeconds(30)
+            : TimeSpan.FromSeconds(10);
     }
 }

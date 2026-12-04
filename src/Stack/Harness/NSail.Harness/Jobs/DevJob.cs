@@ -180,10 +180,11 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         return (await ctx.Board.Comments(n, ct)).LastOrDefault(c => signatures.Any(s => c.Body.Contains(s, StringComparison.Ordinal)))?.Body ?? "";
     }
 
-    // What the harness says about a voyage on the story: marked, so the next voyage can count them.
-    string Said(string text)
+    // What the harness says about a voyage on the story: marked, so the next voyage can count them, with
+    // when it started when it sailed.
+    string Said(string text, DateTimeOffset? from = null)
     {
-        return $"{text} {ctx.Texts.Signature}\n{Markers.Voyage}";
+        return $"{text} {ctx.Texts.Signature}\n{Markers.Voyage}{(from is { } at ? $"\n{Markers.VoyageFrom(at)}" : "")}";
     }
 
     // A round of a PR builds where the PR lives. A story with open PRs all in one repository builds
@@ -401,7 +402,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 await board.RemoveLabel(n, Labels.Claimed);
                 await board.Comment(n, Said(rescue is null
                     ? HarnessTexts.Fill(ctx.Texts.PushRefusedKept, ("branch", branch))
-                    : HarnessTexts.Fill(ctx.Texts.PushRefused, ("branch", branch), ("rescue", rescue))));
+                    : HarnessTexts.Fill(ctx.Texts.PushRefused, ("branch", branch), ("rescue", rescue)), claimedAt));
                 if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
                 return new Ending(rescue is null ? "push refused — work kept local" : $"push refused — work on {rescue}", Failed: true);
             }
@@ -502,6 +503,24 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new Ending($"PR #{on.Pr}: nothing pushed, red only where main is red at {on.Main[..Math.Min(8, on.Main.Length)]} — waits for main to move");
         }
 
+        // A round that pushed nothing on a PR whose order was its reviewer's findings at the head, with no
+        // red of the head's own at its gate, answered them in words: the head is read again with them on
+        // the thread, and the review's cap counts that read (Markers.Findings). A red's round has a failure
+        // to fix, which words do not.
+        async Task<string?> Answers(int pr)
+        {
+            if (pushed) return null;
+            var head = (await repo.Pr(pr, ct)).HeadSha;
+            var bodies = ctx.Markers.Bodies(await repo.Thread(pr, ct), await repo.Login(ct)).ToList();
+            return head.Length > 0 && ctx.Markers.ReviewAt(bodies, head) == "findings" && Markers.VerdictAt(bodies, head) != CiState.Red ? head : null;
+        }
+
+        // What follows a dead voyage, as the count will read it once this one's comment is on the story.
+        async Task<string> Next()
+        {
+            return await DeadVoyages(n, ct, (claimedAt, DateTimeOffset.UtcNow)) >= 2 ? ctx.Texts.ThisDeadStalls : ctx.Texts.NextDeadStalls;
+        }
+
         if (Out("wall.md") is { Length: > 0 } wall)
         {
             if (await NothingToBuild(wall) is { } landed) return landed;
@@ -563,7 +582,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 return new Ending($"handed off with nothing pushed, PR #{movedOff.Pr} moved under the round — the gate judges its new head");
             }
             if (await OnMainsRed(null) is { } mainsOff) return await WaitsOnMain(mainsOff, handoff);
-            await board.Comment(n, $"{JobContext.Signed(handoff, Seat)}\n{Markers.Voyage}");
+            await board.Comment(n, $"{JobContext.Signed(handoff, Seat)}\n{Markers.Voyage}\n{Markers.VoyageFrom(claimedAt)}");
             return new Ending("handed off, nothing pushed", "HandedOff");
         }
 
@@ -587,7 +606,14 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                     return new Ending($"PR #{moved.Pr} moved under the round, nothing pushed — the gate judges its new head");
                 }
                 if (await OnMainsRed(open.Number) is { } mains) return await WaitsOnMain(mains, null);
-                await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.NothingPushed, ("pr", open.Number))));
+                if (await Answers(open.Number) is { } answered)
+                {
+                    var at = answered[..Math.Min(8, answered.Length)];
+                    await repo.Comment(open.Number, $"{JobContext.Signed(ctx.Markers.Strip(words), Seat)}\n{ctx.Markers.Review("answered", answered)}");
+                    await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.AnsweredInWords, ("pr", open.Number), ("head", at))} {ctx.Texts.Signature}");
+                    return new Ending($"PR #{open.Number} answered in words, nothing pushed — read again at {at}", "Answered");
+                }
+                await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.NothingPushed, ("pr", open.Number), ("next", await Next())), claimedAt));
                 return new Ending($"PR #{open.Number} open, nothing pushed — dead", Failed: true);
             }
             await repo.Comment(open.Number, JobContext.Signed(ctx.Markers.Strip(words), Seat));
@@ -606,7 +632,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new Ending($"voyage ended ({why}) with nothing pushed, PR #{movedDead.Pr} moved under the round — the gate judges its new head");
         }
         if (await OnMainsRed(null) is { } mainsDead) return await WaitsOnMain(mainsDead, null);
-        await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.DeadVoyage, ("why", why), ("pushed", pushed ? ctx.Texts.WorkPushed : ""))));
+        await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.DeadVoyage, ("why", why), ("pushed", pushed ? ctx.Texts.WorkPushed : ""), ("next", await Next())), claimedAt));
         if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
         return new Ending($"dead voyage ({why})", Failed: true);
     }
@@ -620,26 +646,33 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         return (await repo.PrsOf(n, "merged", ct)).Any(p => since is null || p.MergedAt >= since);
     }
 
-    // Dead voyages since a hand last lifted a hold: a span between two voyage comments counts only if
-    // no branch of the story moved inside it — progress forgives.
-    async Task<int> DeadVoyages(int n, CancellationToken ct)
+    // Dead voyages in a row since a hand last lifted a hold, with `also` (a voyage ending now) after them.
+    async Task<int> DeadVoyages(int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
     {
         var since = await ctx.Board.LastLift(n, Labels.Lifts, ct);
         var login = await ctx.Repo.Login(ct);
         var said = (await ctx.Board.Comments(n, ct))
             .Where(c => ctx.Markers.Says(c, Markers.Voyage, login) && (since is null || c.At > since))
-            .Select(c => c.At).OrderBy(t => t).ToList();
+            .Select(c => (From: ctx.Markers.VoyageFromOf(c, login), c.At)).OrderBy(v => v.At).ToList();
+        if (also is { } now) said.Add((now.From, now.At));
         var pushes = await ctx.Repo.PushTimes(n, ct);
         return Count(said, pushes, since);
     }
 
-    internal static int Count(IReadOnlyList<DateTimeOffset> said, IReadOnlyList<DateTimeOffset> pushes, DateTimeOffset? since)
+    // A voyage is dead unless a branch of the story moved while it ran (`From`, when its comment says,
+    // to its comment): that is progress, and the count starts over. A move before it started, since the
+    // last voyage's comment, breaks the run, so it is the first of a new one; a move before even that
+    // forgives nothing. A comment that does not say when its voyage started spans from the last one.
+    internal static int Count(IReadOnlyList<(DateTimeOffset? From, DateTimeOffset At)> said, IReadOnlyList<DateTimeOffset> pushes, DateTimeOffset? since)
     {
         var tries = 0;
         var prev = since ?? DateTimeOffset.MinValue;
-        foreach (var at in said)
+        foreach (var (from, at) in said)
         {
-            tries = pushes.Any(p => p > prev && p < at) ? 0 : tries + 1;
+            var start = from is { } f && f > prev ? f : prev;
+            if (pushes.Any(p => p > start && p < at)) tries = 0;
+            else if (pushes.Any(p => p > prev && p <= start)) tries = 1;
+            else tries++;
             prev = at;
         }
         return tries;

@@ -3,6 +3,6 @@
 
 namespace NSail.Harness.Api;
 
-// An answer Ops hands back in a report's reply: Body is composed and signed by Ops. CommentId is the
-// newest comment of the story when Ops read the question.
-public sealed record RulingAnswer(string Id, int Story, long CommentId, string Body);
+// An answer Ops hands back in a report's reply: Comment is composed and signed by Ops. CommentId is
+// the newest comment of the story when Ops read the question; Repository is the reporting Harness's.
+public sealed record RulingAnswer(string Id, string Repository, int Story, long CommentId, string Comment);

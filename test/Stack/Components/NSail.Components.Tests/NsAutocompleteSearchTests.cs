@@ -87,7 +87,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
 
     static void Shows(IRenderedComponent<SearchLookupHost> cut, params string[] expected)
     {
-        cut.WaitForAssertion(() => Assert.Equal(expected, Options(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(expected, Options(cut)));
     }
 
     [Fact]
@@ -136,11 +136,11 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
         // browser does and what awaiting the dispatched event here would not.
         var focus = cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Contains(string.Empty, cut.Instance.Asked!), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains(string.Empty, cut.Instance.Asked!));
 
         var typed = Type(cut, "Caja");
 
-        cut.WaitForAssertion(() => Assert.Equal("Caja", cut.Instance.Asked[^1]), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal("Caja", cut.Instance.Asked[^1]));
 
         // Both answers come back, the focus one first — the order the wire put them in.
         gates[string.Empty].TrySetResult();
@@ -169,11 +169,11 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
         // Not awaited: the focus search is deliberately left in flight, gated on its own term.
         var focus = cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Contains(string.Empty, cut.Instance.Asked!), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains(string.Empty, cut.Instance.Asked!));
 
         var typed = Type(cut, "Caja");
 
-        cut.WaitForAssertion(() => Assert.Equal("Caja", cut.Instance.Asked[^1]), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal("Caja", cut.Instance.Asked[^1]));
 
         // The newer term wins the network, answering before the older one — real latency's own
         // ordering, and the shape a keystroke typed while a slower answer is still out produces.
@@ -213,23 +213,23 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
         // sibling above — gates[0].
         var focus = cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Single(gates), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(gates));
 
         // S1: typed forward to "Caj" — gates[1].
         var s1 = Type(cut, "Caj");
 
-        cut.WaitForAssertion(() => Assert.Equal(2, gates.Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, gates.Count));
 
         // S2: typed further to "Caja" — cancels S1 — gates[2].
         var s2 = Type(cut, "Caja");
 
-        cut.WaitForAssertion(() => Assert.Equal(3, gates.Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(3, gates.Count));
 
         // S3: backspaced back to "Caj" — cancels S2, and the box returns to S1's own term —
         // gates[3].
         var s3 = Type(cut, "Caj");
 
-        cut.WaitForAssertion(() => Assert.Equal(4, gates.Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(4, gates.Count));
 
         // S3 — the term the box is actually on, and never cancelled — wins the network first.
         gates[3].TrySetResult();
@@ -296,7 +296,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
 
         await Type(cut, "Caja");
 
-        cut.WaitForAssertion(() => Assert.Equal("Caja", cut.Instance.Asked[^1]), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal("Caja", cut.Instance.Asked[^1]));
 
         Shows(cut, "Caja en pesos");
     }
@@ -317,7 +317,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
 
         await Type(cut, text);
 
-        cut.WaitForAssertion(() => Assert.Equal(text, cut.Instance.Asked[^1]), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(text, cut.Instance.Asked[^1]));
 
         return cut;
     }
@@ -332,7 +332,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
     {
         var cut = await Searched(Articles(14), "Artículo");
 
-        cut.WaitForAssertion(() => Assert.Equal(10, Options(cut).Length), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(10, Options(cut).Length));
 
         Assert.Equal(1, More(cut));
 
@@ -346,7 +346,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
     {
         var cut = await Searched(Articles(10), "Artículo");
 
-        cut.WaitForAssertion(() => Assert.Equal(10, Options(cut).Length), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(10, Options(cut).Length));
 
         Assert.Equal(0, More(cut));
     }
@@ -356,7 +356,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
     {
         var cut = await Searched(Articles(14), "Artículo");
 
-        cut.WaitForAssertion(() => Assert.Equal(1, More(cut)), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(1, More(cut)));
 
         await Type(cut, "Artículo 1");
 

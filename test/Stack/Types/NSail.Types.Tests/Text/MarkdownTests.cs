@@ -265,6 +265,20 @@ public sealed class MarkdownTests
         Assert.Equal(["cobrar", "la-cotizacion-del-dolar", "libros"], headings.Select(heading => heading.Slug));
     }
 
+    [Fact]
+    public void An_explicit_id_is_the_heading_slug_and_its_marker_shows_nowhere()
+    {
+        const string markdown = "## Kiosk mode {#modo-kiosco}\n\nTexto.\n\n## Kiosk mode\n\n## Kiosk mode";
+
+        var heading = Markdown.Headings(markdown)[0];
+
+        Assert.Equal("modo-kiosco", heading.Slug);
+        Assert.Equal("Kiosk mode", heading.Text);
+        Assert.StartsWith("<h2 id=\"modo-kiosco\">Kiosk mode</h2>", Markdown.ToHtml(markdown, MarkdownOptions.Document), StringComparison.Ordinal);
+        Assert.DoesNotContain("{#", Markdown.ToText(markdown), StringComparison.Ordinal);
+        Assert.Equal(["modo-kiosco", "kiosk-mode", "kiosk-mode-1"], Markdown.Headings(markdown).Select(h => h.Slug));
+    }
+
     // The index and the anchors it points at are one derivation: every slug the reader hands
     // out has an id in the rendered document under exactly that name.
     [Fact]

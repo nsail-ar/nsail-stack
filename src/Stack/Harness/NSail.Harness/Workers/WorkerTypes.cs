@@ -87,7 +87,9 @@ public static class WorkerTypes
                 ["Split"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
                 ["Elsewhere"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
             }, Minutes: 45),
-        // Started: a builder took it. Opened, Pushed: to Review, where the gate decides what follows. Ruling: the builder's
+        // Started: a builder took it. Opened, Pushed: to Review, where the gate decides what follows. Answered:
+        // the builder answered its review's findings in words, with nothing to push: to Review, where the
+        // same head is read again. Ruling: the builder's
         // question waits for a hand's word. Reanalyze: a release red's question, a change that has to land
         // in another repository first, or the builder's word that main already carries the story's work,
         // which goes to the analyst with no hold. HandedOff: the next voyage takes it. Walled: something
@@ -97,12 +99,13 @@ public static class WorkerTypes
         // the quota wall), so a builder takes it again. Stalled: two dead voyages, for the analyst.
         ["Develop"] = new("Develop", WorkKind.Dev, true, true,
             new FilterOptions { Status = Stages.Ready, SubIssues = "0", Pr = "none", Unblocked = true, Labels = Holds },
-            [.. WorkerType.BaseEvents, "Started", "Opened", "Pushed", "Ruling", "Reanalyze", "HandedOff", "Walled", "Landed", "Unfinished", "Stalled"],
+            [.. WorkerType.BaseEvents, "Started", "Opened", "Pushed", "Answered", "Ruling", "Reanalyze", "HandedOff", "Walled", "Landed", "Unfinished", "Stalled"],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 ["Started"] = [MoveTo(Stages.InProgress)],
                 ["Opened"] = [MoveTo(Stages.Review)],
                 ["Pushed"] = [MoveTo(Stages.Review)],
+                ["Answered"] = [MoveTo(Stages.Review)],
                 ["Ruling"] = [Add(Labels.Ruling), MoveTo(Stages.Analyze)],
                 ["Reanalyze"] = [MoveTo(Stages.Analyze)],
                 ["HandedOff"] = [MoveTo(Stages.Ready)],

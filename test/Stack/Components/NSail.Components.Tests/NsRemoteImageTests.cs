@@ -45,7 +45,7 @@ public sealed class NsRemoteImageTests : BunitContext
 
         var cut = Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/fit"));
 
-        cut.WaitForState(() => cut.Markup.Contains("<svg", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.Markup.Contains("<svg", StringComparison.Ordinal));
         cut.WaitForAssertion(() => Assert.Single(JSInterop.Invocations["nsapp.fitMark"]));
 
         cut.Render();
@@ -67,7 +67,7 @@ public sealed class NsRemoteImageTests : BunitContext
             .Add(p => p.Url, "/test/ns-remote-image/refit")
             .Add(p => p.Alt, "Óptica Centro"));
 
-        cut.WaitForState(() => cut.Markup.Contains("<svg", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.Markup.Contains("<svg", StringComparison.Ordinal));
         cut.WaitForAssertion(() => Assert.Single(JSInterop.Invocations["nsapp.fitMark"]));
 
         cut.Render(ps => ps.Add(p => p.Alt, "Óptica Norte"));
@@ -90,7 +90,7 @@ public sealed class NsRemoteImageTests : BunitContext
 
         var cut = Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/hostile"));
 
-        cut.WaitForState(() => cut.Markup.Contains("<path", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.Markup.Contains("<path", StringComparison.Ordinal));
 
         Assert.DoesNotContain("onload", cut.Markup, StringComparison.Ordinal);
         Assert.DoesNotContain("<script", cut.Markup, StringComparison.Ordinal);
@@ -107,7 +107,7 @@ public sealed class NsRemoteImageTests : BunitContext
 
         var cut = Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/no-fit"));
 
-        cut.WaitForState(() => cut.FindAll("img").Count > 0, TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.FindAll("img").Count > 0);
 
         Assert.Empty(JSInterop.Invocations.Where(i => i.Identifier == "nsapp.fitMark"));
     }
@@ -122,7 +122,7 @@ public sealed class NsRemoteImageTests : BunitContext
 
         var cut = Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/svg"));
 
-        cut.WaitForState(() => cut.Markup.Contains("<svg", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.Markup.Contains("<svg", StringComparison.Ordinal));
 
         Assert.Contains("fill=\"currentColor\"", cut.Markup);
         Assert.DoesNotContain("<img", cut.Markup);
@@ -145,7 +145,7 @@ public sealed class NsRemoteImageTests : BunitContext
             .Add(p => p.Url, "/test/ns-remote-image/named")
             .Add(p => p.Alt, alt));
 
-        cut.WaitForState(() => cut.Markup.Contains("<svg", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.Markup.Contains("<svg", StringComparison.Ordinal));
 
         var svg = cut.Find("svg");
 
@@ -175,13 +175,13 @@ public sealed class NsRemoteImageTests : BunitContext
             .Add(p => p.Url, "/test/ns-remote-image/two-names")
             .Add(p => p.Alt, ""));
 
-        face.WaitForState(() => face.Markup.Contains("<svg", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+        face.WaitForState(() => face.Markup.Contains("<svg", StringComparison.Ordinal));
 
         var brand = Render<NsRemoteImage>(ps => ps
             .Add(p => p.Url, "/test/ns-remote-image/two-names")
             .Add(p => p.Alt, "Óptica Centro"));
 
-        brand.WaitForState(() => brand.Markup.Contains("<svg", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+        brand.WaitForState(() => brand.Markup.Contains("<svg", StringComparison.Ordinal));
 
         face.Render();
 
@@ -202,7 +202,7 @@ public sealed class NsRemoteImageTests : BunitContext
             .Add(p => p.Url, "/test/ns-remote-image/raster")
             .Add(p => p.Alt, "Brand"));
 
-        cut.WaitForState(() => cut.FindAll("img").Count > 0, TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.FindAll("img").Count > 0);
 
         var img = cut.Find("img");
 
@@ -219,7 +219,7 @@ public sealed class NsRemoteImageTests : BunitContext
 
         var cut = Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/failed"));
 
-        cut.WaitForState(() => cut.Markup.Trim().Length == 0, TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.Markup.Trim().Length == 0);
 
         Assert.Empty(cut.Markup.Trim());
     }
@@ -240,11 +240,11 @@ public sealed class NsRemoteImageTests : BunitContext
 
         var cut = Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/flaky"));
 
-        cut.WaitForState(() => cut.Markup.Trim().Length == 0, TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.Markup.Trim().Length == 0);
 
         cut.Render();
 
-        cut.WaitForState(() => cut.FindAll("img").Count > 0, TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.FindAll("img").Count > 0);
 
         Assert.Equal(2, calls);
     }
@@ -263,7 +263,7 @@ public sealed class NsRemoteImageTests : BunitContext
 
         var cut = Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/missing"));
 
-        cut.WaitForState(() => cut.Markup.Trim().Length == 0, TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.Markup.Trim().Length == 0);
 
         cut.Render();
         cut.Render();
@@ -280,7 +280,7 @@ public sealed class NsRemoteImageTests : BunitContext
 
         var cut = Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/timeout"));
 
-        cut.WaitForState(() => cut.Markup.Trim().Length == 0, TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.Markup.Trim().Length == 0);
 
         Assert.Empty(cut.Markup.Trim());
 
@@ -291,7 +291,7 @@ public sealed class NsRemoteImageTests : BunitContext
 
         var cut2 = other.Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "relative"));
 
-        cut2.WaitForState(() => cut2.Markup.Trim().Length == 0, TimeSpan.FromSeconds(2));
+        cut2.WaitForState(() => cut2.Markup.Trim().Length == 0);
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public sealed class NsRemoteImageTests : BunitContext
         cut.Render(ps => ps.Add(p => p.Url, "/test/ns-remote-image/fast"));
 
         // Inline markup only exists once the fast probe resolved; the optimistic <img> is not it.
-        cut.WaitForState(() => cut.Markup.Contains("<svg"), TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.Markup.Contains("<svg"));
 
         gate.SetResult();
 
@@ -375,13 +375,13 @@ public sealed class NsRemoteImageTests : BunitContext
 
         var cut = Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/shared"));
 
-        cut.WaitForState(() => cut.FindAll("img").Count > 0, TimeSpan.FromSeconds(2));
+        cut.WaitForState(() => cut.FindAll("img").Count > 0);
 
         cut.Render();
 
         var second = Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/shared"));
 
-        second.WaitForState(() => second.FindAll("img").Count > 0, TimeSpan.FromSeconds(2));
+        second.WaitForState(() => second.FindAll("img").Count > 0);
 
         Assert.Equal(1, calls);
 
@@ -400,7 +400,7 @@ public sealed class NsRemoteImageTests : BunitContext
 
         var other = tenantB.Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/shared"));
 
-        other.WaitForState(() => other.FindAll("img").Count > 0, TimeSpan.FromSeconds(2));
+        other.WaitForState(() => other.FindAll("img").Count > 0);
 
         Assert.Equal(1, callsB);
     }

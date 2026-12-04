@@ -40,6 +40,21 @@ public class PlannerTests
         ], Lines(f));
     }
 
+    // The word the planner reads off the thread: findings at the head are a round's; a builder's answer
+    // in words after them sends the same head back to its reviewer.
+    [Fact]
+    public void AHeadWhoseFindingsItsBuilderAnsweredInWordsIsReviewedAgain()
+    {
+        const string head = "abcdef1234567890";
+        var markers = new Markers("harness:review");
+        List<string> thread = [$"1. no EXPLAIN\n\n<!-- harness:review:findings:{head} -->"];
+
+        Assert.Equal(["dev #14 (round (PR #140 read findings at abcdef12))"], Lines(new Fixture().Story(14, "Ready").Pr(14, 140, word: markers.ReviewAt(thread, head))));
+
+        thread.Add($"The EXPLAIN.\n\n— Gru\n<!-- harness:review:answered:{head} -->");
+        Assert.Equal(["review PR #140 (story #14)"], Lines(new Fixture().Story(14, "In-Progress").Pr(14, 140, word: markers.ReviewAt(thread, head))));
+    }
+
     [Fact]
     public void APinPrOfAMergedStoryIsReviewed()
     {

@@ -116,11 +116,11 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         var focus = cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Contains(string.Empty, cut.Instance.Asked!), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains(string.Empty, cut.Instance.Asked!));
 
         Gate(string.Empty).TrySetResult();
 
-        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".mud-list-item").Count));
 
         await focus;
 
@@ -136,7 +136,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
         // whole window — the vendor's own open is waiting on it.
         var typed = Type(cut, "Caja");
 
-        cut.WaitForAssertion(() => Assert.Equal("Caja", cut.Instance.Asked[^1]), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal("Caja", cut.Instance.Asked[^1]));
 
         await Pick(cut, Caja.DisplayName);
 
@@ -145,7 +145,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await typed;
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         Assert.Equal(Caja.Id, _value);
     }
@@ -164,7 +164,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await Pick(cut, Caja.DisplayName);
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         // The box's own focusout, raised when the option took the cursor at mousedown, landing
         // after the click it preceded.
@@ -181,7 +181,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await refocus;
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
     }
 
     /// <summary>The other half, and the reason the mark is dropped rather than held: a field
@@ -194,17 +194,17 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await Pick(cut, Caja.DisplayName);
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         var reopened = Type(cut, "Banco");
 
-        cut.WaitForAssertion(() => Assert.Equal("Banco", cut.Instance.Asked[^1]), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal("Banco", cut.Instance.Asked[^1]));
 
         Gate("Banco").TrySetResult();
 
         await reopened;
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-popover-open")));
     }
 
     /// <summary>The same half for the gesture that asks without typing a thing: a press on the
@@ -218,7 +218,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await Pick(cut, Caja.DisplayName);
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         var pressed = cut.Find("input").MouseDownAsync(new MouseEventArgs());
 
@@ -226,7 +226,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await pressed;
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-popover-open")));
     }
 
     /// <summary>The half no search can answer for, and the one a mark that waits for one would
@@ -242,20 +242,20 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await Pick(cut, Caja.DisplayName);
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         Gate(Caja.DisplayName).TrySetResult();
 
         await cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Tab", ShiftKey = true });
         await cut.Find("input").BlurAsync(new FocusEventArgs());
 
         await cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-popover-open")));
     }
 
     /// <summary>The pick the field makes INSIDE a keystroke (NsAutocompleteReaderEnterTests), and
@@ -278,7 +278,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
         // still out, which is the keystroke the field answers itself.
         _ = Type(cut, "Caja");
 
-        cut.WaitForAssertion(() => Assert.Contains("Caja", cut.Instance.Asked!), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains("Caja", cut.Instance.Asked!));
 
         var entered = input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
@@ -286,9 +286,9 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await entered;
 
-        cut.WaitForAssertion(() => Assert.Equal(Caja.Id, _value), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Caja.Id, _value));
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         // The cursor coming back to the box the keystroke picked in, with its gate opened as the
         // mouse pick's is. What forces the mark's own ordering is the Tab case below — a box
@@ -298,7 +298,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
     }
 
     /// <summary>The same pick at its earliest, where the field's own answer BEATS the vendor's
@@ -333,7 +333,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
-        cut.WaitForAssertion(() => Assert.Equal(Caja.Id, _value), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(Caja.Id, _value));
 
         // The clock has not moved, so the vendor cannot have asked anything: the one term asked
         // is the one the keystroke resolved itself, and the row was taken with no list on screen.
@@ -342,8 +342,8 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         clock.Advance(TimeSpan.FromSeconds(1));
 
-        cut.WaitForAssertion(() => Assert.Equal(["Caja"], cut.Instance.Asked), TimeSpan.FromSeconds(5));
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(["Caja"], cut.Instance.Asked));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
     }
 
     /// <summary>The other pick the FIELD makes, and the only one made from inside the open list:
@@ -374,15 +374,15 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
         // A term the chart answers nothing for, which is the only state the row is offered in —
         // and the search for it has to have landed, or the entry would quote a term nobody looked
         // up yet (NsAutocompleteQuickAddTests).
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-lookup-create button")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-lookup-create button")));
 
         Assert.NotEmpty(cut.FindAll(".mud-popover-open"));
 
         await cut.Find(".ns-lookup-create button").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Equal(made.Id, _value), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(made.Id, _value));
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
     }
 
     /// <summary>The (x) is not a pick: the cursor it puts back in the box is the field's own,
@@ -396,7 +396,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await Pick(cut, Caja.DisplayName);
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
         // The caller's own render handing the picked value back, which is what a held value is.
         cut.Render(p => p.Add(x => x.Value, _value));
@@ -410,8 +410,8 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         await cut.Find("input").FocusAsync(new FocusEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".mud-list-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".mud-list-item").Count));
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-popover-open")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-popover-open")));
     }
 }

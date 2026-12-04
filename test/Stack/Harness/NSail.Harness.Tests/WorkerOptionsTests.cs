@@ -289,6 +289,7 @@ public class EventDefaultsTests
         Assert.Equal(["Landed: MoveTo Merged"], Of(WorkKind.Dev, new JobOutcome("landed", Event: "Landed")));
         Assert.Equal(["Opened: MoveTo Review"], Of(WorkKind.Dev, new JobOutcome("PR #1 opened", Event: "Opened")));
         Assert.Equal(["Pushed: MoveTo Review"], Of(WorkKind.Dev, new JobOutcome("pushed", Event: "Pushed")));
+        Assert.Equal(["Answered: MoveTo Review"], Of(WorkKind.Dev, new JobOutcome("answered in words", Event: "Answered")));
         Assert.Equal(["Clean: MoveTo Merged", "Clean: RemoveLabel claimed,stalled"], Of(WorkKind.Review, new JobOutcome("landed", Event: "Clean")));
         Assert.Equal(["StillOpen: RemoveLabel claimed", "StillOpen: MoveTo Ready"], Of(WorkKind.Review, new JobOutcome("merged", Event: "StillOpen")));
         Assert.Equal(["Findings: MoveTo Ready"], Of(WorkKind.Review, new JobOutcome("findings", Event: "Findings")));

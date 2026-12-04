@@ -88,7 +88,7 @@ public sealed class StaleRoundTests : IDisposable
         Assert.Empty(_board.Cards[Story].Labels);
         Assert.Contains(_logs.Written, l => l.Text.Contains($"PR #{Pr} moved to {Fix}", StringComparison.Ordinal));
         Assert.DoesNotContain(_logs.Written, l => l.Text.Contains("no job behind it", StringComparison.Ordinal));
-        Assert.Equal(0, DevJob.Count([.. _board.Cards[Story].Comments.Where(c => c.Body.Contains(Markers.Voyage, StringComparison.Ordinal)).Select(c => c.At)], [], null));
+        Assert.Equal(0, DevJob.Count([.. _board.Cards[Story].Comments.Where(c => c.Body.Contains(Markers.Voyage, StringComparison.Ordinal)).Select(c => ((DateTimeOffset?)null, c.At))], [], null));
     }
 
     [Fact]
