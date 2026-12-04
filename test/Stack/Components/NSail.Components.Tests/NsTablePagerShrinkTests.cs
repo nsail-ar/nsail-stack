@@ -46,6 +46,29 @@ public sealed class NsTablePagerShrinkTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task ANextPageCarriesTheTotalThatLanded_AndAReloadDropsIt()
+    {
+        var cut = Render<ScrollTableHost>(parameters => parameters.Add(p => p.Mode, NsTableMode.Page).Add(p => p.Yields, true));
+
+        cut.WaitForAssertion(() => Assert.False(cut.Find(".ns-table .mud-table-pagination-next-button").HasAttribute("disabled")));
+        Assert.Null(cut.Instance.Asked[0].KnownTotal);
+
+        cut.Find(".ns-table .mud-table-pagination-next-button").Click();
+        cut.WaitForAssertion(() => Assert.True(cut.Instance.Asked.Count > 1));
+
+        var next = cut.Instance.Asked[^1];
+        Assert.True(next.PageIndex > 0);
+        Assert.Equal(60, next.KnownTotal);
+
+        cut.WaitForAssertion(() => Assert.False(cut.Find(".ns-table .mud-table-pagination-next-button").HasAttribute("disabled")));
+        var before = cut.Instance.Asked.Count;
+        await cut.InvokeAsync(() => cut.Instance.Table!.Reload());
+        cut.WaitForAssertion(() => Assert.True(cut.Instance.Asked.Count > before));
+
+        Assert.Null(cut.Instance.Asked[^1].KnownTotal);
+    }
+
+    [Fact]
     public void ThePagerRowIsWhatTheShrinkRuleReaches()
     {
         var cut = Render<ScrollTableHost>(parameters => parameters.Add(p => p.Mode, NsTableMode.Page));
