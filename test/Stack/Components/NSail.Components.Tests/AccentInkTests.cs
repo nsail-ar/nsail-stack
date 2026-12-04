@@ -53,6 +53,10 @@ public sealed class AccentInkTests : BunitContext
         // A browsed lookup's chevron while its read is out (NsAutocompleteSpinnerTests) — the
         // same spinner in the end adornment's slot; a Lazy one's is a mask over background-color.
         ".ns-lookup-keys .mud-input-adornment-end:has(.ns-spin) .mud-icon-root",
+
+        // A scan box's spinner beside its camera button while its caller's read is out
+        // (NsTextFieldReadingTests) — the same spinner where the key cap stands.
+        ".ns-search-busy .mud-icon-root",
     ];
 
     public AccentInkTests()

@@ -5464,6 +5464,28 @@ div.mud-input-slot.mud-input-root::placeholder {
     right: 48px;
 }
 
+/* A caller's read out on a box whose end slot holds the camera button (NsTextField.Reading) puts
+   the house spinner where the key cap stands, beside the button, in the ink every house spinner
+   wears; NsIcons.Progress turns itself (.ns-spin). The input gives up the spinner's room so typed
+   text ends before it. Elsewhere the spinner takes the end slot and needs none of this. */
+.ns-search-busy {
+    position: absolute;
+    top: 50%;
+    right: 48px;
+    transform: translateY(-50%);
+    display: flex;
+    pointer-events: none;
+}
+
+.ns-search-busy .mud-icon-root {
+    color: var(--mud-palette-primary);
+}
+
+.ns-search-box.ns-search-reading .mud-input-control input.mud-input-slot.mud-input-root {
+    padding-inline-end: 32px;
+    text-overflow: ellipsis;
+}
+
 /* The camera of a text field stands on the vendor overlays' one tier (SurfaceContext.VendorZIndex),
    the toast's too, and never above it. */
 .ns-camera {
@@ -5501,7 +5523,8 @@ div.mud-input-slot.mud-input-root::placeholder {
    the wrapper than the wrapper's own middle, so the mark is centred on the INPUT's row rather
    than on the whole field. Measured from the bottom instead, which is the edge the two shapes
    share: the helper line is outside this wrapper (NsSearchField renders it as a sibling). */
-.ns-search-box:has(> .mud-input-control > .mud-input-label:not(.mud-input-label-inputcontrol)) .ns-search-key {
+.ns-search-box:has(> .mud-input-control > .mud-input-label:not(.mud-input-label-inputcontrol)) .ns-search-key,
+.ns-search-box:has(> .mud-input-control > .mud-input-label:not(.mud-input-label-inputcontrol)) .ns-search-busy {
     top: auto;
     bottom: 10px;
     transform: none;
