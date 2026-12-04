@@ -369,12 +369,13 @@ holds. The industry's own name for it is the companion pane.
   Back owes them (cases).
 - **Query is applied where it is read, in `OnParametersSet` — never copied into a field at
   initialization.**
-- **A fragment is the opposite of a query: it *pushes*.** A section of a document the reader
-  navigated to is a place they came from, so a same-path move that changes only the fragment
-  takes its own history entry and Back returns them to the section before it. The exception is
-  a fragment addressing an open surface — that is a move inside one place and replaces, by the
-  same rule that governs every other move in there (Targets rule 4). Today the manual is the
-  only reader ([ui/guide.md](ui/guide.md), Anchors).
+- **A same-page link is the opposite of a query write: it *pushes*.** A section of a document,
+  or a tab a door on its sibling named, is a place the reader came from, so a same-path link that
+  changes the fragment or the page's own query takes its own history entry and Back returns them
+  to the one before it. The exception is a link addressing an open surface — that is a move
+  inside one place and replaces, by the same rule that governs every other move in there
+  (Targets rule 4). The manual's sections ([ui/guide.md](ui/guide.md), Anchors) and the
+  `NsTabs BindQuery` doors are its readers.
 
 ### Targets
 

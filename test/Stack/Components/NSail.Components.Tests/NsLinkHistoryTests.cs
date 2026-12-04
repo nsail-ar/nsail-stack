@@ -309,6 +309,51 @@ public sealed class NsLinkHistoryTests : BunitContext
         Assert.False(write.Options.ReplaceHistoryEntry);
     }
 
+    /// <summary>A door on one tab to its sibling: the same page with only <c>?tab=</c> changed.
+    /// The tab the reader was on is a place they came from, so the door pushes and Back returns
+    /// them to it rather than out of the screen. The strip's own click writes through SetQuery
+    /// and keeps replacing.</summary>
+    [Fact]
+    public async Task FollowingADoorToASiblingTabOnTheSamePage_PushesAHistoryEntry()
+    {
+        Navigation.NavigateTo("/optical/work-orders/new");
+
+        var link = Render<SurfaceLinkHost>(p => p
+            .Add(x => x.RouteTable, BuildRouteTable())
+            .Add(x => x.Href, "optical/work-orders/new?tab=lens")
+            .Add(x => x.Label, "Lentes"));
+
+        Assert.NotEmpty(link.FindAll("span.ns-link-intercept"));
+
+        await link.InvokeAsync(() => link.Find("a").Click());
+
+        var write = LastWrite;
+
+        Assert.EndsWith("/optical/work-orders/new?tab=lens", write.Uri, StringComparison.Ordinal);
+        Assert.False(write.Options.ReplaceHistoryEntry);
+    }
+
+    /// <summary>The same door inside an open aside is a move inside one place: it replaces, so
+    /// one X still closes the aside however many tabs the reader went through.</summary>
+    [Fact]
+    public async Task FollowingADoorToASiblingTabInsideAnAside_ReplacesTheCurrentHistoryEntry()
+    {
+        Navigation.NavigateTo("/optical/work-orders?aside=optical%2Fwork-orders%2F1%2Fedit");
+
+        var link = Render<SurfaceLinkHost>(p => p
+            .Add(x => x.RouteTable, BuildRouteTable())
+            .Add(x => x.Name, Surfaces.Aside)
+            .Add(x => x.Href, "optical/work-orders/1/edit?tab=lens")
+            .Add(x => x.Label, "Lentes"));
+
+        await link.InvokeAsync(() => link.Find("a").Click());
+
+        var write = LastWrite;
+
+        Assert.Contains("tab%3Dlens", write.Uri, StringComparison.Ordinal);
+        Assert.True(write.Options.ReplaceHistoryEntry);
+    }
+
     /// <summary>A browser target is the one destination this app does not route at all, so the
     /// click belongs to the browser — a printed PDF opening in a new tab is not a surface move
     /// and must never have its default prevented.</summary>
