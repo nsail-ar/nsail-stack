@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.RegularExpressions;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using NSail.Components.Tests.Fixtures;
@@ -67,8 +68,8 @@ public sealed class NsSplashDarkLogoTests : BunitContext
             .Add(splash => splash.DarkLogoUrl, "/api/branding/logo?dark=true"));
 
         var script = string.Concat(cut.FindAll("script").Select(s => s.TextContent));
-        var pattern = System.Text.RegularExpressions.Regex.Match(script, @"backgroundColor\.match\(/(.+?)/g\)").Groups[1].Value;
+        var pattern = Regex.Match(script, @"backgroundColor\.match\(/(.+?)/g\)").Groups[1].Value;
 
-        Assert.Equal(channels, System.Text.RegularExpressions.Regex.Matches(computed, pattern).Select(m => m.Value).ToArray());
+        Assert.Equal(channels, Regex.Matches(computed, pattern).Select(m => m.Value).ToArray());
     }
 }

@@ -3991,8 +3991,9 @@ div.mud-input-slot.mud-input-root::placeholder {
    does that by itself through preserveAspectRatio; an <img> would not. A definite height
    with an automatic width resolves the width from the file's own ratio, and max-width
    then clips that width WITHOUT the height following it down, which draws a wide lockup
-   under .ns-brand-column's ceiling squashed out of its own proportion. object-fit is what the <img> lacks and the <svg> has: contain keeps the box
-   the caller asked for, so the two branches still measure the same -- which matters
+   under .ns-brand-column's ceiling squashed out of its own proportion. object-fit is what
+   the <img> lacks and the <svg> has: contain keeps the box the caller asked for, so the
+   two branches still measure the same -- which matters
    because an SVG logo is served through this same <img> until the probe answers, and
    forever on a host with no transport to probe with. */
 .ns-remote-image > img {

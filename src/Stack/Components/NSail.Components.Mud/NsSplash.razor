@@ -12,7 +12,8 @@
 
     @* One block, four rows, no gap between them, every row centred on the block's axis: the mark in
        a square region, the name (only when the brand has one), the bar the block's full width, the
-       percentage. The block's width is a constant, never the name's -- a long name wraps inside it.
+       percentage. The block's width is a constant, never the name's -- a long name wraps inside it,
+       and a word longer than the block breaks rather than spilling past the bar's edges.
 
        #8a8782 below is the CSS fallback for --mud-palette-primary, painted only until
        MudThemeProvider sets the real variable -- a WASM boot's very first frame has no theme yet.
@@ -37,7 +38,7 @@
         }
 
         <div id="ns-splash-name" data-brand-url="@BrandUrl"
-             style="display:none; width:100%; text-align:center; color:var(--mud-palette-text-primary, #ececea); font-size:1.25rem; font-weight:500; line-height:1.3;">
+             style="display:none; width:100%; text-align:center; overflow-wrap:break-word; color:var(--mud-palette-text-primary, #ececea); font-size:1.25rem; font-weight:500; line-height:1.3;">
         </div>
 
         <div class="ns-splash-track rounded-pill overflow-hidden" style="width:100%; height:5px; background:rgba(128,128,128,.24);">

@@ -378,12 +378,14 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   task that inlines it (one resize, not two). **The splash is one block, the same in every app**:
   a fixed width (`NsSplash.BlockWidth`, never the name's) centred on the screen, four rows with no
   gap — the mark centred in a square region (`NsSplash.MarkHeight`, the side `NsPageFace` uses),
-  the name only when the brand has one, the accent bar the block's full width, and the muted
+  the name only when the brand has one, wrapping inside the block (a word longer than it breaks
+  rather than spilling past the bar), the accent bar the block's full width, and the muted
   «Cargando N%» — all on one axis. No app carries its own markup or CSS for it: its host renders
   `<NsSplash …/>` and nothing beside it. Every app whose host renders it pins the block with
   `SplashBlockTests` in its browser suite, the same class in each: it reads the four rows' boxes on
   a light and a dark ground, and fails when a row leaves the axis, a gap opens between rows, the bar
-  stops spanning the block or the block's width follows the name.
+  stops spanning the block, the name's box leaves the block or the block's width follows the
+  name.
   The first-frame `<picture>`/`<img>` and the inlined `<svg>` are all `display:block`, so no baseline
   band sits under the mark and the swap moves nothing.
   A brand's dark mark (`DarkLogoUrl`) is the one it wears when its own painted ground is dark.

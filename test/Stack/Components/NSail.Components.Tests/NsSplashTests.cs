@@ -89,6 +89,16 @@ public sealed class NsSplashTests : BunitContext
     }
 
     [Fact]
+    public void ALongNameBreaksInsideTheBlockRatherThanSpillingPastIt()
+    {
+        var cut = Render<NsSplash>(p => p.Add(c => c.BrandUrl, "api/branding/public"));
+        var name = cut.Find("#ns-splash-name").GetAttribute("style");
+
+        Assert.Contains("width:100%", name, StringComparison.Ordinal);
+        Assert.Contains("overflow-wrap:break-word", name, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheFourRowsStackInOrderAndTheBarAndTextTakeTheBlocksWidth()
     {
         var cut = Render<NsSplash>(p => p.Add(c => c.LogoUrl, "api/branding/logo"));
