@@ -98,9 +98,11 @@ public class BrandToneTests
     }
 
     // The case Óptica Lúmina's yellow made unavoidable: white on a bright accent is
-    // unreadable, so the text over it turns dark instead.
+    // unreadable, so the text over it turns dark instead. A saturated sky blue ranks dark to the
+    // eye and still reads white at 2.7:1, so the pick is by ratio and not by rank.
     [Theory]
     [InlineData("#f6ff00", "#1a1a1a")]
+    [InlineData("#00a5ff", "#1a1a1a")]
     [InlineData("#ffffff", "#1a1a1a")]
     [InlineData("#2a3f84", "#ffffff")]
     [InlineData("#000000", "#ffffff")]

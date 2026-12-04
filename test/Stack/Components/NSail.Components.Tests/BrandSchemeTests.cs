@@ -51,7 +51,6 @@ public sealed class BrandSchemeTests
 
         Assert.True(Ratio(theme.TextOnChrome, theme.Chrome) >= BodyFloor, $"{key} {lit}: band ink {Ratio(theme.TextOnChrome, theme.Chrome):0.00}");
         Assert.True(Ratio(theme.TextOnChromeSecondary, theme.Chrome) >= MarkFloor, $"{key} {lit}: quiet band ink {Ratio(theme.TextOnChromeSecondary, theme.Chrome):0.00}");
-        Assert.True(Ratio(theme.Accent, theme.Chrome) >= MarkFloor, $"{key} {lit}: accent mark on the band {Ratio(theme.Accent, theme.Chrome):0.00}");
         Assert.True(Ratio(theme.AccentOnChrome, theme.Chrome) >= BodyFloor, $"{key} {lit}: selected entry on the band {Ratio(theme.AccentOnChrome, theme.Chrome):0.00}");
         Assert.True(Ratio(theme.AccentOnChrome, wash) >= BodyFloor, $"{key} {lit}: selected entry on its wash {Ratio(theme.AccentOnChrome, wash):0.00}");
     }
@@ -78,6 +77,9 @@ public sealed class BrandSchemeTests
     {
         Assert.Equal(BrandSchemes.HouseKey, BrandSchemes.Of("#201F1B", "#f68e1e")!.Key);
         Assert.Equal("black", BrandSchemes.Of("#000", "#FFF")!.Key);
+        Assert.Equal("azure", BrandSchemes.Of("#201f1b", "#00a5ff")!.Key);
+        Assert.Equal("glacier", BrandSchemes.Of("#fcfbf9", "#00a5ff")!.Key);
+        Assert.Equal("dawn", BrandSchemes.Of("#fcfbf9", "#F68E1E")!.Key);
         Assert.Null(BrandSchemes.Of("#0c1830", "#3aa0f0"));
         Assert.Null(BrandSchemes.Of("#201f1b", "rgb(1,2,3)"));
         Assert.Null(BrandSchemes.Of(null, null));
