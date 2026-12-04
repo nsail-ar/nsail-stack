@@ -469,6 +469,10 @@ else
     int? _serveShown;
     int _shownPage;
 
+    // The total the last landed read answered, sent back with the next page of the same result
+    // set so the server does not count it again. Any Reload drops it: the data may have changed.
+    int? _knownTotal;
+
     // Which read is the current one, in both branches. Replacing a read only cancels it, and a
     // handler is free to ignore its token — most do, since reloading an NsLoad region does not
     // pass one on — so the generation the read was asked under, compared after the await, is
@@ -1150,7 +1154,8 @@ else
         var args = new QueryEventArgs
         {
             PageIndex = state.Page,
-            PageSize = state.PageSize
+            PageSize = state.PageSize,
+            KnownTotal = state.Page > 0 ? _knownTotal : null
         };
 
         // Replace: the page asked for last is the one the user is looking at. A search typed
@@ -1189,6 +1194,7 @@ else
             _hasLoaded = true;
             _failed = false;
             _shownPage = state.Page;
+            _knownTotal = Rows.TotalCount;
 
             // The page assigns Rows while handling the query, so the fresh value is read from
             // the parameter right after — it is the same DataPage the caller just fetched.
@@ -1380,7 +1386,8 @@ else
         var args = new QueryEventArgs
         {
             PageIndex = _nextPage,
-            PageSize = ScrollPageSize
+            PageSize = ScrollPageSize,
+            KnownTotal = _nextPage > 0 ? _knownTotal : null
         };
 
         ReadOutcome outcome;
@@ -1423,6 +1430,7 @@ else
         _scrolled.AddRange(Rows.Items);
         _nextPage++;
         _hasLoaded = true;
+        _knownTotal = Rows.TotalCount;
 
         // Both conditions are needed: a total that lies, or a filter applied between two
         // pages, would otherwise keep asking forever, and an empty answer is the only
@@ -1449,6 +1457,8 @@ else
 
     Task ReloadRows(bool first)
     {
+        _knownTotal = null;
+
         if (Scrolls)
         {
             // Nothing to navigate: the accumulated list IS the position, so a reload of any

@@ -9,7 +9,7 @@ personal-data comment, tenant column, org filter) over every entity, and a handl
 
 | Package | What it is | Referenced by |
 |---|---|---|
-| `NSail.Data` | `AddDataAccess`, `ApplySetups`, `IDbContextSetup`, `IVersioned`, `IAudited`, tenancy (`TenancyOptions`, `TenancyProvider`, `ITenanted`, `IInstallScoped`), the org filter, `EntityMapper`, migration helpers | Data (entities, the context), Web (host) |
+| `NSail.Data` | `AddDataAccess`, `ApplySetups`, `IDbContextSetup`, `IVersioned`, `IAudited`, tenancy (`TenancyOptions`, `TenancyProvider`, `ITenanted`, `IInstallScoped`), the org filter, `EntityMapper`, `ToDataPageAsync` (the paging seam), migration helpers | Data (entities, the context), Web (host) |
 | `NSail.Data.Testing` | `HandlerHost` (real pipeline over a throwaway Postgres database), `TestDatabase`, `Sessions`, `TenantPolicyAudit` | test projects |
 
 `NSail.Data` depends on `NSail.Mapping` and the messaging runtime, so a Data project gets the

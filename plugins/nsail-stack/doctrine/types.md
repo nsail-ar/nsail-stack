@@ -102,9 +102,13 @@ components may raise query events that map to paging parameters.
 `PagedMessage` — what a message ASKING for one declares: `PageIndex`/`PageSize` and their
 bounds, once, for every list in the tree (`public class ListProducts : PagedMessage,
 IMessage<DataPage<ProductRow>>`). `PageSize = 0` means "the caller did not choose" and the
-handler's own default answers it; `MaxPageSize` is where a page stops being a page and
+seam reads `DefaultPageSize`; `MaxPageSize` is where a page stops being a page and
 becomes an export; `MaxPageIndex` keeps `PageIndex * PageSize` inside an int for the
-`Skip(PageIndex * PageSize)` a handler writes.
+`Skip(PageIndex * PageSize)` the seam computes.
+
+`PagedMessage.KnownTotal` is the total the client already holds for the same filter. A grid
+sends it with every page after the first and drops it on any reload, filter or search change;
+the handler never reads it — see Paged lists in [data.md](data.md).
 
 ---
 

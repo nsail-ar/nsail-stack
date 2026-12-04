@@ -198,15 +198,18 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     }
 
     // Picking the row the field already holds is an answer: the vendor raises no change for it,
-    // and the box it fills is no longer emptied when it is left.
+    // and the box it fills is no longer emptied when it is left. Browsed only: a lazy box emptied
+    // lists nothing once the vendor's debounced search answers, so its held row can be picked
+    // again only inside that debounce, a window a test cannot hold. The focus comes in and goes out
+    // as a browser's does, or the list the empty term closes reads as the box being left.
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task TheHeldRowPickedAgainAfterEmptyingStaysWhenTheBoxIsLeft(bool lazy, bool byEnter)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheHeldRowPickedAgainAfterEmptyingStaysWhenTheBoxIsLeft(bool byEnter)
     {
-        var cut = Holding(lazy);
+        var cut = Holding(lazy: false);
 
+        await cut.Find("input").FocusInAsync(new FocusEventArgs());
         await cut.Find("input").FocusAsync(new FocusEventArgs());
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
 
@@ -225,6 +228,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         }
 
         await cut.Find("input").BlurAsync(new FocusEventArgs());
+        await cut.Find("input").FocusOutAsync(new FocusEventArgs());
 
         cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, cut.Find("input").GetAttribute("value")));
 

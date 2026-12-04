@@ -42,26 +42,10 @@ public sealed class ContactHandler :
             query = query.Where(c => c.Kind == kind);
         }
 
-        var pageSize = message.PageSize <= 0 ? 10 : message.PageSize;
-        var pageIndex = message.PageIndex;
-
-        var totalCount = await query.CountAsync(cancellationToken);
-
-        var page = query
+        return await query
             .OrderBy(c => c.Name)
             .ThenBy(c => c.Id)
-            .Skip(pageIndex * pageSize)
-            .Take(pageSize);
-
-        var items = await _mapper.Project<Contact, ContactRow>(page).ToListAsync(cancellationToken);
-
-        return new DataPage<ContactRow>
-        {
-            Items = items,
-            PageIndex = pageIndex,
-            PageSize = pageSize,
-            TotalCount = totalCount,
-        };
+            .ToDataPageAsync(message, page => _mapper.Project<Contact, ContactRow>(page), cancellationToken);
     }
 
     public async Task<ContactModel> Handle(GetContact message, CancellationToken cancellationToken = default)

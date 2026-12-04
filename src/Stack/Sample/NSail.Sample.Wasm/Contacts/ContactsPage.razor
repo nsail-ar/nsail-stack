@@ -72,6 +72,7 @@
     {
         _filter.PageIndex = args.PageIndex;
         _filter.PageSize = args.PageSize;
+        _filter.KnownTotal = args.KnownTotal;
         _filter.Search = string.IsNullOrWhiteSpace(_filter.Search) ? null : _filter.Search.Trim();
 
         _rows = await Send(_filter);
