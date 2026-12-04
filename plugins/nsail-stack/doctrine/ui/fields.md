@@ -738,7 +738,21 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   emptied by the render after the pick, and a reader's next burst can land before that render
   reaches the browser, typed onto the spent text: the field cuts the spent text off the front of
   what the box reports, the vendor's own search included, so the burst is answered whole. A
-  code the camera reads never came from the box and is never cut.
+  code the camera reads never came from the box, so no spent text is cut off it; once its wait
+  starts it is an entry like a reader's (next). **A reader's Enter ends its entry even while that
+  entry's search is still out**, because a reader scans faster than the search answers: the keys
+  after it are the next entry, the ended one is cut off the front of the box the same way, and
+  each entry is handed only after the one before it, so a burst is handed in the order it was
+  scanned. The cut goes by place, never by text: the same code scanned twice is two entries
+  handed twice, and a code that opens with an ended one is cut once, never down to its tail. A
+  pick's place holds both texts the box can show for it, the term typed and the item's reading,
+  and the longer is cut first, since a reading often opens with its term. A line break inside
+  inserted text ends an entry the same way (no key types one into the box), and every line of
+  such a text is an entry, the last included. An entry
+  the box still shows when its answer lands is answered as a single code is (below); one the box
+  has moved past is handed with one answer and dropped with none or several, so it never merges
+  into the next. A held lookup keeps the rule below: the key typed after its Enter abandons the
+  wait.
 - **A lookup that is reading says so at its end, with the house's one spinner.** While a search,
   the resolve of a held value or a quick add is out, the end's mark turns into `NsIcons.Progress`
   — the glyph a page's title and a running action show, in primary — and nothing else: no bar
@@ -913,7 +927,8 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   started for it (`NsTextFieldBase.HoldTyped`'s reason). **One Enter, one wait:** the same
   gesture asking again while the wait runs takes nothing, and its key-up is withheld too; an Enter
   on another text waits on its own; a key typed after the Enter abandons the wait at once — it
-  takes nothing and asks nothing for the old text. A lookup with a local list has no search and
+  takes nothing and asks nothing for the old text — except in the no-value mode, where that key
+  starts the next entry and the wait goes on (above). A lookup with a local list has no search and
   leaves Enter to the vendor, which answers off the list already open.
 - **A lookup is complete only when it is keyboard-complete.** On a searching lookup whose term
   has several answers: type, Enter, Arrow Down/Up, Enter picks, Esc closes the list and never the
