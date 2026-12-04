@@ -498,8 +498,9 @@ public sealed class SurfaceContext
 
     // Asked only of a same-path move on the main surface that opens no surface: the fragment and
     // the page's own query are what is left that can make the destination a different place than
-    // the one the user is standing at. The surface keys are set aside — a link on main resolves
-    // to the rooted route, so one that drops ?aside= is leaving an overlay, not going anywhere.
+    // the one the user is standing at. The Chain's keys (aside, modal) are set aside — a link on
+    // main resolves to the rooted route, so one that drops ?aside= is leaving an overlay, not
+    // going anywhere. A product's own surface is outside the Chain and its key is compared.
     bool MovesPlace(string href)
     {
         var current = _navigation.ToAbsoluteUri(_navigation.Uri);
