@@ -6,7 +6,7 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness.Planning;
 
 // A story's open PR as the planner weighs it. Word is the reviewer's last verdict at Sha (clean,
-// findings), null when nobody read that head; Gate is the harness's own build verdict at Sha, null
+// findings), null when nobody read that head or its builder answered the findings since; Gate is the harness's own build verdict at Sha, null
 // when none ran there yet; GreenAt is when the code host's CI went green at Sha; Shared is a red CI
 // at Sha whose every failure the default branch's newest completed CI shares. Queued: a head of the
 // default repository, headed for its default branch, that its reviewer approved — in the merge queue,
