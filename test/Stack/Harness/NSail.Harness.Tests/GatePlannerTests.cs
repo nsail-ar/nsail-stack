@@ -31,6 +31,30 @@ public class GatePlannerTests
         Assert.Null(Assert.Single(plan.Items, i => i.Pr == 40).Ahead);
     }
 
+    // A head's first gate stacks too: on the heads before it gated green and unread, or still under their gate.
+    [Fact]
+    public void AFirstGateStacksOnTheHeadsBeforeItApprovedOrNot()
+    {
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, sha: "a10", gate: CiState.Green, queued: true)
+            .Story(2, "In-Progress").Pr(2, 20, sha: "a20", queued: true)
+            .Story(3, "In-Progress").Pr(3, 30, sha: "a30", queued: true);
+
+        var plan = SampleWorkers.Plan(f.Build(), WithGate);
+
+        Assert.Equal("10-a10", Assert.Single(plan.Items, i => i.Pr == 20).Ahead);
+        Assert.Equal("10-a10,20-a20", Assert.Single(plan.Items, i => i.Pr == 30).Ahead);
+    }
+
+    // A head its read sent back changes before it lands: it holds no place, and what stacked on it is gated again.
+    [Fact]
+    public void AHeadItsReadSentBackLeavesTheQueue()
+    {
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "findings", sha: "a10", gate: CiState.Green, queued: true)
+            .Story(2, "In-Progress").Pr(2, 20, sha: "a20", queued: true);
+
+        Assert.Null(Assert.Single(SampleWorkers.Plan(f.Build(), WithGate).Items, i => i.Pr == 20).Ahead);
+    }
+
     // One waiting on main's red, or whose story a hand holds, would hold the queue forever: it holds no place.
     [Fact]
     public void AHeadThatCannotLandHoldsNoPlaceInTheQueue()
