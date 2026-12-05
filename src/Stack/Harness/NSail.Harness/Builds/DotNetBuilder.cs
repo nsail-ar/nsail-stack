@@ -18,6 +18,7 @@ namespace NSail.Harness.Builds;
 public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) : IBuilder
 {
     const string DotnetCli = "dotnet";
+    const string NpmCli = "npm";
 
     public Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, CancellationToken ct = default)
     {
@@ -313,12 +314,15 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         var affected = await Affected(dir, baseSha, ct);
         if (affected is { Count: 0 }) return run.Say("Nothing a project builds changed: green by construction.");
 
+        if (await NpmInstall(run) is { } npm) return npm;
         if (await run.Dotnet(["restore", options.Solution, .. options.RestoreArgs]) is { ExitCode: not 0 } restore) return restore;
         var projects = affected ?? Projects(dir);
         run.Say($"Affected: {projects.Count} of {Projects(dir).Count} projects{(affected is null ? " (the whole solution)" : "")}:\n{string.Join('\n', projects)}");
 
         var build = Filter(dir, BuildFilterName, projects);
         if (await run.Dotnet(["build", build, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } built) return built;
+        // The scripts judge files the whole build writes (a generated client): after a partial build they would judge a stale or missing one.
+        if (affected is null && await NpmScripts(run) is { } scripts) return scripts;
 
         var affectedTests = projects.Where(IsTest).ToList();
         var integration = IntegrationOf(affectedTests, p => Named(dir, p));
@@ -432,8 +436,10 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             await Shell.Remove(output, runAs, ct);
         }
 
+        if (await NpmInstall(run) is { } npm) return npm;
         if (await run.Dotnet(["restore", project, .. options.RestoreArgs]) is { ExitCode: not 0 } restore) return restore;
         if (await run.Dotnet(["build", project, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } built) return built;
+        if (await NpmScripts(run) is { } scripts) return scripts;
 
         // A Playwright suite brings its browser: the library's own installer, run from its bin.
         var bin = Path.Combine(folder, "bin", options.Configuration);
@@ -457,6 +463,36 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         if (!File.Exists(Path.Combine(dir, project))) return run.Fail($"No project at {project}.");
         if (await run.Dotnet(["restore", project, .. options.RestoreArgs]) is { ExitCode: not 0 } restore) return restore;
         return await run.Dotnet(PublishArgs(project, version, output));
+    }
+
+    public async Task<ShellResult> Pack(string dir, string project, string version, string output, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)
+    {
+        var run = new Run(dir, env, DateTimeOffset.UtcNow + timeout, log, ct, runAs);
+        if (!File.Exists(Path.Combine(dir, project))) return run.Fail($"No project at {project}.");
+        return await run.Dotnet(PackArgs(project, version, output));
+    }
+
+    // Packed from the build the suite ran, never built again: what ships is what was tested.
+    internal string[] PackArgs(string project, string version, string output)
+    {
+        return ["pack", project, "--configuration", options.Configuration, "--no-build", "--output", output, $"-p:Version={version}", $"-p:InformationalVersion={version}"];
+    }
+
+    // The workspace's packages as its lock file names them; null when there is no npm to run.
+    async Task<ShellResult?> NpmInstall(Run run)
+    {
+        if (options.Npm.Count == 0) return null;
+        return await run.Npm(["ci"]) is { ExitCode: not 0 } failed ? failed : null;
+    }
+
+    // The root scripts, in order; the first that fails ends the run.
+    async Task<ShellResult?> NpmScripts(Run run)
+    {
+        foreach (var script in options.Npm)
+        {
+            if (await run.Npm(["run", script]) is { ExitCode: not 0 } failed) return failed;
+        }
+        return null;
     }
 
     // The version is given as a property, which outranks whatever the project or its environment says.
@@ -497,6 +533,16 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             if (left <= TimeSpan.Zero) return new ShellResult(124, _output.ToString(), TimedOut: true);
             await log.WriteLineAsync($"> dotnet {string.Join(' ', args)}");
             var r = await Shell.Run(DotnetCli, args, dir, with ?? env, left, log, ct: ct, lowPriority: true, runAs: runAs, keep: Jobs.GateJob.IsKeptLine);
+            _output.Append(r.Output);
+            return r with { Output = _output.ToString() };
+        }
+
+        public async Task<ShellResult> Npm(string[] args)
+        {
+            var left = until - DateTimeOffset.UtcNow;
+            if (left <= TimeSpan.Zero) return new ShellResult(124, _output.ToString(), TimedOut: true);
+            await log.WriteLineAsync($"> npm {string.Join(' ', args)}");
+            var r = await Shell.Run(NpmCli, args, dir, env, left, log, ct: ct, lowPriority: true, runAs: runAs, keep: Jobs.GateJob.IsKeptLine);
             _output.Append(r.Output);
             return r with { Output = _output.ToString() };
         }

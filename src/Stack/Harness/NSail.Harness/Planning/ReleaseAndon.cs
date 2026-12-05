@@ -13,7 +13,8 @@ namespace NSail.Harness.Planning;
 // red story there, its PR's base is that branch), the cut is made from it, and the fix goes back to
 // the default branch by the merge-back PR (MergeBack), so the line never waits on a release. A hand
 // lifts it by closing the story or moving it to Released, or its product published a release after
-// the fix merged (ShippedFixes).
+// the fix merged (ShippedFixes). A release of another repository (WorkerOptions.Repository) lights
+// none: its red is no concern of the default branch's line.
 public static class ReleaseAndon
 {
     // The tier above `bug`: the most urgent turn there is.
@@ -27,7 +28,7 @@ public static class ReleaseAndon
     public static IReadOnlyList<Andon> Read(IReadOnlyList<Issue> issues, IReadOnlySet<int> shipped, IReadOnlyList<Worker> workers, PlannerOptions options)
     {
         var lit = new List<Andon>();
-        foreach (var product in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null).Select(w => w.Options.Product!)
+        foreach (var product in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null && w.Options.Repository is null).Select(w => w.Options.Product!)
             .Concat(options.ReleaseProducts).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var title = options.SuiteRedTitleOf(product);

@@ -665,15 +665,35 @@ public sealed class HarnessLoop(
     }
 
     // A release worker's day's cut is due from its schedule's last firing until a cut is tried after
-    // it. Tried means a cut mark on main, whichever harness left it.
-    IReadOnlyList<string> DueReleases(IReadOnlyList<StatusMark> marks, DateTimeOffset now)
+    // it. Tried means a cut mark on main, whichever harness left it: the default repository's main,
+    // or the main of the repository the worker releases (foreign, by name).
+    IReadOnlyList<string> DueReleases(IReadOnlyList<StatusMark> home, IReadOnlyDictionary<string, IReadOnlyList<StatusMark>> foreign, DateTimeOffset now)
     {
-        return _workers.Where(w => w.Kind == WorkKind.Release && w.Options.When.Schedule is not null)
-            .Where(w => Conditions.LastFiring(w.Options.When.Schedule!, now) is { } fired
-                && (StatusMark.LastAt(marks, Markers.CutContext(w.Options.Product!.ToLowerInvariant())) is not { } tried || tried < fired)
-                && !CutHeld(marks, w.Options.Product!.ToLowerInvariant(), fired, now)
+        var due = new List<string>();
+        foreach (var w in _workers.Where(w => w.Kind == WorkKind.Release && w.Options.When.Schedule is not null))
+        {
+            var marks = w.Options.Repository is { } r && foreign.TryGetValue(r, out var f) ? f : home;
+            var product = w.Options.Product!.ToLowerInvariant();
+            if (Conditions.LastFiring(w.Options.When.Schedule!, now) is { } fired
+                && (StatusMark.LastAt(marks, Markers.CutContext(product)) is not { } tried || tried < fired)
+                && !CutHeld(marks, product, fired, now)
                 && NeedMet(marks, w.Options.Needs, fired))
-            .Select(w => w.Options.ReleaseKey!).ToList();
+            {
+                due.Add(w.Options.ReleaseKey!);
+            }
+        }
+        return due;
+    }
+
+    // The marks along the main of each other repository a Release worker cuts, read once a pass.
+    async Task<IReadOnlyDictionary<string, IReadOnlyList<StatusMark>>> ForeignMarks(CancellationToken ct)
+    {
+        var marks = new Dictionary<string, IReadOnlyList<StatusMark>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in _workers.Where(w => w.Kind == WorkKind.Release && w.Options.Repository is not null).Select(w => w.Options.Repository!).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            marks[name] = await jobs.Repos.Of(name).Statuses(ct: ct);
+        }
+        return marks;
     }
 
     // A cut that needs another worker's suite waits for that suite's verdict of the day: its newest
@@ -1007,7 +1027,7 @@ public sealed class HarnessLoop(
             {
                 Releases = read.Releases.Where(r => !waiting.Contains(r.Story)).ToList(),
                 AwaitedChecks = awaited,
-                DueReleases = DueReleases(marks, DateTimeOffset.UtcNow),
+                DueReleases = DueReleases(marks, await ForeignMarks(stop), DateTimeOffset.UtcNow),
                 DueWatches = DueWatches(DateTimeOffset.UtcNow),
                 DueStandups = DueStandups(marks, DateTimeOffset.UtcNow),
                 MainGated = MainGatedOf(marks, DateTimeOffset.UtcNow, MainPendingFor(_workers)),
@@ -1305,7 +1325,7 @@ public sealed class HarnessLoop(
             SuiteRedTitle = suite,
             SuiteRedPrefix = slot < 0 ? suite : suite[..slot],
             MainRedPrefix = o.Texts.MainRedTitle,
-            ReleaseProducts = o.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null)
+            ReleaseProducts = o.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null && w.Repository is null)
                 .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
         };
     }

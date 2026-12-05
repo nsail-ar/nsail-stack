@@ -18,6 +18,8 @@ public sealed class CheckPublishTests : IDisposable
 
     string Remote => Path.Combine(_root, "remote.git");
 
+    string Other => Path.Combine(_root, "other.git");
+
     public void Dispose()
     {
         if (!Directory.Exists(_root)) return;
@@ -25,8 +27,10 @@ public sealed class CheckPublishTests : IDisposable
         Directory.Delete(_root, true);
     }
 
-    sealed class Unmarked(string remote) : DevJobRunTests.FileRepository(remote), IRepository
+    sealed class Unmarked(string remote, string name = "acme/app") : DevJobRunTests.FileRepository(remote), IRepository
     {
+        public new string Name => name;
+
         public new Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
         {
             return Task.CompletedTask;
@@ -43,9 +47,10 @@ public sealed class CheckPublishTests : IDisposable
         }
     }
 
-    async Task<(JobOutcome Outcome, string Head)> Check(string script)
+    async Task<(JobOutcome Outcome, string Head)> Check(string script, bool elsewhere = false)
     {
         Directory.CreateDirectory(_root);
+        await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Other);
         await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
         var seed = Path.Combine(_root, "seed");
         await Shell.Git(_root, "clone", "-q", Remote, seed);
@@ -59,19 +64,26 @@ public sealed class CheckPublishTests : IDisposable
         {
             Machine = "box",
             WorkRoot = Path.Combine(_root, "work"),
-            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Repositories = [new RepositoryOptions { Name = "acme/app" }, new RepositoryOptions { Name = "acme/lib", Label = "area:lib" }],
             Workers =
             {
                 ["map"] = new WorkerOptions
                 {
                     Type = "Release", Product = "Map", Command = command,
                     Publish = new PublishOptions { Branch = "map", Path = "artifacts/map" },
+                    Repository = elsewhere ? "acme/lib" : null,
                 },
             },
         };
-        var repo = new Unmarked(Remote);
-        var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
-        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+        // The checked repository is the one at Remote: the default one, or acme/lib when elsewhere.
+        var repo = new Unmarked(elsewhere ? Other : Remote);
+        var lib = new Unmarked(elsewhere ? Remote : Other, "acme/lib");
+        var workspaces = new Dictionary<string, Workspace>
+        {
+            [repo.Name] = new Workspace(Path.Combine(_root, "ws"), elsewhere ? Other : Remote, null, 1, "Gru", "gru@example.com"),
+            [lib.Name] = new Workspace(Path.Combine(_root, "ws-lib"), elsewhere ? Remote : Other, null, 1, "Gru", "gru@example.com"),
+        };
+        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0]), (lib, options.Repositories[1])]), workspaces,
             new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         var job = new ReleaseJob(new WorkItem(WorkKind.Release, null, null, "release", "a hand's", "suite:map", null, Worker: "map", ProductName: "Map"), ctx);
         return (await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None), head);
@@ -87,6 +99,16 @@ public sealed class CheckPublishTests : IDisposable
         Assert.Equal("Map", await Shell.Git(Remote, "show", "map:map.tsv"));
         Assert.Equal("x", await Shell.Git(Remote, "show", "map:deep/more.txt"));
         Assert.Equal($"map at {head}", await Shell.Git(Remote, "log", "-1", "--format=%s", "map"));
+    }
+
+    [FactOn("linux")]
+    public async Task ACheckOfAnotherRepositoryPublishesOnThatRepository()
+    {
+        var (outcome, head) = await Check("#!/bin/sh\nmkdir -p artifacts/map\necho \"$1\" > artifacts/map/map.tsv\n", elsewhere: true);
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal($"map at {head}", await Shell.Git(Remote, "log", "-1", "--format=%s", "map"));
+        Assert.Empty(await Shell.Git(Other, "branch", "--list", "map"));
     }
 
     [FactOn("linux")]
