@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using NSail.Harness.Agents;
 using NSail.Harness.Lanes;
 
 namespace NSail.Harness.Claude;
 
 // `claude -p` with the prompt on stdin and stream-json out. Each lane slot has its own
-// CLAUDE_CONFIG_DIR, emptied of plugins before the run: a plugin an earlier job installed at
-// another commit would shadow the doctrine this job reads.
+// CLAUDE_CONFIG_DIR, emptied of plugins before the run (a plugin an earlier job installed at
+// another commit would shadow the doctrine this job reads) and trusting the slot's workspace, so
+// the repository's own settings hold.
 public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAgent
 {
     // The account's quota windows from the newest run that reported them: the plans read them.
@@ -51,6 +54,14 @@ public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAge
 
         Directory.CreateDirectory(Path.GetDirectoryName(run.LogPath)!);
         await using var log = new StreamWriter(run.LogPath, append: true) { AutoFlush = true };
+        try
+        {
+            await log.WriteLineAsync(await Trust(config, run.WorkDir, ct));
+        }
+        catch (InvalidOperationException untrusted)
+        {
+            throw await Unequipped(log, "the workspace was not trusted", untrusted.Message);
+        }
 
         if (run.Marketplace is not null && options.Plugins.Count > 0)
         {
@@ -80,6 +91,53 @@ public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAge
         return new AgentResult(result.ExitCode, result.TimedOut, signals.QuotaUntil, signals.QuotaRefused, signals.Result, signals.ApiFailure);
     }
 
+    // Claude Code ignores an untrusted workspace's `.claude/settings.json` allow list. The seat's own
+    // config marks it trusted, merged into the state Claude Code keeps there and written whole. Says
+    // the key it trusted, and why git named none when it fell back to the folder itself.
+    static async Task<string> Trust(string config, string workDir, CancellationToken ct)
+    {
+        var file = Path.Combine(config, ".claude.json");
+        var (key, unknown) = await ProjectKey(workDir);
+        try
+        {
+            JsonObject state;
+            try
+            {
+                state = File.Exists(file) && JsonNode.Parse(await File.ReadAllTextAsync(file, ct)) is JsonObject read ? read : [];
+            }
+            catch (JsonException)
+            {
+                state = [];
+            }
+            if (state["projects"] is not JsonObject projects) state["projects"] = projects = [];
+            if (projects[key] is not JsonObject project) projects[key] = project = [];
+            project["hasTrustDialogAccepted"] = true;
+
+            var fresh = file + ".harness";
+            await File.WriteAllTextAsync(fresh, state.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct);
+            File.Move(fresh, file, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"{file}: {e.Message}", e);
+        }
+        return unknown is null ? $"trusted {key}" : $"trusted {key}, the folder itself: git named no repository ({unknown})";
+    }
+
+    // Claude Code keys a workspace by its repository's root, with `/` on every platform: a worktree by
+    // its common git directory (the bare clone itself), or that directory's parent when it is a
+    // checkout's `.git`. Outside git, the folder itself, with what git said.
+    internal static async Task<(string Key, string? Unknown)> ProjectKey(string workDir)
+    {
+        var common = await Shell.Run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], workDir,
+            new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(1), stdoutOnly: true);
+        var found = common.ExitCode == 0;
+        var path = found ? common.Output.Trim() : Path.GetFullPath(workDir);
+        path = Path.TrimEndingDirectorySeparator(path.Replace('\\', '/'));
+        if (Path.GetFileName(path) == ".git") path = Path.GetDirectoryName(path)!.Replace('\\', '/');
+        return (path, found ? null : common.Error.Trim() is { Length: > 0 } said ? said : $"exit {common.ExitCode}");
+    }
+
     // A seat without its doctrine must not start. It is the machine's break, not the story's: the
     // harness says it on the story as a broken job, naming what failed.
     static async Task<InvalidOperationException> Unequipped(StreamWriter log, string failed, string why)
@@ -89,9 +147,11 @@ public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAge
         return new InvalidOperationException(said);
     }
 
-    // A seat's access in Claude Code's tools. A reader writes only through Write (its out files) and
-    // runs only git's reading commands; nobody gets gh or a push, and nobody gets the tools that end
-    // the turn under a subagent or a timer (SendMessage, Agent, Task, Monitor, ...).
+    // A seat's access in Claude Code's tools. A seat also runs under its repository's settings (trusted
+    // by Trust) beside SettingsFile, and what they allow widens Allowed; Loaded and Disallowed stay the
+    // ceiling, since a deny wins over an allow. A reader writes only through Write (its out files);
+    // nobody gets gh or a push, and nobody gets the tools that end the turn under a subagent or a timer
+    // (SendMessage, Agent, Task, Monitor, ...).
     static string Allowed(AgentAccess access)
     {
         return access switch
@@ -113,20 +173,21 @@ public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAge
         return string.Join(',', names.Distinct(StringComparer.Ordinal));
     }
 
-    static string Disallowed(AgentAccess access)
+    internal static string Disallowed(AgentAccess access)
     {
         return access switch
         {
             AgentAccess.Builder => "SendMessage,Agent,Task,Monitor,ScheduleWakeup,TaskOutput,CronCreate,Bash(gh:*),Bash(git push:*)",
             AgentAccess.Walker => "Edit,MultiEdit,SendMessage,Agent,Task,Monitor,WebFetch,WebSearch,Bash(gh:*),Bash(git push:*)",
-            _ => "Edit,MultiEdit,SendMessage,Agent,Task,Bash(gh:*)",
+            _ => "Edit,MultiEdit,SendMessage,Agent,Task,Bash(gh:*),Bash(git push:*)",
         };
     }
 
-    public IReadOnlyDictionary<string, string> ScriptEnvironment(string name)
+    public async Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
     {
         var config = Path.Combine(configRoot, name);
         Directory.CreateDirectory(config);
+        await Trust(config, workDir, ct);
         var env = new Dictionary<string, string>
         {
             ["CLAUDE_BIN"] = options.Resolve(),
