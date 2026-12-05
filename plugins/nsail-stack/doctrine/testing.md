@@ -323,9 +323,9 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   and a field re-renders off the test's thread: a delayed spinner, a runner's state, an answer's
   `InvokeAsync(StateHasChanged)`, the vendor's debounce. A browser never sees that race: the
   renderer forwards a replaced id until the client acknowledges the batch, and bUnit
-  acknowledges at once. So a gesture on a field whose renders come from timers or answers is found and raised in one
-  turn: `await cut.InvokeAsync(() => cut.Find("input").InputAsync(…))`, never a `Find` held
-  across a turn (the `NsAutocomplete*Tests`). The bullet above is the other case: when the
+  acknowledges at once. So a gesture on a field whose renders come from timers or answers is
+  found and raised in one turn: `await cut.InvokeAsync(() => cut.Find("input").InputAsync(…))`,
+  never a `Find` held across a turn (the `NsAutocomplete*Tests`). The bullet above is the other case: when the
   render comes from inside the same dispatch, only the component can cure it. On the same
   grounds, a read of `JSInterop.Invocations` that can overlap a background render is taken
   inside `cut.InvokeAsync`, or the enumeration throws "Collection was modified"; and a
