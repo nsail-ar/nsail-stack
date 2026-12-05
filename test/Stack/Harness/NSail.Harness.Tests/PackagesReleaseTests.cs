@@ -237,6 +237,93 @@ public class PackagesReleaseTests
         }
     }
 
+    // A red suite at the head ships nothing: no package on the feed, no tag, no page, no pin's PR.
+    [FactOn("linux")]
+    public async Task ARedSuitePublishesNothing()
+    {
+        var root = Directory.CreateTempSubdirectory("stack-red-").FullName;
+        try
+        {
+            var remote = Path.Combine(root, "stack.git");
+            var seed = Path.Combine(root, "seed");
+            await Shell.Git(root, "init", "-q", "--bare", "-b", "main", remote);
+            await Shell.Git(root, "clone", "-q", remote, seed);
+            await File.WriteAllTextAsync(Path.Combine(seed, "release.paths"), "src\n");
+            await Shell.Git(seed, "add", "release.paths");
+            await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "fix: the paths");
+            await Shell.Git(seed, "tag", "v0.1.1775");
+            Directory.CreateDirectory(Path.Combine(seed, "src"));
+            await File.WriteAllTextAsync(Path.Combine(seed, "src", "Lookup.cs"), "class Lookup;\n");
+            await Shell.Git(seed, "add", "src");
+            await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "app#12: feat: a pinned header");
+            await Shell.Git(seed, "push", "-q", "--tags", "origin", "HEAD:main");
+
+            var token = Path.Combine(root, "token");
+            await File.WriteAllTextAsync(token, "s3cret\n");
+            var suite = Path.Combine(root, "suite.sh");
+            Executable.Write(suite, "#!/bin/sh\necho 'Failed NSail.Data.Tests.ALookup'\nexit 1\n");
+            var options = new HarnessOptions
+            {
+                Machine = "box",
+                WorkRoot = Path.Combine(root, "work"),
+                Registry = new RegistryOptions { User = "acme-bot", TokenFile = token },
+                Repositories =
+                [
+                    new RepositoryOptions { Name = "acme/app" },
+                    new RepositoryOptions
+                    {
+                        Name = "acme/stack",
+                        Label = "area:stack",
+                        Pin = new PinOptions { File = "Directory.Build.props", Pattern = "<StackVersion>([^<]+)</StackVersion>", Ref = "v{version}", Branch = "stack/v{version}" },
+                    },
+                ],
+                Workers =
+                {
+                    ["stack"] = new WorkerOptions
+                    {
+                        Type = "Release",
+                        Product = "Stack",
+                        Repository = "acme/stack",
+                        TagPrefix = "",
+                        Paths = "release.paths",
+                        Command = suite,
+                        Packages = new PackagesOptions { Pack = "NSail.sln", Feed = "https://feed.example/index.json" },
+                    },
+                },
+            };
+            var home = new Home("<Project><StackVersion>0.1.1775</StackVersion></Project>");
+            var stack = new Stack(remote) { Published = [new Release("v0.1.1775", DateTimeOffset.UtcNow.AddDays(-1))] };
+            var workspaces = new Dictionary<string, Workspace>
+            {
+                ["acme/app"] = new(Path.Combine(root, "ws-app"), remote, null, 1, "Gru", "gru@example.com"),
+                ["acme/stack"] = new(Path.Combine(root, "ws-stack"), remote, null, 1, "Gru", "gru@example.com"),
+            };
+            var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(home, options.Repositories[0]), (stack, options.Repositories[1])]), workspaces,
+                new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+            var feed = new Feed(HttpStatusCode.Created);
+            var job = new ReleaseJob(new WorkItem(WorkKind.Release, null, null, "stack", ReleaseJob.DaysCut, null, Worker: "stack", ProductName: "stack"), ctx)
+            {
+                Feeds = new HttpClient(feed),
+            };
+
+            var outcome = await job.Run(1, Path.Combine(root, "job.log"), CancellationToken.None);
+
+            Assert.True(outcome.Failed, outcome.Summary);
+            Assert.StartsWith("suite red at", outcome.Summary);
+            Assert.Empty(feed.Seen);
+            Assert.DoesNotContain("v0.1.1776", await Shell.GitOut(seed, "ls-remote", "--tags", remote));
+            Assert.Empty(stack.Released);
+            Assert.Empty(home.Opened);
+            Assert.Empty(home.Committed);
+            Assert.Contains(stack.Marks, m => m.Context == Markers.SuiteContext("stack") && m.State == "failure");
+        }
+        finally
+        {
+            foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(root, true);
+        }
+    }
+
     // The default repository, holding the pin's file.
     sealed class Home(string pinFile) : DevJobRunTests.FileRepository(""), IRepository
     {
@@ -252,6 +339,26 @@ public class PackagesReleaseTests
         public new string Name => "acme/stack";
 
         public List<string> Released { get; } = [];
+
+        public List<Release> Published { get; init; } = [];
+
+        public List<(string Sha, string Context, string State)> Marks { get; } = [];
+
+        public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
+        {
+            Marks.Add((sha, context, state));
+            return Task.CompletedTask;
+        }
+
+        public new Task<IReadOnlyList<StatusMark>> Statuses(int depth = 100, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<StatusMark>>([]);
+        }
+
+        public new Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<Release>>(Published);
+        }
 
         public new Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default)
         {
