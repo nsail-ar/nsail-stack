@@ -110,17 +110,28 @@ public sealed class Worker
             yield return $"{where}: Target is pr or main, not {w.Target}";
         if (type.Name == "Test" && string.IsNullOrWhiteSpace(w.Command) && w.Seat is null) yield return $"{where}: a Test needs a Seat (its walker) or a Command";
         if (type.Name == "Verify" && string.IsNullOrWhiteSpace(w.Command) && o.Repositories.FirstOrDefault(r => r.Label is null)?.Build is null) yield return $"{where}: a Verify needs a Command or the repository's Build";
-        if (type.Name == "Release" && w.Suite is not null && o.Repositories.FirstOrDefault(r => r.Label is null)?.Build is null) yield return $"{where}: a Suite runs on the repository's Build, and it names none";
+        var home = w.Repository is { } named ? o.Repositories.FirstOrDefault(r => string.Equals(r.Name, named, StringComparison.OrdinalIgnoreCase)) : o.Repositories.FirstOrDefault(r => r.Label is null);
+        if (type.Name == "Release" && w.Repository is { } repository && home is null) yield return $"{where}: Repository {repository} is not one of Harness:Repositories";
+        if (type.Name == "Release" && w.Suite is not null && home is { Build: null }) yield return $"{where}: a Suite runs on the repository's Build, and it names none";
         if (type.Name == "Release")
         {
             // A Release that presses nothing is a check: its suite is all it does.
-            var check = string.IsNullOrWhiteSpace(w.Workflow) && (w.Integration || w.Suite is not null || !string.IsNullOrWhiteSpace(w.Command));
-            foreach (var (field, value) in new[] { ("Product", w.Product), ("Workflow", check ? "-" : w.Workflow), ("Paths", check ? "-" : w.Paths) })
+            var check = string.IsNullOrWhiteSpace(w.Workflow) && !w.Ships && (w.Integration || w.Suite is not null || !string.IsNullOrWhiteSpace(w.Command));
+            foreach (var (field, value) in new[] { ("Product", w.Product), ("Workflow", check || w.Packages is not null ? "-" : w.Workflow), ("Paths", check ? "-" : w.Paths) })
             {
                 if (string.IsNullOrWhiteSpace(value)) yield return $"{where}: a Release needs a {field}";
             }
+            if (w.Publish is { } publish)
+            {
+                // Only a check's green publishes: a cut that presses or ships would ignore it.
+                if (!check) yield return $"{where}: a Publish is a check's output: no Workflow, Image or Packages beside it";
+                foreach (var (field, value) in new[] { ("Branch", publish.Branch), ("Path", publish.Path) })
+                {
+                    if (string.IsNullOrWhiteSpace(value)) yield return $"{where}: a Publish needs a {field}";
+                }
+            }
             if (w.Integration && w.Suite is not null) yield return $"{where}: Integration or a Suite, one of them";
-            if (w.Integration && o.Repositories.FirstOrDefault(r => r.Label is null)?.Build is not { Integration.Count: > 0 }) yield return $"{where}: Integration runs what the repository's Build names as Integration, and it names none";
+            if (w.Integration && home?.Build is not { Integration.Count: > 0 }) yield return $"{where}: Integration runs what the repository's Build names as Integration, and it names none";
             if (w.Needs is { } needs)
             {
                 if (string.Equals(needs, w.Product, StringComparison.OrdinalIgnoreCase)) yield return $"{where}: Needs names another Release's Product, not its own";
@@ -139,9 +150,23 @@ public sealed class Worker
                 {
                     if (string.IsNullOrWhiteSpace(also.Dockerfile) || string.IsNullOrWhiteSpace(also.Name)) yield return $"{where}: Image:Also:{n} needs a Dockerfile and a Name";
                 }
-                if (o.Repositories.FirstOrDefault(r => r.Label is null)?.Build is null) yield return $"{where}: an Image is published by the repository's Build, and it names none";
+                if (home is { Build: null }) yield return $"{where}: an Image is published by the repository's Build, and it names none";
+                if (w.Packages is not null) yield return $"{where}: an Image or Packages, one of them";
                 if (!string.IsNullOrWhiteSpace(o.Registry.TokenFile) && (string.IsNullOrWhiteSpace(o.Registry.Host) || string.IsNullOrWhiteSpace(o.Registry.User)))
                     yield return $"{where}: an Image is pushed to Harness:Registry, whose TokenFile needs a Host and a User beside it";
+            }
+            if (w.Packages is { } packages)
+            {
+                foreach (var (field, value) in new[] { ("Pack", packages.Pack), ("Feed", packages.Feed) })
+                {
+                    if (string.IsNullOrWhiteSpace(value)) yield return $"{where}: Packages needs a {field}";
+                }
+                if (w.Integration) yield return $"{where}: Packages and no Integration — a check ships nothing";
+                if (w.Suite is null || !string.IsNullOrWhiteSpace(w.Command)) yield return $"{where}: Packages are packed from the build its Suite ran on the repository's builder: a Suite, and no Command";
+                if (home is { Build: null }) yield return $"{where}: Packages are packed by the repository's Build, and it names none";
+                if (packages.Npm.Count > 0 && home?.Build is { Npm.Count: 0 }) yield return $"{where}: Packages:Npm builds its workspaces on the node_modules the suite installs, and the repository's Build names no Npm";
+                if (!string.IsNullOrWhiteSpace(o.Registry.TokenFile) && string.IsNullOrWhiteSpace(o.Registry.User))
+                    yield return $"{where}: Packages are pushed with Harness:Registry's token, whose TokenFile needs a User beside it";
             }
         }
         if (w.Max is < 0) yield return $"{where}: Max can't be negative";

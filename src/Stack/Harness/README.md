@@ -38,7 +38,7 @@ the files it leaves.
     issues (the list API, never the search index), so labels stay free to edit.
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository
     says its `DefaultBranch`, and its `Build` (`Kind` DotNet: the solution, the `Roots` whose changes
-    seed projects (a non-Markdown change outside them builds it all), the `Everything` files that build it all (by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over both), the `Tests` and their `TestFilter`, and `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run): the
+    seed projects (a non-Markdown change outside them builds it all), the `Everything` files that build it all (by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over both), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run, and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests): the
     gate builds and tests what a change affects through the solution's ProjectReference graph (the
     `Solution` itself, when its change only adds projects — their entries, configurations, nesting and new solution
     folders, `DotNetBuilder.AddedOnly` — seeds those projects instead of building it all, so a new kit builds itself and
@@ -161,7 +161,7 @@ the files it leaves.
     blockers, title, an epic started or with every child closed), `When` (schedule, CPU, memory, quota, reachable endpoints, named
     `Conditions`), `Max`, `Seat` (from `Seats`), a prompt layered after the seat's, `Command`,
     `Minutes`, `DailyCap`, `Setup`, `Variables` (a Release also its `Product`, `Workflow` and `Paths`, and a
-    `When.Schedule` with no End: its day's cut fires there; one with a suite and no `Workflow` is a check, which cuts nothing and needs no `Paths`, and a Release that `Needs` a check's `Product` cuts only where that check stands green; a red fix's cut that green does not hold, or whose suite already went red there, asks for the check on main's head and the check runs at once; a check that names `Publish` (`Branch`, `Path`) puts what its command left under `Path` on `Branch` once its suite is green, as that branch's one commit, forced over the last), and `On` — per event, a list of actions (`MoveTo`, `AddLabel`,
+    `When.Schedule` with no End: its day's cut fires there; one with a suite and no `Workflow` is a check, which cuts nothing and needs no `Paths`, and a Release that `Needs` a check's `Product` cuts only where that check stands green; a red fix's cut that green does not hold, or whose suite already went red there, asks for the check on main's head and the check runs at once; a check that names `Publish` (`Branch` and `Path`, both required, and only on a check: the start refuses one beside a `Workflow`, `Image` or `Packages`) puts what its command left under `Path` on `Branch` of the repository it checks (its `Repository`) once its suite is green, as that branch's one commit, forced over the last), and `On` — per event, a list of actions (`MoveTo`, `AddLabel`,
     `RemoveLabel`, `Comment` — `{report}` quotes what the job wrote —, `Close`) that replaces the type's; a
     comment signs as the worker's `Seat`. A story worker's job moves the board only through its
     events, at its end or while it runs (a Develop's `Started` to In-Progress, `Opened`, `Pushed` and `Answered` to Review — in progress with its PR open, which the code reads as In-Progress (`Stages.Building`) —, `Unfinished`, `Stalled`, `Landed`; a
@@ -197,7 +197,20 @@ the files it leaves.
     the login is kept in a docker configuration of the cut's own, removed when the cut ends — so the builds read the
     machine's own docker configuration, and the login and the pushes reach the daemon at its default address. A red fix
     on its release branch is cut the same way at the branch's tip; the last green of a red suite is always the
-    workflow's (its build is not on the machine); a check takes no `Image`. A Test walks one story with its seat in a fresh browser
+    workflow's (its build is not on the machine); a check takes no `Image`. A Release that names its `Packages` in
+    place of an `Image` cuts by itself on any machine that holds the registry's token (one without leaves the round to another) and presses nothing, on `main`'s head with no release branch: its
+    `Suite` (never a `Command`) builds and tests at the version — always a patch past its newest tag, whatever the
+    commits, so the line its pins read stays `0.1.N` — `Pack` is packed from that build (`dotnet pack
+    --no-build`), each `Npm` workspace folder is set to the version (a dependency one already declares on another moves
+    with it) and built and packed on the `node_modules` the suite installed (so the repository's `Build` names an `Npm`), the `.nupkg` files are pushed to `Feed` (its service index read once; a refusal or a failed request is the cut's red) over the NuGet protocol from the harness's
+    process with the registry's token in a request header, and the sha is tagged and the release's page published
+    with every package (the symbol packages too) attached — a draft until the last file is on it, so a failed upload
+    publishes no page short of files and the next cut moves past its tag — so a later push to a public shelf ships the files the suite tested. Its red fails the
+    cut and ships nothing. Its `Repository` names the repository it cuts when that is not the default one, and
+    `TagPrefix` the tags' prefix (by default `{product}/`; empty tags the version alone). A cut of another repository
+    whose `Pin` has a `Branch` opens the PR that moves the default repository's pin to its tag (`HarnessTexts.PinPr`,
+    with `PinStory` naming the `{key}#{n}` of the released commit's subject, the story `PinBumps` reads),
+    once, and closes an older open one in its favour (`PinSuperseded`); it lights no andon. A Test walks one story with its seat in a fresh browser
     (its `Mcp` servers; `Tools` adds what the walker may call): the harness lays down the story, its
     PRs, and which build each of `Products` runs — the build its tenant serves, the tag `Live.Tag` plus the value
     of its `Live.Header` on `Live.Url` (the tenant's own address when it names none) — or the commit itself when the
@@ -500,8 +513,8 @@ the files it leaves.
   with no read, and main's gate judges main after it; red, or a conflict, is closed and becomes a p1
   story in Ready (`MergeBackRedTitle`) that carries the fixes by hand, said on the red story. A
   release branch is never deleted by its merge-back's merge. The andon is the fleet's: it is read
-  off the board against every product a Release worker names, enabled on the machine or not
-  (`PlannerOptions.ReleaseProducts`).
+  off the board against every product a Release worker of the default repository names, enabled on the
+  machine or not (`PlannerOptions.ReleaseProducts`); a Release worker of another repository lights none.
   The line runs on (analysis, builds, gates, reads, merges, walks, other products' cuts) and the
   release's own work takes the first turn: that story's analysis, build, PR rounds, gate, review and
   merge (and a red main's story, which may be what keeps the suite red); main's gate; the product's

@@ -8,7 +8,7 @@ public class ReleaseVersionTests
 {
     static Task<string> Next(string[] tags, string[] subjects, params string[] onBoard)
     {
-        return ReleaseVersion.Next("web", tags, subjects, "app", tag => Task.FromResult(onBoard.Contains(tag)));
+        return ReleaseVersion.Next("web/", tags, subjects, "app", tag => Task.FromResult(onBoard.Contains(tag)));
     }
 
     [Fact]
@@ -51,10 +51,35 @@ public class ReleaseVersionTests
     {
         string[] tags = ["web/v0.9.0", "web/v0.10.0", "web/v0.2.11", "web/latest", "web/v0.11", "api/v7.0.0"];
 
-        Assert.Equal("web/v0.10.0", ReleaseVersion.Last("web", tags));
+        Assert.Equal("web/v0.10.0", ReleaseVersion.Last("web/", tags));
         Assert.Equal("0.10.1", await Next(tags, ["fix: the total rounds"]));
         Assert.Equal("0.11.0", await Next(tags, ["feat: a cart"]));
-        Assert.Null(ReleaseVersion.Last("web", ["api/v7.0.0"]));
+        Assert.Null(ReleaseVersion.Last("web/", ["api/v7.0.0"]));
+    }
+
+    // A repository that releases one thing tags the version alone: its line goes on from its newest
+    // `v` tag, and a product's tags are not its own.
+    [Fact]
+    public async Task AnEmptyPrefixTagsTheVersionAlone()
+    {
+        string[] tags = ["v0.1.1698", "v0.1.1699", "v0.1.99", "optical/v0.130.0", "vnext"];
+
+        Assert.Equal("v0.1.1699", ReleaseVersion.Last("", tags));
+        Assert.Equal("v0.1.1700", ReleaseVersion.TagOf("", "0.1.1700"));
+        Assert.Equal("0.1.1700", await ReleaseVersion.Next("", tags, ["fix: a lookup's width"], "app", _ => Task.FromResult(false)));
+        Assert.Equal("0.2.0", await ReleaseVersion.Next("", tags, ["app#4940: feat: a pinned header"], "app", _ => Task.FromResult(false)));
+    }
+
+    // A packages cut keeps the line its pins read: a patch whatever the commits, the claimed number walked past.
+    [Fact]
+    public async Task APackagesCutIsAlwaysThePatch()
+    {
+        string[] tags = ["v0.1.1774", "v0.1.1775", "optical/v0.130.0"];
+
+        Assert.Equal("0.1.1776", await ReleaseVersion.Next("", tags, ["app#4940: feat: a pinned header", "feat!: prices in cents"], "app", _ => Task.FromResult(false), patches: true));
+        Assert.Equal("0.1.1777", await ReleaseVersion.Next("", tags, ["feat: a cart"], "app", tag => Task.FromResult(tag == "v0.1.1776"), patches: true));
+        Assert.Equal("0.1.1777", await ReleaseVersion.Next("", [.. tags, "v0.1.1776"], ["feat: a cart"], "app", _ => Task.FromResult(false), patches: true));
+        Assert.Equal("0.1.0", await ReleaseVersion.Next("", [], ["feat: a cart"], "app", _ => Task.FromResult(false), patches: true));
     }
 
     // A number a tag holds or the board's version names is never cut again: the patch walks past it.
@@ -68,7 +93,7 @@ public class ReleaseVersionTests
         // Another product's version of the same number claims nothing here.
         Assert.Equal("1.2.4", await Next(["web/v1.2.3"], [], "api/v1.2.4"));
 
-        var unclaimed = await ReleaseVersion.Unclaimed("web", "1.2.4", ["web/v1.2.4", "web/v1.2.5"], tag => Task.FromResult(tag == "web/v1.2.6"));
+        var unclaimed = await ReleaseVersion.Unclaimed("web/", "1.2.4", ["web/v1.2.4", "web/v1.2.5"], tag => Task.FromResult(tag == "web/v1.2.6"));
 
         Assert.Equal("1.2.7", unclaimed);
     }

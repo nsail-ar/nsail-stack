@@ -74,7 +74,9 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
     // The real gesture, not a value written behind the vendor's back (testing.md — writing a
     // value without an event proves nothing about bindings). MudAutocomplete's SearchFunc runs
     // off the input event, behind its own 100ms DebounceInterval, so what is waited on is the
-    // list having settled — never a timer.
+    // list having settled — never a timer. The find and the dispatch share one dispatcher turn:
+    // the debounced search renders off the test's thread, and a render between them retires the
+    // handler id the found input carries.
     static Task Type(IRenderedComponent<SearchLookupHost> cut, string text)
     {
         return cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = text }));

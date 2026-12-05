@@ -202,6 +202,22 @@ public class DevJobRunTests : IDisposable
             throw new NotSupportedException();
         }
 
+        public List<(string Tag, string File)> Attached { get; } = [];
+
+        public Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default)
+        {
+            Attached.AddRange(files.Select(f => (tag, Path.GetFileName(f))));
+            return Task.CompletedTask;
+        }
+
+        public List<(string Branch, string Path, string Content)> Committed { get; } = [];
+
+        public Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default)
+        {
+            Committed.Add((branch, path, content));
+            return Task.FromResult($"{Committed.Count:x40}");
+        }
+
         public async Task<bool> Holds(string reference, string sha, CancellationToken ct = default)
         {
             return (await Shell.Run("git", ["merge-base", "--is-ancestor", sha, reference], remote)).ExitCode == 0;

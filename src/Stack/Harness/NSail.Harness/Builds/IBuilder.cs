@@ -36,4 +36,8 @@ public interface IBuilder
 
     // One host project published at a version into the output folder: what a release's image is built from.
     Task<ShellResult> Publish(string dir, string project, string version, string output, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);
+
+    // One solution or project packed at a version into the output folder, from the build a suite ran:
+    // what a release's packages are.
+    Task<ShellResult> Pack(string dir, string project, string version, string output, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);
 }
