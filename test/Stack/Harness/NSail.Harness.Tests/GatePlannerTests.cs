@@ -45,6 +45,18 @@ public class GatePlannerTests
         Assert.Equal("10-a10,20-a20", Assert.Single(plan.Items, i => i.Pr == 30).Ahead);
     }
 
+    // A red's fix, main's or a release suite's, holds the line behind it: it queues behind nothing, gated or landing.
+    [Fact]
+    public void ARedsFixQueuesBehindNothing()
+    {
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, sha: "a10", gate: CiState.Green, queued: true)
+            .Story(2, "In-Progress", title: "Regression red on main (Optical)").Pr(2, 20, sha: "a20", queued: true)
+            .Story(3, "In-Progress", title: "Regression red on main (Therapy)").Pr(3, 30, word: "approved", sha: "a30", gate: CiState.Green, queued: true);
+
+        Assert.Null(Assert.Single(SampleWorkers.Plan(f.Build(), WithGate).Items, i => i.Pr == 20).Ahead);
+        Assert.Contains("review PR #30 (story #3)", Lines(f));
+    }
+
     // A head its read sent back changes before it lands: it holds no place, and what stacked on it is gated again.
     [Fact]
     public void AHeadItsReadSentBackLeavesTheQueue()

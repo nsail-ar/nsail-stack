@@ -11,13 +11,13 @@ namespace NSail.Harness.Planning;
 // when landing it makes that same tree, so one landing no longer lapses the greens behind it. Only a head
 // that can land holds a place: one red, waiting on main's red, conflicting, or whose story is held
 // leaves the queue, and what was stacked on it no longer makes its tree and is gated again. The fix of
-// a red main queues behind nothing: main's red would hold the heads before it.
+// a red, main's or a release suite's, queues behind nothing: the red holds the line behind it.
 public static class MergeQueue
 {
     // The queued heads before this one, oldest first.
-    public static IReadOnlyList<(int Pr, string Sha)> Ahead(StoryPr pr, BoardSnapshot board, Func<int, bool> free, bool fixesMain = false)
+    public static IReadOnlyList<(int Pr, string Sha)> Ahead(StoryPr pr, BoardSnapshot board, Func<int, bool> free, bool fixesRed = false)
     {
-        if (!pr.Queued || fixesMain) return [];
+        if (!pr.Queued || fixesRed) return [];
         return [.. board.Prs.Where(q => q.Queued && q.Repo == pr.Repo && q.Number < pr.Number && Holds(q) && free(q.Story))
             .OrderBy(q => q.Number).Select(q => (q.Number, q.Sha))];
     }
