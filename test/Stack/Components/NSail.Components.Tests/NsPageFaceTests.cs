@@ -132,4 +132,22 @@ public sealed class NsPageFaceTests : BunitContext
 
         Assert.NotNull(cut.Find("#ns-probe-face #reload"));
     }
+
+    [Theory]
+    [InlineData(true, "/probe/logo-dark.svg")]
+    [InlineData(false, "/probe/logo.svg")]
+    public void TheFaceWearsTheMarkOfThePaintedScheme(bool dark, string expected)
+    {
+        var scheme = new PageScheme();
+        scheme.Set(dark);
+        Services.AddSingleton(scheme);
+
+        var cut = Render<NsPageFace>(ps => ps
+            .Add(p => p.Id, "ns-probe-face")
+            .Add(p => p.Message, "m")
+            .Add(p => p.LogoUrl, "/probe/logo.svg")
+            .Add(p => p.DarkLogoUrl, "/probe/logo-dark.svg"));
+
+        Assert.Equal(expected, cut.Find("img").GetAttribute("src"));
+    }
 }

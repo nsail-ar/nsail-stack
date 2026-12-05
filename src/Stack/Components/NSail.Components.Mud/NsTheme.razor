@@ -2,6 +2,8 @@
    Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
 
 @namespace NSail.Components
+@inject IServiceProvider Services
+@using Microsoft.Extensions.DependencyInjection
 @using NSail.Tones
 
 @* The one place a Brand becomes the --mud-palette-* variables every surface reads its colour
@@ -119,6 +121,8 @@
     (bool Dark, string Variables) Resolve(Brand brand)
     {
         var dark = Dark ?? brand.DefaultDark ?? _systemDark;
+
+        Services.GetService<PageScheme>()?.Set(dark);
 
         if (dark is null)
         {

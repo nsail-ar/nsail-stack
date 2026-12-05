@@ -9,9 +9,11 @@
 @using Microsoft.JSInterop
 @using NSail.Icons
 
+@implements IDisposable
+
 @inject IServiceProvider Services
 
-@if (Url is { } url && _kind != RemoteImageKind.Unavailable)
+@if (Shown is { } url && _kind != RemoteImageKind.Unavailable)
 {
     <span @ref="_box" class="@GetClasses()" style="@GetStyle()">
         @if (_kind == RemoteImageKind.Svg && _markup is { } markup)
@@ -20,7 +22,17 @@
         }
         else
         {
-            <img src="@url" alt="@Alt" />
+            @if (DarkUrl is not null && Scheme?.Dark is null)
+            {
+                <picture>
+                    <source media="(prefers-color-scheme: dark)" srcset="@DarkUrl" />
+                    <img src="@url" alt="@Alt" />
+                </picture>
+            }
+            else
+            {
+                <img src="@url" alt="@Alt" />
+            }
         }
     </span>
 }
@@ -66,6 +78,12 @@
     [Parameter]
     public string? Alt { get; set; }
 
+    /// <summary>The mark for a dark page. Which one is drawn is the page's painted scheme
+    /// (<see cref="PageScheme"/>); while none is known the device's decides, and a raster's
+    /// first frame reads it from the stylesheet.</summary>
+    [Parameter]
+    public string? DarkUrl { get; set; }
+
     [Parameter]
     public string? Class { get; set; }
 
@@ -85,6 +103,38 @@
     [Parameter]
     public NsAs As { get; set; } = NsAs.Inline;
 
+    PageScheme? Scheme => Services.GetService<PageScheme>();
+
+    string? Shown => Scheme?.Dark == true && DarkUrl is not null ? DarkUrl : Url;
+
+    bool _listening;
+
+    protected override void OnInitialized()
+    {
+        if (Scheme is { } scheme)
+        {
+            scheme.Changed += OnSchemeChanged;
+            _listening = true;
+        }
+    }
+
+    void OnSchemeChanged()
+    {
+        _ = InvokeAsync(() =>
+        {
+            Build();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        if (_listening && Scheme is { } scheme)
+        {
+            scheme.Changed -= OnSchemeChanged;
+        }
+    }
+
     protected override void OnParametersSet()
     {
         if (_transient)
@@ -103,7 +153,7 @@
     {
         await Fit();
 
-        if (Url is not { } url || _probed == url)
+        if (Shown is not { } url || _probed == url)
         {
             return;
         }
@@ -129,7 +179,7 @@
         else
         {
             // The await above suspends: Url may have moved on, and this verdict is then not for what is shown.
-            if (Url != url)
+            if (Shown != url)
             {
                 return;
             }
@@ -214,7 +264,7 @@
 
     void Build()
     {
-        if (Url is not { } url || !Contents.TryGetValue(url, out var entry))
+        if (Shown is not { } url || !Contents.TryGetValue(url, out var entry))
         {
             _kind = null;
             _markup = null;

@@ -38,6 +38,7 @@ public static class Setup
         // the prerender handed over or, with nothing handed, reads the browser.
         services.TryAddScoped<IDeviceProvider, DeviceProvider>();
         services.TryAddScoped<PageGate>();
+        services.TryAddScoped<PageScheme>();
         services.TryAddScoped<NavMenu>();
 
         // Here and not in an app's mount list: registered before every kit's and the app's own

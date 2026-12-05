@@ -389,6 +389,10 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   The first-frame `<picture>`/`<img>` and the inlined `<svg>` are all `display:block`, so no baseline
   band sits under the mark and the swap moves nothing.
   A brand's dark mark (`DarkLogoUrl`) is the one it wears when its own painted ground is dark.
+  Whatever draws the logo by URL (`NsPageFace`, `NsRemoteImage` with `DarkUrl`) draws the mark of the
+  scheme the page is painted in: `NsTheme` publishes its own resolution (reader's pick, else the brand's
+  `DefaultDark`, else the device) through the scoped `PageScheme`, and nothing decides it a second time.
+  The device's `prefers-color-scheme` picks the file only while that resolution is null.
   `.ns-brand-column`'s 320px ceiling is the mark's alone: `NsPageFace`'s words are centered on
   the mark's axis and wrap at `.ns-page-face`'s reading measure, or a long message breaks
   ragged-right at the logo's width.
