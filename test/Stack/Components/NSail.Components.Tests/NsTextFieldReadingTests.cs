@@ -130,6 +130,23 @@ public sealed class NsTextFieldReadingTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task ABoxDisposedWhileItsReadIsOut_CancelsTheWaitAndNeverRendersAgain()
+    {
+        var cut = Render(reading: true);
+
+        cut.WaitForState(() => _clock.Armed > 0);
+        var renders = cut.RenderCount;
+
+        await DisposeComponentsAsync();
+
+        Assert.Equal(0, _clock.Armed);
+
+        _clock.Advance(SpinnerWait.Delay);
+
+        Assert.Equal(renders, cut.RenderCount);
+    }
+
+    [Fact]
     public void AReadThatEndsWithinTheDelay_NeverShowsTheSpinner()
     {
         var cut = Render(reading: true);
