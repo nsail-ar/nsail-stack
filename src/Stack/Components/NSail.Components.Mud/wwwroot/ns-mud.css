@@ -3220,6 +3220,12 @@ div.mud-input-slot.mud-input-root::placeholder {
     display: none;
 }
 
+/* A footer's hero keeps its word at every container width, whatever Breakpoint it carries:
+   the ns-collapse-* geometry below skips it, and so does the label's own fold. */
+.ns-panel-footer :is(.mud-button-filled-primary, .mud-button-filled-error) .ns-button-label.d-c-none {
+    display: inline;
+}
+
 @container (min-width: 600px) {
     .d-c-sm-inline {
         display: inline;
@@ -3721,13 +3727,13 @@ div.mud-input-slot.mud-input-root::placeholder {
    written or the container took it away. Only the geometry is restated — the fill and the
    shadow are the rank's own and were never this block's business. */
 @container (max-width: 599.98px) {
-    .ns-collapse-sm.mud-button {
+    .ns-collapse-sm.mud-button:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) {
         min-width: 0;
         padding: var(--ns-square-padding);
         flex-shrink: 0;
     }
 
-    .ns-collapse-sm .mud-button-label .mud-button-icon-start {
+    .ns-collapse-sm:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) .mud-button-label .mud-button-icon-start {
         margin-inline: 0;
         inline-size: var(--ns-square-glyph);
         block-size: var(--ns-square-glyph);
@@ -3737,13 +3743,13 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 @container (max-width: 959.98px) {
-    .ns-collapse-md.mud-button {
+    .ns-collapse-md.mud-button:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) {
         min-width: 0;
         padding: var(--ns-square-padding);
         flex-shrink: 0;
     }
 
-    .ns-collapse-md .mud-button-label .mud-button-icon-start {
+    .ns-collapse-md:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) .mud-button-label .mud-button-icon-start {
         margin-inline: 0;
         inline-size: var(--ns-square-glyph);
         block-size: var(--ns-square-glyph);
@@ -3753,13 +3759,13 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 @container (max-width: 1279.98px) {
-    .ns-collapse-lg.mud-button {
+    .ns-collapse-lg.mud-button:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) {
         min-width: 0;
         padding: var(--ns-square-padding);
         flex-shrink: 0;
     }
 
-    .ns-collapse-lg .mud-button-label .mud-button-icon-start {
+    .ns-collapse-lg:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) .mud-button-label .mud-button-icon-start {
         margin-inline: 0;
         inline-size: var(--ns-square-glyph);
         block-size: var(--ns-square-glyph);
@@ -3769,13 +3775,13 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 @container (max-width: 1919.98px) {
-    .ns-collapse-xl.mud-button {
+    .ns-collapse-xl.mud-button:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) {
         min-width: 0;
         padding: var(--ns-square-padding);
         flex-shrink: 0;
     }
 
-    .ns-collapse-xl .mud-button-label .mud-button-icon-start {
+    .ns-collapse-xl:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) .mud-button-label .mud-button-icon-start {
         margin-inline: 0;
         inline-size: var(--ns-square-glyph);
         block-size: var(--ns-square-glyph);
