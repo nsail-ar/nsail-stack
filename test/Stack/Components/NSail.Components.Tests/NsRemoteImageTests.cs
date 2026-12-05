@@ -418,4 +418,50 @@ public sealed class NsRemoteImageTests : BunitContext
 
         Assert.Equal("/test/ns-remote-image/no-transport", img.GetAttribute("src"));
     }
+
+    [Theory]
+    [InlineData(true, "/logo-dark")]
+    [InlineData(false, "/logo")]
+    public void DrawsTheMarkOfTheSchemeThePageIsPaintedIn(bool dark, string expected)
+    {
+        var scheme = new PageScheme();
+        scheme.Set(dark);
+        Services.AddSingleton(scheme);
+
+        var cut = Render<NsRemoteImage>(ps => ps
+            .Add(p => p.Url, "/logo")
+            .Add(p => p.DarkUrl, "/logo-dark"));
+
+        Assert.Equal(expected, cut.Find("img").GetAttribute("src"));
+        Assert.Empty(cut.FindAll("source"));
+    }
+
+    [Fact]
+    public void FollowsThePageWhenItsSchemeMoves()
+    {
+        var scheme = new PageScheme();
+        scheme.Set(false);
+        Services.AddSingleton(scheme);
+
+        var cut = Render<NsRemoteImage>(ps => ps
+            .Add(p => p.Url, "/logo")
+            .Add(p => p.DarkUrl, "/logo-dark"));
+
+        scheme.Set(true);
+
+        cut.WaitForAssertion(() => Assert.Equal("/logo-dark", cut.Find("img").GetAttribute("src")));
+    }
+
+    [Fact]
+    public void WithNoSchemeResolvedTheDeviceChoosesBetweenTheTwo()
+    {
+        Services.AddSingleton(new PageScheme());
+
+        var cut = Render<NsRemoteImage>(ps => ps
+            .Add(p => p.Url, "/logo")
+            .Add(p => p.DarkUrl, "/logo-dark"));
+
+        Assert.Equal("/logo", cut.Find("img").GetAttribute("src"));
+        Assert.Equal("/logo-dark", cut.Find("source").GetAttribute("srcset"));
+    }
 }

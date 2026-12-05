@@ -137,4 +137,20 @@ public sealed class NsErrorBoundaryTests : BunitContext
         Assert.Empty(boundary.FindAll("#ns-page-error"));
         Assert.NotEmpty(boundary.FindAll("#ns-probe-throwing-child"));
     }
+
+    [Fact]
+    public void TheErrorFace_WearsTheDarkMarkOfADarkPage()
+    {
+        var scheme = new PageScheme();
+        scheme.Set(true);
+        Services.AddSingleton(scheme);
+
+        var boundary = Render<NsErrorBoundary>(p => p
+            .Add(x => x.LogoUrl, LogoUrl)
+            .Add(x => x.DarkLogoUrl, "/probe/logo-dark.svg")
+            .Add(x => x.HomePage, typeof(HomeTestPage))
+            .Add(x => x.ChildContent, ChildFragment));
+
+        Assert.Equal("/probe/logo-dark.svg", boundary.Find("#ns-page-error img").GetAttribute("src"));
+    }
 }

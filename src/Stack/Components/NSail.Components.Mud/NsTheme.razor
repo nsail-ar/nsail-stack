@@ -2,7 +2,10 @@
    Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
 
 @namespace NSail.Components
+@using Microsoft.Extensions.DependencyInjection
 @using NSail.Tones
+
+@inject IServiceProvider Services
 
 @* The one place a Brand becomes the --mud-palette-* variables every surface reads its colour
    from: the vendor stylesheet ships no :root defaults, so those variables are UNSET until this
@@ -119,6 +122,8 @@
     (bool Dark, string Variables) Resolve(Brand brand)
     {
         var dark = Dark ?? brand.DefaultDark ?? _systemDark;
+
+        Services.GetService<PageScheme>()?.Set(dark);
 
         if (dark is null)
         {

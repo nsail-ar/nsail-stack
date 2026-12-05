@@ -82,11 +82,9 @@ public sealed class NsAutocompleteNoMatchTests : BunitContext, IAsyncLifetime
 
     static async Task Type(IRenderedComponent<SearchLookupHost> cut, string text)
     {
-        var input = cut.Find("input");
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
-        await input.FocusAsync(new FocusEventArgs());
-
-        _ = input.InputAsync(new ChangeEventArgs { Value = text });
+        _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = text }));
 
         cut.WaitForAssertion(() => Assert.Contains(text, cut.Instance.Asked));
     }
@@ -112,7 +110,7 @@ public sealed class NsAutocompleteNoMatchTests : BunitContext, IAsyncLifetime
 
         await Type(cut, "7799000004787");
 
-        var entered = cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        var entered = cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         Held("7799000004787").TrySetResult();
 
@@ -128,7 +126,7 @@ public sealed class NsAutocompleteNoMatchTests : BunitContext, IAsyncLifetime
     {
         var cut = Mount(quickAdd: true);
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         Assert.Empty(cut.FindAll(Line));
     }
@@ -178,7 +176,7 @@ public sealed class NsAutocompleteNoMatchTests : BunitContext, IAsyncLifetime
 
         Assert.Equal(["line", "entry", "offer"], order);
 
-        await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" }));
 
         var reached = Assert.Single(cut.FindAll(".ns-lookup-create-active"));
 
