@@ -60,10 +60,8 @@ public sealed class NsAutocompleteSpinnerTests : BunitContext, IAsyncLifetime
             .Add(p => p.Lazy, true)
             .Add(p => p.Gate, term => string.IsNullOrWhiteSpace(term) ? Task.CompletedTask : held.Task));
 
-        var input = cut.Find("input");
-
-        await input.FocusAsync(new FocusEventArgs());
-        await input.InputAsync(new ChangeEventArgs { Value = "caja" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "caja" }));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-busy")));
 
@@ -81,10 +79,8 @@ public sealed class NsAutocompleteSpinnerTests : BunitContext, IAsyncLifetime
             .Add(p => p.Lazy, false)
             .Add(p => p.Gate, term => string.IsNullOrWhiteSpace(term) ? Task.CompletedTask : held.Task));
 
-        var input = cut.Find("input");
-
-        await input.FocusAsync(new FocusEventArgs());
-        await input.InputAsync(new ChangeEventArgs { Value = "caja" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "caja" }));
 
         cut.WaitForAssertion(() =>
         {

@@ -106,15 +106,13 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     // search for it still out — nothing has answered, and no arrow has been touched.
     async Task<Task> Burst(IRenderedComponent<SearchLookupHost> cut, string code)
     {
-        var input = cut.Find("input");
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
-        await input.FocusAsync(new FocusEventArgs());
-
-        _ = input.InputAsync(new ChangeEventArgs { Value = code });
+        _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = code }));
 
         cut.WaitForAssertion(() => Assert.Contains(code, cut.Instance.Asked!));
 
-        return input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        return cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
     }
 
     static string[] Options(IRenderedComponent<SearchLookupHost> cut)
@@ -191,10 +189,8 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     {
         var cut = Mount();
 
-        var input = cut.Find("input");
-
-        await input.FocusAsync(new FocusEventArgs());
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         JSInterop.VerifyInvoke("nsapp.confirmRow", 1);
         Assert.Equal(Guid.Empty, _picked);
@@ -207,18 +203,16 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     {
         var cut = Mount();
 
-        var input = cut.Find("input");
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
-        await input.FocusAsync(new FocusEventArgs());
-
-        _ = input.InputAsync(new ChangeEventArgs { Value = "7798123456789" });
+        _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798123456789" }));
 
         Release("7798123456789");
 
         cut.WaitForAssertion(() => Assert.Single(Options(cut)));
 
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
 
@@ -258,9 +252,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         await entered;
 
-        var input = cut.Find("input");
-
-        await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         cut.WaitForAssertion(() => Assert.Equal(2, Options(cut).Length));
 
@@ -268,12 +260,12 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         Assert.Equal("true", cut.Find("input").GetAttribute("aria-expanded"));
         Assert.Equal(["true", "false"], cut.FindAll(".mud-list-item").Select(item => item.GetAttribute("aria-selected")));
 
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" }));
 
         Assert.Equal(["false", "true"], cut.FindAll(".mud-list-item").Select(item => item.GetAttribute("aria-selected")));
 
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         cut.WaitForAssertion(
             () => Assert.Equal(Guid.Parse("33333333-3333-3333-3333-333333333333"), _picked));
@@ -285,9 +277,8 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         var cut = Mount();
 
         var entered = await Burst(cut, "Vulk");
-        var input = cut.Find("input");
 
-        await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         Release("Vulk");
 
@@ -295,9 +286,9 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         cut.WaitForAssertion(() => Assert.Equal(2, Options(cut).Length));
 
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         cut.WaitForAssertion(
             () => Assert.Equal(Guid.Parse("33333333-3333-3333-3333-333333333333"), _picked));
@@ -343,13 +334,11 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
             .Add(x => x.Lazy, true)
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<Guid>(this, value => _picked = value)));
 
-        var input = cut.Find("input");
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
-        await input.FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798123456789" }));
 
-        await input.InputAsync(new ChangeEventArgs { Value = "7798123456789" });
-
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         Assert.Equal(Scanned, _picked);
 
@@ -399,13 +388,11 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         var cut = Mount();
 
-        var input = cut.Find("input");
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
-        await input.FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798123456789" }));
 
-        await input.InputAsync(new ChangeEventArgs { Value = "7798123456789" });
-
-        var entered = input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        var entered = cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         // The clock has not moved, so the one ask out is the key's own.
         cut.WaitForAssertion(() => Assert.Equal(["7798123456789"], cut.Instance.Asked));
@@ -433,11 +420,9 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     {
         var cut = Mount();
 
-        var input = cut.Find("input");
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
-        await input.FocusAsync(new FocusEventArgs());
-
-        _ = input.InputAsync(new ChangeEventArgs { Value = "Vulk" });
+        _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" }));
 
         Release("Vulk");
 
@@ -464,17 +449,15 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     {
         var cut = Mount();
 
-        var input = cut.Find("input");
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
-        await input.FocusAsync(new FocusEventArgs());
-
-        _ = input.InputAsync(new ChangeEventArgs { Value = "Vulk" });
+        _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" }));
 
         Release("Vulk");
 
         cut.WaitForAssertion(() => Assert.Equal(2, Options(cut).Length));
 
-        await cut.FindAll(".mud-list-item")[1].ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => cut.FindAll(".mud-list-item")[1].ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(
             () => Assert.Equal(Guid.Parse("33333333-3333-3333-3333-333333333333"), _picked));
@@ -533,11 +516,9 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
             .Add(x => x.Gate, Gate)
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<Guid>(this, value => _picked = value)));
 
-        var input = cut.Find("input");
+        _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798123456789" }));
 
-        _ = input.InputAsync(new ChangeEventArgs { Value = "7798123456789" });
-
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         Assert.Equal(Guid.Empty, _picked);
         Assert.Null(cut.Find("input").GetAttribute("data-ns-commits"));
@@ -587,7 +568,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
             })));
 
         var first = await Burst(cut, "7798123456789");
-        var second = cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        var second = cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         _gates["7798123456789"].TrySetResult();
 
@@ -608,12 +589,11 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         Release(string.Empty);
 
-        var input = cut.Find("input");
         var first = await Burst(cut, "7798123456789");
 
-        await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         Assert.Equal(Guid.Empty, _picked);
 
@@ -660,19 +640,17 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         var cut = Mount();
 
-        var input = cut.Find("input");
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
-        await input.FocusAsync(new FocusEventArgs());
-
-        await input.InputAsync(new ChangeEventArgs { Value = "7798123456789" });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798123456789" }));
 
         clock.Advance(TimeSpan.FromSeconds(1));
 
         cut.WaitForAssertion(() => Assert.Equal(["7798123456789"], cut.Instance.Asked));
 
-        var entered = input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        var entered = cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
-        await input.InputAsync(new ChangeEventArgs { Value = "77981234567890" });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "77981234567890" }));
 
         Release("7798123456789");
 
@@ -695,19 +673,17 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         var cut = Mount();
 
-        var input = cut.Find("input");
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
-        await input.FocusAsync(new FocusEventArgs());
-
-        await input.InputAsync(new ChangeEventArgs { Value = "Vulk" });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" }));
 
         clock.Advance(TimeSpan.FromSeconds(1));
 
         cut.WaitForAssertion(() => Assert.Equal(["Vulk"], cut.Instance.Asked));
 
-        var entered = input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        var entered = cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
-        await input.InputAsync(new ChangeEventArgs { Value = "Vulkan" });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulkan" }));
 
         // The vendor's search for the new text supersedes the one the key waits on, so what
         // answers when both are released is not this key's text.

@@ -92,7 +92,7 @@ public sealed class NsAutocompleteResolveTests : BunitContext, IAsyncLifetime
 
         // Not awaited: the act this test is about happens WHILE this one is still out, which is
         // the whole subject. It is awaited at the foot so nothing is left unobserved.
-        var opening = host.Find("input.mud-input-root").FocusAsync(new FocusEventArgs());
+        var opening = host.InvokeAsync(() => host.Find("input.mud-input-root").FocusAsync(new FocusEventArgs()));
 
         host.Render(p => p.Add(x => x.Value, Row.Id));
 
@@ -114,7 +114,7 @@ public sealed class NsAutocompleteResolveTests : BunitContext, IAsyncLifetime
 
         host.Render(p => p.Add(x => x.Value, Row.Id));
 
-        await host.Find("input.mud-input-root").FocusAsync(new FocusEventArgs());
+        await host.InvokeAsync(() => host.Find("input.mud-input-root").FocusAsync(new FocusEventArgs()));
 
         host.WaitForAssertion(() => Assert.Equal(Row.DisplayName, Text(host)));
     }
