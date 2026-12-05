@@ -75,7 +75,7 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() => cut.Find(Button).ClickAsync(new MouseEventArgs()));
         Assert.Single(cut.FindAll(".ns-camera video"));
 
-        var call = JSInterop.Invocations.Last(invocation => invocation.Identifier == "nsapp.scanStart");
+        var call = (await cut.CallsAsync(JSInterop)).Last(invocation => invocation.Identifier == "nsapp.scanStart");
         var reader = Assert.IsType<DotNetObjectReference<NsCamera.CameraReader>>(call.Arguments[2]).Value;
 
         await cut.InvokeAsync(() => reader.Read(code));
@@ -96,13 +96,13 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
-    public void ALookupThatDoesNotAskDrawsNoCamera()
+    public async Task ALookupThatDoesNotAskDrawsNoCamera()
     {
         var cut = Mount(camera: false);
 
         Assert.Empty(cut.FindAll(Button));
         Assert.Contains("ns-lookup-lazy", cut.Find(".ns-lookup-keys").ClassList);
-        Assert.DoesNotContain(JSInterop.Invocations, invocation => invocation.Identifier == "nsapp.canScan");
+        Assert.DoesNotContain(await cut.CallsAsync(JSInterop), invocation => invocation.Identifier == "nsapp.canScan");
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
         await Read(cut, "7798123456789");
 
         cut.WaitForAssertion(() => Assert.Equal([Frame.Id], _values));
-        Assert.Contains(JSInterop.Invocations, invocation => invocation.Identifier.Contains("focus", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(await cut.CallsAsync(JSInterop), invocation => invocation.Identifier.Contains("focus", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

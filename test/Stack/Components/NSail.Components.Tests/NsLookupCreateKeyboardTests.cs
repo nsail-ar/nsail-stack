@@ -325,9 +325,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
         await Press(cut, "ArrowDown");
 
         Assert.Single(cut.FindAll(".ns-lookup-offer.ns-lookup-create-active"));
-        // Read on the dispatcher: a render landing off the test's thread records its own calls into
-        // the same list, and an enumeration it outruns throws.
-        var lit = await cut.InvokeAsync(() => JSInterop.Invocations.Where(call => call.Identifier == "nsapp.lightOffer").Select(call => (int)call.Arguments[0]!).ToArray());
+        var lit = (await cut.CallsAsync(JSInterop)).Where(call => call.Identifier == "nsapp.lightOffer").Select(call => (int)call.Arguments[0]!);
 
         Assert.Equal(new[] { 0, 1 }, lit);
 

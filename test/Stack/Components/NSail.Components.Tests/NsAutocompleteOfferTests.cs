@@ -190,9 +190,9 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         return cut.FindAll(".ns-lookup-offer.ns-lookup-create-active").Count == 1;
     }
 
-    int Pressed
+    async Task<int> Pressed(IRenderedComponent<SearchLookupHost> cut)
     {
-        get { return JSInterop.Invocations.Count(call => call.Identifier == "nsapp.pressOffer"); }
+        return (await cut.CallsAsync(JSInterop)).Count(call => call.Identifier == "nsapp.pressOffer");
     }
 
     [Fact]
@@ -203,11 +203,11 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         await Press(cut, "ArrowDown");
 
         Assert.True(OnOffer(cut));
-        Assert.Equal(0, Pressed);
+        Assert.Equal(0, await Pressed(cut));
 
         await Press(cut, "Enter");
 
-        Assert.Equal(1, Pressed);
+        Assert.Equal(1, await Pressed(cut));
         Assert.Empty(_changes);
     }
 
@@ -246,7 +246,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         await Press(cut, "ArrowDown");
         await Press(cut, "Enter");
 
-        Assert.Equal(1, Pressed);
+        Assert.Equal(1, await Pressed(cut));
         Assert.Empty(_changes);
     }
 
@@ -273,7 +273,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
-        Assert.Equal(0, Pressed);
+        Assert.Equal(0, await Pressed(cut));
         Assert.Empty(_changes);
     }
 
@@ -365,7 +365,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
 
         await Press(cut, "Enter");
 
-        Assert.Equal(1, Pressed);
+        Assert.Equal(1, await Pressed(cut));
         Assert.Empty(_changes);
     }
 
@@ -385,14 +385,11 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         JSInterop.Setup<int>("nsapp.lightOffer", 2).SetResult(1);
     }
 
-    IEnumerable<int> Lit
+    async Task<int[]> Lit(IRenderedComponent<SearchLookupHost> cut)
     {
-        get
-        {
-            return JSInterop.Invocations
-                .Where(call => call.Identifier == "nsapp.lightOffer")
-                .Select(call => (int)call.Arguments[0]!);
-        }
+        return [.. (await cut.CallsAsync(JSInterop))
+            .Where(call => call.Identifier == "nsapp.lightOffer")
+            .Select(call => (int)call.Arguments[0]!)];
     }
 
     async Task<IRenderedComponent<SearchLookupHost>> WalkableTwo(string text, bool quickAdd = false)
@@ -422,27 +419,27 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         await Press(cut, "ArrowDown");
 
         Assert.True(OnOffer(cut));
-        Assert.Equal(new[] { 0 }, Lit);
+        Assert.Equal(new[] { 0 }, await Lit(cut));
 
         await Press(cut, "ArrowDown");
 
-        Assert.Equal(new[] { 0, 1 }, Lit);
+        Assert.Equal(new[] { 0, 1 }, await Lit(cut));
 
         // Past the last control the page clamps, and the menu stays the lit one.
         await Press(cut, "ArrowDown");
 
-        Assert.Equal(new[] { 0, 1, 2 }, Lit);
+        Assert.Equal(new[] { 0, 1, 2 }, await Lit(cut));
 
         await Press(cut, "ArrowUp");
 
-        Assert.Equal(new[] { 0, 1, 2, 0 }, Lit);
+        Assert.Equal(new[] { 0, 1, 2, 0 }, await Lit(cut));
         Assert.Single(cut.FindAll(".ns-lookup-create-active"));
 
         // On an empty answer the first control is where ArrowUp stops.
         await Press(cut, "ArrowUp");
 
         Assert.True(OnOffer(cut));
-        Assert.Equal(new[] { 0, 1, 2, 0 }, Lit);
+        Assert.Equal(new[] { 0, 1, 2, 0 }, await Lit(cut));
         Assert.Empty(_changes);
     }
 
@@ -463,7 +460,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
 
         Assert.False(OnOffer(cut));
         Assert.Single(cut.FindAll(".ns-lookup-create-active"));
-        Assert.Equal(new[] { 0, 1, 0, -1 }, Lit);
+        Assert.Equal(new[] { 0, 1, 0, -1 }, await Lit(cut));
     }
 
     // Enter presses the lit control, whichever it is, and the form never hears it (K5).
@@ -480,7 +477,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
 
         await Press(cut, "Enter");
 
-        Assert.Equal(1, Pressed);
+        Assert.Equal(1, await Pressed(cut));
         Assert.Empty(_changes);
     }
 
@@ -499,7 +496,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
         }
 
         Assert.True(OnOffer(cut));
-        Assert.Equal(new[] { 0, 1 }, Lit);
+        Assert.Equal(new[] { 0, 1 }, await Lit(cut));
         Assert.Empty(_changes);
     }
 

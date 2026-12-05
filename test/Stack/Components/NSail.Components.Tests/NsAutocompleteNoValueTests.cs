@@ -105,13 +105,13 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
     // The field holds nothing after a pick: the box is empty, no (x) is drawn, the glyph stays,
     // the cursor was asked back into the box, and no value was ever raised.
-    void Spent(IRenderedComponent<SearchLookupHost> cut)
+    async Task Spent(IRenderedComponent<SearchLookupHost> cut)
     {
         cut.WaitForAssertion(() => Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty));
         Assert.Empty(cut.FindAll(Clear));
         Assert.Contains("ns-lookup-lazy", cut.Find(".ns-lookup-keys").ClassList);
         Assert.Null(cut.Find(".ns-lookup-keys").GetAttribute("data-ns-held"));
-        Assert.Contains(JSInterop.Invocations, invocation => invocation.Identifier.Contains("focus", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(await cut.CallsAsync(JSInterop), invocation => invocation.Identifier.Contains("focus", StringComparison.OrdinalIgnoreCase));
         Assert.Empty(_values);
     }
 
@@ -123,7 +123,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await Burst(cut, "7798123456789");
 
         cut.WaitForAssertion(() => Assert.Equal([Frame], _picked));
-        Spent(cut);
+        await Spent(cut);
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() => cut.FindAll(".mud-list-item")[1].ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Equal([Tan], _picked));
-        Spent(cut);
+        await Spent(cut);
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         cut.WaitForAssertion(() => Assert.Equal([Tan], _picked));
-        Spent(cut);
+        await Spent(cut);
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() => cut.Find(".ns-lookup-quick-add").ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Equal([Case], _picked));
-        Spent(cut);
+        await Spent(cut);
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         }
 
         Assert.Equal([Black, Black], _picked);
-        Spent(cut);
+        await Spent(cut);
     }
 
     [Fact]
@@ -208,7 +208,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await Burst(cut, "7790000000002");
 
         cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
-        Spent(cut);
+        await Spent(cut);
     }
 
     // The browser still shows the spent code when the next burst lands — the render that empties
@@ -225,7 +225,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
         cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
         Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
-        Spent(cut);
+        await Spent(cut);
     }
 
     // A row picked off part of its code: the vendor writes the row's reading, which opens with what
@@ -262,7 +262,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
         await entered;
         Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Contains("Ray-Ban", StringComparison.Ordinal));
-        Spent(cut);
+        await Spent(cut);
     }
 
     // nsail#5100: a reader scans faster than the search answers. Each code's Enter lands while its
@@ -307,7 +307,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
         await entered;
         Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
-        Spent(cut);
+        await Spent(cut);
     }
 
     [Fact]
@@ -325,7 +325,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
         Assert.All(cut.Instance.Asked, term => Assert.DoesNotContain('\n', term ?? string.Empty));
         Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
-        Spent(cut);
+        await Spent(cut);
     }
 
     [Theory]
@@ -341,7 +341,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await entered;
         Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Length > unknown.Length && term.Contains(unknown, StringComparison.Ordinal));
         Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Length > 13 && term.All(char.IsDigit));
-        Spent(cut);
+        await Spent(cut);
     }
 
     // The entry is its place in the burst, not its text: the same code scanned twice is two lines.
@@ -355,7 +355,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => Assert.Equal([Frame, Frame], _picked));
         await entered;
         Assert.DoesNotContain("77981234567897798123456789", cut.Instance.Asked);
-        Spent(cut);
+        await Spent(cut);
     }
 
     // The first code answered before the second lands: the second is cut off the spent reading of
@@ -371,7 +371,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
         cut.WaitForAssertion(() => Assert.Equal([Frame, Frame], _picked));
         await entered;
-        Spent(cut);
+        await Spent(cut);
     }
 
     // An ended entry is cut off the box once: a longer code that opens with it is not cut again.
@@ -386,7 +386,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await entered;
         Assert.DoesNotContain("1", cut.Instance.Asked);
         Assert.DoesNotContain("1001001", cut.Instance.Asked);
-        Spent(cut);
+        await Spent(cut);
     }
 
     Task Gate(string? term)

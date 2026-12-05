@@ -145,7 +145,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
         Assert.Equal([Guid.Empty], _changes);
         Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty);
-        Assert.Contains(JSInterop.Invocations, invocation => invocation.Identifier.Contains("focus", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(await cut.CallsAsync(JSInterop), invocation => invocation.Identifier.Contains("focus", StringComparison.OrdinalIgnoreCase));
 
         cut.Render(p => p.Add(x => x.Value, _value));
 
