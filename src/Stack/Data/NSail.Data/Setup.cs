@@ -187,8 +187,9 @@ public static class Setup
                 // context, which is the same answer the query filter reads it back with. And
                 // every connection it opens carries the same answer as a session setting, which
                 // is what the row policies in the chain compare against — registered by every
-                // mode, because the policies are in every mode's chain (TenantSession).
-                options.AddInterceptors(new TenantStamp(), new TenantSession(scoped));
+                // mode, because the policies are in every mode's chain (TenantSession). Each of
+                // those connections is opened through a server's restart (TransientOpen).
+                options.AddInterceptors(new TenantStamp(), new TransientOpen(), new TenantSession(scoped));
             },
             ServiceLifetime.Scoped);
 

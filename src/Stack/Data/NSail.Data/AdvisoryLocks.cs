@@ -178,7 +178,7 @@ public sealed class AdvisoryLocks
 
             try
             {
-                await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+                await Transient.Open(connection, cancellationToken).ConfigureAwait(false);
             }
             catch
             {

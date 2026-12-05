@@ -51,7 +51,7 @@ public sealed class AdvisoryLock : IAsyncDisposable
 
         try
         {
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await Transient.Open(connection, cancellationToken).ConfigureAwait(false);
         }
         catch
         {

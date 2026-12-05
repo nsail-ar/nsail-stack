@@ -30,8 +30,9 @@ namespace NSail.Data;
 // terminated backend). Nothing of the caller's has run yet, so the connection is opened once
 // more on a fresh session and the write is made there; a second failure is the caller's. One
 // more open is enough because Npgsql empties the pool when a session breaks, so even a restart
-// that ended every pooled session hands it a new one. A failure that leaves the connection open
-// is not a dead session and is not retried, and an open that fails never reaches this hook.
+// that ended every pooled session hands it a new one, and that open waits out a server still
+// coming back (Transient). A failure that leaves the connection open is not a dead session and
+// is not retried, and an open that fails never reaches this hook.
 sealed class TenantSession : DbConnectionInterceptor
 {
     const string Write = "SELECT set_config(@setting, @tenant, false)";
@@ -61,7 +62,7 @@ sealed class TenantSession : DbConnectionInterceptor
         catch (DbException) when (connection.State != ConnectionState.Open)
         {
             await connection.CloseAsync();
-            await connection.OpenAsync(cancellationToken);
+            await Transient.Open(connection, cancellationToken);
             await Execute(connection, tenant, cancellationToken);
         }
     }
@@ -77,7 +78,7 @@ sealed class TenantSession : DbConnectionInterceptor
         catch (DbException) when (connection.State != ConnectionState.Open)
         {
             connection.Close();
-            connection.Open();
+            Transient.Open(connection);
             Execute(connection, tenant);
         }
     }
