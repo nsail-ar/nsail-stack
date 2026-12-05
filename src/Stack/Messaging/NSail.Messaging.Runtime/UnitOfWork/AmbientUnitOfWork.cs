@@ -59,41 +59,64 @@ static class AmbientUnitOfWork
             return await Join(ambient, messageType, handle, cancellationToken).ConfigureAwait(false);
         }
 
-        await using var scope = scopeFactory.CreateAsyncScope();
-
-        var unit = new Unit(scope.ServiceProvider);
-        TResult result;
-
-        try
+        // A store's transient failure (a server restarting under it) runs the whole operation
+        // again: a fresh scope, so a fresh context and transaction, and every handler from the
+        // top, because the rollback undid everything the failed attempt did. Never half of it,
+        // and never past the commit, whose outcome a failure leaves in doubt.
+        for (var attempt = 1; ; attempt++)
         {
-            // Opened here rather than at the first write, because the runtime has no honest
-            // signal for "the first write": the candidates are an EF interceptor every host would
-            // have to remember to wire (and would lose atomicity by forgetting) and a guess from
-            // the message's shape (which a command that returns a result would silently fall
-            // outside of). A read-only send pays one BEGIN and one COMMIT on a connection it was
-            // going to open anyway — the accepted cost of the ratified design.
-            await unit.Begin(cancellationToken).ConfigureAwait(false);
+            await using var scope = scopeFactory.CreateAsyncScope();
 
-            result = await Invoke(unit, 1, () => handle(scope.ServiceProvider, cancellationToken))
-                .ConfigureAwait(false);
+            var unit = new Unit(scope.ServiceProvider);
+            TResult result;
 
-            // Untokened: once the handler has returned, its operation commits whatever the
-            // caller's token says — a caller that left after the work was done cancels nothing,
-            // and a COMMIT cancelled in flight would leave its outcome in doubt.
-            await unit.Commit().ConfigureAwait(false);
+            try
+            {
+                // Opened here rather than at the first write, because the runtime has no honest
+                // signal for "the first write": the candidates are an EF interceptor every host
+                // would have to remember to wire (and would lose atomicity by forgetting) and a
+                // guess from the message's shape (which a command that returns a result would
+                // silently fall outside of). A read-only send pays one BEGIN and one COMMIT on a
+                // connection it was going to open anyway — the accepted cost of the ratified design.
+                await unit.Begin(cancellationToken).ConfigureAwait(false);
+
+                result = await Invoke(unit, 1, () => handle(scope.ServiceProvider, cancellationToken))
+                    .ConfigureAwait(false);
+            }
+            catch (Exception failure)
+            {
+                await unit.Rollback().ConfigureAwait(false);
+
+                if (cancellationToken.IsCancellationRequested || unit.RetryAfter(failure, attempt) is not { } wait)
+                {
+                    throw;
+                }
+
+                await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
+
+                continue;
+            }
+
+            try
+            {
+                // Untokened: once the handler has returned, its operation commits whatever the
+                // caller's token says — a caller that left after the work was done cancels
+                // nothing, and a COMMIT cancelled in flight would leave its outcome in doubt.
+                await unit.Commit().ConfigureAwait(false);
+            }
+            catch
+            {
+                await unit.Rollback().ConfigureAwait(false);
+                throw;
+            }
+
+            // Outside the try, where nothing it does can reach Rollback: the stores have
+            // committed, so a failure past this point is a failure of work registered ABOUT a
+            // commit that stood, and undoing is no longer on the table. AfterCommit reports its own.
+            await scope.ServiceProvider.GetRequiredService<AfterCommit>().Drain().ConfigureAwait(false);
+
+            return result;
         }
-        catch
-        {
-            await unit.Rollback().ConfigureAwait(false);
-            throw;
-        }
-
-        // Outside the try, where nothing it does can reach Rollback: the stores have committed,
-        // so a failure past this point is a failure of work registered ABOUT a commit that
-        // stood, and undoing is no longer on the table. AfterCommit reports its own.
-        await scope.ServiceProvider.GetRequiredService<AfterCommit>().Drain().ConfigureAwait(false);
-
-        return result;
     }
 
     public static TTask Apart<TTask>(Func<TTask> start)
@@ -217,6 +240,19 @@ static class AmbientUnitOfWork
                     // anyway; rethrowing would replace the cause with its consequence.
                 }
             }
+        }
+
+        public TimeSpan? RetryAfter(Exception failure, int attempt)
+        {
+            foreach (var store in _stores)
+            {
+                if (store.RetryAfter(failure, attempt) is { } wait)
+                {
+                    return wait;
+                }
+            }
+
+            return null;
         }
     }
 }

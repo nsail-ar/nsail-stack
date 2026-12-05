@@ -71,4 +71,9 @@ sealed class DbContextUnitOfWork : IUnitOfWork
         await transaction.RollbackAsync().ConfigureAwait(false);
         await transaction.DisposeAsync().ConfigureAwait(false);
     }
+
+    public TimeSpan? RetryAfter(Exception failure, int attempt)
+    {
+        return Transient.RetryAfter(failure, attempt);
+    }
 }

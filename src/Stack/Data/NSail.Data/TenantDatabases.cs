@@ -89,7 +89,7 @@ public class TenantDatabases
 
         await using var registry = new NpgsqlConnection(On(MaintenanceDatabase));
 
-        await registry.OpenAsync(cancellationToken);
+        await Transient.Open(registry, cancellationToken);
 
         // starts_with rather than LIKE: the composed name is full of underscores and every one
         // of them is a single-character wildcard to LIKE, so the pattern would also match a
@@ -185,7 +185,7 @@ public class TenantDatabases
     {
         await using var registry = new NpgsqlConnection(On(MaintenanceDatabase));
 
-        await registry.OpenAsync(cancellationToken);
+        await Transient.Open(registry, cancellationToken);
 
         await using var query = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = @name", registry);
 

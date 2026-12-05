@@ -153,8 +153,9 @@ refused rather than stored.
   server restart, a terminated backend) is found: the connection is **opened once more** and
   written there, since nothing of the caller's has run. Once is enough: Npgsql empties the pool
   when a session breaks, so a restart that ended every pooled session still hands the second
-  open a fresh one. A second failure is the caller's, and nothing after the open is retried —
-  EF's retrying execution strategy stays off, because it refuses the caller's own transactions.
+  open a fresh one, and that open waits out a server still coming back. A second failure of the
+  write is the caller's; what runs again after it is the whole unit
+  ([data.md](data.md#a-database-restart)), never the statement alone.
 - **The chain is the install's own work and its connection says so.** `ApplyMigrations` writes
   the install's key onto the connection it opens and runs the whole chain on it: a startup scope
   resolves no tenant, and a data migration's INSERT into a tenant-scoped table would otherwise
@@ -810,8 +811,9 @@ reads nothing and cannot write at all.
   ends the session the runner's locks share as well as those the pool holds idle, so when a
   lock's first command learns its session was ended (`57P01`, `57P02`, a closed socket) it asks
   once more, on a fresh session because Npgsql emptied the pool when that one broke (the session
-  setting, above). Once: any other failure, or a second one, is the server's answer and fails the
-  pass at Error. The locks an ended session held die with it, so **every** pass holding one there
+  setting, above). Once: any other failure, or a second one, is the server's answer — and where it
+  is a restart's, the whole pass runs again ([data.md](data.md#a-database-restart)); otherwise it
+  fails the pass at Error. The locks an ended session held die with it, so **every** pass holding one there
   runs unfenced until it ends — the price of one session for a runner's locks, paid only when the
   server ends it. Under `SingleDb` a tenant's pass meets the ended session earlier, in the tenant setting
   its state read writes, which recovers on its own (the session setting, above).

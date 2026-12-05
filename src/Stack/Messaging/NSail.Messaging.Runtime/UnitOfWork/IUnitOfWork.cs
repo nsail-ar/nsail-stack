@@ -20,4 +20,15 @@ public interface IUnitOfWork
     /// <summary>Takes no token on purpose: undoing is what has to happen when the operation was
     /// already cancelled, so cancellation must not be able to skip it.</summary>
     Task Rollback();
+
+    /// <summary>How long to wait before the whole operation runs again — a fresh scope, a fresh
+    /// transaction, every handler from the top — after its attempt number
+    /// <paramref name="attempt"/> (from 1) failed with <paramref name="failure"/> before its
+    /// commit, or null where it must not. A store answers for its own transient failures (a
+    /// server restarting under it); a failure no store claims reaches the caller. A commit that
+    /// fails is never run again: its outcome is in doubt.</summary>
+    TimeSpan? RetryAfter(Exception failure, int attempt)
+    {
+        return null;
+    }
 }

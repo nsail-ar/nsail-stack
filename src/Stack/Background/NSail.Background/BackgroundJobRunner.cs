@@ -208,7 +208,27 @@ sealed class BackgroundJobRunner : BackgroundService
     // Answers whether the tenant was SWEPT, which a failed pass was and a suspended tenant was
     // not: a failure is this job's problem and is counted, a suspension is the install's answer
     // about the customer and is not a pass at all.
+    //
+    // A pass a transient failure cut (a server restarting under it) runs again whole, on a fresh
+    // scope and lock, after Transient's wait: a job is written to run again every interval, so
+    // the pass it would have run next tick is the one it runs now. Counted and logged once, by
+    // the attempt that ends it.
     async Task<bool> Run(Type jobType, Tenant? tenant, CancellationToken stoppingToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var (swept, retry) = await Attempt(jobType, tenant, attempt, stoppingToken).ConfigureAwait(false);
+
+            if (retry is not { } wait)
+            {
+                return swept;
+            }
+
+            await Task.Delay(wait, stoppingToken).ConfigureAwait(false);
+        }
+    }
+
+    async Task<(bool Swept, TimeSpan? Retry)> Attempt(Type jobType, Tenant? tenant, int attempt, CancellationToken stoppingToken)
     {
         var key = (jobType, tenant?.Slug ?? string.Empty);
 
@@ -230,7 +250,7 @@ sealed class BackgroundJobRunner : BackgroundService
                         tenant.Slug);
                 }
 
-                return false;
+                return (false, null);
             }
 
             _abandoned.TryRemove(key, out _);
@@ -268,7 +288,7 @@ sealed class BackgroundJobRunner : BackgroundService
                 if (scope.Value.ServiceProvider.GetService<TenantStates>() is { } states
                     && await states.IsSuspended(stoppingToken).ConfigureAwait(false))
                 {
-                    return false;
+                    return (false, null);
                 }
             }
 
@@ -315,7 +335,7 @@ sealed class BackgroundJobRunner : BackgroundService
                         tenant.Slug);
                 }
 
-                return true;
+                return (true, null);
             }
 
             // The token asks first; WaitAsync is what stops the sweep waiting for a job that
@@ -344,7 +364,7 @@ sealed class BackgroundJobRunner : BackgroundService
 
             succeeded = true;
 
-            return true;
+            return (true, null);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -369,7 +389,24 @@ sealed class BackgroundJobRunner : BackgroundService
                     tenant.Slug);
             }
 
-            return true;
+            return (true, null);
+        }
+        catch (Exception exception) when (Transient.RetryAfter(exception, attempt) is { } wait)
+        {
+            if (tenant is null)
+            {
+                _logger.LogWarning(exception, "Background job {Job} met a transient database failure and runs its pass again.", jobType.Name);
+            }
+            else
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Background job {Job} met a transient database failure for tenant {Tenant} and runs its pass again.",
+                    jobType.Name,
+                    tenant.Slug);
+            }
+
+            return (true, wait);
         }
         catch (Exception exception)
         {
@@ -392,7 +429,7 @@ sealed class BackgroundJobRunner : BackgroundService
                     tenant.Slug);
             }
 
-            return true;
+            return (true, null);
         }
         finally
         {
