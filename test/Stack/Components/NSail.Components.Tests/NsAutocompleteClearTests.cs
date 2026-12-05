@@ -219,6 +219,42 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty);
     }
 
+    // A click outside leaves the box with its list still open: the blur decides nothing, since a
+    // leave toward the list is a row being reached, and the list closing after the focusout is the
+    // moment the box is left. The interval is wound past the emptying, as in the case above.
+    [Fact]
+    public async Task TheBoxEmptiedClearsTheValueWhenItsOpenListClosesAfterTheFocusLeft()
+    {
+        var clock = new HandWoundClock();
+
+        Services.AddSingleton<TimeProvider>(clock);
+
+        var cut = Holding(lazy: false);
+
+        await Enter(cut);
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-list-item")));
+
+        await cut.InvokeAsync(() => cut.Find("input").BlurAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").FocusOutAsync(new FocusEventArgs()));
+
+        Assert.Equal(Caja.Id, _value);
+        Assert.Single(cut.FindAll(".mud-popover-open"));
+
+        await cut.InvokeAsync(() => cut.Find(".mud-overlay").ClickAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value));
+
+        Assert.Single(_changes);
+
+        Rebind(cut);
+
+        Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty);
+    }
+
     // Picking the row the field already holds is an answer: the vendor raises no change for it,
     // and the box it fills is no longer emptied when it is left. Browsed only: a lazy box emptied
     // lists nothing once the vendor's debounced search answers, so its held row can be picked
