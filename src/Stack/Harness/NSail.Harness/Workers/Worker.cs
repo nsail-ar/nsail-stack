@@ -121,6 +121,15 @@ public sealed class Worker
             {
                 if (string.IsNullOrWhiteSpace(value)) yield return $"{where}: a Release needs a {field}";
             }
+            if (w.Publish is { } publish)
+            {
+                // Only a check's green publishes: a cut that presses or ships would ignore it.
+                if (!check) yield return $"{where}: a Publish is a check's output: no Workflow, Image or Packages beside it";
+                foreach (var (field, value) in new[] { ("Branch", publish.Branch), ("Path", publish.Path) })
+                {
+                    if (string.IsNullOrWhiteSpace(value)) yield return $"{where}: a Publish needs a {field}";
+                }
+            }
             if (w.Integration && w.Suite is not null) yield return $"{where}: Integration or a Suite, one of them";
             if (w.Integration && home?.Build is not { Integration.Count: > 0 }) yield return $"{where}: Integration runs what the repository's Build names as Integration, and it names none";
             if (w.Needs is { } needs)

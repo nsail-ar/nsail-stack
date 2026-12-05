@@ -121,6 +121,20 @@ public class WorkerOptionsTests
         Assert.Contains("the repository's Build names no Npm", Problem([.. Stack, ("Workers:s:Packages:Npm:0", "src/ui")]));
     }
 
+    // Only a check's green publishes, so a Publish beside a cut would be ignored: the start refuses it.
+    [Fact]
+    public void APublishIsOnlyACheckAndNamesItsBranchAndPath()
+    {
+        (string, string)[] publish = [("Workers:r:Publish:Branch", "map"), ("Workers:r:Publish:Path", "artifacts/map")];
+        var check = Cut.Where(s => s.Item1 is not ("Workers:r:Workflow" or "Workers:r:Paths")).ToArray();
+
+        Assert.Equal("map", Assert.Single(Worker.Compile(Bind([.. check, .. publish]))).Options.Publish!.Branch);
+        Assert.Contains("a Publish is a check's output", Problem([.. Cut, .. publish]));
+        Assert.Contains("a Publish is a check's output", Problem([.. Stack, ("Workers:s:Publish:Branch", "map"), ("Workers:s:Publish:Path", "artifacts/map")]));
+        Assert.Contains("a Publish needs a Branch", Problem([.. check, publish[1]]));
+        Assert.Contains("a Publish needs a Path", Problem([.. check, publish[0]]));
+    }
+
     [Fact]
     public void AnAgentWorkerNeedsASeat()
     {
