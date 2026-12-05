@@ -7,7 +7,7 @@ namespace NSail.Harness.Lanes;
 
 // How the harness's small state files are read and written: a read never stops the host (a file
 // zero-length, torn or unreadable is moved aside, said in the log, and the state starts empty),
-// and a write lands whole or not at all (a temp file moved over the original).
+// and a write lands whole or not at all (a temp file flushed to disk, then moved over the original).
 internal static class StateFile
 {
     public static T Read<T>(string path, Func<T> empty, JsonSerializerOptions? json = null, ILogger? log = null)
@@ -36,7 +36,12 @@ internal static class StateFile
     public static void Write<T>(string path, T value, JsonSerializerOptions? json = null)
     {
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(value, json));
+        using (var file = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            JsonSerializer.Serialize(file, value, json);
+            // On disk before the rename: a power cut otherwise can keep the rename and lose the bytes, an empty file.
+            file.Flush(flushToDisk: true);
+        }
         File.Move(tmp, path, overwrite: true);
     }
 }
