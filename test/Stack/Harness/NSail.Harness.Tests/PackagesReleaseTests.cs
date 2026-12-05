@@ -168,6 +168,7 @@ public class PackagesReleaseTests
                     {
                         Name = "acme/stack",
                         Label = "area:stack",
+                        Build = new BuildOptions { Solution = "Stack.sln" },
                         Pin = new PinOptions { File = "Directory.Build.props", Pattern = "<StackVersion>([^<]+)</StackVersion>", Ref = "v{version}", Branch = "stack/v{version}" },
                     },
                 ],
@@ -179,6 +180,8 @@ public class PackagesReleaseTests
                         Product = "Stack",
                         Repository = "acme/stack",
                         TagPrefix = "",
+                        Paths = "release.paths",
+                        Suite = "Stack.sln",
                         Packages = new PackagesOptions { Pack = "NSail.sln", Feed = "https://feed.example/index.json" },
                     },
                 },
