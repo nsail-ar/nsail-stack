@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using NSail.Harness.Builds;
 using NSail.Harness.Lanes;
@@ -445,17 +448,17 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     {
         var files = workspaces.Select(s => Path.Combine(dir, s, "package.json")).ToList();
         if (files.FirstOrDefault(f => !File.Exists(f)) is { } missing) return $"no npm package at {Path.GetRelativePath(dir, missing)}";
-        var packages = files.Select(f => (File: f, Json: System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(f))!.AsObject())).ToList();
+        var packages = files.Select(f => (File: f, Json: JsonNode.Parse(File.ReadAllText(f))!.AsObject())).ToList();
         var names = packages.Select(p => p.Json["name"]?.GetValue<string>()).OfType<string>().ToHashSet(StringComparer.Ordinal);
         foreach (var (file, json) in packages)
         {
             json["version"] = version;
             foreach (var section in new[] { "dependencies", "peerDependencies", "devDependencies" })
             {
-                if (json[section] is not System.Text.Json.Nodes.JsonObject deps) continue;
+                if (json[section] is not JsonObject deps) continue;
                 foreach (var name in deps.Select(d => d.Key).Where(names.Contains).ToList()) deps[name] = version;
             }
-            File.WriteAllText(file, json.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n");
+            File.WriteAllText(file, json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
         }
         return null;
     }
@@ -494,7 +497,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             foreach (var older in await home.OpenPrs(ct))
             {
                 if (older.Number == pr || ctx.Repos.BumpOf(older.Head) is not { } bump || bump.Repository != Repo.Name || PinBumps.AtOrPast(bump.Version, version)) continue;
-                await home.ClosePr(older.Number, $"{HarnessTexts.Fill(ctx.Texts.PinSuperseded, ("ref", reference), ("pr", pr.ToString(System.Globalization.CultureInfo.InvariantCulture)))} {ctx.Texts.Signature}", ct);
+                await home.ClosePr(older.Number, $"{HarnessTexts.Fill(ctx.Texts.PinSuperseded, ("ref", reference), ("pr", pr.ToString(CultureInfo.InvariantCulture)))} {ctx.Texts.Signature}", ct);
             }
             return null;
         }
@@ -850,7 +853,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     static bool Squashes(string subject, IReadOnlyCollection<int> prs)
     {
         return SquashOf().Match(subject) is { Success: true } m
-            && int.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)
+            && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
             && prs.Contains(n);
     }
 
