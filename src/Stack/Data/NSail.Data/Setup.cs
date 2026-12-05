@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace NSail.Data;
@@ -190,6 +192,17 @@ public static class Setup
                 // mode, because the policies are in every mode's chain (TenantSession). Each of
                 // those connections is opened through a server's restart (TransientOpen).
                 options.AddInterceptors(new TenantStamp(), new TransientOpen(), new TenantSession(scoped));
+
+                // EF's own report of a failed command, query, save or transaction is a copy of
+                // the exception the call throws, and only where that exception ends is it known
+                // to be an error: a restart's failure the unit runs again past is not one, and
+                // one that reaches the caller is logged there (the error middleware, the runner).
+                options.ConfigureWarnings(warnings => warnings.Log(
+                    (RelationalEventId.CommandError, LogLevel.Warning),
+                    (RelationalEventId.ConnectionError, LogLevel.Warning),
+                    (RelationalEventId.TransactionError, LogLevel.Warning),
+                    (CoreEventId.QueryIterationFailed, LogLevel.Warning),
+                    (CoreEventId.SaveChangesFailed, LogLevel.Warning)));
             },
             ServiceLifetime.Scoped);
 
