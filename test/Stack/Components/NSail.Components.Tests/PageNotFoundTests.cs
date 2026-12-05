@@ -68,6 +68,7 @@ public sealed class PageNotFoundTests : BunitContext
         builder.OpenComponent<NsPageNotFound>(0);
         builder.AddAttribute(1, nameof(NsPageNotFound.HomePage), typeof(HomeTestPage));
         builder.AddAttribute(2, nameof(NsPageNotFound.LogoUrl), LogoUrl);
+        builder.AddAttribute(3, nameof(NsPageNotFound.DarkLogoUrl), "/probe/logo-dark.svg");
         builder.CloseComponent();
     };
 
@@ -102,5 +103,19 @@ public sealed class PageNotFoundTests : BunitContext
         var app = RenderApp("/probe");
 
         Assert.Empty(app.FindAll("#ns-page-not-found"));
+    }
+
+    [Theory]
+    [InlineData(true, "/probe/logo-dark.svg")]
+    [InlineData(false, LogoUrl)]
+    public void TheNotFoundFace_WearsTheMarkOfThePaintedScheme(bool dark, string expected)
+    {
+        var scheme = new PageScheme();
+        scheme.Set(dark);
+        Services.AddSingleton(scheme);
+
+        var app = RenderApp("/nowhere");
+
+        Assert.Equal(expected, app.Find("#ns-page-not-found img").GetAttribute("src"));
     }
 }

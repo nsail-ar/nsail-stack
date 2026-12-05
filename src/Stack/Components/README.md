@@ -63,7 +63,7 @@ is guarded by the message it sends, and binds messages:
 
 | Call | Registers |
 |---|---|
-| `AddComponentServices()` (Mud) | MudBlazor services (snackbar bottom-center), `AddRouteTable()`, `DialogManager`, `ProblemManager`, `DeviceMemory`, `IDeviceProvider`, `PageGate`, `NavMenu`, the frame's `HelpMenu` contributor (the *Help* group with Atajos de Teclado), `Companion`, this assembly's strings, `AddSettings()`, a default `IBrandProvider` and `IThemeProvider` (`TryAdd`) |
+| `AddComponentServices()` (Mud) | MudBlazor services (snackbar bottom-center), `AddRouteTable()`, `DialogManager`, `ProblemManager`, `DeviceMemory`, `IDeviceProvider`, `PageScheme`, `PageGate`, `NavMenu`, the frame's `HelpMenu` contributor (the *Help* group with Atajos de Teclado), `Companion`, this assembly's strings, `AddSettings()`, a default `IBrandProvider` and `IThemeProvider` (`TryAdd`) |
 | `AddRoutesFromAssembly(assembly?)` | An `IRouteContributor`; typed URLs come from `GetUrl<TPage>` |
 | `AddMessagePolicies()` | `[Authorize<TMessage>]` support; both hosts call it |
 | `AddNavMenu<T>()`, `AddNavMenuCount<T>()`, `AddNavMenuSearch<T>()`, `AddNavMenuArrangement<T>()` | Menu entries, counts behind an entry, drawer search results, an install's order/label/visibility |
@@ -110,7 +110,7 @@ inks are derived from it. `Accent` and `Chrome` are picked from `BrandSchemes.Al
 | Shell and surfaces | `NsRouter`, `NsMainLayout`, `NsContainer`, `NsSurface` (`Surfaces.Aside`, `Modal`, `Dialog`), `NsDrawer`, `NsDialog`, `NsCompanion`, `NsErrorBoundary`, `NsPageNotFound`, `NsPageError`, `DialogManager` | [surfaces.md](../../../plugins/nsail-stack/doctrine/ui/surfaces.md), [focus.md](../../../plugins/nsail-stack/doctrine/ui/focus.md) |
 | Navigation | `NavMenuItem` (`Name`, `Icon`, `PageType`, `Url`, `Command`, `Chord`, `Weight`, `Permission`, ...), `INavMenuContributor`, `HelpMenu`, `NsNavMenu` | [navigation.md](../../../plugins/nsail-stack/doctrine/ui/navigation.md) |
 | Guided flows | `NsWizard` (`Heading`: the sequence's name in its panel's title row; `Brand`: the host's name and logo at the head of the rail, the fragment `NsNavMenu`'s `Brand` takes), `WizardContext`, `NsFullLayout`, `IRouteGate`; `NsGuide`, `NsGuideLink`; `ISkillContributor` | [wizard.md](../../../plugins/nsail-stack/doctrine/ui/wizard.md), [guide.md](../../../plugins/nsail-stack/doctrine/ui/guide.md), [skills.md](../../../plugins/nsail-stack/doctrine/ui/skills.md) |
-| Branding and settings | `Brand`, `BrandTheme`, `IBrandProvider`, `IThemeProvider`, `LanguageSettings`, `DeviceMemory` | [branding.md](../../../plugins/nsail-stack/doctrine/ui/branding.md), [settings.md](../../../plugins/nsail-stack/doctrine/ui/settings.md) |
+| Branding and settings | `Brand`, `BrandTheme`, `IBrandProvider`, `IThemeProvider`, `PageScheme`, `LanguageSettings`, `DeviceMemory` | [branding.md](../../../plugins/nsail-stack/doctrine/ui/branding.md), [settings.md](../../../plugins/nsail-stack/doctrine/ui/settings.md) |
 
 **Labels and keys.** Fields read their label from their binding expression, `NsTh`/`NsTd` from
 `For="() => context.Name"`, a page title from its type (`GetTitle()`); a key with no text renders
