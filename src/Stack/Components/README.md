@@ -87,7 +87,7 @@ A `BrandTheme` stores only what is picked (`Accent`, `Chrome`, logo, status colo
 inks are derived from it. `Accent` and `Chrome` are picked from `BrandSchemes.All`
 (`BrandScheme.Wear` lays a pair on a theme, `BrandSchemes.Of` finds the scheme a stored pair is,
 `BrandSchemes.Nearest` maps an older free pick to one). `IThemeProvider` answers per-user
-`ThemeSettings` (`DarkMode`, null follows the OS).
+`ThemeSettings` (`DarkMode`; null wears the brand's `DefaultDark`).
 
 **Icons.** `NsIcons` is the generic vocabulary (`Home`, `Add`, `Edit`, `Delete`, `Save`, ...), each a
 `Glyph` of inline SVG. An app declares its own catalog of `Glyph`s for domain icons; the plugin's

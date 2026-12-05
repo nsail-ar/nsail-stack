@@ -296,15 +296,15 @@ unset ones. `NsSetup` mounts it above the app; a document rendered with no app a
 its welcome.** The reader's Claro/Oscuro wins; unset, the brand's `DefaultDark` decides; with that
 null too, it follows the device's scheme from the first paint. A pick, the reader's or the
 brand's, is known to the prerender, so the first paint already wears it and the device is never
-asked over it. With neither, until a client answers — a prerender, a document with no circuit at all, a WASM
-boot's first render — the stylesheet reads the device itself: the light scheme under `:root`, the
-dark one under `@media (prefers-color-scheme: dark)`, the vendor's declarations beside the NSail
-ones. After that the OS is asked once (`MudThemeProvider.GetSystemDarkModeAsync`) and kept live
-(`WatchSystemDarkModeAsync`), and the answer is the media query's own reading, so nothing on
-screen moves. **`Brand.DefaultDark` is an owner's pick, never a guess:** null — a new brand's
-value — leaves the screen to the device, and a brand sets it only where its owner wants every
-reader who has not chosen to open in that scheme. It also names an installed app's system bar
-(`theme-color`), which no screen paints.
+asked over it. With neither, until a client answers — a prerender, a document with no circuit at
+all, a WASM boot's first render — the stylesheet reads the device itself: the light scheme under
+`:root`, the dark one under `@media (prefers-color-scheme: dark)`, the vendor's declarations
+beside the NSail ones. After that the OS is asked once (`MudThemeProvider.GetSystemDarkModeAsync`)
+and kept live (`WatchSystemDarkModeAsync`), and the answer is the media query's own reading, so
+nothing on screen moves. React's `NsApp` resolves `dark` in the same order. **`Brand.DefaultDark`
+is an owner's pick, never a guess:** null — a new brand's value — leaves the screen to the device,
+and a brand sets it only where its owner wants every reader who has not chosen to open in that
+scheme.
 
 **Every saver announces in place; nothing reloads to repaint.** `BrandChanged` is the event —
 published after a successful `CreateBranding`/`UpdateBranding` — and `NsSetup` (theme),

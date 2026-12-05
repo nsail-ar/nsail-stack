@@ -98,7 +98,7 @@ holds.
 **`NsApp`** props: `mediator`, `language`, `strings?` (loader of the app's catalog, merged over
 the Stack's own sentences; the app's keys win), `session?` (the Sdk message that answers
 `NSail.Security.Session`, such as Iam's `GetSession`), `brand?` (the install's `Brand`, below),
-`dark?` (the scheme to draw; unset follows the device's `prefers-color-scheme`), `children`. With `session`, `useSession()`
+`dark?` (the reader's scheme; unset wears `brand.defaultDark`, and with that unset the device's `prefers-color-scheme`), `children`. With `session`, `useSession()`
 answers who is signed in as a `Load`; call its `reload()` after the client signs in or out. A failed catalog read still renders,
 with keys. `useCatalog` and `StackProvider` are the pieces underneath when you need your own root, but
 only `NsApp` lays the `Brand`'s theme: a root of your own draws the `Ns*` pieces with the vendor's

@@ -182,7 +182,7 @@ is always a `BusinessError` carrying a `Problem`: the server's own when it sent 
 
 | Piece | Package | Does |
 |---|---|---|
-| `NsApp` | ui | `StackProvider` plus the catalog read before the first paint (`useCatalog`) (a regional `language` such as `es-AR` uses its base language's Stack strings), the theme from `brand` in the scheme `dark` names (unset follows the device; no `brand` is the Stack's own) and the one confirmation surface |
+| `NsApp` | ui | `StackProvider` plus the catalog read before the first paint (`useCatalog`) (a regional `language` such as `es-AR` uses its base language's Stack strings), the theme from `brand` in the scheme `dark` names (unset wears `brand.defaultDark`, and with that unset the device's, as `NsTheme` does; no `brand` is the Stack's own) and the one confirmation surface |
 | `Strings` | stack | `StringManager`'s resolution: a miss renders the key; `Problems.{Code}.{Source}` → `Problems.{Code}` → the message; the `entity` argument is a key and `at` an ISO instant shown in the reader's zone |
 | `useLoad` + `NsLoad` | stack + ui | A region owns its read (convert-to-nsload's contract): a spinner the first time, the last answer dimmed while it re-reads, a failure in place with a retry where a second try can pass (`isRetryable`) — never a toast |
 | `useSession` + `NsSignedIn` | stack + ui | Who is signed in, read once for the client from its session message; a region that draws its content only once the session is read and signed in (Sign-in, below) |

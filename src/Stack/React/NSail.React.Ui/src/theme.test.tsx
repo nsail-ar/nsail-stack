@@ -99,6 +99,30 @@ describe("the theme a Brand lays", () => {
     expect(fill(host.querySelector("button")!)).toBe("#0a7d4f");
   });
 
+  it("wears the brand's default over a light device when none is named", async () => {
+    device(false);
+
+    const { host } = await draw(<NsButton text="Common.Save" variant="primary" />, { brand: { ...green, defaultDark: true }, dark: null });
+
+    expect(fill(host.querySelector("button")!)).toBe("#5fd39c");
+  });
+
+  it("wears a light brand's default over a dark device when none is named", async () => {
+    device(true);
+
+    const { host } = await draw(<NsButton text="Common.Save" variant="primary" />, { brand: { ...green, defaultDark: false }, dark: null });
+
+    expect(fill(host.querySelector("button")!)).toBe("#0a7d4f");
+  });
+
+  it("draws the reader's scheme over the brand's default", async () => {
+    device(true);
+
+    const { host } = await draw(<NsButton text="Common.Save" variant="primary" />, { brand: { ...green, defaultDark: true }, dark: false });
+
+    expect(fill(host.querySelector("button")!)).toBe("#0a7d4f");
+  });
+
   it("draws it in the Stack's own accent with no Brand", async () => {
     const { host } = await draw(<NsButton text="Common.Save" variant="primary" />);
 
