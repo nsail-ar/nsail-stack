@@ -20,8 +20,8 @@ export interface NsAppProps {
   session?: MessageType<Record<never, never>, SessionShape>;
   /** The install's branding: colours, typeface and both schemes. None draws the Stack's own. */
   brand?: Brand | null;
-  /** The scheme to draw. Unset follows the device. */
-  dark?: boolean;
+  /** The reader's scheme. Unset wears the brand's `defaultDark`, and with that unset the device's. */
+  dark?: boolean | null;
   children: ReactNode;
 }
 
@@ -30,7 +30,7 @@ export interface NsAppProps {
 export function NsApp({ mediator, language, strings, session, brand, dark, children }: NsAppProps) {
   const catalog = useCatalog(language, strings);
   const device = useMediaQuery("(prefers-color-scheme: dark)", { noSsr: true });
-  const scheme = dark ?? device;
+  const scheme = dark ?? brand?.defaultDark ?? device;
   const theme = useMemo(() => brandTheme(brand, scheme), [brand, scheme]);
 
   return (

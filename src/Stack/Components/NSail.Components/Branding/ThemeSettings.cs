@@ -3,8 +3,8 @@
 
 namespace NSail.Components;
 
-/// <summary>Per-user theme; null follows the OS colour scheme (live), the brand default being
-/// only the hold until a client has one to report.</summary>
+/// <summary>Per-user theme; a null <see cref="DarkMode"/> wears <see cref="Brand.DefaultDark"/>,
+/// and with that null too the OS colour scheme (live).</summary>
 public sealed class ThemeSettings
 {
     public bool? DarkMode { get; set; }
