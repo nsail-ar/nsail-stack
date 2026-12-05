@@ -311,9 +311,9 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
     the same assembly at once on 16 cores lands it red, while 32 spinning burners leave it
     green. Reach for `dotnet test` ×6 in parallel, each over the whole assembly, before
     believing a race is unreproducible.
-  - **bUnit's own advice in that exception's text was not enough here.** Wrapping the `Find` and
-    the click in one `InvokeAsync` did not help, because the render that retires the id ran
-    inside that same dispatch. The wrap cures only a render from another turn (rule 8). A race
+  - **bUnit's own advice in that exception's text is not enough for it.** Wrapping the `Find`
+    and the click in one `InvokeAsync` does not help when the render that retires the id runs
+    inside that same dispatch; the wrap cures only a render from another turn (rule 8). A race
     whose cure is not available to the test belongs to the component.
   - **The component's own method, never a lambda over what the render built**, is the shape.
     Where the handler needs a position the method group cannot carry, the other shape is one
