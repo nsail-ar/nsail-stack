@@ -376,14 +376,14 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   markup's own attributes.
   `NsSplash` draws its own markup rather than `NsRemoteImage`, fits the same artwork in the same
   task that inlines it (one resize, not two). **The splash is one block, the same in every app**:
-  a fixed width (`NsSplash.BlockWidth`, never the name's) centred on the screen, four rows with no
-  gap — the mark centred in a square region (`NsSplash.MarkHeight`, the side `NsPageFace` uses),
+  a fixed width (`NsSplash.BlockWidth`, never the name's) centred on the screen, four rows at fixed
+  spacing (`MarkGap` below the mark, `NameGap` from the name to the bar, `LoadingGap` from the bar to the percentage; no blank band inside a row) — the mark centred in a square region (`NsSplash.MarkHeight`, the side `NsPageFace` uses),
   the name only when the brand has one, wrapping inside the block (a word longer than it breaks
   rather than spilling past the bar), the accent bar the block's full width, and the muted
   «Cargando N%» — all on one axis. No app carries its own markup or CSS for it: its host renders
   `<NsSplash …/>` and nothing beside it. Every app whose host renders it pins the block with
   `SplashBlockTests` in its browser suite, the same class in each: it reads the four rows' boxes on
-  a light and a dark ground, and fails when a row leaves the axis, a gap opens between rows, the bar
+  a light and a dark ground, and fails when a row leaves the axis, a spacing differs from those constants, the bar
   stops spanning the block, the name's box leaves the block or the block's width follows the
   name.
   The first-frame `<picture>`/`<img>` and the inlined `<svg>` are all `display:block`, so no baseline
