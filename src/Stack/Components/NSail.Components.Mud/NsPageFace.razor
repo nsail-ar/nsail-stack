@@ -23,7 +23,7 @@
         @if (LogoUrl is not null)
         {
             <NsStack Align="NsAlign.Center" Class="ns-brand-column">
-                <NsRemoteImage Url="@LogoUrl" Alt="" Height="NsSplash.MarkHeight" As="NsAs.Main" />
+                <NsRemoteImage Url="@LogoUrl" DarkUrl="@DarkLogoUrl" Alt="" Height="NsSplash.MarkHeight" As="NsAs.Main" />
             </NsStack>
         }
 
@@ -59,6 +59,10 @@
     /// no app-specific URL.</summary>
     [Parameter]
     public string? LogoUrl { get; set; }
+
+    /// <summary>The mark for a dark page, as <see cref="NsSplash.DarkLogoUrl"/>.</summary>
+    [Parameter]
+    public string? DarkLogoUrl { get; set; }
 
     /// <summary>The page mounted at the app's root, where the door back leads. A Type and
     /// not a path: the URL comes from the route table, never written.</summary>

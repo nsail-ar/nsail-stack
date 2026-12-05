@@ -3996,7 +3996,8 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 .ns-remote-image > svg,
-.ns-remote-image > img {
+.ns-remote-image > img,
+.ns-remote-image > picture > img {
     height: 100%;
     width: auto;
     max-width: 100%;
@@ -4011,8 +4012,17 @@ div.mud-input-slot.mud-input-root::placeholder {
    two branches still measure the same -- which matters
    because an SVG logo is served through this same <img> until the probe answers, and
    forever on a host with no transport to probe with. */
-.ns-remote-image > img {
+.ns-remote-image > img,
+.ns-remote-image > picture > img {
     object-fit: contain;
+}
+
+/* The <picture> that carries the device's dark source is a box of the mark's own, so it
+   takes the place the <img> has: block, the wrapper's height, the wrapper's ceiling. */
+.ns-remote-image > picture {
+    display: block;
+    height: 100%;
+    max-width: 100%;
 }
 
 /* The absolute width ceiling NsPageFace draws its mark against. A ceiling, not a size: the

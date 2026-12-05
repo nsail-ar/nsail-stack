@@ -14,6 +14,7 @@
    this one gets a second door, since a broken render is not always fixed by leaving. *@
 <NsPageFace Id="ns-page-error"
             LogoUrl="@LogoUrl"
+            DarkLogoUrl="@DarkLogoUrl"
             HomePage="@HomePage"
             Message="@Strings.Translate("Common.UnhandledError")"
             Detail="@Reference"
@@ -37,6 +38,10 @@
     /// no app-specific URL.</summary>
     [Parameter]
     public string? LogoUrl { get; set; }
+
+    /// <summary>The mark for a dark page, as <see cref="NsSplash.DarkLogoUrl"/>.</summary>
+    [Parameter]
+    public string? DarkLogoUrl { get; set; }
 
     /// <summary>The page mounted at the app's root, where the door back leads. A Type and
     /// not a path: the URL comes from the route table, never written.</summary>

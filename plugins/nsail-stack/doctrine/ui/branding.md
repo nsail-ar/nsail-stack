@@ -304,7 +304,8 @@ and kept live (`WatchSystemDarkModeAsync`), and the answer is the media query's 
 nothing on screen moves. React's `NsApp` resolves `dark` in the same order. **`Brand.DefaultDark`
 is an owner's pick, never a guess:** null — a new brand's value — leaves the screen to the device,
 and a brand sets it only where its owner wants every reader who has not chosen to open in that
-scheme.
+scheme. `NsTheme` publishes what it resolved as the scoped `PageScheme`, which `NsRemoteImage`
+reads to pick the light or dark logo ([styling.md](styling.md)).
 
 **Every saver announces in place; nothing reloads to repaint.** `BrandChanged` is the event —
 published after a successful `CreateBranding`/`UpdateBranding` — and `NsSetup` (theme),
