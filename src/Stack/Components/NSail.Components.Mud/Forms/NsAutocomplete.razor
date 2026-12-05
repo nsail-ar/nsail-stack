@@ -46,7 +46,7 @@
    house's one spinner (NsIcons.Progress, the glyph a page's title and a running action show) in
    the place of whatever mark it holds: on a browsed lookup the chevron's own glyph turns, on a
    Lazy one the drawn glyph does and the (x) steps aside for it (.ns-lookup-busy), so the box
-   still ends in one mark. It waits SpinnerDelay before showing, so an answer that lands at
+   still ends in one mark. It waits SpinnerWait.Delay before showing, so an answer that lands at
    once does not flash it. *@
 
 @* ShrinkLabel is declared off the VALUE for the reason NsSelect's is: the vendor floats the
@@ -220,7 +220,9 @@
     /// <summary>The no-value mode, for a scan box: set it and the field holds nothing. Every pick
     /// — Enter on one answer, a click, an arrow and Enter, a quick add, a code the camera read — is
     /// handed here, and the box comes back empty with the cursor in it for the next code, so no (x)
-    /// is ever drawn. Value and ValueChanged are not read.</summary>
+    /// is ever drawn. A reader's Enter, or a line break in inserted text, ends its entry even while
+    /// that entry's search is out, and the entries are handed in the order they were scanned.
+    /// Value and ValueChanged are not read.</summary>
     [Parameter]
     public EventCallback<TItem> OnPick { get; set; }
 
@@ -344,19 +346,24 @@
         + Uri.EscapeDataString($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">{NsIcons.Progress.Markup}</svg>")
         + "')";
 
-    static readonly TimeSpan SpinnerDelay = TimeSpan.FromMilliseconds(150);
-
-    // Set once a read has been out for SpinnerDelay; dropped on the first render after it ends.
-    bool _spinnerDue;
-
-    CancellationTokenSource? _spinnerWait;
+    SpinnerWait Spinner => field ??= new(Services, () => IsBusy, () => InvokeAsync(StateHasChanged));
 
     // The box emptied since the last pick or leave (OnBoxText).
     bool _emptied;
 
-    // What the box held at the last pick of the no-value mode, longest first, until the box is
-    // seen without it (Unspent).
-    string[]? _spent;
+    // What the box held at the picks of the no-value mode, and the entries a reader's Enter or a
+    // line break ended there, in the order they were typed, each with the texts the box can show
+    // for it, until the box is seen without them (Unspent). Kept by place, not by text: the same
+    // code scanned twice is two entries, and a code that starts with another is cut once.
+    List<string[]>? _spent;
+
+    // What the box last reported, before the cut: the same code typed onto its own ended entry
+    // leaves the cut text as it was, and is still a key (OnBoxText).
+    string? _boxText;
+
+    // The no-value mode's last entry still being answered or handed: each entry hands only after
+    // the one before it, so a burst is handed in the order it was scanned (ResolveEntry).
+    Task _entries = Task.CompletedTask;
 
     // A pick of the no-value mode whose own render has not ended: the vendor writes the picked
     // reading into its box after it raises the pick and keeps the item as its value, so the box is
@@ -384,7 +391,12 @@
     // token it was handed, and the alta with it. Its own Runner is out of every search's reach.
     Runner Adder => field ??= new(this, RunLog);
 
-    bool IsBusy => Runner.IsRunning || Resolver.IsRunning || Adder.IsRunning;
+    // The Runner an ended entry of the no-value mode is asked on: the box has moved on to the next
+    // entry, whose search is the field's own Runner's, and asking the old text there would cancel
+    // it. Entries ask one at a time, in order (ResolveEntry), so this one never overlaps itself.
+    Runner Scanner => field ??= new(this, RunLog);
+
+    bool IsBusy => Runner.IsRunning || Resolver.IsRunning || Adder.IsRunning || Scanner.IsRunning;
 
     string ListClass => _reached is null ? "ns-lookup-list" : "ns-lookup-list ns-lookup-on-entry";
 
@@ -771,7 +783,7 @@
 
     bool DrawsGlyph => Lazy && (!DrawsClear || ShowsSpinner);
 
-    bool ShowsSpinner => IsBusy && _spinnerDue;
+    bool ShowsSpinner => IsBusy && Spinner.Due;
 
     string SpanClass => (DrawsGlyph, ShowsSpinner) switch
     {
@@ -845,7 +857,8 @@
     // The code is answered as a reader's code and Enter: written to the box, then resolved. One
     // answer is taken; several or none are left in the list, which no debounced search of the
     // vendor's is coming to open, so it is opened here — none then says so (NoMatchContent). A read
-    // never came from the box, so the spent text a burst can land on (Unspent) is not cut off it.
+    // never came from the box, so the spent text a burst can land on (Unspent) is not cut off it;
+    // in the no-value mode the read is then an entry like a reader's, cut once its wait starts.
     async Task OnCameraRead(string code)
     {
         if (_autocomplete is null)
@@ -1059,12 +1072,41 @@
 
     void OnBoxText(string? text)
     {
+        var reported = text;
+
         text = Unspent(text);
 
-        if (text != _typed)
+        // No key types a line break into the box: one inside the text is a reader that inserts
+        // its codes whole, and in the no-value mode every line of it is an entry, the last one
+        // included, handed in order while the box is emptied for the next.
+        if (OnPick.HasDelegate && text.AsSpan().IndexOfAny('\r', '\n') >= 0)
+        {
+            foreach (var line in text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                Cut(line);
+
+                _ = Observed(ResolveEntry(line, ended: true));
+            }
+
+            text = string.Empty;
+            _handing = true;
+        }
+
+        if (text != _typed || (OnPick.HasDelegate && text.Length > 0 && reported != _boxText))
         {
             _cameraFailure = null;
             _typedSince++;
+
+            // An entry waiting on its answer is ended by the key typed after it; its wait is woken
+            // so it stops waiting on a search the box has moved past (Settling).
+            if (OnPick.HasDelegate)
+            {
+                var settling = _settling;
+
+                _settling = null;
+
+                settling?.TrySetResult();
+            }
         }
 
         // The held reading arriving after an emptied box leaves the mark standing for Decide to
@@ -1081,17 +1123,19 @@
         }
 
         _typed = text;
+        _boxText = reported;
     }
 
     // The no-value mode empties the box in the render after a pick, and a reader's next burst can
     // land before that render reaches the browser: typed onto the spent text, it would be read as
-    // one code. So the spent text is cut off the front of what the box reports, for as long as
-    // the box keeps reporting it.
+    // one code. An entry ended while its search is out stays in the box the same way. So the spent
+    // texts are cut off the front of what the box reports, for as long as the box keeps reporting
+    // them; the entry still waiting is the whole box, and does not end the cut.
     string Unspent(string? text)
     {
         var rest = Strip(text);
 
-        if (_spent is not null && !string.IsNullOrEmpty(text) && rest == text)
+        if (_spent is not null && !string.IsNullOrEmpty(text) && rest == text && !Spends(text))
         {
             _spent = null;
         }
@@ -1099,8 +1143,11 @@
         return rest;
     }
 
-    // The vendor searches its own text, which still carries the spent one: the term it asks is cut
-    // the same way, without ending the cut.
+    // The vendor searches its own text, which still carries the spent ones: the term it asks is cut
+    // the same way, without ending the cut. The box opens at an entry, since a render writes what
+    // the cut left, so the longest run of entries up to the last one it opens with is cut; a run
+    // that is the whole box leaves its last entry, the one still waiting, unless a pick's render is
+    // pending.
     string Strip(string? text)
     {
         if (string.IsNullOrEmpty(text) || _spent is null)
@@ -1108,20 +1155,91 @@
             return text ?? string.Empty;
         }
 
-        if (_handing && _spent.Contains(text, StringComparer.Ordinal))
+        for (var first = 0; first < _spent.Count; first++)
         {
-            return string.Empty;
-        }
-
-        foreach (var spent in _spent)
-        {
-            if (text.Length > spent.Length && text.StartsWith(spent, StringComparison.Ordinal))
+            if (After(text, first) is { } rest && (rest.Length > 0 || _handing))
             {
-                return text[spent.Length..];
+                return rest;
             }
         }
 
         return text;
+    }
+
+    bool Spends(string text)
+    {
+        for (var first = 0; first < _spent?.Count; first++)
+        {
+            if (After(text, first) is { Length: 0 })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // What is left of the text once the entries from this one to the last are cut off its front,
+    // each with the line break that ended it; null where the text does not open with them.
+    string? After(string text, int entry)
+    {
+        if (entry == _spent!.Count)
+        {
+            return text;
+        }
+
+        foreach (var shown in _spent[entry])
+        {
+            if (text.StartsWith(shown, StringComparison.Ordinal) && After(text[shown.Length..].TrimStart('\r', '\n'), entry + 1) is { } rest)
+            {
+                return rest;
+            }
+        }
+
+        return null;
+    }
+
+    // One entry, with every text the box can show for it, longest first: a pick's reading often
+    // opens with the term typed for it, and the box showing the reading is cut whole, not to its
+    // tail.
+    void Cut(params string?[] texts)
+    {
+        string[] shown = [.. texts.Where(text => !string.IsNullOrEmpty(text)).Select(text => text!).Distinct(StringComparer.Ordinal).OrderByDescending(text => text.Length)];
+
+        if (shown.Length > 0)
+        {
+            (_spent ??= []).Add(shown);
+        }
+    }
+
+    // An entry that stayed the box's own text: answered with no row to hand, it is the term the
+    // list and the offer quote, and what is typed onto it next refines it; answered with one, the
+    // pick cuts it again with the reading the vendor writes for it (Hand).
+    void Uncut(string text)
+    {
+        if (_spent?.FindLastIndex(shown => shown is [var only] && only == text) is >= 0 and var at)
+        {
+            _spent.RemoveAt(at);
+
+            if (_spent.Count == 0)
+            {
+                _spent = null;
+            }
+        }
+    }
+
+    // A task no caller awaits: a fault of the caller's own OnPick reaches the error boundary as any
+    // other pick's does.
+    async Task Observed(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch (Exception exception)
+        {
+            await DispatchExceptionAsync(exception);
+        }
     }
 
     void OnFocusIn()
@@ -1309,6 +1427,11 @@
             return false;
         }
 
+        if (OnPick.HasDelegate)
+        {
+            return await ResolveEntry(typed);
+        }
+
         // Raised before the await: the key UP of this Enter does not wait for the answer, and a
         // flag written after it would miss that key and wait armed for the next one.
         SkipEnterKeyUp?.SetValue(_autocomplete, true);
@@ -1380,6 +1503,160 @@
         return true;
     }
 
+    // The no-value mode's entry: a reader's Enter, or a line of a text it inserted (ended). A reader
+    // scans faster than the search answers, so the keys after an Enter whose answer is still out
+    // are the next entry, not a change of this one: the entry is cut off the front of the box
+    // (Strip) and keeps waiting, and each entry is handed only after the one before it. While the
+    // box still shows the entry when its answer lands, it is answered as today's single code is:
+    // one answer taken in place and the box emptied, several left in the open list, none left in
+    // the box. Once the box has moved on, one answer is handed aside and the rest are dropped, so
+    // an unknown code never merges into the next.
+    async Task<bool> ResolveEntry(string typed, bool ended = false)
+    {
+        var since = _typedSince;
+        var id = 0;
+
+        if (!ended)
+        {
+            SkipEnterKeyUp?.SetValue(_autocomplete, true);
+
+            id = ++_enterWaitId;
+
+            _enterWaits = true;
+            _enterWaitSince = since;
+
+            Cut(typed);
+        }
+
+        var before = _entries;
+        var handed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _entries = handed.Task;
+
+        try
+        {
+            List<TItem>? rows = null;
+
+            try
+            {
+                if (!ended)
+                {
+                    rows = await EntryRows(typed, since);
+                }
+            }
+            finally
+            {
+                if (id != 0 && id == _enterWaitId)
+                {
+                    _enterWaits = false;
+                }
+            }
+
+            await before;
+
+            // Asked here, after the entry before it, so the entries' own asks never overlap.
+            rows ??= await AnswerOf(typed);
+
+            if (!ended && since == _typedSince && _autocomplete is not null)
+            {
+                if (rows.Count != 1)
+                {
+                    if (rows.Count == 0)
+                    {
+                        SkipEnterKeyUp?.SetValue(_autocomplete, false);
+                    }
+
+                    Uncut(typed);
+
+                    return false;
+                }
+
+                SkipEnterKeyUp?.SetValue(_autocomplete, false);
+
+                Uncut(typed);
+
+                await Take(rows[0]);
+
+                await ConfirmRow();
+
+                return true;
+            }
+
+            if (id != 0 && id == _enterWaitId)
+            {
+                SkipEnterKeyUp?.SetValue(_autocomplete, false);
+            }
+
+            if (rows.Count != 1)
+            {
+                return false;
+            }
+
+            // A pick, so its refocus is refused as Hand's is: the vendor opens nothing on it.
+            _reopenIsStale = true;
+            _refocusIsStale = true;
+
+            await OnPick.InvokeAsync(rows[0]);
+
+            StateHasChanged();
+
+            // The caller's own answer to the pick may have taken the cursor, as after any pick (Hand).
+            if (_autocomplete is not null)
+            {
+                await _autocomplete.FocusAsync();
+            }
+
+            return true;
+        }
+        finally
+        {
+            handed.TrySetResult();
+        }
+    }
+
+    // Answered, for an entry: the same reads while the box still shows it, and null once the box
+    // has moved on without an answer for it, which ResolveEntry then asks for on its own Runner.
+    async Task<List<TItem>?> EntryRows(string typed, int since)
+    {
+        await Settling(typed, since);
+
+        if (_answered == typed)
+        {
+            return [.. _results];
+        }
+
+        if (since != _typedSince)
+        {
+            return null;
+        }
+
+        await Ask(typed);
+
+        await Settling(typed, since);
+
+        if (_answered == typed)
+        {
+            return [.. _results];
+        }
+
+        return since == _typedSince ? [] : null;
+    }
+
+    // An ended entry's own ask, which files nothing: _results and _answered are the box's.
+    async Task<List<TItem>> AnswerOf(string typed)
+    {
+        if (!OnSearch.HasDelegate)
+        {
+            return [.. FilterItems(typed)];
+        }
+
+        var args = new SearchEventArgs<TItem> { Text = typed };
+
+        await Scanner.Raise(OnSearch, args, RunOptions.Background);
+
+        return args.CancellationToken.IsCancellationRequested ? [] : [.. args.Results];
+    }
+
     // The grid's Enter for the row the cursor stands in, which the grid leaves to this field
     // (AnswersRowEnter); outside a grid it is nothing.
     async Task ConfirmRow()
@@ -1436,10 +1713,11 @@
         return [];
     }
 
-    // Holds while any search is out and none of them has answered for this text.
-    async Task Settling(string typed)
+    // Holds while any search is out and none of them has answered for this text; an entry's wait
+    // (since) holds only while the box still shows it.
+    async Task Settling(string typed, int? since = null)
     {
-        while (_answered != typed && _searchesOut > 0)
+        while (_answered != typed && _searchesOut > 0 && (since is null || since == _typedSince))
         {
             await (_settling ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
         }
@@ -1478,7 +1756,7 @@
     // dialog's own listener is withdrawn for it as for an open list.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        WatchSpinner();
+        Spinner.Watch();
 
         if (_camera is not null && _scans is null)
         {
@@ -1503,57 +1781,16 @@
         }
     }
 
-    // Every Runner renders the field as it starts and as it ends, so the render is where a read
-    // going out or coming back is seen; the wait is what holds the spinner back for a fast answer.
-    void WatchSpinner()
-    {
-        if (!IsBusy)
-        {
-            _spinnerWait?.Cancel();
-            _spinnerWait = null;
-            _spinnerDue = false;
-
-            return;
-        }
-
-        if (_spinnerDue || _spinnerWait is not null)
-        {
-            return;
-        }
-
-        _spinnerWait = new CancellationTokenSource();
-        _ = ShowSpinnerLater(_spinnerWait.Token);
-    }
-
-    async Task ShowSpinnerLater(CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(SpinnerDelay, token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-
-        _spinnerWait = null;
-
-        if (IsBusy)
-        {
-            _spinnerDue = true;
-            await InvokeAsync(StateHasChanged);
-        }
-    }
-
     protected override void DisposeCore()
     {
         Navigation.LocationChanged -= OnLocationChanged;
 
         _ = Holds?.Set(this, false);
 
-        _spinnerWait?.Cancel();
+        Spinner.Dispose();
         Resolver.Dispose();
         Adder.Dispose();
+        Scanner.Dispose();
 
         base.DisposeCore();
     }
@@ -1697,11 +1934,7 @@
 
         _reopenIsStale = true;
         _refocusIsStale = true;
-        _spent = [.. new[] { _typed, GetItemText(item) }
-            .Where(text => !string.IsNullOrEmpty(text))
-            .Select(text => text!)
-            .Distinct(StringComparer.Ordinal)
-            .OrderByDescending(text => text.Length)];
+        Cut(_typed, GetItemText(item));
 
         _selectedItem = default;
         _typed = string.Empty;

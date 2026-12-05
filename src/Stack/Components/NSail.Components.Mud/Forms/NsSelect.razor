@@ -65,10 +65,6 @@
 
 @code {
 
-    // A pause longer than this starts a new prefix: the WAI-ARIA select-only combobox's
-    // type-ahead, at the interval its own example waits.
-    static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(500);
-
     // The option the vendor highlights is the one its Enter chooses and its arrows move from, and
     // it is private; so is the flag that re-highlights the value once the list opens, which would
     // put a typed mark back on the value. MudVendorContractTests pins the names.
@@ -89,16 +85,11 @@
 
     string _typed = string.Empty;
 
-    DateTimeOffset _typedAt;
-
     bool _marking;
 
     TValue? _marked;
 
     int _markRenders;
-
-    [Inject]
-    TimeProvider Clock { get; set; } = default!;
 
     [Inject]
     IScrollManager Scroll { get; set; } = default!;
@@ -146,9 +137,11 @@
     }
 
     // Letters typed within the pause make one prefix, matched case- and accent-insensitively
-    // against the text an option reads as; the first item it starts marks the option. Home and End
-    // mark the first and the last option, which the vendor would choose. Either opens the list if
-    // it was closed, and nothing is chosen: Enter or a click does that.
+    // against the text an option reads as; the first item it starts marks the option. Whether a
+    // letter joins the prefix is ns.js's word (the key's repeat): this handler may run long after
+    // the key, behind the list the first letter opened. Home and End mark the first and the last
+    // option, which the vendor would choose. Either opens the list if it was closed, and nothing is
+    // chosen: Enter or a click does that.
     async Task OnTyped(KeyboardEventArgs e)
     {
         if (_select is null || Items is null || IsDisabled || IsReadOnly)
@@ -180,10 +173,7 @@
             return;
         }
 
-        var now = Clock.GetUtcNow();
-
-        _typed = now - _typedAt > TypingPause ? key : _typed + key;
-        _typedAt = now;
+        _typed = e.Repeat ? _typed + key : key;
 
         foreach (var item in Items)
         {

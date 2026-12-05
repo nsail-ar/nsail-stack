@@ -6,9 +6,10 @@ using System.Globalization;
 namespace NSail.Harness.Lanes;
 
 // The kernel's pressure stall information over the last minute (`avg60`, percent of time): memory
-// `full` (every task stalled waiting for memory) and CPU `some` (at least one runnable task waiting).
-// Either is null when the kernel does not report it.
-public sealed record PressureReading(double? MemoryFull, double? CpuSome);
+// `full` (every task stalled waiting for memory) and CPU `some` (at least one runnable task waiting);
+// and the memory the machine has (`MemTotal`) and could still give without swapping (`MemAvailable`),
+// in MB. Any is null when the kernel does not report it.
+public sealed record PressureReading(double? MemoryFull, double? CpuSome, double? AvailableMb = null, double? TotalMb = null);
 
 public interface IPressure
 {
@@ -16,8 +17,8 @@ public interface IPressure
     PressureReading? Read();
 }
 
-// Reads /proc/pressure/{memory,cpu} on each call: a file read, no sampling.
-public sealed class ProcPressure(string root = "/proc/pressure") : IPressure
+// Reads /proc/pressure/{memory,cpu} and /proc/meminfo on each call: a file read, no sampling.
+public sealed class ProcPressure(string root = "/proc/pressure", string meminfo = "/proc/meminfo") : IPressure
 {
     public PressureReading? Read()
     {
@@ -25,7 +26,8 @@ public sealed class ProcPressure(string root = "/proc/pressure") : IPressure
         {
             var memory = Avg60(Path.Combine(root, "memory"), "full");
             var cpu = Avg60(Path.Combine(root, "cpu"), "some");
-            return memory is null && cpu is null ? null : new PressureReading(memory, cpu);
+            var (available, total) = Memory(meminfo);
+            return memory is null && cpu is null && available is null && total is null ? null : new PressureReading(memory, cpu, available, total);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException)
         {
@@ -46,24 +48,65 @@ public sealed class ProcPressure(string root = "/proc/pressure") : IPressure
         }
         return null;
     }
+
+    // A line reads `MemAvailable:   12345678 kB`.
+    static (double? Available, double? Total) Memory(string file)
+    {
+        if (!File.Exists(file)) return (null, null);
+        double? available = null, total = null;
+        foreach (var line in File.ReadLines(file))
+        {
+            var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length < 2) continue;
+            if (fields[0] == "MemAvailable:") available = double.Parse(fields[1], CultureInfo.InvariantCulture) / 1024;
+            else if (fields[0] == "MemTotal:") total = double.Parse(fields[1], CultureInfo.InvariantCulture) / 1024;
+        }
+        return (available, total);
+    }
 }
 
-// Where a pressure reading saturates the machine (HarnessOptions.Pressure): at or over either bound.
+// Where a pressure reading saturates the machine (HarnessOptions.Pressure), and how many builds its
+// memory holds at once.
 public sealed class PressureOptions
 {
     public double MemoryFull { get; set; } = 10;
     public double CpuSome { get; set; } = 80;
 
+    // The memory kept free, in MB: with less available no new job starts and no new build turn is
+    // granted, and the build turns are counted on what the machine has beyond it.
+    public double MemoryFloorMb { get; set; } = 4096;
+
+    // What one MSBuild node (or test host) of a build takes at its peak, in MB: a build takes it
+    // BuildNodes times.
+    public double NodeMb { get; set; } = 3072;
+
     // Why the machine is saturated, with the reading and its bound; null when it is not or nothing was read.
     public string? Saturated(PressureReading? reading)
     {
-        if (reading?.MemoryFull is { } memory && memory >= MemoryFull) return Said("memory full", memory, MemoryFull);
-        if (reading?.CpuSome is { } cpu && cpu >= CpuSome) return Said("cpu some", cpu, CpuSome);
+        if (reading?.MemoryFull is { } memory && memory >= MemoryFull) return Said("memory full avg60", memory, "≥", MemoryFull);
+        if (reading?.AvailableMb is { } available && available < MemoryFloorMb) return Said("memory available MB", available, "<", MemoryFloorMb);
+        if (reading?.CpuSome is { } cpu && cpu >= CpuSome) return Said("cpu some avg60", cpu, "≥", CpuSome);
         return null;
     }
 
-    static string Said(string what, double read, double bound)
+    // The build turns this machine grants now: the configured ones, no more than its memory beyond
+    // the floor holds at BuildNodes nodes each (never under one), and none beyond those held while
+    // the memory available is under the floor. With no reading, the configured ones.
+    public int Turns(int builds, int nodes, int held, PressureReading? reading)
     {
-        return string.Create(CultureInfo.InvariantCulture, $"{what} avg60 {read:0.0} ≥ {bound:0.##}");
+        var turns = Math.Max(1, builds);
+        if (reading?.TotalMb is { } total)
+        {
+            var fit = (int)Math.Floor((total - MemoryFloorMb) / (NodeMb * Math.Max(1, nodes)));
+            turns = Math.Min(turns, Math.Max(1, fit));
+        }
+        if (reading?.AvailableMb is { } available && available < MemoryFloorMb) turns = Math.Min(turns, Math.Max(1, held));
+        return turns;
+    }
+
+    static string Said(string what, double read, string op, double bound)
+    {
+        var shown = what.EndsWith("MB", StringComparison.Ordinal) ? read.ToString("0", CultureInfo.InvariantCulture) : read.ToString("0.0", CultureInfo.InvariantCulture);
+        return string.Create(CultureInfo.InvariantCulture, $"{what} {shown} {op} {bound:0.##}");
     }
 }

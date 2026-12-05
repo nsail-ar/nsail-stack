@@ -28,6 +28,10 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
     static readonly SelectRef[] Shelf = [Frame, Case, Black, Tan];
 
+    // Codes of different lengths, where one opens with another.
+    static readonly SelectRef Nut = new(Guid.Parse("55555555-5555-5555-5555-555555555555"), "1001 Tuerca");
+    static readonly SelectRef Washer = new(Guid.Parse("66666666-6666-6666-6666-666666666666"), "1002 Arandela");
+
     readonly ConcurrentDictionary<string, TaskCompletionSource> _gates = new(StringComparer.Ordinal);
     readonly List<SelectRef> _picked = [];
     readonly List<Guid> _values = [];
@@ -61,11 +65,11 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         return _gates.GetOrAdd(term ?? string.Empty, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
     }
 
-    IRenderedComponent<SearchLookupHost> Mount(Func<string?, Task>? gate = null, bool quickAdd = false)
+    IRenderedComponent<SearchLookupHost> Mount(Func<string?, Task>? gate = null, bool quickAdd = false, SelectRef[]? rows = null)
     {
         return Render<SearchLookupHost>(p =>
         {
-            p.Add(x => x.Rows, Shelf)
+            p.Add(x => x.Rows, rows ?? Shelf)
                 .Add(x => x.Lazy, true)
                 .Add(x => x.Gate, gate)
                 .Add(x => x.OnPick, EventCallback.Factory.Create<SelectRef>(this, item => _picked.Add(item)))
@@ -217,6 +221,168 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
         cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
         Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
+        Spent(cut);
+    }
+
+    // A row picked off part of its code: the vendor writes the row's reading, which opens with what
+    // was typed, and the next burst lands on that reading. The whole reading is cut, never just the
+    // typed part, so no tail of it is asked and the next code is answered whole.
+    [Fact]
+    public async Task ABurstTypedOntoAPickedReadingIsAnsweredWhole()
+    {
+        var cut = Mount(Gate);
+
+        Held("7798").TrySetResult();
+
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798" });
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-list-item")));
+
+        await cut.Find(".mud-list-item").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame], _picked));
+
+        // The Enter is returned, not awaited: cut short, it would wait on the tail's search forever.
+        Task entered = Task.CompletedTask;
+
+        await cut.InvokeAsync(() =>
+        {
+            _ = cut.Find("input").InputAsync(new ChangeEventArgs { Value = Frame.DisplayName + "7790000000002" });
+
+            entered = cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        });
+
+        Held("7790000000002").TrySetResult();
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
+        await entered;
+        Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Contains("Ray-Ban", StringComparison.Ordinal));
+        Spent(cut);
+    }
+
+    // nsail#5100: a reader scans faster than the search answers. Each code's Enter lands while its
+    // search is still out, and the browser reports the next code typed onto the one before it. The
+    // Enters are returned, not awaited: one whose entry ran into the next waits on a search for the
+    // joined text that is never answered, and the picks are what says so.
+    async Task<Task> Scans(IRenderedComponent<SearchLookupHost> cut, params string[] codes)
+    {
+        var box = string.Empty;
+        var entered = new List<Task>();
+
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+
+        foreach (var code in codes)
+        {
+            box += code;
+
+            // Found and raised in one dispatch: the render each key causes replaces the handlers.
+            await cut.InvokeAsync(() =>
+            {
+                _ = cut.Find("input").InputAsync(new ChangeEventArgs { Value = box });
+
+                entered.Add(cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+            });
+        }
+
+        foreach (var code in codes)
+        {
+            Held(code).TrySetResult();
+        }
+
+        return Task.WhenAll(entered);
+    }
+
+    [Fact]
+    public async Task AnEnterWhoseSearchIsStillOutEndsItsEntry()
+    {
+        var cut = Mount(Gate);
+
+        var entered = await Scans(cut, "7798123456789", "7790000000002");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
+        await entered;
+        Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
+        Spent(cut);
+    }
+
+    [Fact]
+    public async Task EachLineOfAnInsertedTextIsAnEntry()
+    {
+        var cut = Mount(Gate);
+        var input = cut.Find("input");
+
+        await input.FocusAsync(new FocusEventArgs());
+
+        _ = input.InputAsync(new ChangeEventArgs { Value = "7798123456789\n7790000000002" });
+
+        Held("7798123456789").TrySetResult();
+        Held("7790000000002").TrySetResult();
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
+        Assert.All(cut.Instance.Asked, term => Assert.DoesNotContain('\n', term ?? string.Empty));
+        Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
+        Spent(cut);
+    }
+
+    [Theory]
+    [InlineData("0000000000000")]
+    [InlineData("Vulk")]
+    public async Task AnEntryWithNoOneAnswerIsNotHandedAndDoesNotMerge(string unknown)
+    {
+        var cut = Mount(Gate);
+
+        var entered = await Scans(cut, "7798123456789", unknown, "7790000000002");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
+        await entered;
+        Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Length > unknown.Length && term.Contains(unknown, StringComparison.Ordinal));
+        Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Length > 13 && term.All(char.IsDigit));
+        Spent(cut);
+    }
+
+    // The entry is its place in the burst, not its text: the same code scanned twice is two lines.
+    [Fact]
+    public async Task TheSameCodeScannedTwiceInABurstIsHandedTwice()
+    {
+        var cut = Mount(Gate);
+
+        var entered = await Scans(cut, "7798123456789", "7798123456789");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Frame], _picked));
+        await entered;
+        Assert.DoesNotContain("77981234567897798123456789", cut.Instance.Asked);
+        Spent(cut);
+    }
+
+    // The first code answered before the second lands: the second is cut off the spent reading of
+    // the first and is a code of its own.
+    [Fact]
+    public async Task TheSameCodeScannedAfterItsAnswerIsHandedAgain()
+    {
+        var cut = Mount(Gate);
+
+        Held("7798123456789").TrySetResult();
+
+        var entered = await Scans(cut, "7798123456789", "7798123456789");
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Frame], _picked));
+        await entered;
+        Spent(cut);
+    }
+
+    // An ended entry is cut off the box once: a longer code that opens with it is not cut again.
+    [Fact]
+    public async Task ACodeThatOpensWithAnEndedOneIsAnsweredWhole()
+    {
+        var cut = Mount(Gate, rows: [Nut, Washer]);
+
+        var entered = await Scans(cut, "100", "1001");
+
+        cut.WaitForAssertion(() => Assert.Equal([Nut], _picked));
+        await entered;
+        Assert.DoesNotContain("1", cut.Instance.Asked);
+        Assert.DoesNotContain("1001001", cut.Instance.Asked);
         Spent(cut);
     }
 

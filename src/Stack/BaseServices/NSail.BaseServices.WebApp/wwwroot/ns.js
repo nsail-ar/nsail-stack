@@ -372,6 +372,14 @@
     // Home and End choose too. So a printable key, Home or End typed in the box never reaches it,
     // and is handed instead to the span NsSelect wraps around the select -- outside the
     // interceptor, inside Blazor's own delegation. Space stays the vendor's: it opens the list.
+    //
+    // The pause that starts a new prefix is measured here, from the moment the field finished
+    // answering the last letter to the next key's own timestamp: the first letter typed in a closed
+    // box renders the whole list before the dispatch returns, and a key typed meanwhile waits for
+    // it, so a clock read when the field answers splits one word in two. The span hears a key that
+    // joins the prefix as a repeat. The interval is the WAI-ARIA select-only example's.
+    const SELECT_TYPING_PAUSE = 500;
+
     function onSelectTyped(e) {
         if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typeof e.key !== "string")
             return;
@@ -389,8 +397,23 @@
         if (!keys)
             return;
 
+        const letter = e.key.length === 1;
+        const joins = letter && keys.nsTypedAt !== undefined && e.timeStamp - keys.nsTypedAt <= SELECT_TYPING_PAUSE;
+
         e.stopPropagation();
-        keys.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, bubbles: true }));
+        keys.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, repeat: joins, bubbles: true }));
+
+        keys.nsTypedAt = letter ? performance.now() : undefined;
+
+        // The key's own task runs on past the dispatch; its end is when the field has answered.
+        if (letter) {
+            const answered = keys.nsTypedAt;
+
+            setTimeout(() => {
+                if (keys.nsTypedAt === answered)
+                    keys.nsTypedAt = performance.now();
+            });
+        }
     }
 
     document.addEventListener("keydown", onSelectTyped, true);

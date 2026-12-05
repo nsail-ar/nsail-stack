@@ -605,7 +605,8 @@ public sealed class HarnessLoop(
     // The fleet-wide lock a product's cut runs under, whoever planned or sent it.
     internal static string? CutOf(WorkItem item)
     {
-        return item.Kind == WorkKind.Release && item.Product is { } product ? $"release-{product}" : null;
+        return item.Kind == WorkKind.Release && item.Product is { } product ? $"release-{product}"
+            : item.Kind == WorkKind.Standup && item.Worker is { } worker ? $"standup-{worker}" : null;
     }
 
     internal static string? SweepReason(LockHolder h, string machine, string instance, bool owned, DateTimeOffset now)
@@ -733,6 +734,21 @@ public sealed class HarnessLoop(
         return claim is { Ok: false } && now - claim.At < Markers.ClaimLapse;
     }
 
+    // A Standup worker's mail is due from its schedule's last firing until one is sent after it, by any
+    // harness (its mark on main), and never twice at once.
+    IReadOnlyList<string> DueStandups(IReadOnlyList<StatusMark> marks, DateTimeOffset now)
+    {
+        var running = _running.Values.Where(r => r.Item.Kind == WorkKind.Standup).Select(r => r.Item.Worker).ToHashSet();
+        return _workers.Where(w => w.Kind == WorkKind.Standup && !running.Contains(w.Name) && w.Options.When.Schedule is { } schedule
+                && StandupDue(marks, w.Name, Conditions.LastFiring(schedule, now)))
+            .Select(w => w.Name).ToList();
+    }
+
+    internal static bool StandupDue(IReadOnlyList<StatusMark> marks, string worker, DateTimeOffset? fired)
+    {
+        return fired is { } at && (StatusMark.LastAt(marks, Markers.StandupContext(worker)) is not { } sent || sent < at);
+    }
+
     // A Watch worker's pass is due its period after the last one read, and never twice at once.
     IReadOnlyList<string> DueWatches(DateTimeOffset now)
     {
@@ -830,6 +846,7 @@ public sealed class HarnessLoop(
     }
 
     IReadOnlyList<string> _andon = [];
+    IReadOnlyList<Andon> _lit = [];
 
     // The andon lights and lifts out loud: nothing else says why the harness runs one product's work only.
     void NoteAndon(IReadOnlyList<Andon> lit)
@@ -838,6 +855,7 @@ public sealed class HarnessLoop(
         foreach (var product in now.Except(_andon)) log.LogWarning("release andon lit ({Product}): only its fix and cut start until it ships", product);
         foreach (var product in _andon.Except(now)) log.LogWarning("release andon lifted ({Product}): the line runs again", product);
         _andon = now;
+        _lit = lit;
     }
 
     // A lit andon with none of the release's work planned or running waits on something outside the
@@ -1011,17 +1029,20 @@ public sealed class HarnessLoop(
                 AwaitedChecks = awaited,
                 DueReleases = DueReleases(marks, await ForeignMarks(stop), DateTimeOffset.UtcNow),
                 DueWatches = DueWatches(DateTimeOffset.UtcNow),
+                DueStandups = DueStandups(marks, DateTimeOffset.UtcNow),
                 MainGated = MainGatedOf(marks, DateTimeOffset.UtcNow, MainPendingFor(_workers)),
                 LastQaAt = StatusMark.LastAt(marks, Markers.QaContext),
                 UnjudgedFixes = unjudged,
             };
             seen = BoardViews.Of(snapshot);
-            var limits = new Limits(o.Agents, o.Builds, o.Browsers);
+            var reading = jobs.Pressure.Read();
+            var limits = new Limits(o.Agents, o.Pressure.Turns(o.Builds, o.BuildNodes, leases.Held, reading), o.Browsers);
             leases.Limit = limits.Builds;
             var conditions = _workers.SelectMany(w => w.Options.When.Use.Select(u => o.Conditions[u]).Append(w.Options.When));
             var down = await Down(conditions.SelectMany(c => c.Reachable).Distinct(), stop);
             if (down.Count > 0) log.LogWarning("{Down} not answering: the workers that need it wait", string.Join(", ", down));
-            var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, _workers, PlannerOptionsOf(o), w => WhenHolds(w, o, down)), jobs.Pressure.Read(), o.Pressure);
+            var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, _workers, PlannerOptionsOf(o), w => WhenHolds(w, o, down)), reading, o.Pressure);
+            if (limits.Builds < o.Builds) plan = plan with { Notes = [.. plan.Notes, $"memory holds {limits.Builds} of {o.Builds} build turns here"] };
             _stalled = snapshot.Issues.Count(i => i.Has(Labels.Stalled));
             Unsettle(snapshot.Issues);
             Planned(plan.Items, started);
@@ -1418,6 +1439,7 @@ public sealed class HarnessLoop(
             WorkKind.Release => new ReleaseJob(item, jobs),
             WorkKind.Ship => new ShipJob(item, jobs),
             WorkKind.Watch => new WatchJob(item, jobs, watches),
+            WorkKind.Standup => new StandupJob(item, jobs, () => _lit),
             _ => new AnalyzeJob(item, jobs, history),
         };
         try

@@ -37,10 +37,17 @@ public sealed class HarnessOptions
     // Where a Release worker with an Image pushes it (RegistryOptions).
     public RegistryOptions Registry { get; set; } = new();
 
+    // The relay the harness sends its own mail through: a Standup worker's (MailOptions).
+    public MailOptions Mail { get; set; } = new();
+
+    // A person by their login on the board, as the harness's own mail names them (a Standup's holds).
+    public Dictionary<string, string> People { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     // Run in a fresh checkout before a seat starts there (a doctrine checkout, a tool restore).
     public List<CommandOptions> Prepare { get; set; } = [];
 
-    // What this machine runs at once, per resource; a worker's Max caps its own jobs below them.
+    // What this machine runs at once, per resource; a worker's Max caps its own jobs below them, and
+    // its memory may hold fewer builds than Builds (PressureOptions.Turns).
     public int Agents { get; set; } = 5;
     public int Builds { get; set; } = 3;
     public int Browsers { get; set; } = 1;
@@ -52,8 +59,9 @@ public sealed class HarnessOptions
     // builds run, this how wide each one runs.
     public int BuildNodes { get; set; } = 4;
 
-    // The kernel's pressure (/proc/pressure) at which the machine is saturated: no new job starts,
-    // and a gate that runs out its clock then is the machine's fault once per head.
+    // The kernel's pressure (/proc/pressure) and the memory available (/proc/meminfo) at which the
+    // machine is saturated: no new job starts, and a gate that runs out its clock then is the
+    // machine's fault once per head. Its memory also bounds the build turns.
     public Lanes.PressureOptions Pressure { get; set; } = new();
 
     // With every lane idle and nothing to take, the board is read again this often;

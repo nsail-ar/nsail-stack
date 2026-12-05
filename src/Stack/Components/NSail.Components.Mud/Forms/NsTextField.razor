@@ -4,16 +4,22 @@
 @namespace NSail.Components
 @inherits NsTextFieldBase<string>
 
-@if (KeyHint is { Length: > 0 })
+@if (IsBoxed)
 {
     @* The key that commits the box, drawn inside it the way NsSearchField draws its chord and
        never written into the placeholder, which is the input's name fallback. Decoration only:
-       aria-hidden, and only while the box is empty. *@
+       aria-hidden, and only while the box is empty and no read is out. A read's spinner is drawn
+       on the box the same way, passive: the end slot is the vendor's button, and a button that
+       answers nothing is not a mark. *@
     <div class="@GetBoxClasses()" style="@GetBoxStyle()">
         @Field
         @if (IsKeyed)
         {
             <span class="ns-search-key" aria-hidden="true">@KeyHint</span>
+        }
+        else if (ShowsSpinner)
+        {
+            <span class="ns-search-busy"><NsIcon Icon="NsIcons.Progress" Label="@Strings.Translate(LoadingKey)" /></span>
         }
     </div>
 }
@@ -46,8 +52,8 @@ else
                                            OnKeyDown="Pressing"
                                            ShrinkLabel="ShrinkLabel"
                                            Class="@(CanScan ? "ns-camera-field" : null)"
-                                           Adornment="@(CanCopy || CanScan || Suffix is { Length: > 0 } ? Adornment.End : Adornment.None)"
-                                           AdornmentText="@(CanCopy || CanScan ? null : Suffix)"
+                                           Adornment="@(HoldsEnd || ShowsSuffix ? Adornment.End : Adornment.None)"
+                                           AdornmentText="@(ShowsSuffix ? Suffix : null)"
                                            AdornmentIcon="@GetEndIcon()"
                                            AdornmentAriaLabel="@GetEndLabel()"
                                            OnAdornmentClick="@EndClick"

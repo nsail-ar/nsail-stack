@@ -153,7 +153,7 @@ the files it leaves.
     `unwalkable` where it stands (the `Unwalkable` event) and waits for a hand, as a walk that found the same
     does. Never on a release red.
   - `Workers` (by name, ordered by `Priority`): everything the harness takes.
-    Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, UpdateBoard) whose defaults
+    Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, Standup, UpdateBoard) whose defaults
     (`Workers/WorkerTypes.cs`: filter, events, what each event does on the board, minutes) it changes only
     where it says: `Filter` (status, labels `x`/`!x`/`a|b`, PR and its checks, sub-issues,
     blockers, title, an epic started or with every child closed), `When` (schedule, CPU, memory, quota, reachable endpoints, named
@@ -254,7 +254,16 @@ the files it leaves.
     when its body does not show that one (a stack opens with the cause chain,
     `exception.inner.stacktrace`, ahead of the outer frames, so a cut keeps the cause); one closed
     and logged again after is filed anew naming it (it broke twice); one closed as not planned mutes
-    its error. A
+    its error. A Standup mails its `To` once per firing of its `When` schedule, by whichever harness
+    takes it first (the lock `standup-{name}`, then the mark `harness/standup/{name}` on main's head): the
+    stories closed since its last mail, those In-Progress or in Review, those merged and waiting for their
+    release or walk, those held (`ruling`, `blocked`, `stalled`, `unwalkable`, `hand`) grouped by who can free
+    them (the people they are assigned to, named by `People`, login to name; the crew for one that waits only
+    on open blockers; nobody), Ready with `p1` first, the release andon of the loop's last plan, the releases
+    published since and each product's newest, its times in the schedule's `TimeZone`; as text and as HTML,
+    each story linked to the board. It sends through `Mail` (`Host`, `Port`, `From`, a sign-in as
+    `User`/`Password`, each also as a `...File`, and a `Logo`, a PNG the HTML shows inside the mail); a host that registers its own `IMailSender`
+    before the harness's services keeps it. A
     seat's `PromptFile` beside the harness's configuration (`prompts/`) is the harness's, for every
     repository; any other is the repository's. A pass: the UpdateBoard keepers, every story worker over
     the `bug` stories (broken where a customer runs: before a release too, and past the WIP limit), the
@@ -424,10 +433,16 @@ the files it leaves.
   enabled workers run (a main gate counts twice its minutes) plus ten.
   A lane waits for a build turn at every `dotnet` that compiles (`build`, `test`, `publish`,
   `restore`, `pack`, `msbuild`, `ef`, `run`, `watch`): the `dotnet` shim first on its PATH asks for
-  it, so `Builds` alone bounds the builds on a machine. A `run` or a `watch` builds under the turn and
+  it, so the build turns alone bound the builds on a machine. A `run` or a `watch` builds under the turn and
   gives it back before its app starts; a `dotnet` that compiles nothing goes straight through, and
   one started under a held turn (an E2E fixture publishing its host) rides it. `BuildNodes` (default
   4) is how wide each build runs.
+  The turns are `Builds`, no more than the machine's memory holds: `/proc/meminfo`'s `MemTotal` less
+  `Pressure:MemoryFloorMb` (default 4096), over `Pressure:NodeMb` (default 3072, what one node takes at
+  its peak) times `BuildNodes`, never under one; the plan's notes say so when memory holds fewer
+  (`memory holds 1 of 3 build turns here`). A machine with less than its configured builds' worth of
+  memory runs fewer of them instead of swapping. While `MemAvailable` is under the floor no turn is
+  granted beyond those held.
   Beside it, `affected` tells a lane what its work affects, as the gate reckons it: everything since
   the checkout's merge-base with the default branch, uncommitted work included. It asks the
   harness (`POST affected`, the lease token), which finds the checkout from the holder alone: the
@@ -442,10 +457,10 @@ the files it leaves.
   repository whose `Build` is unset has no answer.
   While the kernel reports the machine saturated (`/proc/pressure` over the last minute: memory
   `full` at or over `Pressure:MemoryFull`, default 10, or CPU `some` at or over `Pressure:CpuSome`,
-  default 80) no new job of any kind starts, the jobs running go on, and the plan's notes give the
+  default 80), or with `MemAvailable` under `Pressure:MemoryFloorMb`, no new job of any kind starts, the jobs running go on, and the plan's notes give the
   reading (`machine saturated (memory full avg60 23.4 ≥ 10) — no new job starts`). A machine with no
   `/proc/pressure` (Windows, a kernel without PSI) holds nothing. `/status` carries the reading
-  (`Readings.Pressure`).
+  (`Readings.Pressure`, the memory with it).
   A slot whose browser does not launch gets no build round (`Lanes/BrowserCheck.cs`). At start, with a
   Develop worker enabled, the harness launches Playwright's Chromium in each slot as a seat's suite would:
   as `Claude:RunAs`, with a builder seat's environment, through the newest `Microsoft.Playwright.dll` a
