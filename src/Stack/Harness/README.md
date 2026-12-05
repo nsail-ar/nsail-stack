@@ -55,12 +55,14 @@ the files it leaves.
     builds on, or the head a project that change builds on (`IBuilder.Meets`; two changes that only share a dependent do not
     meet, and one that cannot be proven narrower than everything does), the green has lapsed — the PR says so
     (`harness:gate:lapsed:<sha>:<main>`), the clean read stands as an approval, and the head is gated again on today's main
-    and lands with no second read. The approved heads for the default branch are the merge queue, in PR order
-    (`MergeQueue`): a queued head is gated on top of the queued heads before it (`WorkItem.Ahead`: each that merges, in
+    and lands with no second read. The heads for the default branch that can still land as they stand (gated green, or not judged yet at
+    their head, and not sent back by their read) are the merge queue, in PR order (`MergeQueue`), approved or not: a
+    head is gated on top of the queued heads before it, its first gate too, (`WorkItem.Ahead`: each that merges, in
     order, leaving out one that does not, then the head; the affected set is what the head changes over that stack), and
     its green names the tree it tested and the heads it stacked (`harness:gate:stack:<sha>:<tree>:<pr-sha,...>`). It lands
     after them: while one it stacked is still open at that head and not red, it waits (`ReviewJob.Behind`), and the planner
-    lands no approved head with a queued one before it. A green stands whenever landing it makes the tree its gate tested,
+    lands no approved head with a queued one before it. A head before it that changes, goes red or is sent back leaves
+    the stack it was tested in, and the heads behind are gated again. A green stands whenever landing it makes the tree its gate tested,
     whatever moved on main; a stacked one that does not make that tree has lapsed; a gate that broke on infrastructure — git, the provider, the disk — writes
     no verdict and no status, only an unmarked comment, and the head is gated again after the backoff,
     and so does the first gate at a head that runs out its clock while the machine is saturated (its

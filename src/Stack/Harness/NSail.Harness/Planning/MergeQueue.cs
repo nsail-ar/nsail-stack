@@ -5,8 +5,9 @@ using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Planning;
 
-// The heads its reviewer approved for the default branch, in PR order. A queued head is gated on top of
-// the ones before it, and its green records the tree it tested (Markers.GateStack); it lands after them,
+// The heads for the default branch that can still land as they stand, in PR order, approved or not: gated
+// green or not judged yet at their head, and not sent back by their read. A queued head is gated on top of
+// the ones before it, its first gate too, and its green records the tree it tested (Markers.GateStack); it lands after them,
 // when landing it makes that same tree, so one landing no longer lapses the greens behind it. Only a head
 // that can land holds a place: one red, waiting on main's red, conflicting, or whose story is held
 // leaves the queue, and what was stacked on it no longer makes its tree and is gated again. The fix of
@@ -21,9 +22,9 @@ public static class MergeQueue
             .OrderBy(q => q.Number).Select(q => (q.Number, q.Sha))];
     }
 
-    // A head that can still land as it stands: gated green, or not judged yet.
+    // A head that can still land as it stands: gated green, or not judged yet, and not sent back by its read.
     static bool Holds(StoryPr q)
     {
-        return q.Gate is null or CiState.Green && q.Ci != CiState.Conflict;
+        return q.Gate is null or CiState.Green && q.Ci != CiState.Conflict && q.Word != "findings";
     }
 }
