@@ -238,7 +238,7 @@ public class PackagesReleaseTests
     }
 
     // A red suite at the head ships nothing: no package on the feed, no tag, no page, no pin's PR.
-    [FactOn("linux")]
+    [Fact]
     public async Task ARedSuitePublishesNothing()
     {
         var root = Directory.CreateTempSubdirectory("stack-red-").FullName;
@@ -260,8 +260,6 @@ public class PackagesReleaseTests
 
             var token = Path.Combine(root, "token");
             await File.WriteAllTextAsync(token, "s3cret\n");
-            var suite = Path.Combine(root, "suite.sh");
-            Executable.Write(suite, "#!/bin/sh\necho 'Failed NSail.Data.Tests.ALookup'\nexit 1\n");
             var options = new HarnessOptions
             {
                 Machine = "box",
@@ -274,6 +272,7 @@ public class PackagesReleaseTests
                     {
                         Name = "acme/stack",
                         Label = "area:stack",
+                        Build = new BuildOptions { Solution = "Stack.sln" },
                         Pin = new PinOptions { File = "Directory.Build.props", Pattern = "<StackVersion>([^<]+)</StackVersion>", Ref = "v{version}", Branch = "stack/v{version}" },
                     },
                 ],
@@ -286,7 +285,7 @@ public class PackagesReleaseTests
                         Repository = "acme/stack",
                         TagPrefix = "",
                         Paths = "release.paths",
-                        Command = suite,
+                        Suite = "Stack.sln",
                         Packages = new PackagesOptions { Pack = "NSail.sln", Feed = "https://feed.example/index.json" },
                     },
                 },
@@ -310,6 +309,7 @@ public class PackagesReleaseTests
 
             Assert.True(outcome.Failed, outcome.Summary);
             Assert.StartsWith("suite red at", outcome.Summary);
+            Assert.Contains("No suite at Stack.sln.", await File.ReadAllTextAsync(Path.Combine(root, "job.log")));
             Assert.Empty(feed.Seen);
             Assert.DoesNotContain("v0.1.1776", await Shell.GitOut(seed, "ls-remote", "--tags", remote));
             Assert.Empty(stack.Released);
