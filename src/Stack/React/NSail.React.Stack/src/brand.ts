@@ -33,7 +33,8 @@ export interface Brand {
   name?: string;
   /** A key of the house's typeface catalog, or none for the house typeface. */
   typeface?: string | null;
-  defaultDark?: boolean;
+  /** The scheme a screen opens in when its reader picked none; null leaves it to the device. */
+  defaultDark?: boolean | null;
   light?: Partial<BrandTheme> | null;
   dark?: Partial<BrandTheme> | null;
 }

@@ -10,9 +10,11 @@
 
 <div id="ns-splash" class="fixed inset-0 z-max d-flex flex-column align-center justify-center pa-6 bg-background">
 
-    @* One block, four rows, no gap between them, every row centred on the block's axis: the mark in
-       a square region, the name (only when the brand has one), the bar the block's full width, the
-       percentage. The block's width is a constant, never the name's -- a long name wraps inside it,
+    @* One block, four rows at fixed spacing (16px mark to name, 14px name to bar, 8px bar to
+       percentage; with no name, 16px mark to bar), every row centred on the block's axis: the mark
+       in a square region, the name (only when the brand has one), the bar the block's full width,
+       the percentage. The spacing is margin below the mark and the name, so a hidden name leaves
+       the mark's 16px as the gap to the bar. The block's width is a constant, never the name's -- a long name wraps inside it,
        and a word longer than the block breaks rather than spilling past the bar's edges.
 
        #8a8782 below is the CSS fallback for --mud-palette-primary, painted only until
@@ -23,7 +25,7 @@
         @if (LogoUrl is not null)
         {
             <div id="ns-splash-logo" data-logo="@LogoUrl" data-dark-logo="@DarkLogoUrl"
-                 style="width:@(MarkHeight)px; height:@(MarkHeight)px; display:flex; align-items:center; justify-content:center; color:var(--mud-palette-primary, #8a8782);">
+                 style="width:@(MarkHeight)px; height:@(MarkHeight)px; display:flex; align-items:center; justify-content:center; color:var(--mud-palette-primary, #8a8782); margin-bottom:@(MarkGap)px;">
                 @* The first frame, before the inlined mark replaces it: the OS scheme picks the
                    file here, and the script below picks by the ground the splash is painted on. *@
                 <picture style="display:block; max-width:100%; max-height:100%;">
@@ -38,7 +40,7 @@
         }
 
         <div id="ns-splash-name" data-brand-url="@BrandUrl"
-             style="display:none; width:100%; text-align:center; overflow-wrap:break-word; color:var(--mud-palette-text-primary, #ececea); font-size:1.25rem; font-weight:500; line-height:1.3;">
+             style="display:none; width:100%; text-align:center; overflow-wrap:break-word; color:var(--mud-palette-text-primary, #ececea); font-size:1.25rem; font-weight:500; line-height:1.3; margin-bottom:@(NameGap)px;">
         </div>
 
         <div class="ns-splash-track rounded-pill overflow-hidden" style="width:100%; height:5px; background:rgba(128,128,128,.24);">
@@ -47,7 +49,7 @@
             </div>
         </div>
 
-        <div id="ns-splash-loading" style="width:100%; text-align:center; color:var(--mud-palette-text-secondary, #b3b0ab); font-size:0.875rem;">
+        <div id="ns-splash-loading" style="width:100%; margin-top:@(LoadingGap)px; text-align:center; color:var(--mud-palette-text-secondary, #b3b0ab); font-size:0.875rem;">
             @Strings.Translate("Common.Loading") <span class="ns-splash-percent"></span>
         </div>
     </div>
@@ -213,10 +215,19 @@
 @code {
     /// <summary>The side in px of the square region the mark is drawn in; <see cref="NsPageFace"/> draws its
     /// mark at the same height.</summary>
-    public const int MarkHeight = 96;
+    public const int MarkHeight = 112;
 
     /// <summary>The block's width in px, the same in every app.</summary>
-    public const int BlockWidth = 240;
+    public const int BlockWidth = 200;
+
+    /// <summary>Px below the mark: to the name, or to the bar when the brand has no name.</summary>
+    public const int MarkGap = 16;
+
+    /// <summary>Px from the name to the bar.</summary>
+    public const int NameGap = 14;
+
+    /// <summary>Px from the bar to the percentage.</summary>
+    public const int LoadingGap = 8;
 
     static string ToJson(IEnumerable<string> names)
     {

@@ -268,6 +268,12 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   dispatch the key against the field's element id, and the vendor's own key handler answers it
   (`NsSelectTypeAheadTests`). What the JS listener itself does with a key stays the browser
   walk's.
+- **A case whose meaning hangs on which side of the vendor's debounce a key lands winds that
+  interval by hand.** MudAutocomplete arms its debounce through the injected `TimeProvider`;
+  register `HandWoundClock` (`NSail.Components.Tests/Fixtures`) before the render and the
+  interval elapses only at `clock.Advance(…)`. Left to the real clock, a loaded runner lets the
+  interval elapse before the next keystroke is dispatched, and the case tests the other
+  ordering — or waits forever on a search whose gate it never releases.
 - bUnit drives REAL DOM events; `form_input`-style value-writing without events is the
   documented automation trap and proves nothing about bindings.
 - **`AddAuthorization()` cannot test a state CHANGE.** Its doubles answer from a context the

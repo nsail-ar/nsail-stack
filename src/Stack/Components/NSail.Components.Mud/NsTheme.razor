@@ -34,8 +34,8 @@
     // What the OS last reported, read once on the client (GetSystemDarkModeAsync) and kept
     // current by the vendor's own change watcher (WatchSystemDarkModeAsync, Observe
     // SystemDarkModeChange defaulting to true). Null until a client answers — a prerender, or a
-    // request with no circuit at all, never asks — and an unset preference is then painted by
-    // the stylesheet's own reading of the device (DeviceDark).
+    // request with no circuit at all, never asks — and a scheme neither the reader nor the brand
+    // picked is then painted by the stylesheet's own reading of the device (DeviceDark).
     bool? _systemDark;
 
     // The light-only tint's weight toward Info (--ns-alert-info-bg below); internal so the
@@ -48,8 +48,9 @@
     [Parameter]
     public Brand? Brand { get; set; }
 
-    /// <summary>The reader's own dark-mode preference; null follows the device's scheme, from the
-    /// first paint and live.</summary>
+    /// <summary>The reader's own dark-mode preference; null follows the brand's
+    /// <see cref="NSail.Components.Brand.DefaultDark"/>, and with that null too the device's scheme,
+    /// from the first paint and live.</summary>
     [Parameter]
     public bool? Dark { get; set; }
 
@@ -75,8 +76,8 @@
     // leaves the device's scheme to the stylesheet. The live watcher rides the vendor's default
     // ObserveSystemDarkModeChange rather than a second one of our own: WatchSystemDarkModeAsync
     // only subscribes to what that watcher already reports. Unconditional on Dark's own value:
-    // Resolve's own order (Dark before _systemDark) is what keeps a saved Claro/Oscuro from ever
-    // repainting over this, so a later switch to Automático (Dark turning null on an
+    // Resolve's own order (Dark and the brand's default before _systemDark) is what keeps a pick
+    // from ever repainting over this, so a later switch to Automático (Dark turning null on an
     // already-mounted NsTheme) still has a current reading to paint.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -90,8 +91,8 @@
         await OnSystemDarkModeChanged(await _provider.GetSystemDarkModeAsync());
     }
 
-    // A reading that leaves the markup as it is costs no render, which keeps an explicit
-    // Claro/Oscuro at the one it had. The first answer under an unset preference always costs
+    // A reading that leaves the markup as it is costs no render, which keeps a reader's or a
+    // brand's pick at the one it had. The first answer with neither picked always costs
     // NsTheme one, and the eye sees none of it: the scheme it settles on is the one the
     // stylesheet's media query already lit.
     async Task OnSystemDarkModeChanged(bool isDark)
@@ -110,13 +111,14 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    // The brand never picks the scheme. Until the device has answered (a prerender, a document
-    // with no circuit, a WASM boot's first render) an unset preference paints light under a
-    // prefers-color-scheme block that relights it dark: the same media feature matchMedia reads,
-    // so the first paint already wears the scheme the answer will confirm.
+    // The reader's pick, then the brand's, then the device. With neither picked and the device
+    // not yet answered (a prerender, a document with no circuit, a WASM boot's first render) it
+    // paints light under a prefers-color-scheme block that relights it dark: the same media
+    // feature matchMedia reads, so the first paint already wears the scheme the answer will
+    // confirm.
     (bool Dark, string Variables) Resolve(Brand brand)
     {
-        var dark = Dark ?? _systemDark;
+        var dark = Dark ?? brand.DefaultDark ?? _systemDark;
 
         if (dark is null)
         {

@@ -138,8 +138,8 @@
         if (await Brands.GetBrand(cancellationToken) is not { } brand)
             return;
 
-        // Anonymous or settings-less products follow the OS scheme: the provider answers
-        // with an unset preference (NsTheme.Dark) rather than failing.
+        // Anonymous or settings-less products wear the brand's scheme, else the OS's: the
+        // provider answers with an unset preference (NsTheme.Dark) rather than failing.
         var settings = await Themes.GetTheme(cancellationToken);
 
         Show(brand, settings);
