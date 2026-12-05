@@ -174,8 +174,8 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
             .Add(host => host.Rows, [row])
             .Add(host => host.Value, row.Id));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
 
         var keys = cut.Find(".ns-lookup-keys");
 

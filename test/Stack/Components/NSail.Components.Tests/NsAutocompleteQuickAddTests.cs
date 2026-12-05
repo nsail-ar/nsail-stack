@@ -73,10 +73,10 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
                 .Task)
             .Add(x => x.OnQuickAdd, EventCallback.Factory.Create<QuickAddEventArgs<SelectRef>>(this, _ => { })));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         // Not awaited: the search is deliberately left out, the round trip a loaded box pays.
-        var typed = cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" });
+        var typed = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" }));
 
         // The term reaching the sender is what says the field has already redrawn itself busy:
         // the Runner marks itself running, and redraws, before it raises the search.
@@ -99,8 +99,8 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
             .Add(x => x.Lazy, true)
             .Add(x => x.OnQuickAdd, EventCallback.Factory.Create<QuickAddEventArgs<SelectRef>>(this, _ => { })));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Gómez" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Gómez" }));
 
         cut.WaitForAssertion(() => Assert.Contains("Gómez", cut.FindAll(".mud-list-item").Select(item => item.TextContent.Trim())));
 
@@ -143,8 +143,8 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<Guid>(this, value => _changes.Add(value)))
             .Add(x => x.OnQuickAdd, EventCallback.Factory.Create<QuickAddEventArgs<SelectRef>>(this, args => _added.Add(args.Text))));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = text });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = text }));
 
         cut.WaitForAssertion(() => Assert.Single(Entries(cut)));
 
@@ -153,7 +153,7 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
 
     static Task Press(IRenderedComponent<SearchLookupHost> cut, string key)
     {
-        return cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key });
+        return cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key }));
     }
 
     static bool OnQuickAdd(IRenderedComponent<SearchLookupHost> cut)
@@ -210,8 +210,8 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
                 args.Item = made;
             })));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta Nueva" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta Nueva" }));
 
         cut.WaitForAssertion(() => Assert.Single(Entries(cut)));
 
@@ -226,7 +226,7 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
 
         var asked = cut.Instance.Asked.Count;
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta Nuev" });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta Nuev" }));
 
         cut.WaitForAssertion(() => Assert.True(cut.Instance.Asked.Count > asked));
 
@@ -286,7 +286,7 @@ public sealed class NsAutocompleteQuickAddTests : BunitContext, IAsyncLifetime
 
         await Press(cut, "ArrowDown");
         await Press(cut, "Escape");
-        await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 

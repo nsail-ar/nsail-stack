@@ -77,7 +77,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
     // list having settled — never a timer.
     static Task Type(IRenderedComponent<SearchLookupHost> cut, string text)
     {
-        return cut.Find("input").InputAsync(new ChangeEventArgs { Value = text });
+        return cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = text }));
     }
 
     static string[] Options(IRenderedComponent<SearchLookupHost> cut)
@@ -95,7 +95,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
     {
         var cut = Mount(lazy: false);
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         Shows(cut, "Caja en pesos", "Banco Nación", "Deudores por ventas", "Proveedores");
 
@@ -107,7 +107,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
     {
         var cut = Mount(lazy: false);
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         await Type(cut, "Caja");
 
@@ -134,7 +134,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
 
         // Not awaited: the focus search is deliberately left in flight, which is what the
         // browser does and what awaiting the dispatched event here would not.
-        var focus = cut.Find("input").FocusAsync(new FocusEventArgs());
+        var focus = cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Contains(string.Empty, cut.Instance.Asked!));
 
@@ -167,7 +167,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
             .Task);
 
         // Not awaited: the focus search is deliberately left in flight, gated on its own term.
-        var focus = cut.Find("input").FocusAsync(new FocusEventArgs());
+        var focus = cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Contains(string.Empty, cut.Instance.Asked!));
 
@@ -211,7 +211,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
 
         // Not awaited: the focus search (term "") is left in flight for the whole test, like its
         // sibling above — gates[0].
-        var focus = cut.Find("input").FocusAsync(new FocusEventArgs());
+        var focus = cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Single(gates));
 
@@ -258,7 +258,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
     {
         var cut = Mount(lazy: false, value: Held);
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         Shows(cut, "Proveedores");
 
@@ -272,7 +272,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
     {
         var cut = Mount(lazy: true);
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         Assert.Empty(Options(cut));
 
@@ -313,7 +313,7 @@ public sealed class NsAutocompleteSearchTests : BunitContext, IAsyncLifetime
             .Add(x => x.Rows, rows)
             .Add(x => x.Lazy, true));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         await Type(cut, text);
 

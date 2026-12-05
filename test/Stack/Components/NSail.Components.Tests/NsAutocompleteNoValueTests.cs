@@ -85,13 +85,11 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     // A reader's code and its Enter, the search for it left out until the key has landed.
     async Task Burst(IRenderedComponent<SearchLookupHost> cut, string text, string? answered = null)
     {
-        var input = cut.Find("input");
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
-        await input.FocusAsync(new FocusEventArgs());
+        _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = text }));
 
-        _ = input.InputAsync(new ChangeEventArgs { Value = text });
-
-        var entered = input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        var entered = cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         Held(answered ?? text).TrySetResult();
 
@@ -126,12 +124,12 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     {
         var cut = Mount();
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" }));
 
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
-        await cut.FindAll(".mud-list-item")[1].ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => cut.FindAll(".mud-list-item")[1].ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Equal([Tan], _picked));
         Spent(cut);
@@ -141,16 +139,15 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     public async Task AnArrowAndEnterIsHandedOverAndTheBoxEmpties()
     {
         var cut = Mount();
-        var input = cut.Find("input");
 
-        await input.FocusAsync(new FocusEventArgs());
-        await input.InputAsync(new ChangeEventArgs { Value = "Vulk" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" }));
 
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        await input.KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         cut.WaitForAssertion(() => Assert.Equal([Tan], _picked));
         Spent(cut);
@@ -161,12 +158,12 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     {
         var cut = Mount(quickAdd: true);
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" }));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-quick-add")));
 
-        await cut.Find(".ns-lookup-quick-add").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => cut.Find(".ns-lookup-quick-add").ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Equal([Case], _picked));
         Spent(cut);
@@ -179,12 +176,12 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
         for (var i = 0; i < 2; i++)
         {
-            await cut.Find("input").FocusAsync(new FocusEventArgs());
-            await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" });
+            await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+            await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" }));
 
             cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".mud-list-item").Count));
 
-            await cut.FindAll(".mud-list-item")[0].ClickAsync(new MouseEventArgs());
+            await cut.InvokeAsync(() => cut.FindAll(".mud-list-item")[0].ClickAsync(new MouseEventArgs()));
 
             cut.WaitForAssertion(() => Assert.Equal(i + 1, _picked.Count));
         }
@@ -234,12 +231,12 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
         Held("7798").TrySetResult();
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798" }));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-list-item")));
 
-        await cut.Find(".mud-list-item").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => cut.Find(".mud-list-item").ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Equal([Frame], _picked));
 
@@ -248,9 +245,9 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
         await cut.InvokeAsync(() =>
         {
-            _ = cut.Find("input").InputAsync(new ChangeEventArgs { Value = Frame.DisplayName + "7790000000002" });
+            _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = Frame.DisplayName + "7790000000002" }));
 
-            entered = cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+            entered = cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
         });
 
         Held("7790000000002").TrySetResult();
@@ -270,7 +267,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         var box = string.Empty;
         var entered = new List<Task>();
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         foreach (var code in codes)
         {
@@ -310,11 +307,10 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     public async Task EachLineOfAnInsertedTextIsAnEntry()
     {
         var cut = Mount(Gate);
-        var input = cut.Find("input");
 
-        await input.FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
-        _ = input.InputAsync(new ChangeEventArgs { Value = "7798123456789\n7790000000002" });
+        _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798123456789\n7790000000002" }));
 
         Held("7798123456789").TrySetResult();
         Held("7790000000002").TrySetResult();

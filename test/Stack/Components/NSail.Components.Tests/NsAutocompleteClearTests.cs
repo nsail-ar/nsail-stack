@@ -85,14 +85,14 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
     static Task Key(IRenderedComponent<SearchLookupHost> cut, string key)
     {
-        return cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key });
+        return cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key }));
     }
 
     // The box left as a browser leaves it: the list the focus opened closes, then the blur.
     static async Task Leave(IRenderedComponent<SearchLookupHost> cut)
     {
-        await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" });
-        await cut.Find("input").BlurAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
+        await cut.InvokeAsync(() => cut.Find("input").BlurAsync(new FocusEventArgs()));
     }
 
     // What the caller's own render hands back after a change, which is what a held value is.
@@ -128,7 +128,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     {
         var cut = Holding();
 
-        await cut.Find(Clear).ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => cut.Find(Clear).ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value));
 
@@ -164,7 +164,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     {
         var cut = Holding();
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-popover-open")));
 
@@ -181,8 +181,8 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     {
         var cut = Holding();
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
 
         Assert.Equal(Caja.Id, _value);
 
@@ -209,26 +209,26 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     {
         var cut = Holding(lazy: false);
 
-        await cut.Find("input").FocusInAsync(new FocusEventArgs());
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
+        await cut.InvokeAsync(() => cut.Find("input").FocusInAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-list-item")));
 
         if (byEnter)
         {
-            await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
-            await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "ArrowDown" });
-            await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-            await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" });
+            await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" }));
+            await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "ArrowDown" }));
+            await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+            await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
         }
         else
         {
-            await cut.Find(".mud-list-item").ClickAsync(new MouseEventArgs());
+            await cut.InvokeAsync(() => cut.Find(".mud-list-item").ClickAsync(new MouseEventArgs()));
         }
 
-        await cut.Find("input").BlurAsync(new FocusEventArgs());
-        await cut.Find("input").FocusOutAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").BlurAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").FocusOutAsync(new FocusEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, cut.Find("input").GetAttribute("value")));
 
@@ -243,9 +243,9 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     {
         var cut = Holding();
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zz" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zz" }));
 
         await Leave(cut);
 
@@ -271,7 +271,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(Clear)));
 
-        await cut.Find(Clear).ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => cut.Find(Clear).ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value));
     }
@@ -287,7 +287,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         Assert.Null(cut.Find(".ns-lookup-keys").GetAttribute("data-ns-held"));
 
         await Key(cut, "Escape");
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
         await Leave(cut);
 
         Assert.Equal(Caja.Id, _value);

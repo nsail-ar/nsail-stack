@@ -102,7 +102,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
 
         cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)));
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
 
         cut.WaitForAssertion(() => Assert.DoesNotContain(Offered, Entries(cut)));
     }
@@ -123,10 +123,10 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
                 .GetOrAdd(term ?? string.Empty, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
                 .Task));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         // Not awaited: the search is deliberately left out, the round trip a loaded box pays.
-        var typed = cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" });
+        var typed = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" }));
 
         cut.WaitForAssertion(() => Assert.Equal("Zeta", cut.Instance.Asked[^1]));
 
@@ -146,8 +146,8 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
             .Add(x => x.Lazy, true)
             .Add(x => x.Offer, Offer));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = text });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = text }));
 
         return cut;
     }
@@ -172,8 +172,8 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
             .Add(x => x.ItemDisabledFunc, disabled)
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<Guid>(this, value => _changes.Add(value))));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = text });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = text }));
 
         cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)));
 
@@ -182,7 +182,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
 
     static Task Press(IRenderedComponent<SearchLookupHost> cut, string key)
     {
-        return cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key });
+        return cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key }));
     }
 
     static bool OnOffer(IRenderedComponent<SearchLookupHost> cut)
@@ -269,7 +269,7 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
 
         await Press(cut, "ArrowDown");
         await Press(cut, "Escape");
-        await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
@@ -317,8 +317,8 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
             .Add(x => x.Offer, _ => { })
             .Add(x => x.OnQuickAdd, EventCallback.Factory.Create<QuickAddEventArgs<SelectRef>>(this, _ => { })));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" }));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-create")));
 
@@ -345,8 +345,8 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
             .Add(x => x.Offer, Offer)
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<Guid>(this, value => _changes.Add(value))));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Gómez" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Gómez" }));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-more")));
         cut.WaitForAssertion(() => Assert.Contains(Offered, Entries(cut)));
@@ -406,8 +406,8 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
             .Add(x => x.OnQuickAdd, quickAdd ? EventCallback.Factory.Create<QuickAddEventArgs<SelectRef>>(this, _ => { }) : default)
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<Guid>(this, value => _changes.Add(value))));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = text });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = text }));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-offer")));
 
@@ -522,8 +522,8 @@ public sealed class NsAutocompleteOfferTests : BunitContext, IAsyncLifetime
             .Add(x => x.Lazy, true)
             .Add(x => x.Offer, offer));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" });
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Zeta" }));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ns-lookup-offer")));
 
