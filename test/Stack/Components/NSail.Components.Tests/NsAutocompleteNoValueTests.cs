@@ -65,8 +65,13 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         return _gates.GetOrAdd(term ?? string.Empty, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
     }
 
-    IRenderedComponent<SearchLookupHost> Mount(Func<string?, Task>? gate = null, bool quickAdd = false, SelectRef[]? rows = null)
+    IRenderedComponent<SearchLookupHost> Mount(Func<string?, Task>? gate = null, bool quickAdd = false, SelectRef[]? rows = null, bool handWound = false)
     {
+        if (handWound)
+        {
+            Services.AddSingleton<TimeProvider>(new HandWoundClock());
+        }
+
         return Render<SearchLookupHost>(p =>
         {
             p.Add(x => x.Rows, rows ?? Shelf)
@@ -82,7 +87,9 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         });
     }
 
-    // A reader's code and its Enter, the search for it left out until the key has landed.
+    // A reader's code and its Enter, the search for it left out until the key has landed. Its
+    // cases wind the vendor's interval by hand (handWound) and never wind it, so the key's own ask
+    // is the one search out: left to the real clock, a loaded runner let the vendor ask first.
     async Task Burst(IRenderedComponent<SearchLookupHost> cut, string text, string? answered = null)
     {
         await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
@@ -111,7 +118,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     [Fact]
     public async Task AReaderCodeWithOneAnswerIsHandedOverAndTheBoxEmpties()
     {
-        var cut = Mount(Gate);
+        var cut = Mount(Gate, handWound: true);
 
         await Burst(cut, "7798123456789");
 
@@ -193,7 +200,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     [Fact]
     public async Task TheNextBurstLandsInTheEmptyBoxAndIsAnsweredWhole()
     {
-        var cut = Mount(Gate);
+        var cut = Mount(Gate, handWound: true);
 
         await Burst(cut, "7798123456789");
         cut.WaitForAssertion(() => Assert.Single(_picked));
@@ -209,7 +216,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     [Fact]
     public async Task ABurstTypedOntoTheSpentCodeIsAnsweredWhole()
     {
-        var cut = Mount(Gate);
+        var cut = Mount(Gate, handWound: true);
 
         await Burst(cut, "7798123456789");
         cut.WaitForAssertion(() => Assert.Single(_picked));
@@ -245,9 +252,9 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
         await cut.InvokeAsync(() =>
         {
-            _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = Frame.DisplayName + "7790000000002" }));
+            _ = cut.Find("input").InputAsync(new ChangeEventArgs { Value = Frame.DisplayName + "7790000000002" });
 
-            entered = cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+            entered = cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
         });
 
         Held("7790000000002").TrySetResult();

@@ -174,6 +174,9 @@ public sealed class NsAutocompleteAdornmentNameTests : BunitContext, IAsyncLifet
             .Add(host => host.Rows, [row])
             .Add(host => host.Value, row.Id));
 
+        // The focus comes in as a browser's does, or the list the empty term closes reads as the box
+        // being left.
+        await cut.InvokeAsync(() => cut.Find("input").FocusInAsync(new FocusEventArgs()));
         await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
         await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
 

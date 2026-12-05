@@ -3,6 +3,7 @@
 
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using MudBlazor.Services;
@@ -71,7 +72,7 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
 
     async Task Read(IRenderedComponent<SearchLookupHost> cut, string code)
     {
-        cut.Find(Button).Click();
+        await cut.InvokeAsync(() => cut.Find(Button).ClickAsync(new MouseEventArgs()));
         Assert.Single(cut.FindAll(".ns-camera video"));
 
         var call = JSInterop.Invocations.Last(invocation => invocation.Identifier == "nsapp.scanStart");

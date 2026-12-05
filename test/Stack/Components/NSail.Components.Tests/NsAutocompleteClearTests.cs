@@ -88,11 +88,22 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         return cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key }));
     }
 
-    // The box left as a browser leaves it: the list the focus opened closes, then the blur.
+    // The box entered as a browser enters it, focus and focusin: a focus alone leaves the field
+    // believing the cursor is elsewhere, so the list an empty term closes reads as the box being
+    // left, and a loaded runner lets that search answer before the next key.
+    static async Task Enter(IRenderedComponent<SearchLookupHost> cut)
+    {
+        await cut.InvokeAsync(() => cut.Find("input").FocusInAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+    }
+
+    // The box left as a browser leaves it: the list the focus opened closes, then the blur and the
+    // focusout.
     static async Task Leave(IRenderedComponent<SearchLookupHost> cut)
     {
         await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
         await cut.InvokeAsync(() => cut.Find("input").BlurAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").FocusOutAsync(new FocusEventArgs()));
     }
 
     // What the caller's own render hands back after a change, which is what a held value is.
@@ -181,7 +192,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     {
         var cut = Holding();
 
-        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await Enter(cut);
         await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
 
         Assert.Equal(Caja.Id, _value);
@@ -243,7 +254,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     {
         var cut = Holding();
 
-        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await Enter(cut);
         await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
         await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zz" }));
 
