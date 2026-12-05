@@ -230,6 +230,18 @@ The boundaries, each deliberate:
   ends only at the database's lock or statement timeout, and never where none is set: the batch
   writes what is its own after its items, or not at all. Pinned by `AmbientUnitOfWorkTests`
   and `SendApartTests` (`NSail.Data.Tests`, Postgres).
+- **A store's transient failure runs the whole operation again.** When an attempt fails before
+  its commit and a store claims the failure (`IUnitOfWork.RetryAfter` — the database's is a
+  server restarting under it: [data.md](data.md#a-database-restart)), the outermost send rolls
+  back, waits what the store says, and runs again from the top: a fresh scope, `DbContext` and
+  transaction, every interceptor, rule and nested send, so the rollback undid everything the
+  failed attempt did and nothing of it is kept. Never half of an operation, and **never past a
+  commit**: a commit that fails has its outcome in doubt and reaches the caller. What a handler
+  does outside its operation is done again on the re-run — a call to another system, an item it
+  sent apart — which is one more reason work that must happen once after the save is an
+  `AfterCommit` registration, drained only by the attempt that commits. A failure no store
+  claims reaches the caller at once. Pinned by `AmbientUnitOfWorkTests` and
+  `PostgresRestartTests` (`NSail.Background.Tests`, Postgres).
 - **There is otherwise no escape hatch** — no ambient to inspect, no way to suppress it. A
   fact that does not belong to the operation, and is not a send, is written through a **scope of
   its own** (`CreateAsyncScope` — own `DbContext` used directly, own connection, committed where

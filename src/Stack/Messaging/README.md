@@ -134,8 +134,10 @@ declare the zero member or make the field nullable.
   Stack writes itself.
 - The outermost in-process send opens one scope and one transaction; every nested send joins
   it. `IUnitOfWork` is the store's side, and its `Commit()` takes no token, so a caller that left
-  after the handler returned still commits; `AfterCommit.Register(Func<Task>)` runs work right
-  after the commit and never after a rollback. Parallel sends inside one operation are refused.
+  after the handler returned still commits; its `RetryAfter(failure, attempt)` (default: null)
+  claims a transient failure of the store's, and the operation then runs again whole on a fresh
+  scope, never past a failed commit. `AfterCommit.Register(Func<Task>)` runs work right after the
+  commit and never after a rollback. Parallel sends inside one operation are refused.
   `SendApart(message, [headers], token)` is the one send that does not join: an operation of its
   own, committed where it returns, for a batch whose items are independent operations
   ([messaging.md](../../../plugins/nsail-stack/doctrine/messaging.md#the-ambient-unit-of-work)).

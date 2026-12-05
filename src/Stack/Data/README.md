@@ -86,6 +86,12 @@ await app.ApplyMigrations<AppDbContext>();
 scope's `TenancyProvider`), enlists the context in the ambient unit of work and registers
 `EntityMapper`. A null `tenancy` is `Tenancy:Mode = None`.
 
+It also rides a Postgres restart with nothing to configure: every connection it opens waits out a
+server that refuses it for a few seconds (`Transient.Open`), an outermost send a restart cut
+before its commit runs again whole, and EF's own report of a failed command, query, save or
+transaction is logged at Warning — the exception it copies is logged as an error where it ends.
+What is retried and what is not: [data.md](../../../plugins/nsail-stack/doctrine/data.md#a-database-restart).
+
 ## Configuration
 
 **Connection string.** Yours to bind (the Sample reads `Sample:ConnectionString`). Passed through

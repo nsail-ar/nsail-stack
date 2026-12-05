@@ -99,7 +99,9 @@ The runners read three things from the host:
   a job like any other, so a tenant's drain runs on one replica at a time and a sibling yields its
   pass. A pooled session the server already ended (a restart, a terminate) does not cost the pass:
   Npgsql empties the pool when that session breaks, and the lock asks once more on a fresh one.
-  Any other failure, or a second one, fails the pass at Error. The locks a session held die with
+  A pass a restart cuts (`Transient.Is`) runs again whole on a fresh scope and lock, after a wait of
+  seconds, and logs a Warning; any other failure, or one past the last wait, fails the pass at
+  Error. The locks a session held die with
   it, so every pass holding one on the runner's shared session when it ends is unfenced until it
   ends.
 
