@@ -79,7 +79,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
             .Add(x => x.OnQuickAdd, quickAdd ? EventCallback.Factory.Create<QuickAddEventArgs<SelectRef>>(this, args => _added.Add(args.Text)) : default)
             .Add(x => x.Offer, offer));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
         cut.Render();
 
         return cut;
@@ -87,7 +87,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
 
     static Task Press(IRenderedComponent<LookupCreateHost> cut, string key)
     {
-        return cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key });
+        return cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key }));
     }
 
     static bool OnEntry(IRenderedComponent<LookupCreateHost> cut)
@@ -126,7 +126,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
     {
         var cut = await Open();
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zzz9" });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zzz9" }));
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-list-item")));
 
         await Press(cut, "ArrowDown");
@@ -148,7 +148,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
         await Press(cut, "ArrowDown");
         await Press(cut, "Enter");
 
-        var open = JSInterop.Invocations["open"].Single();
+        var open = (await cut.CallsAsync(JSInterop)).Single(invocation => invocation.Identifier == "open");
 
         Assert.Equal("_blank", open.Arguments[1]);
         Assert.Equal(before, Navigation.History.Count);
@@ -159,7 +159,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
     {
         var cut = await Open();
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zzz9" });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zzz9" }));
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-list-item")));
 
         await Press(cut, "ArrowDown");
@@ -190,7 +190,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
         await Press(cut, "ArrowDown");
         await Press(cut, "ArrowDown");
         await Press(cut, "Escape");
-        await cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
@@ -236,7 +236,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
         var cut = await Open(quickAdd: true);
         var before = Navigation.History.Count;
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Nueva" });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Nueva" }));
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".ns-lookup-create").Count));
 
         await Press(cut, "ArrowDown");
@@ -272,7 +272,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
 
         var cut = await Open(quickAdd: true, offer: offer);
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Nueva" });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Nueva" }));
         cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".ns-lookup-create").Count));
 
         await Press(cut, "ArrowDown");
@@ -313,7 +313,7 @@ public sealed class NsLookupCreateKeyboardTests : BunitContext, IAsyncLifetime
 
         var cut = await Open(quickAdd: true, offer: offer);
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Nueva" });
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Nueva" }));
         cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".ns-lookup-create").Count));
 
         await Press(cut, "ArrowDown");
