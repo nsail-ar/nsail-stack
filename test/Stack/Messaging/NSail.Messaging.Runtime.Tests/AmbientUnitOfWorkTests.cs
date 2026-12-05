@@ -420,6 +420,63 @@ public sealed class AmbientUnitOfWorkTests
         Assert.Equal(log.Scopes[0], log.Scopes[3]);
     }
 
+    // A store's transient failure (a server restarting under it) runs the whole operation again,
+    // nested sends included, on a fresh scope: what the failed attempt wrote is undone, and only
+    // the attempt that commits stands.
+    [Fact]
+    public async Task A_transient_failure_runs_the_whole_operation_again_on_a_fresh_scope()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+        var ledger = services.GetRequiredService<Ledger>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Flaky { Failures = 1 });
+        }
+
+        Assert.Equal(["begin", "rollback", "begin", "commit"], log.Steps);
+        Assert.Equal(["flaky 2"], ledger.Entries);
+        Assert.Equal(2, log.Scopes.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task A_store_that_stops_answering_retry_hands_the_failure_to_the_caller()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await Assert.ThrowsAsync<StoreRestarted>(
+                () => scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Flaky { Failures = int.MaxValue }));
+        }
+
+        Assert.Equal(RecordingUnitOfWork.Retries + 1, log.Steps.Count(step => step == "begin"));
+        Assert.Empty(services.GetRequiredService<Ledger>().Entries);
+    }
+
+    // A commit that fails has an outcome in doubt, so the operation is not run behind it.
+    [Fact]
+    public async Task A_commit_that_fails_is_not_run_again()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+
+        log.FailCommit = true;
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await Assert.ThrowsAsync<StoreRestarted>(
+                () => scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Flaky()));
+        }
+
+        Assert.Equal(["begin", "commit", "rollback"], log.Steps);
+    }
+
     static ServiceProvider Build()
     {
         var services = new ServiceCollection();
@@ -445,6 +502,7 @@ public sealed class AmbientUnitOfWorkTests
         services.AddScoped<ISender<Abandoned>, InProcessSender<Abandoned>>();
         services.AddScoped<ISender<Batch>, InProcessSender<Batch>>();
         services.AddScoped<ISender<Heard>, InProcessSender<Heard>>();
+        services.AddScoped<ISender<Flaky>, InProcessSender<Flaky>>();
 
         services.AddScoped<IHandler<Outer>, OuterHandler>();
         services.AddScoped<IHandler<Inner>, InnerHandler>();
@@ -457,6 +515,7 @@ public sealed class AmbientUnitOfWorkTests
         services.AddScoped<IHandler<Abandoned>, AbandonedHandler>();
         services.AddScoped<IHandler<Batch>, BatchHandler>();
         services.AddScoped<IHandler<Heard>, HeardHandler>();
+        services.AddScoped<IHandler<Flaky>, FlakyHandler>();
 
         services.AddScoped<IInterceptor<Watched>, WatchingInterceptor>();
         services.AddScoped<IInterceptor<Counted, int>, CountingInterceptor>();
@@ -502,6 +561,14 @@ public sealed class AmbientUnitOfWorkTests
 
     sealed record Heard : IMessage;
 
+    sealed record Flaky : IMessage
+    {
+        public int Failures { get; init; }
+    }
+
+    // What a store's server restarting under it looks like, at this altitude.
+    sealed class StoreRestarted : Exception;
+
     // The HTTP caller whose request is aborted while the operation runs.
     sealed class Caller : CancellationTokenSource;
 
@@ -520,6 +587,10 @@ public sealed class AmbientUnitOfWorkTests
         public List<Guid> Scopes { get; } = [];
 
         public List<string> Steps { get; } = [];
+
+        public bool FailCommit { get; set; }
+
+        public int Runs { get; set; }
 
         public void Add(Guid scope)
         {
@@ -616,9 +687,17 @@ public sealed class AmbientUnitOfWorkTests
             return Task.CompletedTask;
         }
 
+        public const int Retries = 3;
+
         public Task Commit()
         {
             _log.Step("commit");
+
+            if (_log.FailCommit)
+            {
+                throw new StoreRestarted();
+            }
+
             _book.Keep();
             return Task.CompletedTask;
         }
@@ -628,6 +707,42 @@ public sealed class AmbientUnitOfWorkTests
             _log.Step("rollback");
             _book.Undo();
             return Task.CompletedTask;
+        }
+
+        public TimeSpan? RetryAfter(Exception failure, int attempt)
+        {
+            return failure is StoreRestarted && attempt <= Retries ? TimeSpan.Zero : null;
+        }
+    }
+
+    sealed class FlakyHandler : IHandler<Flaky>
+    {
+        readonly Mediator _mediator;
+        readonly ScopeMarker _marker;
+        readonly Book _book;
+        readonly Log _log;
+
+        public FlakyHandler(Mediator mediator, ScopeMarker marker, Book book, Log log)
+        {
+            _mediator = mediator;
+            _marker = marker;
+            _book = book;
+            _log = log;
+        }
+
+        public async Task Handle(Flaky message, CancellationToken cancellationToken = default)
+        {
+            var run = ++_log.Runs;
+
+            _log.Add(_marker.Id);
+            _book.Write("flaky " + run);
+
+            await _mediator.Send(new Inner(), cancellationToken);
+
+            if (run <= message.Failures)
+            {
+                throw new StoreRestarted();
+            }
         }
     }
 
