@@ -98,7 +98,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
     static Task Type(IRenderedComponent<SearchLookupHost> cut, string text)
     {
-        return cut.Find("input").InputAsync(new ChangeEventArgs { Value = text });
+        return cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = text }));
     }
 
     static Task Pick(IRenderedComponent<SearchLookupHost> cut, string option)
@@ -114,7 +114,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
     {
         var cut = Mount();
 
-        var focus = cut.Find("input").FocusAsync(new FocusEventArgs());
+        var focus = cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Contains(string.Empty, cut.Instance.Asked!));
 
@@ -168,14 +168,14 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         // The box's own focusout, raised when the option took the cursor at mousedown, landing
         // after the click it preceded.
-        await cut.Find("input").BlurAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").BlurAsync(new FocusEventArgs()));
 
         // The cursor coming back to the box the pick was made from — the order the nightly's own
         // box met and no run on an idle one did, the close already landed and the refocus last.
         // Not awaited, and its gate opened straight after: a field that still answers this focus
         // with a search searches for the text the pick wrote in the box, and the list it raises
         // on that answer is what this case refuses — held, the act would prove nothing.
-        var refocus = cut.Find("input").FocusAsync(new FocusEventArgs());
+        var refocus = cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         Gate(Caja.DisplayName).TrySetResult();
 
@@ -220,7 +220,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
-        var pressed = cut.Find("input").MouseDownAsync(new MouseEventArgs());
+        var pressed = cut.InvokeAsync(() => cut.Find("input").MouseDownAsync(new MouseEventArgs()));
 
         Gate(Caja.DisplayName).TrySetResult();
 
@@ -246,14 +246,14 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         Gate(Caja.DisplayName).TrySetResult();
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
 
-        await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Tab", ShiftKey = true });
-        await cut.Find("input").BlurAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Tab", ShiftKey = true }));
+        await cut.InvokeAsync(() => cut.Find("input").BlurAsync(new FocusEventArgs()));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-popover-open")));
     }
@@ -270,9 +270,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
     {
         var cut = Mount(lazy: true);
 
-        var input = cut.Find("input");
-
-        await input.FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         // The reader's burst: the term goes in and the Enter is pressed over a search that is
         // still out, which is the keystroke the field answers itself.
@@ -280,7 +278,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         cut.WaitForAssertion(() => Assert.Contains("Caja", cut.Instance.Asked!));
 
-        var entered = input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        var entered = cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         Gate("Caja").TrySetResult();
 
@@ -296,7 +294,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
         // the gesture and not the measure of it (the case above).
         Gate(Caja.DisplayName).TrySetResult();
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
     }
@@ -321,9 +319,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         var cut = Mount(lazy: true);
 
-        var input = cut.Find("input");
-
-        await input.FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         // Open before the term is typed: what makes this burst the early one is that the field's
         // own ask answers while the vendor's interval is still unwound.
@@ -331,7 +327,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         _ = Type(cut, "Caja");
 
-        await input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
         cut.WaitForAssertion(() => Assert.Equal(Caja.Id, _value));
 
@@ -365,7 +361,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
                 this, args => args.Item = made))
             .Bind(x => x.Value, _value, value => _value = value, () => _value));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         Gate(made.DisplayName).TrySetResult();
 
@@ -378,7 +374,7 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         Assert.NotEmpty(cut.FindAll(".mud-popover-open"));
 
-        await cut.Find(".ns-lookup-create button").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => cut.Find(".ns-lookup-create button").ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Equal(made.Id, _value));
 
@@ -403,12 +399,12 @@ public sealed class NsAutocompletePickClosesTests : BunitContext, IAsyncLifetime
 
         // The browser's own order for the gesture this is about: the pick hands the cursor back,
         // and the hand that then reaches the (x) takes it out of the box again.
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
-        await cut.Find("input").BlurAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").BlurAsync(new FocusEventArgs()));
 
-        await cut.Find("button.mud-input-clear-button").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => cut.Find("button.mud-input-clear-button").ClickAsync(new MouseEventArgs()));
 
-        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".mud-list-item").Count));
 
