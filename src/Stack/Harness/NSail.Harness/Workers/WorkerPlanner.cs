@@ -221,7 +221,7 @@ public static class WorkerPlanner
             foreach (var p in free)
             {
                 var s = StateOf(p, board, options, fixesMain);
-                if (s == "approved" && p.Repo == board.Repo && w is { Kind: WorkKind.Review, Options.Merge: true }) s = MergeQueue.Ahead(p, board, Free(board, options), fixesMain).Count > 0 ? "queued" : "unread";
+                if (s == "approved" && p.Repo == board.Repo && w is { Kind: WorkKind.Review, Options.Merge: true }) s = MergeQueue.Ahead(p, board, Free(board, options), Red(i, options)).Count > 0 ? "queued" : "unread";
                 if (w.Takes(i, p, s, lookup)) return (p, s);
             }
         }
@@ -351,7 +351,7 @@ public static class WorkerPlanner
             return w.Kind switch
             {
                 WorkKind.Gate => new WorkItem(WorkKind.Gate, i.Number, pr.Number, bug ? "bug" : red ? "red" : "gate", "no gate at this head", Worker: w.Name,
-                    Ahead: MergeQueue.Ahead(pr, board, Free(board, options), FixesMain(i, options)) is { Count: > 0 } ahead ? Markers.Ahead(ahead) : null),
+                    Ahead: MergeQueue.Ahead(pr, board, Free(board, options), Red(i, options)) is { Count: > 0 } ahead ? Markers.Ahead(ahead) : null),
                 WorkKind.Review => new WorkItem(WorkKind.Review, i.Number, pr.Number, bug ? "bug" : red ? "red" : "review", pr.Word == "approved" ? Lands : "green, unread", Worker: w.Name),
                 _ => new WorkItem(w.Kind!.Value, i.Number, pr.Number, bug ? "bug" : red ? "red" : "round", state switch
                 {
