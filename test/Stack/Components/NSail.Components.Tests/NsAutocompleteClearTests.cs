@@ -192,7 +192,7 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     {
         var cut = Holding();
 
-        await Enter(cut);
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
         await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
 
         Assert.Equal(Caja.Id, _value);
