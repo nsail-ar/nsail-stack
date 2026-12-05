@@ -330,7 +330,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     /// interval is wound by hand here, so what makes the key early is a step this case takes and
     /// not how fast the box it runs on happens to be: left to the real clock, a loaded runner let
     /// the interval elapse before the keystroke was dispatched and the burst under test was no
-    /// longer a burst (preflight.md, 8).</summary>
+    /// longer a burst (testing.md, ruling 8).</summary>
     [Fact]
     public async Task AnEnterBeforeTheVendorsDebounceAsksTheSearchItself()
     {
@@ -389,7 +389,7 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     /// before it. The answer is the one the search that cancelled ours is bringing. The interval
     /// is wound by hand, so the key lands before it by a step this case takes: left to the real
     /// clock, a loaded runner let the vendor ask first, and the key then had a search to wait on
-    /// and asked nothing of its own (preflight.md, 8).</summary>
+    /// and asked nothing of its own (testing.md, ruling 8).</summary>
     [Fact]
     public async Task AnEnterWhoseOwnSearchTheVendorCancelsReadsTheAnswerThatCancelledIt()
     {
@@ -647,27 +647,45 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     }
 
     /// <summary>What the key typed after the Enter stops: the abandoned wait asks nothing for the
-    /// text that is no longer in the box.</summary>
+    /// text that is no longer in the box. The interval is wound by hand, so the vendor never asks
+    /// the typed text, whose search would hold the wait until it answered: left to the real clock,
+    /// a loaded runner let that ask out before the first answer was released (testing.md, ruling
+    /// 8).</summary>
     [Fact]
     public async Task AKeyTypedAfterEnterCancelsTheWait()
     {
+        var clock = new HandWoundClock();
+
+        Services.AddSingleton<TimeProvider>(clock);
+
         var cut = Mount();
 
-        var entered = await Burst(cut, "7798123456789");
+        var input = cut.Find("input");
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "77981234567890" });
+        await input.FocusAsync(new FocusEventArgs());
 
-        _gates["7798123456789"].TrySetResult();
+        await input.InputAsync(new ChangeEventArgs { Value = "7798123456789" });
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        cut.WaitForAssertion(() => Assert.Equal(["7798123456789"], cut.Instance.Asked));
+
+        var entered = input.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+
+        await input.InputAsync(new ChangeEventArgs { Value = "77981234567890" });
+
+        Release("7798123456789");
 
         await entered;
 
         Assert.Equal(Guid.Empty, _picked);
+        Assert.Equal(["7798123456789"], cut.Instance.Asked);
     }
 
     /// <summary>The wait abandoned by a typed key asks nothing for the text that left the box:
     /// the search out when the key landed answers an older text, and the wait ends on that
     /// instead of asking it again. The interval is wound by hand, so the one search out is the
-    /// one this case armed and not a race with the real clock (preflight.md, 8).</summary>
+    /// one this case armed and not a race with the real clock (testing.md, ruling 8).</summary>
     [Fact]
     public async Task AnAbandonedWaitDoesNotAskTheTextThatLeftTheBox()
     {
