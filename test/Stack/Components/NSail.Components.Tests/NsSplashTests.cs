@@ -77,7 +77,7 @@ public sealed class NsSplashTests : BunitContext
     }
 
     [Fact]
-    public void TheBlockIsOneFixedWidthWithNoGapAndTheNameDoesNotSizeIt()
+    public void TheBlockIsOneFixedWidthWithFixedSpacingAndTheNameDoesNotSizeIt()
     {
         var cut = Render<NsSplash>(p => p.Add(c => c.LogoUrl, "api/branding/logo").Add(c => c.BrandUrl, "api/branding/public"));
         var block = cut.Find("#ns-splash-block");
@@ -85,6 +85,9 @@ public sealed class NsSplashTests : BunitContext
 
         Assert.Contains($"width:{NsSplash.BlockWidth}px", block.GetAttribute("style"), StringComparison.Ordinal);
         Assert.DoesNotContain("gap-", block.ClassName ?? "", StringComparison.Ordinal);
+        Assert.Contains($"margin-bottom:{NsSplash.MarkGap}px", cut.Find("#ns-splash-logo").GetAttribute("style"), StringComparison.Ordinal);
+        Assert.Contains($"margin-bottom:{NsSplash.NameGap}px", cut.Find("#ns-splash-name").GetAttribute("style"), StringComparison.Ordinal);
+        Assert.Contains($"margin-top:{NsSplash.LoadingGap}px", cut.Find("#ns-splash-loading").GetAttribute("style"), StringComparison.Ordinal);
         Assert.DoesNotContain("measureNaturalWidth", script, StringComparison.Ordinal);
     }
 
