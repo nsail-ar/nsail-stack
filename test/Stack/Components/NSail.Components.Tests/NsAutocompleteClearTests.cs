@@ -88,9 +88,10 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         return cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key }));
     }
 
-    // The box entered as a browser enters it, focus and focusin: a focus alone leaves the field
-    // believing the cursor is elsewhere, so the list an empty term closes reads as the box being
-    // left, and a loaded runner lets that search answer before the next key.
+    // The box entered with the focusin a browser raises beside the focus, raised first so no turn
+    // falls between the two: a focus alone leaves the field believing the cursor is elsewhere, so
+    // the list an empty term closes reads as the box being left, and a loaded runner lets that
+    // search answer before the next key.
     static async Task Enter(IRenderedComponent<SearchLookupHost> cut)
     {
         await cut.InvokeAsync(() => cut.Find("input").FocusInAsync(new FocusEventArgs()));
@@ -186,15 +187,25 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     }
 
     // Emptying the box decides nothing until the box is left: a hand retyping a term has not
-    // un-answered the field halfway.
+    // un-answered the field halfway. The vendor's interval is wound by hand past the emptying, the
+    // pause a hand takes before it leaves: unwound, its search for the empty term could answer
+    // after the leave and reopen the list, and the held reading the vendor writes back into an
+    // open list is the held row picked again.
     [Fact]
     public async Task TheBoxEmptiedClearsTheValueWhenItIsLeft()
     {
+        var clock = new HandWoundClock();
+
+        Services.AddSingleton<TimeProvider>(clock);
+
         var cut = Holding();
 
-        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await Enter(cut);
         await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty }));
 
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
         Assert.Equal(Caja.Id, _value);
 
         await Leave(cut);

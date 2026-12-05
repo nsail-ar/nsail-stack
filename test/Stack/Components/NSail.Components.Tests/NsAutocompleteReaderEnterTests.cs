@@ -189,7 +189,6 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     {
         var cut = Mount();
 
-
         await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
         await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
 
@@ -203,7 +202,6 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     public async Task ASettledListsEnterLeavesTheGridsRowOpen()
     {
         var cut = Mount();
-
 
         await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
@@ -390,7 +388,6 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         var cut = Mount();
 
-
         await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798123456789" }));
@@ -423,7 +420,6 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     {
         var cut = Mount();
 
-
         await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" }));
@@ -452,7 +448,6 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
     public async Task ABoxSettledOnWhatWasChosenHandsTheEnterBackToTheForm()
     {
         var cut = Mount();
-
 
         await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
@@ -645,7 +640,6 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         var cut = Mount();
 
-
         await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 
         await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798123456789" }));
@@ -678,7 +672,6 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         Services.AddSingleton<TimeProvider>(clock);
 
         var cut = Mount();
-
 
         await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
 

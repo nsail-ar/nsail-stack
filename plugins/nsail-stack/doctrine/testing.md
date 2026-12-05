@@ -325,16 +325,20 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   renderer forwards a replaced id until the client acknowledges the batch, and bUnit
   acknowledges at once. So a gesture on a field whose renders come from timers or answers is
   found and raised in one turn: `await cut.InvokeAsync(() => cut.Find("input").InputAsync(…))`,
-  never a `Find` held across a turn (the `NsAutocomplete*Tests`). The bullet above is the other case: when the
-  render comes from inside the same dispatch, only the component can cure it. On the same
-  grounds, a read of `JSInterop.Invocations` that can overlap a background render is taken
-  inside `cut.InvokeAsync`, or the enumeration throws "Collection was modified"; and a
+  never a `Find` held across a turn (the `NsAutocomplete*Tests`). The bullet above is the
+  other case: when the render comes from inside the same dispatch, only the component can cure
+  it. On the same grounds, a read of `JSInterop.Invocations` that can overlap a background
+  render is copied on the dispatcher (`cut.CallsAsync(JSInterop)`, the suite's fixture), or the
+  enumeration throws "Collection was modified"; and a
   gesture that is awaited before the next assertion is `await`ed `…Async`, never the
   synchronous `Click()`, which returns early whenever the dispatcher is busy.
 - **A field that tracks its own focus is entered as a browser enters it**: `FocusIn` beside
   `Focus`. On a focus alone, `NsAutocomplete` takes the cursor to be elsewhere, so the list an
   empty term's search closes reads as the box being left, and on a loaded runner that search
   answers before the next key (`NsAutocompleteClearTests.ATermLeftUnpickedGoesBackToTheHeldValue`).
+  `FocusIn` goes first, so no turn falls between the two; a browser raises it after the focus.
+  Entered so, a case that leaves the box right after emptying it winds the vendor's interval by
+  hand past the emptying (`HandWoundClock`), the pause a hand takes before it leaves.
 
 ### Browser suites (E2E)
 
