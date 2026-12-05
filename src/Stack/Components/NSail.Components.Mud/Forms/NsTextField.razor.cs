@@ -96,7 +96,11 @@ public partial class NsTextField
     [Parameter]
     public bool Reading { get; set; }
 
-    SpinnerWait Spinner => field ??= new(Services, () => Reading, () => InvokeAsync(StateHasChanged));
+    // Built on the first render that watches it, never on the way out: a field torn down unrendered
+    // (a static or prerendered page) is disposed after its scope, which can no longer resolve.
+    SpinnerWait? _spinner;
+
+    SpinnerWait Spinner => _spinner ??= new(Services, () => Reading, () => InvokeAsync(StateHasChanged));
 
     bool ShowsSpinner => Reading && Spinner.Due;
 
@@ -249,7 +253,7 @@ public partial class NsTextField
     protected override void DisposeCore()
     {
         _disposed = true;
-        Spinner.Dispose();
+        _spinner?.Dispose();
         base.DisposeCore();
     }
 

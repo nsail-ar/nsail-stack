@@ -346,7 +346,11 @@
         + Uri.EscapeDataString($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">{NsIcons.Progress.Markup}</svg>")
         + "')";
 
-    SpinnerWait Spinner => field ??= new(Services, () => IsBusy, () => InvokeAsync(StateHasChanged));
+    // Built on the first render that watches it, never on the way out: a field torn down unrendered
+    // (a static or prerendered page) is disposed after its scope, which can no longer resolve.
+    SpinnerWait? _spinner;
+
+    SpinnerWait Spinner => _spinner ??= new(Services, () => IsBusy, () => InvokeAsync(StateHasChanged));
 
     // The box emptied since the last pick or leave (OnBoxText).
     bool _emptied;
@@ -1787,7 +1791,7 @@
 
         _ = Holds?.Set(this, false);
 
-        Spinner.Dispose();
+        _spinner?.Dispose();
         Resolver.Dispose();
         Adder.Dispose();
         Scanner.Dispose();
