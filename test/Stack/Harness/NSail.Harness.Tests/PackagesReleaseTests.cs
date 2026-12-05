@@ -146,11 +146,16 @@ public class PackagesReleaseTests
             var dir = Path.Combine(root, "checkout");
             await Shell.Git(root, "init", "-q", "--bare", "-b", "main", remote);
             await Shell.Git(root, "clone", "-q", remote, dir);
-            await Shell.Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "fix: a lookup's width");
+            await File.WriteAllTextAsync(Path.Combine(dir, "release.paths"), "src\n");
+            await Shell.Git(dir, "add", "release.paths");
+            await Shell.Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "fix: a lookup's width");
             await Shell.Git(dir, "tag", "v0.1.1774");
             await Shell.Git(dir, "tag", "v0.1.1775");
             await Shell.Git(dir, "tag", "optical/v0.130.0");
-            await Shell.Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "app#12: feat(harness): a pinned header");
+            Directory.CreateDirectory(Path.Combine(dir, "src"));
+            await File.WriteAllTextAsync(Path.Combine(dir, "src", "Lookup.cs"), "class Lookup;\n");
+            await Shell.Git(dir, "add", "src");
+            await Shell.Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "app#12: feat(harness): a pinned header");
             await Shell.Git(dir, "push", "-q", "origin", "HEAD:main");
             var sha = (await Shell.GitOut(dir, "rev-parse", "HEAD")).Trim();
 
@@ -182,6 +187,7 @@ public class PackagesReleaseTests
                         TagPrefix = "",
                         Paths = "release.paths",
                         Suite = "Stack.sln",
+                        When = new WhenOptions { Schedule = new ScheduleCondition { Start = "*/20 * * * *" } },
                         Packages = new PackagesOptions { Pack = "NSail.sln", Feed = "https://feed.example/index.json" },
                     },
                 },
@@ -289,6 +295,7 @@ public class PackagesReleaseTests
                         TagPrefix = "",
                         Paths = "release.paths",
                         Suite = "Stack.sln",
+                        When = new WhenOptions { Schedule = new ScheduleCondition { Start = "*/20 * * * *" } },
                         Packages = new PackagesOptions { Pack = "NSail.sln", Feed = "https://feed.example/index.json" },
                     },
                 },
