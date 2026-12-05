@@ -9,6 +9,6 @@ namespace NSail.Harness.Planning;
 // findings), null when nobody read that head or its builder answered the findings since; Gate is the harness's own build verdict at Sha, null
 // when none ran there yet; GreenAt is when the code host's CI went green at Sha; Shared is a red CI
 // at Sha whose every failure the default branch's newest completed CI shares. Queued: a head of the
-// default repository, headed for its default branch, that its reviewer approved — in the merge queue,
-// whatever its gate says now (MergeQueue).
+// default repository headed for its default branch, approved or not — a place in the merge queue while it
+// can still land as it stands (MergeQueue).
 public sealed record StoryPr(int Story, int Number, string Sha, CiState Ci, string Repo, string? Word, CiState? Gate = null, DateTimeOffset? GreenAt = null, bool Shared = false, bool Queued = false);
