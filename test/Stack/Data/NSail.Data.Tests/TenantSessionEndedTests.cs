@@ -125,7 +125,8 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
     }
 
     // The fresh session is not opened past the first: an open that cannot be made fails before
-    // TenantSession runs, so it fails once with the server's own answer. A missing role is refused
+    // TenantSession runs, and a refusal no second try changes is not waited out (Transient), so it
+    // fails once with the server's own answer. A missing role is refused
     // as 28000 by a server that trusts the client and as 28P01 by one that asks for a password,
     // so the login case asserts the SqlState's class only.
     [Theory]
@@ -150,7 +151,7 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
             () => scope.ServiceProvider.GetRequiredService<SessionDbContext>().Notes.ToListAsync());
 
         Assert.StartsWith(sqlState, failure.SqlState);
-        Assert.Equal(1, opens.Opening);
+        Assert.False(Transient.Is(failure));
         Assert.Equal(1, opens.Failed);
     }
 
@@ -194,13 +195,14 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
     }
 
     // A session that ends inside an open unit of work is not the tenant write's to recover: the
-    // handler has run, so the send rolls back and the caller is told, and the handler is not run
-    // again behind it. Through either type a handler may inject, since both are the one context
-    // the unit of work enlists.
+    // handler has run, so the send rolls back and runs again whole, on a fresh scope and session,
+    // and what the first attempt wrote is not left behind beside what the second one commits.
+    // Through either type a handler may inject, since both are the one context the unit of work
+    // enlists.
     [Theory]
     [InlineData(typeof(DbContext))]
     [InlineData(typeof(SessionDbContext))]
-    public async Task A_session_that_ends_inside_a_send_fails_it_once_and_leaves_nothing(Type injected)
+    public async Task A_session_that_ends_inside_a_send_runs_it_again_whole_and_commits_once(Type injected)
     {
         await using var provider = Host(_connectionString);
         await using var caller = provider.CreateAsyncScope();
@@ -211,29 +213,34 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
         var runs = 0;
         var terminated = false;
 
-        await Assert.ThrowsAnyAsync<DbException>(() => sender.Run(
+        await sender.Run(
             async (services, cancellationToken) =>
             {
                 runs++;
 
                 var db = (DbContext)services.GetRequiredService(injected);
 
-                db.Add(new SessionNote { Id = Guid.NewGuid(), Text = "uncommitted" });
+                db.Add(new SessionNote { Id = Guid.NewGuid(), Text = "run " + runs });
 
                 await db.SaveChangesAsync(cancellationToken);
 
-                terminated = await Terminated(await db.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync(cancellationToken));
+                if (runs == 1)
+                {
+                    terminated = await Terminated(await db.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync(cancellationToken));
+                }
+
+                await db.Database.SqlQueryRaw<int>("SELECT 1 AS \"Value\"").SingleAsync(cancellationToken);
             },
-            CancellationToken.None));
+            CancellationToken.None);
 
         Assert.True(terminated);
-        Assert.Equal(1, runs);
+        Assert.Equal(2, runs);
 
         await using var check = provider.CreateAsyncScope();
 
         Enter(check, Lumina);
 
-        Assert.Equal(["lumina's"], await check.ServiceProvider.GetRequiredService<SessionDbContext>().Notes.Select(note => note.Text).ToListAsync());
+        Assert.Equal(["lumina's", "run 2"], await check.ServiceProvider.GetRequiredService<SessionDbContext>().Notes.Select(note => note.Text).OrderBy(text => text).ToListAsync());
     }
 
     // The injected context is the one the send's transaction is open on, so a handler that needs
@@ -447,20 +454,7 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
 
     sealed class OpenCounter : DbConnectionInterceptor
     {
-        public int Opening { get; private set; }
-
         public int Failed { get; private set; }
-
-        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(
-            DbConnection connection,
-            ConnectionEventData eventData,
-            InterceptionResult result,
-            CancellationToken cancellationToken = default)
-        {
-            Opening++;
-
-            return ValueTask.FromResult(result);
-        }
 
         public override Task ConnectionFailedAsync(
             DbConnection connection,
