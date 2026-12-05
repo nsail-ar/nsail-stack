@@ -76,6 +76,7 @@ is guarded by the message it sends, and binds messages:
 
 **Brand and theme.** `IBrandProvider.GetBrand()` answers the active `Brand` (`Name`, `Typeface` key
 from `Typefaces`, `DefaultDark`, `Light` and `Dark` `BrandTheme`), or `null` while not yet known.
+`DefaultDark` is the scheme a reader who picked none opens in; null, the default, follows the device.
 Without one, `StaticBrandProvider(new Brand())` applies; a per-tenant provider replaces it:
 
 ```csharp
