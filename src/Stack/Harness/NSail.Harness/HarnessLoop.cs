@@ -689,7 +689,7 @@ public sealed class HarnessLoop(
     async Task<IReadOnlyDictionary<string, IReadOnlyList<StatusMark>>> ForeignMarks(CancellationToken ct)
     {
         var marks = new Dictionary<string, IReadOnlyList<StatusMark>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var name in _workers.Where(w => w.Kind == WorkKind.Release && w.Options.Repository is not null).Select(w => w.Options.Repository!).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var name in _workers.Where(w => w.Kind == WorkKind.Release && w.Options.Repository is not null).Select(w => w.Options.Repository!).Where(r => !jobs.Repos.IsDefault(r)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             marks[name] = await jobs.Repos.Of(name).Statuses(ct: ct);
         }
