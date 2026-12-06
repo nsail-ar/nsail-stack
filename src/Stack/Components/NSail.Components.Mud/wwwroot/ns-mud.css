@@ -4050,9 +4050,10 @@ div.mud-input-slot.mud-input-root::placeholder {
    as an already-quoted string ("45%") for exactly this -- content is the only place a CSS
    custom property becomes visible text without a JS poll re-reading it every frame. Before
    the loader reports its first sample the variable is unset, so the fallback reads an
-   ellipsis, never a fabricated "0%" -- a number with no sample behind it is not information. */
+   ellipsis, never a fabricated "0%" -- a number with no sample behind it is not information.
+   The fallback is itself a CSS string, unquoted on screen like the variable's own value. */
 .ns-splash-percent::after {
-    content: var(--blazor-load-percentage-text, '"…"');
+    content: var(--blazor-load-percentage-text, "…");
 }
 
 /* The track pulses from the very first paint, so the bar reads as alive during the window

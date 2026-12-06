@@ -53,6 +53,29 @@ public sealed class NsSplashDarkLogoTests : BunitContext
         Assert.Null(cut.Find("#ns-splash-logo").GetAttribute("data-dark-logo"));
     }
 
+    // A host may render the splash ahead of NsTheme's <style>: read at parse time the ground is
+    // transparent and the OS scheme would pick the mark. The fetch waits for the ground to be
+    // painted, with DOMContentLoaded only as the last resort, so the mark does not wait for a
+    // parser-blocking loader script either.
+    [Fact]
+    public void TheMarkIsPickedOnceTheGroundIsPainted()
+    {
+        Setup();
+
+        var cut = Render<NsSplash>(parameters => parameters
+            .Add(splash => splash.LogoUrl, "/api/branding/logo")
+            .Add(splash => splash.DarkLogoUrl, "/api/branding/logo?dark=true"));
+
+        var script = string.Concat(cut.FindAll("script").Select(s => s.TextContent));
+        var wait = Regex.Match(script, @"function whenGroundPainted\(then\) \{(.+?)\n    \}\n", RegexOptions.Singleline).Groups[1].Value;
+
+        Assert.Matches(@"whenGroundPainted\(\(\) => fetch\(logoUrl\(host\)", script);
+        Assert.Single(Regex.Matches(script, @"fetch\(logoUrl\("));
+        Assert.Contains("new MutationObserver", wait, StringComparison.Ordinal);
+        Assert.Contains("if (groundChannels())", wait, StringComparison.Ordinal);
+        Assert.Contains("document.addEventListener(\"DOMContentLoaded\", settle)", wait, StringComparison.Ordinal);
+    }
+
     // The ground is read off the computed background, which the browser always writes as
     // rgb()/rgba() numbers: a pattern that takes none of them leaves the OS scheme to pick the
     // mark, and an app whose own theme is dark under a light OS wears the light mark.

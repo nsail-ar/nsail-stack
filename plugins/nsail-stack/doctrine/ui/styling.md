@@ -387,8 +387,11 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   stops spanning the block, the name's box leaves the block or the block's width follows the
   name.
   The first-frame `<picture>`/`<img>` and the inlined `<svg>` are all `display:block`, so no baseline
-  band sits under the mark and the swap moves nothing.
-  A brand's dark mark (`DarkLogoUrl`) is the one it wears when its own painted ground is dark.
+  band sits under the mark and the swap moves nothing; the `<img>` fills the square with
+  `object-fit:contain`, since an SVG with only a `viewBox` has no size of its own.
+  A brand's dark mark (`DarkLogoUrl`) is the one it wears when its own painted ground is dark: the
+  splash picks the mark once its own ground is painted, whatever order the host renders
+  `<NsSplash>` and `<NsSetup>` in, so a theme `<style>` parsed after the splash still decides it.
   Whatever draws the logo by URL (`NsPageFace`, `NsRemoteImage` with `DarkUrl`) draws the mark of the
   scheme the page is painted in: `NsTheme` publishes its own resolution (reader's pick, else the brand's
   `DefaultDark`, else the device) through the scoped `PageScheme`, and nothing decides it a second time.
