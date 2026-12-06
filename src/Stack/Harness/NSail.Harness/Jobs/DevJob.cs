@@ -64,12 +64,18 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             }
         }
 
-        var tries = await DeadVoyages(n, ct);
+        // A story another harness stalled for these deaths on a read this pass missed is the analysis's.
+        var (tries, stamped) = await DeadRun(n, ct);
+        if (stamped && labels.Contains(Labels.Stalled))
+        {
+            await board.RemoveLabel(n, Labels.Claimed);
+            return new JobOutcome("already stalled — the analysis's", Idle: true);
+        }
         if (tries >= 2)
         {
             await board.AddLabels(n, Labels.Stalled);
             await board.RemoveLabel(n, Labels.Claimed);
-            await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.TwoDeadVoyages, ("machine", ctx.Options.Machine))));
+            await board.Comment(n, $"{Said(HarnessTexts.Fill(ctx.Texts.TwoDeadVoyages, ("machine", ctx.Options.Machine)))}\n{Markers.DeadStalled}");
             await ctx.Fire(Item, "Stalled", n, log, ct);
             return new JobOutcome("two dead voyages — stalled", Idle: true);
         }
@@ -646,17 +652,28 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         return (await repo.PrsOf(n, "merged", ct)).Any(p => since is null || p.MergedAt >= since);
     }
 
-    // Dead voyages in a row since a hand last lifted a hold, with `also` (a voyage ending now) after them.
+    // Dead voyages in a row since a hand last lifted a hold or a harness stalled the story for the ones
+    // before, with `also` (a voyage ending now) after them. The stall is read from the thread, not from
+    // the lift: the events a lift is read from lag the clear that follows the stall.
     async Task<int> DeadVoyages(int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
     {
-        var since = await ctx.Board.LastLift(n, Labels.Lifts, ct);
+        return (await DeadRun(n, ct, also)).Tries;
+    }
+
+    // The dead voyages' count, and whether a harness stalled the story for its deaths since the last lift.
+    async Task<(int Tries, bool Stamped)> DeadRun(int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
+    {
+        var lift = await ctx.Board.LastLift(n, Labels.Lifts, ct);
         var login = await ctx.Repo.Login(ct);
-        var said = (await ctx.Board.Comments(n, ct))
-            .Where(c => ctx.Markers.Says(c, Markers.Voyage, login) && (since is null || c.At > since))
-            .Select(c => (From: ctx.Markers.VoyageFromOf(c, login), c.At)).OrderBy(v => v.At).ToList();
+        var thread = (await ctx.Board.Comments(n, ct)).Where(c => lift is null || c.At > lift).OrderBy(c => c.At).ToList();
+        var stall = thread.FindLastIndex(c => ctx.Markers.Says(c, Markers.DeadStalled, login));
+        var since = stall < 0 ? lift : thread[stall].At;
+        var said = thread.Skip(stall + 1)
+            .Where(c => ctx.Markers.Says(c, Markers.Voyage, login))
+            .Select(c => (From: ctx.Markers.VoyageFromOf(c, login), c.At)).ToList();
         if (also is { } now) said.Add((now.From, now.At));
         var pushes = await ctx.Repo.PushTimes(n, ct);
-        return Count(said, pushes, since);
+        return (Count(said, pushes, since), stall >= 0);
     }
 
     // A voyage is dead unless a branch of the story moved while it ran (`From`, when its comment says,

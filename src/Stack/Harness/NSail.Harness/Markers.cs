@@ -61,6 +61,10 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // What a dead voyage's comment on the story carries, so the next one can count them.
     public const string Voyage = "<!-- harness:voyage -->";
 
+    // Beside the voyage marker on the comment that stalls a story for its dead voyages: the voyages
+    // before it are spent, whichever harness reads them and however late its read of the lift is.
+    public const string DeadStalled = "<!-- harness:dead-stalled -->";
+
     // Beside the voyage marker: when the voyage started, so a push before it forgives nothing (DevJob.Count).
     public static string VoyageFrom(DateTimeOffset at)
     {
