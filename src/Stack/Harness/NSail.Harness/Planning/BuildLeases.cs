@@ -19,7 +19,7 @@ public sealed class BuildLeases(int limit)
     // Shorter than a gate on a busy machine, so an aged waiter takes the next turn a gate frees.
     public static readonly TimeSpan Aged = TimeSpan.FromMinutes(15);
 
-    sealed record Waiter(int Rank, long Seq, DateTimeOffset At, string Holder, BuildTurn Turn, TaskCompletionSource<BuildLease> Grant);
+    sealed record Waiter(int Rank, long Seq, DateTimeOffset At, string Holder, BuildTurn Turn, TaskCompletionSource<BuildLease> Grant, int? Pid);
 
     readonly Lock _gate = new();
     readonly List<Waiter> _waiting = [];
@@ -73,13 +73,13 @@ public sealed class BuildLeases(int limit)
     }
 
     // A lower rank is more urgent. Cancelling the wait gives up the place in line.
-    public async Task<BuildLease> Acquire(string holder, int rank, BuildTurn turn, CancellationToken ct, DateTimeOffset? now = null)
+    public async Task<BuildLease> Acquire(string holder, int rank, BuildTurn turn, CancellationToken ct, DateTimeOffset? now = null, int? pid = null)
     {
         var at = now ?? DateTimeOffset.UtcNow;
         Waiter w;
         lock (_gate)
         {
-            w = new Waiter(rank, _seq++, at, holder, turn, new TaskCompletionSource<BuildLease>(TaskCreationOptions.RunContinuationsAsynchronously));
+            w = new Waiter(rank, _seq++, at, holder, turn, new TaskCompletionSource<BuildLease>(TaskCreationOptions.RunContinuationsAsynchronously), pid);
             _since.TryAdd(holder, at);
             _waiting.Add(w);
             Grant(at);
@@ -117,6 +117,19 @@ public sealed class BuildLeases(int limit)
         }
     }
 
+    // A turn whose process is gone (a lane's build killed by its tool's timeout, which no trap
+    // outlives) goes back to the line at once, not when it ages out.
+    public int SweepDead(Func<int, bool> alive, DateTimeOffset? now = null)
+    {
+        lock (_gate)
+        {
+            var dead = _held.Values.Where(h => h.Lease.Pid is { } pid && !alive(pid)).Select(h => h.Lease.Id).ToList();
+            foreach (var id in dead) _held.Remove(id);
+            if (dead.Count > 0) Grant(now ?? DateTimeOffset.UtcNow);
+            return dead.Count;
+        }
+    }
+
     public int ReleaseHolder(string holder, DateTimeOffset? now = null)
     {
         lock (_gate)
@@ -148,7 +161,7 @@ public sealed class BuildLeases(int limit)
             if (next is null) return;
             _waiting.Remove(next);
             _since.Remove(next.Holder);
-            var lease = new BuildLease(Guid.NewGuid(), next.Holder, at);
+            var lease = new BuildLease(Guid.NewGuid(), next.Holder, at, next.Pid);
             _held[lease.Id] = (lease, next.Turn);
             next.Grant.TrySetResult(lease);
         }

@@ -1041,6 +1041,10 @@ public sealed class HarnessLoop(
         {
             await LiftSharedPause();
             if (leases.Sweep(TurnAge(_workers)) is var dead and > 0) log.LogWarning("{Dead} build turn(s) older than the longest step went back to the line", dead);
+            if (OperatingSystem.IsLinux() && leases.SweepDead(pid => Directory.Exists($"/proc/{pid}")) is var gone and > 0)
+            {
+                log.LogWarning("{Gone} build turn(s) whose process is gone went back to the line", gone);
+            }
             call = PassCall.Statuses;
             var marks = await jobs.Repo.Statuses(ct: stop);
             call = PassCall.Stories;
