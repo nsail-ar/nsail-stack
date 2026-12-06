@@ -150,17 +150,17 @@ public sealed class GateLapseTests : IDisposable
     }
 
     // A head approved and green on the queue: the heads before it, then main as it stood.
-    async Task<(ReviewJob Job, Repo Repo, string Sha)> Queued(string mains, Func<string, string, Task<string>> tree)
+    async Task<(ReviewJob Job, Repo Repo, string Sha, MemoryBoard Board)> Queued(string mains, Func<string, string, Task<string>> tree)
     {
         var origin = await Origin();
         var gated = await Head(origin);
         var sha = await Work(origin, "src/Kit/Thing.cs");
         var main = await Move(origin, mains);
-        var (job, repo, _, _) = Arrange(origin, sha, gated);
+        var (job, repo, board, _) = Arrange(origin, sha, gated);
         repo.Before.Clear();
         repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, await tree(origin, main), [(6, "a6a6a6a6")])}"));
         repo.Before.Add(Note($"read\n\n<!-- harness:review:approved:{sha} -->"));
-        return (job, repo, sha);
+        return (job, repo, sha, board);
     }
 
     // The tree that landing the head on main makes.
@@ -176,7 +176,7 @@ public sealed class GateLapseTests : IDisposable
     [Fact]
     public async Task AStackedGreenLandsOnceTheHeadBeforeItLandedAsTheTreeItTested()
     {
-        var (job, repo, _) = await Queued("src/Kit/More.cs", (origin, main) => Landing(origin, Branch, main));
+        var (job, repo, _, _) = await Queued("src/Kit/More.cs", (origin, main) => Landing(origin, Branch, main));
         repo.Others[6] = new PullRequest(6, "landed", false, "story/app-6", "a6a6a6a6", false);
 
         await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
@@ -188,8 +188,9 @@ public sealed class GateLapseTests : IDisposable
     [Fact]
     public async Task AStackedGreenWaitsWhileTheHeadBeforeItIsOpen()
     {
-        var (job, repo, _) = await Queued("src/Kit/More.cs", (_, _) => Task.FromResult("feedfeed"));
+        var (job, repo, _, board) = await Queued("src/Kit/More.cs", (_, _) => Task.FromResult("feedfeed"));
         repo.Others[6] = new PullRequest(6, "queued", true, "story/app-6", "a6a6a6a6", false);
+        board.Add(6, title: "queued", stage: Stages.Review);
 
         var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
 
@@ -202,12 +203,38 @@ public sealed class GateLapseTests : IDisposable
     [Fact]
     public async Task AStackThatTestedAnotherTreeLapsesWhereverMainMoved()
     {
-        var (job, repo, sha) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
+        var (job, repo, sha, _) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
         repo.Others[6] = new PullRequest(6, "closed", false, "story/app-6", "a6a6a6a6", false);
 
         await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
 
         Assert.Empty(repo.Merges);
+        Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AHeadBeforeItSentBackByItsReadIsNoWait()
+    {
+        var (job, repo, sha, _) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
+        repo.Others[6] = new PullRequest(6, "queued", true, "story/app-6", "a6a6a6a6", false);
+        repo.OtherThreads[6] = [Note("read\n\n<!-- harness:review:findings:a6a6a6a6 -->")];
+
+        var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.DoesNotContain("waits for #6", outcome.Summary);
+        Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AHeadBeforeItWhoseStoryIsHeldIsNoWait()
+    {
+        var (job, repo, sha, board) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
+        repo.Others[6] = new PullRequest(6, "queued", true, "story/app-6", "a6a6a6a6", false);
+        board.Add(6, title: "queued", stage: Stages.Backlog, labels: [Labels.Blocked]);
+
+        var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.DoesNotContain("waits for #6", outcome.Summary);
         Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
     }
 
@@ -217,6 +244,9 @@ public sealed class GateLapseTests : IDisposable
 
         // Other PRs as the provider reads them (the queued heads before this one).
         public Dictionary<int, PullRequest> Others { get; } = [];
+
+        // Their threads, by PR.
+        public Dictionary<int, List<PrNote>> OtherThreads { get; } = [];
 
         public List<int> Merges { get; } = [];
 
@@ -229,7 +259,7 @@ public sealed class GateLapseTests : IDisposable
 
         public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
         {
-            if (Others.ContainsKey(pr)) return Task.FromResult<IReadOnlyList<PrNote>>([]);
+            if (Others.ContainsKey(pr)) return Task.FromResult<IReadOnlyList<PrNote>>(OtherThreads.TryGetValue(pr, out var notes) ? notes : []);
             return Task.FromResult<IReadOnlyList<PrNote>>([.. Before, .. Said.Select(s => new PrNote(DateTimeOffset.UtcNow, s.Body, "bot"))]);
         }
 

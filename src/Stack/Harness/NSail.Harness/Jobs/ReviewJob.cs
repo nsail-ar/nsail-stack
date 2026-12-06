@@ -275,10 +275,13 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         {
             var ahead = await ctx.Repo.Pr(number, ct);
             if (!ahead.Open || ahead.HeadSha != head || ahead.Conflicting) continue;
-            // Only one that can land as it stands is a wait: gated green, or not judged yet; a red one,
-            // or one waiting on main's red, is not.
+            // Only one that can land as it stands is a wait, as the planner's queue reckons it: gated
+            // green or not judged yet, not sent back by its read, and its story held by no hand or job.
             var thread = ctx.Markers.Bodies(await ctx.Repo.Thread(number, ct), await ctx.Repo.Login(ct));
-            if (Markers.GateAt(thread, head) is null or CiState.Green) return number;
+            if (Markers.GateAt(thread, head) is not (null or CiState.Green)) continue;
+            if (ctx.Markers.ReviewAt(thread, head) == "findings") continue;
+            if (ctx.Names.StoryOf(ahead.Title, ahead.HeadRef) is { } story && (await ctx.Board.Labels(story, ct)).Overlaps(Planner.Holds)) continue;
+            return number;
         }
         return null;
     }
