@@ -70,9 +70,12 @@ public static class Planner
         };
     }
 
+    // The labels by which a hand or a job holds a story.
+    public static readonly string[] Holds = [Labels.Claimed, Labels.Review, Labels.Ruling, Labels.Stalled, Labels.Blocked, Labels.Analyzing, Labels.Walking, Labels.Hand, Labels.Unwalkable];
+
     public static string? HoldOf(Issue i, PlannerOptions options)
     {
-        foreach (var hold in new[] { Labels.Claimed, Labels.Review, Labels.Ruling, Labels.Stalled, Labels.Blocked, Labels.Analyzing, Labels.Walking, Labels.Hand, Labels.Unwalkable })
+        foreach (var hold in Holds)
         {
             if (i.Has(hold)) return hold;
         }
