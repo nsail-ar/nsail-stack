@@ -117,24 +117,22 @@ public sealed class HousekeepingTests : IDisposable
 
     // A host's stop (systemd's SIGTERM to the whole unit) reaches the Setup's process as it reaches the
     // harness: the command dies of it, often before the harness's own token is cancelled.
-    [Fact]
+    [FactOn("unix")]
     public async Task ASetupTheHostsStopKillsIsNoFailure()
     {
-        if (OperatingSystem.IsWindows()) return;
         var script = Path.Combine(_root, "setup.sh");
         Executable.Write(script, "sleep 0.2\n(sleep 3) &\nkill -TERM $$\n");
         var log = new Lines();
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Loop(log, ("a", new CommandOptions { Run = script }), ("e", null)).SetUp(stop.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Loop(log, ("a", new CommandOptions { Run = script })).SetUp(stop.Token));
 
         Assert.DoesNotContain(log.Said, l => l.Level >= LogLevel.Warning);
     }
 
-    [Fact]
+    [FactOn("unix")]
     public async Task ASetupTheStopCancelsMidCommandLogsNoFailure()
     {
-        if (OperatingSystem.IsWindows()) return;
         var log = new Lines();
         using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
 

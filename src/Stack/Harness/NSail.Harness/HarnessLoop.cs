@@ -398,8 +398,8 @@ public sealed class HarnessLoop(
         using (var starting = CancellationTokenSource.CreateLinkedTokenSource(stop, lifetime.ApplicationStopping))
         {
             await SetUp(starting.Token);
+            await CheckBrowsers(starting.Token);
         }
-        await CheckBrowsers(stop);
 
         while (!stop.IsCancellationRequested)
         {

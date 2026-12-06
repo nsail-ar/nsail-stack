@@ -369,6 +369,31 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Equal(["screenshot", "--browser", "chromium"], run.Args.SkipWhile(a => a != "screenshot").Take(3));
     }
 
+    // A host's stop signals the whole unit: the launch dies of it (exit 143) as the stop arrives.
+    [Fact]
+    public async Task ALaunchTheHostsStopKillsIsCancelledAndFailsNoSlot()
+    {
+        Built(4);
+        using var stop = new CancellationTokenSource();
+        var check = new BrowserCheck(n => [Slot(n)], _ => Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string>()), () => "seat", _log)
+        {
+            LendNode = (_, _) => Task.CompletedTask,
+            Run = (file, args, dir, env, runAs, timeout, ct) =>
+            {
+                _runs.Add((file, args, dir, env, runAs, timeout, ct));
+                stop.Cancel();
+                return Task.FromResult(new ShellResult(143, "", false));
+            },
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => check.Check(4, stop.Token));
+
+        Assert.Single(_runs);
+        Assert.False(check.Failed(4));
+        Assert.Empty(_log.Errors);
+        Assert.Empty(_log.Warnings);
+    }
+
     [Theory]
     [InlineData("passed")]
     [InlineData("failed")]
