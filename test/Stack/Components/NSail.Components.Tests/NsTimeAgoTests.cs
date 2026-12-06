@@ -258,9 +258,9 @@ public sealed class NsTimeAgoTests : BunitContext, IAsyncLifetime
 
         Assert.Equal(("Components.NsTimeAgo.Minutes", 5), NsTimeAgo.Elapsed(civil, Noon.AddMinutes(5)));
 
-        var cut = Render("es", civil);
+        var whisper = WhisperUnder(CultureInfo.GetCultureInfo("es"), "es", civil);
 
-        Assert.Equal(civil, DateTime.Parse(cut.Find(".ns-whisper-host").GetAttribute("data-ns-whisper")!, Region("es")));
+        Assert.Equal(civil, DateTime.Parse(whisper, Region("es")));
     }
 
     // The region the control itself reads the moment in, reached through its own mapping rather

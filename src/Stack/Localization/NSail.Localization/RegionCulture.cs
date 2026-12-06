@@ -27,8 +27,8 @@ public static class RegionCulture
     }
 
     /// <summary>The culture a moment is written in as text: the ambient culture when it speaks the
-    /// app's language and carries date or time patterns the app set on it; otherwise
-    /// <see cref="For"/>.</summary>
+    /// app's language and its short date or time pattern differs from that culture's stock one;
+    /// otherwise <see cref="For"/>.</summary>
     // Text only, never a vendor Culture parameter: an app's ambient culture can be a fresh clone
     // per request, which is the reference churn For exists to avoid. The match is on the
     // two-letter language because an app sets its patterns on a neutral culture, and the Stack
