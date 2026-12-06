@@ -15,6 +15,8 @@ public sealed class StringManager(StringCatalog catalog, LanguageProvider langua
 {
     const string EntityArgument = "entity";
     const string InstantArgument = "at";
+    const string DatesArgument = "dates";
+    const string DatesSeparator = ", ";
 
     public string Translate(string key, string? fallback = null)
     {
@@ -48,7 +50,8 @@ public sealed class StringManager(StringCatalog catalog, LanguageProvider langua
     /// (the rule or field it is about), then "Problems.{Code}", then the message the sender
     /// already put in it. Named tokens ({max}, {to}) are filled from Arguments, so a
     /// translation may reorder them; the "entity" token is a KEY and resolves to the concept's
-    /// label before it is filled.</summary>
+    /// label before it is filled, "at" (an ISO instant) and "dates" (ISO dates) to the reader's
+    /// own date.</summary>
     public string Translate(Issue issue)
     {
         ArgumentNullException.ThrowIfNull(issue);
@@ -107,7 +110,9 @@ public sealed class StringManager(StringCatalog catalog, LanguageProvider langua
     // the type it was derived from lives in an assembly the browser never loads. A key with no
     // string in the catalog falls back to its last segment — the type's own name — so the worst
     // an untranslated concept can read is "Store", never "Products.Store". The "at" argument
-    // travels as ISO 8601 UTC and is read here on the reader's own clock and culture.
+    // travels as ISO 8601 UTC and is read here on the reader's own clock and culture; "dates"
+    // travels as ISO calendar dates joined by ", " and is written in the date field's short date.
+    // A value that does not read that way reaches the sentence as the wire carried it.
     IReadOnlyDictionary<string, string>? Concept(IReadOnlyDictionary<string, string>? arguments)
     {
         if (arguments is null)
@@ -120,7 +125,10 @@ public sealed class StringManager(StringCatalog catalog, LanguageProvider langua
         var hasInstant = arguments.TryGetValue(InstantArgument, out var instant)
             && DateTime.TryParseExact(instant, "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out moment);
 
-        if (!hasEntity && !hasInstant)
+        var days = default(string);
+        var hasDates = arguments.TryGetValue(DatesArgument, out var dates) && TryDates(dates, out days);
+
+        if (!hasEntity && !hasInstant && !hasDates)
         {
             return arguments;
         }
@@ -137,7 +145,40 @@ public sealed class StringManager(StringCatalog catalog, LanguageProvider langua
             localized[InstantArgument] = moment.ToLocalTime().ToString("g", RegionCulture.For(language));
         }
 
+        if (hasDates)
+        {
+            localized[DatesArgument] = days!;
+        }
+
         return localized;
+    }
+
+    bool TryDates(string? value, out string? days)
+    {
+        days = null;
+
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        var culture = RegionCulture.For(language);
+        var pattern = DateFormatSegments.Pattern(culture);
+        var parts = value.Split(DatesSeparator);
+        var written = new string[parts.Length];
+
+        for (var index = 0; index < parts.Length; index++)
+        {
+            if (!DateOnly.TryParseExact(parts[index], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+            {
+                return false;
+            }
+
+            written[index] = day.ToString(pattern, culture);
+        }
+
+        days = string.Join(DatesSeparator, written);
+        return true;
     }
 
     static string Fill(string text, IReadOnlyDictionary<string, string>? arguments)
