@@ -302,7 +302,29 @@ public sealed class NsRemoteImageTests : BunitContext
 
         JSInterop.Mode = JSRuntimeMode.Loose;
 
-        Services.AddSingleton<IHttpClientFactory>(new GatedClientFactory(gate.Task, slowEnded));
+        Services.AddSingleton<IHttpClientFactory>(new GatedClientFactory(async path =>
+        {
+            if (path.EndsWith("/slow"))
+            {
+                try
+                {
+                    await gate.Task;
+
+                    throw new TaskCanceledException("simulated timeout");
+                }
+                finally
+                {
+                    slowEnded.TrySetResult();
+                }
+            }
+
+            if (path.EndsWith("/fast"))
+            {
+                return SvgResponse("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><path d=\"M0 0h1v1z\"/></svg>");
+            }
+
+            throw new InvalidOperationException("unexpected url " + path);
+        }));
 
         var cut = Render<NsRemoteImage>(ps => ps.Add(p => p.Url, "/test/ns-remote-image/slow"));
 
@@ -322,40 +344,21 @@ public sealed class NsRemoteImageTests : BunitContext
         Assert.Contains("<svg", cut.Markup);
     }
 
-    sealed class GatedClientFactory(Task release, TaskCompletionSource slowEnded) : IHttpClientFactory
+    /// <summary>Answers each request by its path whenever the test's delegate does, so a test
+    /// can hold one probe open while the component moves on.</summary>
+    sealed class GatedClientFactory(Func<string, Task<HttpResponseMessage>> respond) : IHttpClientFactory
     {
-        sealed class Handler(Task release, TaskCompletionSource slowEnded) : HttpMessageHandler
+        sealed class Handler(Func<string, Task<HttpResponseMessage>> respond) : HttpMessageHandler
         {
-            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
-                var path = request.RequestUri!.AbsolutePath;
-
-                if (path.EndsWith("/slow"))
-                {
-                    try
-                    {
-                        await release;
-
-                        throw new TaskCanceledException("simulated timeout");
-                    }
-                    finally
-                    {
-                        slowEnded.TrySetResult();
-                    }
-                }
-
-                if (path.EndsWith("/fast"))
-                {
-                    return SvgResponse("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><path d=\"M0 0h1v1z\"/></svg>");
-                }
-
-                throw new InvalidOperationException("unexpected url " + path);
+                return respond(request.RequestUri!.AbsolutePath);
             }
         }
 
         public HttpClient CreateClient(string name)
         {
-            return new HttpClient(new Handler(release, slowEnded)) { BaseAddress = new Uri("http://localhost/") };
+            return new HttpClient(new Handler(respond)) { BaseAddress = new Uri("http://localhost/") };
         }
     }
 
@@ -464,21 +467,29 @@ public sealed class NsRemoteImageTests : BunitContext
         Assert.Equal("/logo", cut.Find("img").GetAttribute("src"));
         Assert.Equal("/logo-dark", cut.Find("source").GetAttribute("srcset"));
     }
+
     /// <summary>A server-rendered request disposes its scope before the renderer that holds
     /// the component, so the component's dispose runs against a provider that refuses every
-    /// resolution.</summary>
+    /// resolution -- and still lets go of the scheme it follows.</summary>
     [Fact]
     public async Task DisposesAfterItsScopeIsGone()
     {
-        Services.AddSingleton(new PageScheme());
+        var scheme = new PageScheme();
+        Services.AddSingleton(scheme);
 
         var cut = Render<NsRemoteImage>(ps => ps
             .Add(p => p.Url, "/logo")
             .Add(p => p.DarkUrl, "/logo-dark"));
 
+        var renders = cut.RenderCount;
+
         await Services.DisposeAsync();
 
         cut.Instance.Dispose();
+
+        scheme.Set(true);
+
+        Assert.Equal(renders, cut.RenderCount);
     }
 
     [Fact]
@@ -502,15 +513,25 @@ public sealed class NsRemoteImageTests : BunitContext
     }
 
     /// <summary>The probe's answer can arrive after the scope that asked for it is gone; what
-    /// follows the await reads the scheme again to decide what is shown.</summary>
+    /// follows the await reads the scheme to decide what is shown, and an SVG answer is then
+    /// fitted on the render it causes.</summary>
     [Fact]
     public async Task AProbeThatAnswersAfterItsScopeIsGoneDoesNotThrow()
     {
         var gate = new TaskCompletionSource();
         var answered = new TaskCompletionSource();
 
+        JSInterop.SetupVoid("nsapp.fitMark", _ => true);
+
         Services.AddSingleton(new PageScheme());
-        Services.AddSingleton<IHttpClientFactory>(new LateClientFactory(gate.Task, answered));
+        Services.AddSingleton<IHttpClientFactory>(new GatedClientFactory(async _ =>
+        {
+            await gate.Task;
+
+            answered.TrySetResult();
+
+            return SvgResponse("<svg viewBox=\"0 0 10 10\"><path d=\"M0 0h10v5H0z\"/></svg>");
+        }));
 
         var cut = Render<NsRemoteImage>(ps => ps
             .Add(p => p.Url, "/logo")
@@ -522,33 +543,17 @@ public sealed class NsRemoteImageTests : BunitContext
 
         await answered.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
-        // The handler has answered; only the component's continuation is left, and an absence
-        // has nothing to wait on, so this margin is a ceiling on that one hop.
+        // bUnit's waits resolve a logger from the disposed provider, so the test waits by time:
+        // the answer's render and the fit on the render after it are two hops, and an absence
+        // has nothing to wait on, so this margin is a ceiling on them.
         await Task.Delay(100);
 
         if (Renderer.UnhandledException.IsCompleted)
         {
             Assert.Fail((await Renderer.UnhandledException).ToString());
         }
-    }
 
-    sealed class LateClientFactory(Task release, TaskCompletionSource answered) : IHttpClientFactory
-    {
-        sealed class Handler(Task release, TaskCompletionSource answered) : HttpMessageHandler
-        {
-            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            {
-                await release;
-
-                answered.TrySetResult();
-
-                return RasterResponse();
-            }
-        }
-
-        public HttpClient CreateClient(string name)
-        {
-            return new HttpClient(new Handler(release, answered)) { BaseAddress = new Uri("http://localhost/") };
-        }
+        Assert.Contains("<svg", cut.Markup, StringComparison.Ordinal);
+        Assert.Single(JSInterop.Invocations["nsapp.fitMark"]);
     }
 }
