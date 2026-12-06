@@ -47,7 +47,8 @@ the method name; buttons without content from `Common.{As}`.
   `Translate(Issue)` resolves it before filling `{entity}`, falling back to the key's last segment
   (types.md). The `at` argument (ISO 8601 UTC) is rewritten the same way, to the reader's clock
   in `RegionCulture.ForMoments(Language)`'s pattern (the ambient culture's when it speaks the
-  app's language, else the region's); the argument's name is what triggers it.
+  app's language and carries patterns the app set on it, else the region's); the argument's name
+  is what triggers it.
   An entity a problem can name owes its bare key in `en` and `es`, and
   `ProblemEntityStringTests` (enforced in the products' repository) fails the build without it.
 - **A Mud component's accessible names are keys too.** A `Mud.<Key>` the wrapped components request

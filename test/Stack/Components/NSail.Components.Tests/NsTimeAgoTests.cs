@@ -166,6 +166,8 @@ public sealed class NsTimeAgoTests : BunitContext, IAsyncLifetime
     /// <summary>The exact moment rides the whisper attribute, in the OPERATOR's region pattern —
     /// day first for es-AR, month first for en-US — and never in the host machine's ambient
     /// culture: the app's language is a neutral two-letter code carrying no date pattern at all.
+    /// The ambient is the language's bare neutral culture, the one the Stack installs per request
+    /// and per job, so the runner's own culture decides nothing.
     /// The day is read off the runner's own clock rather than written out: a moment that says it
     /// is UTC is drawn in the reader's zone, so a runner east of Greenwich is already on the next
     /// day and what this pins is the pattern.</summary>
@@ -175,9 +177,8 @@ public sealed class NsTimeAgoTests : BunitContext, IAsyncLifetime
     public void TheExactMomentReadsInTheOperatorsRegion(string language, bool dayFirst)
     {
         var local = Noon.ToLocalTime();
-        var cut = Render(language, Noon);
 
-        var whisper = cut.Find(".ns-whisper-host").GetAttribute("data-ns-whisper")!;
+        var whisper = WhisperUnder(CultureInfo.GetCultureInfo(language), language, Noon);
 
         Assert.Equal(
             dayFirst ? local.Day : local.Month,
@@ -198,6 +199,21 @@ public sealed class NsTimeAgoTests : BunitContext, IAsyncLifetime
         var whisper = WhisperUnder(culture, "es", new DateTime(2026, 12, 4, 2, 52, 0, DateTimeKind.Unspecified));
 
         Assert.Equal("04/12/2026 02:52", whisper);
+    }
+
+    /// <summary>The bare neutral culture of the app's language, which the Stack sets as ambient on
+    /// every request and job, carries no pattern of the app's: the whisper is the region's own
+    /// shape, the one the date fields beside it write.</summary>
+    [Theory]
+    [InlineData("es")]
+    [InlineData("en")]
+    public void TheLanguagesBareCultureLeavesTheMomentInTheRegion(string language)
+    {
+        var at = new DateTime(2026, 12, 4, 14, 52, 0, DateTimeKind.Unspecified);
+
+        var whisper = WhisperUnder(CultureInfo.GetCultureInfo(language), language, at);
+
+        Assert.Equal(at.ToString("g", Region(language)), whisper);
     }
 
     /// <summary>A server installed in one language serving a reader in another writes the moment

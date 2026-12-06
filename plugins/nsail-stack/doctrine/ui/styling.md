@@ -438,9 +438,10 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   ([localization.md](localization.md)); `Missing` is the word for a moment that never happened,
   and nothing is drawn where the caller names none, an absent date not always being an alarm.
   The moment on the whisper is written in `RegionCulture.ForMoments`: the ambient culture when it
-  speaks the app's language, so the date and time patterns an app sets there print as on its
-  cells, and otherwise the operator's REGION pattern, never what a server in another language was
-  installed as. It is the long form of what is already on screen — the tooltip rule
+  speaks the app's language and carries date or time patterns the app set on it, so they print as
+  on its cells, and otherwise the operator's REGION pattern — the language's bare neutral culture
+  the Stack installs carries no region, and a server in another language was installed as nothing
+  the reader speaks. It is the long form of what is already on screen — the tooltip rule
   above, not an exception to it: **only an `At` that says it is UTC is moved into the reader's
   clock**, the house's reading of a kind ([exporting.md](../exporting.md)), because any other kind
   is already local or is a civil hour with no zone to it, and a half that moved it would whisper

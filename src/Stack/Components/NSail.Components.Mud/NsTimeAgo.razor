@@ -102,9 +102,9 @@ else if (Missing is { Length: > 0 })
         return Format is { Length: > 0 } format ? string.Format(culture, format, ago) : ago;
     }
 
-    // The ambient culture when it speaks the app's language, so the patterns an app sets on it
-    // print here as on its cells; otherwise the operator's region (RegionCulture.ForMoments),
-    // never whatever a server in another language was installed as.
+    // The patterns an app set on an ambient culture of its language, so they print here as on its
+    // cells; otherwise the operator's region (RegionCulture.ForMoments), never whatever a server
+    // in another language was installed as.
     // Only a moment that SAYS it is UTC moves into the reader's clock — the house's rule
     // (exporting.md, guarded the same way in Tables/TableColumn.cs): any other kind is already
     // local, or is a civil hour with no zone to it, which is how Elapsed reads it too. A bare
