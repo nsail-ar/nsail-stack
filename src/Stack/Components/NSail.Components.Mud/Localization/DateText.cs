@@ -26,14 +26,7 @@ static class DateText
     // moment a reader's browser is not the app's language.
     public static string Pattern(CultureInfo culture)
     {
-        var text = new StringBuilder();
-
-        foreach (var (token, length) in DateFormatSegments.Padded(culture))
-        {
-            text.Append(token, length);
-        }
-
-        return text.ToString();
+        return DateFormatSegments.Pattern(culture);
     }
 
     public static string Format(DateTime value, CultureInfo culture)

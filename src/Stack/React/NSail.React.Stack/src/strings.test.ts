@@ -32,6 +32,18 @@ describe("Strings", () => {
     expect(strings.issue({ code: "ConflictAt", message: "x", arguments: { at } })).toContain(expected);
   });
 
+  it("writes the dates argument in the reader's padded short date", () => {
+    const closed = (language: string, dates: string) => new Strings(language, { "Problems.ClosedOn": "closed on {dates}." }).issue({ code: "ClosedOn", message: "x", arguments: { dates } });
+
+    expect(closed("es", "2026-12-25")).toBe("closed on 25/12/2026.");
+    expect(closed("es", "2026-12-25, 2027-01-01")).toBe("closed on 25/12/2026, 01/01/2027.");
+    expect(closed("en", "2026-12-25, 2027-01-01")).toBe("closed on 12/25/2026, 01/01/2027.");
+    expect(closed("es", "soon")).toBe("closed on soon.");
+    expect(closed("es", "2026-12-25, soon")).toBe("closed on 2026-12-25, soon.");
+    expect(closed("es", "2026-02-30")).toBe("closed on 2026-02-30.");
+    expect(closed("es", "")).toBe("closed on .");
+  });
+
   it("renders a missing key as itself and an enum value by its key", () => {
     expect(strings.translate("Shop.Nowhere")).toBe("Shop.Nowhere");
     expect(strings.enumValue(defineEnum("Shop.Status", ["Open", "Shipped"]), "Open")).toBe("Abierto");

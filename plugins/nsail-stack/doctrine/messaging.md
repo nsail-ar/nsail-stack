@@ -720,11 +720,12 @@ business rules.
   - **The numbers its sentence names travel with it**: `Arguments` ({`from`}, {`to`}) fills
     the catalog's tokens from the same bound the attribute refuses by, so moving a bound
     needs no second edit. Every problem argument is culture-neutral (invariant numbers, ISO
-    8601 dates and instants). The client localizes two by name — `entity` (a concept key) and
+    8601 dates and instants). The client localizes three by name — `entity` (a concept key),
     `at` (an instant, on the reader's clock in `RegionCulture.ForMoments`' shape —
-    [localization.md](ui/localization.md)); every other argument
-    reaches the sentence as the wire carries it, so name an instant `at` and write the catalog
-    sentence for the rest knowing the number is invariant.
+    [localization.md](ui/localization.md)) and `dates` (one ISO date or several joined by
+    `", "`, in the date field's padded short date); every other argument reaches the sentence
+    as the wire carries it, so name an instant `at`, calendar dates `dates`, and write the
+    catalog sentence for the rest knowing the number is invariant.
   - **Every declared code has its sentence in every language**: `CodedValidationStringTests`
     (`NSail.Architecture.Tests`, enforced in the products' repository) sweeps the tree's declarations, not its attribute types — a
     code may be derived from the attribute's argument. The Stack's own copy,

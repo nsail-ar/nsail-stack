@@ -99,7 +99,9 @@ register it as a singleton to add texts from somewhere other than embedded files
 **Key shapes.** `StringManager` resolves, besides plain keys: enums as `{Area}.{Enum}.{Value}`;
 issues as `Problems.{Code}.{Source}`, then `Problems.{Code}`, then the issue's own message, with
 named tokens such as `{max}` filled from its arguments (an `entity` argument is a key and is
-translated first); problems' titles as `Problems.{Code}.Title`.
+translated first, an `at` instant is written on the reader's clock in
+`RegionCulture.ForMoments`' pattern, and `dates` ISO dates in the padded short date of the
+language's region); problems' titles as `Problems.{Code}.Title`.
 
 ## How it fits
 
