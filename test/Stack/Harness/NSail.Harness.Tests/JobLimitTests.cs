@@ -16,6 +16,7 @@ using NSail.Harness.Lanes;
 using NSail.Harness.Locks;
 using NSail.Harness.Planning;
 using NSail.Harness.Watching;
+using NSail.Harness.Workers;
 
 namespace NSail.Harness.Tests;
 
@@ -603,6 +604,36 @@ public sealed class JobLimitTests : IDisposable
 
         Assert.Equal(HarnessLoop.StoppedResult, record.Result);
         Assert.Equal(new[] { Story }, _locks.Released);
+    }
+
+    // A QA walk's hold is the story's backoff, a quiet ending's included: the planner takes it again at the hold, not sooner nor at the next cut.
+    [Fact]
+    public async Task AQaWalksHoldIsWhenItsStoryIsTakenAgain()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var item = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+        var backoff = (ConcurrentDictionary<string, DateTimeOffset>)typeof(HarnessLoop).GetField("_backoff", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(_loop)!;
+        var hold = DateTimeOffset.UtcNow.AddHours(20);
+
+        await Sail(new Answers(item, new JobOutcome("held by a doubt", Idle: true, HeldUntil: hold)));
+
+        Assert.True(_loop.BackedOff(item));
+        Assert.Equal(hold, backoff["#7"]);
+
+        await Sail(new Answers(item, new JobOutcome("walked: Doubt", Event: "Doubt", Report: "Meta has not answered.", HeldUntil: hold.AddHours(1))));
+
+        Assert.Equal(hold.AddHours(1), backoff["#7"]);
+        Assert.Contains(_board.Cards[7].Comments, c => c.Body.Contains(WorkerTypes.QaDoubtMarker, StringComparison.Ordinal));
+    }
+
+    sealed class Answers(WorkItem item, JobOutcome outcome) : IJob
+    {
+        public WorkItem Item => item;
+
+        public Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
+        {
+            return Task.FromResult(outcome);
+        }
     }
 
     ConcurrentDictionary<string, RunningJob> Running()

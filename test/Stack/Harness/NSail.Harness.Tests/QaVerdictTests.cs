@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Harness.Board;
 using NSail.Harness.Jobs;
 using NSail.Harness.Workers;
 
@@ -86,5 +87,77 @@ public class QaVerdictTests
         Assert.Contains(test["DoubtAgain"], a => a.AddLabel == Labels.Stalled);
         Assert.DoesNotContain(test["DoubtAgain"], a => a.MoveTo is not null);
         Assert.Contains("DoubtAgain", WorkerTypes.All["Test"].Events);
+    }
+    static readonly DateTimeOffset Now = new(2026, 12, 6, 3, 15, 0, TimeSpan.Zero);
+    static readonly TimeSpan Cap = TimeSpan.FromHours(new HarnessOptions().DoubtHoldHours);
+    const string Meta = "VERDICT: doubt\nUntil: 2026-12-07T02:19:00Z — Meta's review of the payment-link template (sent 2026-12-06T02:19Z)\nEnviada como …";
+
+    // The horizon is the line right under the verdict, an instant with its offset; anything else is a plain doubt.
+    [Theory]
+    [InlineData(Meta, "2026-12-07T02:19:00Z")]
+    [InlineData("VERDICT: doubt\r\nUntil: 2026-12-07T02:19Z\r\n", "2026-12-07T02:19:00Z")]
+    [InlineData("VERDICT: doubt\nUntil: 2026-12-06T23:19:00-03:00 — the notice goes out", "2026-12-07T02:19:00Z")]
+    [InlineData("VERDICT: doubt\nUntil: 2026-12-07T02:19:00", null)]
+    [InlineData("VERDICT: doubt\nUntil: tomorrow", null)]
+    [InlineData("VERDICT: doubt\nUntil: 2026-13-07T02:19:00Z", null)]
+    [InlineData("VERDICT: doubt\n\nUntil: 2026-12-07T02:19:00Z", null)]
+    [InlineData("VERDICT: doubt\nThe tenant is down.", null)]
+    [InlineData("Until: 2026-12-07T02:19:00Z", null)]
+    public void ADoubtsHorizonIsTheUntilLineRightUnderItsVerdict(string text, string? until)
+    {
+        Assert.Equal(until is null ? null : DateTimeOffset.Parse(until, System.Globalization.CultureInfo.InvariantCulture), QaJob.Until(text));
+    }
+
+    [Fact]
+    public void ADoubtThatNamesItsHorizonHoldsTheStoryUntilThenAndItsCommentSaysUntilWhen()
+    {
+        var (evt, report) = QaJob.Verdict(Meta);
+
+        var (judged, said, hold) = QaJob.Doubted(Meta, report, [], Now, Cap, new HarnessTexts().DoubtHold);
+
+        Assert.Equal("Doubt", evt);
+        Assert.Equal("Doubt", judged);
+        Assert.Equal(new DateTimeOffset(2026, 12, 7, 2, 19, 0, TimeSpan.Zero), hold);
+        var comment = new StoryComment(Now, JobEvents.Said(WorkerTypes.All["Test"].Defaults["Doubt"][0].Comment!, "— QA", said), "harness");
+        Assert.Contains("2026-12-07 02:19 UTC", comment.Body, StringComparison.Ordinal);
+        Assert.Contains("Meta's review", comment.Body, StringComparison.Ordinal);
+        Assert.Equal(hold, QaJob.HoldOf(comment, Cap));
+        Assert.True(new Markers("qa").Says(comment, WorkerTypes.QaDoubtMarker, "harness"));
+    }
+
+    // A walker's horizon past the cap holds only to the cap, whether this harness reads its verdict or another reads its comment.
+    [Fact]
+    public void AHorizonFurtherThanTheCapHoldsOnlyToTheCap()
+    {
+        Assert.InRange(Cap, TimeSpan.FromHours(24), TimeSpan.FromHours(48));
+
+        var (_, _, hold) = QaJob.Doubted("VERDICT: doubt\nUntil: 2026-12-20T00:00:00Z", "", [], Now, Cap, "{until}");
+        Assert.Equal(Now + Cap, hold);
+
+        var forged = new StoryComment(Now, $"QA no pudo caminarla.\n{WorkerTypes.QaHoldMarker(Now.AddDays(30))}\n{WorkerTypes.QaDoubtMarker}", "harness");
+        Assert.Equal(Now + Cap, QaJob.HoldOf(forged, Cap));
+        Assert.Null(QaJob.Hold(Now.AddMinutes(-1), Now, Cap));
+    }
+
+    // A known wait is no wall: a doubt with a horizon is not the second over plain ones. A wait that
+    // outlived its horizon is: any doubt after a hold passed is the second. Two plain doubts still are.
+    [Fact]
+    public void AHorizonDoubtIsNotTheSecondAndAnyDoubtAfterItsHoldPassedIs()
+    {
+        var plain = new QaJob.SaidDoubt(Now.AddMinutes(-8), null);
+        var passed = new QaJob.SaidDoubt(Now.AddDays(-1), Now.AddMinutes(-1));
+        const string Plain = "VERDICT: doubt\nThe tenant is down.";
+        const string Unread = "VERDICT: doubt\nUntil: when Meta answers";
+        const string Again = "VERDICT: doubt\nUntil: 2026-12-07T10:00:00Z";
+
+        Assert.Equal("Doubt", QaJob.Doubted(Meta, "", [plain], Now, Cap, "{until}").Event);
+        Assert.Equal("DoubtAgain", QaJob.Doubted(Plain, "", [plain], Now, Cap, "{until}").Event);
+        Assert.Equal("DoubtAgain", QaJob.Doubted(Unread, "", [plain], Now, Cap, "{until}").Event);
+        Assert.Equal("Doubt", QaJob.Doubted(Plain, "", [], Now, Cap, "{until}").Event);
+        Assert.Null(QaJob.Doubted(Plain, "", [], Now, Cap, "{until}").Hold);
+
+        var wall = QaJob.Doubted(Again, "the review is still pending", [passed], Now, Cap, "{until}");
+        Assert.Equal(("DoubtAgain", "the review is still pending", (DateTimeOffset?)null), wall);
+        Assert.Equal("DoubtAgain", QaJob.Doubted(Plain, "", [passed], Now, Cap, "{until}").Event);
     }
 }

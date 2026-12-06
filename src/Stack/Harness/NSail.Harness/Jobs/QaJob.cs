@@ -487,12 +487,16 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     // A doubt with its horizon still ahead holds the story and says until when, beside the marker every harness reads.
     async Task<(string Event, string Report, DateTimeOffset? Hold)> Doubted(int n, string text, string report, CancellationToken ct)
     {
-        var now = DateTimeOffset.UtcNow;
-        var hold = Hold(Until(text), now, Cap);
-        if (Again(await Doubts(n, ct), hold is not null, now)) return ("DoubtAgain", report, null);
+        return Doubted(text, report, await Doubts(n, ct), DateTimeOffset.UtcNow, Cap, ctx.Texts.DoubtHold);
+    }
+
+    internal static (string Event, string Report, DateTimeOffset? Hold) Doubted(string text, string report, IEnumerable<SaidDoubt> earlier, DateTimeOffset now, TimeSpan cap, string says)
+    {
+        var hold = Hold(Until(text), now, cap);
+        if (Again(earlier, hold is not null, now)) return ("DoubtAgain", report, null);
         if (hold is not { } h) return ("Doubt", report, null);
-        var says = HarnessTexts.Fill(ctx.Texts.DoubtHold, ("until", $"{h.UtcDateTime:yyyy-MM-dd HH:mm}"));
-        return ("Doubt", $"{says}\n\n{report}\n{WorkerTypes.QaHoldMarker(h)}", h);
+        var held = HarnessTexts.Fill(says, ("until", $"{h.UtcDateTime:yyyy-MM-dd HH:mm}"));
+        return ("Doubt", $"{held}\n\n{report}\n{WorkerTypes.QaHoldMarker(h)}", h);
     }
 
     static string Instant(DateTimeOffset at)
