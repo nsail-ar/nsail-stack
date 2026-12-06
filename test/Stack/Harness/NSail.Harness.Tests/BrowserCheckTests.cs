@@ -57,6 +57,9 @@ public sealed class BrowserCheckTests : IDisposable
     // What the launch throws instead of answering, after it wrote its capture.
     Exception? _throws;
 
+    // What happens while the launch runs, before it answers.
+    Action? _during;
+
     // The launch writes its capture where it was told, as Playwright's CLI does, whatever it answers next.
     BrowserCheck Check()
     {
@@ -68,6 +71,7 @@ public sealed class BrowserCheckTests : IDisposable
                 if (Installing(args)) return Task.FromResult(_installs.TryDequeue(out var installed) ? installed : new ShellResult(0, "", false));
                 File.WriteAllBytes(args[^1], []);
                 if (_throws is { } e) throw e;
+                _during?.Invoke();
                 return Task.FromResult(_answers.Dequeue());
             },
         };
@@ -375,16 +379,9 @@ public sealed class BrowserCheckTests : IDisposable
     {
         Built(4);
         using var stop = new CancellationTokenSource();
-        var check = new BrowserCheck(n => [Slot(n)], _ => Task.FromResult<IDictionary<string, string>>(new Dictionary<string, string>()), () => "seat", _log)
-        {
-            LendNode = (_, _) => Task.CompletedTask,
-            Run = (file, args, dir, env, runAs, timeout, ct) =>
-            {
-                _runs.Add((file, args, dir, env, runAs, timeout, ct));
-                stop.Cancel();
-                return Task.FromResult(new ShellResult(143, "", false));
-            },
-        };
+        _answers.Enqueue(new ShellResult(143, "", false));
+        _during = stop.Cancel;
+        var check = Check();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => check.Check(4, stop.Token));
 
