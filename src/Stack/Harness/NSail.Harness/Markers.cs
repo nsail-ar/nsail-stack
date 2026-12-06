@@ -61,6 +61,10 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // What a dead voyage's comment on the story carries, so the next one can count them.
     public const string Voyage = "<!-- harness:voyage -->";
 
+    // Beside the voyage marker on the comment that stalls a story for its dead voyages: the voyages
+    // before it are spent, whichever harness reads them and however late its read of the lift is.
+    public const string DeadStalled = "<!-- harness:dead-stalled -->";
+
     // Beside the voyage marker: when the voyage started, so a push before it forgives nothing (DevJob.Count).
     public static string VoyageFrom(DateTimeOffset at)
     {
@@ -98,7 +102,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     static readonly Regex FixLine = new(@"^<!-- harness:fix ([0-9a-f]{40}(?:\|[0-9a-f]{40})*) -->[ \t]*\r?$", RegexOptions.Multiline);
 
     // The markers the harness writes on a story's thread, which a seat's words never carry.
-    static readonly Regex AnyStoryMarker = new(@"<!--\s*harness:(fix|main-red|voyage-from)[^>]*-->");
+    static readonly Regex AnyStoryMarker = new(@"<!--\s*harness:(fix|main-red|voyage-from|dead-stalled)[^>]*-->");
 
     public static string Fix(IEnumerable<string> shas)
     {

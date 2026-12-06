@@ -1023,6 +1023,126 @@ public class DevJobRunTests : IDisposable
         Assert.All(board.Cards[1].Comments, c => Assert.Contains(new HarnessTexts().NextDeadStalls, c.Body));
     }
 
+    // Two deaths stall a story once: a second harness that takes it on a read from before the stamp
+    // neither stamps nor says it again.
+    [Fact]
+    public async Task TwoDeadVoyagesStallTheStoryOnceWhicheverHarnessReadsThemAfter()
+    {
+        await Seed();
+        var board = Board();
+        var dies = new Acting(_ => Task.CompletedTask, file: null, exit: 1);
+
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+        var stalled = await Run(dies, board, new Lines());
+        var again = await Run(dies, board, new Lines());
+
+        Assert.Equal("two dead voyages — stalled", stalled.Summary);
+        Assert.Equal("already stalled — the analysis's", again.Summary);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("Two dead voyages in a row"));
+        Assert.Equal(3, board.Cards[1].Comments.Count);
+    }
+
+    // The analysis clears `stalled` and the next voyage sails, though the lift's read has not caught up
+    // with the clear (MemoryBoard records no lift on a removed label); two new deaths stall it again, once.
+    [Fact]
+    public async Task TheDeathsBeforeAClearedStallDoNotStallTheStoryAgainAndTwoNewOnesDo()
+    {
+        await Seed();
+        var board = Board();
+        var dies = new Acting(_ => Task.CompletedTask, file: null, exit: 1);
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+
+        await board.RemoveLabel(1, Labels.Stalled);
+        var cleared = await Run(dies, board, new Lines());
+        var second = await Run(dies, board, new Lines());
+        var stalled = await Run(dies, board, new Lines());
+
+        Assert.Equal("dead voyage (exit 1)", cleared.Summary);
+        Assert.Equal("dead voyage (exit 1)", second.Summary);
+        Assert.Equal("two dead voyages — stalled", stalled.Summary);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        var comments = board.Cards[1].Comments.Select(c => c.Body).ToList();
+        Assert.Equal(6, comments.Count);
+        Assert.Contains(new HarnessTexts().NextDeadStalls, comments[3]);
+        Assert.Contains(new HarnessTexts().ThisDeadStalls, comments[4]);
+        Assert.Equal(2, comments.Count(c => c.Contains("Two dead voyages in a row")));
+    }
+
+    // A harness whose label read predates another's stamp, and whose thread read follows it, lets the
+    // story go: it neither sails a third voyage nor stamps it again.
+    [Fact]
+    public async Task AStampLandingBetweenTheLabelReadAndTheThreadReadHoldsTheStory()
+    {
+        await Seed();
+        var board = Board();
+        var dies = new Acting(_ => Task.CompletedTask, file: null, exit: 1);
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+
+        board.Cards[1].Stage = Stages.Ready;
+        board.NextLabels = board.Cards[1].Labels.Where(l => l != Labels.Stalled).ToHashSet();
+        var again = await Run(dies, board, new Lines());
+
+        Assert.Equal("already stalled — the analysis's", again.Summary);
+        Assert.Equal(Stages.Ready, board.Cards[1].Stage);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("Two dead voyages in a row"));
+        Assert.Equal(3, board.Cards[1].Comments.Count);
+    }
+
+    // A thread stalled before the stall's comment carried its marker: the label bounds the deaths, its
+    // notice is no voyage, and the voyage after the clear sails as a first death.
+    [Fact]
+    public async Task AStallSaidWithoutItsMarkerStillSpendsTheDeathsBeforeIt()
+    {
+        await Seed();
+        var board = Board();
+        var dies = new Acting(_ => Task.CompletedTask, file: null, exit: 1);
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+        await board.AddLabels(1, Labels.Stalled);
+        await board.Comment(1, $"Two dead voyages in a row. — Gru\n{Markers.Voyage}");
+
+        await board.RemoveLabel(1, Labels.Stalled);
+        var cleared = await Run(dies, board, new Lines());
+
+        Assert.Equal("dead voyage (exit 1)", cleared.Summary);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Contains(new HarnessTexts().NextDeadStalls, board.Cards[1].Comments[^1].Body);
+    }
+
+    // The code host dates a label and the comment after it to the second: a notice in the label's own
+    // second still says the story was stalled for its deaths, so a stale label read holds it.
+    [Fact]
+    public async Task ANoticeInItsLabelsSecondStillHoldsTheStory()
+    {
+        await Seed();
+        var board = Board();
+        var dies = new Acting(_ => Task.CompletedTask, file: null, exit: 1);
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+        await board.AddLabels(1, Labels.Stalled);
+        await board.Comment(1, $"Two dead voyages in a row. — Gru\n{Markers.Voyage}");
+        board.Labeled[(1, Labels.Stalled)] = board.Cards[1].Comments[^1].At;
+
+        board.NextLabels = board.Cards[1].Labels.Where(l => l != Labels.Stalled).ToHashSet();
+        var again = await Run(dies, board, new Lines());
+
+        Assert.Equal("already stalled — the analysis's", again.Summary);
+        Assert.Equal(3, board.Cards[1].Comments.Count);
+    }
+
+    // A seat's words cannot spend the deaths before them.
+    [Fact]
+    public void ASeatsWordsCarryNoStallMarker()
+    {
+        Assert.DoesNotContain("harness:dead-stalled", Markers.StripStory($"Done.\n{Markers.DeadStalled}\n<!--harness:dead-stalled -->"));
+    }
+
     // The PR's thread as the gate left it, and the statuses a round sets on its head.
     sealed class GatedRepository(string remote) : FileRepository(remote)
     {
