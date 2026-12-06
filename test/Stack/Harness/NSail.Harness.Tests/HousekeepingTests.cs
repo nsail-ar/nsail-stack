@@ -90,11 +90,16 @@ public sealed class HousekeepingTests : IDisposable
 
     HarnessLoop Loop(params (string Name, CommandOptions? Setup)[] workers)
     {
+        return Loop(NullLogger<HarnessLoop>.Instance, workers);
+    }
+
+    HarnessLoop Loop(ILogger<HarnessLoop> log, params (string Name, CommandOptions? Setup)[] workers)
+    {
         var options = new HarnessOptions { WorkRoot = Path.Combine(_root, "work"), Seats = { ["qa"] = new AgentOptions { Prompt = "walk" } } };
         foreach (var (name, setup) in workers) options.Workers[name] = new WorkerOptions { Type = "Test", Seat = "qa", Setup = setup };
         return new HarnessLoop(null!, null!, null!, null!, new JobHistory(Path.Combine(_root, "history")), null!, null!, null!, null!,
             Options.Create(options), null!, new HarnessMetrics(), new WatchState(null),
-            new HarnessState(Path.Combine(_root, "state")), NullLogger<HarnessLoop>.Instance);
+            new HarnessState(Path.Combine(_root, "state")), log);
     }
 
     [Fact]
@@ -108,5 +113,63 @@ public sealed class HousekeepingTests : IDisposable
 
         Assert.Equal(["b", "c", "d"], held.Order());
         Assert.Empty(await Loop(("a", works), ("e", null)).SetUp());
+    }
+
+    // A host's stop (systemd's SIGTERM to the whole unit) reaches the Setup's process as it reaches the
+    // harness: the command dies of it, often before the harness's own token is cancelled.
+    [Fact]
+    public async Task ASetupTheHostsStopKillsIsNoFailure()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var script = Path.Combine(_root, "setup.sh");
+        Executable.Write(script, "sleep 0.2\n(sleep 3) &\nkill -TERM $$\n");
+        var log = new Lines();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Loop(log, ("a", new CommandOptions { Run = script }), ("e", null)).SetUp(stop.Token));
+
+        Assert.DoesNotContain(log.Said, l => l.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task ASetupTheStopCancelsMidCommandLogsNoFailure()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var log = new Lines();
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Loop(log, ("a", new CommandOptions { Run = "sleep", Args = ["30"] })).SetUp(stop.Token));
+
+        Assert.DoesNotContain(log.Said, l => l.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task ASetupThatSucceedsSaysSoAndHoldsNoWorker()
+    {
+        var log = new Lines();
+
+        Assert.Empty(await Loop(log, ("a", new CommandOptions { Run = "dotnet", Args = ["--version"] })).SetUp());
+
+        Assert.Contains(log.Said, l => l.Level == LogLevel.Information && l.Text.StartsWith("setup of a done", StringComparison.Ordinal));
+    }
+
+    sealed class Lines : ILogger<HarnessLoop>
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<(LogLevel Level, string Text)> Said { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
+
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Said.Enqueue((logLevel, formatter(state, exception)));
+        }
     }
 }

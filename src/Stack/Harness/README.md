@@ -377,7 +377,8 @@ the files it leaves.
     its jobs need on the machine and no checkout carries (a Test's browser, which the machine's own
     cache cleaning may collect). Workers naming the same command share one run. One that fails or
     outlasts `HarnessLoop.SetupTimeout` logs an error and its workers are planned as workers whose
-    `When` does not hold, until the next start; every other worker goes on.
+    `When` does not hold, until the next start; every other worker goes on. One the host's stop ends
+    (its signal reaches the command too, which may die of it first: exit 143) is cancelled, not failed.
     A reading not taken yet (no CPU samples, no quota read since its reset) stops no worker.
   - `Seats` (signature, model, `Prompt` or `PromptFile`) and `Conditions` (named Whens: a crew's
     `db-up` the test database answering, `quota-5h`/`quota-week` the agent's quota walls).

@@ -394,7 +394,11 @@ public sealed class HarnessLoop(
             o.Machine, o.Mode, o.Agents, o.Builds, o.Browsers, o.Gate ? "on" : "off", o.WorkRoot);
         log.LogInformation("workers: {Workers}", string.Join(", ", _workers.Select(w => w.Name)));
         stats.Begun(Version(), DateTimeOffset.UtcNow);
-        await SetUp(stop);
+        // The host's stopping signal comes before this service's stop token.
+        using (var starting = CancellationTokenSource.CreateLinkedTokenSource(stop, lifetime.ApplicationStopping))
+        {
+            await SetUp(starting.Token);
+        }
         await CheckBrowsers(stop);
 
         while (!stop.IsCancellationRequested)
@@ -1262,7 +1266,8 @@ public sealed class HarnessLoop(
 
     // Whether a worker may start this pass: every condition of its When, and of each named one it uses.
     // Each worker's Setup, a command once however many workers name it. A failure is the worker's
-    // alone: until the next start it is planned as a worker whose When does not hold.
+    // alone: until the next start it is planned as a worker whose When does not hold. One the stop
+    // ends is cancelled, never failed.
     internal async Task<IReadOnlyCollection<string>> SetUp(CancellationToken ct = default)
     {
         var o = options.Value;
@@ -1275,6 +1280,9 @@ public sealed class HarnessLoop(
                 Directory.CreateDirectory(o.WorkRoot);
                 var (file, args) = Commands.Line(command, [], o.Bash, o.PowerShell);
                 var r = await Shell.Run(file, args, o.WorkRoot, timeout: SetupTimeout, ct: ct);
+                // A host's stop signals the whole unit at once: the command can die of it (exit 143)
+                // before the token is cancelled, and that is the stop's, not a failed setup.
+                ct.ThrowIfCancellationRequested();
                 var said = r.Output.Trim();
                 failure = r.TimedOut ? "timed out" : r.ExitCode != 0 ? $"exit {r.ExitCode}: {said[^Math.Min(said.Length, 2000)..]}" : null;
             }
