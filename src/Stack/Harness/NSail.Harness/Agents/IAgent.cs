@@ -14,8 +14,8 @@ public interface IAgent
     string? RunsAs => null;
 
     // What a script that drives this agent itself needs in its environment (its binary, its
-    // credentials, a configuration folder of its own under this name).
-    IReadOnlyDictionary<string, string> ScriptEnvironment(string name);
+    // credentials, a configuration folder of its own under this name, trusting the workspace it runs in).
+    Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct);
 
     // Whether such a script's output says it died on the account's usage wall, and until when.
     (bool Refused, DateTimeOffset? Until) Quota(string output);

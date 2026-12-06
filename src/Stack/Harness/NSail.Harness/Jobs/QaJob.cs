@@ -439,7 +439,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         env["PW"] = Path.Combine(root, $"tools-{slot}");
         env["PORT"] = (9222 + slot).ToString(CultureInfo.InvariantCulture);
         env["RUN"] = $"{ctx.Options.PublicUrl} — log {Path.GetFileName(logPath)} on {ctx.Options.Machine}";
-        foreach (var (name, value) in ctx.Agent.ScriptEnvironment($"qa-{slot}")) env[name] = value;
+        foreach (var (name, value) in await ctx.Agent.ScriptEnvironment($"qa-{slot}", dir, ct)) env[name] = value;
 
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
         await w.WriteLineAsync($"== {Item} on {ctx.Options.Machine} slot {slot}");
