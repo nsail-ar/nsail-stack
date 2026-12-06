@@ -65,7 +65,6 @@
     bool _transient;
     string? _fitted;
     ElementReference _box;
-    PageScheme? _scheme;
 
     /// <summary>A well-known route this component fetches and decides by content type --
     /// never an app- or kit-specific default, so Stack names no URL of its own. An SVG
@@ -104,11 +103,25 @@
     [Parameter]
     public NsAs As { get; set; } = NsAs.Inline;
 
+    // Resolved once in OnInitialized, while the scope is alive: a server-rendered request
+    // disposes its scope before the renderer, so Dispose, a probe resuming after it and the
+    // fit on the render that probe causes all find a provider that refuses every resolution.
+    PageScheme? _scheme;
+
+    // Asked from the service provider rather than injected: the prerendering host has no
+    // HTTP transport of its own -- it is the origin -- and a required injection would fail
+    // the whole page there, on a component whose <img> path never needed one.
+    IHttpClientFactory? _clients;
+
+    IJSRuntime? _js;
+
     string? Shown => _scheme?.Dark == true && DarkUrl is not null ? DarkUrl : Url;
 
     protected override void OnInitialized()
     {
         _scheme = Services.GetService<PageScheme>();
+        _clients = Services.GetService<IHttpClientFactory>();
+        _js = Services.GetService<IJSRuntime>();
 
         if (_scheme is { } scheme)
         {
@@ -156,10 +169,7 @@
             return;
         }
 
-        // Asked from the service provider rather than injected: the prerendering host has no
-        // HTTP transport of its own -- it is the origin -- and a required injection would fail
-        // the whole page there, on a component whose <img> path never needed one.
-        if (Contents.ContainsKey(url) || Services.GetService<IHttpClientFactory>() is not { } clients)
+        if (Contents.ContainsKey(url) || _clients is not { } clients)
         {
             _probed = url;
 
@@ -208,7 +218,7 @@
             return;
         }
 
-        if (Services.GetService<IJSRuntime>() is not { } js)
+        if (_js is not { } js)
         {
             return;
         }
