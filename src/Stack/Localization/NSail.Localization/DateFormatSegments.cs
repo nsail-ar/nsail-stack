@@ -21,8 +21,23 @@ public static class DateFormatSegments
     {
         ArgumentNullException.ThrowIfNull(culture);
 
-        var pattern = culture.DateTimeFormat.ShortDatePattern;
+        return Segments(culture.DateTimeFormat.ShortDatePattern);
+    }
 
+    public static string Pattern(CultureInfo culture)
+    {
+        var text = new StringBuilder();
+
+        foreach (var (token, length) in Padded(culture))
+        {
+            text.Append(token, length);
+        }
+
+        return text.ToString();
+    }
+
+    private static IEnumerable<(char Token, int Length)> Segments(string pattern)
+    {
         for (var index = 0; index < pattern.Length;)
         {
             var token = pattern[index];
@@ -43,17 +58,5 @@ public static class DateFormatSegments
 
             index += run;
         }
-    }
-
-    public static string Pattern(CultureInfo culture)
-    {
-        var text = new StringBuilder();
-
-        foreach (var (token, length) in Padded(culture))
-        {
-            text.Append(token, length);
-        }
-
-        return text.ToString();
     }
 }
