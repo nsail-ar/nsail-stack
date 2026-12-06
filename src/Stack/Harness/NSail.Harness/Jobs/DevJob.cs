@@ -64,9 +64,10 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             }
         }
 
-        // A story another harness stalled for these deaths on a read this pass missed is the analysis's.
-        var (tries, stamped) = await DeadRun(n, ct);
-        if (stamped && labels.Contains(Labels.Stalled))
+        // A story another harness stalled for these deaths is the analysis's. The labels are read again
+        // after the thread: the stamp labels before it says, and the read above may predate both.
+        var (tries, stamped) = await DeadVoyages(n, ct);
+        if ((stamped || tries >= 2) && (await board.Labels(n, ct)).Contains(Labels.Stalled))
         {
             await board.RemoveLabel(n, Labels.Claimed);
             return new JobOutcome("already stalled — the analysis's", Idle: true);
@@ -524,7 +525,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         // What follows a dead voyage, as the count will read it once this one's comment is on the story.
         async Task<string> Next()
         {
-            return await DeadVoyages(n, ct, (claimedAt, DateTimeOffset.UtcNow)) >= 2 ? ctx.Texts.ThisDeadStalls : ctx.Texts.NextDeadStalls;
+            return (await DeadVoyages(n, ct, (claimedAt, DateTimeOffset.UtcNow))).Tries >= 2 ? ctx.Texts.ThisDeadStalls : ctx.Texts.NextDeadStalls;
         }
 
         if (Out("wall.md") is { Length: > 0 } wall)
@@ -652,28 +653,25 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         return (await repo.PrsOf(n, "merged", ct)).Any(p => since is null || p.MergedAt >= since);
     }
 
-    // Dead voyages in a row since a hand last lifted a hold or a harness stalled the story for the ones
-    // before, with `also` (a voyage ending now) after them. The stall is read from the thread, not from
-    // the lift: the events a lift is read from lag the clear that follows the stall.
-    async Task<int> DeadVoyages(int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
-    {
-        return (await DeadRun(n, ct, also)).Tries;
-    }
-
-    // The dead voyages' count, and whether a harness stalled the story for its deaths since the last lift.
-    async Task<(int Tries, bool Stamped)> DeadRun(int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
+    // Dead voyages in a row since a hand last lifted a hold or the story was stalled, with `also` (a
+    // voyage ending now) after them, and whether it was stalled for dead voyages since the lift. The stall
+    // is read from its label and its comment, not from the lift: the events a lift is read from lag the
+    // clear that follows the stall. A stall said before its comment carried `DeadStalled` is known by its
+    // notice, which is no voyage: after the label, only that notice does not say when its voyage started.
+    async Task<(int Tries, bool Stamped)> DeadVoyages(int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
     {
         var lift = await ctx.Board.LastLift(n, Labels.Lifts, ct);
+        var labeled = (await ctx.Board.LabeledAt(n, [Labels.Stalled], ct)).TryGetValue(Labels.Stalled, out var at) && (lift is null || at > lift) ? at : (DateTimeOffset?)null;
         var login = await ctx.Repo.Login(ct);
         var thread = (await ctx.Board.Comments(n, ct)).Where(c => lift is null || c.At > lift).OrderBy(c => c.At).ToList();
-        var stall = thread.FindLastIndex(c => ctx.Markers.Says(c, Markers.DeadStalled, login));
-        var since = stall < 0 ? lift : thread[stall].At;
-        var said = thread.Skip(stall + 1)
-            .Where(c => ctx.Markers.Says(c, Markers.Voyage, login))
-            .Select(c => (From: ctx.Markers.VoyageFromOf(c, login), c.At)).ToList();
+        var stall = thread.LastOrDefault(c => ctx.Markers.Says(c, Markers.DeadStalled, login))?.At;
+        var voyages = thread.Where(c => ctx.Markers.Says(c, Markers.Voyage, login)).Select(c => (From: ctx.Markers.VoyageFromOf(c, login), c.At)).ToList();
+        var notice = labeled is { } l && voyages.Any(v => v.From is null && v.At > l);
+        var since = new[] { lift, labeled, stall }.Max();
+        var said = voyages.Where(v => (since is null || v.At > since) && (labeled is null || v.From is not null)).ToList();
         if (also is { } now) said.Add((now.From, now.At));
         var pushes = await ctx.Repo.PushTimes(n, ct);
-        return (Count(said, pushes, since), stall >= 0);
+        return (Count(said, pushes, since), stall is not null || notice);
     }
 
     // A voyage is dead unless a branch of the story moved while it ran (`From`, when its comment says,

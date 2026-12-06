@@ -80,9 +80,17 @@ sealed class MemoryBoard : IBoard
     // The board does not answer a label read, as when the network is down.
     public bool LabelsDown { get; set; }
 
+    // The next label read answers these, once, as a read taken before another harness's write.
+    public IReadOnlySet<string>? NextLabels { get; set; }
+
     public Task<IReadOnlySet<string>> Labels(int story, CancellationToken ct = default)
     {
         if (LabelsDown) throw new HttpRequestException("the board is down");
+        if (NextLabels is { } stale)
+        {
+            NextLabels = null;
+            return Task.FromResult(stale);
+        }
         return Task.FromResult<IReadOnlySet<string>>(Cards[story].Labels.ToHashSet());
     }
 
