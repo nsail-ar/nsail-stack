@@ -6,6 +6,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using MudBlazor.Services;
 using NSail.Components.Tests.Fixtures;
 using NSail.Localization;
@@ -310,22 +311,67 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await Spent(cut);
     }
 
-    [Fact]
-    public async Task EachLineOfAnInsertedTextIsAnEntry()
+    // A text inserted with its line breaks, as the page hands it over before the one-line box
+    // turns them into spaces (ns.js, lineEntries): the box's text with the insertion in its place.
+    async Task Insert(IRenderedComponent<SearchLookupHost> cut, string text)
+    {
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+
+        var call = Assert.Single(await cut.CallsAsync(JSInterop), invocation => invocation.Identifier == "nsapp.lineEntries");
+        var reader = Assert.IsType<DotNetObjectReference<InsertedText>>(call.Arguments[1]).Value;
+
+        await reader.Insert(text);
+    }
+
+    [Theory]
+    [InlineData("7798123456789\n7790000000002")]
+    [InlineData("7798123456789\n7790000000002\n")]
+    [InlineData("7798123456789\r\n7790000000002\r\n")]
+    public async Task EachLineOfAnInsertedTextIsAnEntry(string text)
     {
         var cut = Mount(Gate);
 
-        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
-
-        _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7798123456789\n7790000000002" }));
+        await Insert(cut, text);
 
         Held("7798123456789").TrySetResult();
         Held("7790000000002").TrySetResult();
 
         cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
         Assert.All(cut.Instance.Asked, term => Assert.DoesNotContain('\n', term ?? string.Empty));
-        Assert.DoesNotContain("77981234567897790000000002", cut.Instance.Asked);
+        Assert.DoesNotContain("7798123456789 7790000000002", cut.Instance.Asked);
         await Spent(cut);
+    }
+
+    [Theory]
+    [InlineData("0000000000000")]
+    [InlineData("Vulk")]
+    public async Task AnInsertedLineWithNoOneAnswerIsNotHandedAndDoesNotMerge(string unknown)
+    {
+        var cut = Mount(Gate);
+
+        await Insert(cut, $"7798123456789\n{unknown}\n7790000000002\n");
+
+        Held("7798123456789").TrySetResult();
+        Held(unknown).TrySetResult();
+        Held("7790000000002").TrySetResult();
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame, Case], _picked));
+        Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Length > unknown.Length && term.Contains(unknown, StringComparison.Ordinal));
+        await Spent(cut);
+    }
+
+    // A lookup holding a value takes inserted text as typed text: the page is never handed it.
+    [Fact]
+    public async Task AHeldLookupIsNotHandedInsertedText()
+    {
+        var cut = Render<SearchLookupHost>(p => p
+            .Add(x => x.Rows, Shelf)
+            .Add(x => x.Lazy, true)
+            .Add(x => x.ValueChanged, EventCallback.Factory.Create<Guid>(this, value => _values.Add(value))));
+
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+
+        Assert.DoesNotContain(await cut.CallsAsync(JSInterop), invocation => invocation.Identifier == "nsapp.lineEntries");
     }
 
     [Theory]

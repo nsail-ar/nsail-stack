@@ -1544,6 +1544,42 @@
             t.select();
     }, true);
 
+    // A lookup in its no-value mode (NsAutocomplete, OnPick) ends an entry at every line break of
+    // a text inserted or pasted into its box, as a reader's Enter ends one. A one-line input turns
+    // the break into a space before the field reads its value, so the insertion is read here,
+    // before it lands: the box's text with the insertion in its place is handed to the field,
+    // breaks included, and the input is left as it was for the field to empty.
+    const lineFields = new WeakMap();
+
+    function lineEntries(field, reader) {
+        lineFields.set(field, reader);
+    }
+
+    document.addEventListener("beforeinput", e => {
+        const t = e.target;
+
+        if (e.defaultPrevented || e.isComposing || !(t instanceof HTMLInputElement))
+            return;
+
+        const text = e.data ?? (e.dataTransfer ? e.dataTransfer.getData("text/plain") : null);
+
+        if (!text || !/[\r\n]/.test(text))
+            return;
+
+        const field = t.closest(".ns-lookup-keys");
+        const reader = field && lineFields.get(field);
+
+        if (!reader)
+            return;
+
+        e.preventDefault();
+
+        const start = t.selectionStart ?? t.value.length;
+        const end = t.selectionEnd ?? start;
+
+        reader.invokeMethodAsync("Insert", t.value.slice(0, start) + text + t.value.slice(end)).catch(() => { });
+    }, true);
+
     // The first editable control inside a freshly opened create form, so the person can type
     // at once instead of clicking into the page first. Scoped to the form's own id rather than
     // asked of `document` because a surface can hold more than one form (an aside over the main
@@ -2108,5 +2144,5 @@
         scans.delete(id);
     }
 
-    window.nsapp = { appReady, onAppReady, scrollToFraction, scrollToId, fractionAt, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow };
+    window.nsapp = { appReady, onAppReady, scrollToFraction, scrollToId, fractionAt, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, lineEntries };
 })();

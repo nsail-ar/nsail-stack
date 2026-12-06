@@ -61,7 +61,7 @@
    Tab is stopped with the rest, and inside a menu's block it is handed to the block
    (OnSpanKeyDown): the list closes on it, and so does the menu the cursor leaves.
    display:contents keeps the field the box its parent sized (.ns-menu-keys). *@
-<span class="@SpanClass" style="@SpanStyle" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)"
+<span @ref="_keys" class="@SpanClass" style="@SpanStyle" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)"
       @onfocusin="OnFocusIn" @onfocusout="OnFocusOut">
     <MudAutocomplete T="TItem"
                      RelativeWidth="DropdownWidth.Adaptive"
@@ -360,6 +360,14 @@
     // for it, until the box is seen without them (Unspent). Kept by place, not by text: the same
     // code scanned twice is two entries, and a code that starts with another is cut once.
     List<string[]>? _spent;
+
+    // The no-value mode's own hand on a text inserted with a line break: a one-line box turns the
+    // break into a space before it reports its text, so the page reads the insertion first and
+    // hands the box's text, breaks included, to OnInserted (ns.js, lineEntries). A lookup holding a
+    // value is never registered, and inserted text there is typed text.
+    ElementReference _keys;
+
+    DotNetObjectReference<InsertedText>? _inserted;
 
     // What the box last reported, before the cut: the same code typed onto its own ended entry
     // leaves the cut text as it was, and is still a key (OnBoxText).
@@ -1081,8 +1089,8 @@
         text = Unspent(text);
 
         // No key types a line break into the box: one inside the text is a reader that inserts
-        // its codes whole, and in the no-value mode every line of it is an entry, the last one
-        // included, handed in order while the box is emptied for the next.
+        // its codes whole or a pasted list (OnInserted), and in the no-value mode every line of it
+        // is an entry, the last one included, handed in order while the box is emptied for the next.
         if (OnPick.HasDelegate && text.AsSpan().IndexOfAny('\r', '\n') >= 0)
         {
             foreach (var line in text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -1128,6 +1136,16 @@
 
         _typed = text;
         _boxText = reported;
+    }
+
+    Task OnInserted(string text)
+    {
+        return InvokeAsync(() =>
+        {
+            OnBoxText(text);
+
+            StateHasChanged();
+        });
     }
 
     // The no-value mode empties the box in the render after a pick, and a reader's next burst can
@@ -1772,6 +1790,13 @@
             }
         }
 
+        if (OnPick.HasDelegate && _inserted is null)
+        {
+            _inserted = DotNetObjectReference.Create(new InsertedText(OnInserted));
+
+            await Js.InvokeVoidAsync("nsapp.lineEntries", _keys, _inserted);
+        }
+
         if (_handing && _autocomplete is not null)
         {
             _handing = false;
@@ -1795,6 +1820,7 @@
         Resolver.Dispose();
         Adder.Dispose();
         Scanner.Dispose();
+        _inserted?.Dispose();
 
         base.DisposeCore();
     }

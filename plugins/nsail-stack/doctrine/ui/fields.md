@@ -748,8 +748,10 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   handed twice, and a code that opens with an ended one is cut once, never down to its tail. A
   pick's place holds both texts the box can show for it, the term typed and the item's reading,
   and the longer is cut first, since a reading often opens with its term. A line break inside
-  inserted text ends an entry the same way (no key types one into the box), and every line of
-  such a text is an entry, the last included. An entry
+  inserted or pasted text ends an entry the same way (no key types one into the box), and every
+  line of such a text is an entry, the last included. A one-line box turns the break into a
+  space before it reports its text, so the page reads the insertion before it lands and hands
+  the box's text, breaks included, to the field (`nsapp.lineEntries`, ns.js). An entry
   the box still shows when its answer lands is answered as a single code is (below); one the box
   has moved past is handed with one answer and dropped with none or several, so it never merges
   into the next. A held lookup keeps the rule below: the key typed after its Enter abandons the
