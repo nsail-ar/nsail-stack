@@ -1115,6 +1115,27 @@ public class DevJobRunTests : IDisposable
         Assert.Contains(new HarnessTexts().NextDeadStalls, board.Cards[1].Comments[^1].Body);
     }
 
+    // The code host dates a label and the comment after it to the second: a notice in the label's own
+    // second still says the story was stalled for its deaths, so a stale label read holds it.
+    [Fact]
+    public async Task ANoticeInItsLabelsSecondStillHoldsTheStory()
+    {
+        await Seed();
+        var board = Board();
+        var dies = new Acting(_ => Task.CompletedTask, file: null, exit: 1);
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+        await board.AddLabels(1, Labels.Stalled);
+        await board.Comment(1, $"Two dead voyages in a row. — Gru\n{Markers.Voyage}");
+        board.Labeled[(1, Labels.Stalled)] = board.Cards[1].Comments[^1].At;
+
+        board.NextLabels = board.Cards[1].Labels.Where(l => l != Labels.Stalled).ToHashSet();
+        var again = await Run(dies, board, new Lines());
+
+        Assert.Equal("already stalled — the analysis's", again.Summary);
+        Assert.Equal(3, board.Cards[1].Comments.Count);
+    }
+
     // A seat's words cannot spend the deaths before them.
     [Fact]
     public void ASeatsWordsCarryNoStallMarker()

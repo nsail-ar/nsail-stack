@@ -657,7 +657,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // voyage ending now) after them, and whether it was stalled for dead voyages since the lift. The stall
     // is read from its label and its comment, not from the lift: the events a lift is read from lag the
     // clear that follows the stall. A stall said before its comment carried `DeadStalled` is known by its
-    // notice, which is no voyage: after the label, only that notice does not say when its voyage started.
+    // notice, which is no voyage: at or after the label, only that notice does not say when its voyage started.
     async Task<(int Tries, bool Stamped)> DeadVoyages(int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
     {
         var lift = await ctx.Board.LastLift(n, Labels.Lifts, ct);
@@ -666,7 +666,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var thread = (await ctx.Board.Comments(n, ct)).Where(c => lift is null || c.At > lift).OrderBy(c => c.At).ToList();
         var stall = thread.LastOrDefault(c => ctx.Markers.Says(c, Markers.DeadStalled, login))?.At;
         var voyages = thread.Where(c => ctx.Markers.Says(c, Markers.Voyage, login)).Select(c => (From: ctx.Markers.VoyageFromOf(c, login), c.At)).ToList();
-        var notice = labeled is { } l && voyages.Any(v => v.From is null && v.At > l);
+        var notice = labeled is { } l && voyages.Any(v => v.From is null && v.At >= l);
         var since = new[] { lift, labeled, stall }.Max();
         var said = voyages.Where(v => (since is null || v.At > since) && (labeled is null || v.From is not null)).ToList();
         if (also is { } now) said.Add((now.From, now.At));
