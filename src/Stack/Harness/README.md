@@ -231,10 +231,19 @@ the files it leaves.
     not be made for a reason outside the story (a doubt: the tenant is down, the tools failed) puts its
     report on the story, moves nothing and is tried once more after `QaJob.DoubtRecheck`; a second doubt
     since a hand last lifted a hold puts `stalled` on the story where it stands, since a wall that did
-    not go away by itself is a hand's to read and another walk would only spend a walker on it. Both
-    clocks — walked, wait for the next cut; left to be tried again, and until when — are read back from
-    the machine's own job record when the harness starts (`QaJob.Remembered`), so a restart walks
-    nothing twice.
+    not go away by itself is a hand's to read and another walk would only spend a walker on it. A doubt
+    that waits on something with its own horizon (a provider's review, a notice's hour) says it on the
+    line right under its verdict — `Until: 2026-12-07T02:19:00Z — <what it waits for>`, an ISO 8601
+    instant with its offset — and holds the story until then, no further than `DoubtHoldHours` (default
+    30, which a one-day review said a while after it was sent fits); its comment says until when
+    (`HarnessTexts.DoubtHold`). An `Until:` line missing or unreadable, or a horizon already past, is a
+    plain doubt. A doubt with a horizon is not the second over plain ones; once its hold passed, any doubt after it is, since a
+    wait that outlived its horizon is a wall. A doubt holds its story on every harness that shares the
+    board, one that never walked it or restarted since included: the newest doubt since a hand lifted
+    a hold is read off the story's comments before a walk (its hold, or `QaJob.DoubtRecheck` from when
+    it was said). Both clocks — walked, wait for the next cut; left to be tried again, and until when —
+    are read back from the machine's own job record when the harness starts (`QaJob.Remembered`), so a
+    restart walks nothing twice.
     A story wearing `no-walk` (the analyst's word that nothing of it shows on a screen; a hand takes
     it off to have it walked) closes as `n/a` with no walker and no browser: its gate and tests are its proof.
     The walker writes `VERDICT: ok|n/a|bug|unwalkable|not-live|doubt` and its report: the verdict is
