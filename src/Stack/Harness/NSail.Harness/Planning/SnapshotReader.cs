@@ -258,15 +258,19 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // product, and fewer than two cuts since the merge; the release job runs the suite on main's
     // head, which holds the fix. Shipped: the product published a release after the merge, so the
     // fix is out whatever the walk of that release has or has not moved yet (a cut that red-failed
-    // after the merge sends the story back to Ready, so a Merged story has no such cut).
+    // after the merge sends the story back to Ready, so a Merged story has no such cut). Shipped is
+    // read for every product a Release worker names, enabled on this machine or not, as the andon
+    // is lit (ReleaseAndon.Read); a candidate only for one this machine cuts.
     internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct)
     {
         var result = new List<ReleaseCandidate>();
         var shipped = new HashSet<int>();
+        var named = options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null).ToList();
         foreach (var i in issues.Where(i => i.Stage == Stages.Merged))
         {
             // Only a red suite names its product; a red main's fix is cut with the next day's cut.
-            var release = options.Releases.FirstOrDefault(r => i.Title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", r.Product!)));
+            var ofTitle = named.Where(r => i.Title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", r.Product!))).ToList();
+            var release = ofTitle.FirstOrDefault(r => r.Enabled) ?? ofTitle.FirstOrDefault();
             if (release?.ReleaseKey is not { } wf) continue;
             if (await StoryLanding.Of(repos, board, _markers, i.Number, ct) is not { } merge) continue;
             var product = release.Product!;
@@ -277,7 +281,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                 shipped.Add(i.Number);
                 continue;
             }
-            if (flight.ReleaseWorkflows.Contains(wf)) continue;
+            if (!release.Enabled || flight.ReleaseWorkflows.Contains(wf)) continue;
             // A worker that presses nothing has no runs to count: its own run moves the story out of
             // Merged either way (closed on green, back to Ready on red).
             if (release.Workflow is not null && await repos.Default.RunsSince(wf, merge.At, ct) >= 2) continue;

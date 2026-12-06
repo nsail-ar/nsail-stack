@@ -15,6 +15,7 @@ namespace NSail.Harness.Jobs;
 // version the tag pins (RepositoryOptions.Pin), one in a repository with no pin rides any release.
 // A story with no merged PR whose analysis named the commits that already hold its work is held when
 // the tag holds each of them, the same way.
+// This product's red-suite story is held when the tag holds its newest fix (RedProductOf).
 // A story wearing only another product's area waits for that product's release, and so does another
 // product's red-suite story, which holds that product's andon until its own cut ships. The version is
 // closed last, and closed is what says the release was walked (SnapshotReader.ReadUnshipped).
@@ -50,15 +51,27 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
 
         var products = ctx.Options.Releases.Select(r => r.Product?.ToLowerInvariant()).OfType<string>().ToHashSet();
         var moved = new List<int>();
-        foreach (var story in (await ctx.Board.Stories(ct)).Where(s => s.Stage == Stages.Merged && !Waits(s.Labels, p, products) && !RedOfAnother(s.Title, p)))
+        foreach (var story in (await ctx.Board.Stories(ct)).Where(s => s.Stage == Stages.Merged && !Waits(s.Labels, p, products)))
         {
-            var prs = await ctx.Repos.PrsOf(story.Number, "merged", ct);
-            IReadOnlyList<string> named = prs.Count > 0 ? [] : ctx.Markers.FixOf(await ctx.Board.Comments(story.Number, ct), await ctx.Repo.Login(ct))?.Shas ?? [];
-            if (prs.Count == 0 && named.Count == 0) continue;
-            var held = true;
-            foreach (var pr in prs) held &= await Holds(pr, tag, log, dir, ct);
-            foreach (var sha in named) held &= await Holds(sha, tag, log, dir);
-            await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: {(held ? "held" : "not held")} by {tag} ({string.Join(", ", prs.Select(pr => $"{pr.Repo}#{pr.Number}").Concat(named.Select(sha => sha[..8])))})");
+            var red = RedProductOf(story.Title);
+            if (red is not null && !string.Equals(red, p, StringComparison.OrdinalIgnoreCase)) continue;
+            bool held;
+            if (red is not null)
+            {
+                if (await ctx.LandingOf(story.Number, ct) is not { } fix) continue;
+                held = await Holds(fix.Sha, tag, log, dir);
+                await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: {(held ? "held" : "not held")} by {tag} (its newest fix, {fix.Sha[..8]})");
+            }
+            else
+            {
+                var prs = await ctx.Repos.PrsOf(story.Number, "merged", ct);
+                IReadOnlyList<string> named = prs.Count > 0 ? [] : ctx.Markers.FixOf(await ctx.Board.Comments(story.Number, ct), await ctx.Repo.Login(ct))?.Shas ?? [];
+                if (prs.Count == 0 && named.Count == 0) continue;
+                held = true;
+                foreach (var pr in prs) held &= await Holds(pr, tag, log, dir, ct);
+                foreach (var sha in named) held &= await Holds(sha, tag, log, dir);
+                await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: {(held ? "held" : "not held")} by {tag} ({string.Join(", ", prs.Select(pr => $"{pr.Repo}#{pr.Number}").Concat(named.Select(sha => sha[..8])))})");
+            }
             if (!held) continue;
             await ctx.Board.SetVersion(story.Number, tag, ct);
             await ctx.Board.SetStage(story.Number, Stages.Released, ct);
@@ -88,12 +101,15 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         return ancestor.ExitCode == 0 || log.Contains($"cherry picked from commit {sha}", StringComparison.Ordinal);
     }
 
-    // The red-suite story of a product that is not this release's: it ships with its own product's cut.
-    bool RedOfAnother(string title, string product)
+    // The product whose red-suite story this title is, among this machine's releases; null for any
+    // other story. Another product's waits for its own cut; this one's work is its newest fix
+    // (StoryLanding): the one story carries every red of its product while open, and an earlier fix
+    // merged on an earlier release branch reached the default branch inside that branch's squashed
+    // merge-back, so no later tag holds its merge.
+    string? RedProductOf(string title)
     {
-        return ctx.Options.Releases.Any(r => r.Product is { } other
-            && !string.Equals(other, product, StringComparison.OrdinalIgnoreCase)
-            && title == HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", other)));
+        return ctx.Options.Releases.Select(r => r.Product).OfType<string>()
+            .FirstOrDefault(q => title == HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", q)));
     }
 
     // Whether a story waits for another product's release: it wears an area of a product with a

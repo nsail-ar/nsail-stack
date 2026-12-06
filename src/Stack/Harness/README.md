@@ -176,7 +176,10 @@ the files it leaves.
     move once a hand merges is a keeper's (`Pr: none`, `PrMerged: true`). A Release also walks each release of its product once
     published: every story its commits name ships in its version (a milestone), every Merged story
     whose PRs the tag holds (or, with no PR of its own, the commits its analysis named) moves to Released — but for another
-    product's red-suite story, which ships with its own product's cut — and the closed version says it was walked. A tag never
+    product's red-suite story, which ships with its own product's cut, and for this product's, which moves when the tag holds
+    its newest fix (`StoryLanding`): the one story carries every red of its product while open, and an earlier fix merged on
+    an earlier release branch reached main inside that branch's squashed merge-back, so no later tag holds its merge — and
+    the closed version says it was walked. A tag never
     published is no release, so a cut that died never reads as the last one. A Release that names its `Image` cuts by itself
     where the machine's `Registry` (`Host`, `User`, `TokenFile`: a file holding the token that may push) is set and the file
     is there and not empty; anywhere else its `Workflow` is pressed as with no `Image`, and the job's log says why. The
@@ -540,7 +543,8 @@ the files it leaves.
   `/status`) and a comment on the red story (`HarnessTexts.AndonStill`), which is left unsaid while that
   product's cut runs on the code host. Main's gate, the release's while an andon is lit, is no sign that the
   release moves: every merge of the line moves main. The andon stays lit; nothing unsticks it but what it waits for. It lifts when
-  the red story ships (its walk moves it to Released, or its product published a release after the fix merged) or a hand closes it; a story a hand holds
+  the red story ships (its walk moves it to Released, or its product published a release after the fix merged, read on every
+  machine whether it cuts that product or not) or a hand closes it; a story a hand holds
   (`ruling`, `hand`, `blocked`, `stalled`, `unwalkable`) keeps it lit and says so. A red story (a suite's or a red
   main's, `HarnessTexts.IsRed`) never asks a hand: a builder's question sends it to Analyze with no
   `ruling` (event `Reanalyze`; with a PR open, the next round decides it), a reviewer's crack goes
