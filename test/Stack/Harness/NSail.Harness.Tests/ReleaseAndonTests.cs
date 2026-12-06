@@ -163,10 +163,17 @@ public class ReleaseAndonTests
     }
 
     // The reader's half: a red story in Merged is out once its product published a release after the merge.
+    // Each call is a fresh reader, as after a restart. `enabled`: this machine cuts Shop; the fleet's
+    // other machine does when not.
     static async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> RedFixes(DateTimeOffset mergedAt, params Release[] releases)
     {
+        return await RedFixes(mergedAt, true, releases);
+    }
+
+    static async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> RedFixes(DateTimeOffset mergedAt, bool enabled, params Release[] releases)
+    {
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
-        options.Workers["release-shop"] = new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Workflow = "release-shop.yml" };
+        options.Workers["release-shop"] = new WorkerOptions { Type = "Release", Enabled = enabled, Product = "Shop", Workflow = "release-shop.yml" };
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
             ["MergeOf"] = _ => Task.FromResult<Merge?>(new Merge("fixsha", mergedAt)),
@@ -225,6 +232,30 @@ public class ReleaseAndonTests
         var (candidates, shipped) = await RedFixes(merged, new Release("shop/v1.4.0", merged.AddHours(1)));
 
         Assert.Equal([1], shipped);
+        Assert.Empty(candidates);
+    }
+
+    [Fact]
+    public async Task AReleaseAfterTheMergeShipsTheFixOnAMachineThatDoesNotCutTheProduct()
+    {
+        var merged = DateTimeOffset.UtcNow.AddHours(-2);
+
+        var (candidates, shipped) = await RedFixes(merged, false, new Release("shop/v1.4.0", merged.AddHours(1)));
+        var plan = SampleWorkers.Plan(Lit("Merged").FixShipped(1).Build(), Options());
+
+        Assert.Equal([1], shipped);
+        Assert.Empty(candidates);
+        Assert.Empty(plan.Andon);
+    }
+
+    [Fact]
+    public async Task AMachineThatDoesNotCutTheProductOffersNoCutOfItsFix()
+    {
+        var merged = DateTimeOffset.UtcNow.AddHours(-2);
+
+        var (candidates, shipped) = await RedFixes(merged, false, new Release("shop/v1.3.0", merged.AddHours(-1)));
+
+        Assert.Empty(shipped);
         Assert.Empty(candidates);
     }
 
