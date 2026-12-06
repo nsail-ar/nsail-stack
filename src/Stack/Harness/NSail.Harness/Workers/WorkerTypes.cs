@@ -63,6 +63,12 @@ public static class WorkerTypes
     public const string QaDoubtMarker = "<!-- qa-doubt -->";
     const string QaDoubt = "QA no pudo caminarla.\n\n{report}\n\n" + QaDoubtMarker;
 
+    // Beside a doubt's marker, in its report: the instant the doubt holds the story until (QaJob.Doubted).
+    public static string QaHoldMarker(DateTimeOffset until)
+    {
+        return $"<!-- qa-hold:{until.UtcDateTime:yyyy-MM-ddTHH:mm:ss}Z -->";
+    }
+
     static readonly IReadOnlyDictionary<string, IReadOnlyList<ActionOptions>> None = new Dictionary<string, IReadOnlyList<ActionOptions>>();
 
     public static readonly IReadOnlyDictionary<string, WorkerType> All = new Dictionary<string, WorkerType>(StringComparer.OrdinalIgnoreCase)
@@ -153,8 +159,10 @@ public static class WorkerTypes
         // says what a hand provides; the label off, it is walked again. NotLive: its tenant does not run it yet; nothing moves and it is asked again after QaJob.NotLiveRecheck.
         // Doubt: the walk could not be made for a reason outside the story (the tenant is down, the
         // tools failed); its report goes on the story, nothing moves and it is tried once more after
-        // QaJob.DoubtRecheck. DoubtAgain is a second doubt since a hand last lifted a hold: the wall
-        // did not go away by itself, so the story waits for a hand where it stands. NoVerdict: the
+        // QaJob.DoubtRecheck, or at the horizon its report names (`Until:`, capped by DoubtHoldHours).
+        // DoubtAgain is a second doubt since a hand last lifted a hold — one that names a horizon is not
+        // the second over plain ones, and counts against the next once its hold passed: the wall did
+        // not go away by itself, so the story waits for a hand where it stands. NoVerdict: the
         // walker died. The story stands in QA only while it is walked (QaJob.Walk); one a dead harness left
         // there is walked again.
         ["Test"] = new("Test", WorkKind.Qa, true, false,

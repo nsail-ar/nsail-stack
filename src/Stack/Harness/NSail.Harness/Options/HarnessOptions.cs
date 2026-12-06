@@ -81,6 +81,10 @@ public sealed class HarnessOptions
     // long (Planner's OrphanGrace): a job's ending and its PR's opening land inside it.
     public int OrphanGraceMinutes { get; set; } = 10;
 
+    // The longest a QA doubt holds its story for the horizon its report names (QaJob.Doubted): a
+    // provider's review of up to a day, said a while after it was sent, fits.
+    public int DoubtHoldHours { get; set; } = 30;
+
     // Drivers a story's label may ask for (`{driver}` or `{driver}:{model}`) that this machine cannot run: they hold it.
     public List<string> UnrunnableDrivers { get; set; } = [];
 

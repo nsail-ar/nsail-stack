@@ -59,6 +59,8 @@ public sealed class HarnessTexts
 
     public string NoWalk { get; set; } = "Not walked: the analysis marked it `no-walk` (nothing of it shows on a screen), so the gate and its tests are its proof. Closed with its release.";
 
+    public string DoubtHold { get; set; } = "QA waits until {until} UTC before walking it again.";
+
     public string GateVerdict { get; set; } = "**Gate (harness), {word} at `{sha}`** — {text}";
     public string GateGreen { get; set; } = "build and affected tests green.";
     public string GateRed { get; set; } = "{why}. That is the next round's work:";

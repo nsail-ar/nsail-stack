@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using NSail.Harness.Agents;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
@@ -31,6 +32,11 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         if (Item.Story is { } n && await ctx.Board.StageOf(n, ct) is var stage && stage is not (Stages.Released or Stages.Qa))
         {
             return new JobOutcome($"in {stage} now — not walked", Idle: true);
+        }
+        // A doubt said on the board holds its story on every harness, one that never walked it or restarted since included.
+        if (Item.Story is { } held && Holds(await Doubts(held, ct), DateTimeOffset.UtcNow) is { } until)
+        {
+            return new JobOutcome($"held by a doubt until {Instant(until)} — not walked", Idle: true, HeldUntil: until);
         }
         var step = ctx.StepOf(Item);
         return step.Command is null ? await Walk(Item.Story!.Value, slot, logPath, step, ct) : await Script(slot, logPath, step, ct);
@@ -157,8 +163,9 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
             report = $"{report}\n\n{await Evidence(n, dir, shots, started, ct)}\n\nLog: {Path.GetFileName(logPath)} on {ctx.Options.Machine}".Trim();
             if (quota is not null && evt == "NoVerdict") return new JobOutcome("walk stopped at the quota wall", quota);
             if (evt is "Bug" && await Before(n, WorkerTypes.QaBugMarker, ct)) evt = "BugAgain";
-            if (evt is "Doubt" && await Before(n, WorkerTypes.QaDoubtMarker, ct)) evt = "DoubtAgain";
-            return new JobOutcome(evt == "NotLive" ? $"{Walked}NotLive{At}{builds}" : $"{Walked}{evt}", quota, Event: evt, Failed: evt == "NoVerdict", Report: report);
+            DateTimeOffset? hold = null;
+            if (evt is "Doubt") (evt, report, hold) = await Doubted(n, text, report, ct);
+            return new JobOutcome(evt == "NotLive" ? $"{Walked}NotLive{At}{builds}" : $"{Walked}{evt}{UntilOf(hold)}", quota, Event: evt, Failed: evt == "NoVerdict", Report: report, HeldUntil: hold);
         }
     }
 
@@ -273,6 +280,9 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
 
     const string Walked = "walked: ";
 
+    // What follows a doubt's event in its job's outcome when it holds its story: the instant it holds it until.
+    const string HeldTo = " until ";
+
     // What follows a walker's own NotLive in its job's outcome: the builds it was said of.
     const string At = " at ";
 
@@ -311,7 +321,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
             }
             else
             {
-                again[n] = job.Ended!.Value + RecheckOf(outcome);
+                again[n] = HeldIn(job.Outcome!) ?? job.Ended!.Value + RecheckOf(outcome);
             }
         }
         return (walked, again);
@@ -413,6 +423,95 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         return at < 0 ? "" : text[at..];
     }
 
+    // A doubt said on the story since a hand last lifted a hold, and the instant it holds the story until when it named a horizon.
+    internal sealed record SaidDoubt(DateTimeOffset At, DateTimeOffset? Hold);
+
+    static readonly Regex UntilLine = new(@"^Until:\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))(?:\s|$)");
+
+    static readonly Regex HoldLine = new(@"^<!-- qa-hold:(\S+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    TimeSpan Cap => TimeSpan.FromHours(ctx.Options.DoubtHoldHours);
+
+    // The horizon a doubt's verdict names: an ISO 8601 instant on an `Until:` line right under the verdict
+    // line, with its offset (`Z` for UTC). None when the line is missing or does not read as one.
+    public static DateTimeOffset? Until(string text)
+    {
+        var lines = text.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+        if (lines.Length < 2 || !lines[0].StartsWith("VERDICT:", StringComparison.Ordinal)) return null;
+        var m = UntilLine.Match(lines[1].Trim());
+        return m.Success && DateTimeOffset.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at.ToUniversalTime() : null;
+    }
+
+    // How long a doubt holds its story for its horizon: until then, no further than the cap; a horizon
+    // already past holds nothing, and the doubt is a plain one.
+    internal static DateTimeOffset? Hold(DateTimeOffset? until, DateTimeOffset now, TimeSpan cap)
+    {
+        if (until is not { } u || u <= now) return null;
+        return u < now + cap ? u : now + cap;
+    }
+
+    // Whether a doubt is the second since a hand lifted a hold: an earlier doubt whose hold passed is
+    // a wait that outlived its horizon, and counts against any; a plain one counts against a plain one
+    // only, since a doubt that names its horizon says the wall has its own clock.
+    internal static bool Again(IEnumerable<SaidDoubt> earlier, bool horizon, DateTimeOffset now)
+    {
+        return earlier.Any(d => d.Hold is { } h ? h <= now : !horizon);
+    }
+
+    // Until when the newest doubt on the story holds it: its hold, or the doubt's recheck clock from when
+    // it was said; none once that passed.
+    internal static DateTimeOffset? Holds(IEnumerable<SaidDoubt> doubts, DateTimeOffset now)
+    {
+        var last = doubts.MaxBy(d => d.At);
+        var until = last is null ? (DateTimeOffset?)null : last.Hold ?? last.At + DoubtRecheck;
+        return until > now ? until : null;
+    }
+
+    // The instant a doubt's comment holds its story until, no further from the comment than the cap.
+    internal static DateTimeOffset? HoldOf(Board.StoryComment comment, TimeSpan cap)
+    {
+        var m = HoldLine.Match(comment.Body);
+        if (!m.Success || !DateTimeOffset.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var at)) return null;
+        return at < comment.At + cap ? at : comment.At + cap;
+    }
+
+    async Task<IReadOnlyList<SaidDoubt>> Doubts(int n, CancellationToken ct)
+    {
+        var since = await ctx.Board.LastLift(n, Labels.Lifts, ct);
+        var login = await ctx.Repo.Login(ct);
+        return [.. (await ctx.Board.Comments(n, ct))
+            .Where(c => (since is null || c.At > since) && ctx.Markers.Says(c, WorkerTypes.QaDoubtMarker, login))
+            .Select(c => new SaidDoubt(c.At, HoldOf(c, Cap)))];
+    }
+
+    // A doubt with its horizon still ahead holds the story and says until when, beside the marker every harness reads.
+    async Task<(string Event, string Report, DateTimeOffset? Hold)> Doubted(int n, string text, string report, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var hold = Hold(Until(text), now, Cap);
+        if (Again(await Doubts(n, ct), hold is not null, now)) return ("DoubtAgain", report, null);
+        if (hold is not { } h) return ("Doubt", report, null);
+        var says = HarnessTexts.Fill(ctx.Texts.DoubtHold, ("until", $"{h.UtcDateTime:yyyy-MM-dd HH:mm}"));
+        return ("Doubt", $"{says}\n\n{report}\n{WorkerTypes.QaHoldMarker(h)}", h);
+    }
+
+    static string Instant(DateTimeOffset at)
+    {
+        return at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture);
+    }
+
+    static string UntilOf(DateTimeOffset? hold)
+    {
+        return hold is { } h ? $"{HeldTo}{Instant(h)}" : "";
+    }
+
+    // The hold a walk's outcome carries, for a harness that just started.
+    static DateTimeOffset? HeldIn(string outcome)
+    {
+        var at = outcome.IndexOf(HeldTo, StringComparison.Ordinal);
+        return at >= 0 && DateTimeOffset.TryParse(outcome[(at + HeldTo.Length)..], CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var until) ? until : null;
+    }
+
     // Whether an earlier walk already said the same on this story, since a hand last lifted a hold.
     async Task<bool> Before(int n, string marker, CancellationToken ct)
     {
@@ -450,10 +549,12 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         var file = Item.Story is { } s ? Path.Combine(temp, "qa", "verdicts", $"{s}.md") : null;
         if (file is null || !File.Exists(file)) return new JobOutcome(ended, quota, Failed: result.ExitCode != 0);
 
-        var (evt, report) = Verdict(await File.ReadAllTextAsync(file, ct));
+        var text = await File.ReadAllTextAsync(file, ct);
+        var (evt, report) = Verdict(text);
+        DateTimeOffset? hold = null;
         if (evt is "Bug" && Item.Story is { } n2 && await Before(n2, WorkerTypes.QaBugMarker, ct)) evt = "BugAgain";
-        if (evt is "Doubt" && Item.Story is { } n3 && await Before(n3, WorkerTypes.QaDoubtMarker, ct)) evt = "DoubtAgain";
-        return new JobOutcome($"{ended}: {evt}", quota, Event: evt, Failed: evt == "NoVerdict", Report: report);
+        if (evt is "Doubt" && Item.Story is { } n3) (evt, report, hold) = await Doubted(n3, text, report, ct);
+        return new JobOutcome($"{ended}: {evt}{UntilOf(hold)}", quota, Event: evt, Failed: evt == "NoVerdict", Report: report, HeldUntil: hold);
     }
 
     // The event a verdict file names, and the report under its first line.

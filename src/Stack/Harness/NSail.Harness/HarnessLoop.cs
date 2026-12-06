@@ -76,7 +76,8 @@ public sealed class HarnessLoop(
 
     // When this machine last walked each story: a walk that left it where a walk takes it (a walk that
     // could not be done) is not walked again before the next cut. A tenant not running its code yet,
-    // or a walk that could not be made, is tried again after QaJob.RecheckOf instead. Both start from
+    // or a walk that could not be made, is tried again after QaJob.RecheckOf instead, or at the hold its
+    // doubt names (JobOutcome.HeldUntil, which a doubt on the board sets on every harness). Both start from
     // what this machine's record says (QaJob.Remembered), so a restart walks nothing twice.
     readonly ConcurrentDictionary<int, DateTimeOffset> _walked = new(QaJob.Remembered(history.Jobs()).Walked);
 
@@ -1492,12 +1493,13 @@ public sealed class HarnessLoop(
             var result = await job.Run(running.Slot, running.LogPath, stop.Token);
             outcome = result.Summary;
             ended = result;
+            if (result.Idle) _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
             if (running.Item is { Kind: WorkKind.Qa, Story: { } walked })
             {
-                if (QaJob.WaitsForTheCut(result)) _walked[walked] = DateTimeOffset.UtcNow;
+                if (result.HeldUntil is { } held) _backoff[BackoffKey(running.Item)] = held;
+                else if (QaJob.WaitsForTheCut(result)) _walked[walked] = DateTimeOffset.UtcNow;
                 else _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + QaJob.RecheckOf(result);
             }
-            if (result.Idle) _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
             if (result.QuotaUntil is { } until)
             {
                 DateTimeOffset wall;
