@@ -455,27 +455,6 @@ public sealed class NsRemoteImageTests : BunitContext
     }
 
     [Fact]
-    public async Task DisposesWithItsScopeWithoutAskingItForAnything()
-    {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddScoped<PageScheme>();
-        services.AddScoped<HtmlRenderer>();
-
-        await using var root = services.BuildServiceProvider();
-        var scope = root.CreateAsyncScope();
-        var scheme = scope.ServiceProvider.GetRequiredService<PageScheme>();
-        var renderer = scope.ServiceProvider.GetRequiredService<HtmlRenderer>();
-
-        await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<NsRemoteImage>(
-            ParameterView.FromDictionary(new Dictionary<string, object?> { ["Url"] = "/logo" })));
-
-        await scope.DisposeAsync();
-
-        scheme.Set(true);
-    }
-
-    [Fact]
     public void WithNoSchemeResolvedTheDeviceChoosesBetweenTheTwo()
     {
         Services.AddSingleton(new PageScheme());

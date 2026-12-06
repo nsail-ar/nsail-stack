@@ -274,6 +274,11 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   interval elapses only at `clock.Advance(…)`. Left to the real clock, a loaded runner lets the
   interval elapse before the next keystroke is dispatched, and the case tests the other
   ordering — or waits forever on a search whose gate it never releases.
+- **A component's teardown resolves nothing from `Services`.** The request scope is disposed
+  before the renderer that disposes the component, and a disposed scope throws on any
+  `GetService`. A case for it renders through `Services.CreateAsyncScope()` and disposes the scope
+  first (`FieldDisposalAfterScopeTests`); bUnit's root `Services` never throws after disposal, so
+  it proves nothing.
 - bUnit drives REAL DOM events; `form_input`-style value-writing without events is the
   documented automation trap and proves nothing about bindings.
 - **`AddAuthorization()` cannot test a state CHANGE.** Its doubles answer from a context the

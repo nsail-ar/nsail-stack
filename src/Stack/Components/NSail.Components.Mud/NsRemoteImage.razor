@@ -22,7 +22,7 @@
         }
         else
         {
-            @if (DarkUrl is not null && Scheme?.Dark is null)
+            @if (DarkUrl is not null && _scheme?.Dark is null)
             {
                 <picture>
                     <source media="(prefers-color-scheme: dark)" srcset="@DarkUrl" />
@@ -65,6 +65,7 @@
     bool _transient;
     string? _fitted;
     ElementReference _box;
+    PageScheme? _scheme;
 
     /// <summary>A well-known route this component fetches and decides by content type --
     /// never an app- or kit-specific default, so Stack names no URL of its own. An SVG
@@ -103,15 +104,13 @@
     [Parameter]
     public NsAs As { get; set; } = NsAs.Inline;
 
-    PageScheme? Scheme { get; set; }
-
-    string? Shown => Scheme?.Dark == true && DarkUrl is not null ? DarkUrl : Url;
+    string? Shown => _scheme?.Dark == true && DarkUrl is not null ? DarkUrl : Url;
 
     protected override void OnInitialized()
     {
-        Scheme = Services.GetService<PageScheme>();
+        _scheme = Services.GetService<PageScheme>();
 
-        if (Scheme is { } scheme)
+        if (_scheme is { } scheme)
         {
             scheme.Changed += OnSchemeChanged;
         }
@@ -128,7 +127,7 @@
 
     public void Dispose()
     {
-        if (Scheme is { } scheme)
+        if (_scheme is { } scheme)
         {
             scheme.Changed -= OnSchemeChanged;
         }
