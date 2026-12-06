@@ -34,7 +34,7 @@ public static class ReleaseAndon
             var title = options.SuiteRedTitleOf(product);
             if (issues.Where(i => i.Title == title && !Shipped.Contains(i.Stage) && !shipped.Contains(i.Number)).OrderBy(i => i.Number).FirstOrDefault() is { } story)
             {
-                lit.Add(new Andon(product, story.Number, story.CreatedAt, WaitsFor(story)));
+                lit.Add(Of(product, story));
             }
         }
         return lit;
@@ -61,19 +61,20 @@ public static class ReleaseAndon
         };
     }
 
-    // What the release waits for, read off where its red story stands.
-    internal static string WaitsFor(Issue story)
+    // The product's andon, its wait read off where its red story stands: a hold label first, then its stage.
+    internal static Andon Of(string product, Issue story)
     {
+        var andon = new Andon(product, story.Number, story.CreatedAt, "", story.Title, Stage: story.Stage);
         foreach (var hold in new[] { Labels.Ruling, Labels.Hand, Labels.Blocked, Labels.Stalled, Labels.Unwalkable })
         {
-            if (story.Has(hold)) return $"a hand: #{story.Number} wears `{hold}`";
+            if (story.Has(hold)) return andon with { Waits = $"a hand: #{story.Number} wears `{hold}`", Wait = Andon.Hand, Hold = hold };
         }
         return story.Stage switch
         {
-            Stages.Merged => $"the cut: the fix of #{story.Number} merged",
-            Stages.InProgress or Stages.Review => $"the fix of #{story.Number}: its PR, then its merge",
-            Stages.Ready => $"a builder for the fix of #{story.Number}",
-            _ => $"the analysis of #{story.Number} ({story.Stage})",
+            Stages.Merged => andon with { Waits = $"the cut: the fix of #{story.Number} merged", Wait = Andon.Cut },
+            Stages.InProgress or Stages.Review => andon with { Waits = $"the fix of #{story.Number}: its PR, then its merge", Wait = Andon.Fix },
+            Stages.Ready => andon with { Waits = $"a builder for the fix of #{story.Number}", Wait = Andon.Builder },
+            _ => andon with { Waits = $"the analysis of #{story.Number} ({story.Stage})", Wait = Andon.Analysis },
         };
     }
 }
