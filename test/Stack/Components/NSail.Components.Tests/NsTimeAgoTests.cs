@@ -166,6 +166,8 @@ public sealed class NsTimeAgoTests : BunitContext, IAsyncLifetime
     /// <summary>The exact moment rides the whisper attribute, in the OPERATOR's region pattern —
     /// day first for es-AR, month first for en-US — and never in the host machine's ambient
     /// culture: the app's language is a neutral two-letter code carrying no date pattern at all.
+    /// The ambient is the language's bare neutral culture, the one the Stack installs per request
+    /// and per job, so the runner's own culture decides nothing.
     /// The day is read off the runner's own clock rather than written out: a moment that says it
     /// is UTC is drawn in the reader's zone, so a runner east of Greenwich is already on the next
     /// day and what this pins is the pattern.</summary>
@@ -175,14 +177,72 @@ public sealed class NsTimeAgoTests : BunitContext, IAsyncLifetime
     public void TheExactMomentReadsInTheOperatorsRegion(string language, bool dayFirst)
     {
         var local = Noon.ToLocalTime();
-        var cut = Render(language, Noon);
 
-        var whisper = cut.Find(".ns-whisper-host").GetAttribute("data-ns-whisper")!;
+        var whisper = WhisperUnder(CultureInfo.GetCultureInfo(language), language, Noon);
 
         Assert.Equal(
             dayFirst ? local.Day : local.Month,
             int.Parse(whisper.Split('/')[0], CultureInfo.InvariantCulture));
         Assert.Equal(local, DateTime.Parse(whisper, Region(language)));
+    }
+
+    /// <summary>nsail#5255: an app that sets its own date and time patterns on the ambient culture
+    /// — on a neutral culture of its language, as an app does — reads its whisper in them, the
+    /// shape its cells print beside it.</summary>
+    [Fact]
+    public void TheExactMomentReadsInThePatternsTheAppSet()
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("es").Clone();
+        culture.DateTimeFormat.ShortDatePattern = "dd/MM/yyyy";
+        culture.DateTimeFormat.ShortTimePattern = "HH:mm";
+
+        var whisper = WhisperUnder(culture, "es", new DateTime(2026, 12, 4, 2, 52, 0, DateTimeKind.Unspecified));
+
+        Assert.Equal("04/12/2026 02:52", whisper);
+    }
+
+    /// <summary>The bare neutral culture of the app's language, which the Stack sets as ambient on
+    /// every request and job, carries no pattern of the app's: the whisper is the region's own
+    /// shape, the one the date fields beside it write.</summary>
+    [Theory]
+    [InlineData("es")]
+    [InlineData("en")]
+    public void TheLanguagesBareCultureLeavesTheMomentInTheRegion(string language)
+    {
+        var at = new DateTime(2026, 12, 4, 14, 52, 0, DateTimeKind.Unspecified);
+
+        var whisper = WhisperUnder(CultureInfo.GetCultureInfo(language), language, at);
+
+        Assert.Equal(at.ToString("g", Region(language)), whisper);
+    }
+
+    /// <summary>A server installed in one language serving a reader in another writes the moment
+    /// in the reader's region, not its own. The region's own pattern is the runtime's (its ICU
+    /// decides the clock), so it is read through the mapping rather than written out.</summary>
+    [Fact]
+    public void AnAmbientCultureInAnotherLanguageLeavesTheMomentInTheAppsRegion()
+    {
+        var at = new DateTime(2026, 12, 4, 2, 52, 0, DateTimeKind.Unspecified);
+
+        var whisper = WhisperUnder(CultureInfo.GetCultureInfo("en-US"), "es", at);
+
+        Assert.StartsWith("4/12/2026 ", whisper);
+        Assert.Equal(at.ToString("g", Region("es")), whisper);
+    }
+
+    string WhisperUnder(CultureInfo ambient, string language, DateTime at)
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = ambient;
+
+        try
+        {
+            return Render(language, at).Find(".ns-whisper-host").GetAttribute("data-ns-whisper")!;
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     /// <summary>A moment with no zone to it is the civil hour it says it is — the house's reading
@@ -198,9 +258,9 @@ public sealed class NsTimeAgoTests : BunitContext, IAsyncLifetime
 
         Assert.Equal(("Components.NsTimeAgo.Minutes", 5), NsTimeAgo.Elapsed(civil, Noon.AddMinutes(5)));
 
-        var cut = Render("es", civil);
+        var whisper = WhisperUnder(CultureInfo.GetCultureInfo("es"), "es", civil);
 
-        Assert.Equal(civil, DateTime.Parse(cut.Find(".ns-whisper-host").GetAttribute("data-ns-whisper")!, Region("es")));
+        Assert.Equal(civil, DateTime.Parse(whisper, Region("es")));
     }
 
     // The region the control itself reads the moment in, reached through its own mapping rather

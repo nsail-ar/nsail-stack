@@ -129,7 +129,61 @@ public sealed class StringManagerTests
             new Dictionary<string, string> { ["at"] = "2026-03-04T05:06:07Z" });
         var expected = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc).ToLocalTime().ToString("g", CultureInfo.GetCultureInfo("en-US"));
 
-        Assert.Equal($"changed on {expected}", manager.Translate(issue));
+        Assert.Equal($"changed on {expected}", TranslateUnder(CultureInfo.GetCultureInfo("es-AR"), manager, issue));
+    }
+
+    // The language's bare neutral culture, the Stack's own ambient, carries no pattern of the app's.
+    [Fact]
+    public void Translate_issue_reads_an_ISO_instant_in_the_region_under_the_languages_bare_culture()
+    {
+        var manager = Build("es", new FakeSource("es", new Dictionary<string, string>
+        {
+            ["Problems.ConflictAt"] = "cambió el {at}"
+        }));
+        var issue = new Issue(
+            "ConflictAt",
+            "server text",
+            null,
+            new Dictionary<string, string> { ["at"] = "2026-03-04T05:06:07Z" });
+        var expected = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc).ToLocalTime().ToString("g", CultureInfo.GetCultureInfo("es-AR"));
+
+        Assert.Equal($"cambió el {expected}", TranslateUnder(CultureInfo.GetCultureInfo("es"), manager, issue));
+    }
+
+    // nsail#5255: an ambient culture in the app's language carries the patterns the app set.
+    [Fact]
+    public void Translate_issue_reads_an_ISO_instant_in_the_patterns_the_app_set()
+    {
+        var manager = Build("es", new FakeSource("es", new Dictionary<string, string>
+        {
+            ["Problems.ConflictAt"] = "cambió el {at}"
+        }));
+        var issue = new Issue(
+            "ConflictAt",
+            "server text",
+            null,
+            new Dictionary<string, string> { ["at"] = "2026-03-04T05:06:07Z" });
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("es").Clone();
+        culture.DateTimeFormat.ShortDatePattern = "dd/MM/yyyy";
+        culture.DateTimeFormat.ShortTimePattern = "HH:mm";
+        var expected = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc).ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+
+        Assert.Equal($"cambió el {expected}", TranslateUnder(culture, manager, issue));
+    }
+
+    private static string TranslateUnder(CultureInfo ambient, StringManager manager, Issue issue)
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = ambient;
+
+        try
+        {
+            return manager.Translate(issue);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     [Fact]

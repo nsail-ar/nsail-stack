@@ -102,10 +102,9 @@ else if (Missing is { Length: > 0 })
         return Format is { Length: > 0 } format ? string.Format(culture, format, ago) : ago;
     }
 
-    // The operator's region, never the host's ambient culture: the app's language is a neutral
-    // two-letter code carrying no date pattern (RegionCulture), and a server in one timezone
-    // serving a shop in another would otherwise write the moment in whatever the machine was
-    // installed as.
+    // The patterns an app set on an ambient culture of its language, so they print here as on its
+    // cells; otherwise the operator's region (RegionCulture.ForMoments), never whatever a server
+    // in another language was installed as.
     // Only a moment that SAYS it is UTC moves into the reader's clock — the house's rule
     // (exporting.md, guarded the same way in Tables/TableColumn.cs): any other kind is already
     // local, or is a civil hour with no zone to it, which is how Elapsed reads it too. A bare
@@ -115,7 +114,7 @@ else if (Missing is { Length: > 0 })
     {
         var moment = at.Kind == DateTimeKind.Utc ? at.ToLocalTime() : at;
 
-        return moment.ToString("g", RegionCulture.For(Language));
+        return moment.ToString("g", RegionCulture.ForMoments(Language));
     }
 
 }
