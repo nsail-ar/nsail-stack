@@ -58,7 +58,7 @@ public class QaWalkTests
     {
         var now = DateTimeOffset.UtcNow;
         var hold = now.AddHours(20);
-        var (board, run) = Walker();
+        var (board, run, _) = Walker();
         var card = board.Cards[1];
 
         card.Comments.Add(new StoryComment(now.AddMinutes(-8), $"QA no pudo caminarla.\n{WorkerTypes.QaHoldMarker(hold)}\n{WorkerTypes.QaDoubtMarker}", "harness", 1));
@@ -83,7 +83,26 @@ public class QaWalkTests
         Assert.Equal("NotApplicable", (await run()).Event);
     }
 
-    static (MemoryBoard Board, Func<Task<JobOutcome>> Run) Walker()
+    // A hand's lift starts the count over: a doubt whose hold passed counts against the next one only
+    // while no hand lifted a hold since.
+    [Fact]
+    public async Task ALiftAfterAHorizonDoubtStartsTheCountOver()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var (board, _, judge) = Walker();
+        board.Cards[1].Comments.Add(new StoryComment(now.AddDays(-1), $"QA no pudo caminarla.\n{WorkerTypes.QaHoldMarker(now.AddMinutes(-10))}\n{WorkerTypes.QaDoubtMarker}", "harness", 1));
+        var horizon = $"VERDICT: doubt\nUntil: {now.AddHours(2):O}";
+
+        Assert.Equal("DoubtAgain", (await judge("VERDICT: doubt")).Event);
+        Assert.Equal("DoubtAgain", (await judge(horizon)).Event);
+
+        board.Lifts[1] = now.AddMinutes(-1);
+
+        Assert.Equal("Doubt", (await judge("VERDICT: doubt")).Event);
+        Assert.Equal("Doubt", (await judge(horizon)).Event);
+    }
+
+    static (MemoryBoard Board, Func<Task<JobOutcome>> Run, Func<string, Task<(string Event, string Report, DateTimeOffset? Hold)>> Judge) Walker()
     {
         var board = new MemoryBoard();
         board.Add(1, stage: Stages.Released, labels: [Labels.NoWalk]);
@@ -97,7 +116,7 @@ public class QaWalkTests
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace>(),
             new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
         var job = new QaJob(new WorkItem(WorkKind.Qa, 1, null, "rest", "rest", Worker: "test"), ctx, new JobHistory(Path.Combine(Path.GetTempPath(), "harness-held-" + Guid.NewGuid().ToString("N"))));
-        return (board, () => job.Run(1, "unwritten.log", CancellationToken.None));
+        return (board, () => job.Run(1, "unwritten.log", CancellationToken.None), text => job.Doubted(1, text, "", CancellationToken.None));
     }
 
     [Fact]

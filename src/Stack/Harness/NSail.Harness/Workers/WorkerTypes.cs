@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
 using NSail.Harness.Planning;
 
 namespace NSail.Harness.Workers;
@@ -66,7 +67,7 @@ public static class WorkerTypes
     // Beside a doubt's marker, in its report: the instant the doubt holds the story until (QaJob.Doubted).
     public static string QaHoldMarker(DateTimeOffset until)
     {
-        return $"<!-- qa-hold:{until.UtcDateTime:yyyy-MM-ddTHH:mm:ss}Z -->";
+        return $"<!-- qa-hold:{until.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture)} -->";
     }
 
     static readonly IReadOnlyDictionary<string, IReadOnlyList<ActionOptions>> None = new Dictionary<string, IReadOnlyList<ActionOptions>>();

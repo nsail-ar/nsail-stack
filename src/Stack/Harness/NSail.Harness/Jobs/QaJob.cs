@@ -434,7 +434,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
 
     // The horizon a doubt's verdict names: an ISO 8601 instant on an `Until:` line right under the verdict
     // line, with its offset (`Z` for UTC). None when the line is missing or does not read as one.
-    public static DateTimeOffset? Until(string text)
+    internal static DateTimeOffset? Until(string text)
     {
         var lines = text.Replace("\r", "", StringComparison.Ordinal).Split('\n');
         if (lines.Length < 2 || !lines[0].StartsWith("VERDICT:", StringComparison.Ordinal)) return null;
@@ -485,7 +485,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     }
 
     // A doubt with its horizon still ahead holds the story and says until when, beside the marker every harness reads.
-    async Task<(string Event, string Report, DateTimeOffset? Hold)> Doubted(int n, string text, string report, CancellationToken ct)
+    internal async Task<(string Event, string Report, DateTimeOffset? Hold)> Doubted(int n, string text, string report, CancellationToken ct)
     {
         return Doubted(text, report, await Doubts(n, ct), DateTimeOffset.UtcNow, Cap, ctx.Texts.DoubtHold);
     }
@@ -495,7 +495,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         var hold = Hold(Until(text), now, cap);
         if (Again(earlier, hold is not null, now)) return ("DoubtAgain", report, null);
         if (hold is not { } h) return ("Doubt", report, null);
-        var held = HarnessTexts.Fill(says, ("until", $"{h.UtcDateTime:yyyy-MM-dd HH:mm}"));
+        var held = HarnessTexts.Fill(says, ("until", h.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
         return ("Doubt", $"{held}\n\n{report}\n{WorkerTypes.QaHoldMarker(h)}", h);
     }
 
