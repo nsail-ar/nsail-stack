@@ -464,4 +464,91 @@ public sealed class NsRemoteImageTests : BunitContext
         Assert.Equal("/logo", cut.Find("img").GetAttribute("src"));
         Assert.Equal("/logo-dark", cut.Find("source").GetAttribute("srcset"));
     }
+    /// <summary>A server-rendered request disposes its scope before the renderer that holds
+    /// the component, so the component's dispose runs against a provider that refuses every
+    /// resolution.</summary>
+    [Fact]
+    public async Task DisposesAfterItsScopeIsGone()
+    {
+        Services.AddSingleton(new PageScheme());
+
+        var cut = Render<NsRemoteImage>(ps => ps
+            .Add(p => p.Url, "/logo")
+            .Add(p => p.DarkUrl, "/logo-dark"));
+
+        await Services.DisposeAsync();
+
+        cut.Instance.Dispose();
+    }
+
+    [Fact]
+    public void StopsFollowingTheSchemeOnceDisposed()
+    {
+        var scheme = new PageScheme();
+        Services.AddSingleton(scheme);
+
+        var cut = Render<NsRemoteImage>(ps => ps
+            .Add(p => p.Url, "/logo")
+            .Add(p => p.DarkUrl, "/logo-dark"));
+
+        var renders = cut.RenderCount;
+
+        cut.Instance.Dispose();
+
+        scheme.Set(true);
+
+        Assert.Equal(renders, cut.RenderCount);
+        Assert.Equal("/logo", cut.Find("img").GetAttribute("src"));
+    }
+
+    /// <summary>The probe's answer can arrive after the scope that asked for it is gone; what
+    /// follows the await reads the scheme again to decide what is shown.</summary>
+    [Fact]
+    public async Task AProbeThatAnswersAfterItsScopeIsGoneDoesNotThrow()
+    {
+        var gate = new TaskCompletionSource();
+        var answered = new TaskCompletionSource();
+
+        Services.AddSingleton(new PageScheme());
+        Services.AddSingleton<IHttpClientFactory>(new LateClientFactory(gate.Task, answered));
+
+        var cut = Render<NsRemoteImage>(ps => ps
+            .Add(p => p.Url, "/logo")
+            .Add(p => p.DarkUrl, "/logo-dark"));
+
+        await Services.DisposeAsync();
+
+        gate.SetResult();
+
+        await answered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // The handler has answered; only the component's continuation is left, and an absence
+        // has nothing to wait on, so this margin is a ceiling on that one hop.
+        await Task.Delay(100);
+
+        if (Renderer.UnhandledException.IsCompleted)
+        {
+            Assert.Fail((await Renderer.UnhandledException).ToString());
+        }
+    }
+
+    sealed class LateClientFactory(Task release, TaskCompletionSource answered) : IHttpClientFactory
+    {
+        sealed class Handler(Task release, TaskCompletionSource answered) : HttpMessageHandler
+        {
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                await release;
+
+                answered.TrySetResult();
+
+                return RasterResponse();
+            }
+        }
+
+        public HttpClient CreateClient(string name)
+        {
+            return new HttpClient(new Handler(release, answered)) { BaseAddress = new Uri("http://localhost/") };
+        }
+    }
 }
