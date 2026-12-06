@@ -57,6 +57,9 @@ public sealed class BrowserCheckTests : IDisposable
     // What the launch throws instead of answering, after it wrote its capture.
     Exception? _throws;
 
+    // What happens while the launch runs, before it answers.
+    Action? _during;
+
     // The launch writes its capture where it was told, as Playwright's CLI does, whatever it answers next.
     BrowserCheck Check()
     {
@@ -68,6 +71,7 @@ public sealed class BrowserCheckTests : IDisposable
                 if (Installing(args)) return Task.FromResult(_installs.TryDequeue(out var installed) ? installed : new ShellResult(0, "", false));
                 File.WriteAllBytes(args[^1], []);
                 if (_throws is { } e) throw e;
+                _during?.Invoke();
                 return Task.FromResult(_answers.Dequeue());
             },
         };
@@ -367,6 +371,24 @@ public sealed class BrowserCheckTests : IDisposable
         Assert.Contains(Path.Combine(bin, "Microsoft.Playwright.dll"), run.Args);
         Assert.Contains(Path.Combine(bin, "App.E2E.runtimeconfig.json"), run.Args);
         Assert.Equal(["screenshot", "--browser", "chromium"], run.Args.SkipWhile(a => a != "screenshot").Take(3));
+    }
+
+    // A host's stop signals the whole unit: the launch dies of it (exit 143) as the stop arrives.
+    [Fact]
+    public async Task ALaunchTheHostsStopKillsIsCancelledAndFailsNoSlot()
+    {
+        Built(4);
+        using var stop = new CancellationTokenSource();
+        _answers.Enqueue(new ShellResult(143, "", false));
+        _during = stop.Cancel;
+        var check = Check();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => check.Check(4, stop.Token));
+
+        Assert.Single(_runs);
+        Assert.False(check.Failed(4));
+        Assert.Empty(_log.Errors);
+        Assert.Empty(_log.Warnings);
     }
 
     [Theory]

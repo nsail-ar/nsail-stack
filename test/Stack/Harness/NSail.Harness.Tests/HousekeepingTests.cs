@@ -90,11 +90,16 @@ public sealed class HousekeepingTests : IDisposable
 
     HarnessLoop Loop(params (string Name, CommandOptions? Setup)[] workers)
     {
+        return Loop(NullLogger<HarnessLoop>.Instance, workers);
+    }
+
+    HarnessLoop Loop(ILogger<HarnessLoop> log, params (string Name, CommandOptions? Setup)[] workers)
+    {
         var options = new HarnessOptions { WorkRoot = Path.Combine(_root, "work"), Seats = { ["qa"] = new AgentOptions { Prompt = "walk" } } };
         foreach (var (name, setup) in workers) options.Workers[name] = new WorkerOptions { Type = "Test", Seat = "qa", Setup = setup };
         return new HarnessLoop(null!, null!, null!, null!, new JobHistory(Path.Combine(_root, "history")), null!, null!, null!, null!,
             Options.Create(options), null!, new HarnessMetrics(), new WatchState(null),
-            new HarnessState(Path.Combine(_root, "state")), NullLogger<HarnessLoop>.Instance);
+            new HarnessState(Path.Combine(_root, "state")), log);
     }
 
     [Fact]
@@ -108,5 +113,88 @@ public sealed class HousekeepingTests : IDisposable
 
         Assert.Equal(["b", "c", "d"], held.Order());
         Assert.Empty(await Loop(("a", works), ("e", null)).SetUp());
+    }
+
+    // A host's stop (systemd's SIGTERM to the whole unit) reaches the Setup's process as it reaches the
+    // harness: the command dies of it, often before the harness's own token is cancelled.
+    [FactOn("unix")]
+    public async Task ASetupTheHostsStopKillsIsNoFailure()
+    {
+        var script = Path.Combine(_root, "setup.sh");
+        var dying = Path.Combine(_root, "dying");
+        Executable.Write(script, $"(sleep 3) &\ntouch '{dying}'\nkill -TERM $$\n");
+        var log = new Lines();
+        using var stop = new CancellationTokenSource();
+
+        var setUp = Loop(log, ("a", new CommandOptions { Run = script })).SetUp(stop.Token);
+        while (!File.Exists(dying)) await Task.Delay(20);
+        // The leftover child holds the output open for three seconds: the cut comes after the death, before the return.
+        await Task.Delay(300);
+        await stop.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => setUp);
+
+        Assert.DoesNotContain(log.Said, l => l.Level >= LogLevel.Warning);
+    }
+
+    [FactOn("unix")]
+    public async Task ASetupTheStopCancelsMidCommandLogsNoFailure()
+    {
+        var log = new Lines();
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Loop(log, ("a", new CommandOptions { Run = "sleep", Args = ["30"] })).SetUp(stop.Token));
+
+        Assert.DoesNotContain(log.Said, l => l.Level >= LogLevel.Warning);
+    }
+
+    // The host's stop can reach the start before the host calls the service's stop, where it would read a
+    // cancelled run as a faulted service.
+    [FactOn("unix")]
+    public async Task AStartTheHostsStopEndsLeavesTheRunWithNoFault()
+    {
+        var log = new Lines();
+        var options = new HarnessOptions { Machine = "box", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = FakeGitHub.Repo }], WorkRoot = Path.Combine(_root, "work") };
+        options.Seats["qa"] = new AgentOptions { Prompt = "walk" };
+        options.Workers["a"] = new WorkerOptions { Type = "Test", Seat = "qa", Setup = new CommandOptions { Run = "sleep", Args = ["30"] } };
+        using var harness = new FakeGitHub.Harness(new FakeGitHub(), options, log);
+
+        await harness.Loop.StartAsync(CancellationToken.None);
+        await Task.Delay(300);
+        harness.Host.StopApplication();
+        await harness.Loop.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { }, TaskScheduler.Default);
+
+        Assert.Equal(TaskStatus.RanToCompletion, harness.Loop.ExecuteTask.Status);
+        Assert.DoesNotContain(log.Said, l => l.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task ASetupThatSucceedsSaysSoAndHoldsNoWorker()
+    {
+        var log = new Lines();
+
+        Assert.Empty(await Loop(log, ("a", new CommandOptions { Run = "dotnet", Args = ["--version"] })).SetUp());
+
+        Assert.Contains(log.Said, l => l.Level == LogLevel.Information && l.Text.StartsWith("setup of a done", StringComparison.Ordinal));
+    }
+
+    sealed class Lines : ILogger<HarnessLoop>
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<(LogLevel Level, string Text)> Said { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
+
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Said.Enqueue((logLevel, formatter(state, exception)));
+        }
     }
 }

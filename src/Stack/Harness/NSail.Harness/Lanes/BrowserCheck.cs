@@ -158,6 +158,7 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
             if (ErrorOf(r) is not { } launch) return new SlotBrowser { Slot = slot, State = SlotBrowser.Ok, At = now };
             // With the revision already in the cache it downloads nothing, and the verdict is the launch's.
             var install = await Run("dotnet", [.. Exec(at, suite, library), "install", "chromium"], dirs[0], env, runAs(), InstallTimeout, ct);
+            ct.ThrowIfCancellationRequested();
             // The launch's lines stay: a browser that does not start for a system library fails here too when the download does.
             if (ErrorOf(install) is { } failed) return new SlotBrowser { Slot = slot, State = SlotBrowser.Failed, Error = $"{launch} — install chromium: {failed}", At = now };
             r = await Screenshot(slot, at, suite, library, dirs[0], env, ct);
@@ -177,7 +178,11 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
         var capture = CapturePath(slot);
         try
         {
-            return await Run("dotnet", [.. Exec(at, suite, library), "screenshot", "--browser", "chromium", "about:blank", capture], dir, env, runAs(), Timeout, ct);
+            var r = await Run("dotnet", [.. Exec(at, suite, library), "screenshot", "--browser", "chromium", "about:blank", capture], dir, env, runAs(), Timeout, ct);
+            // A host's stop signals the whole unit at once: the launch can die of it (exit 143) before
+            // the token is cancelled, and that is the stop's, not a failed slot.
+            ct.ThrowIfCancellationRequested();
+            return r;
         }
         finally
         {
