@@ -141,7 +141,7 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
 
     public async Task<Guid> Handle(AcquireBuildLease message, CancellationToken cancellationToken = default)
     {
-        return (await leases.Acquire(message.Holder, message.Rank, cancellationToken)).Id;
+        return (await leases.Acquire(message.Holder, message.Rank, BuildTurn.Lane, cancellationToken, pid: message.Pid)).Id;
     }
 
     public Task Handle(ReleaseBuildLease message, CancellationToken cancellationToken = default)

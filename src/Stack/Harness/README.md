@@ -446,7 +446,9 @@ the files it leaves.
   `dotnet` its seat's shell cut and asked again keeps it; a grant or the job's end clears it. Aging
   reorders who is next, never what the suite's rule lets be granted beside what.
   A build turn whose holder died returns to the line once older than the longest step the machine's
-  enabled workers run (a main gate counts twice its minutes) plus ten.
+  enabled workers run (a main gate counts twice its minutes) plus ten. A lane's turn sooner: the
+  shim names its process when it asks, and on Linux a turn whose process is gone (a build its seat's
+  tool killed outright, which no trap outlives) goes back to the line at the next pass.
   A lane waits for a build turn at every `dotnet` that compiles (`build`, `test`, `publish`,
   `restore`, `pack`, `msbuild`, `ef`, `run`, `watch`): the `dotnet` shim first on its PATH asks for
   it, so the build turns alone bound the builds on a machine. A `run` or a `watch` builds under the turn and

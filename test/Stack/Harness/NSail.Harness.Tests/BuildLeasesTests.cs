@@ -255,6 +255,23 @@ public class BuildLeasesTests
     }
 
     [Fact]
+    public async Task ATurnWhoseProcessIsGoneGoesToTheNextInLine()
+    {
+        var leases = new BuildLeases(3);
+        var killed = await leases.Acquire("dev-1", 9, BuildTurn.Lane, default, pid: 101);
+        await leases.Acquire("dev-2", 9, BuildTurn.Lane, default, pid: 202);
+        await leases.Acquire("gate", 1, BuildTurn.Gate, default);
+        var waiting = leases.Acquire("dev-3", 9, BuildTurn.Lane, default, pid: 303);
+
+        // A turn asked with no process (a job's own) is the job's to give back, whatever is alive.
+        Assert.Equal(1, leases.SweepDead(pid => pid != killed.Pid));
+
+        Assert.Equal("dev-3", (await waiting.WaitAsync(Soon)).Holder);
+        Assert.Equal(3, leases.Held);
+        Assert.Equal(0, leases.SweepDead(_ => true));
+    }
+
+    [Fact]
     public async Task AGateIsNotGrantedWhileAReleaseSuiteHoldsATurn()
     {
         var leases = new BuildLeases(3);

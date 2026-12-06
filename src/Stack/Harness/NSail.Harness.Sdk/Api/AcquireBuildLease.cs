@@ -16,4 +16,7 @@ public class AcquireBuildLease : IMessage<Guid>
     public required string Holder { get; set; }
     [Range(-1, 20)]
     public int Rank { get; set; } = 9;
+    // The asking process, on the harness's own machine: its turn goes back to the line once it is gone.
+    [Range(1, int.MaxValue)]
+    public int? Pid { get; set; }
 }
