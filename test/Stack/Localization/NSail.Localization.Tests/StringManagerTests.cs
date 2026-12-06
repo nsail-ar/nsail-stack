@@ -133,19 +133,19 @@ public sealed class StringManagerTests
     }
 
     [Theory]
-    [InlineData("es", "2026-12-25", "feriados: 25/12/2026.")]
-    [InlineData("es", "2026-12-25, 2027-01-01", "feriados: 25/12/2026, 01/01/2027.")]
-    [InlineData("en", "2026-12-25, 2027-01-01", "feriados: 12/25/2026, 01/01/2027.")]
+    [InlineData("es", "2026-12-25", "closed on 25/12/2026.")]
+    [InlineData("es", "2026-12-25, 2027-01-01", "closed on 25/12/2026, 01/01/2027.")]
+    [InlineData("en", "2026-12-25, 2027-01-01", "closed on 12/25/2026, 01/01/2027.")]
     public void Translate_issue_writes_ISO_dates_in_the_readers_short_date(string language, string dates, string expected)
     {
         var manager = Build(language, new FakeSource(language, new Dictionary<string, string>
         {
-            ["Problems.SeriesAgendaHoliday"] = "feriados: {dates}."
+            ["Problems.ClosedOn"] = "closed on {dates}."
         }));
         var issue = new Issue(
-            "SeriesAgendaHoliday",
+            "ClosedOn",
             "server text",
-            "StartsLocal",
+            "Day",
             new Dictionary<string, string> { ["dates"] = dates });
 
         Assert.Equal(expected, manager.Translate(issue));
@@ -161,15 +161,15 @@ public sealed class StringManagerTests
     {
         var manager = Build("es", new FakeSource("es", new Dictionary<string, string>
         {
-            ["Problems.SeriesAgendaHoliday"] = "feriados: {dates}."
+            ["Problems.ClosedOn"] = "closed on {dates}."
         }));
         var issue = new Issue(
-            "SeriesAgendaHoliday",
+            "ClosedOn",
             "server text",
             null,
             new Dictionary<string, string> { ["dates"] = dates });
 
-        Assert.Equal($"feriados: {dates}.", manager.Translate(issue));
+        Assert.Equal($"closed on {dates}.", manager.Translate(issue));
     }
 
     [Fact]

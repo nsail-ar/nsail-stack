@@ -33,15 +33,15 @@ describe("Strings", () => {
   });
 
   it("writes the dates argument in the reader's padded short date", () => {
-    const holiday = (language: string, dates: string) => new Strings(language, { "Problems.SeriesAgendaHoliday": "feriados: {dates}." }).issue({ code: "SeriesAgendaHoliday", message: "x", arguments: { dates } });
+    const closed = (language: string, dates: string) => new Strings(language, { "Problems.ClosedOn": "closed on {dates}." }).issue({ code: "ClosedOn", message: "x", arguments: { dates } });
 
-    expect(holiday("es", "2026-12-25")).toBe("feriados: 25/12/2026.");
-    expect(holiday("es", "2026-12-25, 2027-01-01")).toBe("feriados: 25/12/2026, 01/01/2027.");
-    expect(holiday("en", "2026-12-25, 2027-01-01")).toBe("feriados: 12/25/2026, 01/01/2027.");
-    expect(holiday("es", "soon")).toBe("feriados: soon.");
-    expect(holiday("es", "2026-12-25, soon")).toBe("feriados: 2026-12-25, soon.");
-    expect(holiday("es", "2026-02-30")).toBe("feriados: 2026-02-30.");
-    expect(holiday("es", "")).toBe("feriados: .");
+    expect(closed("es", "2026-12-25")).toBe("closed on 25/12/2026.");
+    expect(closed("es", "2026-12-25, 2027-01-01")).toBe("closed on 25/12/2026, 01/01/2027.");
+    expect(closed("en", "2026-12-25, 2027-01-01")).toBe("closed on 12/25/2026, 01/01/2027.");
+    expect(closed("es", "soon")).toBe("closed on soon.");
+    expect(closed("es", "2026-12-25, soon")).toBe("closed on 2026-12-25, soon.");
+    expect(closed("es", "2026-02-30")).toBe("closed on 2026-02-30.");
+    expect(closed("es", "")).toBe("closed on .");
   });
 
   it("renders a missing key as itself and an enum value by its key", () => {
