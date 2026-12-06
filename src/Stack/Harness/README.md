@@ -473,7 +473,9 @@ the files it leaves.
   with its own time limit for a download: `BrowserCheck.InstallTimeout`, where a launch has `BrowserCheck.Timeout`)
   and launches once more, as a suite does on its first run: a Playwright bump leaves every seat's cache a
   revision behind, and a held slot never runs that suite. A launch that still fails, or an install that
-  fails (its last lines after the launch's), marks the slot `failed` with its last lines, logged once as an error. A launch the host's stop ends, as it ends a `Setup`, is cancelled and marks nothing. A Develop item whose free slots are all failed does not start: it is dropped before its
+  fails (its last lines after the launch's), marks the slot `failed` with its last lines, logged once as an error.
+  The start's launch that the host's stop ends, as it ends a `Setup`, is cancelled and marks nothing. A Develop
+  item whose free slots are all failed does not start: it is dropped before its
   `Starting` chores, so its story stays where it stood, unclaimed, with no comment and no voyage counted,
   and the plan's notes name the slots. A failed slot an item would take is checked again first (once a
   pass, in `Live` only: `Debug` holds by the last check and launches nothing after the start's), so a slot

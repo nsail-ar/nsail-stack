@@ -274,6 +274,8 @@ sealed class FakeGitHub : HttpMessageHandler
 
         public HarnessLoop Loop { get; }
 
+        public Lifetime Host { get; } = new();
+
         public Harness(FakeGitHub hub, HarnessOptions? options = null, ILogger<HarnessLoop>? log = null)
         {
             var o = options ?? new HarnessOptions { Machine = "box", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = Repo }] };
@@ -286,7 +288,7 @@ sealed class FakeGitHub : HttpMessageHandler
             var workspace = new Workspace(Path.Combine(_root, "ws"), $"https://example.com/{Repo}.git", null, 1, "Gru", "gru@example.com");
             var jobs = new JobContext(board, repos, new Dictionary<string, Workspace> { [Repo] = workspace }, new NoAgent(), o, [], NullLoggerFactory.Instance, leases);
             Loop = new HarnessLoop(new SnapshotReader(board, repos, locks, o), board, locks, workspace, new JobHistory(Path.Combine(_root, "history")),
-                new JobStats(null), jobs, leases, null!, Options.Create(o), new Lifetime(), _metrics, new WatchState(null), new HarnessState(Path.Combine(_root, "state")),
+                new JobStats(null), jobs, leases, null!, Options.Create(o), Host, _metrics, new WatchState(null), new HarnessState(Path.Combine(_root, "state")),
                 log ?? NullLogger<HarnessLoop>.Instance);
         }
 
@@ -313,21 +315,31 @@ sealed class FakeGitHub : HttpMessageHandler
         {
             Loop.StopAsync(CancellationToken.None).GetAwaiter().GetResult();
             Loop.Dispose();
+            Host.Dispose();
             _metrics.Dispose();
             Directory.Delete(_root, true);
         }
     }
 
-    sealed class Lifetime : IHostApplicationLifetime
+    // A host whose stop a test signals, as systemd's SIGTERM does before the service's stop token.
+    public sealed class Lifetime : IHostApplicationLifetime, IDisposable
     {
+        readonly CancellationTokenSource _stopping = new();
+
         public CancellationToken ApplicationStarted => default;
 
-        public CancellationToken ApplicationStopping => default;
+        public CancellationToken ApplicationStopping => _stopping.Token;
 
         public CancellationToken ApplicationStopped => default;
 
         public void StopApplication()
         {
+            _stopping.Cancel();
+        }
+
+        public void Dispose()
+        {
+            _stopping.Dispose();
         }
     }
 }

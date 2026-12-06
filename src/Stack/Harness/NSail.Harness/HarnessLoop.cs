@@ -397,8 +397,15 @@ public sealed class HarnessLoop(
         // The host's stopping signal comes before this service's stop token.
         using (var starting = CancellationTokenSource.CreateLinkedTokenSource(stop, lifetime.ApplicationStopping))
         {
-            await SetUp(starting.Token);
-            await CheckBrowsers(starting.Token);
+            try
+            {
+                await SetUp(starting.Token);
+                await CheckBrowsers(starting.Token);
+            }
+            catch (OperationCanceledException) when (starting.IsCancellationRequested)
+            {
+                return;
+            }
         }
 
         while (!stop.IsCancellationRequested)

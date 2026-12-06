@@ -121,11 +121,18 @@ public sealed class HousekeepingTests : IDisposable
     public async Task ASetupTheHostsStopKillsIsNoFailure()
     {
         var script = Path.Combine(_root, "setup.sh");
-        Executable.Write(script, "sleep 0.2\n(sleep 3) &\nkill -TERM $$\n");
+        var dying = Path.Combine(_root, "dying");
+        Executable.Write(script, $"(sleep 3) &\ntouch '{dying}'\nkill -TERM $$\n");
         var log = new Lines();
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        using var stop = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Loop(log, ("a", new CommandOptions { Run = script })).SetUp(stop.Token));
+        var setUp = Loop(log, ("a", new CommandOptions { Run = script })).SetUp(stop.Token);
+        while (!File.Exists(dying)) await Task.Delay(20);
+        // The leftover child holds the output open for three seconds: the cut comes after the death, before the return.
+        await Task.Delay(300);
+        await stop.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => setUp);
 
         Assert.DoesNotContain(log.Said, l => l.Level >= LogLevel.Warning);
     }
@@ -138,6 +145,26 @@ public sealed class HousekeepingTests : IDisposable
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Loop(log, ("a", new CommandOptions { Run = "sleep", Args = ["30"] })).SetUp(stop.Token));
 
+        Assert.DoesNotContain(log.Said, l => l.Level >= LogLevel.Warning);
+    }
+
+    // The host's stop can reach the start before the host calls the service's stop, where it would read a
+    // cancelled run as a faulted service.
+    [FactOn("unix")]
+    public async Task AStartTheHostsStopEndsLeavesTheRunWithNoFault()
+    {
+        var log = new Lines();
+        var options = new HarnessOptions { Machine = "box", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = FakeGitHub.Repo }], WorkRoot = Path.Combine(_root, "work") };
+        options.Seats["qa"] = new AgentOptions { Prompt = "walk" };
+        options.Workers["a"] = new WorkerOptions { Type = "Test", Seat = "qa", Setup = new CommandOptions { Run = "sleep", Args = ["30"] } };
+        using var harness = new FakeGitHub.Harness(new FakeGitHub(), options, log);
+
+        await harness.Loop.StartAsync(CancellationToken.None);
+        await Task.Delay(300);
+        harness.Host.StopApplication();
+        await harness.Loop.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { }, TaskScheduler.Default);
+
+        Assert.Equal(TaskStatus.RanToCompletion, harness.Loop.ExecuteTask.Status);
         Assert.DoesNotContain(log.Said, l => l.Level >= LogLevel.Warning);
     }
 
