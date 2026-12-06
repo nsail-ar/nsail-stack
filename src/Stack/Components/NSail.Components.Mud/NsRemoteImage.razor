@@ -103,18 +103,17 @@
     [Parameter]
     public NsAs As { get; set; } = NsAs.Inline;
 
-    PageScheme? Scheme => Services.GetService<PageScheme>();
+    PageScheme? Scheme { get; set; }
 
     string? Shown => Scheme?.Dark == true && DarkUrl is not null ? DarkUrl : Url;
 
-    bool _listening;
-
     protected override void OnInitialized()
     {
+        Scheme = Services.GetService<PageScheme>();
+
         if (Scheme is { } scheme)
         {
             scheme.Changed += OnSchemeChanged;
-            _listening = true;
         }
     }
 
@@ -129,7 +128,7 @@
 
     public void Dispose()
     {
-        if (_listening && Scheme is { } scheme)
+        if (Scheme is { } scheme)
         {
             scheme.Changed -= OnSchemeChanged;
         }
