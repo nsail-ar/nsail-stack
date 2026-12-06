@@ -14,8 +14,8 @@ using Xunit;
 
 namespace NSail.Components.Tests;
 
-/// <summary>A page rendered statically never runs a field's after-render, and its request scope
-/// is disposed before the renderer that disposes the field: the field's way out reaches no
+/// <summary>A page rendered statically never runs a component's after-render, and its request scope
+/// is disposed before the renderer that disposes the component: the component's way out reaches no
 /// service, so it throws nothing.</summary>
 public sealed class FieldDisposalAfterScopeTests : BunitContext, IAsyncLifetime
 {
@@ -28,6 +28,7 @@ public sealed class FieldDisposalAfterScopeTests : BunitContext, IAsyncLifetime
         Services.AddSingleton(new RouteTable(typeof(FieldDisposalAfterScopeTests).Assembly, []));
         Services.AddScoped<RootSurface>();
         Services.AddScoped<SurfaceHistory>();
+        Services.AddScoped<PageScheme>();
         Services.AddSingleton(TimeProvider.System);
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
@@ -61,6 +62,15 @@ public sealed class FieldDisposalAfterScopeTests : BunitContext, IAsyncLifetime
             [nameof(NsAutocomplete<SelectRef, Guid>.Items)] = new[] { new SelectRef(Guid.NewGuid(), "Alpha") },
             [nameof(NsAutocomplete<SelectRef, Guid>.ItemValue)] = (Func<SelectRef, Guid>)(i => i.Id),
             [nameof(NsAutocomplete<SelectRef, Guid>.ItemText)] = (Func<SelectRef, string>)(i => i.DisplayName),
+        }));
+    }
+
+    [Fact]
+    public async Task ARemoteImageRenderedStatically_IsDisposedAfterItsScopeWithoutThrowing()
+    {
+        await RenderStaticallyThenDisposeScopeFirst<NsRemoteImage>(ParameterView.FromDictionary(new Dictionary<string, object?>
+        {
+            [nameof(NsRemoteImage.Url)] = "/logo",
         }));
     }
 
