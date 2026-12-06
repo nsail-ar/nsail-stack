@@ -142,7 +142,7 @@ public sealed class StringManager(StringCatalog catalog, LanguageProvider langua
 
         if (hasInstant)
         {
-            localized[InstantArgument] = moment.ToLocalTime().ToString("g", RegionCulture.For(language));
+            localized[InstantArgument] = moment.ToLocalTime().ToString("g", RegionCulture.ForMoments(language));
         }
 
         if (hasDates)

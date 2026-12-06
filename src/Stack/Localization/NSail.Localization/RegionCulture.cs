@@ -25,4 +25,27 @@ public static class RegionCulture
     {
         return _regions.TryGetValue(language.Current, out var name) ? CultureInfo.GetCultureInfo(name) : CultureInfo.CurrentCulture;
     }
+
+    /// <summary>The culture a moment is written in as text: the ambient culture when it speaks the
+    /// app's language and its short date or time pattern differs from that culture's stock one;
+    /// otherwise <see cref="For"/>.</summary>
+    // Text only, never a vendor Culture parameter: an app's ambient culture can be a fresh clone
+    // per request, which is the reference churn For exists to avoid. The match is on the
+    // two-letter language because an app sets its patterns on a neutral culture, and the Stack
+    // itself installs the language's bare neutral culture as ambient on every request and job:
+    // only patterns that differ from that culture's own are the app's, else the region decides.
+    public static CultureInfo ForMoments(LanguageProvider language)
+    {
+        var ambient = CultureInfo.CurrentCulture;
+
+        if (!string.Equals(ambient.TwoLetterISOLanguageName, language.Current, StringComparison.OrdinalIgnoreCase))
+        {
+            return For(language);
+        }
+
+        var stock = CultureInfo.GetCultureInfo(ambient.Name).DateTimeFormat;
+        var set = ambient.DateTimeFormat;
+
+        return set.ShortDatePattern != stock.ShortDatePattern || set.ShortTimePattern != stock.ShortTimePattern ? ambient : For(language);
+    }
 }
