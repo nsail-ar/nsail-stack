@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -285,7 +286,7 @@ sealed class FakeGitHub : HttpMessageHandler
             var workspace = new Workspace(Path.Combine(_root, "ws"), $"https://example.com/{Repo}.git", null, 1, "Gru", "gru@example.com");
             var jobs = new JobContext(board, repos, new Dictionary<string, Workspace> { [Repo] = workspace }, new NoAgent(), o, [], NullLoggerFactory.Instance, leases);
             Loop = new HarnessLoop(new SnapshotReader(board, repos, locks, o), board, locks, workspace, new JobHistory(Path.Combine(_root, "history")),
-                new JobStats(null), jobs, leases, null!, Options.Create(o), null!, _metrics, new WatchState(null), new HarnessState(Path.Combine(_root, "state")),
+                new JobStats(null), jobs, leases, null!, Options.Create(o), new Lifetime(), _metrics, new WatchState(null), new HarnessState(Path.Combine(_root, "state")),
                 log ?? NullLogger<HarnessLoop>.Instance);
         }
 
@@ -314,6 +315,19 @@ sealed class FakeGitHub : HttpMessageHandler
             Loop.Dispose();
             _metrics.Dispose();
             Directory.Delete(_root, true);
+        }
+    }
+
+    sealed class Lifetime : IHostApplicationLifetime
+    {
+        public CancellationToken ApplicationStarted => default;
+
+        public CancellationToken ApplicationStopping => default;
+
+        public CancellationToken ApplicationStopped => default;
+
+        public void StopApplication()
+        {
         }
     }
 }
