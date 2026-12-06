@@ -243,7 +243,8 @@ the files it leaves.
     a hold is read off the story's comments before a walk (its hold, or `QaJob.DoubtRecheck` from when
     it was said). Both clocks — walked, wait for the next cut; left to be tried again, and until when —
     are read back from the machine's own job record when the harness starts (`QaJob.Remembered`), so a
-    restart walks nothing twice.
+    restart walks nothing twice. They hold the walk alone, never the story's other work, and the
+    second goes once a pass plans no walk of the story (a hand lifted a hold, or moved it).
     A story wearing `no-walk` (the analyst's word that nothing of it shows on a screen; a hand takes
     it off to have it walked) closes as `n/a` with no walker and no browser: its gate and tests are its proof.
     The walker writes `VERDICT: ok|n/a|bug|unwalkable|not-live|doubt` and its report: the verdict is

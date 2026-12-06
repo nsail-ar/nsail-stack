@@ -606,24 +606,33 @@ public sealed class JobLimitTests : IDisposable
         Assert.Equal(new[] { Story }, _locks.Released);
     }
 
-    // A QA walk's hold is the story's backoff, a quiet ending's included: the planner takes it again at the hold, not sooner nor at the next cut.
+    // A QA walk's hold is when the planner walks the story again, a quiet ending's included: not sooner nor
+    // at the next cut. It holds the walk alone, the story's other work runs, and it goes once no walk is planned.
     [Fact]
-    public async Task AQaWalksHoldIsWhenItsStoryIsTakenAgain()
+    public async Task AQaWalksHoldIsWhenItsStoryIsWalkedAgainAndHoldsNothingElse()
     {
         _board.Add(7, stage: Stages.Released);
-        var item = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
-        var backoff = (ConcurrentDictionary<string, DateTimeOffset>)typeof(HarnessLoop).GetField("_backoff", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(_loop)!;
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+        var analyze = new WorkItem(WorkKind.Analyze, 7, null, "rest", "rest");
+        var again = (ConcurrentDictionary<int, DateTimeOffset>)typeof(HarnessLoop).GetField("_walkAgain", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(_loop)!;
         var hold = DateTimeOffset.UtcNow.AddHours(20);
 
-        await Sail(new Answers(item, new JobOutcome("held by a doubt", Idle: true, HeldUntil: hold)));
+        await Sail(new Answers(walk, new JobOutcome("walked: Doubt", Event: "Doubt", Report: "Meta has not answered.", HeldUntil: hold)));
 
-        Assert.True(_loop.BackedOff(item));
-        Assert.Equal(hold, backoff["#7"]);
-
-        await Sail(new Answers(item, new JobOutcome("walked: Doubt", Event: "Doubt", Report: "Meta has not answered.", HeldUntil: hold.AddHours(1))));
-
-        Assert.Equal(hold.AddHours(1), backoff["#7"]);
+        Assert.True(_loop.WalksLater(walk));
+        Assert.Equal(hold, again[7]);
+        Assert.False(_loop.BackedOff(analyze));
+        Assert.False(_loop.WalksLater(analyze));
         Assert.Contains(_board.Cards[7].Comments, c => c.Body.Contains(WorkerTypes.QaDoubtMarker, StringComparison.Ordinal));
+
+        await Sail(new Answers(walk, new JobOutcome("held by a doubt", Idle: true, HeldUntil: hold.AddHours(1))));
+
+        Assert.Equal(hold.AddHours(1), again[7]);
+
+        _loop.Unwalked([walk]);
+        Assert.True(_loop.WalksLater(walk));
+        _loop.Unwalked([analyze]);
+        Assert.False(_loop.WalksLater(walk));
     }
 
     sealed class Answers(WorkItem item, JobOutcome outcome) : IJob
