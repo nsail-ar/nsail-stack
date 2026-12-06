@@ -185,6 +185,50 @@ public sealed class NsTimeAgoTests : BunitContext, IAsyncLifetime
         Assert.Equal(local, DateTime.Parse(whisper, Region(language)));
     }
 
+    /// <summary>nsail#5255: an app that sets its own date and time patterns on the ambient culture
+    /// — on a neutral culture of its language, as an app does — reads its whisper in them, the
+    /// shape its cells print beside it.</summary>
+    [Fact]
+    public void TheExactMomentReadsInThePatternsTheAppSet()
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("es").Clone();
+        culture.DateTimeFormat.ShortDatePattern = "dd/MM/yyyy";
+        culture.DateTimeFormat.ShortTimePattern = "HH:mm";
+
+        var whisper = WhisperUnder(culture, "es", new DateTime(2026, 12, 4, 2, 52, 0, DateTimeKind.Unspecified));
+
+        Assert.Equal("04/12/2026 02:52", whisper);
+    }
+
+    /// <summary>A server installed in one language serving a reader in another writes the moment
+    /// in the reader's region, not its own. The region's own pattern is the runtime's (its ICU
+    /// decides the clock), so it is read through the mapping rather than written out.</summary>
+    [Fact]
+    public void AnAmbientCultureInAnotherLanguageLeavesTheMomentInTheAppsRegion()
+    {
+        var at = new DateTime(2026, 12, 4, 2, 52, 0, DateTimeKind.Unspecified);
+
+        var whisper = WhisperUnder(CultureInfo.GetCultureInfo("en-US"), "es", at);
+
+        Assert.StartsWith("4/12/2026 ", whisper);
+        Assert.Equal(at.ToString("g", Region("es")), whisper);
+    }
+
+    string WhisperUnder(CultureInfo ambient, string language, DateTime at)
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = ambient;
+
+        try
+        {
+            return Render(language, at).Find(".ns-whisper-host").GetAttribute("data-ns-whisper")!;
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
     /// <summary>A moment with no zone to it is the civil hour it says it is — the house's reading
     /// of any kind that is not UTC (exporting.md) — in BOTH halves: the count reads it as a local
     /// hour, and the whisper names that same hour unmoved, so the bubble is the long form of the

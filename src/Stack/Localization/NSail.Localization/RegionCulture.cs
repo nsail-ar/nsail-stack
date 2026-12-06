@@ -25,4 +25,17 @@ public static class RegionCulture
     {
         return _regions.TryGetValue(language.Current, out var name) ? CultureInfo.GetCultureInfo(name) : CultureInfo.CurrentCulture;
     }
+
+    /// <summary>The culture a moment is written in as text: the ambient culture when it speaks the
+    /// app's language, so the date and time patterns an app sets on it are the ones printed;
+    /// otherwise <see cref="For"/>.</summary>
+    // Text only, never a vendor Culture parameter: an app's ambient culture can be a fresh clone
+    // per request, which is the reference churn For exists to avoid. The match is on the
+    // two-letter language because an app sets its patterns on a neutral culture.
+    public static CultureInfo ForMoments(LanguageProvider language)
+    {
+        var ambient = CultureInfo.CurrentCulture;
+
+        return string.Equals(ambient.TwoLetterISOLanguageName, language.Current, StringComparison.OrdinalIgnoreCase) ? ambient : For(language);
+    }
 }
