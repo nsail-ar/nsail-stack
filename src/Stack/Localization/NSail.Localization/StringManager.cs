@@ -50,8 +50,8 @@ public sealed class StringManager(StringCatalog catalog, LanguageProvider langua
     /// (the rule or field it is about), then "Problems.{Code}", then the message the sender
     /// already put in it. Named tokens ({max}, {to}) are filled from Arguments, so a
     /// translation may reorder them; the "entity" token is a KEY and resolves to the concept's
-    /// label before it is filled, "at" (an ISO instant) and "dates" (ISO dates) to the reader's
-    /// own date.</summary>
+    /// label before it is filled, "at" (an ISO instant) to the reader's date and time on their
+    /// clock, and "dates" (ISO dates) to the reader's short date.</summary>
     public string Translate(Issue issue)
     {
         ArgumentNullException.ThrowIfNull(issue);
