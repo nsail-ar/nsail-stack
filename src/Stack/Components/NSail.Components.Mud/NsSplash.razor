@@ -27,13 +27,15 @@
             <div id="ns-splash-logo" data-logo="@LogoUrl" data-dark-logo="@DarkLogoUrl"
                  style="width:@(MarkHeight)px; height:@(MarkHeight)px; display:flex; align-items:center; justify-content:center; color:var(--mud-palette-primary, #8a8782); margin-bottom:@(MarkGap)px;">
                 @* The first frame, before the inlined mark replaces it: the OS scheme picks the
-                   file here, and the script below picks by the ground the splash is painted on. *@
-                <picture style="display:block; max-width:100%; max-height:100%;">
+                   file here, and the script below picks by the ground the splash is painted on.
+                   The <img> takes the whole square and contains its file: an SVG with only a
+                   viewBox has no size of its own, so width:auto would draw it 0x0. *@
+                <picture style="display:block; width:100%; height:100%;">
                     @if (DarkLogoUrl is not null)
                     {
                         <source media="(prefers-color-scheme: dark)" srcset="@DarkLogoUrl" />
                     }
-                    <img src="@LogoUrl" alt="" style="display:block; width:auto; height:auto; max-width:@(MarkHeight)px; max-height:@(MarkHeight)px; object-fit:contain;"
+                    <img src="@LogoUrl" alt="" style="display:block; width:100%; height:100%; object-fit:contain;"
                          onerror="this.style.display='none'; this.closest('#ns-splash-logo').dataset.failed='1';" />
                 </picture>
             </div>
@@ -86,17 +88,55 @@
         return dark ? host.dataset.darkLogo : host.dataset.logo;
     }
 
-    function splashIsDark() {
+    function groundChannels() {
         const splash = document.getElementById("ns-splash");
         const channels = splash ? getComputedStyle(splash).backgroundColor.match(/[\d.]+/g) : null;
 
-        if (channels && channels.length >= 3 && !(channels.length > 3 && Number(channels[3]) === 0)) {
+        return channels && channels.length >= 3 && !(channels.length > 3 && Number(channels[3]) === 0) ? channels : null;
+    }
+
+    function splashIsDark() {
+        const channels = groundChannels();
+
+        if (channels) {
             const [r, g, b] = channels.map(Number);
 
             return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
         }
 
         return window.matchMedia("(prefers-color-scheme: dark)").matches;
+    }
+
+    // A host may render the splash ahead of the theme's <style>, so at parse time the ground is
+    // still transparent. The pick waits for it to be painted, with the parsed document as the last
+    // resort. DOMContentLoaded alone would not do: a parser-blocking loader script holds it, and
+    // the mark must not wait for the loader.
+    function whenGroundPainted(then) {
+        if (groundChannels() || document.readyState !== "loading") {
+            then();
+
+            return;
+        }
+
+        let settled = false;
+
+        const settle = () => {
+            if (settled)
+                return;
+
+            settled = true;
+            observer.disconnect();
+            document.removeEventListener("DOMContentLoaded", settle);
+            then();
+        };
+
+        const observer = new MutationObserver(() => {
+            if (groundChannels())
+                settle();
+        });
+
+        observer.observe(document.documentElement, { childList: true, subtree: true });
+        document.addEventListener("DOMContentLoaded", settle);
     }
 
     // The same allowlist SvgSanitizer applies on the C# side, injected from it, so the logo
@@ -165,7 +205,7 @@
         // primary the container carries -- and only an SVG is inlined, so a raster logo keeps
         // its own baked colours through the <img> that is already here. Fitted to its artwork
         // and then sized by that artwork's ratio, in this same task so the block lays out once.
-        fetch(logoUrl(host), { credentials: "same-origin" })
+        whenGroundPainted(() => fetch(logoUrl(host), { credentials: "same-origin" })
             .then(response => {
                 const type = (response.headers.get("content-type") || "").split(";")[0].trim();
 
@@ -196,7 +236,7 @@
 
                 window.nsapp.fitMark(root);
             })
-            .catch(() => { });
+            .catch(() => { }));
     })();
 
     window.nsapp.onAppReady(() => {

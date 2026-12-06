@@ -3,6 +3,7 @@
 
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using NSail.Components.Tests.Fixtures;
 using NSail.Localization;
 using NSail.Metadata;
 
@@ -121,5 +122,33 @@ public sealed class NsSplashTests : BunitContext
 
         Assert.Contains("display:block", cut.Find("#ns-splash-logo > picture").GetAttribute("style"), StringComparison.Ordinal);
         Assert.Contains("display:block", cut.Find("#ns-splash-logo img").GetAttribute("style"), StringComparison.Ordinal);
+    }
+
+    // An SVG with only a viewBox has no size of its own: drawn at width:auto it measures 0x0.
+    [Fact]
+    public void TheFirstFramesImgFillsTheSquareByItsRatio()
+    {
+        var cut = Render<NsSplash>(p => p.Add(c => c.LogoUrl, "api/branding/logo"));
+        var picture = cut.Find("#ns-splash-logo > picture").GetAttribute("style");
+        var image = cut.Find("#ns-splash-logo img").GetAttribute("style");
+
+        Assert.Contains("width:100%", picture, StringComparison.Ordinal);
+        Assert.Contains("height:100%", picture, StringComparison.Ordinal);
+        Assert.Contains("width:100%", image, StringComparison.Ordinal);
+        Assert.Contains("height:100%", image, StringComparison.Ordinal);
+        Assert.Contains("object-fit:contain", image, StringComparison.Ordinal);
+        Assert.DoesNotContain("auto", image, StringComparison.Ordinal);
+    }
+
+    // Blazor writes --blazor-load-percentage-text already quoted ("45%"), so the fallback is the
+    // CSS string "…" itself, not a string that holds quote marks.
+    [Fact]
+    public void BeforeTheFirstSampleThePercentReadsABareEllipsis()
+    {
+        var css = HouseStylesheet.Read();
+
+        Assert.Matches(
+            @"\.ns-splash-percent::after\s*\{\s*content:\s*var\(--blazor-load-percentage-text,\s*""…""\);",
+            css);
     }
 }
