@@ -491,11 +491,15 @@ public sealed class NsRemoteImageTests : BunitContext
 
         scheme.Set(true);
 
+        // cut.InvokeAsync resolves the renderer from the disposed provider; the context
+        // already holds it.
+        await Renderer.Dispatcher.InvokeAsync(() => { });
+
         Assert.Equal(renders, cut.RenderCount);
     }
 
     [Fact]
-    public void StopsFollowingTheSchemeOnceDisposed()
+    public async Task StopsFollowingTheSchemeOnceDisposed()
     {
         var scheme = new PageScheme();
         Services.AddSingleton(scheme);
@@ -509,6 +513,8 @@ public sealed class NsRemoteImageTests : BunitContext
         cut.Instance.Dispose();
 
         scheme.Set(true);
+
+        await cut.InvokeAsync(() => { });
 
         Assert.Equal(renders, cut.RenderCount);
         Assert.Equal("/logo", cut.Find("img").GetAttribute("src"));
@@ -545,10 +551,14 @@ public sealed class NsRemoteImageTests : BunitContext
 
         await answered.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
-        // bUnit's waits resolve a logger from the disposed provider, so the test waits by time:
-        // the answer's render and the fit on the render after it are two hops, and an absence
-        // has nothing to wait on, so this margin is a ceiling on them.
-        await Task.Delay(100);
+        // bUnit's WaitFor* resolves a logger from the disposed provider, so the test polls the
+        // same reads it asserts, which resolve nothing, under the leash every bUnit wait holds.
+        var deadline = DateTime.UtcNow + BunitContext.DefaultWaitTimeout;
+
+        while (!Fitted(cut) && !Renderer.UnhandledException.IsCompleted && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
 
         if (Renderer.UnhandledException.IsCompleted)
         {
@@ -557,5 +567,11 @@ public sealed class NsRemoteImageTests : BunitContext
 
         Assert.Contains("<svg", cut.Markup, StringComparison.Ordinal);
         Assert.Single(JSInterop.Invocations["nsapp.fitMark"]);
+    }
+
+    bool Fitted(IRenderedComponent<NsRemoteImage> cut)
+    {
+        return cut.Markup.Contains("<svg", StringComparison.Ordinal)
+            && JSInterop.Invocations["nsapp.fitMark"].Count > 0;
     }
 }

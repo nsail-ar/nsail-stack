@@ -280,8 +280,8 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   renders through `Services.CreateAsyncScope()` and disposes the scope first
   (`FieldDisposalAfterScopeTests`). A case that needs after-render — a probe resuming late —
   renders through bUnit and disposes its `Services`, which then throws the same way; bUnit's
-  `WaitFor*` resolves from that provider too, so such a case waits by time
-  (`NsRemoteImageTests`).
+  `WaitFor*` resolves from that provider too, so such a case polls its own reads, which resolve
+  nothing, under `BunitContext.DefaultWaitTimeout` (`NsRemoteImageTests`).
 - bUnit drives REAL DOM events; `form_input`-style value-writing without events is the
   documented automation trap and proves nothing about bindings.
 - **`AddAuthorization()` cannot test a state CHANGE.** Its doubles answer from a context the
