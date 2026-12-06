@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using NSail.Harness.Api;
+using NSail.Harness.Planning;
 
 namespace NSail.Harness.Tests;
 
@@ -78,5 +79,47 @@ public sealed class HarnessReportContractTests
 
         Assert.Null(report.Rulings);
         Assert.Null(report.Answered);
+    }
+
+    [Fact]
+    public void AReportCarriesALitAndonsTitleAndWaitThroughTheWire()
+    {
+        var andon = new Andon("Shop", 77, null, "a hand: #77 wears `ruling`", "Regression red on main (Shop)", Andon.Hand, "ruling", "Ready");
+        var report = new HarnessReport
+        {
+            Machine = "box",
+            Status = new HarnessStatus { Repository = "nsail-ar/nsail", Machine = "box", Running = [], Last = new Pass(DateTimeOffset.UnixEpoch, TimeSpan.Zero, new Plan([], [], []) { Andon = [andon] }, [], [], null) },
+        };
+
+        var read = RoundTrip(report);
+
+        Assert.Equal([andon], read.Status.Last!.Plan!.Andon);
+        var json = JsonSerializer.Serialize(report, JsonSerializerOptions.Web);
+        Assert.Contains("\"title\":\"Regression red on main (Shop)\",\"wait\":\"hand\",\"hold\":\"ruling\",\"stage\":\"Ready\"", json);
+    }
+
+    // The andon as a reader built before its title and wait reads it.
+    sealed record AndonBefore(string Product, int Story, DateTimeOffset? Since, string Waits);
+
+    [Fact]
+    public void AReaderBuiltBeforeTheTitleAndWaitStillReadsTheAndon()
+    {
+        var andon = new Andon("Shop", 77, null, "a builder for the fix of #77", "Regression red on main (Shop)", Andon.Builder, null, "Ready");
+
+        var read = JsonSerializer.Deserialize<AndonBefore>(JsonSerializer.Serialize(andon, JsonSerializerOptions.Web), JsonSerializerOptions.Web);
+
+        Assert.Equal(new AndonBefore("Shop", 77, null, "a builder for the fix of #77"), read);
+    }
+
+    [Fact]
+    public void AnAndonWithoutItsTitleAndWaitReadsThemNull()
+    {
+        const string body = """
+            {"product":"Shop","story":77,"since":null,"waits":"the fix of #77: its PR, then its merge"}
+            """;
+
+        var andon = JsonSerializer.Deserialize<Andon>(body, JsonSerializerOptions.Web)!;
+
+        Assert.Equal(new Andon("Shop", 77, null, "the fix of #77: its PR, then its merge"), andon);
     }
 }

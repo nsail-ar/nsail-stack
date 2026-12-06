@@ -527,7 +527,11 @@ the files it leaves.
   Its items carry the `andon` tier, above `bug`: a customer's bug still waits behind the release
   because the release is the line's one way back to a shipped day. `take-new` off still holds the
   start of a story the andon would take — it is the operator's switch. The status page shows the
-  product, since when and what it waits for (`/status` carries it as `Last.Plan.Andon`). A lit andon
+  product, since when and what it waits for (`/status` carries it as `Last.Plan.Andon`). Beside that
+  English sentence (`Waits`) the andon carries the same as data a reader translates: the red story's
+  `Title`, its `Wait` (`hand`, `cut`, `fix`, `builder`, `analysis`: the `Andon` constants), the
+  `Hold` label it wears when the wait is a hand, and its `Stage`; a report without them reads them
+  null. A lit andon
   with none of the release's work planned or running waits on something outside the harness (a hand,
   a publication): past `HarnessLoop.AndonStill` it says so once: a warning in the log (it is a call to a person, and nothing of the harness fails), the status page (`AndonStillSince` on
   `/status`) and a comment on the red story (`HarnessTexts.AndonStill`), which is left unsaid while that

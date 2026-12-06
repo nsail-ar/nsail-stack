@@ -266,6 +266,37 @@ public class ReleaseAndonTests
     }
 
     [Fact]
+    public void ALitAndonCarriesItsRedStorysTitle()
+    {
+        var plan = SampleWorkers.Plan(Lit().Build(), Options());
+
+        Assert.Equal(ShopRed, Assert.Single(plan.Andon).Title);
+    }
+
+    // Each wait the andon tells apart, as data beside its sentence: the hold it rests on, or the stage.
+    [Theory]
+    [InlineData("Ready", "ruling", Andon.Hand, "ruling", "a hand: #1 wears `ruling`")]
+    [InlineData("In-Progress", "hand", Andon.Hand, "hand", "a hand: #1 wears `hand`")]
+    [InlineData("Ready", "blocked", Andon.Hand, "blocked", "a hand: #1 wears `blocked`")]
+    [InlineData("In-Progress", "stalled", Andon.Hand, "stalled", "a hand: #1 wears `stalled`")]
+    [InlineData("Merged", "unwalkable", Andon.Hand, "unwalkable", "a hand: #1 wears `unwalkable`")]
+    [InlineData("Merged", "", Andon.Cut, null, "the cut: the fix of #1 merged")]
+    [InlineData("In-Progress", "", Andon.Fix, null, "the fix of #1: its PR, then its merge")]
+    [InlineData("Review", "", Andon.Fix, null, "the fix of #1: its PR, then its merge")]
+    [InlineData("Ready", "", Andon.Builder, null, "a builder for the fix of #1")]
+    [InlineData("Analyze", "", Andon.Analysis, null, "the analysis of #1 (Analyze)")]
+    public void ALitAndonCarriesItsWaitAndWhatItRestsOn(string stage, string labels, string wait, string? hold, string waits)
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(1, stage, labels, title: ShopRed).Build(), Options());
+
+        var andon = Assert.Single(plan.Andon);
+        Assert.Equal(wait, andon.Wait);
+        Assert.Equal(hold, andon.Hold);
+        Assert.Equal(stage, andon.Stage);
+        Assert.Equal(waits, andon.Waits);
+    }
+
+    [Fact]
     public void ALitAndonWithNothingToStartAndNothingRunningStandsStillSinceItsFirstSuchPass()
     {
         var now = DateTimeOffset.UtcNow;
