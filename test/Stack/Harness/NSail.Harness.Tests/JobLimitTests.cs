@@ -16,6 +16,7 @@ using NSail.Harness.Lanes;
 using NSail.Harness.Locks;
 using NSail.Harness.Planning;
 using NSail.Harness.Watching;
+using NSail.Harness.Workers;
 
 namespace NSail.Harness.Tests;
 
@@ -603,6 +604,45 @@ public sealed class JobLimitTests : IDisposable
 
         Assert.Equal(HarnessLoop.StoppedResult, record.Result);
         Assert.Equal(new[] { Story }, _locks.Released);
+    }
+
+    // A QA walk's hold is when the planner walks the story again, a quiet ending's included: not sooner nor
+    // at the next cut. It holds the walk alone, the story's other work runs, and it goes once no walk is planned.
+    [Fact]
+    public async Task AQaWalksHoldIsWhenItsStoryIsWalkedAgainAndHoldsNothingElse()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+        var analyze = new WorkItem(WorkKind.Analyze, 7, null, "rest", "rest");
+        var again = (ConcurrentDictionary<int, DateTimeOffset>)typeof(HarnessLoop).GetField("_walkAgain", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(_loop)!;
+        var hold = DateTimeOffset.UtcNow.AddHours(20);
+
+        await Sail(new Answers(walk, new JobOutcome("walked: Doubt", Event: "Doubt", Report: "Meta has not answered.", HeldUntil: hold)));
+
+        Assert.True(_loop.WalksLater(walk));
+        Assert.Equal(hold, again[7]);
+        Assert.False(_loop.BackedOff(analyze));
+        Assert.False(_loop.WalksLater(analyze));
+        Assert.Contains(_board.Cards[7].Comments, c => c.Body.Contains(WorkerTypes.QaDoubtMarker, StringComparison.Ordinal));
+
+        await Sail(new Answers(walk, new JobOutcome("held by a doubt", Idle: true, HeldUntil: hold.AddHours(1))));
+
+        Assert.Equal(hold.AddHours(1), again[7]);
+
+        _loop.Unwalked([walk]);
+        Assert.True(_loop.WalksLater(walk));
+        _loop.Unwalked([analyze]);
+        Assert.False(_loop.WalksLater(walk));
+    }
+
+    sealed class Answers(WorkItem item, JobOutcome outcome) : IJob
+    {
+        public WorkItem Item => item;
+
+        public Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
+        {
+            return Task.FromResult(outcome);
+        }
     }
 
     ConcurrentDictionary<string, RunningJob> Running()

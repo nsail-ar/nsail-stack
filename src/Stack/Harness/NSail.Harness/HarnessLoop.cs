@@ -67,7 +67,7 @@ public sealed class HarnessLoop(
     readonly ConcurrentDictionary<int, string> _starting = new();
     readonly ConcurrentDictionary<string, RunningJob> _running = new();
     readonly ConcurrentDictionary<string, Task> _sailing = new();
-    readonly ConcurrentDictionary<string, DateTimeOffset> _backoff = new(QaJob.Remembered(history.Jobs()).Again.Select(a => KeyValuePair.Create(StoryKey(a.Key), a.Value)));
+    readonly ConcurrentDictionary<string, DateTimeOffset> _backoff = new();
 
     // When each item still to start was first planned, and how long each running job waited for it.
     readonly ConcurrentDictionary<string, DateTimeOffset> _planned = new();
@@ -76,9 +76,13 @@ public sealed class HarnessLoop(
 
     // When this machine last walked each story: a walk that left it where a walk takes it (a walk that
     // could not be done) is not walked again before the next cut. A tenant not running its code yet,
-    // or a walk that could not be made, is tried again after QaJob.RecheckOf instead. Both start from
-    // what this machine's record says (QaJob.Remembered), so a restart walks nothing twice.
+    // or a walk that could not be made, is tried again after QaJob.RecheckOf instead, or at the hold its
+    // doubt names (JobOutcome.HeldUntil, which a doubt on the board sets on every harness). Both start from
+    // what this machine's record says (QaJob.Remembered), so a restart walks nothing twice. The second
+    // holds only the walk, not the story's other work, and goes once a pass plans no walk of the story
+    // (a hand lifted its hold, or moved it): the board's doubts are the hold every harness reads.
     readonly ConcurrentDictionary<int, DateTimeOffset> _walked = new(QaJob.Remembered(history.Jobs()).Walked);
+    readonly ConcurrentDictionary<int, DateTimeOffset> _walkAgain = new(QaJob.Remembered(history.Jobs()).Again);
 
     // By `worker#story`: a worker's ending that moved nothing where its type would have (a worker a
     // hand moves the board for) left the story where that worker takes it; it is not taken again until
@@ -849,6 +853,17 @@ public sealed class HarnessLoop(
         return item is { Kind: WorkKind.Qa, Story: { } n } && _walked.TryGetValue(n, out var at) && (lastCut is null || at > lastCut);
     }
 
+    internal bool WalksLater(WorkItem item)
+    {
+        return item is { Kind: WorkKind.Qa, Story: { } n } && _walkAgain.TryGetValue(n, out var at) && at > DateTimeOffset.UtcNow;
+    }
+
+    internal void Unwalked(IReadOnlyList<WorkItem> items)
+    {
+        var walks = items.Where(i => i.Kind == WorkKind.Qa && i.Story is not null).Select(i => i.Story!.Value).ToHashSet();
+        foreach (var n in _walkAgain.Keys.Where(n => !walks.Contains(n)).ToList()) _walkAgain.TryRemove(n, out _);
+    }
+
     // A story started from the queue: the tiers that start one, and the release's own build or analysis of a story no PR carries yet.
     // `take-new` off holds them all, the andon's included: it is the operator's switch.
     internal static bool StartsStory(WorkItem item)
@@ -1057,7 +1072,8 @@ public sealed class HarnessLoop(
             _stalled = snapshot.Issues.Count(i => i.Has(Labels.Stalled));
             Unsettle(snapshot.Issues);
             Planned(plan.Items, started);
-            var runnable = plan.Items.Where(i => !BackedOff(i) && !WalkedSinceCut(i, snapshot.LastCutAt) && !Settled(i, snapshot.Issues) && (TakeNew || !StartsStory(i)));
+            Unwalked(plan.Items);
+            var runnable = plan.Items.Where(i => !BackedOff(i) && !WalksLater(i) && !WalkedSinceCut(i, snapshot.LastCutAt) && !Settled(i, snapshot.Issues) && (TakeNew || !StartsStory(i)));
             var runningItems = _running.Values.Select(r => r.Item).ToList();
             if (plan.Items.Any(i => HeldBySuite(i, runningItems, _workers)))
             {
@@ -1492,12 +1508,13 @@ public sealed class HarnessLoop(
             var result = await job.Run(running.Slot, running.LogPath, stop.Token);
             outcome = result.Summary;
             ended = result;
+            if (result.Idle) _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
             if (running.Item is { Kind: WorkKind.Qa, Story: { } walked })
             {
-                if (QaJob.WaitsForTheCut(result)) _walked[walked] = DateTimeOffset.UtcNow;
-                else _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + QaJob.RecheckOf(result);
+                if (result.HeldUntil is { } held) _walkAgain[walked] = held;
+                else if (QaJob.WaitsForTheCut(result)) _walked[walked] = DateTimeOffset.UtcNow;
+                else _walkAgain[walked] = DateTimeOffset.UtcNow + QaJob.RecheckOf(result);
             }
-            if (result.Idle) _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
             if (result.QuotaUntil is { } until)
             {
                 DateTimeOffset wall;

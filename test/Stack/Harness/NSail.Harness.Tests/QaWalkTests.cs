@@ -50,6 +50,75 @@ public class QaWalkTests
         Assert.False(outcome.Failed);
     }
 
+    // A doubt on the board holds its story on a harness that never walked it, or restarted since: a
+    // plain one for its recheck clock, one that named a horizon until its hold. Past it, or once a hand
+    // lifted a hold, the walk goes on (here to its no-walk close); a doubt nobody of the fleet wrote holds nothing.
+    [Fact]
+    public async Task ADoubtOnTheBoardHoldsTheStoryOnEveryHarness()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var hold = now.AddHours(20);
+        var (board, run, _) = Walker();
+        var card = board.Cards[1];
+
+        card.Comments.Add(new StoryComment(now.AddMinutes(-8), $"QA no pudo caminarla.\n{WorkerTypes.QaHoldMarker(hold)}\n{WorkerTypes.QaDoubtMarker}", "harness", 1));
+        var held = await run();
+        Assert.Equal(hold.ToUnixTimeSeconds(), held.HeldUntil?.ToUnixTimeSeconds());
+        Assert.True(held.Idle);
+        Assert.Null(held.Event);
+        Assert.Equal(Stages.Released, card.Stage);
+
+        card.Comments.Clear();
+        card.Comments.Add(new StoryComment(now.AddMinutes(-8), $"QA no pudo caminarla.\n{WorkerTypes.QaDoubtMarker}", "harness", 1));
+        Assert.Equal(now.AddMinutes(-8) + QaJob.DoubtRecheck, (await run()).HeldUntil);
+
+        board.Lifts[1] = now.AddMinutes(-1);
+        Assert.Equal("NotApplicable", (await run()).Event);
+
+        board.Lifts.Clear();
+        card.Comments[0] = card.Comments[0] with { At = now - QaJob.DoubtRecheck - TimeSpan.FromMinutes(1) };
+        Assert.Equal("NotApplicable", (await run()).Event);
+
+        card.Comments[0] = new StoryComment(now.AddMinutes(-8), $"QA no pudo caminarla.\n{WorkerTypes.QaDoubtMarker}", "someone", 1);
+        Assert.Equal("NotApplicable", (await run()).Event);
+    }
+
+    // A hand's lift starts the count over: a doubt whose hold passed counts against the next one only
+    // while no hand lifted a hold since.
+    [Fact]
+    public async Task ALiftAfterAHorizonDoubtStartsTheCountOver()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var (board, _, judge) = Walker();
+        board.Cards[1].Comments.Add(new StoryComment(now.AddDays(-1), $"QA no pudo caminarla.\n{WorkerTypes.QaHoldMarker(now.AddMinutes(-10))}\n{WorkerTypes.QaDoubtMarker}", "harness", 1));
+        var horizon = $"VERDICT: doubt\nUntil: {now.AddHours(2):O}";
+
+        Assert.Equal("DoubtAgain", (await judge("VERDICT: doubt")).Event);
+        Assert.Equal("DoubtAgain", (await judge(horizon)).Event);
+
+        board.Lifts[1] = now.AddMinutes(-1);
+
+        Assert.Equal("Doubt", (await judge("VERDICT: doubt")).Event);
+        Assert.Equal("Doubt", (await judge(horizon)).Event);
+    }
+
+    static (MemoryBoard Board, Func<Task<JobOutcome>> Run, Func<string, Task<(string Event, string Report, DateTimeOffset? Hold)>> Judge) Walker()
+    {
+        var board = new MemoryBoard();
+        board.Add(1, stage: Stages.Released, labels: [Labels.NoWalk]);
+        var options = new HarnessOptions
+        {
+            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Seats = { ["qa"] = new AgentOptions { Signature = "— QA", Model = "m", Prompt = "walk" } },
+            Workers = { ["test"] = new WorkerOptions { Type = "Test", Seat = "qa" } },
+        };
+        var repo = new DevJobRunTests.FileRepository("nowhere");
+        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace>(),
+            new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
+        var job = new QaJob(new WorkItem(WorkKind.Qa, 1, null, "rest", "rest", Worker: "test"), ctx, new JobHistory(Path.Combine(Path.GetTempPath(), "harness-held-" + Guid.NewGuid().ToString("N"))));
+        return (board, () => job.Run(1, "unwritten.log", CancellationToken.None), text => job.Doubted(1, text, "", CancellationToken.None));
+    }
+
     [Fact]
     public void AStoryThatCannotBeWalkedStaysWhereItIsWearingUnwalkableWithTheReportAndAsksNobody()
     {
@@ -112,6 +181,7 @@ public class QaWalkTests
             new JobRecord("1120150000-dev-6", "dev #6", 6, at, at.AddMinutes(20), "pushed", "log"),
             new JobRecord("1120150000-qa-7", "qa #7", 7, at, null, null, "log"),
             Walk(8, at, "walk stopped at the quota wall"),
+            Walk(9, at, "walked: Doubt until 2026-11-21T10:00:00Z"),
         ]);
 
         Assert.Equal(at.AddMinutes(20), walked[1]);
@@ -121,7 +191,8 @@ public class QaWalkTests
         Assert.Equal(at.AddMinutes(20) + QaJob.DoubtRecheck, again[2]);
         Assert.Equal(at.AddMinutes(20) + QaJob.NotLiveRecheck, again[3]);
         Assert.Equal(at.AddHours(2).AddMinutes(20) + QaJob.DoubtRecheck, again[5]);
-        Assert.Equal([2, 3, 5], again.Keys.Order());
+        Assert.Equal(new DateTimeOffset(2026, 11, 21, 10, 0, 0, TimeSpan.Zero), again[9]);
+        Assert.Equal([2, 3, 5, 9], again.Keys.Order());
     }
 
     // A walker sent to a tenant the board does not name found it behind: it is not seated again on the

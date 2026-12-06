@@ -8,9 +8,10 @@ namespace NSail.Harness.Jobs;
 // Event: how the job ended, in its type's words (WorkerTypes: Opened, Ruling, Clean...), for the
 // worker's actions on it. Failed: its work went wrong (a red build, a dead voyage, no verdict); the
 // worker's Failed actions run instead of its Succeeded ones. Report: what the job wrote for the story,
-// quoted by an action's comment as {report}. A job that ended on the agent's quota
+// quoted by an action's comment as {report}. HeldUntil: the story is not taken again before then
+// (a QA doubt's hold). A job that ended on the agent's quota
 // wall or found nothing to do ends in no event: neither is the story's doing.
-public sealed record JobOutcome(string Summary, DateTimeOffset? QuotaUntil = null, bool Idle = false, string? Event = null, bool Failed = false, string? Report = null)
+public sealed record JobOutcome(string Summary, DateTimeOffset? QuotaUntil = null, bool Idle = false, string? Event = null, bool Failed = false, string? Report = null, DateTimeOffset? HeldUntil = null)
 {
     public bool Quiet => Idle || QuotaUntil is not null;
 }
