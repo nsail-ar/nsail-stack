@@ -144,12 +144,14 @@ public static class WorkerTypes
         // Verify a PR (Target pr) runs over stories; Verify main (Target main) on its own: see Kind.
         // OutOfTime: a PR's head red by time alone (the clock ran out with nothing failed, past the one
         // retry a saturated machine earns); no builder can make the machine faster, so it waits for a hand.
+        // Stalled: red again at the one more gate a round's words bought (DevJob.Rerun), for the analyst and a hand.
         ["Verify"] = new("Verify", WorkKind.Gate, true, false,
             new FilterOptions { Status = PrStages, Pr = "open", Checks = "ungated", Labels = Holds },
-            [.. WorkerType.BaseEvents, Jobs.GateJob.OutOfTimeEvent],
+            [.. WorkerType.BaseEvents, Jobs.GateJob.OutOfTimeEvent, Jobs.GateJob.StalledEvent],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 [Jobs.GateJob.OutOfTimeEvent] = [Add(Labels.Hand)],
+                [Jobs.GateJob.StalledEvent] = [MoveTo(Stages.Analyze)],
             }, Minutes: 45),
         // One story walked in a browser on the test tenant, the one its release went live on; its
         // events are the walker's verdicts, and {report} in a comment is what the walker wrote. Ok and

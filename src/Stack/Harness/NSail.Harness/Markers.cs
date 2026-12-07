@@ -170,12 +170,19 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // The newest red's failures at the head and the main it merged; null with none.
     public static (string Main, IReadOnlySet<string> Failed)? FailedAt(IEnumerable<string> bodies, string sha)
     {
-        (string, IReadOnlySet<string>)? found = null;
+        var all = FailuresAt(bodies, sha);
+        return all.Count == 0 ? null : all[^1];
+    }
+
+    // Every red's failures at the head, oldest first.
+    public static IReadOnlyList<(string Main, IReadOnlySet<string> Failed)> FailuresAt(IEnumerable<string> bodies, string sha)
+    {
+        var found = new List<(string, IReadOnlySet<string>)>();
         foreach (var body in bodies)
         {
             foreach (Match m in Regex.Matches(body, @"^<!-- harness:gate:failed:([0-9a-f]+):([0-9a-f]+):([A-Za-z0-9+/=]+) -->[ \t]*\r?$", RegexOptions.Multiline))
             {
-                if (m.Groups[1].Value == sha && Unpack(m.Groups[3].Value) is { } failed) found = (m.Groups[2].Value, failed);
+                if (m.Groups[1].Value == sha && Unpack(m.Groups[3].Value) is { } failed) found.Add((m.Groups[2].Value, failed));
             }
         }
         return found;
@@ -302,6 +309,35 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     public static string GateWaits(string sha, string main)
     {
         return $"<!-- harness:gate:waits:{sha}:{main} -->";
+    }
+
+    // Beside the lapse that takes a head's own red back when a round that pushed nothing said why in words:
+    // the head's one more gate is spent, and its next red is no round's (DevJob, GateJob). No verdict.
+    public static string GateRerun(string sha)
+    {
+        return $"<!-- harness:gate:rerun:{sha} -->";
+    }
+
+    public static bool RerunAt(IEnumerable<string> bodies, string sha)
+    {
+        return bodies.Any(b => IsRerun(b, sha));
+    }
+
+    // The head's one more gate is spent and no green or red was written at it since: the next verdict is that gate's.
+    public static bool RerunDue(IEnumerable<string> bodies, string sha)
+    {
+        var due = false;
+        foreach (var body in bodies)
+        {
+            if (IsRerun(body, sha)) due = true;
+            else if (GateMatches(body).Any(m => m.Groups[2].Value == sha && m.Groups[1].Value is "green" or "red")) due = false;
+        }
+        return due;
+    }
+
+    static bool IsRerun(string body, string sha)
+    {
+        return Regex.IsMatch(body, $@"^{Regex.Escape(GateRerun(sha))}[ \t]*\r?$", RegexOptions.Multiline);
     }
 
     // On the gate's broke comment when a head ran out its clock on a saturated machine: no verdict

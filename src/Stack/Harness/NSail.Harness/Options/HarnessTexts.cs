@@ -17,6 +17,9 @@ public sealed class HarnessTexts
     public string NextDeadStalls { get; set; } = "The story can be taken again; a second dead voyage in a row, with nothing pushed since this one started, goes to `stalled`.";
     public string ThisDeadStalls { get; set; } = "It is the second dead voyage in a row with nothing pushed since the first started: the next does not sail, and the story goes to `stalled`.";
     public string RoundOnMainsRed { get; set; } = "The round pushed nothing on PR #{pr}, and its gate's red at `{head}` is all `main`'s own at `{main}`: not this story's, and no dead voyage. The PR waits for `main` to move and is gated again then.";
+    public string GatedOnceMore { get; set; } = "The round pushed nothing on PR #{pr} and said why its gate's red at `{head}` is not its change: no dead voyage. The red is taken back and `{head}` is gated once more on today's `main`; a second red there stalls the story for a hand, and buys no further gate.";
+    public string RerunGreen { get; set; } = "PR #{pr} at `{head}` is green at the gate its round's words bought. Red at the first gate and green at this one: {tests}.";
+    public string RerunRed { get; set; } = "PR #{pr} at `{head}` is red again at the gate its round's words bought — `stalled` for the analyst and a hand, with no round on the same result. First red: {first}. Second red: {second}.";
     public string HeadMoved { get; set; } = "PR #{pr} moved to `{head}` under this round, past the head it was planned on and built from: nothing was pushed, and the gate judges the new head.";
     public string DeadVoyage { get; set; } = "The voyage ended with no PR and no hand-off ({why}{pushed}). {next}";
     public string PushRefused { get; set; } = "The push to `{branch}` was refused (the branch moved past the head the voyage started from, or the network failed): the builder's commits are on `{rescue}`. A hand reconciles them.";
