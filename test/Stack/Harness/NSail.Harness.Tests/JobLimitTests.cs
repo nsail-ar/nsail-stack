@@ -629,9 +629,9 @@ public sealed class JobLimitTests : IDisposable
 
         Assert.Equal(hold.AddHours(1), again[7]);
 
-        _loop.Unwalked([walk]);
+        _loop.Unwalked([walk], new HashSet<int>());
         Assert.True(_loop.WalksLater(walk));
-        _loop.Unwalked([analyze]);
+        _loop.Unwalked([analyze], new HashSet<int>());
         Assert.False(_loop.WalksLater(walk));
     }
 
@@ -640,7 +640,7 @@ public sealed class JobLimitTests : IDisposable
     public async Task ANotLiveWalkEndingDuringAPassThatSawItWalkedKeepsItsRecheck()
     {
         _board.Add(7, stage: Stages.Released);
-        var walk = new WorkItem(WorkKind.Qa, 7, null, "qa", "released");
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
         var analyze = new WorkItem(WorkKind.Analyze, 8, null, "rest", "rest");
 
         await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
