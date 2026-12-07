@@ -38,6 +38,108 @@ public sealed class CodedValidationTests
         public string? Code { get; set; }
     }
 
+    sealed class Party
+    {
+        public string? Country { get; set; }
+
+        [CountryTaxId]
+        public string? TaxId { get; set; }
+    }
+
+    // One attribute whose refusal depends on another member: it names the case on the result,
+    // since the instance is cached per type and can hold none.
+    [AttributeUsage(AttributeTargets.Property)]
+    sealed class CountryTaxIdAttribute : ValidationAttribute, ICodedValidation
+    {
+        public CountryTaxIdAttribute()
+            : base("The field {0} is not a tax id.")
+        {
+        }
+
+        public string Code
+        {
+            get { return "InvalidTaxId"; }
+        }
+
+        public IReadOnlyDictionary<string, string>? Arguments
+        {
+            get { return new Dictionary<string, string> { ["kind"] = "any" }; }
+        }
+
+        protected override ValidationResult? IsValid(object? value, ValidationContext validationContext)
+        {
+            if (value is not string text || text.All(char.IsAsciiDigit))
+            {
+                return ValidationResult.Success;
+            }
+
+            return validationContext.ObjectInstance is Party { Country: "UY" }
+                ? new CodedValidationResult(
+                    "InvalidRuc", "The RUC is 12 digits.", null, new Dictionary<string, string> { ["digits"] = "12" })
+                : new ValidationResult(FormatErrorMessage(validationContext.DisplayName));
+        }
+    }
+
+    [Fact]
+    public void AResultCodedRefusal_GoesOnTheWireWithTheResultsCodeAndArguments()
+    {
+        var problem = MessageValidator.Validate(new Party { Country = "UY", TaxId = "abc" });
+
+        Assert.NotNull(problem);
+
+        var issue = Assert.Single(problem.Issues!);
+
+        Assert.Equal("InvalidRuc", issue.Code);
+        Assert.Equal("TaxId", issue.Source);
+        Assert.Equal("12", issue.Arguments!["digits"]);
+        Assert.Equal("TaxId", issue.Arguments!["field"]);
+        Assert.False(issue.Arguments!.ContainsKey("kind"));
+    }
+
+    [Fact]
+    public void AResultWithNoCodeOfItsOwn_IsWordedByTheAttributesCodeAndArguments()
+    {
+        var problem = MessageValidator.Validate(new Party { Country = "AR", TaxId = "abc" });
+
+        Assert.NotNull(problem);
+
+        var issue = Assert.Single(problem.Issues!);
+
+        Assert.Equal("InvalidTaxId", issue.Code);
+        Assert.Equal("any", issue.Arguments!["kind"]);
+    }
+
+    // Nothing about a refusal is held on the cached attribute: two models of one type,
+    // validated at once, each carry the code their own case minted.
+    [Fact]
+    public void TwoModelsOfOneType_RefusedUnderDifferentCodes_EachCarryTheirOwn()
+    {
+        var models = Enumerable.Range(0, 200)
+            .Select(i => new Party { Country = i % 2 == 0 ? "UY" : "AR", TaxId = "abc" })
+            .ToArray();
+
+        var codes = new string[models.Length];
+
+        Parallel.For(0, models.Length, i => codes[i] = Assert.Single(MessageValidator.Validate(models[i])!.Issues!).Code);
+
+        for (var i = 0; i < models.Length; i++)
+        {
+            Assert.Equal(i % 2 == 0 ? "InvalidRuc" : "InvalidTaxId", codes[i]);
+        }
+    }
+
+    [Fact]
+    public void IssueFor_PrefersTheResultsCode_AndKeepsTheAttributesWithoutOne()
+    {
+        var attribute = new CountryTaxIdAttribute();
+
+        Assert.Equal(
+            "InvalidRuc",
+            MessageValidator.IssueFor(attribute, new CodedValidationResult("InvalidRuc", "The RUC is 12 digits."), "TaxId").Code);
+        Assert.Equal("InvalidTaxId", MessageValidator.IssueFor(attribute, new ValidationResult("no"), "TaxId").Code);
+        Assert.Equal("InvalidTaxId", MessageValidator.IssueFor(attribute, "TaxId").Code);
+    }
+
     [Fact]
     public void NoDate_Passes()
     {

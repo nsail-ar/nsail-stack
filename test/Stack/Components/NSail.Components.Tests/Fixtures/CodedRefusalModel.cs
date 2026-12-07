@@ -49,6 +49,46 @@ public sealed class CodedRefusalModel
 
     [Loose]
     public string? Odd { get; set; }
+
+    public string? Country { get; set; }
+
+    [CountryTaxId]
+    public string? TaxId { get; set; }
+}
+
+/// <summary>A rule whose refusal depends on another member: one attribute, cached per type,
+/// that names the case it refused on the result it returns — "InvalidRuc" with the digits it
+/// wants where the model says Uruguay, its own "InvalidTaxId" everywhere else.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class CountryTaxIdAttribute : ValidationAttribute, ICodedValidation
+{
+    public CountryTaxIdAttribute()
+        : base("The field {0} is not a tax id.")
+    {
+    }
+
+    public string Code
+    {
+        get { return "InvalidTaxId"; }
+    }
+
+    protected override ValidationResult? IsValid(object? value, ValidationContext validationContext)
+    {
+        if (value is not string text || text.Length == 0 || text.All(char.IsAsciiDigit))
+        {
+            return ValidationResult.Success;
+        }
+
+        var member = validationContext.MemberName is { } name ? [name] : Array.Empty<string>();
+
+        if (validationContext.ObjectInstance is CodedRefusalModel { Country: "UY" })
+        {
+            return new CodedValidationResult(
+                "InvalidRuc", "The RUC is 12 digits.", member, new Dictionary<string, string> { ["digits"] = "12" });
+        }
+
+        return new ValidationResult(FormatErrorMessage(validationContext.DisplayName), member);
+    }
 }
 
 /// <summary>A rule the vocabulary has no code for and that names none of its own: the only
