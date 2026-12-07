@@ -534,7 +534,9 @@ the files it leaves.
   cherry-picked onto the branch first. The merge-back is the gate's, like a pin's PR: green lands
   with no read, and main's gate judges main after it; red, or a conflict, is closed and becomes a p1
   story in Ready (`MergeBackRedTitle`) that carries the fixes by hand, said on the red story. A
-  release branch is never deleted by its merge-back's merge. The andon is the fleet's: it is read
+  release branch is never deleted by its merge-back's merge: a repository that deletes head branches
+  on merge by itself keeps its merge-backs unmerged until that setting is off, said once on the PR
+  and on the red story (`MergeBackHeld`). The andon is the fleet's: it is read
   off the board against every product a Release worker of the default repository names, enabled on the
   machine or not (`PlannerOptions.ReleaseProducts`); a Release worker of another repository lights none.
   The line runs on (analysis, builds, gates, reads, merges, walks, other products' cuts) and the

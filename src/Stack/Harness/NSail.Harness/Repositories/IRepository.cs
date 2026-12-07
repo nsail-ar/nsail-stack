@@ -49,6 +49,9 @@ public interface IRepository
     // head is no longer sha. Once the merge went through, nothing after it throws.
     Task Merge(int pr, string sha, CancellationToken ct = default);
 
+    // Whether the provider deletes a PR's head branch on merge by itself, the harness's own skip aside.
+    Task<bool> DeletesMergedHeads(CancellationToken ct = default);
+
     // The story's newest merge onto the default branch, if it has one.
     Task<Merge?> MergeOf(int story, CancellationToken ct = default);
 

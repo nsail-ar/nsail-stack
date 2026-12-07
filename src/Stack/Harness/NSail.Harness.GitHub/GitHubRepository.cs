@@ -279,6 +279,11 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         }
     }
 
+    public async Task<bool> DeletesMergedHeads(CancellationToken ct = default)
+    {
+        return (await gh.Get($"repos/{repo}", ct)).TryGetProperty("delete_branch_on_merge", out var on) && on.ValueKind == JsonValueKind.True;
+    }
+
     public async Task<Merge?> MergeOf(int story, CancellationToken ct = default)
     {
         var newest = (await Merged(ct)).Where(m => m.Story == story).Select(m => m.Pr).MaxBy(pr => pr.MergedAt);

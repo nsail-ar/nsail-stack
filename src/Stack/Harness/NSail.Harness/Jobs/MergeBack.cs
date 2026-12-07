@@ -13,6 +13,8 @@ namespace NSail.Harness.Jobs;
 // fix to the default branch by hand, one per branch: the red story's own work is the release's.
 public sealed class MergeBack(JobContext ctx)
 {
+    const string HeldMarker = "<!-- harness:merge-back:held -->";
+
     // The branch's merge-back PR, opened unless one is open; its body names the red story.
     public async Task<int?> Ensure(string branch, int story, CancellationToken ct)
     {
@@ -24,6 +26,18 @@ public sealed class MergeBack(JobContext ctx)
     public async Task<JobOutcome> Land(PullRequest pr, CiState verdict, IReadOnlyList<string> bodies, ILogger log, CancellationToken ct)
     {
         if (verdict != CiState.Green) return await Red(pr, PinBumps.FailedOf(bodies, pr.HeadSha), ct);
+        // The merge would take the release branch with it, and its later fixes would cut from an older one.
+        if (await ctx.Repo.DeletesMergedHeads(ct))
+        {
+            log.LogError("merge-back PR #{Pr} green and not merged: {Repo} deletes head branches on merge, and {Branch} must outlive it", pr.Number, ctx.Repo.Name, pr.HeadRef);
+            if (!bodies.Any(b => b.Contains(HeldMarker, StringComparison.Ordinal)))
+            {
+                var held = HarnessTexts.Fill(ctx.Texts.MergeBackHeld, ("branch", pr.HeadRef));
+                await ctx.Repo.Comment(pr.Number, $"{held}\n\n{ctx.Texts.Signature}\n{HeldMarker}");
+                if (PinBumps.StoryOf(pr.Body, ctx.Names.Key) is { } red) await ctx.Board.Comment(red, $"PR #{pr.Number}: {held}\n\n{ctx.Texts.Signature}");
+            }
+            return new JobOutcome($"merge-back of {pr.HeadRef} green, not merged: the repository deletes head branches on merge", Idle: true);
+        }
         try
         {
             await ctx.Repo.Merge(pr.Number, pr.HeadSha, ct);
