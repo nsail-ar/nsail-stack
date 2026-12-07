@@ -3,8 +3,8 @@
 
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
-using NSail.Icons;
 using MudBlazor.Services;
+using NSail.Icons;
 using NSail.Components.Tests.Fixtures;
 
 namespace NSail.Components.Tests;
@@ -164,9 +164,10 @@ public sealed class FooterButtonCollapseTests : BunitContext, IAsyncLifetime
             RepoRoot(),
             "src/Stack/Components/NSail.Components.Mud/wwwroot/ns-mud.css"));
 
-        Assert.Contains(
-            ".ns-panel-footer :is(.mud-button-filled-primary, .mud-button-filled-error) .ns-button-label.d-c-none {\n    display: inline;",
-            css);
+        var show = css.Split('\n').SkipWhile(line =>
+            !line.StartsWith(".ns-panel-footer :is(.mud-button-filled-primary, .mud-button-filled-error) .ns-button-label.d-c-none {"));
+
+        Assert.Equal("display: inline;", show.Skip(1).First().Trim());
 
         var collapses = css.Split('\n').Where(line => line.Contains(".ns-collapse-")).ToList();
 
@@ -176,6 +177,20 @@ public sealed class FooterButtonCollapseTests : BunitContext, IAsyncLifetime
         {
             Assert.Contains(":not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error)", line);
         }
+    }
+
+    [Fact]
+    public void AHeroInTheFooterWithTheDefaultBreakpointCarriesEveryHookTheRuleReadsAtOnce()
+    {
+        var cut = Render<FooterButtonsHost>();
+
+        var connect = cut.Find(".ns-panel-footer")
+            .QuerySelectorAll("button")
+            .Single(b => b.TextContent.Contains("Connect"));
+
+        Assert.Contains("mud-button-filled-primary", connect.ClassList);
+        Assert.Contains("ns-collapse-sm", connect.ClassList);
+        Assert.Contains("d-c-none", connect.QuerySelector(".ns-button-label")!.ClassList);
     }
 
     static string RepoRoot()

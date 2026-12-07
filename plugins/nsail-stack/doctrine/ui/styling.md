@@ -330,7 +330,7 @@ rung) reads the default every boxed face carries instead: the flat glyph's 44px 
 icon button's beside it. **Whether there is
 text at all is `Breakpoint`'s word alone** (`NsBreakpoint`: `Always`, `Xs`…`Xxl`, `Never`), never
 a second flag on the control — so the same square is reached by `Never` outright and by a
-container query taking the label away, and the `ns-collapse-*` blocks restate that geometry
+container query taking the label away (but a footer's hero takes no square from the query, [actions.md](actions.md)), and the `ns-collapse-*` blocks restate that geometry
 rather than inventing a second one. It carries `flex-shrink: 0`: a squeezed square is a
 rectangle again, and a toolbar's search box is the thing on that row that gives — a comfort
 width (`.ns-toolbar-search`), not a content one, and once it is spent the row wraps rather than
