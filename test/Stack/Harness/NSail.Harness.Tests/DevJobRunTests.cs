@@ -135,6 +135,11 @@ public class DevJobRunTests : IDisposable
             throw new NotSupportedException();
         }
 
+        public virtual Task<bool> DeletesMergedHeads(CancellationToken ct = default)
+        {
+            return Task.FromResult(false);
+        }
+
         public Merge? Landed { get; set; }
 
         public Task<Merge?> MergeOf(int story, CancellationToken ct = default)

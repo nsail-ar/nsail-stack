@@ -18,9 +18,14 @@ public class MergeBackTests
     const string Branch = "release/shop/20261203";
     const string ShopRed = "Regression red on main (Shop)";
 
-    sealed class BackRepo(bool conflicting = false) : DevJobRunTests.FileRepository("unused")
+    sealed class BackRepo(bool conflicting = false, bool deletesHeads = false) : DevJobRunTests.FileRepository("unused")
     {
         public List<(int Pr, string Sha)> Merges { get; } = [];
+
+        public override Task<bool> DeletesMergedHeads(CancellationToken ct = default)
+        {
+            return Task.FromResult(deletesHeads);
+        }
 
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
@@ -67,9 +72,9 @@ public class MergeBackTests
         return job.Run(1, Path.GetTempFileName(), CancellationToken.None);
     }
 
-    static BackRepo Judged(bool green)
+    static BackRepo Judged(bool green, bool deletesHeads = false)
     {
-        var repo = new BackRepo();
+        var repo = new BackRepo(deletesHeads: deletesHeads);
         repo.Said.Add((Pr, $"**Gate (harness), {(green ? "green" : "red")}**" + (green ? "" : "\n\n```\nFailed NSail.Shop.T.One\n```") + $"\n{Markers.Gate(green, Sha, "c1c1c1c1c1c1c1c1")}"));
         return repo;
     }
@@ -90,6 +95,19 @@ public class MergeBackTests
 
         Assert.Equal((Pr, Sha), Assert.Single(repo.Merges));
         Assert.Equal($"merge-back of {Branch} landed", outcome.Summary);
+        Assert.Empty(repo.Closed);
+    }
+
+    [Fact]
+    public async Task AGreenMergeBackStaysUnmergedWhereTheMergeWouldDeleteItsBranch()
+    {
+        var repo = Judged(green: true, deletesHeads: true);
+
+        var outcome = await Gate(repo, Red());
+
+        Assert.Empty(repo.Merges);
+        Assert.True(outcome.Idle);
+        Assert.Contains("deletes head branches on merge", outcome.Summary);
         Assert.Empty(repo.Closed);
     }
 
