@@ -608,7 +608,8 @@ public sealed class JobLimitTests : IDisposable
     }
 
     // A QA walk's hold is when the planner walks the story again, a quiet ending's included: not sooner nor
-    // at the next cut. It holds the walk alone, the story's other work runs, and it goes once no walk is planned.
+    // at the next cut. It holds the walk alone, the story's other work runs, and it goes once the board shows the story
+    // out of the walks.
     [Fact]
     public async Task AQaWalksHoldIsWhenItsStoryIsWalkedAgainAndHoldsNothingElse()
     {
