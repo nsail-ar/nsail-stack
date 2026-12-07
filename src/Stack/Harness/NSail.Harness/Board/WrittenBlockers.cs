@@ -9,7 +9,9 @@ namespace NSail.Harness.Board;
 
 // The blockers a story names in words: only a link the board keeps holds a story, so one written in
 // prose — `blocked by #12`, `waits on #12`, `waits for #12`, `depends on #12`, or a `Waits:` line —
-// would let it be built before what it needs has landed. A `Waits` line that answers nothing
+// would let it be built before what it needs has landed. A `Waits` line is the analyst's heading
+// (`Waits:`, `Waits —`): a line that waits on or for something is the phrase's, read to its clause's
+// end, so a story it only mentions further on blocks nothing. A `Waits` line that answers nothing
 // (`nothing`, `none`, `nada`, `ninguna`, `ninguno`) names no blocker, whatever else it mentions. A
 // reference to another repository (`other#12`) is not this board's to link.
 public static partial class WrittenBlockers
@@ -18,7 +20,7 @@ public static partial class WrittenBlockers
     [GeneratedRegex(@"\b(?:blocked\s+by|waits?\s+(?:on|for)|depends\s+on)\b(?<refs>[^.\n;]*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Phrase();
 
-    [GeneratedRegex(@"^\W*waits\b(?<refs>.*)$", RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\W*waits\b(?!\s+(?:on|for)\b)(?<refs>.*)$",RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex WaitsLine();
 
     [GeneratedRegex(@"^\W*waits\W*(?:nothing|none|nada|ninguna|ninguno)\b.*$", RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant)]
