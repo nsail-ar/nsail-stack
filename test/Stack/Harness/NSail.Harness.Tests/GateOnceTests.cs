@@ -318,4 +318,89 @@ public class GateOnceTests
         Assert.Null(Markers.VerdictAt([Markers.Gate(true, Main)], Sha));
         Assert.Contains(plan.Items, i => i.Kind == WorkKind.Gate && i.Why == "no gate at this head");
     }
+
+    // The head as a round's words left it: red at its gate with `flaky`, then taken back for one more gate.
+    static async Task<OneThread> TakenBack(params string[] flaky)
+    {
+        var repo = new OneThread();
+        await repo.Comment(Pr, $"**Gate** red at `78369e06`\n{Markers.Gate(false, Sha)}\n{Markers.GateFailed(Sha, Main, flaky.ToHashSet())}");
+        await repo.Comment(Pr, $"It passes alone.\n\n— Gru\n\ngated once more\n{Markers.GateLapsed(Sha, Main)}\n{Markers.GateRerun(Sha)}");
+        return repo;
+    }
+
+    // nsail#4817, PR #5354: the one more gate a round's words bought is green — it goes on to review, and the
+    // PR and the story name the test that was red at the first gate.
+    [Fact]
+    public async Task AGreenAtTheGateARoundsWordsBoughtNamesTheTestThatFlipped()
+    {
+        const string flaky = "Failed NSail.Products.Shared.Tests.AvailableProductLookupScanTests.An_article_found_without_its_unit_is_refused_before_the_caller_sees_it";
+        var repo = await TakenBack(flaky);
+        var board = new MemoryBoard();
+        var (job, log) = Gate(repo, "emma-i9", board: board);
+
+        var outcome = await Judge(job, new ShellResult(0, "Build succeeded.\n", TimedOut: false), log);
+
+        Assert.Equal("green", outcome.Summary);
+        Assert.Null(outcome.Event);
+        const string named = "Red at the first gate and green at this one: `NSail.Products.Shared.Tests.AvailableProductLookupScanTests.An_article_found_without_its_unit_is_refused_before_the_caller_sees_it`";
+        Assert.Contains(named, repo.Said[^1].Body);
+        Assert.Contains(named, Assert.Single(board.Cards[4237].Comments).Body);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[4237].Labels);
+        Assert.Equal(CiState.Green, Markers.VerdictAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.Equal("unread", WorkerPlanner.StateOf(new StoryPr(4237, Pr, Sha, CiState.Green, "acme/app", null, CiState.Green), new Fixture().Build(), new PlannerOptions(Gate: true)));
+    }
+
+    // Red again at that gate: no round on the same result — the story is stalled with both reds named, and no voyage counts.
+    [Fact]
+    public async Task ARedAtTheGateARoundsWordsBoughtStallsTheStoryWithBothReds()
+    {
+        var repo = await TakenBack("Failed NSail.P.T.Flaky");
+        var board = new MemoryBoard();
+        var (job, log) = Gate(repo, "emma-i9", board: board);
+
+        var outcome = await Judge(job, new ShellResult(1, "  Failed NSail.P.T.Flaky [3 ms]\n  Failed NSail.P.T.Other [1 ms]\n", TimedOut: false), log);
+
+        Assert.True(outcome.Failed);
+        Assert.Equal(GateJob.StalledEvent, outcome.Event);
+        Assert.Contains(JobEvents.Actions(WorkerTypes.All["Verify"].Defaults, outcome), a => a.Action.MoveTo == Stages.Analyze);
+        Assert.Contains(Labels.Stalled, board.Cards[4237].Labels);
+        var told = Assert.Single(board.Cards[4237].Comments).Body;
+        Assert.Contains("First red: `NSail.P.T.Flaky`. Second red: `NSail.P.T.Flaky`, `NSail.P.T.Other`.", told);
+        Assert.DoesNotContain(Markers.Voyage, told);
+        Assert.DoesNotContain(Markers.DeadStalled, told);
+        Assert.Equal(CiState.Red, Markers.VerdictAt(repo.Said.Select(s => s.Body), Sha));
+        var plan = SampleWorkers.Plan(new Fixture().Story(4237, "Analyze", "stalled").Pr(4237, Pr, CiState.Red, sha: Sha, gate: CiState.Red).Build(), new PlannerOptions(Gate: true));
+        Assert.DoesNotContain(plan.Items, i => i.Story == 4237 && i.Kind is WorkKind.Dev or WorkKind.Gate);
+    }
+
+    // Two harnesses on the one more gate write one verdict, and the story hears it once.
+    [Fact]
+    public async Task OfTwoHarnessesOnTheGateARoundsWordsBoughtOnlyTheFirstSpeaks()
+    {
+        var repo = await TakenBack("Failed NSail.P.T.Flaky");
+        var board = new MemoryBoard();
+        var (first, firstLog) = Gate(repo, "emma-i9", board: board);
+        var (late, lateLog) = Gate(repo, "box-b", board: board);
+
+        await Judge(first, new ShellResult(0, "Build succeeded.\n", TimedOut: false), firstLog);
+        var dropped = await Judge(late, new ShellResult(1, "  Failed NSail.P.T.Flaky [3 ms]\n", TimedOut: false), lateLog);
+
+        Assert.True(dropped.Idle);
+        Assert.Single(board.Cards[4237].Comments);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[4237].Labels);
+        Assert.Equal([(Sha, "success")], repo.Statuses);
+    }
+
+    // The gate the words bought is the head's next verdict only: a red after its green lapsed is a round's, as any.
+    [Fact]
+    public void OnlyTheVerdictRightAfterTheTakeBackIsTheBoughtGates()
+    {
+        string[] bought = [Markers.Gate(false, Sha), $"{Markers.GateLapsed(Sha, Main)}\n{Markers.GateRerun(Sha)}"];
+
+        Assert.True(Markers.RerunDue(bought, Sha));
+        Assert.False(Markers.RerunDue([.. bought, Markers.Gate(true, Sha), Markers.GateLapsed(Sha, Main)], Sha));
+        Assert.True(Markers.RerunAt([.. bought, Markers.Gate(true, Sha)], Sha));
+        Assert.False(Markers.RerunDue(bought, Main));
+        Assert.DoesNotContain("harness:gate:rerun", new Markers("harness:review").Strip($"words\n{Markers.GateRerun(Sha)}"));
+    }
 }
