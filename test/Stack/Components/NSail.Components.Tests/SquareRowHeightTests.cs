@@ -59,10 +59,10 @@ public sealed partial class SquareRowHeightTests
     // Each face a container query takes the word from, and the glyph wrapper inside it.
     static readonly (string Face, string Glyph)[] Collapses =
     [
-        (".ns-collapse-sm.mud-button", ".ns-collapse-sm .mud-button-label .mud-button-icon-start"),
-        (".ns-collapse-md.mud-button", ".ns-collapse-md .mud-button-label .mud-button-icon-start"),
-        (".ns-collapse-lg.mud-button", ".ns-collapse-lg .mud-button-label .mud-button-icon-start"),
-        (".ns-collapse-xl.mud-button", ".ns-collapse-xl .mud-button-label .mud-button-icon-start"),
+        (".ns-collapse-sm.mud-button:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error)", ".ns-collapse-sm:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) .mud-button-label .mud-button-icon-start"),
+        (".ns-collapse-md.mud-button:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error)", ".ns-collapse-md:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) .mud-button-label .mud-button-icon-start"),
+        (".ns-collapse-lg.mud-button:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error)", ".ns-collapse-lg:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) .mud-button-label .mud-button-icon-start"),
+        (".ns-collapse-xl.mud-button:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error)", ".ns-collapse-xl:not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error) .mud-button-label .mud-button-icon-start"),
         (FooterAct, FooterAct + " .mud-button-icon-start"),
     ];
 

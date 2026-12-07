@@ -263,7 +263,10 @@ breakpoint anyway. There is no second knob.
   at all. It does nothing without an `Icon`: there would be nothing left to click.
 - **Inside a footer the row outranks the word.** `.ns-panel-footer`'s own container query
   takes the label of a secondary act that has an icon under the phone breakpoint, whatever
-  `Breakpoint` the page wrote, and spares the hero in both of its colours — a `Breakpoint` is
+  `Breakpoint` the page wrote, and spares the hero in both of its colours: a hero keeps its
+  word at every container width whatever wide `Breakpoint` (`Xs`…`Xxl`) it carries, its label
+  never folded nor its square geometry applied. `Never` is an explicit icon-only declaration
+  the footer does not undo — a hero that wears it is a bare glyph. A `Breakpoint` is
   a control's own answer and a footer at that width has no room for a line of worded buttons
   ([intentional-ui.md](../intentional-ui.md), important acts sit at the bottom with text).
   **Above that breakpoint nothing takes a word**: where the acts outgrow the row the row grows

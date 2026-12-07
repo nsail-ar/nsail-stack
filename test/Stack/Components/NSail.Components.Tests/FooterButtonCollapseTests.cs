@@ -4,6 +4,7 @@
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
+using NSail.Icons;
 using NSail.Components.Tests.Fixtures;
 
 namespace NSail.Components.Tests;
@@ -127,7 +128,7 @@ public sealed class FooterButtonCollapseTests : BunitContext, IAsyncLifetime
 
         var rules = css
             .Split('\n')
-            .Where(line => line.Contains(".ns-panel-footer .mud-button-filled"))
+            .Where(line => line.TrimStart().StartsWith(".ns-panel-footer .mud-button-filled:has"))
             .ToList();
 
         // Two for the collapse itself (label, icon margin) and one for the square a collapsed
@@ -142,6 +143,54 @@ public sealed class FooterButtonCollapseTests : BunitContext, IAsyncLifetime
             Assert.Contains(":not(.mud-button-filled-primary)", rule);
             Assert.Contains(":not(.mud-button-filled-error)", rule);
         }
+    }
+
+    /// <summary>The hero's word on a narrow panel: bUnit runs no container query, so the
+    /// stylesheet is read. A hero that carries a collapsing Breakpoint renders its label span
+    /// folded (d-c-none) and the collapse hook, and the footer must undo both for either hero
+    /// colour — the label shown, the square geometry never applied.</summary>
+    [Fact]
+    public void ANarrowFootersHeroKeepsItsLabelWhateverBreakpointItCarries()
+    {
+        var cut = Render<NsButton>(p => p
+            .Add(x => x.As, NsAs.Main)
+            .Add(x => x.Icon, NsIcons.Edit)
+            .Add(x => x.Label, "Conectar"));
+
+        Assert.Contains("ns-collapse-sm", cut.Find("button").ClassList);
+        Assert.Contains("d-c-none", cut.Find(".ns-button-label").ClassList);
+
+        var css = File.ReadAllText(Path.Combine(
+            RepoRoot(),
+            "src/Stack/Components/NSail.Components.Mud/wwwroot/ns-mud.css"));
+
+        var show = css.Split('\n').SkipWhile(line =>
+            !line.StartsWith(".ns-panel-footer :is(.mud-button-filled-primary, .mud-button-filled-error) .ns-button-label.d-c-none {"));
+
+        Assert.Equal("display: inline;", show.Skip(1).First().Trim());
+
+        var collapses = css.Split('\n').Where(line => line.Contains(".ns-collapse-")).ToList();
+
+        Assert.Equal(8, collapses.Count);
+
+        foreach (var line in collapses)
+        {
+            Assert.Contains(":not(.ns-panel-footer .mud-button-filled-primary):not(.ns-panel-footer .mud-button-filled-error)", line);
+        }
+    }
+
+    [Fact]
+    public void AHeroInTheFooterWithTheDefaultBreakpointCarriesEveryHookTheRuleReadsAtOnce()
+    {
+        var cut = Render<FooterButtonsHost>();
+
+        var connect = cut.Find(".ns-panel-footer")
+            .QuerySelectorAll("button")
+            .Single(b => b.TextContent.Contains("Connect"));
+
+        Assert.Contains("mud-button-filled-primary", connect.ClassList);
+        Assert.Contains("ns-collapse-sm", connect.ClassList);
+        Assert.Contains("d-c-none", connect.QuerySelector(".ns-button-label")!.ClassList);
     }
 
     static string RepoRoot()
