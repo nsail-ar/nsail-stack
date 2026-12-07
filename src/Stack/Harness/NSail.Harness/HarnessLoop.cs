@@ -79,8 +79,8 @@ public sealed class HarnessLoop(
     // or a walk that could not be made, is tried again after QaJob.RecheckOf instead, or at the hold its
     // doubt names (JobOutcome.HeldUntil, which a doubt on the board sets on every harness). Both start from
     // what this machine's record says (QaJob.Remembered), so a restart walks nothing twice. The second
-    // holds only the walk, not the story's other work, and goes once a pass plans no walk of the story
-    // (a hand lifted its hold, or moved it): the board's doubts are the hold every harness reads.
+    // holds only the walk, not the story's other work, and goes once a pass that was not walking the story
+    // plans no walk of it (a hand lifted its hold, or moved it): the board's doubts are the hold every harness reads.
     readonly ConcurrentDictionary<int, DateTimeOffset> _walked = new(QaJob.Remembered(history.Jobs()).Walked);
     readonly ConcurrentDictionary<int, DateTimeOffset> _walkAgain = new(QaJob.Remembered(history.Jobs()).Again);
 
@@ -858,9 +858,12 @@ public sealed class HarnessLoop(
         return item is { Kind: WorkKind.Qa, Story: { } n } && _walkAgain.TryGetValue(n, out var at) && at > DateTimeOffset.UtcNow;
     }
 
-    internal void Unwalked(IReadOnlyList<WorkItem> items)
+    // A story walked when the pass read the board is in no plan of that pass: its walk may end during it, and the clock it
+    // leaves stays.
+    internal void Unwalked(IReadOnlyList<WorkItem> items, IReadOnlySet<int> walking)
     {
         var walks = items.Where(i => i.Kind == WorkKind.Qa && i.Story is not null).Select(i => i.Story!.Value).ToHashSet();
+        walks.UnionWith(walking);
         foreach (var n in _walkAgain.Keys.Where(n => !walks.Contains(n)).ToList()) _walkAgain.TryRemove(n, out _);
     }
 
@@ -1048,7 +1051,8 @@ public sealed class HarnessLoop(
             call = PassCall.Statuses;
             var marks = await jobs.Repo.Statuses(ct: stop);
             call = PassCall.Stories;
-            var read = await reader.Read(OwnFlight(), stop);
+            var flight = OwnFlight();
+            var read = await reader.Read(flight, stop);
             await SayOrphans(read, stop);
             var unjudged = await reader.ReadUnjudged(read.Issues, marks, stop);
             call = PassCall.Planning;
@@ -1076,7 +1080,7 @@ public sealed class HarnessLoop(
             _stalled = snapshot.Issues.Count(i => i.Has(Labels.Stalled));
             Unsettle(snapshot.Issues);
             Planned(plan.Items, started);
-            Unwalked(plan.Items);
+            Unwalked(plan.Items, flight.TestStories);
             var runnable = plan.Items.Where(i => !BackedOff(i) && !WalksLater(i) && !WalkedSinceCut(i, snapshot.LastCutAt) && !Settled(i, snapshot.Issues) && (TakeNew || !StartsStory(i)));
             var runningItems = _running.Values.Select(r => r.Item).ToList();
             if (plan.Items.Any(i => HeldBySuite(i, runningItems, _workers)))
