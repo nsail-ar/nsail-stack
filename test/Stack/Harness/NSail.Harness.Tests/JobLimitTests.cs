@@ -635,6 +635,20 @@ public sealed class JobLimitTests : IDisposable
         Assert.False(_loop.WalksLater(walk));
     }
 
+    // A pass that read the board while the story was walked plans no walk of it; the walk ending during that pass keeps its clock.
+    [Fact]
+    public async Task ANotLiveWalkEndingDuringAPassThatSawItWalkedKeepsItsRecheck()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "qa", "released");
+        var analyze = new WorkItem(WorkKind.Analyze, 8, null, "rest", "rest");
+
+        await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
+        _loop.Unwalked([analyze], new HashSet<int> { 7 });
+
+        Assert.True(_loop.WalksLater(walk));
+    }
+
     sealed class Answers(WorkItem item, JobOutcome outcome) : IJob
     {
         public WorkItem Item => item;
