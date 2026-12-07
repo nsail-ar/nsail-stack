@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSail.Harness.Agents;
+using NSail.Harness.Board;
 using NSail.Harness.GitHub;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
@@ -629,9 +630,9 @@ public sealed class JobLimitTests : IDisposable
 
         Assert.Equal(hold.AddHours(1), again[7]);
 
-        _loop.Unwalked([walk], new HashSet<int>());
+        _loop.Unwalked([walk], []);
         Assert.True(_loop.WalksLater(walk));
-        _loop.Unwalked([analyze], new HashSet<int>());
+        _loop.Unwalked([analyze], []);
         Assert.False(_loop.WalksLater(walk));
     }
 
@@ -647,6 +648,27 @@ public sealed class JobLimitTests : IDisposable
         _loop.Unwalked([analyze], new HashSet<int> { 7 });
 
         Assert.True(_loop.WalksLater(walk));
+    }
+
+    // The read still shows a walk's lock a moment after it ended, so its story is in no plan: its clock stays.
+    [Fact]
+    public async Task ANotLiveWalkWhoseLockTheReadStillShowsKeepsItsRecheck()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+        var free = new Issue(9, "t", new HashSet<string>(), Stages.Released, 0, [], -1, true, 0, 0);
+        var labelled = new Issue(11, "t", new HashSet<string> { Labels.Walking }, Stages.Released, 0, [], -1, true, 0, 0);
+        var flight = new Flight(new HashSet<int>(), new HashSet<int>(), new HashSet<int>(), false, new HashSet<string>());
+        var read = new BoardSnapshot([free, labelled], [], flight, [], null, null, new Dictionary<(int, string), TimeSpan>(), DateTimeOffset.UtcNow, "acme/app")
+        {
+            LockHolders = new Dictionary<int, string> { [7] = "box-a" },
+        };
+
+        await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
+        _loop.Unwalked([], HarnessLoop.Busy(flight, read));
+
+        Assert.True(_loop.WalksLater(walk));
+        Assert.Equal([7, 11], HarnessLoop.Busy(flight, read).Order());
     }
 
     sealed class Answers(WorkItem item, JobOutcome outcome) : IJob
