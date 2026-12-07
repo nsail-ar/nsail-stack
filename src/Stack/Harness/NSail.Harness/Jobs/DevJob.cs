@@ -522,6 +522,36 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return head.Length > 0 && ctx.Markers.ReviewAt(bodies, head) == "findings" && Markers.VerdictAt(bodies, head) != CiState.Red ? head : null;
         }
 
+        // A round that pushed nothing on a red of the head's own and said why in words buys that head one more
+        // gate, once: the harness takes the red back and the head is gated again on today's main, whose next
+        // verdict is that gate's (GateJob.Verdict). A head already gated again so has a red no words answer.
+        async Task<(int Pr, string Head, string Main)?> Rerun(int pr)
+        {
+            if (pushed) return null;
+            var head = (await repo.Pr(pr, ct)).HeadSha;
+            var bodies = ctx.Markers.Bodies(await repo.Thread(pr, ct), await repo.Login(ct)).ToList();
+            if (head.Length == 0 || Markers.VerdictAt(bodies, head) != CiState.Red || Markers.RerunAt(bodies, head)) return null;
+            return Markers.FailedAt(bodies, head) is { } red ? (pr, head, red.Main) : null;
+        }
+
+        async Task<Ending> GatesAgain((int Pr, string Head, string Main) on, string words)
+        {
+            var at = on.Head[..Math.Min(8, on.Head.Length)];
+            var said = HarnessTexts.Fill(ctx.Texts.GatedOnceMore, ("pr", on.Pr), ("head", at));
+            await repo.Comment(on.Pr, $"{JobContext.Signed(ctx.Markers.Strip(words), Seat)}\n\n{said} {ctx.Texts.Signature}\n{Markers.GateLapsed(on.Head, on.Main)}\n{Markers.GateRerun(on.Head)}");
+            try
+            {
+                await repo.SetStatus(on.Head, Markers.GateContext, "pending", "its round's words bought one more gate: gated again", ct);
+            }
+            catch (ProviderException e)
+            {
+                log.LogDebug("no gate status on {Sha}: {Error}", at, e.Message);
+            }
+            await board.Comment(n, $"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
+            log.LogInformation("#{Story}: nothing pushed on PR #{Pr}'s own red, said why — gated once more at {Head}", n, on.Pr, at);
+            return new Ending($"PR #{on.Pr}: nothing pushed on its own red, said why — gated once more at {at}");
+        }
+
         // What follows a dead voyage, as the count will read it once this one's comment is on the story.
         async Task<string> Next()
         {
@@ -620,6 +650,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                     await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.AnsweredInWords, ("pr", open.Number), ("head", at))} {ctx.Texts.Signature}");
                     return new Ending($"PR #{open.Number} answered in words, nothing pushed — read again at {at}", "Answered");
                 }
+                if (await Rerun(open.Number) is { } again) return await GatesAgain(again, words);
                 await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.NothingPushed, ("pr", open.Number), ("next", await Next())), claimedAt));
                 return new Ending($"PR #{open.Number} open, nothing pushed — dead", Failed: true);
             }

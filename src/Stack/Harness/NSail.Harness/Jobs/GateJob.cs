@@ -238,7 +238,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         var why = ctx.Texts.GateRedTests;
         return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateRed, ("why", why)), Failures(result.Output),
-            "red", new JobOutcome($"red — {why}", Failed: true), log, ct, marker: Markers.GateFailed(sha, main, failures));
+            "red", new JobOutcome($"red — {why}", Failed: true), log, ct, marker: Markers.GateFailed(sha, main, failures), failed: failures);
     }
 
     // Red by time alone: the clock ran out with nothing red. The verdict says what was green and fires
@@ -271,10 +271,18 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return new JobOutcome($"{word} dropped — {said.ToString().ToLowerInvariant()} at {sha[..8]} already", Idle: true);
     }
 
-    // The verdict, unless the head already carries one: then the run's outcome is the drop.
-    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? marker = null)
+    // The verdict, unless the head already carries one: then the run's outcome is the drop. The verdict of
+    // the gate a round's words bought (DevJob.Rerun) is said on the story too: a green names the tests red at
+    // the first gate, a red stalls the story with both reds named, and no round is planned on it.
+    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? marker = null, IReadOnlySet<string>? failed = null)
     {
-        if (Dropped(await Bodies(pr, ct), pr, sha, word, log) is { } dropped) return dropped;
+        var bodies = await Bodies(pr, ct);
+        if (Dropped(bodies, pr, sha, word, log) is { } dropped) return dropped;
+        var first = Item.Story is not null && Markers.RerunDue(bodies, sha) ? Markers.FailedAt(bodies, sha)?.Failed : null;
+        var rerun = first is null ? null : green
+            ? HarnessTexts.Fill(ctx.Texts.RerunGreen, ("pr", pr), ("head", sha[..8]), ("tests", Named(first)))
+            : HarnessTexts.Fill(ctx.Texts.RerunRed, ("pr", pr), ("head", sha[..8]), ("first", Named(first)), ("second", failed is { Count: > 0 } ? Named(failed) : text));
+        if (rerun is not null && green) text = $"{text} {rerun}";
         var body = HarnessTexts.Fill(ctx.Texts.GateVerdict, ("word", green ? "green" : "red"), ("sha", sha[..8]), ("text", text))
             + (detail is null ? "" : $"\n\n```\n{detail}\n```")
             + $"\n\n{ctx.Texts.Signature}\n{Markers.Gate(green, sha, main)}"
@@ -289,7 +297,20 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             // The comment is the verdict; the status is a courtesy the token may not be allowed.
             log.LogDebug("no gate status on {Sha}: {Error}", sha[..8], e.Message);
         }
-        return outcome;
+        if (rerun is null || Item.Story is not { } story) return outcome;
+        if (!green) await ctx.Board.AddLabels(story, Labels.Stalled);
+        await ctx.Board.Comment(story, $"{rerun} {ctx.Texts.Signature}");
+        log.LogInformation("PR #{Pr}: {Word} at {Sha}, the gate its round's words bought", pr, green ? "green" : "red", sha[..8]);
+        return green ? outcome : outcome with { Event = outcome.Event ?? StalledEvent };
+    }
+
+    // The Verify event a red at the gate a round's words bought fires.
+    public const string StalledEvent = "Stalled";
+
+    // Failures as a thread names them: each test or build error in code, in order.
+    static string Named(IReadOnlySet<string> failed)
+    {
+        return string.Join(", ", failed.Order(StringComparer.Ordinal).Select(f => $"`{(f.StartsWith("Failed ", StringComparison.Ordinal) ? f["Failed ".Length..] : f)}`"));
     }
 
     async Task Broke(int pr, string sha, string error, ILogger log, string? marker = null)

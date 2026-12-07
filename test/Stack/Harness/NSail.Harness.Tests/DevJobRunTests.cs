@@ -1210,23 +1210,68 @@ public class DevJobRunTests : IDisposable
         Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.Voyage));
     }
 
-    // A red with a failure of its own is the round's, and so is the red-main story's own red: nothing
-    // pushed there is still a dead voyage, and the second in a row stalls.
+    // nsail#4817, PR #5354: a red of the head's own (and the red-main story's own red) whose round pushes
+    // nothing and says why in words buys the head one more gate: the red is taken back, the status reads
+    // pending, and the story is told with no voyage marker.
     [Theory]
     [InlineData("a story", "Failed NSail.A.T.Mine")]
     [InlineData("CI red on main: NSail.A.T.One")]
-    public async Task ARoundThatPushedNothingOnARedOfItsOwnStillCountsAndTheSecondStalls(string title, params string[] own)
+    public async Task ARoundThatPushedNothingOnARedOfItsOwnAndSaidWhyIsGatedOnceMore(string title, params string[] own)
     {
-        var (board, head, _) = await RedOnMainsRed(title, own);
+        var (board, head, main) = await RedOnMainsRed(title, own);
+
+        var outcome = await Run(new Asking("pr.md", "The failing test passes alone, and its project passes 427/427."), board, new Lines(), item: Round(head));
+
+        Assert.False(outcome.Failed);
+        Assert.Equal($"PR #7: nothing pushed on its own red, said why — gated once more at {head[..8]}", outcome.Summary);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        var told = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.DoesNotContain(Markers.Voyage, told);
+        Assert.Contains($"`{head[..8]}` is gated once more", told);
+        var bodies = Repo.Said.Select(s => s.Body).ToList();
+        Assert.Null(Markers.VerdictAt(bodies, head));
+        Assert.Null(Markers.GateAt(bodies, head, main));
+        Assert.True(Markers.RerunDue(bodies, head));
+        Assert.Contains("passes 427/427", Repo.Said[^1].Body);
+        Assert.Equal((head, "pending"), Assert.Single(((GatedRepository)Repo).Statuses));
+    }
+
+    // One more gate per head: once its red came back at the same head, a round that pushes nothing there
+    // with words is a dead voyage again, and the second in a row stalls.
+    [Theory]
+    [InlineData("a story", "Failed NSail.A.T.Mine")]
+    [InlineData("CI red on main: NSail.A.T.One")]
+    public async Task ARoundThatPushedNothingOnARedItsHeadWasGatedAgainForStillCountsAndTheSecondStalls(string title, params string[] own)
+    {
+        var (board, head, main) = await RedOnMainsRed(title, own);
+        await Run(new Asking("pr.md", "Not mine: it passes alone."), board, new Lines(), item: Round(head));
+        await Repo.Comment(7, $"**Gate (harness), red at `{head[..8]}`**\n\n— harness\n{Markers.Gate(false, head)}\n{Markers.GateFailed(head, main, own.Append("Failed NSail.A.T.One").ToHashSet())}");
 
         var first = await Run(new Asking("pr.md", "Nothing to change."), board, new Lines(), item: Round(head));
         await Run(new Asking("pr.md", "Still nothing."), board, new Lines(), item: Round(head));
         var third = await Run(new Asking("pr.md", "never read"), board, new Lines(), item: Round(head));
 
         Assert.Equal("PR #7 open, nothing pushed — dead", first.Summary);
-        Assert.Contains(Markers.Voyage, board.Cards[1].Comments[0].Body);
+        Assert.Contains(Markers.Voyage, board.Cards[1].Comments[1].Body);
         Assert.Equal("two dead voyages — stalled", third.Summary);
         Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Single(((GatedRepository)Repo).Statuses);
+        Assert.Equal(CiState.Red, Markers.VerdictAt(Repo.Said.Select(s => s.Body), head));
+    }
+
+    // Words buy the gate, nothing else does: a hand-off or a death with nothing pushed on a red of the head's
+    // own is a dead voyage, and the red stands.
+    [Theory]
+    [InlineData("handoff.md", 0)]
+    [InlineData(null, 1)]
+    public async Task AHandOffOrADeathOnARedOfItsOwnStillCounts(string? file, int exit)
+    {
+        var (board, head, _) = await RedOnMainsRed("a story", "Failed NSail.A.T.Mine");
+
+        await Run(new Acting(_ => Task.CompletedTask, file: file, exit: exit), board, new Lines(), item: Round(head));
+
+        Assert.Contains(Markers.Voyage, Assert.Single(board.Cards[1].Comments).Body);
+        Assert.Equal(CiState.Red, Markers.VerdictAt(Repo.Said.Select(s => s.Body), head));
         Assert.Empty(((GatedRepository)Repo).Statuses);
     }
 
