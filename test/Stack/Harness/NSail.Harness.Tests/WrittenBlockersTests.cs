@@ -22,6 +22,7 @@ public class WrittenBlockersTests
     [InlineData("**Waits** — nothing. #3263 is near.\nThis is blocked by #12.", new[] { 12 })]
     [InlineData("Waits — #12 (its seam)", new[] { 12 })]
     [InlineData("Waits on #12 and #14", new[] { 12, 14 })]
+    [InlineData("- Waits on app#12, which opens the seam. This part plugs into it (ruled on app#3's thread, option 1).", new[] { 12 })]
     [InlineData("Waits — #12, though nothing else", new[] { 12 })]
     [InlineData("See #12 for context; it is not blocked.", new int[0])]
     [InlineData("blocked by other#12 and acme/app#13", new int[0])]

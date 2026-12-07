@@ -377,7 +377,8 @@ the files it leaves.
     outcome `machine saturated — <reading>`, and it adds nothing to the crew's job stats. A story whose body or refinery comment names a blocker
     in words (`blocked by #N`, `waits on #N`, a `Waits:` line) gets the board's link and `blocked` at
     its analysis and before its first voyage (`Board/WrittenBlockers.cs`); a `Waits` line that answers
-    `nothing`, `none`, `nada`, `ninguna` or `ninguno` names no blocker, whatever else it mentions. A
+    `nothing`, `none`, `nada`, `ninguna` or `ninguno` names no blocker, whatever else it mentions, and
+    a line that waits on or for something names only what its clause names. A
     blocker merged in a pinned repository holds until the pin holds its merge. A
     machine's Local changes or disables (`Enabled: false`) one by name.
     A worker's `DailyCap` is how many jobs that ran an agent one story takes from this machine in a
