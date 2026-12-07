@@ -79,8 +79,8 @@ public sealed class HarnessLoop(
     // or a walk that could not be made, is tried again after QaJob.RecheckOf instead, or at the hold its
     // doubt names (JobOutcome.HeldUntil, which a doubt on the board sets on every harness). Both start from
     // what this machine's record says (QaJob.Remembered), so a restart walks nothing twice. The second
-    // holds only the walk, not the story's other work, and goes once a pass plans no walk of the story while
-    // no job holds it (a hand lifted its hold, or moved it): the board's doubts are the hold every harness reads.
+    // holds only the walk, not the story's other work, and goes once the board shows the story out of the
+    // walks (a hand moved it, or put a hold on it, which it lifts to have it walked): the board's doubts are the hold every harness reads.
     readonly ConcurrentDictionary<int, DateTimeOffset> _walked = new(QaJob.Remembered(history.Jobs()).Walked);
     readonly ConcurrentDictionary<int, DateTimeOffset> _walkAgain = new(QaJob.Remembered(history.Jobs()).Again);
 
@@ -858,19 +858,16 @@ public sealed class HarnessLoop(
         return item is { Kind: WorkKind.Qa, Story: { } n } && _walkAgain.TryGetValue(n, out var at) && at > DateTimeOffset.UtcNow;
     }
 
-    // A busy story is in no plan: one walked when the pass read the board, or one a lock holds there (the read still
-    // shows a walk's lock a moment after it ended). Its walk may have just ended, and the clock it left stays.
-    internal static IEnumerable<int> Busy(Flight flight, BoardSnapshot board)
+    // A walk's clock goes when the board shows its story out of the walks: in another column, or wearing a hold
+    // that is not a job's lock (a hand's, which it lifts to have the story walked). A pass's plan says nothing of it:
+    // a story walked or locked, or a Test worker whose conditions do not hold, is in no plan while it still waits.
+    internal void Unwalked(IEnumerable<Board.Issue> issues)
     {
-        return flight.TestStories.Concat(board.LockHolders.Keys).Concat(board.Issues.Where(i => Labels.Locks.Any(i.Has)).Select(i => i.Number));
+        var waiting = issues.Where(i => i.Stage is Stages.Released or Stages.Qa && !HandHolds.Any(i.Has)).Select(i => i.Number).ToHashSet();
+        foreach (var n in _walkAgain.Keys.Where(n => !waiting.Contains(n)).ToList()) _walkAgain.TryRemove(n, out _);
     }
 
-    internal void Unwalked(IReadOnlyList<WorkItem> items, IEnumerable<int> busy)
-    {
-        var walks = items.Where(i => i.Kind == WorkKind.Qa && i.Story is not null).Select(i => i.Story!.Value).ToHashSet();
-        walks.UnionWith(busy);
-        foreach (var n in _walkAgain.Keys.Where(n => !walks.Contains(n)).ToList()) _walkAgain.TryRemove(n, out _);
-    }
+    static readonly string[] HandHolds = [.. Planner.Holds.Except(Labels.Locks)];
 
     // A story started from the queue: the tiers that start one, and the release's own build or analysis of a story no PR carries yet.
     // `take-new` off holds them all, the andon's included: it is the operator's switch.
@@ -1056,8 +1053,7 @@ public sealed class HarnessLoop(
             call = PassCall.Statuses;
             var marks = await jobs.Repo.Statuses(ct: stop);
             call = PassCall.Stories;
-            var flight = OwnFlight();
-            var read = await reader.Read(flight, stop);
+            var read = await reader.Read(OwnFlight(), stop);
             await SayOrphans(read, stop);
             var unjudged = await reader.ReadUnjudged(read.Issues, marks, stop);
             call = PassCall.Planning;
@@ -1085,7 +1081,7 @@ public sealed class HarnessLoop(
             _stalled = snapshot.Issues.Count(i => i.Has(Labels.Stalled));
             Unsettle(snapshot.Issues);
             Planned(plan.Items, started);
-            Unwalked(plan.Items, Busy(flight, snapshot));
+            Unwalked(snapshot.Issues);
             var runnable = plan.Items.Where(i => !BackedOff(i) && !WalksLater(i) && !WalkedSinceCut(i, snapshot.LastCutAt) && !Settled(i, snapshot.Issues) && (TakeNew || !StartsStory(i)));
             var runningItems = _running.Values.Select(r => r.Item).ToList();
             if (plan.Items.Any(i => HeldBySuite(i, runningItems, _workers)))

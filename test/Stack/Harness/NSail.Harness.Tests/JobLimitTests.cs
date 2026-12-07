@@ -630,45 +630,45 @@ public sealed class JobLimitTests : IDisposable
 
         Assert.Equal(hold.AddHours(1), again[7]);
 
-        _loop.Unwalked([walk], []);
+        _loop.Unwalked([Card(7, Stages.Released)]);
         Assert.True(_loop.WalksLater(walk));
-        _loop.Unwalked([analyze], []);
+        _loop.Unwalked([Card(7, Stages.Released, Labels.Hand)]);
         Assert.False(_loop.WalksLater(walk));
     }
 
-    // A pass that read the board while the story was walked plans no walk of it; the walk ending during that pass keeps its clock.
+    static Issue Card(int n, string stage, params string[] labels)
+    {
+        return new Issue(n, "t", labels.ToHashSet(), stage, 0, [], -1, true, 0, 0);
+    }
+
+    // A pass plans no walk of a story walked, locked, or whose Test worker's conditions do not hold: the clock a
+    // NotLive walk left stays while the board shows it waiting, its lock label included.
     [Fact]
-    public async Task ANotLiveWalkEndingDuringAPassThatSawItWalkedKeepsItsRecheck()
+    public async Task ANotLiveWalksRecheckStaysWhileTheBoardShowsItsStoryWaiting()
     {
         _board.Add(7, stage: Stages.Released);
         var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
-        var analyze = new WorkItem(WorkKind.Analyze, 8, null, "rest", "rest");
 
         await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
-        _loop.Unwalked([analyze], new HashSet<int> { 7 });
+        _loop.Unwalked([Card(7, Stages.Released)]);
+        _loop.Unwalked([Card(7, Stages.Qa, Labels.Walking)]);
 
         Assert.True(_loop.WalksLater(walk));
     }
 
-    // The read still shows a walk's lock a moment after it ended, so its story is in no plan: its clock stays.
-    [Fact]
-    public async Task ANotLiveWalkWhoseLockTheReadStillShowsKeepsItsRecheck()
+    // Moved out of the walks, or held by a hand, the story walks at once when it comes back.
+    [Theory]
+    [InlineData(Stages.Ready, null)]
+    [InlineData(Stages.Released, Labels.Unwalkable)]
+    public async Task ANotLiveWalksRecheckGoesWhenTheBoardShowsItsStoryOutOfTheWalks(string stage, string? hold)
     {
         _board.Add(7, stage: Stages.Released);
         var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
-        var free = new Issue(9, "t", new HashSet<string>(), Stages.Released, 0, [], -1, true, 0, 0);
-        var labelled = new Issue(11, "t", new HashSet<string> { Labels.Walking }, Stages.Released, 0, [], -1, true, 0, 0);
-        var flight = new Flight(new HashSet<int>(), new HashSet<int>(), new HashSet<int>(), false, new HashSet<string>());
-        var read = new BoardSnapshot([free, labelled], [], flight, [], null, null, new Dictionary<(int, string), TimeSpan>(), DateTimeOffset.UtcNow, "acme/app")
-        {
-            LockHolders = new Dictionary<int, string> { [7] = "box-a" },
-        };
 
         await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
-        _loop.Unwalked([], HarnessLoop.Busy(flight, read));
+        _loop.Unwalked([hold is null ? Card(7, stage) : Card(7, stage, hold)]);
 
-        Assert.True(_loop.WalksLater(walk));
-        Assert.Equal([7, 11], HarnessLoop.Busy(flight, read).Order());
+        Assert.False(_loop.WalksLater(walk));
     }
 
     sealed class Answers(WorkItem item, JobOutcome outcome) : IJob
