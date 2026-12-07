@@ -116,7 +116,8 @@ Validation attributes in `NSail.Messaging.Runtime.Validation`: `[NotFuture]`, `[
 `NsColorText` paints by; blank passes), `[SearchTerm]` (a `MaxLength`
 of `SearchTermAttribute.MaximumLength`), and `[Validated]` to walk into a nested model or each
 element of a collection. An attribute implementing `ICodedValidation` names its own problem code
-and the catalog sentence that goes with it. An attribute reads a registered service through
+and the catalog sentence that goes with it; one whose refusal depends on another member returns a
+`CodedValidationResult`, whose code and arguments win over the attribute's at both ends. An attribute reads a registered service through
 `validationContext.GetService`: the operation's scope when `SendPipeline` validates, the
 component's on a screen; `MessageValidator.Validate(message, services)` takes one explicitly.
 

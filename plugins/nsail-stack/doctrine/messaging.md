@@ -709,6 +709,15 @@ business rules.
   `RefusalWords` hands the failing attribute to `MessageValidator.IssueFor` rather than keeping
   a vocabulary of its own, so the sentence under the field and a server refusal are one string
   in one file and neither end can gain a code the other does not say.
+  - **A rule that decides its case off another member names it on the result it returns**: a
+    `CodedValidationResult` (code, message, arguments) is read before the attribute's own
+    `Code` and `Arguments`, at both ends — `RefusalWords` hands `IssueFor` the result along with
+    the attribute. The attribute instance is cached per type (`MessageValidator`'s plan, the
+    BCL's own reflection), so a case can live only on the result: one `[TaxId]` refusing a
+    Uruguayan party's RUC and an Argentine one's neutral sentence returns the first coded and
+    the second plain. A result without a code is worded by the attribute's, so the attribute
+    stays `ICodedValidation` for the rows a sweep reads off it; every code a result can mint has
+    its row too, which no sweep reads, so its test owes it.
   - The Stack ships the mechanism and the domain-free attributes: `[NotFuture]` (calendar
     bound over `BusinessDate.Today`); `[NotNegative]` (floor at zero; zero passes);
     `[PositiveAmount]` (refuses zero, a negative, and a fraction under a cent);

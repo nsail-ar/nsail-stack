@@ -13,7 +13,7 @@ namespace NSail.Messaging.Runtime.Validation;
 /// attribute rejected it before the send — one vocabulary ("Required", "MaxLength") that the
 /// UI translates by code, with the bounds carried as named arguments. An attribute outside
 /// that vocabulary answers "Invalid" unless it names a code of its own
-/// (<see cref="ICodedValidation"/>). The walk is the message's own members, plus whatever a
+/// (<see cref="ICodedValidation"/>, or a <see cref="CodedValidationResult"/> for one case). The walk is the message's own members, plus whatever a
 /// member opens to it with <see cref="ValidatedAttribute"/>.</summary>
 public static class MessageValidator
 {
