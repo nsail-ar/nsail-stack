@@ -147,4 +147,25 @@ public class GitHubMergeTests
     {
         Assert.Equal(0, await Found("fork/r", "crew"));
     }
+
+    sealed class RepoSettings(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var found = request.RequestUri!.AbsolutePath == "/repos/o/r";
+            return Task.FromResult(new HttpResponseMessage(found ? HttpStatusCode.OK : HttpStatusCode.NotFound) { Content = new StringContent(found ? body : "{}", Encoding.UTF8, "application/json") });
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"full_name":"o/r","delete_branch_on_merge":true}""", true)]
+    [InlineData("""{"full_name":"o/r","delete_branch_on_merge":false}""", false)]
+    [InlineData("""{"full_name":"o/r"}""", false)]
+    public async Task TheRepositorySaysWhetherItDeletesMergedHeads(string body, bool deletes)
+    {
+        var gh = new GitHubClient(new HttpClient(new RepoSettings(body)) { BaseAddress = new Uri("https://api.github.com/") });
+        var repo = new GitHubRepository(gh, new RepositoryOptions { Name = "o/r" }, new StoryNames("app", ["story"]), "t");
+
+        Assert.Equal(deletes, await repo.DeletesMergedHeads());
+    }
 }

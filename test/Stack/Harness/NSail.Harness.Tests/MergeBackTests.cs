@@ -112,6 +112,19 @@ public class MergeBackTests
     }
 
     [Fact]
+    public async Task AHeldMergeBackIsSaidOnceOnItsPrAndItsRedStory()
+    {
+        var repo = Judged(green: true, deletesHeads: true);
+        var board = Red();
+
+        await Gate(repo, board);
+        await Gate(repo, board);
+
+        Assert.Single(repo.Said, s => s.Pr == Pr && s.Body.Contains("would take `" + Branch + "`"));
+        Assert.Single(board.Cards[7].Comments, c => c.Body.Contains($"PR #{Pr}: Green, and not merged"));
+    }
+
+    [Fact]
     public async Task ARedMergeBackIsClosedAndCarriedByAP1Story()
     {
         var repo = Judged(green: false);

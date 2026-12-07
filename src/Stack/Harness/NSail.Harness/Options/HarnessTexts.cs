@@ -92,6 +92,7 @@ public sealed class HarnessTexts
     public string BumpConflict { get; set; } = "The pin does not merge with `main`: closed. The next release of {repo} opens it again.";
     public string MergeBackTitle { get; set; } = "Merge back {branch}";
     public string MergeBackBody { get; set; } = "The fixes made on `{branch}` for {story}, back to the default branch. The gate judges it; green lands with no read.";
+    public string MergeBackHeld { get; set; } = "Green, and not merged: this repository deletes a PR's head branch on merge, which would take `{branch}` and the fixes cut from it. It merges once that setting is off.";
     public string MergeBackRedTitle { get; set; } = "fix: carry {branch}'s fixes to the default branch";
     public string MergeBackRedStory { get; set; } = "The fixes made on `{branch}` for {story} shipped from there, but did not reach the default branch by themselves: carry them. The first comment says what failed.";
     public string MergeBackRed { get; set; } = "The merge-back of `{branch}` (PR #{pr}) did not land:\n\n```\n{failed}\n```";
