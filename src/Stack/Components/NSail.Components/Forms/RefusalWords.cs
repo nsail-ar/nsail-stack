@@ -40,7 +40,7 @@ public static class RefusalWords
 
         var property = memberName.Length == 0 ? null : model.GetType().GetProperty(memberName);
 
-        if (property is null || Failing(model, memberName, property, services) is not { } attribute)
+        if (property is null || Failing(model, memberName, property, services) is not ({ } attribute, { } refusal))
         {
             return result.ErrorMessage ?? string.Empty;
         }
@@ -50,8 +50,9 @@ public static class RefusalWords
         // resolves to are one row in one catalog, filled from the same bound, so neither end
         // can be translated or moved without the other. memberName rides as the Issue's
         // source, which is the scoped rung ("Problems.{Code}.{Member}") a kit uses to say one
-        // field's rule in that field's own words.
-        var issue = MessageValidator.IssueFor(attribute, memberName);
+        // field's rule in that field's own words. The refusal rides too: a code its result
+        // minted for this case wins over the attribute's at both ends.
+        var issue = MessageValidator.IssueFor(attribute, refusal, memberName);
 
         // A refusal the screen raised itself has no sender to quote, so what an absent row
         // falls back to is the KEY, the same visible fallback every other string takes
@@ -61,8 +62,8 @@ public static class RefusalWords
     }
 
     // The attribute that is genuinely the one failing — not merely present alongside some
-    // other failing attribute on the same property.
-    static ValidationAttribute? Failing(object model, string memberName, PropertyInfo property, IServiceProvider? services)
+    // other failing attribute on the same property — with the result it refused by.
+    static (ValidationAttribute, ValidationResult)? Failing(object model, string memberName, PropertyInfo property, IServiceProvider? services)
     {
         // The whole model, not just the value: [Compare] and [NotAbove] read the other property
         // off ObjectInstance, which a context built from the value alone would not carry.
@@ -71,9 +72,9 @@ public static class RefusalWords
 
         foreach (var attribute in property.GetCustomAttributes<ValidationAttribute>(inherit: true).OrderBy(Rank))
         {
-            if (attribute.GetValidationResult(value, context) != ValidationResult.Success)
+            if (attribute.GetValidationResult(value, context) is { } refusal && refusal != ValidationResult.Success)
             {
-                return attribute;
+                return (attribute, refusal);
             }
         }
 

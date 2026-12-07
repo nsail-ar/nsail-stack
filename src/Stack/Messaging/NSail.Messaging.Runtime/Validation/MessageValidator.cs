@@ -13,7 +13,7 @@ namespace NSail.Messaging.Runtime.Validation;
 /// attribute rejected it before the send — one vocabulary ("Required", "MaxLength") that the
 /// UI translates by code, with the bounds carried as named arguments. An attribute outside
 /// that vocabulary answers "Invalid" unless it names a code of its own
-/// (<see cref="ICodedValidation"/>). The walk is the message's own members, plus whatever a
+/// (<see cref="ICodedValidation"/>, or a <see cref="CodedValidationResult"/> for one case). The walk is the message's own members, plus whatever a
 /// member opens to it with <see cref="ValidatedAttribute"/>.</summary>
 public static class MessageValidator
 {
@@ -56,6 +56,14 @@ public static class MessageValidator
     /// one switch, so neither end can gain a code or an argument the other does not say.</summary>
     public static Issue IssueFor(ValidationAttribute attribute, string field)
     {
+        return IssueFor(attribute, null, field);
+    }
+
+    /// <summary>The Issue the wire carries for one attribute that refused one field with
+    /// <paramref name="result"/>: a <see cref="CodedValidationResult"/>'s code and arguments
+    /// win over the attribute's.</summary>
+    public static Issue IssueFor(ValidationAttribute attribute, ValidationResult? result, string field)
+    {
         ArgumentNullException.ThrowIfNull(attribute);
 
         // Through the builder and not around it: the code, the English the untranslated end
@@ -63,7 +71,7 @@ public static class MessageValidator
         // and a thrown-away Problem is cheaper than keeping a second copy of them in step.
         var builder = new InputProblemBuilder<object>();
 
-        Add(builder, attribute, field);
+        Add(builder, attribute, result, field);
 
         return builder.Build().Issues![0];
     }
@@ -97,12 +105,14 @@ public static class MessageValidator
                 // only for a member that declares something, since every message walks here.
                 context ??= new ValidationContext(model, services, null) { MemberName = property.Name };
 
-                if (attribute.GetValidationResult(value, context) == ValidationResult.Success)
+                var result = attribute.GetValidationResult(value, context);
+
+                if (result == ValidationResult.Success)
                 {
                     continue;
                 }
 
-                Add(builder, attribute, prefix + property.Name);
+                Add(builder, attribute, result, prefix + property.Name);
                 failed = true;
             }
 
@@ -298,8 +308,15 @@ public static class MessageValidator
         }
     }
 
-    static void Add(InputProblemBuilder<object> builder, ValidationAttribute attribute, string field)
+    static void Add(InputProblemBuilder<object> builder, ValidationAttribute attribute, ValidationResult? result, string field)
     {
+        if (result is CodedValidationResult minted)
+        {
+            builder.AddInvalid(
+                minted.Code, field, minted.ErrorMessage!, minted.Arguments);
+            return;
+        }
+
         switch (attribute)
         {
             case ICodedValidation coded:

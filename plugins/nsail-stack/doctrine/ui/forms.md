@@ -485,7 +485,7 @@ which is the silence the placement exists to prevent (`RefusalPlacement.Forget`)
   screen hands the failing one to the wire's own switch (`MessageValidator.IssueFor`) and draws
   the catalog's row for the code it mints, so the whole BCL vocabulary is worded once. A rule
   outside that vocabulary earns a sentence of its OWN by naming its problem code
-  (`ICodedValidation`, messaging.md); one that names none gets the generic word — what no
+  (`ICodedValidation`, or a `CodedValidationResult` for one case — messaging.md); one that names none gets the generic word — what no
   refusal ever shows is an attribute's `ErrorMessage`, which no catalog can translate.
 - **The browser is not one of the refusal's placements**: the form is `novalidate`, so the HTML
   `required` a marked field hands the input is read by an assistive technology and by nothing

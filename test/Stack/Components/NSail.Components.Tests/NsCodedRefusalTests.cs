@@ -42,7 +42,9 @@ public sealed class NsCodedRefusalTests : BunitContext, IAsyncLifetime
             ["Problems.OutOfRange"] = "Entre {from} y {to}",
             ["Problems.InvalidFormat"] = "Formato inválido",
             ["Problems.InvalidFormat.Prefix"] = "Solo los dígitos, sin el 0",
-            ["Problems.Invalid"] = "Valor inválido"
+            ["Problems.Invalid"] = "Valor inválido",
+            ["Problems.InvalidTaxId"] = "No es una identificación fiscal",
+            ["Problems.InvalidRuc"] = "El RUC tiene {digits} dígitos"
         })]));
         Services.AddSingleton<LanguageProvider>();
         Services.AddSingleton<MetadataProvider>();
@@ -340,5 +342,39 @@ public sealed class NsCodedRefusalTests : BunitContext, IAsyncLifetime
 
         Assert.Equal("InvalidFormat", issue.Code);
         Assert.Equal("Digits", issue.Source);
+    }
+
+    /// <summary>A rule that decides its case off another member names it on the result it
+    /// returns: the field draws the row of the result's code with the result's arguments, the
+    /// sentence the wire's Issue for the same model resolves to.</summary>
+    [Fact]
+    public async Task AResultCodedRefusalReadsTheRowOfTheResultsCode_AndTheWireCarriesTheSameCode()
+    {
+        var model = new CodedRefusalModel { Country = "UY", TaxId = "abc" };
+        var cut = RenderHost(model);
+
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        Assert.Equal("El RUC tiene 12 dígitos", Refusal(cut, "TaxId"));
+
+        var issue = Assert.Single(MessageValidator.Validate(model)!.Issues!);
+
+        Assert.Equal("InvalidRuc", issue.Code);
+        Assert.Equal("TaxId", issue.Source);
+        Assert.Equal("12", issue.Arguments!["digits"]);
+    }
+
+    /// <summary>The same attribute on a model whose case it does not name keeps the
+    /// attribute's own code: the result's code is preferred, never required.</summary>
+    [Fact]
+    public async Task AResultWithNoCodeOfItsOwnIsWordedByTheAttributesCode()
+    {
+        var model = new CodedRefusalModel { Country = "AR", TaxId = "abc" };
+        var cut = RenderHost(model);
+
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        Assert.Equal("No es una identificación fiscal", Refusal(cut, "TaxId"));
+        Assert.Equal("InvalidTaxId", Assert.Single(MessageValidator.Validate(model)!.Issues!).Code);
     }
 }
