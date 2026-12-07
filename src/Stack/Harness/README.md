@@ -415,7 +415,10 @@ the files it leaves.
     configuration (`git config --system`).
   - How a story is named (`{key}#{n}`, `{prefix}/{key}-{n}`) and the words the harness posts (`HarnessTexts`).
   - A provider's own settings sit in its section (`GitHub`, `Claude`: the seats' plugins live there, and
-    `SettingsFile`, the Claude Code settings every seat runs with, whatever the repository; `RunAs`, a Linux
+    `SettingsFile`, the Claude Code settings every seat runs with, whatever the repository, beside the repository's own
+    `.claude/settings.json`: the harness marks the seat's workspace trusted in the seat's config (`configRoot/<slot>/.claude.json`, and a worker's
+    `Command` in its own, `configRoot/qa-<slot>`),
+    and the seat's access (`--tools`, `--disallowedTools`) stays the ceiling whatever a repository allows; `RunAs`, a Linux
     account the seats run as through `sudo -n -H -u`, so a seat reads none of the harness user's `~/.ssh`, secrets file or docker
     group. The account owns none of them and each side must write what the other creates, which the Stack does not chmod:
     default ACLs on the work root (slots and the bare `repo.git`) and `configRoot` for both users (`setfacl -d -m u:<account>:rwx`

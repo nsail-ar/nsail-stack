@@ -269,9 +269,9 @@ public class DevJobRunTests : IDisposable
             return new AgentResult(0, false, null, false, null);
         }
 
-        public IReadOnlyDictionary<string, string> ScriptEnvironment(string name)
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
         {
-            return new Dictionary<string, string>();
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
         }
 
         public (bool Refused, DateTimeOffset? Until) Quota(string output)
@@ -379,9 +379,9 @@ public class DevJobRunTests : IDisposable
             return new AgentResult(0, false, null, false, null);
         }
 
-        public IReadOnlyDictionary<string, string> ScriptEnvironment(string name)
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
         {
-            return new Dictionary<string, string>();
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
         }
 
         public (bool Refused, DateTimeOffset? Until) Quota(string output)
@@ -718,9 +718,9 @@ public class DevJobRunTests : IDisposable
             throw new InvalidOperationException("no seat runs for kept work");
         }
 
-        public IReadOnlyDictionary<string, string> ScriptEnvironment(string name)
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
         {
-            return new Dictionary<string, string>();
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
         }
 
         public (bool Refused, DateTimeOffset? Until) Quota(string output)
@@ -796,9 +796,9 @@ public class DevJobRunTests : IDisposable
             return new AgentResult(exit, false, null, false, null);
         }
 
-        public IReadOnlyDictionary<string, string> ScriptEnvironment(string name)
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
         {
-            return new Dictionary<string, string>();
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
         }
 
         public (bool Refused, DateTimeOffset? Until) Quota(string output)
@@ -1448,9 +1448,9 @@ public class DevJobRunTests : IDisposable
             return wall is null ? result : result with { QuotaRefused = true, QuotaUntil = wall };
         }
 
-        public IReadOnlyDictionary<string, string> ScriptEnvironment(string name)
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
         {
-            return new Dictionary<string, string>();
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
         }
 
         public (bool Refused, DateTimeOffset? Until) Quota(string output)
@@ -1487,9 +1487,9 @@ public class DevJobRunTests : IDisposable
             return Task.FromResult(new AgentResult(1, false, until, true, null));
         }
 
-        public IReadOnlyDictionary<string, string> ScriptEnvironment(string name)
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
         {
-            return new Dictionary<string, string>();
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
         }
 
         public (bool Refused, DateTimeOffset? Until) Quota(string output)
@@ -1524,9 +1524,9 @@ public class DevJobRunTests : IDisposable
             return result;
         }
 
-        public IReadOnlyDictionary<string, string> ScriptEnvironment(string name)
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
         {
-            return new Dictionary<string, string>();
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
         }
 
         public (bool Refused, DateTimeOffset? Until) Quota(string output)
@@ -1584,9 +1584,9 @@ public class DevJobRunTests : IDisposable
             return new AgentResult(0, false, null, false, null);
         }
 
-        public IReadOnlyDictionary<string, string> ScriptEnvironment(string name)
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
         {
-            return new Dictionary<string, string>();
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
         }
 
         public (bool Refused, DateTimeOffset? Until) Quota(string output)

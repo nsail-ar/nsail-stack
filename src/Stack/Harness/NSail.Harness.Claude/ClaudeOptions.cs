@@ -22,7 +22,8 @@ public sealed class ClaudeOptions
     public List<string> Plugins { get; set; } = [];
 
     // Claude Code settings every seat runs with (`--settings`), in a file beside the host when the
-    // path is relative: what a repository's own settings do not say, for every repository.
+    // path is relative: what a repository's own settings do not say, for every repository. Those are
+    // read too: the seat's workspace is trusted in its own config.
     public string? SettingsFile { get; set; }
 
     // A Linux account the seats' processes run as; the Harness README's `Claude` entry says what it and its sudoers rule need.
