@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSail.Harness.Agents;
+using NSail.Harness.Board;
 using NSail.Harness.GitHub;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
@@ -607,7 +608,8 @@ public sealed class JobLimitTests : IDisposable
     }
 
     // A QA walk's hold is when the planner walks the story again, a quiet ending's included: not sooner nor
-    // at the next cut. It holds the walk alone, the story's other work runs, and it goes once no walk is planned.
+    // at the next cut. It holds the walk alone, the story's other work runs, and it goes once the board shows the story
+    // out of the walks.
     [Fact]
     public async Task AQaWalksHoldIsWhenItsStoryIsWalkedAgainAndHoldsNothingElse()
     {
@@ -629,24 +631,45 @@ public sealed class JobLimitTests : IDisposable
 
         Assert.Equal(hold.AddHours(1), again[7]);
 
-        _loop.Unwalked([walk], new HashSet<int>());
+        _loop.Unwalked([Card(7, Stages.Released)]);
         Assert.True(_loop.WalksLater(walk));
-        _loop.Unwalked([analyze], new HashSet<int>());
+        _loop.Unwalked([Card(7, Stages.Released, Labels.Hand)]);
         Assert.False(_loop.WalksLater(walk));
     }
 
-    // A pass that read the board while the story was walked plans no walk of it; the walk ending during that pass keeps its clock.
+    static Issue Card(int n, string stage, params string[] labels)
+    {
+        return new Issue(n, "t", labels.ToHashSet(), stage, 0, [], -1, true, 0, 0);
+    }
+
+    // A pass plans no walk of a story walked, locked, or whose Test worker's conditions do not hold: the clock a
+    // NotLive walk left stays while the board shows it waiting, its lock label included.
     [Fact]
-    public async Task ANotLiveWalkEndingDuringAPassThatSawItWalkedKeepsItsRecheck()
+    public async Task ANotLiveWalksRecheckStaysWhileTheBoardShowsItsStoryWaiting()
     {
         _board.Add(7, stage: Stages.Released);
         var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
-        var analyze = new WorkItem(WorkKind.Analyze, 8, null, "rest", "rest");
 
         await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
-        _loop.Unwalked([analyze], new HashSet<int> { 7 });
+        _loop.Unwalked([Card(7, Stages.Released)]);
+        _loop.Unwalked([Card(7, Stages.Qa, Labels.Walking)]);
 
         Assert.True(_loop.WalksLater(walk));
+    }
+
+    // Moved out of the walks, or held by a hand, the story walks at once when it comes back.
+    [Theory]
+    [InlineData(Stages.Ready, null)]
+    [InlineData(Stages.Released, Labels.Unwalkable)]
+    public async Task ANotLiveWalksRecheckGoesWhenTheBoardShowsItsStoryOutOfTheWalks(string stage, string? hold)
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+
+        await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
+        _loop.Unwalked([hold is null ? Card(7, stage) : Card(7, stage, hold)]);
+
+        Assert.False(_loop.WalksLater(walk));
     }
 
     sealed class Answers(WorkItem item, JobOutcome outcome) : IJob

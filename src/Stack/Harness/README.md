@@ -247,8 +247,8 @@ the files it leaves.
     it was said). Both clocks — walked, wait for the next cut; left to be tried again, and until when —
     are read back from the machine's own job record when the harness starts (`QaJob.Remembered`), so a
     restart walks nothing twice. They hold the walk alone, never the story's other work, and the
-    second goes once a pass that was not walking the story plans no walk of it (a hand lifted a hold,
-    or moved it).
+    second goes once the board shows the story out of the walks: another column, or a hold that is no
+    job's lock (a hand's, lifted to have it walked). What a pass plans says nothing of it.
     A story wearing `no-walk` (the analyst's word that nothing of it shows on a screen; a hand takes
     it off to have it walked) closes as `n/a` with no walker and no browser: its gate and tests are its proof.
     The walker writes `VERDICT: ok|n/a|bug|unwalkable|not-live|doubt` and its report: the verdict is
