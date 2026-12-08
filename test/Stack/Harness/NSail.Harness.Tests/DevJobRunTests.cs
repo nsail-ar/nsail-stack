@@ -1612,6 +1612,121 @@ public class DevJobRunTests : IDisposable
         Assert.Empty(Repo.Opened);
     }
 
+    // A seat whose agent's API ended it, as the stream's result reads it (StreamSignals.Read): it commits
+    // one file when path is given and leaves the ending file it names, then its API fails it.
+    sealed class ApiEnded(AgentApiFailure? failure, string? path = null, string? file = null) : IAgent
+    {
+        public string Committed { get; private set; } = "";
+
+        public string Driver => "test";
+
+        public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
+        {
+            if (path is not null)
+            {
+                var at = Path.Combine(run.WorkDir, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(at)!);
+                await File.WriteAllTextAsync(at, "work\n", ct);
+                await Shell.Git(run.WorkDir, "add", "-A", "--", path);
+                await Shell.Git(run.WorkDir, "commit", "-q", "-m", "work");
+                Committed = await Shell.Git(run.WorkDir, "rev-parse", "HEAD");
+            }
+            if (file is not null) await File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".voyage", "out", file), "fix(stack): words\n\nThe words.", ct);
+            return new AgentResult(1, false, null, false, "API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)", failure);
+        }
+
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
+        {
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+        }
+
+        public (bool Refused, DateTimeOffset? Until) Quota(string output)
+        {
+            return (false, null);
+        }
+    }
+
+    [Theory]
+    [InlineData(null, "did not answer")]
+    [InlineData(529, "answered 529")]
+    public async Task ASeatItsAgentsApiEndedWithNoEndingFileEndsOnTheProviderAndNeverStalls(int? status, string said)
+    {
+        await Seed();
+        var board = Board();
+        var seat = new ApiEnded(new AgentApiFailure(status));
+
+        var first = await Assert.ThrowsAsync<AgentApiException>(() => Run(seat, board, new Lines()));
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(seat, board, new Lines()));
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(seat, board, new Lines()));
+
+        Assert.Equal(status, first.Failure.Status);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+        Assert.Equal(3, board.Cards[1].Comments.Count);
+        Assert.All(board.Cards[1].Comments, c =>
+        {
+            Assert.DoesNotContain(Markers.Voyage, c.Body, StringComparison.Ordinal);
+            Assert.StartsWith($"The voyage ended on the provider on {new HarnessOptions().Machine}: the agent's API {said}. It does not count toward `stalled`", c.Body, StringComparison.Ordinal);
+        });
+        Assert.Empty(Repo.Opened);
+    }
+
+    // The push comes before the ending: what the seat committed goes up though its API ended it.
+    [Fact]
+    public async Task ASeatItsAgentsApiEndedStillGetsItsCommitsPushed()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new ApiEnded(new AgentApiFailure(null), path: "work.txt");
+
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(seat, board, new Lines()));
+
+        Assert.Equal(seat.Committed, await RemoteHead(Story));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.Voyage, StringComparison.Ordinal));
+    }
+
+    // The screen holds for a seat its API ended as for any push: nothing goes up and the story is held.
+    [Fact]
+    public async Task ASeatItsAgentsApiEndedThatTouchedAProtectedPathPushesNothing()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new ApiEnded(new AgentApiFailure(null), path: Workflow);
+
+        var outcome = await Run(seat, board, new Lines());
+
+        Assert.Equal("push refused — protected paths touched, held for a hand", outcome.Summary);
+        Assert.Null(await RemoteHead(Story));
+        Assert.Contains(Labels.Ruling, board.Cards[1].Labels);
+    }
+
+    // A seat that wrote its ending before its API failed it ends by that file.
+    [Fact]
+    public async Task ASeatThatWroteItsEndingBeforeItsAgentsApiFailedEndsByIt()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new ApiEnded(new AgentApiFailure(null), path: "work.txt", file: "pr.md");
+
+        var outcome = await Run(seat, board, new Lines());
+
+        Assert.Equal("PR #101 opened; the gate decides", outcome.Summary);
+        Assert.Single(Repo.Opened);
+    }
+
+    // A seat that dies with its API answering is a dead voyage: a 400, or no API failure at all.
+    [Fact]
+    public async Task ASeatThatDiesWithItsApiAnsweringIsStillADeadVoyage()
+    {
+        await Seed();
+        var board = Board();
+
+        var outcome = await Run(new ApiEnded(null), board, new Lines());
+
+        Assert.Equal("dead voyage (exit 1)", outcome.Summary);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(Markers.Voyage, StringComparison.Ordinal));
+    }
+
     // A seat that leaves what a tool of it may leave in the dossier: a folder without write permission,
     // holding a file, beside its ending. Then what the next seat finds there at its start.
     sealed class Leaving(string? runsAs = null) : IAgent
