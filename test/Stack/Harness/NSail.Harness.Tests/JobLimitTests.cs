@@ -258,6 +258,26 @@ public sealed class JobLimitTests : IDisposable
         Assert.Equal(new[] { "provider", "provider" }, jobs.Outcomes);
     }
 
+    // What a builder throws once it said on the story that its agent's API ended the round: back to Ready, no break.
+    [Fact]
+    public async Task ARoundItsAgentsApiEndedGoesBackToReadyOnTheProvider()
+    {
+        using var jobs = new Jobs();
+
+        var first = await End(new AgentApiException(new AgentApiFailure(null), "API Error: Can't reach the API server (EAI_AGAIN)"));
+        _board.Cards[Story].Labels.Add(Labels.Claimed);
+        await End(new AgentApiException(new AgentApiFailure(null), "API Error: Can't reach the API server (EAI_AGAIN)"));
+
+        Assert.Equal(HarnessLoop.ProviderResult, first.Result);
+        Assert.Equal("provider failed — the agent's API did not answer", first.Outcome);
+        Assert.Empty(_board.Cards[Story].Comments);
+        Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
+        Assert.Equal(Stages.Ready, _board.Cards[Story].Stage);
+        Assert.True(_loop.BackedOff(Dev()));
+        Assert.Equal(0, Broke());
+        Assert.Equal(new[] { "provider", "provider" }, jobs.Outcomes);
+    }
+
     public static TheoryData<string> Unanswered => ["timeout", "lost"];
 
     // The watch's own read of the log store: nothing answers it, or its connection is lost.

@@ -663,6 +663,14 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new Ending("landed while the lane sailed", "Landed");
         }
 
+        // The agent's API ended the round, not the story: said with no voyage marker, so it counts toward no
+        // `stalled`, and the loop ends the job on the provider, to be sent again after the backoff.
+        if (result.ApiFailure is { } failure)
+        {
+            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VoyageProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said))} {ctx.Texts.Signature}");
+            throw new AgentApiException(failure, result.Result);
+        }
+
         var why = result.TimedOut ? "timeout" : $"exit {result.ExitCode}";
         if (await MovedUnder(null) is { } movedDead)
         {
