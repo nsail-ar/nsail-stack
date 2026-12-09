@@ -19,6 +19,12 @@ public sealed record PlannerOptions(bool Gate = false)
         return Gate && (repo == home || Gated.Contains(repo));
     }
 
+    // Whether the harness's reviewer reads and lands a PR of this repository: the default one's always.
+    public bool Reads(string repo, string home)
+    {
+        return repo == home || Gates(repo, home);
+    }
+
     // Drivers a story's label may name (`{driver}` or `{driver}:{model}`) that no harness here can run: they hold it.
     public IReadOnlyCollection<string> UnrunnableDrivers { get; init; } = [];
 
@@ -107,7 +113,7 @@ public static class Planner
     // protected paths.
     internal static List<Issue> ReleaseStaleLocks(BoardSnapshot board, PlannerOptions options, List<Chore> chores, List<string> notes)
     {
-        var reviewByStory = board.Prs.Where(p => options.Gates(p.Repo, board.Repo) || p.Repo == board.Repo).GroupBy(p => p.Story)
+        var reviewByStory = board.Prs.Where(p => options.Reads(p.Repo, board.Repo)).GroupBy(p => p.Story)
             .ToDictionary(g => g.Key, g => g.Select(p => p.Number).ToList());
         var result = new List<Issue>(board.Issues.Count);
         foreach (var i in board.Issues)

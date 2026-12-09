@@ -177,7 +177,7 @@ public static class WorkerPlanner
             if (Planner.HoldOf(i, options) is not null || Busy(i, board.Flight, options) || board.LockHolders.ContainsKey(i.Number) || board.UnjudgedFixes.Contains(i.Number)) continue;
             if (i.TouchedAt is not { } at || board.ReadAt - at <= options.StaleLock) continue;
             var prs = prsByStory.GetValueOrDefault(i.Number) ?? [];
-            if (prs.Any(p => options.Gates(p.Repo, board.Repo) && board.Flight.ReviewPrs.Contains(p.Number))) continue;
+            if (prs.Any(p => options.Reads(p.Repo, board.Repo) && board.Flight.ReviewPrs.Contains(p.Number))) continue;
             if (over.Any(w => Deciding(i, w, prs, board, options, lookup) is var (pr, state) && w.Takes(i, w.Filter.Pr == "open" ? pr : null, state, lookup))) continue;
             foreach (var pr in prs)
             {
@@ -243,7 +243,7 @@ public static class WorkerPlanner
     // (unread, to its filter): it lands with no second read.
     static (StoryPr?, string?) Deciding(Issue i, Worker w, List<StoryPr>? prs, BoardSnapshot board, PlannerOptions options, StoryLookup lookup)
     {
-        var free = (prs ?? []).Where(p => !options.Gates(p.Repo, board.Repo) || !board.Flight.ReviewPrs.Contains(p.Number)).ToList();
+        var free = (prs ?? []).Where(p => !options.Reads(p.Repo, board.Repo) || !board.Flight.ReviewPrs.Contains(p.Number)).ToList();
         if (free.Count == 0) return (null, null);
         var fixesMain = FixesMain(i, options);
         if (w.Filter.Pr == "open")
@@ -251,7 +251,7 @@ public static class WorkerPlanner
             foreach (var p in free)
             {
                 var s = StateOf(p, board, options, fixesMain);
-                if (s == "approved" && options.Gates(p.Repo, board.Repo) && w is { Kind: WorkKind.Review, Options.Merge: true }) s = MergeQueue.Ahead(p, board, Free(board, options), Red(i, options)).Count > 0 ? "queued" : "unread";
+                if (s == "approved" && options.Reads(p.Repo, board.Repo) && w is { Kind: WorkKind.Review, Options.Merge: true }) s = MergeQueue.Ahead(p, board, Free(board, options), Red(i, options)).Count > 0 ? "queued" : "unread";
                 if (w.Takes(i, p, s, lookup)) return (p, s);
             }
         }
