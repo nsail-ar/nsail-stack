@@ -50,24 +50,31 @@ public sealed record PlannerOptions(bool Gate = false)
 // order of the work is the workers' (WorkerPlanner).
 public static class Planner
 {
-    // How urgent a tier is, for whoever must wait for a turn: the planner's own order, 0 first.
+    // How urgent a tier is, for whoever must wait for a turn: the planner's own order, 0 first. A
+    // lane asks for its turn with it over the API, so each one is a rank AcquireBuildLease accepts.
+    public static readonly IReadOnlyDictionary<string, int> Ranks = new Dictionary<string, int>
+    {
+        ["andon"] = -2,
+        ["bug"] = -1,
+        ["release"] = 0,
+        ["manual"] = 0,
+        ["red"] = 1,
+        ["round"] = 2,
+        ["review"] = 3,
+        ["gate"] = 3,
+        ["prs"] = 3,
+        ["qa"] = 4,
+        ["stalled"] = 5,
+        ["analyze"] = 6,
+        ["p1"] = 7,
+        ["epic"] = 8,
+    };
+
+    public const int Rest = 9;
+
     public static int Rank(string tier)
     {
-        return tier switch
-        {
-            "andon" => -2,
-            "bug" => -1,
-            "release" or "manual" => 0,
-            "red" => 1,
-            "round" => 2,
-            "review" or "gate" or "prs" => 3,
-            "qa" => 4,
-            "stalled" => 5,
-            "analyze" => 6,
-            "p1" => 7,
-            "epic" => 8,
-            _ => 9,
-        };
+        return Ranks.TryGetValue(tier, out var rank) ? rank : Rest;
     }
 
     // The labels by which a hand or a job holds a story.
