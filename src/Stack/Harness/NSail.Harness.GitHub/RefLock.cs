@@ -31,6 +31,21 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
 
     public async Task<bool> TryAcquire(string story, LockHolder holder, CancellationToken ct = default)
     {
+        var tag = await TagOf(story, holder, ct);
+        try
+        {
+            await gh.Send(HttpMethod.Post, $"repos/{repo}/git/refs", new { @ref = $"refs/{Name(story)}", sha = tag }, ct);
+            return true;
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity)
+        {
+            return false;
+        }
+    }
+
+    // A new tag whose message is the holder, on the default branch's head: its sha.
+    async Task<string?> TagOf(string story, LockHolder holder, CancellationToken ct)
+    {
         var main = await gh.Get($"repos/{repo}/git/ref/heads/{defaultBranch}", ct);
         var tag = await gh.Send(HttpMethod.Post, $"repos/{repo}/git/tags", new
         {
@@ -39,12 +54,26 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
             @object = main.GetProperty("object").GetProperty("sha").GetString(),
             type = "commit",
         }, ct);
+        return tag.GetProperty("sha").GetString();
+    }
+
+    public Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default)
+    {
+        return Renew(story.ToString(CultureInfo.InvariantCulture), owner, ct);
+    }
+
+    // The ref is moved to a new tag, never created: a lock a sweep deleted is not taken back. A tag is
+    // no commit, so the move is forced.
+    public async Task<bool> Renew(string story, LockHolder owner, CancellationToken ct = default)
+    {
         try
         {
-            await gh.Send(HttpMethod.Post, $"repos/{repo}/git/refs", new { @ref = $"refs/{Name(story)}", sha = tag.GetProperty("sha").GetString() }, ct);
+            if (await Holder(story, ct) is not { } current || !current.Is(owner)) return false;
+            var tag = await TagOf(story, owner, ct);
+            await gh.Send(HttpMethod.Patch, $"repos/{repo}/git/refs/{Name(story)}", new { sha = tag, force = true }, ct);
             return true;
         }
-        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity)
+        catch (GitHubException e) when (e.HttpStatus is HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity)
         {
             return false;
         }

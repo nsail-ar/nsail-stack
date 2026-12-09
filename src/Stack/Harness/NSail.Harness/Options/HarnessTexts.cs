@@ -25,6 +25,8 @@ public sealed class HarnessTexts
     public string DeadVoyage { get; set; } = "The voyage ended with no PR and no hand-off ({why}{pushed}). {next}";
     public string PushRefused { get; set; } = "The push to `{branch}` was refused (the branch moved past the head the voyage started from, or the network failed): the builder's commits are on `{rescue}`. A hand reconciles them.";
     public string PushRefusedKept { get; set; } = "The push to `{branch}` was refused and the rescue push failed too: the builder's commits stay on the harness's local branch only. A hand reconciles them before the story's next voyage.";
+    public string ParallelBuild { get; set; } = "The push to `{branch}` was refused: another job built this story in parallel ({other}). This voyage's commits are on `{rescue}`; a hand reconciles the two builds.";
+    public string ParallelBuildKept { get; set; } = "The push to `{branch}` was refused: another job built this story in parallel ({other}), and the rescue push failed too: this voyage's commits stay on the harness's local branch only. A hand reconciles the two builds before the story's next voyage.";
     public string WorkPushed { get; set; } = ", what it committed pushed";
     public string NotOwnPr { get; set; } = "The builder asked to close PR #{pr}, which is not a PR of this story: nothing was closed.";
     public string ProtectedPaths { get; set; } = "The builder's commits touch protected paths ({paths}): nothing was pushed, and the story waits as `ruling` instead of being built again. Should the screen lift for it? A hand who says yes adds `{label}`: the hold comes off by itself, and the kept work is pushed if the branch has not moved.";

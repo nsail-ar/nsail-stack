@@ -23,6 +23,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
     // The branch the story's PR merges into when it is not the default one: a red release's branch.
     string? _onto;
+    // The story's open PRs when the voyage claimed it: one opened since is another job's (ParallelBuild).
+    IReadOnlySet<(string Repo, int Number)> _openAtClaim = new HashSet<(string, int)>();
 
     public WorkItem Item { get; } = item;
 
@@ -86,6 +88,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         await ctx.Fire(Item, "Started", n, log, ct);
         if (!labels.Contains(Labels.Claimed)) await board.AddLabels(n, Labels.Claimed);
         var claimedAt = DateTimeOffset.UtcNow;
+        _openAtClaim = (await ctx.Repos.PrsOf(n, "open", ct)).Select(p => (p.Repo, p.Number)).ToHashSet();
         var axe = claimedAt.AddMinutes(Step.Minutes - 5);
 
         // The default repository's slot carries the prompt and the plugins; the round builds in the
@@ -353,6 +356,24 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
     }
 
+    // Another job's build of the story behind a refused push, as the story names it: a PR of the story
+    // opened since this voyage claimed it, or the branch this voyage found absent now on the remote.
+    // A branch that only moved may be a hand's, and is no parallel build. Null when neither, or when
+    // the remote cannot say (a refusal the network caused).
+    async Task<string?> ParallelBuild(int n, string dir, string branch, string? startedAt, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            if ((await ctx.Repos.PrsOf(n, "open", ct)).FirstOrDefault(p => !_openAtClaim.Contains((p.Repo, p.Number))) is { } pr) return $"PR #{pr.Number}";
+            if (startedAt is null && (await Shell.GitOut(dir, "ls-remote", "--heads", "origin", $"refs/heads/{branch}")).Trim().Length > 0) return $"`{branch}`";
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            log.LogWarning(e, "#{Story}: whether another job built it in parallel could not be read", n);
+        }
+        return null;
+    }
+
     // What the builder committed goes up first, unless it touches a protected path: work is never lost to the axe.
     // Then its ending, exactly one: a PR's words, a ruling, a hand-off, a wall; none is a dead voyage. Commits the
     // screen refuses are kept on this machine and the story held for a hand's word.
@@ -406,12 +427,18 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 {
                     log.LogError(e, "#{Story}: the rescue push failed", n);
                 }
+                var other = await ParallelBuild(n, dir, branch, startedAt, log, ct);
                 await board.RemoveLabel(n, Labels.Claimed);
-                await board.Comment(n, Said(rescue is null
-                    ? HarnessTexts.Fill(ctx.Texts.PushRefusedKept, ("branch", branch))
-                    : HarnessTexts.Fill(ctx.Texts.PushRefused, ("branch", branch), ("rescue", rescue)), claimedAt));
+                await board.Comment(n, Said((other, rescue) switch
+                {
+                    (null, null) => HarnessTexts.Fill(ctx.Texts.PushRefusedKept, ("branch", branch)),
+                    (null, _) => HarnessTexts.Fill(ctx.Texts.PushRefused, ("branch", branch), ("rescue", rescue)),
+                    (_, null) => HarnessTexts.Fill(ctx.Texts.ParallelBuildKept, ("branch", branch), ("other", other)),
+                    _ => HarnessTexts.Fill(ctx.Texts.ParallelBuild, ("branch", branch), ("other", other), ("rescue", rescue)),
+                }, claimedAt));
                 if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
-                return new Ending(rescue is null ? "push refused — work kept local" : $"push refused — work on {rescue}", Failed: true);
+                var built = other is null ? "" : $" — built in parallel by {other}";
+                return new Ending(rescue is null ? $"push refused{built} — work kept local" : $"push refused{built} — work on {rescue}", Failed: true);
             }
         }
 
