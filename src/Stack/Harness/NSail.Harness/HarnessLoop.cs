@@ -1411,6 +1411,7 @@ public sealed class HarnessLoop(
         var slot = suite.IndexOf("{product}", StringComparison.Ordinal);
         return new PlannerOptions(o.Gate)
         {
+            Gated = o.Repositories.Where(r => r.Label is not null && r.Gated).Select(r => r.Name).ToHashSet(StringComparer.Ordinal),
             WipLimit = o.WipLimit,
             OrphanGrace = TimeSpan.FromMinutes(o.OrphanGraceMinutes),
             UnrunnableDrivers = o.UnrunnableDrivers,
@@ -1736,7 +1737,7 @@ public sealed class HarnessLoop(
             _handStopped.TryRemove(running.Id, out _);
         }
         var ending = provider ? ProviderResult : stopped ? StoppedResult : shared ? SharedResult : machine ? MachineResult : ended is null ? "broke" : ended.Quiet ? "quiet" : ended.Failed ? "failed" : "ok";
-        metrics.JobEnded(running.Item.Kind.ToString().ToLowerInvariant(), ending is "broke" or ProviderResult or StoppedResult or SharedResult or MachineResult ? ending : "ok");
+        metrics.JobEnded(running.Item.Kind.ToString().ToLowerInvariant(), ending is "broke" or ProviderResult or StoppedResult or SharedResult or MachineResult ? ending : "ok", jobs.RepoOf(running.Item).Name);
         TimeSpan? waited = _waited.TryRemove(running.Id, out var wait) ? wait : null;
         await Quietly(() =>
         {
