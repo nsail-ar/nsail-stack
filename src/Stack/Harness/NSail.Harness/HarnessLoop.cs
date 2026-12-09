@@ -945,6 +945,25 @@ public sealed class HarnessLoop(
         return true;
     }
 
+    readonly HashSet<(int Story, string Sha)> _stuckSaid = [];
+
+    // A stuck story is said once in the log for each head it sticks at; every pass's plan notes it.
+    void NoteStuck(Plan plan)
+    {
+        foreach (var s in Unsaid(_stuckSaid, plan.Stuck))
+        {
+            log.LogWarning("{Note} (head {Sha})", s.Note, s.Sha[..Math.Min(8, s.Sha.Length)]);
+        }
+    }
+
+    // The stuck stories not yet said at their head; one no longer stuck is forgotten, so it is said
+    // again if it sticks again.
+    internal static List<StuckStory> Unsaid(HashSet<(int Story, string Sha)> said, IReadOnlyList<StuckStory> stuck)
+    {
+        said.IntersectWith(stuck.Select(s => (s.Story, s.Sha)));
+        return stuck.Where(s => said.Add((s.Story, s.Sha))).ToList();
+    }
+
     // The release's own work, for the stand-still: main's gate is the release's while an andon is lit,
     // and every merge of the line moves main, so its gate is no sign that the release itself moves.
     internal static bool OfTheRelease(WorkItem item)
@@ -1117,6 +1136,7 @@ public sealed class HarnessLoop(
                 plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
             }
             NoteAndon(plan.Andon);
+            NoteStuck(plan);
             var stood = NoteStill(plan, started);
             // Past the agent's quota wall only the agents stop: gates, builds and releases go on.
             if (AgentsOffUntil is not null) limits = limits with { Agents = 0 };

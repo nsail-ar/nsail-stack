@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
+using NSail.Harness.Workers;
+
+namespace NSail.Harness.Tests;
+
+// A story whose open PR stands red or in conflict, that nothing holds and no worker plans, is said.
+public class StuckStoryTests
+{
+    static readonly PlannerOptions WithGate = new(Gate: true);
+    static readonly TimeSpan Old = TimeSpan.FromHours(6);
+
+    // The round worker out of the pass (its When does not hold, or no machine runs it).
+    static Plan WithoutRounds(Fixture f)
+    {
+        return WorkerPlanner.Make(f.Build(), SampleWorkers.Workers, WithGate, w => w.Name != "round");
+    }
+
+    [Fact]
+    public void ARedConflictingPrNoWorkerPlansIsSaidStuck()
+    {
+        var plan = WithoutRounds(new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, CiState.Conflict, gate: CiState.Red, sha: "5e5e5e5e5e5e"));
+
+        Assert.Empty(plan.Items);
+        var stuck = Assert.Single(plan.Stuck);
+        Assert.Equal((1, "5e5e5e5e5e5e"), (stuck.Story, stuck.Sha));
+        Assert.Contains(plan.Notes, n => n.StartsWith("#1: PR #10 in conflict, untouched for 360 min, and no worker plans it — stuck", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ARedGateNoWorkerPlansIsSaidStuck()
+    {
+        var plan = WithoutRounds(new Fixture().Story(1, "In-Progress", quiet: Old).Pr(1, 10, gate: CiState.Red));
+
+        Assert.Contains(plan.Notes, n => n.StartsWith("#1: PR #10 red at its gate", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AStoryARoundTakesIsNotStuck()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, CiState.Conflict, gate: CiState.Red).Build(), WithGate);
+
+        Assert.Single(plan.Items);
+        Assert.Empty(plan.Stuck);
+    }
+
+    [Fact]
+    public void AStoryTouchedWithinTheStaleAgeIsNotStuckYet()
+    {
+        Assert.Empty(WithoutRounds(new Fixture().Story(1, "Review", quiet: TimeSpan.FromMinutes(5)).Pr(1, 10, CiState.Conflict, gate: CiState.Red)).Stuck);
+    }
+
+    [Fact]
+    public void AGreenOrUngatedPrIsNotStuck()
+    {
+        Assert.Empty(WithoutRounds(new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, gate: CiState.Green)).Stuck);
+        Assert.Empty(WithoutRounds(new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10)).Stuck);
+    }
+
+    [Fact]
+    public void ARedOnlyWhereMainsOwnCiIsRedKeepsItsOwnNote()
+    {
+        var plan = WithoutRounds(new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, CiState.Red, repo: Fixture.Stack, shared: true));
+
+        Assert.Empty(plan.Stuck);
+        Assert.Contains(plan.Notes, n => n.StartsWith("#1: framework PR #10 red only where main's own CI is red", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("ruling")]
+    [InlineData("stalled")]
+    [InlineData("blocked")]
+    [InlineData("hand")]
+    [InlineData("unwalkable")]
+    [InlineData("claimed")]
+    [InlineData("review")]
+    public void AHoldOrALockIsNeitherRoundNorStuck(string label)
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(1, "Review", label, quiet: Old).Pr(1, 10, CiState.Conflict, gate: CiState.Red).Build(), WithGate);
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 1 && i.Kind == WorkKind.Dev);
+        Assert.Empty(plan.Stuck);
+    }
+
+    [Fact]
+    public void ALockAnotherMachineHoldsIsNeitherPlannedNorStuck()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, CiState.Conflict, gate: CiState.Red).HeldBy(1, "sw").Build(), WithGate);
+
+        Assert.Empty(plan.Items);
+        Assert.Empty(plan.Stuck);
+    }
+
+    [Fact]
+    public void AJobHereIsNeitherPlannedNorStuck()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, CiState.Conflict, gate: CiState.Red).Flying(dev: [1]).Build(), WithGate);
+
+        Assert.Empty(plan.Items);
+        Assert.Empty(plan.Stuck);
+    }
+
+    [Fact]
+    public void AStuckStoryIsLoggedOncePerHead()
+    {
+        var said = new HashSet<(int Story, string Sha)>();
+        static StuckStory At(string sha)
+        {
+            return new(1, sha, "#1: stuck");
+        }
+
+        Assert.Single(HarnessLoop.Unsaid(said, [At("a1")]));
+        Assert.Empty(HarnessLoop.Unsaid(said, [At("a1")]));
+        Assert.Single(HarnessLoop.Unsaid(said, [At("b2")]));
+        Assert.Empty(HarnessLoop.Unsaid(said, []));
+        Assert.Single(HarnessLoop.Unsaid(said, [At("b2")]));
+    }
+}
