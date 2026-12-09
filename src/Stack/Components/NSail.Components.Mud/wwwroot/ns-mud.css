@@ -2233,12 +2233,12 @@
 
 /* A field's label that no width of its field can hold reads whole on more lines, never ending in
    an ellipsis: the vendor's one-line cut loses what the label says, and a phone gives a field no
-   wider nature to take. The wrap is the label's own; the outlined variant also lets the label
-   take its lines in the field's box instead of over its value. Label and input share one grid
-   cell, so the cell is as tall as the taller of the two: the label's bottom margin leaves one
-   line plus the margin at the dense box's 2.5rem, so a single line keeps the field its height, and
-   each further line makes the box taller; the value rests at the bottom of that box, under every
-   line of the floated label, and the adornments keep the vendor's centring. */
+   wider nature to take. The wrap is the label's own; the outlined variant also gives the label's
+   lines beyond the first a grid row of their own above the input: the label's bottom margin takes
+   one line back, so a single line leaves that row empty and the field its height, and each further
+   line pushes the input down by one line, whatever its height (a textarea included). The input
+   leaves positioning so the outline's border, absolute inside it, spans the whole container and
+   the floated label's first line still sits on its top edge. */
 .mud-input-control > .mud-input-control-input-container > label.mud-input-label.mud-input-label-inputcontrol {
     white-space: normal;
     overflow: visible;
@@ -2252,11 +2252,8 @@
 }
 
 .mud-input-control > .mud-input-control-input-container:has(> label.mud-input-label-outlined) > .mud-input {
-    grid-area: 1 / 1;
-}
-
-.mud-input-control > .mud-input-control-input-container:has(> label.mud-input-label-outlined) > .mud-input > .mud-input-slot {
-    align-self: flex-end;
+    grid-area: 2 / 1;
+    position: static;
 }
 
 .mud-input-control > .mud-input-control-input-container > label.mud-input-label.mud-input-label-inputcontrol.mud-input-label-outlined {
@@ -2264,7 +2261,7 @@
     grid-area: 1 / 1;
     justify-self: start;
     align-self: start;
-    margin-bottom: calc(2.5rem - 1lh);
+    margin-bottom: -1lh;
 }
 
 /* A floating label is promoted to text-primary by MudBlazor, which puts the name of a

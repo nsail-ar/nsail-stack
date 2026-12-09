@@ -27,7 +27,8 @@ marked *(cases)* has its story there.
     width and is never capped: it is what a label or a select's option too long for half a line
     asks for (a label too long for ANY width the field can take wraps onto more lines in its own
     box and never ends in «…»; the wider nature stays the first answer), and `.ns-field-money` is
-    the other direction — a **block** of money figures read together (Cerrar Caja's four) at the same 10rem `.ns-money-slot` calls a price's own, so four
+    the other direction — a **block** of money figures read together (Cerrar Caja's four) at the
+    same 10rem `.ns-money-slot` calls a price's own, so four
     share one line instead of three sharing it and the fourth taking a row the content under it
     needs. A lone importe among fields of other kinds stays at the family's 14rem. Inside an
     **add row laid out beside a table** that width is read as a ceiling rather than a starting
