@@ -300,6 +300,11 @@ the files it leaves.
     PRs are read again in every repository; one of the story drops the move and its comment, and the
     pass logs the PR it found. A lock label with no job behind it past `PlannerOptions.StaleLock` comes off
     and the pass logs it, read again right before: one another machine already took off is neither removed nor logged.
+    A story In-Progress or in Review whose open PR stands red or in conflict, with no hold, no lock and no job on any
+    harness, that no configured worker takes and nothing touched past `PlannerOptions.StaleLock`, waits for nobody:
+    every pass's plan notes name it and its PR as stuck (`Plan.Stuck`), and the log says it once per story and head.
+    One a worker whose `When` does not hold this pass would take waits for it, and is not stuck. A head red only where
+    main's own CI is red, and a red main's story whose merged fix waits for main's gate, keep their own notes instead.
     A round of a PR starts only while the PR's head is still the one the pass planned it on, read once the
     story's lock is taken: one that moved since waits for the gate on the new head, its lock released,
     nothing said on the story, and the pass logs it.
