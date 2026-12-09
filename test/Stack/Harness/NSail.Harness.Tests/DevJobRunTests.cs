@@ -39,7 +39,7 @@ public class DevJobRunTests : IDisposable
     {
         readonly GitHubRepository _git = new(null!, new RepositoryOptions { Name = "acme/app" }, new StoryNames("app", ["story"]), "t");
 
-        public string Name => "acme/app";
+        public virtual string Name => "acme/app";
         public string DefaultBranch => "main";
         public string CloneUrl => remote;
         public string? CredentialHelper => null;

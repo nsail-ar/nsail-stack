@@ -382,9 +382,9 @@ public static class WorkerPlanner
             var other = home ? null : pr.Repo;
             return w.Kind switch
             {
-                WorkKind.Gate => new WorkItem(WorkKind.Gate, i.Number, pr.Number, bug ? "bug" : red ? "red" : "gate", home ? "no gate at this head" : $"no gate at {where}'s head", PrRepo: other, Worker: w.Name,
+                WorkKind.Gate => new WorkItem(WorkKind.Gate, i.Number, pr.Number, bug ? "bug" : red ? "red" : "gate", "no gate at this head", PrRepo: other, Worker: w.Name,
                     Ahead: MergeQueue.Ahead(pr, board, Free(board, options), Red(i, options)) is { Count: > 0 } ahead ? Markers.Ahead(ahead) : null),
-                WorkKind.Review => new WorkItem(WorkKind.Review, i.Number, pr.Number, bug ? "bug" : red ? "red" : "review", (pr.Word == "approved" ? Lands : "green, unread") + (home ? "" : $" ({where})"), PrRepo: other, Worker: w.Name),
+                WorkKind.Review => new WorkItem(WorkKind.Review, i.Number, pr.Number, bug ? "bug" : red ? "red" : "review", pr.Word == "approved" ? Lands : "green, unread", PrRepo: other, Worker: w.Name),
                 _ => new WorkItem(w.Kind!.Value, i.Number, pr.Number, bug ? "bug" : red ? "red" : "round", state switch
                 {
                     "red" when options.Gates(pr.Repo, board.Repo) => $"round ({where}: gate red)",

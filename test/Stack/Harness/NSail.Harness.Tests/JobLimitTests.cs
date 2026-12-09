@@ -42,10 +42,10 @@ public sealed class JobLimitTests : IDisposable
     public JobLimitTests()
     {
         _history = new JobHistory(Path.Combine(_root, "history"));
-        var options = new HarnessOptions { Machine = "box", Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        var options = new HarnessOptions { Machine = "box", Repositories = [new RepositoryOptions { Name = "acme/app" }, new RepositoryOptions { Name = "acme/framework", Label = "area:stack", Gated = true }] };
         var workspace = new Workspace(Path.Combine(_root, "ws"), "https://example.com/acme/app.git", null, 1, "Gru", "gru@example.com");
         var repo = new DevJobRunTests.FileRepository("unused");
-        var jobs = new JobContext(_board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+        var jobs = new JobContext(_board, new RepositorySet([(repo, options.Repositories[0]), (new Framework(), options.Repositories[1])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         _loop = new HarnessLoop(null!, _board, _locks, workspace,
             _history, new JobStats(null), jobs, new BuildLeases(1), null!, Options.Create(options), _lifetime, _metrics,
             new WatchState(null), new HarnessState(Path.Combine(_root, "state")), new Logger<HarnessLoop>(_logs));
@@ -197,6 +197,18 @@ public sealed class JobLimitTests : IDisposable
         Assert.Equal("provider failed — 502 GET /repos/acme/app/pulls?state=closed", down.Outcome);
         Assert.Equal("broke", broke.Result);
         Assert.Equal(new[] { "provider", "provider", "broke" }, jobs.Outcomes);
+    }
+
+    // A Gated repository's gate is told apart from the default one's wherever the metric is read.
+    [Fact]
+    public async Task TheMetricNamesTheRepositoryOfTheJobsPr()
+    {
+        using var jobs = new Jobs();
+
+        await End(TimedOut());
+        await End(TimedOut(), new WorkItem(WorkKind.Gate, Story, 618, "gate", "no gate at this head", PrRepo: "acme/framework", Worker: "verify-pr"));
+
+        Assert.Equal(new[] { "acme/app", "acme/framework" }, jobs.Repositories);
     }
 
     [Fact]
@@ -832,12 +844,19 @@ public sealed class JobLimitTests : IDisposable
         }
     }
 
-    // harness.jobs as the exporter reads it: the outcome tag of every job that ended in this class's loop.
+    sealed class Framework() : DevJobRunTests.FileRepository("unused")
+    {
+        public override string Name => "acme/framework";
+    }
+
+    // harness.jobs as the exporter reads it: the outcome and repository tags of every job that ended in this class's loop.
     sealed class Jobs : IDisposable
     {
         readonly MeterListener _listener = new();
 
         public List<string?> Outcomes { get; } = [];
+
+        public List<string?> Repositories { get; } = [];
 
         public Jobs()
         {
@@ -850,6 +869,7 @@ public sealed class JobLimitTests : IDisposable
                 foreach (var tag in tags)
                 {
                     if (tag.Key == "outcome") lock (Outcomes) Outcomes.Add(tag.Value as string);
+                    if (tag.Key == "repository") lock (Repositories) Repositories.Add(tag.Value as string);
                 }
             });
             _listener.Start();

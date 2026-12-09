@@ -5,7 +5,8 @@ namespace NSail.Harness.Planning;
 
 // Story is the story the item moves (for Review, the story of the PR); Pr is set for Review.
 // Tier says which rung of the order planned it: andon, bug, release, red, round, review, qa, stalled, analyze, p1, epic, rest.
-// PrRepo is the repository the PR lives in (the default one, or another a story was built in), when the item rounds a PR.
+// PrRepo is the repository the PR lives in (the default one, or another a story was built in), when the item rounds a PR;
+// a Gate or a Review names it only when it is not the default one (a Gated repository's).
 // A Release names its product's button (Workflow, `release-web.yml`) and, when a red fix sent it, the fix's story.
 // Sha is the head a round's PR was planned on, or the head of main a Main gate judges.
 // Worker names the worker (Harness:Workers) that planned it, when workers plan.
@@ -15,6 +16,9 @@ namespace NSail.Harness.Planning;
 // its gate merges first, so the head's green stands once they land.
 public sealed record WorkItem(WorkKind Kind, int? Story, int? Pr, string Tier, string Why, string? Workflow = null, string? Sha = null, string? PrRepo = null, string? Worker = null, string? ProductName = null, string? Tag = null, bool Browserless = false, string? Ahead = null)
 {
+    // A Gate's or a Review's word for another repository than the default: `framework `.
+    string Elsewhere => PrRepo is { } repo ? $"{repo.Split('/')[^1]} " : "";
+
     // The product a release cuts, lowercase: its worker's, else read off its button (`release-web.yml`).
     public string? Product => ProductName?.ToLowerInvariant() ?? (Workflow is null ? null : Path.GetFileNameWithoutExtension(Workflow)["release-".Length..]);
 
@@ -26,8 +30,8 @@ public sealed record WorkItem(WorkKind Kind, int? Story, int? Pr, string Tier, s
             WorkKind.Ship => $"ship {Tag}",
             WorkKind.Watch => $"watch {Worker}",
             WorkKind.Standup => $"standup {Worker}",
-            WorkKind.Review => $"review PR #{Pr} (story #{Story})",
-            WorkKind.Gate => Story is null ? $"gate PR #{Pr} ({Why})" : $"gate PR #{Pr} (story #{Story})",
+            WorkKind.Review => $"review {Elsewhere}PR #{Pr} (story #{Story})",
+            WorkKind.Gate => Story is null ? $"gate PR #{Pr} ({Why})" : $"gate {Elsewhere}PR #{Pr} (story #{Story})",
             WorkKind.Main => $"gate main at {Sha?[..Math.Min(8, Sha.Length)]}",
             WorkKind.Qa => Story is { } s ? $"qa #{s}" : "qa drain",
             _ => $"{Kind.ToString().ToLowerInvariant()} #{Story} ({Why})",
