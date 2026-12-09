@@ -1,0 +1,145 @@
+name: Publish
+
+# The public shelf: nuget.org and npm take a Stack version once a product has released on it. It
+# builds nothing. The Harness cuts every release (the feed, the tag, and the release page with every
+# package attached), and this run pushes that page's files: what the world installs is what the
+# release's suite tested. On the schedule it takes the version the monorepo's newest release pins,
+# never main's head; dispatched, the version asked for. A package already public is never pushed
+# again, and a version whose every package is public ends here with nothing pushed.
+#
+# nuget.org is reached by Trusted Publishing: the NuGet/login step trades this run's OIDC token for
+# a short-lived key, against a policy on the NSail nuget.org account that names this repository and
+# this workflow file. npm is reached the same way, for @nsail/stack and @nsail/ui. No API key for
+# either is stored anywhere. No product restores from the shelf, so a failure here reds this run and
+# holds nobody.
+#
+# Monthly, not on every release: the shelf carries proven versions, not every trial.
+
+on:
+  schedule:
+    - cron: '40 13 1 * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "A released version (x.y.z) to put on nuget.org and npm - empty takes the one the monorepo's newest release pins"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      DOTNET_NOLOGO: true
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Version
+        env:
+          GH_TOKEN: ${{ secrets.NSAIL_CREW_PAT }}
+          ASKED: ${{ inputs.version }}
+        run: |
+          VERSION="$ASKED"
+          if [ -z "$VERSION" ]; then
+            TAG=$(gh api "repos/nsail-ar/nsail/releases?per_page=20" -q '[.[] | select(.draft | not)][0].tag_name // empty')
+            [ -n "$TAG" ] || { echo "::error::the monorepo has no release"; exit 1; }
+            VERSION=$(gh api "repos/nsail-ar/nsail/contents/Directory.Build.props?ref=$TAG" -H "Accept: application/vnd.github.raw" \
+              | sed -n 's:.*<NSailStackVersion>\(.*\)</NSailStackVersion>.*:\1:p')
+            echo "$TAG runs on the Stack at $VERSION"
+          fi
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$VERSION' is not a released version"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # Each package the release page carries, against the registry itself: a page exists for every
+      # release, public or not. A page with no packages is a release cut before pages carried them,
+      # public when NSail.Messaging is.
+      - name: What is not public
+        id: missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          public_nuget() {
+            curl -fsS "https://api.nuget.org/v3-flatcontainer/${1,,}/index.json" 2> /dev/null | jq -e --arg v "$VERSION" '.versions | index($v)' > /dev/null
+          }
+          public_npm() {
+            [ -n "$(npm view "$1@$VERSION" version 2> /dev/null)" ]
+          }
+          ASSETS=$(gh release view "v$VERSION" --json assets -q '.assets[].name') \
+            || { echo "::error::no release page for v$VERSION"; exit 1; }
+          MISSING=()
+          for name in $ASSETS; do
+            case "$name" in
+              *.$VERSION.nupkg) public_nuget "${name%.$VERSION.nupkg}" || MISSING+=("$name") ;;
+              nsail-*-$VERSION.tgz) id="${name#nsail-}"; public_npm "@nsail/${id%-$VERSION.tgz}" || MISSING+=("$name") ;;
+            esac
+          done
+          if [ -z "$(grep -E '\.(nupkg|tgz)$' <<< "$ASSETS")" ]; then
+            public_nuget NSail.Messaging || { echo "::error::v$VERSION's release page carries no package"; exit 1; }
+          fi
+          if [ ${#MISSING[@]} -eq 0 ]; then
+            echo "v$VERSION is already public - nothing to push"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "${MISSING[@]}" > "$RUNNER_TEMP/missing.txt"
+            echo "not public yet:"; cat "$RUNNER_TEMP/missing.txt"
+          fi
+
+      # A .nupkg's symbols go with it: `dotnet nuget push` takes the .snupkg that sits beside it.
+      - name: The release's files
+        if: steps.missing.outputs.done != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p artifacts/npm
+          while read -r name; do
+            case "$name" in
+              *.nupkg)
+                gh release download "v$VERSION" --pattern "$name" --dir artifacts
+                gh release download "v$VERSION" --pattern "${name%.nupkg}.snupkg" --dir artifacts 2> /dev/null || true ;;
+              *.tgz) gh release download "v$VERSION" --pattern "$name" --dir artifacts/npm ;;
+            esac
+          done < "$RUNNER_TEMP/missing.txt"
+
+      - name: NuGet login
+        if: steps.missing.outputs.done != 'true' && hashFiles('artifacts/*.nupkg') != ''
+        id: nuget
+        uses: NuGet/login@v1
+        with:
+          user: NSail
+
+      - name: Publish NuGet
+        if: steps.missing.outputs.done != 'true' && hashFiles('artifacts/*.nupkg') != ''
+        run: >-
+          dotnet nuget push "artifacts/*.nupkg"
+          --source https://api.nuget.org/v3/index.json
+          --api-key ${{ steps.nuget.outputs.NUGET_API_KEY }}
+          --skip-duplicate
+
+      - uses: actions/setup-node@v5
+        if: steps.missing.outputs.done != 'true' && hashFiles('artifacts/npm/*.tgz') != ''
+        with:
+          node-version: 24
+
+      # npm's Trusted Publishing: the CLI trades this run's OIDC token with npmjs.com, against a
+      # trusted publisher each package names (this repository, this workflow file), and signs the
+      # provenance. It needs npm 11.5.1 or later.
+      - name: Publish npm
+        if: steps.missing.outputs.done != 'true' && hashFiles('artifacts/npm/*.tgz') != ''
+        run: |
+          npm install --global npm@^11.5.1
+          for tgz in artifacts/npm/*.tgz; do
+            npm publish "$tgz" --access public --provenance
+          done

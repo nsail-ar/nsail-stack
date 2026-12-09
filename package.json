@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "test": "npm run test --workspaces --if-present",
+    "validate-plugin": "npx --yes @anthropic-ai/claude-code@latest plugin validate .claude-plugin/marketplace.json && npx --yes @anthropic-ai/claude-code@latest plugin validate plugins/nsail-stack",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "devDependencies": {

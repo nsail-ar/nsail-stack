@@ -54,10 +54,12 @@ dotnet test NSail.sln
 The data tests need PostgreSQL on `localhost`, user `postgres`, password in `PGPASSWORD`.
 `src/Stack/Sample` is the example app ([sample.md](src/Stack/Sample/docs/sample.md)).
 
-Every merge to `main` publishes every Stack project to the organization's GitHub Packages feed
-and tags the commit `v<version>` ([.github/workflows/ci.yml](.github/workflows/ci.yml)); a
-product takes a change by bumping its pin, and restores from that feed. nuget.org and npm are the
-public shelf: the same workflow puts a version there once a product has released on it, so no
-build of ours waits for them. Pull requests build, test and pack, and publish nothing; one that
-changes only `.md` files reports the check without building, and a push of only `.md` files to
-`main` does not release.
+No GitHub workflow builds or reads a pull request: the Harness gates it (`harness/gate`, the build
+and tests of what it affects, the npm typecheck and tests, and the plugin's validation), Vigía
+reads it, and the Harness lands it. A pull request that changes only `.md` files builds nothing.
+The Harness also cuts the releases: every Stack project to the organization's GitHub Packages
+feed, the commit tagged `v<version>`, and the release page with every package attached
+([src/Stack/Harness/README.md](src/Stack/Harness/README.md)). A product takes a change by
+bumping its pin, and restores from that feed. nuget.org and npm are the public shelf:
+[.github/workflows/publish.yml](.github/workflows/publish.yml), monthly or by hand, pushes the
+release page's files of a version a product released on, so no build of ours waits for them.
