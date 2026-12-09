@@ -23,11 +23,8 @@ public static class GitHubServices
         // the process environment every child would inherit.
         Lanes.Shell.GitEnvironment = new Dictionary<string, string> { ["GH_TOKEN"] = token.Value };
         services.AddSingleton(token);
-        // A connection idle across the wait between passes is closed by the far end (in WSL, at the
-        // NAT) while the pool still holds it, and the next pass's first call reads "response ended
-        // prematurely": the pool lets go of idle connections before the shortest wait does.
         services.AddHttpClient<GitHubClient>(http => GitHubClient.Configure(http, token.Value))
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionIdleTimeout = TimeSpan.FromSeconds(15) });
+            .ConfigurePrimaryHttpMessageHandler(GitHubClient.Handler);
         services.AddTransient<GitHubProviders>();
         services.AddTransient<IBoardProvider>(sp => sp.GetRequiredService<GitHubProviders>());
         services.AddTransient<IRepositoryProvider>(sp => sp.GetRequiredService<GitHubProviders>());

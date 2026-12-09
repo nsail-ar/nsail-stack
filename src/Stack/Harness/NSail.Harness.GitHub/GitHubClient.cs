@@ -32,6 +32,16 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
         http.Timeout = TimeSpan.FromSeconds(60);
     }
 
+    // A connection idle across the wait between passes is closed by the far end (in WSL, at the NAT)
+    // while the pool still holds it, and the next pass's first call reads "response ended prematurely":
+    // the pool lets go of idle connections before the shortest wait does. A connection attempt that
+    // never opens is abandoned well within the client's timeout and fails its request as a timeout:
+    // left unbounded, the pool keeps it after the request's timeout and the resend queues behind it.
+    internal static SocketsHttpHandler Handler()
+    {
+        return new SocketsHttpHandler { PooledConnectionIdleTimeout = TimeSpan.FromSeconds(15), ConnectTimeout = TimeSpan.FromSeconds(10) };
+    }
+
     public async Task<JsonElement> Get(string path, CancellationToken ct = default)
     {
         return (await GetKept(path, conditional: true, ct)).Body;
@@ -176,7 +186,8 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
     // it is served with, and refuses an unauthenticated request before acting on it. A 5xx is sent again,
     // a few times, only when the call reads (a GET, a GraphQL query), and so is a 2xx whose body
     // `malformed` refuses and a connection lost before the answer arrived whole. A read nothing answered
-    // within the client's timeout is sent once more, at once: each costs the whole timeout. What still
+    // within the client's timeout, or whose connection did not open, is sent once more, at once: each costs
+    // the whole timeout, or the handler's connect timeout, and the resend opens a connection of its own. What still
     // fails is returned for its caller to throw.
     async Task<HttpResponseMessage> Dispatch(Func<HttpRequestMessage> build, bool reads, CancellationToken ct, Func<string, bool>? malformed = null)
     {
