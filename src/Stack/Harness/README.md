@@ -324,13 +324,15 @@ the files it leaves.
     query it cut on time (its 502 in a 200), or a read whose connection is lost before its answer
     arrives whole; one still failing throws with its status, any other `errors` answer throws at once. A read
     nothing answers within the client's timeout is sent once more, at once, as each send costs the whole
-    timeout. A write or a mutation is never sent again on any of those. Any other refusal throws at once, and an upload is sent once whatever it is answered. A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
+    timeout. A connection attempt that does not open within the handler's connect timeout (`GitHubClient.Handler`,
+    well inside the client's) fails its call as such a timeout and is abandoned, so the resend opens a
+    connection of its own instead of queueing behind the stalled one (`GitHubConnectTests`). A write or a mutation is never sent again on any of those. Any other refusal throws at once, and an upload is sent once whatever it is answered. A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
     at least `MinLimitBackoff` and up to `MaxLimitBackoff`, and a wake (a job's end, the API) does not end the
     hold; outside one, a wake runs the next pass at once. Every GitHub REST read is sent with the ETag of its last answer: one that has not
     moved comes back 304, which GitHub does not count against the token's rate limit, so a pass over an
     unchanged board bills no REST call (`PassBudgetTests`). A full page kept with no next link is read again
     without its ETag, as items appended behind it leave its answer unchanged. A call nothing answers
-    within the client's timeout on its last send (a read's second) throws `ProviderTimeoutException`, a `ProviderException` with no status,
+    within the client's timeout, or for which no connection opens, on its last send (a read's second) throws `ProviderTimeoutException`, a `ProviderException` with no status,
     never a cancellation: only the caller's own token is a stop. A call whose connection is lost on its
     last attempt (a write's only one, an upload's) throws `ProviderTransportException`, likewise with no
     status. The OpenObserve source's search keeps both, after sending the search once more: a watch whose log
