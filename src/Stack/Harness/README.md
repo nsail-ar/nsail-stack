@@ -462,7 +462,7 @@ the files it leaves.
   tool killed outright, which no trap outlives) goes back to the line at the next pass.
   A lane waits for a build turn at every `dotnet` that compiles (`build`, `test`, `publish`,
   `restore`, `pack`, `msbuild`, `ef`, `run`, `watch`): the `dotnet` shim first on its PATH asks for
-  it, so the build turns alone bound the builds on a machine. A `run` or a `watch` builds under the turn and
+  it at its round's rank (`HARNESS_RANK`, `Planner.Ranks`, every one a rank `POST leases` accepts), so the build turns alone bound the builds on a machine. A `run` or a `watch` builds under the turn and
   gives it back before its app starts; a `dotnet` that compiles nothing goes straight through, and
   one started under a held turn (an E2E fixture publishing its host) rides it. `BuildNodes` (default
   4) is how wide each build runs.

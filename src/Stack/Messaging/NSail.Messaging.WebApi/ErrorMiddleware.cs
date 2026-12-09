@@ -52,7 +52,7 @@ public sealed class ErrorMiddleware : IMiddleware
     }
 
     // Mapping keeps the response a client sees; the level is read off what the exception is. A
-    // user-caused outcome is one Warning line. A bug-class exception wearing a 404 or 403 and a
+    // user-caused outcome is one Warning line naming its request and its refused fields. A bug-class exception wearing a 404 or 403 and a
     // BusinessException answering 5xx are system distress: the exception with its stack goes to
     // Error. A timeout stays Warning. A cancellation from the request's own token is the caller leaving
     // and stays quiet; any other is a vendor timeout and is logged.
@@ -97,10 +97,15 @@ public sealed class ErrorMiddleware : IMiddleware
         }
         else
         {
+            // The request and its fields, so a refusal can be traced to its caller: the scrubber
+            // exports the template alone, and the values stay in the host's own log.
             _logger.LogWarning(
-                "Exception mapped to problem {Code}: {Message}",
+                "Exception mapped to problem {Code}: {Message} on {Method} {Path}. Issues: {Issues}",
                 problem.Code,
-                exception.Message);
+                exception.Message,
+                context.Request.Method,
+                GetRequestTarget(context),
+                string.Join("; ", problem.Issues.Select(issue => $"{issue.Source ?? issue.Code}: {issue.Message}")));
         }
     }
 
