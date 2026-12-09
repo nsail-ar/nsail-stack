@@ -99,7 +99,7 @@ the files it leaves.
     story is a lit andon's fix goes at once.
     A story's merged PRs are read off the repository's own list of merged PRs, whole once and then
     only what changed since (never the search index, whose budget every job on the token shares).
-    A PR no gate judges (another repository's, or any with no Verify worker) whose red CI failed only
+    A PR no gate judges (an ungated repository's, or any with no Verify worker) whose red CI failed only
     tests or build errors that main's newest completed CI run failed too waits for main the same way,
     read again each pass; nothing re-runs it. The red-main story's own PR never waits so: its red is its round.
   - `ProtectedPaths` (default `.github/workflows/**`): a builder whose commits touch one is not pushed,
