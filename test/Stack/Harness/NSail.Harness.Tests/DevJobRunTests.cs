@@ -346,10 +346,11 @@ public class DevJobRunTests : IDisposable
 
     FileRepository Repo => _repo ??= new FileRepository(Remote);
 
-    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null)
+    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null)
     {
         var options = new HarnessOptions
         {
+            Machine = "box",
             RunCodeAs = runCodeAs,
             WorkRoot = Path.Combine(_root, "work"),
             Repositories = [new RepositoryOptions { Name = "acme/app" }],
@@ -360,7 +361,7 @@ public class DevJobRunTests : IDisposable
         var repo = Repo;
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
-            seat, options, [], logs, new BuildLeases(1));
+            seat, options, [], logs, new BuildLeases(1)) { Locks = locks };
         var job = new DevJob(item ?? new WorkItem(WorkKind.Dev, 1, null, "rest", "rest", Worker: "develop"), ctx, new JobHistory(Path.Combine(_root, "history")));
         return await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
     }
@@ -733,6 +734,44 @@ public class DevJobRunTests : IDisposable
         Assert.Equal(seat.Committed, await RemoteHead(Rescue));
         Assert.Contains($"built in parallel by `{Story}`", outcome.Summary, StringComparison.Ordinal);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains($"another job built this story in parallel (`{Story}`)", StringComparison.Ordinal));
+    }
+
+    // A round on PR #7 whose lock a sweep gave to another machine while it ran: that machine's job moves
+    // the branch, this round's push is refused, and its words name the story's PR the other build pushed to.
+    [Fact]
+    public async Task ARefusedPushOnABranchMovedWhileAnotherMachineTookTheLockNamesTheStorysPr()
+    {
+        await Seed();
+        await Shell.Git(Remote, "update-ref", $"refs/heads/{Story}", "refs/heads/main");
+        Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
+        var board = Board();
+        var seat = new Seat("work.txt", null);
+        var locks = new JobLimitTests.Locks { Held = new LockHolder("other", "1209035920-dev-1", "Dev", DateTimeOffset.UtcNow) };
+
+        var outcome = await Run(new Meanwhile(seat, AnotherMachinePushes), board, new Lines(), item: Round(await RemoteHead(Story)), locks: locks);
+
+        Assert.True(outcome.Failed);
+        Assert.Equal(seat.Committed, await RemoteHead(Rescue));
+        Assert.Contains("built in parallel by PR #7", outcome.Summary, StringComparison.Ordinal);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains($"another job built this story in parallel (PR #7). This voyage's commits are on `{Rescue}`", StringComparison.Ordinal));
+    }
+
+    // The same move under a lock still this machine's is a hand's: the refusal keeps its words.
+    [Fact]
+    public async Task ARefusedPushOnABranchMovedUnderThisMachinesLockKeepsItsWords()
+    {
+        await Seed();
+        await Shell.Git(Remote, "update-ref", $"refs/heads/{Story}", "refs/heads/main");
+        Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
+        var board = Board();
+        var seat = new Seat("work.txt", null);
+        var locks = new JobLimitTests.Locks { Held = new LockHolder("box", "1209035920-dev-1", "Dev", DateTimeOffset.UtcNow) };
+
+        var outcome = await Run(new Meanwhile(seat, AnotherMachinePushes), board, new Lines(), item: Round(await RemoteHead(Story)), locks: locks);
+
+        Assert.Equal(seat.Committed, await RemoteHead(Rescue));
+        Assert.DoesNotContain("parallel", outcome.Summary, StringComparison.Ordinal);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("the branch moved past the head the voyage started from", StringComparison.Ordinal));
     }
 
     // A seat that runs, then does what another job does meanwhile.

@@ -81,6 +81,20 @@ public class PassFailureTests
         Assert.All(locks.Renewed, r => Assert.Null(HarnessLoop.SweepReason(r.Holder with { Machine = "other" }, "box", "aaaa", false, now.Add(HarnessLoop.LockLapse))));
     }
 
+    // A lock a sweep took while its job ran is not this job's to renew: the machine that lost it says so.
+    [Fact]
+    public async Task ABeatThatFindsAJobsLockTakenSaysAnotherHarnessMayBeBuildingIt()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var locks = new JobLimitTests.Locks { Renews = false };
+        var log = new DevJobRunTests.Lines();
+        RunningJob[] running = [new("j1", new WorkItem(WorkKind.Dev, 4441, null, "rest", "rest"), 1, now.AddHours(-6), "j1.log")];
+
+        await HarnessLoop.RenewLocks(locks, running, "box", "aaaa", now, log, CancellationToken.None);
+
+        Assert.Contains(log.Written, w => w.Level == Microsoft.Extensions.Logging.LogLevel.Warning && w.Text.Contains("#4441's lock is no longer this job's", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ALimitedPassWaitsWhatItWasAskedBetweenTheFloorAndTheCeiling()
     {
