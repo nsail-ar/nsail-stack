@@ -144,6 +144,12 @@ public class GatePlannerTests
     }
 
     [Fact]
+    public void ARedGateWhoseHeadConflictsGoesToARound()
+    {
+        Assert.Equal(["dev #1 (round (PR #10: CI conflict))"], Lines(new Fixture().Story(1, "Review").Pr(1, 10, CiState.Conflict, gate: CiState.Red)));
+    }
+
+    [Fact]
     public void AStackPrKeepsItsOwnCi()
     {
         Assert.Equal(["dev #1 (round (framework PR #10: CI red))"],
