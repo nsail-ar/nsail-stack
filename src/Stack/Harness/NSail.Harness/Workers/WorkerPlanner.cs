@@ -121,7 +121,7 @@ public static class WorkerPlanner
         Sweep(i => !i.Has(Labels.Bug) && (i.Has(Labels.P1) || Red(i, options)), bug: false);
         Sweep(i => !i.Has(Labels.Bug) && !i.Has(Labels.P1) && !Red(i, options), bug: false);
         if (limit >= 0 && next is { } waiting) notes[limit] += $" — #{waiting} would be next";
-        var stuck = Stuck(issues, prsByStory, taken, board, options);
+        var stuck = Stuck(issues, prsByStory, taken, workers, board, options, lookup);
         notes.AddRange(stuck.Select(s => s.Note));
         return new Plan(items, chores, notes) { Andon = andon, Stuck = stuck };
 
@@ -165,10 +165,12 @@ public static class WorkerPlanner
     }
 
     // A story being built whose open PR stands red or in conflict is a round's: one that nothing holds
-    // (no hold, no lock, no job here or on another machine) and that no worker planned, untouched past
-    // StaleLock, waits for nobody. A head red only where main's CI is red reads as pending: its own note says it.
-    static List<StuckStory> Stuck(IReadOnlyList<Issue> issues, Dictionary<int, List<StoryPr>> prsByStory, HashSet<int> taken, BoardSnapshot board, PlannerOptions options)
+    // (no hold, no lock, no job here or on another machine) and that no worker takes, untouched past
+    // StaleLock, waits for nobody. One a worker whose conditions do not hold this pass would take waits
+    // for them. A head red only where main's CI is red reads as pending: its own note says it.
+    static List<StuckStory> Stuck(IReadOnlyList<Issue> issues, Dictionary<int, List<StoryPr>> prsByStory, HashSet<int> taken, IReadOnlyList<Worker> workers, BoardSnapshot board, PlannerOptions options, StoryLookup lookup)
     {
+        var over = workers.Where(w => w.Kind is not null && w.OverStories).ToList();
         var stuck = new List<StuckStory>();
         foreach (var i in issues.Where(i => Stages.Building(i.Stage) && !taken.Contains(i.Number)))
         {
@@ -176,6 +178,7 @@ public static class WorkerPlanner
             if (i.TouchedAt is not { } at || board.ReadAt - at <= options.StaleLock) continue;
             var prs = prsByStory.GetValueOrDefault(i.Number) ?? [];
             if (prs.Any(p => p.Repo == board.Repo && board.Flight.ReviewPrs.Contains(p.Number))) continue;
+            if (over.Any(w => Deciding(i, w, prs, board, options, lookup) is var (pr, state) && w.Takes(i, w.Filter.Pr == "open" ? pr : null, state, lookup))) continue;
             foreach (var pr in prs)
             {
                 var state = StateOf(pr, board, options, FixesMain(i, options));

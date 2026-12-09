@@ -13,10 +13,10 @@ public class StuckStoryTests
     static readonly PlannerOptions WithGate = new(Gate: true);
     static readonly TimeSpan Old = TimeSpan.FromHours(6);
 
-    // The round worker out of the pass (its When does not hold, or no machine runs it).
+    // No round worker configured: no worker takes a red or conflicting PR.
     static Plan WithoutRounds(Fixture f)
     {
-        return WorkerPlanner.Make(f.Build(), SampleWorkers.Workers, WithGate, w => w.Name != "round");
+        return WorkerPlanner.Make(f.Build(), [.. SampleWorkers.Workers.Where(w => w.Name != "round")], WithGate);
     }
 
     [Fact]
@@ -44,6 +44,16 @@ public class StuckStoryTests
         var plan = SampleWorkers.Plan(new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, CiState.Conflict, gate: CiState.Red).Build(), WithGate);
 
         Assert.Single(plan.Items);
+        Assert.Empty(plan.Stuck);
+    }
+
+    // Its When does not hold this pass (a quota wall, load, a failed setup): the round waits for it.
+    [Fact]
+    public void AStoryARoundOutOfThePassWouldTakeWaitsAndIsNotStuck()
+    {
+        var plan = WorkerPlanner.Make(new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, CiState.Conflict, gate: CiState.Red).Build(), SampleWorkers.Workers, WithGate, w => w.Name != "round");
+
+        Assert.Empty(plan.Items);
         Assert.Empty(plan.Stuck);
     }
 
