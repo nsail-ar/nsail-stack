@@ -132,6 +132,13 @@ never knew the content. `Grow` stays, for open-ended text. One default width
 (`--ns-field-width`, 14rem) serves the whole content-width family; per-type intrinsic widths are
 a later tune, not a mechanism change.
 
+## Form density: why a label that fits no width wraps
+
+A 75-character label measures about 480px floated at scale .75, and a 390px phone gives its field
+358px: the vendor's one-line cut left «…» where the meaning was, and a wider nature has no width
+left to give. WCAG 2.1 SC 1.4.10 (Reflow) asks that nothing is lost at 320 CSS px, so the label
+takes more lines in the field's own box instead.
+
 ## Form density: why the flat 14rem became a cap
 
 Measured on test.optical: the aside's own container is 448px, and two content-width fields at a

@@ -488,7 +488,8 @@ host that mints it, never a target a card names ([ui/hosts.md](ui/hosts.md)). Fo
   cannot read at half a line earns a WIDER nature, never a shorter word**, and a field that
   declares its own width means it at every width. **A label that cannot read at any width its
   field can take** (a phone owns the row and there is no wider nature left) **wraps onto more
-  lines, whole, and never ends in «…»**; a wider nature stays the first answer wherever one exists. Exemplar: `PartyIdentityEditor` (cases).
+  lines, whole, and never ends in «…»**; a wider nature stays the first answer wherever one
+  exists. Exemplar: `PartyIdentityEditor` (cases).
 - **A form only submits a model it loaded.** The read is the form's half (`OnLoad`), twin of its
   submit: a screen never builds an empty model "for now" and hands it over — a blank standing in
   for unreadable data is one click from overwriting it. A failed read renders the refusal (and a

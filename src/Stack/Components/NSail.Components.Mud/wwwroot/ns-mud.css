@@ -2235,10 +2235,10 @@
    an ellipsis: the vendor's one-line cut loses what the label says, and a phone gives a field no
    wider nature to take. The wrap is the label's own; the outlined variant also lets the label
    take its lines in the field's box instead of over its value. Label and input share one grid
-   cell, so the cell is as tall as the taller of the two: the label's bottom margin is the room its
-   resting offset and the field's own padding need, which a single line does not outgrow (the field
-   keeps its height), and the value rests at the bottom of a taller box, under every line of the
-   floated label. The border and its notch stay at the top, where the first line sits. */
+   cell, so the cell is as tall as the taller of the two: the label's bottom margin leaves one
+   line plus the margin at the dense box's 2.5rem, so a single line keeps the field its height, and
+   each further line makes the box taller; the value rests at the bottom of that box, under every
+   line of the floated label, and the adornments keep the vendor's centring. */
 .mud-input-control > .mud-input-control-input-container > label.mud-input-label.mud-input-label-inputcontrol {
     white-space: normal;
     overflow: visible;
@@ -2253,7 +2253,10 @@
 
 .mud-input-control > .mud-input-control-input-container:has(> label.mud-input-label-outlined) > .mud-input {
     grid-area: 1 / 1;
-    align-items: flex-end;
+}
+
+.mud-input-control > .mud-input-control-input-container:has(> label.mud-input-label-outlined) > .mud-input > .mud-input-slot {
+    align-self: flex-end;
 }
 
 .mud-input-control > .mud-input-control-input-container > label.mud-input-label.mud-input-label-inputcontrol.mud-input-label-outlined {
@@ -2261,7 +2264,7 @@
     grid-area: 1 / 1;
     justify-self: start;
     align-self: start;
-    margin-bottom: 2.25rem;
+    margin-bottom: calc(2.5rem - 1lh);
 }
 
 /* A floating label is promoted to text-primary by MudBlazor, which puts the name of a

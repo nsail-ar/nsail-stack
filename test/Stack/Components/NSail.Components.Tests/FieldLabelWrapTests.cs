@@ -30,8 +30,12 @@ public sealed class FieldLabelWrapTests
         var label = Body(css, Label + @"\.mud-input-label-outlined");
 
         Assert.Matches(@"position:\s*static;", label);
-        Assert.Matches(@"margin-bottom:\s*2\.25rem;", label);
-        Assert.Matches(@"grid-area:\s*1 / 1;", Body(css, @"\.mud-input-control > \.mud-input-control-input-container:has\(> label\.mud-input-label-outlined\) > \.mud-input"));
+        Assert.Matches(@"margin-bottom:\s*calc\(2\.5rem - 1lh\);", label);
+        var box = @"\.mud-input-control > \.mud-input-control-input-container:has\(> label\.mud-input-label-outlined\) > \.mud-input";
+
+        Assert.Matches(@"grid-area:\s*1 / 1;", Body(css, box));
+        Assert.DoesNotContain("align-items", Body(css, box));
+        Assert.Matches(@"align-self:\s*flex-end;", Body(css, box + @" > \.mud-input-slot"));
     }
 
     [Fact]
