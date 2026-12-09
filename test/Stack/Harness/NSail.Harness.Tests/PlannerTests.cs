@@ -154,6 +154,16 @@ public class PlannerTests
         Assert.Single(Lines(new Fixture().Story(1, "Ready", "codex:gpt-5")));
     }
 
+    // Its lock ref stands while its harness renews it: a claim of six hours stays, and nothing starts.
+    [Fact]
+    public void AClaimWhoseLockAnotherMachineHoldsStaysHoweverOldAndNothingStartsOnIt()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(7, "In-Progress", "claimed").LockAge(7, "claimed", TimeSpan.FromHours(6)).HeldBy(7, "ozarg144").Build());
+
+        Assert.DoesNotContain(plan.Chores, c => c is { Kind: ChoreKind.Unlock, Story: 7 });
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+    }
+
     [Fact]
     public void AStaleClaimComesOffAndTheStoryIsTakenAgain()
     {

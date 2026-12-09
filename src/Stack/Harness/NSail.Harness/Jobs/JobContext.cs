@@ -6,6 +6,7 @@ using NSail.Harness.Agents;
 using NSail.Harness.Board;
 using NSail.Harness.Builds;
 using NSail.Harness.Lanes;
+using NSail.Harness.Locks;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
 using NSail.Harness.Workers;
@@ -54,6 +55,9 @@ public sealed class JobContext(
 
     // The machine's pressure as the kernel reports it, read where a decision needs it.
     public IPressure Pressure { get; init; } = new ProcPressure();
+
+    // The stories' locks, read where a job asks whether its story is still its own.
+    public IStoryLock? Locks { get; init; }
 
     // How the default repository builds and tests, when it says (Repositories[].Build).
     public IBuilder? Builder { get; } = Builders.For(options.DefaultRepository.Build, options.BuildNodes);

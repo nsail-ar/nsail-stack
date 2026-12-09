@@ -15,6 +15,10 @@ public interface IStoryLock
     // Deletes the lock only while `owner` still holds it; false when it did not.
     Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default);
 
+    // Rewrites the lock as `owner` (its At the moment its job last showed alive) only while it still
+    // holds it; false when it did not, and a lock gone stays gone.
+    Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default);
+
     // Every story held, with the machine that holds it.
     Task<IReadOnlyDictionary<int, string>> Holders(CancellationToken ct = default);
 
@@ -22,5 +26,6 @@ public interface IStoryLock
     // across the fleet. Taken, released and listed as a story's is.
     Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default);
     Task<bool> Release(string name, LockHolder owner, CancellationToken ct = default);
+    Task<bool> Renew(string name, LockHolder owner, CancellationToken ct = default);
     Task<IReadOnlyDictionary<string, LockHolder>> Named(CancellationToken ct = default);
 }

@@ -103,6 +103,8 @@ public sealed class HarnessLoop(
     volatile bool _restarting;
     // The cuts whose lock a start is taking: the sweep must not read one as dead before its job runs.
     readonly ConcurrentDictionary<string, string> _cutting = new();
+    // When this run last renewed its jobs' locks (RenewLocks).
+    DateTimeOffset _renewed = DateTimeOffset.MinValue;
     // The pause a restart holds while it drains; under _gate.
     string? _restartReason;
     // A restart's drain: the latest moment a job running when it was asked may still end at, and a
@@ -444,9 +446,31 @@ public sealed class HarnessLoop(
         }
     }
 
+    // Every running job's locks, its story's and its cut's, rewritten as shown alive now: a lock whose
+    // job lives on is never five hours old, however long the job runs. One the provider fails to renew
+    // without a limit is renewed at the next beat: five hours hold many. One no longer this job's was
+    // swept while it ran: another harness may be building its story or cutting its product now.
+    internal static async Task RenewLocks(IStoryLock locks, IReadOnlyList<RunningJob> running, string machine, string instance, DateTimeOffset now, ILogger log, CancellationToken ct)
+    {
+        foreach (var r in running)
+        {
+            var holder = new LockHolder(machine, r.Id, r.Item.Kind.ToString(), now, instance);
+            try
+            {
+                if (r.Item.Story is { } n && !await locks.Renew(n, holder, ct)) log.LogWarning("{Item}: #{Story}'s lock is no longer this job's — another harness may be building the story", r.Item, n);
+                if (CutOf(r.Item) is { } cut && !await locks.Renew(cut, holder, ct)) log.LogWarning("{Item}: {Lock} is no longer this job's — another harness may be cutting it", r.Item, cut);
+            }
+            catch (ProviderException e) when (Broke(e) && !ct.IsCancellationRequested)
+            {
+                if (e.Status is { } status) log.LogWarning("{Item}: lock left unrenewed for the next beat — the provider answered {ProviderStatus}", r.Item, status);
+                else log.LogWarning("{Item}: lock left unrenewed for the next beat — the provider did not answer", r.Item);
+            }
+        }
+    }
+
     // Locks nobody holds any more. This machine's that no running or starting job of this run owns died
-    // with their job, in this run or an earlier one; anyone's past five hours outlived the longest job
-    // any harness runs. A lock the provider fails to read or release without a limit stays for the next
+    // with their job, in this run or an earlier one; anyone's not renewed for five hours is a job whose
+    // harness stopped (RenewLocks). A lock the provider fails to read or release without a limit stays for the next
     // pass's sweep: one left behind holds nothing up for a pass, and a limit still fails the pass. The
     // listing reads each holder, so one that fails that way skips the sweep for the pass.
     async Task SweepLocks(CancellationToken ct)
@@ -484,7 +508,7 @@ public sealed class HarnessLoop(
 
     // A cut's lock no job holds any more: this machine's own with no cut of that product running or
     // starting (it died with its job, in this run or an earlier one: a machine runs one harness), and
-    // anyone's past five hours. One the provider fails to release, or a listing it fails to read, without
+    // anyone's not renewed for five hours. One the provider fails to release, or a listing it fails to read, without
     // a limit, is left for the next pass as a story's is.
     async Task SweepCutLocks(CancellationToken ct)
     {
@@ -503,7 +527,7 @@ public sealed class HarnessLoop(
         {
             var owned = _cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name);
             var why = h.Machine == options.Value.Machine && !owned ? "its cut died with an earlier job of this machine"
-                : DateTimeOffset.UtcNow - h.At > TimeSpan.FromHours(5) ? $"held by {h.Machine} for over five hours" : null;
+                : DateTimeOffset.UtcNow - h.At > LockLapse ? $"not renewed by {h.Machine} for over five hours" : null;
             try
             {
                 if (why is not null && await locks.Release(name, h, ct)) log.LogWarning("{Lock}: lock released — {Why}", name, why);
@@ -630,9 +654,12 @@ public sealed class HarnessLoop(
         // that run ended (a stop that was cut before its jobs let go leaves them behind).
         if (h.Machine == machine && h.Instance != instance) return "left by an earlier run of this machine";
         if (h.Machine == machine && !owned) return "its job died with an earlier run";
-        if (now - h.At > TimeSpan.FromHours(5)) return $"held by {h.Machine} for over five hours";
+        if (now - h.At > LockLapse) return $"not renewed by {h.Machine} for over five hours";
         return null;
     }
+
+    // How long a lock stands with no renewal: its harness stopped (crashed, shut down, slept).
+    internal static readonly TimeSpan LockLapse = TimeSpan.FromHours(5);
 
     // A story closed outside the harness keeps its column until something moves it, and the board
     // shows it there: whatever was closed in the last two days stands in Closed.
@@ -1115,6 +1142,11 @@ public sealed class HarnessLoop(
             if (o.Mode == HarnessMode.Live)
             {
                 call = PassCall.Locks;
+                if (DateTimeOffset.UtcNow - _renewed >= Markers.ClaimBeat)
+                {
+                    await RenewLocks(locks, _running.Values.ToList(), o.Machine, _instance, DateTimeOffset.UtcNow, log, stop);
+                    _renewed = DateTimeOffset.UtcNow;
+                }
                 await SweepLocks(stop);
                 await SweepCutLocks(stop);
                 call = PassCall.Closed;

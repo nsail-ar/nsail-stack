@@ -780,9 +780,12 @@ public sealed class JobLimitTests : IDisposable
             return Task.FromResult(true);
         }
 
+        // Who Holder reads as holding every story.
+        public LockHolder? Held { get; init; }
+
         public Task<LockHolder?> Holder(int story, CancellationToken ct = default)
         {
-            return Task.FromResult<LockHolder?>(null);
+            return Task.FromResult(Held);
         }
 
         public Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default)
@@ -794,6 +797,23 @@ public sealed class JobLimitTests : IDisposable
         public Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default)
         {
             return Task.FromResult(true);
+        }
+
+        public List<(string Lock, LockHolder Holder)> Renewed { get; } = [];
+
+        // Whether a renewal finds the lock still the caller's.
+        public bool Renews { get; init; } = true;
+
+        public Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default)
+        {
+            Renewed.Add(($"{story}", owner));
+            return Task.FromResult(Renews);
+        }
+
+        public Task<bool> Renew(string name, LockHolder owner, CancellationToken ct = default)
+        {
+            Renewed.Add((name, owner));
+            return Task.FromResult(Renews);
         }
 
         public Task<bool> Release(string name, LockHolder owner, CancellationToken ct = default)
