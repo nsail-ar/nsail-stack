@@ -350,7 +350,6 @@ public class DevJobRunTests : IDisposable
     {
         var options = new HarnessOptions
         {
-            Machine = "box",
             RunCodeAs = runCodeAs,
             WorkRoot = Path.Combine(_root, "work"),
             Repositories = [new RepositoryOptions { Name = "acme/app" }],
@@ -765,7 +764,7 @@ public class DevJobRunTests : IDisposable
         Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
         var board = Board();
         var seat = new Seat("work.txt", null);
-        var locks = new JobLimitTests.Locks { Held = new LockHolder("box", "1209035920-dev-1", "Dev", DateTimeOffset.UtcNow) };
+        var locks = new JobLimitTests.Locks { Held = new LockHolder(new HarnessOptions().Machine, "1209035920-dev-1", "Dev", DateTimeOffset.UtcNow) };
 
         var outcome = await Run(new Meanwhile(seat, AnotherMachinePushes), board, new Lines(), item: Round(await RemoteHead(Story)), locks: locks);
 
