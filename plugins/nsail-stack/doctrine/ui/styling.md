@@ -510,6 +510,16 @@ semaphore's own channel. **A figure reading zero drops to the muted rank**
 (`NsText Secondary`), which is what lets the figure that is not zero rise without anything being
 painted at all.
 
+**An `NsAlert` reads as lines, and its icon sits on the first.** The icon's box is one message
+line plus the message's inset, with the glyph centred in it, and it starts where the message
+starts — so the icon is on the first line's centre however many lines follow, never on the middle
+of a stacked block. An action on the message's line (`NsLink`, worded or glyph-only, or
+`NsButton`, written straight in the alert) centres on the words and lends the line none of its
+height, so the strip stays one line tall and keeps the face's whole box, the coarse pointer's 44px
+floor included. A row of actions below the words goes in an `NsStack`, which keeps its own height.
+The alert's stylesheet owns it (`ns-mud.css`, AN ALERT READS AS LINES), proven by
+`NsAlertLineTests`; a call site writes nothing for it.
+
 **A card's figure is BODY-SIZED and leads by INK.** `Lg` is `Typo.h6` — the card title's very
 treatment — so a figure set in it weighs as much as the heading above it while saying less, and a
 card that draws its hero at one scale and its rows at another spends size on a hierarchy the

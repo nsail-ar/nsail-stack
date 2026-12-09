@@ -5461,6 +5461,45 @@ div.mud-input-slot.mud-input-root::placeholder {
     color: var(--ns-alert-info-ink, var(--mud-palette-info-text)) !important;
 }
 
+/* AN ALERT READS AS LINES, AND ITS ICON SITS ON THE FIRST. The vendor pins the severity icon to
+   the top of its own padded box (.mud-alert-icon, 9.10.0) and lets the message's line box grow
+   to whatever sits in it, so an action on the line (a 36px button, a 48px icon button) pushed
+   the words below the icon and the strip past one line. Both halves read one line height here:
+   the message states it, and the icon's box is that line plus the message's inset above and
+   below it, with the glyph centred inside — so the icon's centre is the first line's centre
+   whatever the text runs to. The box keeps the row's start alignment (.mud-alert-position), so
+   a message of several lines, or a stack of them, keeps its icon on the first and not on the
+   middle of the block. */
+.mud-alert {
+    --ns-alert-line: 1.25rem;
+    --ns-alert-inset: 9px;
+}
+
+.mud-alert-message {
+    padding-block: var(--ns-alert-inset);
+    line-height: var(--ns-alert-line);
+}
+
+.mud-alert-icon {
+    padding-block: 0;
+    height: calc(var(--ns-alert-line) + 2 * var(--ns-alert-inset));
+    align-items: center;
+}
+
+/* An action on the message's line (NsButton's MudButton, NsLink's anchor or icon button; the
+   link's wrapper is display:contents, so it is laid out as the message's own child) centres on
+   the words and gives the line box none of its height: margins larger than any face's overflow
+   leave its margin box no taller than the line, and a middle alignment keeps it on the line's
+   centre. The face keeps its whole box — the coarse pointer's 44px floor included — drawn over
+   the message's inset and the alert's own padding, which hold the largest of them (a 48px icon
+   button in a 50px strip). A row of actions below the words (an NsStack) is not a child of the
+   message and keeps its own height. */
+.mud-alert-message > :is(.mud-button-root, .ns-link),
+.mud-alert-message > :is(.ns-link-intercept, .ns-link-leaves) > :is(.mud-button-root, .ns-link) {
+    vertical-align: middle;
+    margin-block: -1rem;
+}
+
 /* THE CHECK A STORED SECRET DRAWS INSIDE ITS BOX (NsPasswordField IsStored): the placeholder is the mask
    and the check carries the whole sentence as a whisper, so it takes the pointer;
    the input gives up the check's room so the placeholder is cut with an ellipsis
