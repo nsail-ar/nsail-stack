@@ -1,13 +1,26 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Harness.Api;
 using NSail.Harness.Board;
+using NSail.Messaging.Runtime.Validation;
 using NSail.Harness.Planning;
 
 namespace NSail.Harness.Tests;
 
 public class PlannerTests
 {
+    [Fact]
+    public void EveryTiersRankIsALeaseTheApiAccepts()
+    {
+        foreach (var rank in Planner.Ranks.Values.Append(Planner.Rank("rest")))
+        {
+            var problem = MessageValidator.Validate(new AcquireBuildLease { Holder = "dev-5413", Rank = rank, Pid = 4242 });
+
+            Assert.True(problem is null, $"rank {rank}: {string.Join("; ", problem?.Issues.Select(i => i.Message) ?? [])}");
+        }
+    }
+
     static List<string> Lines(Fixture f)
     {
         return SampleWorkers.Plan(f.Build()).Items.Select(i => i.ToString()).ToList();

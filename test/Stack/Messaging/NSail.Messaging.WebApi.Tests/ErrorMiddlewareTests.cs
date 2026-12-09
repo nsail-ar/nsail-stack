@@ -69,10 +69,29 @@ public sealed class ErrorMiddlewareTests
         Assert.Null(entry.Exception);
     }
 
-    static async Task<(DefaultHttpContext, Capture)> Run(Exception thrown, CancellationToken aborted = default)
+    [Fact]
+    public async Task An_input_refusal_logs_its_route_and_its_fields()
+    {
+        var refusal = new InputProblemBuilder<object>();
+        refusal.AddOutOfRange("Rank", -1, 20);
+
+        var (context, logger) = await Run(new BusinessException(refusal.Build()), method: "POST", path: "/api/harness/leases");
+
+        Assert.Equal(400, context.Response.StatusCode);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Null(entry.Exception);
+        Assert.Contains("POST /api/harness/leases", entry.Text);
+        Assert.Contains("Rank: The field Rank must be between -1 and 20", entry.Text);
+    }
+
+    static async Task<(DefaultHttpContext, Capture)> Run(
+        Exception thrown, CancellationToken aborted = default, string method = "GET", string path = "/")
     {
         var logger = new Capture();
         var context = new DefaultHttpContext();
+        context.Request.Method = method;
+        context.Request.Path = path;
         context.Response.Body = new MemoryStream();
         context.RequestAborted = aborted;
         var middleware = new ErrorMiddleware(logger);

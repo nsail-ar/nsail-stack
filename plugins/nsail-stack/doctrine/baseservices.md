@@ -274,7 +274,9 @@ Core instrumentation), and then fails open silently.
 writes log lines, and the OTLP exporter sends every attribute, the exception's message and a
 stack trace rendered from `ToString()` (which opens with that message). `ErrorMiddleware` logs
 `"Exception mapped to problem {Code}: {Message}"`, and for a refusal that `{Message}` **is**
-the Problem's Title. Level is read off what the exception is: a bug-class exception wearing a 404 or
+the Problem's Title. A user-caused refusal's warning also names the request's method and path
+and each refused field with its issue, so it can be traced to its caller; those values stay in the
+host's own log, since only the template travels. Level is read off what the exception is: a bug-class exception wearing a 404 or
 403 (`KeyNotFoundException`, `UnauthorizedAccessException`) and a `BusinessException` answering
 500 or above log at Error with the exception, because a failure the client sees as 500 that
 leaves no stack cannot be diagnosed; a cancellation of the request's own token logs nothing. The
