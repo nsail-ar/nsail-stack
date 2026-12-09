@@ -563,6 +563,12 @@ its required fields and leaves the fourth bare.
 
 ## The label floats on the value, never on the text the field resolved
 
+A label wider than its field, floated or resting, wraps onto as many lines as it needs and never
+ends in «…» (`ns-mud.css`, the field-label rules): each line past the first pushes the input down by
+one line, a textarea included, so the value never sits under the label; the outline's border still
+spans the whole box. A label that fits keeps one line and the field its height. A wider nature
+(`NsItem Wide`) stays the first answer wherever one exists.
+
 **A field that HOLDS an answer floats its label, whether or not it can read that answer as words
 yet.** The vendor decides the label's rest position from the box's own TEXT, which is right for a
 field whose text IS its value and wrong for the three that RESOLVE one: `NsSelect` and
