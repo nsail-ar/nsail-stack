@@ -691,6 +691,73 @@ public class DevJobRunTests : IDisposable
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains($"`{Rescue}`", StringComparison.Ordinal));
     }
 
+    // While this voyage builds, another job pushes the story's branch and opens PR #5412: this voyage's
+    // push is refused, its commits reach the rescue ref, and its words and ending name the parallel build.
+    [Fact]
+    public async Task ARefusedPushBehindAParallelBuildNamesItAndItsPr()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new Seat("work.txt", null);
+        var parallel = new Meanwhile(seat, async () =>
+        {
+            var other = Path.Combine(_root, "seed");
+            await Shell.Git(other, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "the other build");
+            await Shell.Git(other, "push", "-q", "origin", $"HEAD:refs/heads/{Story}");
+            Repo.Open.Add(new PrRef(5412, "app#1: a story", Story, null, "acme/app"));
+        });
+
+        var outcome = await Run(parallel, board, new Lines());
+
+        Assert.True(outcome.Failed);
+        Assert.Equal(seat.Committed, await RemoteHead(Rescue));
+        Assert.Contains("built in parallel by PR #5412", outcome.Summary, StringComparison.Ordinal);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains($"The push to `{Story}` was refused: another job built this story in parallel (PR #5412). This voyage's commits are on `{Rescue}`", StringComparison.Ordinal));
+        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+    }
+
+    // The other build pushed the branch and opened no PR yet: the branch this voyage found absent names it.
+    [Fact]
+    public async Task ARefusedPushOnABranchAnotherJobCreatedNamesTheBranch()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new Seat("work.txt", null);
+        var parallel = new Meanwhile(seat, async () =>
+        {
+            await Shell.Git(Path.Combine(_root, "seed"), "push", "-q", "origin", $"HEAD:refs/heads/{Story}");
+        });
+
+        var outcome = await Run(parallel, board, new Lines());
+
+        Assert.Equal(seat.Committed, await RemoteHead(Rescue));
+        Assert.Contains($"built in parallel by `{Story}`", outcome.Summary, StringComparison.Ordinal);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains($"another job built this story in parallel (`{Story}`)", StringComparison.Ordinal));
+    }
+
+    // A seat that runs, then does what another job does meanwhile.
+    sealed class Meanwhile(IAgent seat, Func<Task> meanwhile) : IAgent
+    {
+        public string Driver => seat.Driver;
+
+        public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
+        {
+            var result = await seat.Run(run, ct);
+            await meanwhile();
+            return result;
+        }
+
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
+        {
+            return seat.ScriptEnvironment(name, workDir, ct);
+        }
+
+        public (bool Refused, DateTimeOffset? Until) Quota(string output)
+        {
+            return seat.Quota(output);
+        }
+    }
+
     [Fact]
     public async Task ARefusedPushWhoseRescueFailsSaysTheCommitsStayLocal()
     {

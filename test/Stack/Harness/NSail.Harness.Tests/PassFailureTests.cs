@@ -54,6 +54,31 @@ public class PassFailureTests
         Assert.NotNull(HarnessLoop.SweepReason(mine, "box", "aaaa", false, now));
         Assert.NotNull(HarnessLoop.SweepReason(mine with { Instance = "bbbb", At = now.AddHours(-6) }, "box", "aaaa", false, now));
         Assert.NotNull(HarnessLoop.SweepReason(mine with { Machine = "other", At = now.AddHours(-6) }, "box", "aaaa", true, now));
+        // Another machine's job of six hours whose harness renewed its lock a beat ago: alive, never swept.
+        Assert.Null(HarnessLoop.SweepReason(mine with { Machine = "other", Job = "1208224727-dev-4441", At = now - Markers.ClaimBeat }, "box", "aaaa", true, now));
+    }
+
+    // What keeps another machine's lock from lapsing while its job runs, however long: each beat
+    // renews every running job's story lock and cut lock as alive now; a job that holds neither renews nothing.
+    [Fact]
+    public async Task ABeatRenewsEveryRunningJobsLocksAsShownAliveNow()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var started = now.AddHours(-6);
+        var locks = new JobLimitTests.Locks();
+        RunningJob[] running =
+        [
+            new("j1", new WorkItem(WorkKind.Dev, 4441, null, "rest", "rest"), 1, started, "j1.log"),
+            new("j2", new WorkItem(WorkKind.Release, null, null, "rest", "rest", ProductName: "Acme"), 2, started, "j2.log"),
+            new("j3", new WorkItem(WorkKind.Gate, null, 12, "rest", "rest"), 3, started, "j3.log"),
+        ];
+
+        await HarnessLoop.RenewLocks(locks, running, "box", "aaaa", now, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
+
+        Assert.Equal(
+            [("4441", new LockHolder("box", "j1", "Dev", now, "aaaa")), ("release-acme", new LockHolder("box", "j2", "Release", now, "aaaa"))],
+            locks.Renewed);
+        Assert.All(locks.Renewed, r => Assert.Null(HarnessLoop.SweepReason(r.Holder with { Machine = "other" }, "box", "aaaa", false, now.Add(HarnessLoop.LockLapse))));
     }
 
     [Fact]

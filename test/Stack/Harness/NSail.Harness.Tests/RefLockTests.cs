@@ -109,4 +109,55 @@ public class RefLockTests
 
         Assert.Equal([7], holders.Keys);
     }
+
+    // A running job's renewal: the ref moves to a new tag whose holder is the same job, shown alive now.
+    [Fact]
+    public async Task RenewMovesTheCallersLockToANewTagShownAliveNow()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var taken = Mine with { At = now.AddHours(-6) };
+        var bodies = new List<string>();
+        var fake = new Fake(r =>
+        {
+            if (r.Content is not null) bodies.Add(r.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            var path = r.RequestUri!.AbsolutePath;
+            if (r.Method == HttpMethod.Patch) return (HttpStatusCode.OK, "{}");
+            if (r.Method == HttpMethod.Post) return (HttpStatusCode.Created, """{"sha":"t21"}""");
+            if (path.Contains("/git/ref/heads/")) return (HttpStatusCode.OK, """{"object":{"sha":"abc"}}""");
+            if (path.Contains("/git/ref/")) return (HttpStatusCode.OK, """{"object":{"sha":"t20","type":"tag"}}""");
+            return (HttpStatusCode.OK, Tag(taken));
+        });
+
+        Assert.True(await Lock(fake).Renew(7, Mine with { At = now }));
+
+        Assert.Single(fake.Calls, c => c == "PATCH /repos/o/r/git/refs/locks/app-7");
+        Assert.DoesNotContain(fake.Calls, c => c == "POST /repos/o/r/git/refs");
+        var tag = JsonDocument.Parse(bodies[0]).RootElement;
+        Assert.Equal(Mine with { At = now }, RefLock.Parse(tag.GetProperty("message").GetString()));
+        var moved = JsonDocument.Parse(bodies[1]).RootElement;
+        Assert.Equal("t21", moved.GetProperty("sha").GetString());
+        Assert.True(moved.GetProperty("force").GetBoolean());
+    }
+
+    [Fact]
+    public async Task RenewLeavesALockAnotherHolderTook()
+    {
+        var other = Mine with { Job = "job2" };
+        var fake = new Fake(r => r.RequestUri!.AbsolutePath.Contains("/git/ref/") ? (HttpStatusCode.OK, """{"object":{"sha":"t22","type":"tag"}}""") : (HttpStatusCode.OK, Tag(other)));
+
+        Assert.False(await Lock(fake).Renew(7, Mine));
+
+        Assert.DoesNotContain(fake.Calls, c => !c.StartsWith("GET", StringComparison.Ordinal));
+    }
+
+    // A lock a sweep deleted stays deleted: a renewal never takes it back.
+    [Fact]
+    public async Task RenewOfALockGoneIsFalseAndWritesNothing()
+    {
+        var fake = new Fake(_ => (HttpStatusCode.NotFound, """{"message":"Not Found"}"""));
+
+        Assert.False(await Lock(fake).Renew(7, Mine));
+
+        Assert.Single(fake.Calls);
+    }
 }

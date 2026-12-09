@@ -165,7 +165,23 @@ public class LockSweepTests
         Assert.Equal(1, hub.Deletes);
         var released = Assert.Single(log.Seen, r => r.Level == LogLevel.Warning);
         Assert.Equal("#{Story}: lock released — {Why}", released.Template);
-        Assert.Equal("held by other for over five hours", released.Value("Why"));
+        Assert.Equal("not renewed by other for over five hours", released.Value("Why"));
+    }
+
+    // Its job started six hours ago and its harness renewed the lock a beat ago: the job lives on
+    // another machine, so nothing is deleted, nothing logged, and the story stays claimed.
+    [Fact]
+    public async Task AnotherMachinesLockItsHarnessRenewedStaysHoweverLongItsJobRuns()
+    {
+        var hub = new FakeGitHub { Locked = [1], LockAge = Markers.ClaimBeat };
+        var log = new Records();
+        using var harness = new FakeGitHub.Harness(hub, log: log);
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.Equal(0, hub.Deletes);
+        Assert.DoesNotContain(log.Seen, r => r.Level >= LogLevel.Warning);
     }
 
     [Fact]

@@ -796,6 +796,20 @@ public sealed class JobLimitTests : IDisposable
             return Task.FromResult(true);
         }
 
+        public List<(string Lock, LockHolder Holder)> Renewed { get; } = [];
+
+        public Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default)
+        {
+            Renewed.Add(($"{story}", owner));
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> Renew(string name, LockHolder owner, CancellationToken ct = default)
+        {
+            Renewed.Add((name, owner));
+            return Task.FromResult(true);
+        }
+
         public Task<bool> Release(string name, LockHolder owner, CancellationToken ct = default)
         {
             return Task.FromResult(true);

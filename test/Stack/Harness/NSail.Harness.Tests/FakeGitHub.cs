@@ -46,7 +46,7 @@ sealed class FakeGitHub : HttpMessageHandler
     // The locks that are no story's, a cut's: `release-acme`.
     public string[] Cuts { get; init; } = [];
 
-    // How long ago another machine took every lock; past five hours a sweep releases it.
+    // How long ago another machine's harness last renewed every lock; past five hours a sweep releases it.
     public TimeSpan LockAge { get; init; } = TimeSpan.FromMinutes(5);
 
     // When set, every read of a lock's ref answers this.
