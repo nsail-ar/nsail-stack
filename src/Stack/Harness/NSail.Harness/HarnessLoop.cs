@@ -448,7 +448,8 @@ public sealed class HarnessLoop(
 
     // Every running job's locks, its story's and its cut's, rewritten as shown alive now: a lock whose
     // job lives on is never five hours old, however long the job runs. One the provider fails to renew
-    // without a limit is renewed at the next beat: five hours hold many.
+    // without a limit is renewed at the next beat: five hours hold many. One no longer this job's was
+    // swept while it ran: another harness may be building its story or cutting its product now.
     internal static async Task RenewLocks(IStoryLock locks, IReadOnlyList<RunningJob> running, string machine, string instance, DateTimeOffset now, ILogger log, CancellationToken ct)
     {
         foreach (var r in running)
@@ -456,8 +457,8 @@ public sealed class HarnessLoop(
             var holder = new LockHolder(machine, r.Id, r.Item.Kind.ToString(), now, instance);
             try
             {
-                if (r.Item.Story is { } n) await locks.Renew(n, holder, ct);
-                if (CutOf(r.Item) is { } cut) await locks.Renew(cut, holder, ct);
+                if (r.Item.Story is { } n && !await locks.Renew(n, holder, ct)) log.LogWarning("{Item}: #{Story}'s lock is no longer this job's — another harness may be building the story", r.Item, n);
+                if (CutOf(r.Item) is { } cut && !await locks.Renew(cut, holder, ct)) log.LogWarning("{Item}: {Lock} is no longer this job's — another harness may be cutting it", r.Item, cut);
             }
             catch (ProviderException e) when (Broke(e) && !ct.IsCancellationRequested)
             {

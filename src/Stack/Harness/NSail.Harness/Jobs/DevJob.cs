@@ -357,15 +357,25 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     }
 
     // Another job's build of the story behind a refused push, as the story names it: a PR of the story
-    // opened since this voyage claimed it, or the branch this voyage found absent now on the remote.
-    // A branch that only moved may be a hand's, and is no parallel build. Null when neither, or when
+    // opened since this voyage claimed it; the branch this voyage found absent now on the remote; or the
+    // branch moved while the story's lock is no longer this machine's: a sweep took it, and the move is
+    // the job that took the story then, named by the story's PR it pushed to, or the branch. A branch that
+    // moved under a lock still this machine's is a hand's, and no parallel build. Null when none, or when
     // the remote cannot say (a refusal the network caused).
     async Task<string?> ParallelBuild(int n, string dir, string branch, string? startedAt, ILogger log, CancellationToken ct)
     {
         try
         {
-            if ((await ctx.Repos.PrsOf(n, "open", ct)).FirstOrDefault(p => !_openAtClaim.Contains((p.Repo, p.Number))) is { } pr) return $"PR #{pr.Number}";
-            if (startedAt is null && (await Shell.GitOut(dir, "ls-remote", "--heads", "origin", $"refs/heads/{branch}")).Trim().Length > 0) return $"`{branch}`";
+            var open = await ctx.Repos.PrsOf(n, "open", ct);
+            if (open.FirstOrDefault(p => !_openAtClaim.Contains((p.Repo, p.Number))) is { } pr) return $"PR #{pr.Number}";
+            if (startedAt is null)
+            {
+                if ((await Shell.GitOut(dir, "ls-remote", "--heads", "origin", $"refs/heads/{branch}")).Trim().Length > 0) return $"`{branch}`";
+            }
+            else if (ctx.Locks is { } locks && (await locks.Holder(n, ct))?.Machine != ctx.Options.Machine)
+            {
+                return open.Count > 0 ? $"PR #{open[0].Number}" : $"`{branch}`";
+            }
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {

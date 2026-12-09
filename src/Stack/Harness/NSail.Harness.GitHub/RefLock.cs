@@ -147,7 +147,8 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
         }
     }
 
-    // A lock's tag never changes once written, so its holder is read once per tag.
+    // A tag never changes once written, so its holder is read once per tag. Each renewal writes a new tag:
+    // the map grows by one small entry per running job and beat for the life of the process.
     static readonly ConcurrentDictionary<string, LockHolder> HolderByTag = new();
 
     public async Task<IReadOnlyDictionary<int, string>> Holders(CancellationToken ct = default)

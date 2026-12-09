@@ -110,8 +110,10 @@ the files it leaves.
   - Commits a cancelled job or a refused push would lose go to `rescue/<key>-<n>` (a numeric suffix if it exists), under the same
     protected-paths screen (a held rescue logs a warning naming the label that lifts it); the refs accumulate and a hand
     reconciles them. A refused push behind a parallel build — a PR of the story opened since the voyage claimed it, or the
-    story's branch it found absent now on the remote — is said as one, naming that PR or branch (`ParallelBuild`,
-    `ParallelBuildKept`); a branch that only moved may be a hand's, and keeps `PushRefused`.
+    story's branch it found absent now on the remote, or the branch moved while the story's lock is no longer its
+    machine's — is said as one, naming that PR, or the story's PR the other build pushed to, or the branch
+    (`ParallelBuild`, `ParallelBuildKept`); a branch that moved under a lock still its machine's is a hand's, and keeps
+    `PushRefused`.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
     board's `area:` and driver labels and `no-walk`. A `ready`'s `labels.txt` is the story's whole routing: a routing
     label (a repository's `Label`) the story wears and the file does not carry comes off, so `RepositorySet.RoutedBy`
@@ -626,7 +628,8 @@ the files it leaves.
   atomically, so any number of harnesses can share one board. A harness renews its running jobs' locks, a story's and
   a cut's, every `Markers.ClaimBeat` (`HarnessLoop.RenewLocks`); a sweep releases its own machine's locks no job of
   its run holds, and another machine's only once it went five hours unrenewed (`HarnessLoop.LockLapse`): that
-  machine's harness stopped, crashed or slept, and its story returns to the queue.
+  machine's harness stopped, crashed or slept, and its story returns to the queue. A renewal that finds the lock no
+  longer its job's logs a warning: another harness may be building that story.
 - **A slot is kept for what it last built** (`Lanes/Workspace.cs`, `HarnessLoop.SlotOf`). A slot is never wiped, so its
   `bin` and `obj` serve the next build only as far as that build is near the last one there. A builder keeps its
   story's slot, and that story's gate runs in it, going straight to the PR's head (`Workspace.Prepare` with a commit)

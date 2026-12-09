@@ -82,6 +82,7 @@ public static class HarnessServices
                 Mail = sp.GetService<Mailing.IMailSender>(),
                 Configured = key => configuration[key],
                 Pressure = sp.GetRequiredService<IPressure>(),
+                Locks = sp.GetRequiredService<IStoryLock>(),
             };
         });
         services.AddSingleton(sp => new Watching.WatchState(sp.GetRequiredService<HarnessOptions>().WorkRoot, Log<Watching.WatchState>(sp)));
