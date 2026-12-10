@@ -21,6 +21,11 @@ public sealed class RepositoryOptions
     // How the harness builds and tests it; none: the workers that build name a Command instead.
     public BuildOptions? Build { get; set; }
 
+    // Another repository whose story PRs the harness gates, reads and lands as the default one's (the
+    // default's always are, under a Verify worker): its Build is the gate's, and no CI of its own decides.
+    // False: its own CI judges its PRs and its own review reads them.
+    public bool Gated { get; set; }
+
     // How the default repository names the version of this one it builds against; none: this
     // repository's work reaches a release by no pin, and a story built here ships with any release.
     public PinOptions? Pin { get; set; }

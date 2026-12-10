@@ -156,6 +156,19 @@ public sealed class JobContext(
     }
 
     // A repository's own slots: a story it holds is built and pushed there.
+    // The repository a PR's item works in: the one it names, else the default.
+    public IRepository RepoOf(WorkItem item)
+    {
+        return item.PrRepo is { } name ? Repos.Of(name) : Repo;
+    }
+
+    // A logger's word for a PR's repository: nothing for the default one, ` {name}` for another, so its
+    // lines are told apart wherever the logs are read.
+    internal string Where(IRepository repository)
+    {
+        return Repos.IsDefault(repository.Name) ? "" : $" {repository.Name.Split('/')[^1]}";
+    }
+
     public Workspace WorkspaceOf(IRepository repository)
     {
         return workspaces[repository.Name];

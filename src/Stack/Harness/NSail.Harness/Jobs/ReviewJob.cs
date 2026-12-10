@@ -27,13 +27,21 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
     AgentOptions Seat => Step.Agent!;
 
+    // The PR's repository (a gated one's, RepositoryOptions.Gated) and its slots.
+    IRepository Repo => ctx.RepoOf(Item);
+
+    Workspace Workspace => ctx.WorkspaceOf(Repo);
+
+    // Its head is judged by the harness's gate, not by a CI of the code host's.
+    bool Gated => ctx.Options.Gate && ctx.Repos.Gates(Repo.Name);
+
     public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
     {
         var prNumber = Item.Pr!.Value;
         var board = ctx.Board;
-        var log = ctx.Logs.CreateLogger($"review#{prNumber}");
+        var log = ctx.Logs.CreateLogger($"review{ctx.Where(Repo)}#{prNumber}");
 
-        var pr = await ctx.Repo.Pr(prNumber, ct);
+        var pr = await Repo.Pr(prNumber, ct);
         if (!pr.Open) return new JobOutcome($"PR #{prNumber} is not open", Idle: true);
         var head = pr.HeadRef;
         var sha = pr.HeadSha;
@@ -42,11 +50,11 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         // A head already read clean, whose green lapsed under it: it lands with no second read once
         // gated again.
         if (Step.Worker.Merge && n is { } approved
-            && ctx.Markers.ReviewAt(ctx.Markers.Bodies(await ctx.Repo.Thread(prNumber, ct), await ctx.Repo.Login(ct)), sha) == "approved"
+            && ctx.Markers.ReviewAt(ctx.Markers.Bodies(await Repo.Thread(prNumber, ct), await Repo.Login(ct)), sha) == "approved"
             && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
             if (await Behind(prNumber, sha, ct) is { } ahead) return new JobOutcome($"approved — waits for #{ahead}, ahead in the merge queue", Idle: true);
-            if (await Lapsed(prNumber, sha, () => ctx.Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"approved — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
+            if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"approved — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
             return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct, pr.Base)).Outcome(null);
         }
 
@@ -54,7 +62,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
         var started = DateTimeOffset.UtcNow;
         var doctrine = await ctx.Workspace.PrepareDoctrine(slot);
-        var dir = await ctx.Workspace.Prepare(slot);
+        var dir = await Workspace.Prepare(slot);
         await Shell.Git(dir, "checkout", "-q", "--detach", "-f", sha);
 
         var (reads, last) = await PriorReads(prNumber, dir, ct);
@@ -110,7 +118,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var text = await SeatPrompt.Read(doctrine, Seat, new Dictionary<string, string>
         {
             ["PR"] = pr.ToString(CultureInfo.InvariantCulture),
-            ["REPO"] = ctx.Repo.Name,
+            ["REPO"] = Repo.Name,
             ["FINDINGS"] = FindingsFile,
             ["AGAINST"] = story is { } s ? $"against its story, {ctx.Names.Ref(s)} (`.voyage/story.md`)" : "against its own description",
         }, ct);
@@ -164,7 +172,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         moved ??= behind is { } b ? $"#{b}" : null;
         // The marker counts rounds; the body is what people read.
         var body = ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd() + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || moved is not null) ? "approved" : kind, sha);
-        await ctx.Repo.Comment(prNumber, body);
+        await Repo.Comment(prNumber, body);
 
         // What a narrow read saw out of its scope stays in that comment, on the record: it is not
         // filed as a story of its own, which bred follow-ups faster than the queue closed them.
@@ -187,7 +195,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             // Counted from the last time a hand lifted a hold: a story sent back gets its rounds anew,
             // or every rescue would stall again on its first read.
             var since = await board.LastLift(story, Labels.Lifts, ct);
-            var rounds = ctx.Markers.Findings(ctx.Markers.Bodies((await ctx.Repo.Thread(prNumber, ct)).Where(b => since is null || b.At > since), await ctx.Repo.Login(ct))).Count;
+            var rounds = ctx.Markers.Findings(ctx.Markers.Bodies((await Repo.Thread(prNumber, ct)).Where(b => since is null || b.At > since), await Repo.Login(ct))).Count;
             if (rounds >= 4)
             {
                 await Stall(story, HarnessTexts.Fill(ctx.Texts.ReviewFourthRead, ("pr", prNumber)), log, ct);
@@ -198,22 +206,22 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             return new Ending($"findings — round {rounds}", "Findings");
         }
 
-        var now = await ctx.Repo.Pr(prNumber, ct);
+        var now = await Repo.Pr(prNumber, ct);
         await board.RemoveLabel(story, Labels.Review);
         if (now.HeadSha != sha) return "clean, but the head moved during the read";
         if (!Step.Worker.Merge)
         {
-            await ctx.Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
+            await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
             return new Ending("clean — approved, a hand merges", "Approved");
         }
         if (behind is { } queuedAhead)
         {
-            await ctx.Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
+            await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
             return new Ending($"clean — approved, waits for #{queuedAhead}, ahead in the merge queue", "Approved");
         }
         if (moved is not null)
         {
-            await ctx.Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.ApprovedLapsed, ("pr", prNumber)), ct);
+            await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.ApprovedLapsed, ("pr", prNumber)), ct);
             await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeLapsed, ("pr", prNumber)), Seat));
             return new Ending("clean — approved, main moved under its gate: gated again", "Approved");
         }
@@ -229,7 +237,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var board = ctx.Board;
         try
         {
-            await ctx.Repo.Merge(pr, sha, ct);
+            await Repo.Merge(pr, sha, ct);
         }
         catch (ProviderException e)
         {
@@ -239,7 +247,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             return new Ending("clean, merge refused — back to Ready", Failed: true);
         }
 
-        if (onto.Length > 0 && onto != ctx.Repo.DefaultBranch && ReleaseJob.IsBranch(onto))
+        if (onto.Length > 0 && onto != Repo.DefaultBranch && ReleaseJob.IsBranch(onto) && ctx.Repos.IsDefault(Repo.Name))
         {
             try
             {
@@ -252,7 +260,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             }
         }
 
-        var rest = (await ctx.Repos.PrsOf(story, "open", ct)).Where(p => !(p.Number == pr && p.Repo == ctx.Repo.Name)).ToList();
+        var rest = (await ctx.Repos.PrsOf(story, "open", ct)).Where(p => !(p.Number == pr && p.Repo == Repo.Name)).ToList();
         if (rest.Count > 0)
         {
             var list = string.Join(", ", rest.Select(p => $"#{p.Number}"));
@@ -268,16 +276,16 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
     // merged: this one lands after it (MergeQueue). One gone, or moved on, is no wait — the tree tells.
     async Task<int?> Behind(int pr, string sha, CancellationToken ct)
     {
-        if (!ctx.Options.Gate || !ctx.Repos.IsDefault(ctx.Repo.Name)) return null;
-        var bodies = ctx.Markers.Bodies(await ctx.Repo.Thread(pr, ct), await ctx.Repo.Login(ct));
+        if (!Gated) return null;
+        var bodies = ctx.Markers.Bodies(await Repo.Thread(pr, ct), await Repo.Login(ct));
         if (Markers.StackOf(bodies, sha) is not { Ahead.Count: > 0 } stack) return null;
         foreach (var (number, head) in stack.Ahead)
         {
-            var ahead = await ctx.Repo.Pr(number, ct);
+            var ahead = await Repo.Pr(number, ct);
             if (!ahead.Open || ahead.HeadSha != head || ahead.Conflicting) continue;
             // Only one that can land as it stands is a wait, as the planner's queue reckons it: gated
             // green or not judged yet, not sent back by its read, and its story held by no hand or job.
-            var thread = ctx.Markers.Bodies(await ctx.Repo.Thread(number, ct), await ctx.Repo.Login(ct));
+            var thread = ctx.Markers.Bodies(await Repo.Thread(number, ct), await Repo.Login(ct));
             if (Markers.GateAt(thread, head) is not (null or CiState.Green)) continue;
             if (ctx.Markers.ReviewAt(thread, head) == "findings") continue;
             if (ctx.Names.StoryOf(ahead.Title, ahead.HeadRef) is { } story && (await ctx.Board.Labels(story, ct)).Overlaps(Planner.Holds)) continue;
@@ -293,13 +301,13 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
     // judged reads it. The base head it lapsed at, or null.
     async Task<string?> Lapsed(int pr, string sha, Func<Task<string>> checkout, ILogger log, CancellationToken ct)
     {
-        if (!ctx.Options.Gate || !ctx.Repos.IsDefault(ctx.Repo.Name) || ctx.Builder is not { } builder) return null;
-        var bodies = ctx.Markers.Bodies(await ctx.Repo.Thread(pr, ct), await ctx.Repo.Login(ct));
+        if (!Gated || ctx.BuilderOf(Repo) is not { } builder) return null;
+        var bodies = ctx.Markers.Bodies(await Repo.Thread(pr, ct), await Repo.Login(ct));
         if (Markers.GatedOn(bodies, sha) is not { } gated) return null;
         var stack = Markers.StackOf(bodies, sha);
-        var onto = (await ctx.Repo.Pr(pr, ct)).Base;
+        var onto = (await Repo.Pr(pr, ct)).Base;
         var dir = await checkout();
-        var main = await ctx.Workspace.RemoteTip(dir, onto.Length == 0 ? null : onto);
+        var main = await Workspace.RemoteTip(dir, onto.Length == 0 ? null : onto);
         // A stacked green is of more than main: its heads must land first, or it is gated again.
         if (main == gated && stack is not { Ahead.Count: > 0 }) return null;
 
@@ -326,11 +334,11 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
         log.LogInformation("PR #{Pr}: green on {Gated} lapsed at {Sha} — main is {Main}", pr, gated[..Math.Min(8, gated.Length)], sha[..Math.Min(8, sha.Length)], main[..8]);
         var text = HarnessTexts.Fill(ctx.Texts.GateLapsed, ("gated", gated[..Math.Min(8, gated.Length)]), ("main", main[..8]));
-        await ctx.Repo.Comment(pr, HarnessTexts.Fill(ctx.Texts.GateVerdict, ("word", "lapsed"), ("sha", sha[..Math.Min(8, sha.Length)]), ("text", text))
+        await Repo.Comment(pr, HarnessTexts.Fill(ctx.Texts.GateVerdict, ("word", "lapsed"), ("sha", sha[..Math.Min(8, sha.Length)]), ("text", text))
             + $"\n\n{ctx.Texts.Signature}\n{Markers.GateLapsed(sha, main)}");
         try
         {
-            await ctx.Repo.SetStatus(sha, Markers.GateContext, "pending", $"main moved under its gate at {main[..8]}: gated again", ct);
+            await Repo.SetStatus(sha, Markers.GateContext, "pending", $"main moved under its gate at {main[..8]}: gated again", ct);
         }
         catch (ProviderException e)
         {
@@ -350,7 +358,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
     // Earlier reads with findings, oldest first; the last one's sha is where a narrow read starts.
     async Task<(int Reads, string? Last)> PriorReads(int pr, string dir, CancellationToken ct)
     {
-        var shas = ctx.Markers.Findings(ctx.Markers.Bodies(await ctx.Repo.Thread(pr, ct), await ctx.Repo.Login(ct)));
+        var shas = ctx.Markers.Findings(ctx.Markers.Bodies(await Repo.Thread(pr, ct), await Repo.Login(ct)));
         var last = shas.LastOrDefault();
         if (last is not null && (await Shell.Run("git", ["cat-file", "-e", $"{last}^{{commit}}"], dir)).ExitCode != 0) last = null;
         return (shas.Count, last);
@@ -359,11 +367,11 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
     async Task<CiState> CiAt(string branch, string sha, PullRequest pr, CancellationToken ct)
     {
         if (pr.Conflicting) return CiState.Conflict;
-        if (ctx.Options.Gate)
+        if (Gated)
         {
-            var bodies = ctx.Markers.Bodies(await ctx.Repo.Thread(Item.Pr!.Value, ct), await ctx.Repo.Login(ct));
+            var bodies = ctx.Markers.Bodies(await Repo.Thread(Item.Pr!.Value, ct), await Repo.Login(ct));
             return Markers.GateAt(bodies, sha) ?? CiState.Pending;
         }
-        return await ctx.Repo.Ci(branch, sha, ct);
+        return await Repo.Ci(branch, sha, ct);
     }
 }

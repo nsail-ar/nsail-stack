@@ -177,14 +177,14 @@ public static class WorkerPlanner
             if (Planner.HoldOf(i, options) is not null || Busy(i, board.Flight, options) || board.LockHolders.ContainsKey(i.Number) || board.UnjudgedFixes.Contains(i.Number)) continue;
             if (i.TouchedAt is not { } at || board.ReadAt - at <= options.StaleLock) continue;
             var prs = prsByStory.GetValueOrDefault(i.Number) ?? [];
-            if (prs.Any(p => p.Repo == board.Repo && board.Flight.ReviewPrs.Contains(p.Number))) continue;
+            if (prs.Any(p => options.Reads(p.Repo, board.Repo) && board.Flight.ReviewPrs.Contains(p.Number))) continue;
             if (over.Any(w => Deciding(i, w, prs, board, options, lookup) is var (pr, state) && w.Takes(i, w.Filter.Pr == "open" ? pr : null, state, lookup))) continue;
             foreach (var pr in prs)
             {
                 var state = StateOf(pr, board, options, FixesMain(i, options));
                 if (state is not ("red" or "conflict")) continue;
                 var where = pr.Repo == board.Repo ? $"PR #{pr.Number}" : $"{pr.Repo.Split('/')[1]} PR #{pr.Number}";
-                var what = state == "conflict" ? "in conflict" : pr.Repo == board.Repo && options.Gate ? "red at its gate" : "red at its CI";
+                var what = state == "conflict" ? "in conflict" : options.Gates(pr.Repo, board.Repo) ? "red at its gate" : "red at its CI";
                 stuck.Add(new StuckStory(i.Number, pr.Sha, $"#{i.Number}: {where} {what}, untouched for {(int)(board.ReadAt - at).TotalMinutes} min, and no worker plans it — stuck"));
                 break;
             }
@@ -243,7 +243,7 @@ public static class WorkerPlanner
     // (unread, to its filter): it lands with no second read.
     static (StoryPr?, string?) Deciding(Issue i, Worker w, List<StoryPr>? prs, BoardSnapshot board, PlannerOptions options, StoryLookup lookup)
     {
-        var free = (prs ?? []).Where(p => p.Repo != board.Repo || !board.Flight.ReviewPrs.Contains(p.Number)).ToList();
+        var free = (prs ?? []).Where(p => !options.Reads(p.Repo, board.Repo) || !board.Flight.ReviewPrs.Contains(p.Number)).ToList();
         if (free.Count == 0) return (null, null);
         var fixesMain = FixesMain(i, options);
         if (w.Filter.Pr == "open")
@@ -251,7 +251,7 @@ public static class WorkerPlanner
             foreach (var p in free)
             {
                 var s = StateOf(p, board, options, fixesMain);
-                if (s == "approved" && p.Repo == board.Repo && w is { Kind: WorkKind.Review, Options.Merge: true }) s = MergeQueue.Ahead(p, board, Free(board, options), Red(i, options)).Count > 0 ? "queued" : "unread";
+                if (s == "approved" && options.Reads(p.Repo, board.Repo) && w is { Kind: WorkKind.Review, Options.Merge: true }) s = MergeQueue.Ahead(p, board, Free(board, options), Red(i, options)).Count > 0 ? "queued" : "unread";
                 if (w.Takes(i, p, s, lookup)) return (p, s);
             }
         }
@@ -264,7 +264,8 @@ public static class WorkerPlanner
     public static string StateOf(StoryPr pr, BoardSnapshot board, PlannerOptions options, bool fixesMain = false)
     {
         var home = pr.Repo == board.Repo;
-        if (home && options.Gate && pr.Ci != CiState.Conflict)
+        var gated = options.Gates(pr.Repo, board.Repo);
+        if (gated && pr.Ci != CiState.Conflict)
         {
             switch (pr.Gate)
             {
@@ -287,9 +288,9 @@ public static class WorkerPlanner
         // A clean read that waits for a hand's merge is no round's and no reviewer's.
         if (pr.Word == "approved") return "approved";
         if (pr.Word is not null) return "read";
-        // A green head in another repository is read by that repository's own review, which its CI
+        // A green head in an ungated repository is read by that repository's own review, which its CI
         // starts; one unread past UnreadElsewhere is a plan's note.
-        return home ? "unread" : "elsewhere";
+        return home || gated ? "unread" : "elsewhere";
     }
 
     static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options)
@@ -378,14 +379,15 @@ public static class WorkerPlanner
         {
             var home = pr.Repo == board.Repo;
             var where = home ? $"PR #{pr.Number}" : $"{pr.Repo.Split('/')[1]} PR #{pr.Number}";
+            var other = home ? null : pr.Repo;
             return w.Kind switch
             {
-                WorkKind.Gate => new WorkItem(WorkKind.Gate, i.Number, pr.Number, bug ? "bug" : red ? "red" : "gate", "no gate at this head", Worker: w.Name,
+                WorkKind.Gate => new WorkItem(WorkKind.Gate, i.Number, pr.Number, bug ? "bug" : red ? "red" : "gate", "no gate at this head", PrRepo: other, Worker: w.Name,
                     Ahead: MergeQueue.Ahead(pr, board, Free(board, options), Red(i, options)) is { Count: > 0 } ahead ? Markers.Ahead(ahead) : null),
-                WorkKind.Review => new WorkItem(WorkKind.Review, i.Number, pr.Number, bug ? "bug" : red ? "red" : "review", pr.Word == "approved" ? Lands : "green, unread", Worker: w.Name),
+                WorkKind.Review => new WorkItem(WorkKind.Review, i.Number, pr.Number, bug ? "bug" : red ? "red" : "review", pr.Word == "approved" ? Lands : "green, unread", PrRepo: other, Worker: w.Name),
                 _ => new WorkItem(w.Kind!.Value, i.Number, pr.Number, bug ? "bug" : red ? "red" : "round", state switch
                 {
-                    "red" when home && options.Gate => $"round ({where}: gate red)",
+                    "red" when options.Gates(pr.Repo, board.Repo) => $"round ({where}: gate red)",
                     "red" => $"round ({where}: CI red)",
                     "conflict" => $"round ({where}: CI conflict)",
                     _ => $"round ({where} read {pr.Word} at {pr.Sha[..Math.Min(8, pr.Sha.Length)]})",

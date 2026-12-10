@@ -32,6 +32,15 @@ the files it leaves.
     `Authors` lists the logins whose PRs are the crew's there (none: any author; when listed, it
     includes the login of the token that opens the harness's own PRs). A PR whose head lives in
     another repository (a fork) is never matched, gated, reviewed or merged.
+    The default repository's story PRs are gated, read and landed by the harness (under a Verify worker);
+    another's are when it is `Gated` (it then names a `Build`, which the start checks): the gate builds them
+    with that `Build` in that repository's slots, never the worker's `Command`, which is the default
+    repository's; the reviewer reads them there, and they queue and lapse and land as the default's,
+    each repository its own queue. A pin's PR and a merge-back stay the default repository's. Any other
+    repository keeps its own CI and its own review, and a green head of it unread past
+    `UnreadElsewhere` is a plan's note. A gate's or a review's log lines name the repository when it is
+    not the default (`gate nsail-stack#618`), and `harness.jobs` carries a `repository` tag: the one
+    the job's PR is in, else the default.
     `Board:RetryDelay` (default one second) spaces the three attempts at a column write, which together end within a fixed ceiling (a wait the provider asks inside it counts): when they
     all fail, the project item that call added is removed, so no story reads as columnless.
     A story the harness files is born with its labels and found again by its title among the open
@@ -90,7 +99,7 @@ the files it leaves.
     story is a lit andon's fix goes at once.
     A story's merged PRs are read off the repository's own list of merged PRs, whole once and then
     only what changed since (never the search index, whose budget every job on the token shares).
-    A PR no gate judges (another repository's, or any with no Verify worker) whose red CI failed only
+    A PR no gate judges (an ungated repository's, or any with no Verify worker) whose red CI failed only
     tests or build errors that main's newest completed CI run failed too waits for main the same way,
     read again each pass; nothing re-runs it. The red-main story's own PR never waits so: its red is its round.
   - `ProtectedPaths` (default `.github/workflows/**`): a builder whose commits touch one is not pushed,
