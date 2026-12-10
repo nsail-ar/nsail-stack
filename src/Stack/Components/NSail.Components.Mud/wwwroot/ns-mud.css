@@ -2234,11 +2234,15 @@
 /* A field's label that no width of its field can hold reads whole on more lines, never ending in
    an ellipsis: the vendor's one-line cut loses what the label says, and a phone gives a field no
    wider nature to take. The wrap is the label's own; the outlined variant also gives the label's
-   lines beyond the first a grid row of their own above the input: the label's bottom margin takes
-   one line back, so a single line leaves that row empty and the field its height, and each further
-   line pushes the input down by one line, whatever its height (a textarea included). The input
-   leaves positioning so the outline's border, absolute inside it, spans the whole container and
-   the floated label's first line still sits on its top edge. */
+   lines beyond the first room of their own above the input: the label's bottom margin takes one
+   line back, so a single line leaves the field its height, and each further line pushes the input
+   down by one line, whatever its height (a textarea included). The label is the container's
+   caption, at the top whatever its place in the markup, because a table takes its baseline from
+   its first row and never from a caption: the field's baseline stays its value's line however many
+   lines the label takes, so a row aligned on the baseline seats what stands beside the field on
+   the value, not on the label. The fixed layout keeps a long value from widening the field. The
+   input leaves positioning so the outline's border, absolute inside it, spans the whole container
+   and the floated label's first line still sits on its top edge. */
 .mud-input-control > .mud-input-control-input-container > label.mud-input-label.mud-input-label-inputcontrol {
     white-space: normal;
     overflow: visible;
@@ -2247,20 +2251,21 @@
 }
 
 .mud-input-control > .mud-input-control-input-container:has(> label.mud-input-label-outlined) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    display: table;
+    table-layout: fixed;
+    width: 100%;
 }
 
 .mud-input-control > .mud-input-control-input-container:has(> label.mud-input-label-outlined) > .mud-input {
-    grid-area: 2 / 1;
+    display: flex;
     position: static;
 }
 
 .mud-input-control > .mud-input-control-input-container > label.mud-input-label.mud-input-label-inputcontrol.mud-input-label-outlined {
     position: static;
-    grid-area: 1 / 1;
-    justify-self: start;
-    align-self: start;
+    display: table-caption;
+    caption-side: top;
+    width: fit-content;
     margin-bottom: -1lh;
 }
 

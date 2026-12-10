@@ -10,6 +10,7 @@ namespace NSail.Components.Tests;
 public sealed class FieldLabelWrapTests
 {
     const string Label = @"\.mud-input-control > \.mud-input-control-input-container > label\.mud-input-label\.mud-input-label-inputcontrol";
+    const string Container = @"\.mud-input-control > \.mud-input-control-input-container:has\(> label\.mud-input-label-outlined\)";
 
     [Fact]
     public void AFieldLabelWrapsAndNeverEndsInAnEllipsis()
@@ -31,11 +32,37 @@ public sealed class FieldLabelWrapTests
 
         Assert.Matches(@"position:\s*static;", label);
         Assert.Matches(@"margin-bottom:\s*-1lh;", label);
-        var box = @"\.mud-input-control > \.mud-input-control-input-container:has\(> label\.mud-input-label-outlined\) > \.mud-input";
+        var box = Container + @" > \.mud-input";
 
-        Assert.Matches(@"grid-area:\s*2 / 1;", Body(css, box));
+        Assert.Matches(@"display:\s*flex;", Body(css, box));
         Assert.Matches(@"position:\s*static;", Body(css, box));
         Assert.DoesNotContain("align-items", Body(css, box));
+    }
+
+    [Fact]
+    public void AnOutlinedFieldsBaselineIsItsValuesLineWhateverLinesItsLabelTakes()
+    {
+        var css = Css();
+        var container = Body(css, Container);
+        var label = Body(css, Label + @"\.mud-input-label-outlined");
+
+        Assert.Matches(@"display:\s*table;", container);
+        Assert.Matches(@"table-layout:\s*fixed;", container);
+        Assert.Matches(@"display:\s*table-caption;", label);
+        Assert.Matches(@"caption-side:\s*top;", label);
+
+        foreach (var placement in new[] { "grid", "order", "float" })
+        {
+            Assert.DoesNotMatch(@"(?:^|[\s;])" + placement + @"[a-z-]*\s*:", container + label + Body(css, Container + @" > \.mud-input"));
+        }
+
+        var floatedOrResting = Regex.Matches(css, @"(?<selector>[^{}]*label-outlined[^{}]*)\{(?<body>[^}]*)\}")
+            .Where(rule => !rule.Groups["selector"].Value.Trim().StartsWith(".mud-input-control > .mud-input-control-input-container", StringComparison.Ordinal));
+
+        foreach (var rule in floatedOrResting)
+        {
+            Assert.DoesNotMatch(@"(?:^|[\s;])(?:display|position|caption-side)\s*:", rule.Groups["body"].Value);
+        }
     }
 
     [Fact]
