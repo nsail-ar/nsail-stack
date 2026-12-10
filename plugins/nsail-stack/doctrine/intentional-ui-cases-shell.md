@@ -219,32 +219,44 @@ variables so the bubble is the tooltip the house always had to the eye. A render
 declaration and no more: whether the browser paints it where it should is a browser's question,
 and it is the product's own browser suite that answers it.
 
-## The chord beside a button's word is its tooltip, never a drawn badge
+## The chord on a button's face is a key cap that joins nothing
 
-A drawn badge tried the opposite construction once and the house ruled it out (nsail#2272,
-replacing the dev notes nsail#2207 shipped it under): **a decoration drawn on the control
-itself is in that control's accessible NAME**, which is not the reading `textContent` is — the
-name computation folds `::before`/`::after` in where `textContent` leaves them out. So the
-chord badge, built as a node of its own beside the word, named a hero worded "Guardar" "Guardar
-Ctrl+Enter" — and every role query asking for that word exactly stopped finding a button that
-was on screen (nsail#2259: ten browser walks, each timing out on a control the evidence
-screenshot shows).
+A key somebody has to hover for is a key they do not remember, so **a worded button draws the
+first chord it claims after its word**, as a small key cap (`NsKeyCap`: `NsButton`, `NsSubmit`'s
+hero, the worded `NsClose`'s Cancelar, `NsLink`'s chromed face). What it must not do is what a
+drawn badge once did (nsail#2272): **a decoration drawn on the control is in that control's
+accessible NAME** unless something outranks it — the name computation folds generated content in
+where `textContent` leaves it out — and a hero worded "Guardar" answered to "Guardar Ctrl+Enter",
+so every role query asking for that word exactly stopped finding a button that was on screen
+(nsail#2259: ten browser walks, each timing out on a control the evidence screenshot shows).
 
-The chord therefore rides THE WHISPER instead (above) — and not off `aria-label` itself: that
-attribute IS the accessible name, and the ruling's own words are "the accessible name of a button
-stays its word", so folding the key into it would be nsail#2259 again, one layer up, badge or no
-badge. `data-ns-whisper` carries `Word (Keys)` while `aria-label` keeps carrying the bare word,
-and the bubble is drawn nowhere near the control, so there is nothing on the element for a name
-computation to fold in at all. This is not the double cartel either: that rule is one string shown
-twice, and the key is a second fact the visible word never carried — which is why a chorded
-control whispers where the word stays on screen (`NsSubmit`'s hero, the worded `NsClose`'s
-Cancelar, a chromed `NsButton` claiming a chord of its own, a menu entry carrying a `Chord`) and
-a chordless one with its word on screen says nothing. Their word is a string via `NsSubmit.Label`/`NsClose.Label` (`ChildContent`
-cannot give one back) or `NsButton.Label` directly; the claim in `aria-keyshortcuts` is unchanged,
-so a reader announcing the chord once is still exactly once. `NsLink` and `NsPageLink` carry the
-same `Chord` for the door a screen offers (F2 on a record's Editar), and the worded ANCHOR carries
-no `aria-label` at all: its word is its whole name, with no generated content of its own to
-outrank.
+So the cap is built to join nothing. It is a `kbd` marked `aria-hidden`, which the name
+computation skips whether or not the face carries an `aria-label`; it holds **no text**: the key
+is its `data-key`, painted by `::after`, so `textContent` — what a text assertion and the bubble's
+fallback read — stays the word too; and `aria-label` keeps carrying the bare word wherever the
+face writes one. The claim stays in `aria-keyshortcuts`, so a reader announcing the chord once is
+still exactly once. **It rides inside the label's span**, so whatever takes the word away (a
+collapse, the footer's ladder, a cut) takes the key with it, and a cramped button cuts the key
+before the word. A glyph-only face has no word to stand beside and keeps its chord in THE WHISPER
+(above), as a worded ANCHOR does: a link in a sentence's ink is not a button's face.
+
+**It is drawn where there is a keyboard to press it with**: from the phone line up and never for a
+coarse pointer (`ns-mud.css`, THE KEY CAP); a finger and a phone's width draw the word alone, and
+their bubble says the chord as before. The phone line is the window's, not a container's
+(styling.md, *The window*): a narrow box on a wide window keeps the cap, which its ellipsis cuts
+before the word. A device with no pointer at all is a keyboard's, and keeps it. It takes the
+face's own ink at a smaller size, so one rule serves a filled and a text face. **The cap's
+spelling is the platform's**: a Mac presses a Ctrl chord with ⌘ (`ns.js`, `chordOf`), so a cap
+opening with Ctrl carries `data-key-mac` beside it, and `ns.js` marks a Mac on the root for the
+stylesheet to paint that one instead; the bubble, the `?` sheet and `aria-keyshortcuts` keep the
+chord's own spelling. The bubble is
+still `data-ns-whisper`'s `Word (Keys)` beside the bare `aria-label`; whether it opens is derived
+from the rendered face (`ns.js`, `whisperAdds`), and a face showing its cap shows the key the
+bubble would add, so it opens only where the word itself was cut. Their word is a string via
+`NsSubmit.Label`/`NsClose.Label` (`ChildContent` cannot give one back) or `NsButton.Label`
+directly; `NsLink` and `NsPageLink` carry the same `Chord` for the door a screen offers (F2 on a
+record's Editar), and the worded anchor carries no `aria-label` at all: its word is its whole
+name, with no generated content of its own to outrank.
 
 **The rule is an act's, and it ends at an `NsChip`'s sentence.** A key is a second fact about how
 to press a control, and a name that grew it stopped matching its own word. A chip's sentence is
@@ -252,8 +264,8 @@ what the chip means, and on a reader or a phone the bubble is not there to say i
 the name after the visible `Text` (above). A role query for a chip that carries a sentence asks
 for the name's start (`Modo prueba` as a prefix), never for the bare word exactly.
 
-**A search box is the one control that draws its key.** It has no word to hover, so there is no
-bubble to carry one: `NsSearchField` paints the first key it claims inside the box at the
+**A search box draws its key inside itself.** It has no word for a cap to follow, so
+`NsSearchField` paints the first key it claims inside the box at the
 trailing edge (`.ns-search-key`, `aria-hidden`, and only while the box is empty), which is also
 the convention every application that spends a chord on a search box follows. Never in the
 PLACEHOLDER — a placeholder is an input's name FALLBACK, so a key written there lands in the

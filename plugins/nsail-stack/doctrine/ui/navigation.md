@@ -484,7 +484,8 @@ wins where an entry names both.
   search does: a term left in the box (Enter opened its first match) filters the row out, and
   the key is the frame's, not the filter's. The row keeps `aria-keyshortcuts` and not
   `data-ns-keys`, so one control answers the chord. Its word is on screen and its key is not,
-  so it whispers `Word (Keys)` as a chorded `NsButton` does
+  so it whispers `Word (Keys)`, the text a chorded `NsButton` whispers, and draws no key cap: a
+  menu row is not a button's face
   ([intentional-ui-cases-shell.md](../intentional-ui-cases-shell.md), the whisper).
 - **The frame's own Help group is the Stack's one contribution** (`HelpMenu`, registered by
   `AddComponentServices` ahead of every kit's and app's contributor): *Help* last on the map,

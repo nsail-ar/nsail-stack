@@ -127,9 +127,9 @@ the method group it is handed ([localization.md](localization.md)).
 word as a string, and draws nothing** —
 `<NsSubmit Label="@Translate("Actions.Open")">@Translate("Actions.Open")</NsSubmit>`. A
 `RenderFragment` gives no text back, so `Label` is the only thing the `aria-label` and the chord
-tooltip can restate the act with; set it wherever a custom `ChildContent` words the button, and
+tooltip can restate the act with (the key cap after the word needs none); set it wherever a custom `ChildContent` words the button, and
 leave it off where there is none — the default word is `Strings`' own string already
-([cases: shell](../intentional-ui-cases-shell.md), *The chord beside a button's word*). On
+([cases: shell](../intentional-ui-cases-shell.md), *The chord on a button's face*). On
 `NsButton`/`NsLink`, `Label` IS the word. **An unknown parameter on an `Ns*` component is not a
 compile error and it is not a crash — it is the control disappearing** — and the natural typo
 is a parameter a button or link beside it declares and this one does not:
@@ -292,7 +292,8 @@ breakpoint anyway. There is no second knob.
   the bubble stays shut where the control's own rendered text already says what it would say, so
   a collapsed button, a square at `Never`, a menu's icon face, a lookup's end adornment, a text
   field's camera and a footer act the emphasis ladder un-worded all whisper by the one rule, and a button with its
-  word on screen whispers only the part the word does not carry (its chord). **It closes on
+  word on screen whispers only the part the word does not carry (its chord) — and not even that
+  where its key cap shows it. **It closes on
   leave, press, key and scroll**, which is what keeps a name off whatever a press just revealed.
   **A refused control whispers too** — the grey pencil of a row that may not be edited, the X
   under a frozen form: that is the face with nothing BUT the bubble to say what it is. The
@@ -321,6 +322,12 @@ breakpoint anyway. There is no second knob.
   whispers that span's words once they are cut or hidden, which still names it to the pointer
   alone. **`NsSubmit` names itself with its CONTENT and must stay at `Always`** until it is
   given a name it can restate.
+- **A worded button that answers a chord shows it after its word**, as a key cap in the
+  button's own ink (`NsButton`, `NsSubmit`, the worded `NsClose`, `NsLink`'s chromed face; no
+  page's markup asks for it), drawn from the window's phone line up (styling.md, *The
+  window*), never for a finger, and in the platform's spelling (⌘ for a Ctrl chord on a Mac). It is `aria-hidden` and holds no text, so
+  the name and the button's words stay the word; a glyph-only face and a worded anchor keep the
+  chord in the whisper (cases, *The chord on a button's face*).
 - The honest cost: hover is a pointer's, so on touch a collapsed button is still a bare glyph
   — **it suits universally-read icons, not obscure domain actions** (cases). **`NsChip` is the
   one exception**: a touch tap on a chip with a `Tooltip` opens its whisper at once, through the
