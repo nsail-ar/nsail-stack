@@ -53,6 +53,16 @@ public class GatedRepositoryTests : IDisposable
             Lines(new Fixture().Story(1, "In-Progress").Pr(1, 10, CiState.Red, repo: Fixture.Stack, gate: CiState.Red), Gated));
     }
 
+    // A number is only its repository's: a job on the default repository's #10 holds back no other #10.
+    [Fact]
+    public void AJobOnAPrHoldsBackNoPrOfTheSameNumberInAnotherRepository()
+    {
+        Assert.Equal(["review framework PR #10 (story #2)"],
+            Lines(new Fixture().Story(1, "In-Progress").Pr(1, 10, gate: CiState.Pending).Story(2, "In-Progress").Pr(2, 10, CiState.Green, repo: Fixture.Stack, gate: CiState.Green).Flying(reviewPrs: [10]), Gated));
+        Assert.Equal(["review PR #10 (story #1)"],
+            Lines(new Fixture().Story(1, "In-Progress").Pr(1, 10, gate: CiState.Green).Story(2, "In-Progress").Pr(2, 10, CiState.Pending, repo: Fixture.Stack, gate: CiState.Pending).FlyingElsewhere(Fixture.Stack, 10), Gated));
+    }
+
     // Not Gated: its own CI judges it and its own review reads it.
     [Fact]
     public void AGreenHeadInARepositoryNotGatedIsLeftToItsOwnReview()

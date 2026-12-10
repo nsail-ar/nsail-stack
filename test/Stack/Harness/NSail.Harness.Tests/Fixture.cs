@@ -52,6 +52,13 @@ sealed class Fixture
         return this;
     }
 
+    // A Review or a Gate on another repository's PR, by repository and number.
+    public Fixture FlyingElsewhere(string repo, int pr)
+    {
+        _flight = _flight with { ReviewElsewhere = new HashSet<(string, int)>(_flight.ReviewElsewhere) { (repo, pr) } };
+        return this;
+    }
+
     public Fixture Release(int story, string workflow = "release-shop.yml", string sha = "fixfixfixfix")
     {
         _releases.Add(new ReleaseCandidate(story, workflow, sha));
