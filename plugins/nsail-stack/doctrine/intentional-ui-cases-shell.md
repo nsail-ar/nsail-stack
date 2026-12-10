@@ -240,9 +240,10 @@ collapse, the footer's ladder, a cut) takes the key with it, and a cramped butto
 before the word. A glyph-only face has no word to stand beside and keeps its chord in THE WHISPER
 (above), as a worded ANCHOR does: a link in a sentence's ink is not a button's face.
 
-**It is drawn where there is a keyboard to press it with**: a fine pointer, from the phone line up
-(`ns-mud.css`, THE KEY CAP); a finger and a phone's width draw the word alone, and their bubble
-says the chord as before. It takes the face's own ink at a smaller size, so one rule serves a
+**It is drawn where there is a keyboard to press it with**: from the phone line up and never for a
+coarse pointer (`ns-mud.css`, THE KEY CAP); a finger and a phone's width draw the word alone, and
+their bubble says the chord as before. A device with no pointer at all is a keyboard's, and keeps
+it. It takes the face's own ink at a smaller size, so one rule serves a
 filled, an outlined and a text face. **The spelling is the platform's**: a Mac presses a Ctrl
 chord with ⌘ (`ns.js`, `chordOf`), so a cap opening with Ctrl carries `data-key-mac` beside it,
 and `ns.js` marks a Mac on the root for the stylesheet to paint that one instead. The bubble is

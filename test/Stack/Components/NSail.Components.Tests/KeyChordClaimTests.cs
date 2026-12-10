@@ -348,16 +348,16 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Null(Whispered(host, "button.filter"));
     }
 
-    // The cap is drawn where there is a keyboard to press it with — a fine pointer, from the phone
-    // line up — and its key is painted from the attribute, in the Mac's spelling where ns.js marks
+    // The cap is drawn where there is a keyboard to press it with — from the phone line up, never
+    // for a finger — and its key is painted from the attribute, in the Mac's spelling where ns.js marks
     // one. Where it is painted is a browser's question; that the rule says so is this one's.
     [Fact]
-    public void TheKeyCap_IsPaintedOnlyForAFinePointerFromThePhoneLineUp()
+    public void TheKeyCap_IsPaintedFromThePhoneLineUpAndNeverForAFinger()
     {
         var css = ReadStylesheet().Replace("\r\n", "\n", StringComparison.Ordinal);
 
         Assert.Contains(".ns-chord {\n    display: none;", css, StringComparison.Ordinal);
-        Assert.Contains("@media (pointer: fine) and (min-width: 600px) {\n    .ns-chord {\n        display: inline-block;", css, StringComparison.Ordinal);
+        Assert.Contains("@media (min-width: 600px) {\n    .ns-chord {\n        display: inline-block;\n    }\n}\n\n@media (pointer: coarse) {\n    .ns-chord {\n        display: none;", css, StringComparison.Ordinal);
         Assert.Contains(".ns-chord::after {\n    content: attr(data-key);", css, StringComparison.Ordinal);
         Assert.Contains(".ns-mac .ns-chord[data-key-mac]::after {\n    content: attr(data-key-mac);", css, StringComparison.Ordinal);
         Assert.Contains("classList.toggle(\"ns-mac\", mac)", ReadKeyboardLayer(), StringComparison.Ordinal);

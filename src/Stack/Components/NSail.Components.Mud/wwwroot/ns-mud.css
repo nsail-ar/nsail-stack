@@ -5537,8 +5537,9 @@ div.mud-input-slot.mud-input-root::placeholder {
    (NsKeyCap), so whatever takes the word away takes the key with it and a cramped button cuts
    the key before the word. The button's own ink at a smaller size, framed by a line of the same
    ink, so it reads on a filled, an outlined and a text face alike; its own case and font, never
-   the vendor's uppercase or kbd's monospace. Drawn only for a fine pointer from the phone line
-   up: a finger has no keyboard to press it with, and a phone's button has no width to spare.
+   the vendor's uppercase or kbd's monospace. Drawn from the phone line up and never for a coarse
+   pointer: a finger has no keyboard to press it with, and a phone's button has no width to
+   spare. A device with no pointer at all is a keyboard's, and keeps it.
    The key is painted from the cap's attributes, never written as text, so the button's text
    stays its word to anything that reads it; aria-hidden, so the name does too. */
 .ns-chord {
@@ -5556,9 +5557,15 @@ div.mud-input-slot.mud-input-root::placeholder {
     white-space: nowrap;
 }
 
-@media (pointer: fine) and (min-width: 600px) {
+@media (min-width: 600px) {
     .ns-chord {
         display: inline-block;
+    }
+}
+
+@media (pointer: coarse) {
+    .ns-chord {
+        display: none;
     }
 }
 

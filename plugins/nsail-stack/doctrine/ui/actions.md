@@ -324,7 +324,7 @@ breakpoint anyway. There is no second knob.
   given a name it can restate.
 - **A worded button that answers a chord shows it after its word**, as a key cap in the
   button's own ink (`NsButton`, `NsSubmit`, the worded `NsClose`, `NsLink`'s chromed face; no
-  page's markup asks for it), drawn for a fine pointer from the phone line up and in the
+  page's markup asks for it), drawn from the phone line up, never for a finger, and in the
   platform's spelling (⌘ for a Ctrl chord on a Mac). It is `aria-hidden` and holds no text, so
   the name and the button's words stay the word; a glyph-only face and a worded anchor keep the
   chord in the whisper (cases, *The chord on a button's face*).
