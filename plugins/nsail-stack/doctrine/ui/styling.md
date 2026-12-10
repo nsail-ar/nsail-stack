@@ -475,13 +475,19 @@ takes: an icon that reports no state is the ink of whatever it names.
 
 **`NsChip Severity` is the soft tint; `Solid` is its filled face** — the severity's fill with the
 `TextOn*` ink picked to read on it ([branding.md](branding.md)) — for a state that has to read
-from across the screen. No white override: no one ink serves every fill.
+from across the screen. No white override: no one ink serves every fill. The soft tint is tonal:
+the state's word in the status channel's leaned ink, on an opaque ground of the raw severity at
+`BrandTone.RowWashPointed` over the surface — a ground that ink is already graded on — and a thin
+outline of its hue. Opaque so it reads alike on a card, the canvas or a rail of any colour; a
+pointer over a linked one moves only the outline. The vendor's own tint paints the raw severity
+as the word, which in light Warning is mustard on cream.
 
 Every `NsChip` ends a label that does not fit in `…` (`ns-chip-ellipsis`: `min-width:0` on the chip,
 the clip on `ns-chip-label`, the span around the text). The vendor's `.mud-chip-content` keeps its
 own `inline-flex`, which is what centers the label in the pill; a block there sets the text on the
 pill's top edge. `Stretch` spans the chip across its box, label centered; in the brand row it
-lifts the half-row cap and takes a line of the row. The side menu's cap on it is in
+lifts the half-row cap and takes a line of the row. `OwnLine` holds the chip in a box that is a
+line of its own (`ns-chip-line`) and ends it there at its natural width. The side menu's cap on it is in
 [navigation.md](navigation.md).
 
 **A button's label never wraps** (Material: «Don't wrap text»): one that does not fit ends in `…`
