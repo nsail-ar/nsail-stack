@@ -121,12 +121,19 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
         {
             WorkKind.Release when message.Product is { } p => new WorkItem(WorkKind.Release, null, null, "manual", "by hand", ProductName: p),
             WorkKind.Qa when message.Story is not null => new WorkItem(WorkKind.Qa, message.Story, null, "manual", "by hand"),
-            WorkKind.Review or WorkKind.Gate when message.Story is not null && message.Pr is not null => new WorkItem(message.Kind, message.Story, message.Pr, "manual", "by hand"),
+            WorkKind.Review or WorkKind.Gate when message.Story is not null && message.Pr is not null => new WorkItem(message.Kind, message.Story, message.Pr, "manual", "by hand", PrRepo: message.Repository),
             WorkKind.Dev or WorkKind.Analyze when message.Story is not null => new WorkItem(message.Kind, message.Story, message.Pr, "manual", "by hand"),
             _ => null,
         };
-        if (item is null) throw (BusinessException)BusinessProblem.RuleViolation("harness.run.shape", "A Release takes a product; a Review and a Gate a story and a PR; a Dev and an Analyze a story.");
-        if (item.Kind is WorkKind.Review or WorkKind.Gate && !SnapshotReader.OwnsHead((await repos.Default.Pr(item.Pr!.Value, cancellationToken)).HeadRepo, repos.Default.Name))
+        if (item is null || message.Repository is not null && item.Kind is not (WorkKind.Review or WorkKind.Gate))
+        {
+            throw (BusinessException)BusinessProblem.RuleViolation("harness.run.shape", "A Release takes a product; a Review and a Gate a story and a PR, and a repository when it is not the default; a Dev and an Analyze a story.");
+        }
+        var repo = item.PrRepo is { } name ? repos.All.FirstOrDefault(r => r.Name == name) ?? throw (BusinessException)BusinessProblem.NotFound("Repository", name) : repos.Default;
+        if (!repos.Gates(repo.Name)) throw (BusinessException)BusinessProblem.RuleViolation("harness.run.ungated", $"{repo.Name} is not Gated: its own CI and its own review judge its PRs.");
+        // The default repository's PR names none, as the planner's items do.
+        if (repos.IsDefault(repo.Name)) item = item with { PrRepo = null };
+        if (item.Kind is WorkKind.Review or WorkKind.Gate && !SnapshotReader.OwnsHead((await repo.Pr(item.Pr!.Value, cancellationToken)).HeadRepo, repo.Name))
         {
             throw (BusinessException)BusinessProblem.RuleViolation("harness.run.fork", "A PR whose head lives in another repository is never gated or reviewed.");
         }

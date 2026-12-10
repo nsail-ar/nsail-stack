@@ -82,7 +82,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var env = await ctx.LaneEnv(started.AddMinutes(Step.Minutes), Item, Step, ct);
         await using (var w = new StreamWriter(logPath, append: true) { AutoFlush = true })
         {
-            await w.WriteLineAsync($"== review PR #{prNumber} at {sha[..8]} (story {n?.ToString(CultureInfo.InvariantCulture) ?? "-"}, reads {reads}) on {ctx.Options.Machine} slot {slot}");
+            await w.WriteLineAsync($"== review{ctx.Where(Repo)} PR #{prNumber} at {sha[..8]} (story {n?.ToString(CultureInfo.InvariantCulture) ?? "-"}, reads {reads}) on {ctx.Options.Machine} slot {slot}");
             await ctx.Prepare(doctrine, env, w);
         }
         File.Delete(Path.Combine(dir, FindingsFile));

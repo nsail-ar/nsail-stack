@@ -114,7 +114,7 @@ public static class Planner
     internal static List<Issue> ReleaseStaleLocks(BoardSnapshot board, PlannerOptions options, List<Chore> chores, List<string> notes)
     {
         var reviewByStory = board.Prs.Where(p => options.Reads(p.Repo, board.Repo)).GroupBy(p => p.Story)
-            .ToDictionary(g => g.Key, g => g.Select(p => p.Number).ToList());
+            .ToDictionary(g => g.Key, g => g.ToList());
         var result = new List<Issue>(board.Issues.Count);
         foreach (var i in board.Issues)
         {
@@ -136,7 +136,7 @@ public static class Planner
             if (i.Has(Labels.Review))
             {
                 var prs = reviewByStory.GetValueOrDefault(i.Number) ?? [];
-                if (!prs.Any(board.Flight.ReviewPrs.Contains) && Stale(i.Number, Labels.Review))
+                if (!prs.Any(p => board.Flight.Reviewing(p.Repo, p.Number, board.Repo)) && Stale(i.Number, Labels.Review))
                 {
                     drop.Add(Labels.Review);
                 }

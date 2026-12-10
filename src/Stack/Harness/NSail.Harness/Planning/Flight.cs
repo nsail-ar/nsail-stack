@@ -4,6 +4,7 @@
 namespace NSail.Harness.Planning;
 
 // What is running already: this harness's own jobs, and the release workflows the code host runs.
+// ReviewPrs: the default repository's PRs a Review or a Gate is on.
 public sealed record Flight(
     IReadOnlySet<int> DevStories,
     IReadOnlySet<int> ReviewPrs,
@@ -11,6 +12,16 @@ public sealed record Flight(
     bool QaRunning,
     IReadOnlySet<string> ReleaseWorkflows)
 {
+    // The PRs of another repository (RepositoryOptions.Gated) a Review or a Gate is on: a number is
+    // only its repository's.
+    public IReadOnlySet<(string Repo, int Pr)> ReviewElsewhere { get; init; } = new HashSet<(string, int)>();
+
+    // Whether a Review or a Gate is on this PR, `home` being the default repository.
+    public bool Reviewing(string repo, int pr, string home)
+    {
+        return repo == home ? ReviewPrs.Contains(pr) : ReviewElsewhere.Contains((repo, pr));
+    }
+
     // A gate of main's head is running on this machine.
     public bool MainGating { get; init; }
 

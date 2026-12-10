@@ -155,7 +155,6 @@ public sealed class JobContext(
         }
     }
 
-    // A repository's own slots: a story it holds is built and pushed there.
     // The repository a PR's item works in: the one it names, else the default.
     public IRepository RepoOf(WorkItem item)
     {
@@ -169,6 +168,7 @@ public sealed class JobContext(
         return Repos.IsDefault(repository.Name) ? "" : $" {repository.Name.Split('/')[^1]}";
     }
 
+    // A repository's own slots: a story it holds is built and pushed there.
     public Workspace WorkspaceOf(IRepository repository)
     {
         return workspaces[repository.Name];

@@ -31,6 +31,36 @@ public class ManualRunForkTests
         return new HarnessHandler(null!, new HarnessOptions(), null!, null!, null!, null!, null!, new RepositorySet([(repo, options)]), null!, null!);
     }
 
+    // A second repository, Gated or not, whose PRs answer with this head.
+    static HarnessHandler Handler(string headRepo, bool gated)
+    {
+        var home = new RepositoryOptions { Name = "o/r" };
+        var other = new RepositoryOptions { Name = "o/stack", Label = "area:stack", Gated = gated, Build = new BuildOptions { Solution = "S.sln" } };
+        var gh = new GitHubClient(new HttpClient(new Pulls(headRepo)) { BaseAddress = new Uri("https://api.github.com/") });
+        var names = new StoryNames("app", ["story"]);
+        var set = new RepositorySet([(new GitHubRepository(gh, home, names, "t"), home), (new GitHubRepository(gh, other, names, "t"), other)]);
+        return new HarnessHandler(null!, new HarnessOptions(), null!, null!, null!, null!, null!, set, null!, null!);
+    }
+
+    // A hand reaches a Gated repository's PR by naming it; the crew rule reads that repository's heads.
+    [Fact]
+    public async Task AGatedRepositorysPrIsGatedByHandWhenNamed()
+    {
+        await Assert.ThrowsAsync<NullReferenceException>(() => Handler("o/stack", gated: true).Handle(new RunJob { Kind = WorkKind.Gate, Story = 1, Pr = 1, Repository = "o/stack" }));
+        var fork = await Assert.ThrowsAsync<BusinessException>(() => Handler("o/r", gated: true).Handle(new RunJob { Kind = WorkKind.Review, Story = 1, Pr = 1, Repository = "o/stack" }));
+        Assert.Equal("harness.run.fork", Assert.Single(fork.Issues).Source);
+    }
+
+    [Fact]
+    public async Task ARepositoryNotGatedOrNotKnownOrADevNamingOneIsRefused()
+    {
+        var ungated = await Assert.ThrowsAsync<BusinessException>(() => Handler("o/stack", gated: false).Handle(new RunJob { Kind = WorkKind.Gate, Story = 1, Pr = 1, Repository = "o/stack" }));
+        Assert.Equal("harness.run.ungated", Assert.Single(ungated.Issues).Source);
+        await Assert.ThrowsAsync<BusinessException>(() => Handler("o/x", gated: true).Handle(new RunJob { Kind = WorkKind.Gate, Story = 1, Pr = 1, Repository = "o/x" }));
+        var dev = await Assert.ThrowsAsync<BusinessException>(() => Handler("o/stack", gated: true).Handle(new RunJob { Kind = WorkKind.Dev, Story = 1, Repository = "o/stack" }));
+        Assert.Equal("harness.run.shape", Assert.Single(dev.Issues).Source);
+    }
+
     [Theory]
     [InlineData(WorkKind.Gate)]
     [InlineData(WorkKind.Review)]

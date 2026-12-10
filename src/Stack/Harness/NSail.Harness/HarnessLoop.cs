@@ -695,11 +695,12 @@ public sealed class HarnessLoop(
         var items = _running.Values.Select(r => r.Item).ToList();
         return new Flight(
             items.Where(i => i.Kind == WorkKind.Dev).Select(i => i.Story!.Value).ToHashSet(),
-            items.Where(i => i.Kind is WorkKind.Review or WorkKind.Gate).Select(i => i.Pr!.Value).ToHashSet(),
+            items.Where(i => i.Kind is WorkKind.Review or WorkKind.Gate && jobs.Repos.IsDefault(jobs.RepoOf(i).Name)).Select(i => i.Pr!.Value).ToHashSet(),
             items.Where(i => i.Kind == WorkKind.Analyze).Select(i => i.Story!.Value).ToHashSet(),
             items.Any(i => i.Kind == WorkKind.Qa),
             items.Where(i => i.Kind == WorkKind.Release).Select(i => i.Workflow!).ToHashSet())
         {
+            ReviewElsewhere = items.Where(i => i.Kind is WorkKind.Review or WorkKind.Gate && !jobs.Repos.IsDefault(jobs.RepoOf(i).Name)).Select(i => (jobs.RepoOf(i).Name, i.Pr!.Value)).ToHashSet(),
             MainGating = items.Any(i => i.Kind == WorkKind.Main),
             TestStories = items.Where(i => i.Kind == WorkKind.Qa && i.Story is not null).Select(i => i.Story!.Value).ToHashSet(),
             ShipTags = items.Where(i => i.Kind == WorkKind.Ship).Select(i => i.Tag!).ToHashSet(),
