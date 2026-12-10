@@ -38,7 +38,9 @@ the files it leaves.
     repository's; the reviewer reads them there, and they queue and lapse and land as the default's,
     each repository its own queue. A pin's PR and a merge-back stay the default repository's. Any other
     repository keeps its own CI and its own review, and a green head of it unread past
-    `UnreadElsewhere` is a plan's note. A gate's or a review's log lines name the repository when it is
+    `UnreadElsewhere` is a plan's note. A `Gated` repository's main has no gate of its own (main's gate and
+    its red-main story are the default repository's): a red its heads share with its main is each one's
+    round, and no `waits` holds them. A gate's or a review's log lines name the repository when it is
     not the default (`gate nsail-stack#618`), and `harness.jobs` carries a `repository` tag: the one
     the job's PR is in, else the default.
     `Board:RetryDelay` (default one second) spaces the three attempts at a column write, which together end within a fixed ceiling (a wait the provider asks inside it counts): when they
@@ -47,7 +49,7 @@ the files it leaves.
     issues (the list API, never the search index), so labels stay free to edit.
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository
     says its `DefaultBranch`, and its `Build` (`Kind` DotNet: the solution, the `Roots` whose changes
-    seed projects (a non-Markdown change outside them builds it all), the `Everything` files that build it all (by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over both), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run, and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests): the
+    seed projects (a non-Markdown change outside them builds it all), the `Everything` that builds it all (file names or patterns, matched anywhere, by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`; paths, folders or globs, such as `.claude-plugin` or `src/Web/client/**`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over these, `Owners` and Markdown), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run, and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests, because they judge what the whole build writes; so what a script judges — the workspaces' sources, its manifests — goes in `Everything`, or a change to it alone builds narrower and the script does not run): the
     gate builds and tests what a change affects through the solution's ProjectReference graph (the
     `Solution` itself, when its change only adds projects — their entries, configurations, nesting and new solution
     folders, `DotNetBuilder.AddedOnly` — seeds those projects instead of building it all, so a new kit builds itself and
