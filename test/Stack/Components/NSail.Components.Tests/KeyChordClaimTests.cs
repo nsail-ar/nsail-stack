@@ -145,8 +145,8 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Equal(NsKeys.Palette, Claim(host, MapBox));
     }
 
-    // The key is DRAWN inside a search box, which is the one control that paints one: it has no
-    // word to hover and therefore no bubble to carry it. Not in the placeholder — a placeholder
+    // The key is DRAWN inside a search box, at its trailing edge: it has no word to hover and
+    // therefore no bubble to carry it. Not in the placeholder — a placeholder
     // is an input's name fallback, so a key written there would land in the accessible name
     // (nsail#2259's shape one layer up) — and not part of the input at all, which is what
     // aria-hidden says.
@@ -361,6 +361,21 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Contains(".ns-chord::after {\n    content: attr(data-key);", css, StringComparison.Ordinal);
         Assert.Contains(".ns-mac .ns-chord[data-key-mac]::after {\n    content: attr(data-key-mac);", css, StringComparison.Ordinal);
         Assert.Contains("classList.toggle(\"ns-mac\", mac)", ReadKeyboardLayer(), StringComparison.Ordinal);
+    }
+
+    // A cap the label's ellipsis took is a key the face no longer shows, but the word in front of
+    // it still reads whole: the bubble would repeat it. So an overflowing span opens the bubble
+    // only where the cut reached the word -- its end plus the "…" past the span's content box.
+    // Where the browser lays that out is its question; that the gate asks it is this one's.
+    [Fact]
+    public void AKeyCapTheEllipsisTook_OpensNoBubbleOverAWholeWord()
+    {
+        var layer = ReadKeyboardLayer().Replace("\r\n", "\n", StringComparison.Ordinal);
+
+        Assert.Contains("label.scrollWidth > label.clientWidth && wordCut(label, cap)", layer, StringComparison.Ordinal);
+        Assert.Contains("word.setEndBefore(cap);", layer, StringComparison.Ordinal);
+        Assert.Contains("return spoken.right + dots > box.right", layer, StringComparison.Ordinal);
+        Assert.Contains("measureText(\"…\")", layer, StringComparison.Ordinal);
     }
 
     // THE FAILURE THIS SUITE WAS MISSING: a chord can be declared as a constant, published by a
