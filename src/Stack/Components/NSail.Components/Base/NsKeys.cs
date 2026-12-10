@@ -38,7 +38,7 @@ public static class NsKeys
     /// <summary>Closes the surface, or cancels on a page. A surface answers it itself — a routed
     /// overlay by NsCloseOnEscape, a hosted dialog by the vendor's own CloseOnEscapeKey and over
     /// unsaved changes by NsCloseOnEscape, which asks as the X does — so the close it draws
-    /// declares the chord for the badge and assistive technology and is never pressed by the
+    /// declares the chord for the key cap and assistive technology and is never pressed by the
     /// layer in ns.js. On a page, where no surface answers, the layer presses the control that
     /// declares it, once nothing open (a list, a menu, a dialog) answers the key first; a key
     /// that writes no character, so it answers from inside a box too.</summary>
@@ -96,7 +96,7 @@ public static class NsKeys
 
     // The same chord in the grammar aria-keyshortcuts is read with: the modifier's full name
     // and the key's own, which is what a screen reader announces. Derived rather than declared
-    // beside each constant above, so the badge, the dispatch and the announcement cannot drift
+    // beside each constant above, so the key cap, the dispatch and the announcement cannot drift
     // into naming three different keys.
     static string Spelled(string chord)
     {

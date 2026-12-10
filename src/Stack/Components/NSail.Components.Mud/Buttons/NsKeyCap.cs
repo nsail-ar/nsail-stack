@@ -7,6 +7,8 @@ namespace NSail.Components;
 
 /// <summary>The key cap a worded button draws after its word: the chord it answers, on its face
 /// (ns-mud.css, THE KEY CAP).</summary>
+// A helper and not a .razor component: a component's generated class is public, so the cap would
+// become a piece a product can place on its own, and it belongs to the faces that draw it.
 static class NsKeyCap
 {
     const string Modifier = "Ctrl+";

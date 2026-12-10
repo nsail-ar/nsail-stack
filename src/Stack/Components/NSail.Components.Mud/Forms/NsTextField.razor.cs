@@ -72,7 +72,7 @@ public partial class NsTextField
     [Parameter]
     public bool ShrinkLabel { get; set; }
 
-    /// <summary>The key that commits what was typed, drawn as a key cap at the box's trailing
+    /// <summary>The key that commits what was typed, drawn as a key mark at the box's trailing
     /// edge while it is empty ("Enter" on a box a reader or a person ends with Enter). A reminder,
     /// not a claim: the field answers the key through OnCommit whether or not it is drawn.</summary>
     [Parameter]
@@ -90,7 +90,7 @@ public partial class NsTextField
 
     /// <summary>The caller's read is out — a scan box's search, say. Once it has been out as
     /// long as a lookup waits, the box's end shows the house's one spinner, the lookup's own, in
-    /// place of the <see cref="KeyHint"/> cap or a <see cref="Suffix"/>, and beside a
+    /// place of the <see cref="KeyHint"/> mark or a <see cref="Suffix"/>, and beside a
     /// <see cref="Camera"/> or <see cref="Copy"/> button, never over it. A read that ends sooner
     /// draws nothing.</summary>
     [Parameter]

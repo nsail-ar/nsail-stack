@@ -653,12 +653,12 @@ purpose**: what it hosts is a routed page composing `NsPanel` (cases).
 
 ### The window, where the window is what is being asked about
 
-The exception the rule above allows, and its whole extent: **whether the nav drawer is docked or
-behind the hamburger is a window fact** (`MudDrawer`'s `Breakpoint.Md`, `NsMainLayout`), so
-anything that trades places with the drawer flips on that same edge and on no other — chrome that
-stands in for it while it is hidden (the title row's hamburger), and content that moves *into* it while
-it is (the guide's index rail). Two helpers say it, and a window decision is written with them or
-it is not written:
+The rule above allows two window edges and no others: the drawer's, here, and the phone line
+(below). **Whether the nav drawer is docked or behind the hamburger is a window fact**
+(`MudDrawer`'s `Breakpoint.Md`, `NsMainLayout`), so anything that trades places with the drawer
+flips on that same edge and on no other — chrome that stands in for it while it is hidden (the
+title row's hamburger), and content that moves *into* it while it is (the guide's index rail). Two
+helpers say it, and a decision on the drawer's edge is written with them or it is not written:
 
 | Helper | Class pair | Reads |
 |---|---|---|
@@ -682,8 +682,10 @@ page's list keeps its columns (cases).
 
 **The phone line is the other window edge, and it asks about the device, not a box**: below
 MudBlazor's own `sm` (`max-width: 599.98px`) a surface takes its phone form — a dialog goes full
-screen, the dashboard grid one column — and a worded button drops its key cap, which is written
-with the coarse pointer in one query because both say "no keyboard here". A container query would
-be the wrong measure for the cap: a small dialog's hero on a desktop would lose a key its keyboard
-can press, and a box too narrow for word and key already cuts the key first (the label's
-ellipsis), never the word (cases).
+screen, the dashboard grid one column — and a worded button drops its key cap. These are
+stylesheet rules on the vendor's number, not the helpers' class pairs: each restyles a surface the
+vendor or a rider draws rather than swapping a slot's two faces, and the cap's rule shares one
+query with the coarse pointer, which no helper reads, because both say "no keyboard here". A
+container query would be the wrong measure for the cap: a small dialog's hero on a desktop would
+lose a key its keyboard can press, and a box too narrow for word and key cuts the key first (the
+label's ellipsis); only once the word itself is cut does the whisper open (cases).

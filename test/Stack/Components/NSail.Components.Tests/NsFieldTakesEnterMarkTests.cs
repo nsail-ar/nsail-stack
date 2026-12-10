@@ -59,7 +59,7 @@ public sealed class NsFieldTakesEnterMarkTests : BunitContext, IAsyncLifetime
         Assert.Equal("true", cut.Find("input").GetAttribute("data-ns-commits"));
     }
 
-    /// <summary>A box that names its commit key draws it as a key cap while empty, aria-hidden and
+    /// <summary>A box that names its commit key draws it as a key mark while empty, aria-hidden and
     /// out of the placeholder; typed text takes the room back.</summary>
     [Fact]
     public void ABoxWithAKeyHint_DrawsTheKeyWhileEmpty()

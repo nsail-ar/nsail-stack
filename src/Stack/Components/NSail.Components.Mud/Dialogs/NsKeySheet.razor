@@ -43,9 +43,9 @@
                 {
                     <div class="ns-sheet-row">
                         <dt class="ns-sheet-act">@claim.Act</dt>
-                        @* A key per node, which is what kbd is for — and this is the one place a
-                           key is DRAWN at all: on a control it is the hover bubble and never a
-                           badge, because the control already says its own word. *@
+                        @* A key per node, which is what kbd is for, and written as text: here
+                           the key is the subject, where a button's key cap is a reminder after
+                           its own word (NsKeyCap) and paints its key so the word stays the text. *@
                         <dd class="ns-sheet-keys">
                             @foreach (var key in claim.Keys.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                             {

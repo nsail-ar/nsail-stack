@@ -5614,14 +5614,14 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* A box that also draws the camera button (NsTextField.Camera) ends on the adornment, so the key
-   cap sits beside it, inside the input's own edge, never over the button. */
+   mark sits beside it, inside the input's own edge, never over the button. */
 .ns-search-box.ns-search-scans .ns-search-key {
     right: 48px;
 }
 
-/* A caller's read out (NsTextField.Reading) puts the house spinner where the key cap stands, in
+/* A caller's read out (NsTextField.Reading) puts the house spinner where the key mark stands, in
    the ink every house spinner wears; NsIcons.Progress turns itself (.ns-spin). Drawn on the box
-   and passive, like the cap: the vendor's end slot is a button, and a spinner answers no press.
+   and passive, like the mark: the vendor's end slot is a button, and a spinner answers no press.
    Where that slot holds the camera or the copy button, the spinner stands beside it. The input
    gives up the spinner's room, so typed text ends before it. */
 .ns-search-busy {
@@ -5695,9 +5695,9 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* THE "?" SHEET (NsKeySheet), hosted as an ordinary dialog: the keys that are claimed on the
-   screen behind it, grouped by where the claiming control stands. The one place a key is DRAWN
-   as a key — kbd, which is what the element is for — because here the key is the subject and
-   not a reminder riding something else's word. */
+   screen behind it, grouped by where the claiming control stands. Each key is a kbd, which is
+   what the element is for, set in the page's own type: here the key is the subject and not a
+   reminder riding something else's word, which is what THE KEY CAP is. */
 .ns-sheet-group + .ns-sheet-group {
     margin-top: 20px;
 }

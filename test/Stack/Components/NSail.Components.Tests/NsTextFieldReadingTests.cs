@@ -11,7 +11,7 @@ namespace NSail.Components.Tests;
 
 /// <summary>A scan box built on the text field says its caller's search is out the way a lookup
 /// does: once the read has been out as long as a lookup waits, the house's one spinner stands at
-/// the box's end, a passive mark in the key cap's place, beside a camera or copy button and never
+/// the box's end, a passive mark in the key mark's place, beside a camera or copy button and never
 /// over it; when the read ends the end is what it was. A read that ends sooner never shows it.</summary>
 public sealed class NsTextFieldReadingTests : BunitContext, IAsyncLifetime
 {
