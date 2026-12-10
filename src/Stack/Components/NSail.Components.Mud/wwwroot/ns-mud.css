@@ -1586,6 +1586,39 @@
     flex: 1 1 0;
 }
 
+/* A chip on a line of its own (NsChip OwnLine) is held in a box that is that line: a flex
+   item with a full basis, the chip pushed to its end and hugging its text. In the brand row
+   the row wraps for it, the box lifts the half-row cap the rules above set on the chip's side
+   of the row, and the name's box keeps the stretched chip's zero basis, so a long name wraps
+   above the chip beside the logo and never squeezes it. These rules follow the cap for the
+   stretched chip's reason. */
+.ns-chip-line {
+    display: flex;
+    justify-content: flex-end;
+    flex: 0 0 100%;
+    min-width: 0;
+}
+
+.ns-nav-brand .ns-chip-line .ns-chip-ellipsis.mud-chip {
+    max-width: 100%;
+}
+
+.ns-nav-brand:has(.ns-chip-line),
+.ns-nav-brand :has(.ns-chip-line) {
+    flex-wrap: wrap;
+}
+
+.ns-nav-brand :has(.ns-chip-line),
+.ns-nav-brand .ns-chip-line {
+    max-width: none;
+    flex-basis: 100%;
+}
+
+.ns-nav-brand:has(.ns-chip-line) > :not(:has(.ns-chip-line), .ns-chip-line, img, svg, .ns-remote-image),
+.ns-nav-brand :has(.ns-chip-line) > :not(:has(.ns-chip-line), .ns-chip-line, img, svg, .ns-remote-image) {
+    flex: 1 1 0;
+}
+
 /* The rail: the brand's OWN chrome, in both scales. With no app bar
    above it the rail is the only chrome on screen — the piece the eye reads the install's
    colour off, and its Header (the brand block) and Footer (the session chip) are the two
@@ -2951,6 +2984,45 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 .ns-status-error {
     --ns-status-color: color-mix(in srgb, var(--mud-palette-error) 65%, var(--mud-palette-text-primary));
+}
+
+/* NsChip Severity's soft tint is a tonal chip: the state's leaned ink above, on a ground of its
+   own — the raw severity at BrandTone.RowWashPointed over the surface, the deepest ground a
+   status word is already graded on (BrandThemeContrastTests) — and a thin outline of its hue.
+   The ground is opaque, so a chip reads the same on a card, the canvas or a rail of any
+   colour, and a pointer over a linked chip moves only its outline: a deeper ground would be
+   one the ink was never graded on. The vendor's own text tint mixes against transparent and
+   paints the raw severity as the word, which in light Warning is mustard on cream. */
+.mud-chip.mud-chip-text.ns-chip-tone {
+    color: var(--ns-status-color);
+    background-color: color-mix(in srgb, var(--ns-chip-hue) 10%, var(--mud-palette-surface));
+    border: 1px solid color-mix(in srgb, var(--ns-chip-hue) 50%, var(--mud-palette-surface));
+}
+
+.mud-chip.mud-chip-text.ns-chip-tone.mud-clickable:hover:not(.mud-disabled),
+.mud-chip.mud-chip-text.ns-chip-tone.mud-clickable:focus-visible:not(.mud-disabled) {
+    background-color: color-mix(in srgb, var(--ns-chip-hue) 10%, var(--mud-palette-surface));
+    border-color: var(--ns-status-color);
+}
+
+.mud-chip.ns-chip-tone.ns-status-info {
+    --ns-chip-hue: var(--mud-palette-info);
+}
+
+.mud-chip.ns-chip-tone.ns-status-success {
+    --ns-chip-hue: var(--mud-palette-success);
+}
+
+.mud-chip.ns-chip-tone.ns-status-warning {
+    --ns-chip-hue: var(--mud-palette-warning);
+}
+
+.mud-chip.ns-chip-tone.ns-status-error {
+    --ns-chip-hue: var(--mud-palette-error);
+}
+
+.mud-chip.ns-chip-tone .mud-icon-root {
+    color: inherit;
 }
 
 /* NsInfoPanel: loose facts on one surface. The raised rung (BackgroundGray carries
@@ -5034,15 +5106,19 @@ div.mud-input-slot.mud-input-root::placeholder {
     display: none;
 }
 
+/* The scroll edge says "there is more" and no louder: a faint band, read as depth rather than
+   as a line. The covers ride the content (local) and hide the shadows (scroll) at rest, so the
+   four bands are one size — a cover shorter than its shadow leaves a stripe on a panel that is
+   not scrolled. */
 .ns-scroll-shadow {
     background:
         linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) local,
         linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) 0 100% local,
-        linear-gradient(rgba(0, 0, 0, .22), transparent) scroll,
-        linear-gradient(transparent, rgba(0, 0, 0, .22)) 0 100% scroll;
+        linear-gradient(rgba(0, 0, 0, .09), transparent) scroll,
+        linear-gradient(transparent, rgba(0, 0, 0, .09)) 0 100% scroll;
     background-repeat: no-repeat;
     background-color: var(--ns-panel-surface);
-    background-size: 100% 20px, 100% 20px, 100% 20px, 100% 20px;
+    background-size: 100% 12px, 100% 12px, 100% 12px, 100% 12px;
     background-attachment: local, local, scroll, scroll;
 
     /* A stacked table row wide enough to overflow scrolled with TWO bars, not one. NsPanel's

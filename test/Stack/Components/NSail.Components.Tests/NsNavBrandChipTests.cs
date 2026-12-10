@@ -107,6 +107,39 @@ public sealed class NsNavBrandChipTests : BunitContext
             "the stretch rules tie the half-row cap in specificity and must follow it");
     }
 
+    /// <summary>nsail#5472 AC3: a chip on its own line is held in a box that is the line, and
+    /// a plain chip keeps no box of its own.</summary>
+    [Fact]
+    public void AChipOnItsOwnLineIsHeldInTheLinesBoxAndAPlainOneIsNot()
+    {
+        var own = Render<NsChip>(p => p.Add(x => x.Text, "Modo prueba").Add(x => x.OwnLine, true));
+        var plain = Render<NsChip>(p => p.Add(x => x.Text, "Modo prueba"));
+
+        Assert.NotNull(own.Find(".ns-chip-line .mud-chip"));
+        Assert.DoesNotContain("ns-chip-stretch", own.Find(".mud-chip").ClassList);
+        Assert.Empty(plain.FindAll(".ns-chip-line"));
+    }
+
+    /// <summary>nsail#5472 AC3: the line's box takes the row's full basis and ends the chip on
+    /// the right line at its natural width; in the brand row the row wraps for it, the box lifts
+    /// the half-row cap after it is set, and the name's box beside the logo wraps above it.</summary>
+    [Fact]
+    public void AChipOnItsOwnLineEndsTheBrandRowsSecondLineAtItsNaturalWidth()
+    {
+        var css = Uncommented(HouseStylesheet.Read());
+
+        Assert.Matches(@"(?:^|\})\s*\.ns-chip-line\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*flex-end;[^}]*flex:\s*0 0 100%;", css);
+        Assert.DoesNotMatch(@"\.ns-chip-line[^{}]*\.mud-chip\s*\{[^}]*(?<!max-)width:\s*100%", css);
+        Assert.Matches(@"\.ns-nav-brand \.ns-chip-line \.ns-chip-ellipsis\.mud-chip\s*\{[^}]*max-width:\s*100%;", css);
+        Assert.Matches(@"\.ns-nav-brand:has\(\.ns-chip-line\),\s*\.ns-nav-brand :has\(\.ns-chip-line\)\s*\{[^}]*flex-wrap:\s*wrap;", css);
+        Assert.Matches(@"\.ns-nav-brand :has\(\.ns-chip-line\),\s*\.ns-nav-brand \.ns-chip-line\s*\{[^}]*max-width:\s*none;[^}]*flex-basis:\s*100%;", css);
+        Assert.Matches(@"\.ns-nav-brand:has\(\.ns-chip-line\) > :not\([^{]*\.ns-remote-image\),\s*\.ns-nav-brand :has\(\.ns-chip-line\) > :not\([^{]*\.ns-remote-image\)\s*\{[^}]*flex:\s*1 1 0;", css);
+        Assert.True(
+            css.IndexOf(".ns-nav-brand :has(.ns-chip-line),\n.ns-nav-brand .ns-chip-line {", StringComparison.Ordinal)
+            > css.IndexOf(".ns-nav-brand * ~ :has(.ns-chip-ellipsis)", StringComparison.Ordinal),
+            "the line's rules tie the half-row cap in specificity and must follow it");
+    }
+
     [Fact]
     public void AClosableChipsCloseButtonSitsOutsideTheLabel()
     {
