@@ -55,7 +55,8 @@ public static class BrandTone
     /// background with its own neutral tint, which on a washed row blanks the condition channel
     /// on the one row being read; the stylesheet hands the vendor's own
     /// <c>--mud-palette-table-hover</c> variable this value per washed row instead, so the wash
-    /// deepens in its own tone rather than being painted over.</summary>
+    /// deepens in its own tone rather than being painted over. It is also the ground of NsChip's
+    /// tonal tint, so moving it moves every tinted chip's floor too.</summary>
     public const double RowWashPointed = 0.10;
 
     /// <summary>The most OKLCH chroma a SURFACE rung — canvas, card, raised sheet, line — borrows
