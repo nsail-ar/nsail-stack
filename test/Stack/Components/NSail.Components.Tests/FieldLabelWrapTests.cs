@@ -66,6 +66,18 @@ public sealed class FieldLabelWrapTests
     }
 
     [Fact]
+    public void TheOutlinedBoxFillsItsFieldByAKeywordNeverAPercentage()
+    {
+        var container = Body(Css(), Container);
+
+        Assert.DoesNotMatch(@"width:\s*[\d.]+%", container);
+        Assert.Matches(@"width:\s*stretch;", container);
+        Assert.Matches(@"width:\s*-webkit-fill-available;", container);
+        Assert.Matches(@"table-layout:\s*fixed;", container);
+        Assert.Matches(@"border-spacing:\s*0;", container);
+    }
+
+    [Fact]
     public void TheWrapSetsNothingAFittingLabelReads()
     {
         var css = Css();
