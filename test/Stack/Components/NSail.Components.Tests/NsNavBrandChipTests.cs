@@ -13,7 +13,8 @@ namespace NSail.Components.Tests;
 /// <summary>A chip in the drawer's brand row keeps its natural width up to half the brand row
 /// itself, not half of whatever box a product's Brand wraps around it, its painted edge — not the
 /// vendor's margin — sits on the header's right line, and the name beside it takes the rest and
-/// wraps; a stretched chip spans the row on a line of its own.</summary>
+/// wraps; a stretched chip spans the row on a line of its own, and a chip on its own line ends it
+/// at its natural width.</summary>
 public sealed class NsNavBrandChipTests : BunitContext
 {
     public NsNavBrandChipTests()
@@ -49,18 +50,28 @@ public sealed class NsNavBrandChipTests : BunitContext
         Assert.DoesNotMatch(@"box-sizing", brand);
     }
 
-    /// <summary>Every NsChip wears the ellipsis, so only the brand row's rule, or the stretched
-    /// chip's own, may move a chip's size or margin.</summary>
+    /// <summary>Every NsChip wears the ellipsis, so a rule that moves a chip's size or margin is
+    /// scoped to one of four places: the brand row, the stretched chip, the box of a chip on its
+    /// own line, or a table's cell.</summary>
     [Fact]
-    public void OnlyTheBrandRowMovesAChipsWidthOrMargin()
+    public void OnlyAScopedRuleMovesAChipsWidthOrMargin()
     {
-        var rules = Regex.Matches(Uncommented(HouseStylesheet.Read()), @"(?<selectors>[^{}]*\.ns-chip-(?:ellipsis|stretch)\.mud-chip[^{}]*)\{(?<body>[^}]*)\}");
+        var rules = Regex.Matches(Uncommented(HouseStylesheet.Read()), @"(?<selectors>[^{}]*\.mud-chip(?![-\w])[^{}]*)\{(?<body>[^}]*)\}");
+
+        Assert.NotEmpty(rules);
 
         foreach (Match rule in rules)
         {
-            if (Regex.IsMatch(rule.Groups["body"].Value, @"max-width|margin"))
+            if (!Regex.IsMatch(rule.Groups["body"].Value, @"max-width|(?<![-\w])width|margin"))
             {
-                Assert.Matches(@"\.ns-nav-brand |\.ns-chip-stretch", rule.Groups["selectors"].Value);
+                continue;
+            }
+
+            foreach (var selector in rule.Groups["selectors"].Value.Split(','))
+            {
+                Assert.Matches(
+                    @"^\s*(?:\.ns-nav-brand |\.ns-chip-stretch\.mud-chip|\.ns-chip-line \.mud-chip|\.ns-table \.mud-table-cell \.mud-chip)",
+                    selector);
             }
         }
     }

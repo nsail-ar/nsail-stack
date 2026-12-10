@@ -71,7 +71,7 @@ public sealed class NsChipTests : BunitContext
     public void The_stylesheet_paints_the_tonal_chip_on_a_graded_ground()
     {
         var css = ReadStylesheet().ReplaceLineEndings("\n");
-        var pointed = (BrandTone.RowWashPointed * 100).ToString(CultureInfo.InvariantCulture);
+        var pointed = Math.Round(BrandTone.RowWashPointed * 100, 4).ToString(CultureInfo.InvariantCulture);
 
         Assert.Matches(
             @"\.mud-chip\.mud-chip-text\.ns-chip-tone\s*\{[^}]*color:\s*var\(--ns-status-color\);"
@@ -87,6 +87,20 @@ public sealed class NsChipTests : BunitContext
         {
             Assert.Contains($".mud-chip.ns-chip-tone.ns-status-{severity} {{\n    --ns-chip-hue: var(--mud-palette-{severity});\n}}", css);
         }
+    }
+
+    /// <summary>nsail#5472 AC2: the tonal chip's pointer and focus rules hang off the vendor's
+    /// mark of a chip that acts, so a linked chip must wear it.</summary>
+    [Fact]
+    public void A_linked_tinted_chip_wears_the_mark_its_pointer_rule_reads()
+    {
+        var linked = Render<NsChip>(p => p
+            .Add(c => c.Text, "Modo prueba")
+            .Add(c => c.Severity, NsSeverity.Warning)
+            .Add(c => c.Href, "/settings/test-mode")).Find(".mud-chip");
+
+        Assert.Contains("ns-chip-tone", linked.ClassList);
+        Assert.Contains("mud-clickable", linked.ClassList);
     }
 
     [Fact]
