@@ -770,6 +770,15 @@
         return null;
     }
 
+    // A Mac presses Ctrl's chords with Cmd (chordOf), so a key cap there reads ⌘: the cap writes
+    // both spellings and the stylesheet keeps the one this class names (ns-mud.css, THE KEY CAP).
+    const agent = navigator.userAgentData;
+    const mac = agent && typeof agent.platform === "string"
+        ? agent.platform === "macOS"
+        : /^Mac/.test(navigator.platform || "");
+
+    document.documentElement.classList.toggle("ns-mac", mac);
+
     // WCAG 2.1.4: a chord that IS a character must not act while the person is typing, or "/"
     // and "?" are characters they can never write. role=combobox covers the search box of a lookup, which is
     // a text field the browser does not type-check as one.
@@ -1252,6 +1261,13 @@
             return true;
 
         const shown = (el.innerText || "").replace(/\s+/g, " ").trim();
+        const cap = el.querySelector(".ns-chord");
+
+        // A key cap on the face already says the "(Chord)" the bubble would add, so the word in
+        // front of it is all there is left to compare. Its key is painted content, which
+        // innerText never reports.
+        if (cap && cap.getClientRects().length > 0)
+            return shown.toLocaleLowerCase() !== actOf(el).toLocaleLowerCase();
 
         return shown.toLocaleLowerCase() !== text.toLocaleLowerCase();
     }

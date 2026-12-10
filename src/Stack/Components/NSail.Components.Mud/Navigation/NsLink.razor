@@ -146,7 +146,7 @@ else
                data-ns-probe="@Probe"
                data-ns-keys="@ClaimedKeys"
                aria-keyshortcuts="@AnnouncedKeys">
-        <span class="@LabelClasses">@(Wordless ? null : Label)</span>
+        <span class="@LabelClasses">@(Wordless ? null : Label)@(Wordless ? null : NsKeyCap.Draw(Chord))</span>
     </MudButton>
 }
     </text>;

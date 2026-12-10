@@ -43,7 +43,10 @@
                    OnClick="@(_ => HandleClick())"
                    Class="@GetClasses()"
                    UserAttributes="_ariaAttributes">
-            <span class="@LabelClasses">@(Wordless ? null : Label)</span>
+            @* The key cap rides inside the label's span, so whatever takes the word away (a
+               collapse, the footer's ladder) takes the key with it; a wordless face keeps its
+               chord in the whisper alone. *@
+            <span class="@LabelClasses">@(Wordless ? null : Label)@(Wordless ? null : NsKeyCap.Draw(Chord))</span>
         </MudButton>
     }
 </CascadingValue>

@@ -7,8 +7,8 @@
 
 @* Every control that claims a chord, on one overlay surface: the form's hero, the quiet submit
    of a filter beside it, both faces of the close, a chromed button claiming one of its own, the
-   page's search box, the app map's box in the drawer and a door claiming the edit key. A NAMED
-   surface, because NsClose removes itself on the main one. *@
+   page's search box, the app map's box in the drawer and a door claiming the edit key on each
+   face a link has. A NAMED surface, because NsClose removes itself on the main one. *@
 <CascadingValue Value="RouteTable">
     <NsSurfaceContext Name="Surfaces.Aside" Close="Nothing" Context="surface">
         <NsForm TModel="SubmitTrackingModel" Model="Model" OnSubmit="HandleSubmit" Untracked="Untracked">
@@ -22,6 +22,7 @@
             <NsButton Icon="@NsIcons.Close" Breakpoint="NsBreakpoint.Never" Label="Dismiss" Chord="@NsKeys.Close" Class="square" />
             <NsLink Href="/chords/edit" Label="Editar" Icon="@NsIcons.Edit" Chord="@NsKeys.Edit" Class="door" />
             <NsLink Href="/chords/edit" Label="Editar" Icon="@NsIcons.Edit" Breakpoint="NsBreakpoint.Never" Chord="@NsKeys.Edit" Class="glyphdoor" />
+            <NsLink Href="/chords/edit" As="NsAs.Default" Label="Editar" Chord="@NsKeys.Edit" Class="boxdoor" />
             <NsLink Href="/chords/elsewhere" Label="Ir" Class="plain" />
         </NsForm>
         @* The app's own map, which stands in the drawer and not in the page's form: its box is

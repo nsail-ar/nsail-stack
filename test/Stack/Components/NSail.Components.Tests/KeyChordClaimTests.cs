@@ -241,10 +241,9 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
     const string MapBox = ".ns-nav-drawer input[data-ns-keys]";
     const string PageBox = "form input[data-ns-keys]";
 
-    // The ruling on nsail#2207 (2026-10-14): the chord is the control's TOOLTIP, never a drawn
-    // badge. The tooltip's text rides data-ns-whisper, built from the word and the claim's FIRST
-    // chord — a reminder on the way past is one key. Every worded face wears one: the hero, the
-    // footer's Cancelar and a chromed button claiming a chord of its own.
+    // The tooltip's text rides data-ns-whisper, built from the word and the claim's FIRST chord —
+    // a reminder on the way past is one key. Every worded face wears one: the hero, the footer's
+    // Cancelar and a chromed button claiming a chord of its own.
     [Fact]
     public void EveryWordedFace_WhispersItsWordAndTheFirstChordItClaims()
     {
@@ -255,12 +254,11 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Equal("Shortcuts (?)", Whispered(host, "button.sheet"));
     }
 
-    // THE REGRESSION THE BADGE CAUSED (nsail#2259), unrepresentable rather than merely fixed: a
-    // decoration drawn ON the control joins its ACCESSIBLE NAME, which folds in generated
-    // content a ::after on the control itself would add, UNLESS aria-label is there to outrank
-    // it — so a hero worded "Guardar" answered to "Guardar Ctrl+Enter" once. The bubble is drawn
-    // on no control at all now (nsail#2540) and its text rides a SEPARATE attribute
-    // (data-ns-whisper above) that no name computation reads: the name stays the word.
+    // THE REGRESSION A BADGE CAUSED (nsail#2259): a decoration drawn ON the control joins its
+    // ACCESSIBLE NAME, which folds in generated content, UNLESS aria-label is there to outrank it
+    // — so a hero worded "Guardar" answered to "Guardar Ctrl+Enter" once. The whisper's text rides
+    // a SEPARATE attribute (data-ns-whisper above) that no name computation reads, and the key cap
+    // a worded face draws is aria-hidden and holds no text: the name and the words stay the word.
     [Fact]
     public void TheWhisperedChord_NeverJoinsTheButtonsNameOrItsWords()
     {
@@ -279,9 +277,47 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Equal("Common.Submit", AriaLabel(host, "button.hero"));
         Assert.Equal("Common.Close", AriaLabel(host, "button.cancel"));
 
-        // On the claim's own attribute and nowhere else: the control publishes what the layer
-        // dispatches on and what a reader announces, and draws no child node for either.
         Assert.Equal("Ctrl+Enter Ctrl+S", host.Find("button.hero").GetAttribute(NsKeys.Attribute));
+    }
+
+    // nsail#5473: a key a person has to hover for is a key they do not remember, so every worded
+    // face draws the first chord it claims after its word — inside the label's span, which is
+    // what takes the key away with the word wherever a collapse does. The key is attributes the
+    // stylesheet paints, never text, and a Ctrl chord carries the ⌘ a Mac presses it with.
+    [Theory]
+    [InlineData("button.hero", "Ctrl+Enter", "⌘Enter")]
+    [InlineData("button.cancel", "Esc", null)]
+    [InlineData("button.sheet", "?", null)]
+    [InlineData(".boxdoor", "F2", null)]
+    public void EveryWordedFace_DrawsTheFirstChordItClaimsAfterItsWord(string css, string key, string? mac)
+    {
+        var host = Mount();
+
+        var cap = host.Find($"{css} .ns-button-label > kbd.ns-chord");
+
+        Assert.Equal(key, cap.GetAttribute("data-key"));
+        Assert.Equal(mac, cap.GetAttribute("data-key-mac"));
+        Assert.Equal("true", cap.GetAttribute("aria-hidden"));
+        Assert.Empty(cap.TextContent);
+    }
+
+    [Fact]
+    public void AControlClaimingNothing_DrawsNoKeyCap()
+    {
+        var host = Mount();
+
+        Assert.Empty(host.FindAll("button.filter kbd"));
+        Assert.Empty(host.FindAll(".plain kbd"));
+    }
+
+    // A worded anchor is a link in a sentence's ink, not a button's face: its chord stays in its
+    // whisper, as a glyph's does.
+    [Fact]
+    public void AWordedAnchor_KeepsItsChordInTheWhisper()
+    {
+        var host = Mount();
+
+        Assert.Empty(host.FindAll("a.door kbd"));
     }
 
     // Both shapes with no word claim the chord like any other control — the layer and a screen
@@ -297,6 +333,7 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         var glyph = host.Find(css);
 
         Assert.Equal(NsKeys.Close, glyph.GetAttribute(NsKeys.Attribute));
+        Assert.Equal("Dismiss (Esc)", Whispered(host, "button.square"));
         Assert.Empty(glyph.QuerySelectorAll("kbd"));
     }
 
@@ -311,18 +348,19 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Null(Whispered(host, "button.filter"));
     }
 
-    // No control with a WORD draws its chord as a node any more (nsail#2272): a word and a badge
-    // beside it were one mechanism read twice, and the stylesheet is where the badge could come
-    // back by accident. The search box's own mark is the exception the rule names — a box has no
-    // word to hover — and it is its own rule, not the retired one.
+    // The cap is drawn where there is a keyboard to press it with — a fine pointer, from the phone
+    // line up — and its key is painted from the attribute, in the Mac's spelling where ns.js marks
+    // one. Where it is painted is a browser's question; that the rule says so is this one's.
     [Fact]
-    public void TheStylesheet_CarriesNoBadgeRuleAndRidesTheWhisperInstead()
+    public void TheKeyCap_IsPaintedOnlyForAFinePointerFromThePhoneLineUp()
     {
-        var css = ReadStylesheet();
+        var css = ReadStylesheet().Replace("\r\n", "\n", StringComparison.Ordinal);
 
-        Assert.DoesNotContain(".ns-key", css, StringComparison.Ordinal);
-        Assert.Contains(".ns-whisper", css, StringComparison.Ordinal);
-        Assert.Contains(".ns-search-key", css, StringComparison.Ordinal);
+        Assert.Contains(".ns-chord {\n    display: none;", css, StringComparison.Ordinal);
+        Assert.Contains("@media (pointer: fine) and (min-width: 600px) {\n    .ns-chord {\n        display: inline-block;", css, StringComparison.Ordinal);
+        Assert.Contains(".ns-chord::after {\n    content: attr(data-key);", css, StringComparison.Ordinal);
+        Assert.Contains(".ns-mac .ns-chord[data-key-mac]::after {\n    content: attr(data-key-mac);", css, StringComparison.Ordinal);
+        Assert.Contains("classList.toggle(\"ns-mac\", mac)", ReadKeyboardLayer(), StringComparison.Ordinal);
     }
 
     // THE FAILURE THIS SUITE WAS MISSING: a chord can be declared as a constant, published by a

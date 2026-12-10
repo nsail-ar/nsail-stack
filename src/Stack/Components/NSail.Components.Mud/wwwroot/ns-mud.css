@@ -5381,12 +5381,11 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 /* ===========================================================================================
    THE KEYBOARD: the link that is only on screen while it has focus, a ring
-   wherever the cursor can land, the key a search box shows inside itself, and the sheet "?"
-   opens. The chord a control with a WORD answers is shown on its tooltip (THE WHISPER above,
-   whose text is the name and the key together) and never drawn beside the word — a hint and
-   the word's own hover bubble are one mechanism, not two; a box has
-   no word to hover and no bubble to carry one, which is the whole reason it is the one control
-   that paints its key.
+   wherever the cursor can land, the key a search box shows inside itself, the key cap a worded
+   button draws after its word, and the sheet "?" opens. A key a person has to hover for is a
+   key they do not remember, so a chord is painted on the control that answers it wherever
+   there is a keyboard to press it with; a glyph-only face has no room for one and keeps it in
+   its whisper (THE WHISPER above).
    The chords themselves are declared on the controls and dispatched in ns.js — nothing about
    which key does what is written here.
    =========================================================================================== */
@@ -5534,9 +5533,47 @@ div.mud-input-slot.mud-input-root::placeholder {
     text-overflow: ellipsis;
 }
 
-/* THE KEY A SEARCH BOX ANSWERS, drawn inside the box at its trailing edge (NsSearchField) —
-   the one place in the house a chord is painted on the control itself, because a box has no
-   word to hover and no bubble to carry it. The wrapper is the field's own box, so the mark is
+/* THE KEY CAP: the chord a worded button answers, after its word and inside its label's span
+   (NsKeyCap), so whatever takes the word away takes the key with it and a cramped button cuts
+   the key before the word. The button's own ink at a smaller size, framed by a line of the same
+   ink, so it reads on a filled, an outlined and a text face alike; its own case and font, never
+   the vendor's uppercase or kbd's monospace. Drawn only for a fine pointer from the phone line
+   up: a finger has no keyboard to press it with, and a phone's button has no width to spare.
+   The key is painted from the cap's attributes, never written as text, so the button's text
+   stays its word to anything that reads it; aria-hidden, so the name does too. */
+.ns-chord {
+    display: none;
+    margin-inline-start: .5em;
+    padding: 0 .35em;
+    border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+    border-radius: 4px;
+    color: inherit;
+    font: inherit;
+    font-size: .75em;
+    line-height: 1.5;
+    letter-spacing: normal;
+    text-transform: none;
+    white-space: nowrap;
+}
+
+@media (pointer: fine) and (min-width: 600px) {
+    .ns-chord {
+        display: inline-block;
+    }
+}
+
+.ns-chord::after {
+    content: attr(data-key);
+}
+
+/* A chord opening with Ctrl carries the Mac's spelling beside it, and ns.js marks a Mac on the
+   root, where the same chord is pressed with ⌘. */
+.ns-mac .ns-chord[data-key-mac]::after {
+    content: attr(data-key-mac);
+}
+
+/* THE KEY A SEARCH BOX ANSWERS, drawn inside the box at its trailing edge (NsSearchField),
+   because a box has no word to hover and no bubble to carry it. The wrapper is the field's own box, so the mark is
    positioned against the input and not against whatever row the field stands in.
    Untouchable by the pointer: the hit area belongs to the input underneath, and a reminder is
    not a button. It is also drawn only while the box is empty (NsSearchField), which is what
