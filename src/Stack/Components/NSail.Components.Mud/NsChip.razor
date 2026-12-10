@@ -10,7 +10,21 @@
    a chip in a flex row keeps the row's own geometry. A note that only repeats the chip's text
    is never shown — that is ns.js's own rule and nothing here gates on it. data-ns-whisper-tap
    is what lets a touch tap open the note at once (ns.js, THE TAP), the chip's alone among the
-   controls that whisper; the bubble's link is the chip's own Href. *@
+   controls that whisper; the bubble's link is the chip's own Href. OwnLine is the one face
+   that does take a box: a line of a flex row is a box, and the chip has to hug its text at
+   that line's end. *@
+@if (OwnLine)
+{
+    <div class="ns-chip-line">@Chip</div>
+}
+else
+{
+    @Chip
+}
+
+@code {
+
+    RenderFragment Chip => @<text>
 @if (OnClose is null)
 {
     <MudChip T="string" Class="@GetClass()" Disabled="Disabled" Icon="@(Icon?.Markup)" Color="@GetColor()" Variant="@GetVariant()"
@@ -21,8 +35,7 @@ else
     <MudChip T="string" Class="@GetClass()" Disabled="Disabled" Icon="@(Icon?.Markup)" Color="@GetColor()" Variant="@GetVariant()"
              Size="@GetSize()" Href="@SafeHref" OnClose="Close" data-ns-whisper="@Tooltip" data-ns-whisper-tap="true" role="@GetRole()" aria-label="@GetName()"><span class="ns-chip-label">@Text</span></MudChip>
 }
-
-@code {
+</text>;
 
     [Parameter, EditorRequired]
     public string Text { get; set; } = string.Empty;
@@ -41,8 +54,9 @@ else
     [Parameter]
     public Action? OnClose { get; set; }
 
-    /// <summary>The state the chip names, worn as a soft tint of the severity's own color. Null
-    /// is the neutral chip every list value uses. Pair it with an Icon: the tint alone says
+    /// <summary>The state the chip names, worn as a soft tint of the severity's own color: a
+    /// pale ground, the state's ink and a thin outline of its hue. Null is the neutral chip
+    /// every list value uses. Pair it with an Icon: the tint alone says
     /// nothing to someone who cannot see it.</summary>
     [Parameter]
     public NsSeverity? Severity { get; set; }
@@ -59,6 +73,11 @@ else
     /// row's full width.</summary>
     [Parameter]
     public bool Stretch { get; set; }
+
+    /// <summary>Puts the chip on a line of its own, at that line's end, sized to its text. In
+    /// the brand row that line is under the name, which wraps above it and never squeezes it.</summary>
+    [Parameter]
+    public bool OwnLine { get; set; }
 
     /// <summary>Makes the whole chip a link. The caller derives it from the route table, the
     /// way NsPageLink does; a chip never takes a literal address.</summary>
@@ -98,6 +117,7 @@ else
         return new NsClassBuilder()
             .Add("ns-chip-ellipsis")
             .Add("ns-chip-stretch", Stretch)
+            .Add($"ns-chip-tone {NsSeverityMapper.ToStatusClass(Severity)}", Severity is not null && !Solid)
             .ToString();
     }
 

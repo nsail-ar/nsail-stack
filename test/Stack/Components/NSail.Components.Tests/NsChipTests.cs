@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using NSail.Components.Tests.Fixtures;
+using NSail.Tones;
 
 namespace NSail.Components.Tests;
 
@@ -40,6 +42,65 @@ public sealed class NsChipTests : BunitContext
         Assert.Contains("mud-chip-text", cut.Markup);
         Assert.Contains("mud-chip-color-error", cut.Markup);
         Assert.DoesNotContain("mud-chip-filled", cut.Markup);
+    }
+
+    /// <summary>nsail#5472 AC2: the soft tint is tonal — it carries the state's status class, so
+    /// its ink is the leaned one a status word wears; the filled face and the neutral chip do not.</summary>
+    [Theory]
+    [InlineData(NsSeverity.Info, "ns-status-info")]
+    [InlineData(NsSeverity.Success, "ns-status-success")]
+    [InlineData(NsSeverity.Warning, "ns-status-warning")]
+    [InlineData(NsSeverity.Error, "ns-status-error")]
+    public void A_tinted_chip_wears_the_tone_of_its_severity(NsSeverity severity, string expected)
+    {
+        var tinted = Render<NsChip>(p => p.Add(c => c.Text, "Modo prueba").Add(c => c.Severity, severity)).Find(".mud-chip");
+        var solid = Render<NsChip>(p => p.Add(c => c.Text, "Modo prueba").Add(c => c.Severity, severity).Add(c => c.Solid, true)).Find(".mud-chip");
+        var neutral = Render<NsChip>(p => p.Add(c => c.Text, "Rol")).Find(".mud-chip");
+
+        Assert.Contains("ns-chip-tone", tinted.ClassList);
+        Assert.Contains(expected, tinted.ClassList);
+        Assert.DoesNotContain("ns-chip-tone", solid.ClassList);
+        Assert.DoesNotContain("ns-chip-tone", neutral.ClassList);
+    }
+
+    /// <summary>nsail#5472 AC2: the tonal chip's ink stands on a ground already graded for it —
+    /// the raw severity at BrandTone.RowWashPointed over the surface, which
+    /// BrandThemeContrastTests clears every status ink on — opaque, so the chip reads alike on
+    /// any ground, and outlined in its hue; each severity hands the chip its own hue.</summary>
+    [Fact]
+    public void The_stylesheet_paints_the_tonal_chip_on_a_graded_ground()
+    {
+        var css = ReadStylesheet().ReplaceLineEndings("\n");
+        var pointed = Math.Round(BrandTone.RowWashPointed * 100, 4).ToString(CultureInfo.InvariantCulture);
+
+        Assert.Matches(
+            @"\.mud-chip\.mud-chip-text\.ns-chip-tone\s*\{[^}]*color:\s*var\(--ns-status-color\);"
+            + $@"[^}}]*background-color:\s*color-mix\(in srgb, var\(--ns-chip-hue\) {pointed}%, var\(--mud-palette-surface\)\);"
+            + @"[^}]*border:\s*1px solid color-mix\(in srgb, var\(--ns-chip-hue\) \d+%, var\(--mud-palette-surface\)\);",
+            css);
+        Assert.Matches(
+            @"\.ns-chip-tone\.mud-clickable:hover:not\(\.mud-disabled\),[^{]*\{[^}]*"
+            + $@"background-color:\s*color-mix\(in srgb, var\(--ns-chip-hue\) {pointed}%, var\(--mud-palette-surface\)\);",
+            css);
+
+        foreach (var severity in new[] { "info", "success", "warning", "error" })
+        {
+            Assert.Contains($".mud-chip.ns-chip-tone.ns-status-{severity} {{\n    --ns-chip-hue: var(--mud-palette-{severity});\n}}", css);
+        }
+    }
+
+    /// <summary>nsail#5472 AC2: the tonal chip's pointer and focus rules hang off the vendor's
+    /// mark of a chip that acts, so a linked chip must wear it.</summary>
+    [Fact]
+    public void A_linked_tinted_chip_wears_the_mark_its_pointer_rule_reads()
+    {
+        var linked = Render<NsChip>(p => p
+            .Add(c => c.Text, "Modo prueba")
+            .Add(c => c.Severity, NsSeverity.Warning)
+            .Add(c => c.Href, "/settings/test-mode")).Find(".mud-chip");
+
+        Assert.Contains("ns-chip-tone", linked.ClassList);
+        Assert.Contains("mud-clickable", linked.ClassList);
     }
 
     [Fact]
