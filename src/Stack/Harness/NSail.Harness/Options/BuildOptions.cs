@@ -5,7 +5,8 @@ namespace NSail.Harness;
 
 // How a repository is built and tested, for the harness's own gate and suites (Builds). Roots: the
 // folders whose changes seed projects (empty: the whole tree); a Markdown change outside them is prose, any other builds it all. A
-// change matching Everything is build configuration and builds the whole solution. Tests: the test
+// change matching Everything (file names or patterns, paths, folders or globs) builds the whole solution, and
+// so runs Npm: build configuration, and what the Npm scripts judge. Tests: the test
 // projects the gate runs, by file name; TestFilter narrows them (the browser suites stay out).
 // Integration: the packages or projects whose reference makes a test project an integration one (it
 // needs what a gate does not bring up, a real database): the gate builds it and does not run it, and
@@ -27,7 +28,8 @@ public sealed class BuildOptions
     public string Configuration { get; set; } = "Release";
     public List<string> RestoreArgs { get; set; } = [];
 
-    // The root npm scripts a gate and a suite run, after `npm ci` and the .NET build and before its
-    // tests (a repository that ships an npm workspace beside its solution). Empty: npm is not run.
+    // The root npm scripts a suite and a gate that builds the whole solution run, after `npm ci` and the
+    // .NET build and before its tests (a repository that ships an npm workspace beside its solution): the
+    // files they judge belong in Everything. Empty: npm is not run.
     public List<string> Npm { get; set; } = [];
 }

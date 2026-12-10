@@ -118,7 +118,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 continue;
             }
             var name = Path.GetFileName(file);
-            if (options.Everything.Any(e => e.Contains('/') ? file.Equals(e, StringComparison.OrdinalIgnoreCase) : FileSystemName.MatchesSimpleExpression(e, name))) return null;
+            if (options.Everything.Any(e => Whole(file, name, e))) return null;
             if (options.Unbuilt.Any(u => InPath(file, u))) continue;
             if (OwnerFolder(file) is { } owned)
             {
@@ -171,6 +171,15 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             foreach (var d in dependents.GetValueOrDefault(p) ?? []) queue.Enqueue(d);
         }
         return affected;
+    }
+
+    // An Everything entry holds the file: a name or a pattern with no folder by the file's name, anywhere;
+    // else as Unbuilt's do, a folder by what is below it and a glob by the whole path; or the very path.
+    static bool Whole(string file, string name, string entry)
+    {
+        return !entry.Contains('/') && FileSystemName.MatchesSimpleExpression(entry, name)
+            || file.Equals(entry, StringComparison.OrdinalIgnoreCase)
+            || InPath(file, entry);
     }
 
     // The project of the longest Owners folder holding the file.

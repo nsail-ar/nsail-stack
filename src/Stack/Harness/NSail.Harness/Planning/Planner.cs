@@ -7,9 +7,24 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness.Planning;
 
 // Gate: a story PR in the default repository is judged by the harness's own build gate instead of the
-// code host's CI; another repository's PRs keep their own CI either way.
+// code host's CI, and so is one in a repository Gated names; any other repository's PRs keep their own CI.
 public sealed record PlannerOptions(bool Gate = false)
 {
+    // The other repositories whose story PRs the gate judges and the harness reads and lands (RepositoryOptions.Gated).
+    public IReadOnlySet<string> Gated { get; init; } = new HashSet<string>();
+
+    // Whether the harness's gate judges a PR of this repository, the default one being `home`.
+    public bool Gates(string repo, string home)
+    {
+        return Gate && (repo == home || Gated.Contains(repo));
+    }
+
+    // Whether the harness's reviewer reads and lands a PR of this repository: the default one's always.
+    public bool Reads(string repo, string home)
+    {
+        return repo == home || Gates(repo, home);
+    }
+
     // Drivers a story's label may name (`{driver}` or `{driver}:{model}`) that no harness here can run: they hold it.
     public IReadOnlyCollection<string> UnrunnableDrivers { get; init; } = [];
 
@@ -31,8 +46,8 @@ public sealed record PlannerOptions(bool Gate = false)
     // A lock with no job behind it for this long is a dispatch that never started.
     public TimeSpan StaleLock { get; init; } = TimeSpan.FromMinutes(10);
 
-    // A green head in another repository unread for this long has no review coming: the read its CI
-    // starts gives up by then (nsail-stack's .github/workflows/review.yml, timeout-minutes).
+    // A green head in an ungated repository unread for this long has no review coming: the read its own
+    // CI starts gives up by then.
     public TimeSpan UnreadElsewhere { get; init; } = TimeSpan.FromMinutes(60);
 
     // How many stories may be under way at once (an open PR nobody holds, or a voyage still
@@ -98,8 +113,8 @@ public static class Planner
     // protected paths.
     internal static List<Issue> ReleaseStaleLocks(BoardSnapshot board, PlannerOptions options, List<Chore> chores, List<string> notes)
     {
-        var reviewByStory = board.Prs.Where(p => p.Repo == board.Repo).GroupBy(p => p.Story)
-            .ToDictionary(g => g.Key, g => g.Select(p => p.Number).ToList());
+        var reviewByStory = board.Prs.Where(p => options.Reads(p.Repo, board.Repo)).GroupBy(p => p.Story)
+            .ToDictionary(g => g.Key, g => g.ToList());
         var result = new List<Issue>(board.Issues.Count);
         foreach (var i in board.Issues)
         {
@@ -121,7 +136,7 @@ public static class Planner
             if (i.Has(Labels.Review))
             {
                 var prs = reviewByStory.GetValueOrDefault(i.Number) ?? [];
-                if (!prs.Any(board.Flight.ReviewPrs.Contains) && Stale(i.Number, Labels.Review))
+                if (!prs.Any(p => board.Flight.Reviewing(p.Repo, p.Number, board.Repo)) && Stale(i.Number, Labels.Review))
                 {
                     drop.Add(Labels.Review);
                 }

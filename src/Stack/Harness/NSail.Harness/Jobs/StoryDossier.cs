@@ -75,12 +75,12 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
     }
 
     // Why an open PR's head is not green where no gate verdict says it: it does not merge, or the CI
-    // that runs outside the harness is red there, with what failed fenced as data. The default
+    // that runs outside the harness is red there, with what failed fenced as data. A gated
     // repository's red is its gate's to say, on the thread.
     async Task<string?> Ci(IRepository repo, PullRequest pr, CancellationToken ct)
     {
         if (pr.Conflicting) return $"CI: conflict — the head {Short(pr.HeadSha)} does not merge with {repo.DefaultBranch}; merge {repo.DefaultBranch} into the branch.";
-        if (ctx.Options.Gate && ctx.Repos.IsDefault(repo.Name)) return null;
+        if (ctx.Options.Gate && ctx.Repos.Gates(repo.Name)) return null;
         return await repo.Failure(pr.HeadSha, ct) is { } failure ? Red(pr.HeadSha, failure) : null;
     }
 

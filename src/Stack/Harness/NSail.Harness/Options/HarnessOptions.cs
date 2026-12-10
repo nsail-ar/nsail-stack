@@ -172,6 +172,10 @@ public sealed class HarnessOptions
         {
             throw new InvalidOperationException("Harness:Repositories has an entry without a Name");
         }
+        foreach (var r in Repositories.Where(r => r.Label is not null && r.Gated && r.Build is null))
+        {
+            throw new InvalidOperationException($"Harness:Repositories: {r.Name} is Gated and names no Build: the gate would have nothing to build it with");
+        }
         if (Workers.Count == 0) throw new InvalidOperationException("Harness:Workers names no worker: the harness would take nothing");
         if (Control.ResolveToken() is { } control && control == Control.ResolveLeaseToken())
         {

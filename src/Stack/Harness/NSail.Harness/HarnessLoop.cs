@@ -695,11 +695,12 @@ public sealed class HarnessLoop(
         var items = _running.Values.Select(r => r.Item).ToList();
         return new Flight(
             items.Where(i => i.Kind == WorkKind.Dev).Select(i => i.Story!.Value).ToHashSet(),
-            items.Where(i => i.Kind is WorkKind.Review or WorkKind.Gate).Select(i => i.Pr!.Value).ToHashSet(),
+            items.Where(i => i.Kind is WorkKind.Review or WorkKind.Gate && jobs.Repos.IsDefault(jobs.RepoOf(i).Name)).Select(i => i.Pr!.Value).ToHashSet(),
             items.Where(i => i.Kind == WorkKind.Analyze).Select(i => i.Story!.Value).ToHashSet(),
             items.Any(i => i.Kind == WorkKind.Qa),
             items.Where(i => i.Kind == WorkKind.Release).Select(i => i.Workflow!).ToHashSet())
         {
+            ReviewElsewhere = items.Where(i => i.Kind is WorkKind.Review or WorkKind.Gate && !jobs.Repos.IsDefault(jobs.RepoOf(i).Name)).Select(i => (jobs.RepoOf(i).Name, i.Pr!.Value)).ToHashSet(),
             MainGating = items.Any(i => i.Kind == WorkKind.Main),
             TestStories = items.Where(i => i.Kind == WorkKind.Qa && i.Story is not null).Select(i => i.Story!.Value).ToHashSet(),
             ShipTags = items.Where(i => i.Kind == WorkKind.Ship).Select(i => i.Tag!).ToHashSet(),
@@ -1411,6 +1412,7 @@ public sealed class HarnessLoop(
         var slot = suite.IndexOf("{product}", StringComparison.Ordinal);
         return new PlannerOptions(o.Gate)
         {
+            Gated = o.Repositories.Where(r => r.Label is not null && r.Gated).Select(r => r.Name).ToHashSet(StringComparer.Ordinal),
             WipLimit = o.WipLimit,
             OrphanGrace = TimeSpan.FromMinutes(o.OrphanGraceMinutes),
             UnrunnableDrivers = o.UnrunnableDrivers,
@@ -1736,7 +1738,7 @@ public sealed class HarnessLoop(
             _handStopped.TryRemove(running.Id, out _);
         }
         var ending = provider ? ProviderResult : stopped ? StoppedResult : shared ? SharedResult : machine ? MachineResult : ended is null ? "broke" : ended.Quiet ? "quiet" : ended.Failed ? "failed" : "ok";
-        metrics.JobEnded(running.Item.Kind.ToString().ToLowerInvariant(), ending is "broke" or ProviderResult or StoppedResult or SharedResult or MachineResult ? ending : "ok");
+        metrics.JobEnded(running.Item.Kind.ToString().ToLowerInvariant(), ending is "broke" or ProviderResult or StoppedResult or SharedResult or MachineResult ? ending : "ok", jobs.RepoOf(running.Item).Name);
         TimeSpan? waited = _waited.TryRemove(running.Id, out var wait) ? wait : null;
         await Quietly(() =>
         {

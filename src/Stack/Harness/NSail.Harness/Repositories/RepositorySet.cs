@@ -25,6 +25,13 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
         return Default.Name == name;
     }
 
+    // Whether the harness's gate judges, its reviewer reads and it lands this repository's story PRs
+    // (RepositoryOptions.Gated), given a Verify worker (HarnessOptions.Gate).
+    public bool Gates(string name)
+    {
+        return IsDefault(name) || repositories.Any(r => r.Repository.Name == name && r.Options.Gated);
+    }
+
     public RepositoryOptions OptionsOf(IRepository repository)
     {
         return repositories.Single(r => r.Repository == repository).Options;

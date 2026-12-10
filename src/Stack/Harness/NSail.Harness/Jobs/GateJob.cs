@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Text.RegularExpressions;
+using NSail.Harness.Builds;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Jobs;
 
@@ -19,6 +21,13 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     JobStep Step => ctx.StepOf(Item);
 
+    // The PR's repository (a gated one's, RepositoryOptions.Gated), its slots and its build.
+    IRepository Repo => ctx.RepoOf(Item);
+
+    Workspace Workspace => ctx.WorkspaceOf(Repo);
+
+    IBuilder? Builder => ctx.BuilderOf(Repo);
+
     // How long its build and tests may run, from the moment it holds its build turn.
     internal static TimeSpan Timeout(JobStep step)
     {
@@ -28,13 +37,14 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
     {
         var prNumber = Item.Pr!.Value;
-        var log = ctx.Logs.CreateLogger($"gate#{prNumber}");
-        var pr = await ctx.Repo.Pr(prNumber, ct);
+        var log = ctx.Logs.CreateLogger($"gate{ctx.Where(Repo)}#{prNumber}");
+        var pr = await Repo.Pr(prNumber, ct);
         if (!pr.Open) return new JobOutcome($"PR #{prNumber} is not open", Idle: true);
         var sha = pr.HeadSha;
         // A pin's PR: one main has caught up with, or that no longer merges with it, is closed; a verdict
         // at its head, found or given here, is what lands it or sends its red on.
-        var bump = Item.Story is null ? ctx.Repos.BumpOf(pr.HeadRef) : null;
+        var home = ctx.Repos.IsDefault(Repo.Name);
+        var bump = Item.Story is null && home ? ctx.Repos.BumpOf(pr.HeadRef) : null;
         var pins = new PinBumps(ctx);
         if (bump is { } stale)
         {
@@ -48,7 +58,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             }
         }
         // A release branch's merge-back: judged the same way, and a conflict goes to a story at once.
-        var back = Item.Story is null && bump is null && ReleaseJob.IsBranch(pr.HeadRef) ? new MergeBack(ctx) : null;
+        var back = Item.Story is null && home && bump is null && ReleaseJob.IsBranch(pr.HeadRef) ? new MergeBack(ctx) : null;
         if (back is not null && pr.Conflicting) return await back.Red(pr, "", ct);
         // The plan read the thread before this job held the story: another harness may have judged the head since.
         var bodies = await Bodies(prNumber, ct);
@@ -76,7 +86,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // release's fix), the default branch when it names none.
     internal string OntoOf(Repositories.PullRequest pr)
     {
-        return pr.Base.Length == 0 || pr.Base == ctx.Repo.DefaultBranch ? ctx.Repo.DefaultBranch : pr.Base;
+        return pr.Base.Length == 0 || pr.Base == Repo.DefaultBranch ? Repo.DefaultBranch : pr.Base;
     }
 
     async Task<JobOutcome> Judged(int prNumber, string sha, string onto, int slot, string logPath, ILogger log, CancellationToken ct)
@@ -87,7 +97,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         catch (Exception e) when (!ct.IsCancellationRequested && IsOwnRed(e))
         {
-            var unreadable = InCheckout(e.Message, ctx.Workspace.SlotPath(slot));
+            var unreadable = InCheckout(e.Message, Workspace.SlotPath(slot));
             return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateRed, ("why", ctx.Texts.GateUnreadable)), unreadable,
                 "red", new JobOutcome($"red — {unreadable}", Failed: true), log, ct);
         }
@@ -104,7 +114,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     async Task<IReadOnlyList<string>> Bodies(int prNumber, CancellationToken ct)
     {
-        return [.. ctx.Markers.Bodies(await ctx.Repo.Thread(prNumber, ct), await ctx.Repo.Login(ct))];
+        return [.. ctx.Markers.Bodies(await Repo.Thread(prNumber, ct), await Repo.Login(ct))];
     }
 
     // A message as the checkout would say it: the slot's own path is the machine's, never the PR's to read.
@@ -128,15 +138,15 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     async Task<JobOutcome> Gate(int prNumber, string sha, string onto, int slot, string logPath, ILogger log, CancellationToken ct)
     {
         // Straight to the PR's head: in the slot its builder built it in, only what main brought is new.
-        var dir = await ctx.Workspace.Prepare(slot, sha);
+        var dir = await Workspace.Prepare(slot, sha);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
-        await w.WriteLineAsync($"== gate PR #{prNumber} at {sha[..8]} on {ctx.Options.Machine} slot {slot}");
+        await w.WriteLineAsync($"== gate{ctx.Where(Repo)} PR #{prNumber} at {sha[..8]} on {ctx.Options.Machine} slot {slot}");
 
-        var tip = onto == ctx.Repo.DefaultBranch ? ctx.Workspace.Tip : $"origin/{onto}";
+        var tip = onto == Repo.DefaultBranch ? Workspace.Tip : $"origin/{onto}";
         var main = await Shell.Git(dir, "rev-parse", tip);
         // A head in the merge queue goes on top of the queued heads before it (MergeQueue): the tests are
         // the ones its own change touches, on the stack it will land on.
-        var (stacked, onStack) = onto == ctx.Repo.DefaultBranch ? await Stack(dir, sha, main, Markers.Ahead(Item.Ahead), w) : ([], null);
+        var (stacked, onStack) = onto == Repo.DefaultBranch ? await Stack(dir, sha, main, Markers.Ahead(Item.Ahead), w) : ([], null);
         var merge = onStack is null ? await Shell.Run("git", ["merge", "--no-edit", "-q", tip], dir, log: w) : new ShellResult(0, "", false);
         if (merge.ExitCode != 0)
         {
@@ -157,9 +167,10 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             env["GATE_WORK"] = Path.Combine(ctx.Options.WorkRoot, "gate", $"slot-{slot}");
             env["TEST_OUTPUT"] = Path.Combine(env["GATE_WORK"], "test-output.txt");
             Directory.CreateDirectory(env["GATE_WORK"]);
-            result = Step.Command is { } command
+            // A worker's Command is the default repository's gate; a gated one's is its own Build.
+            result = Step.Command is { } command && ctx.Repos.IsDefault(Repo.Name)
                 ? await ctx.Run(command, [onStack ?? main], dir, env, Timeout(Step), w, ct, keep: IsKeptLine, runsCode: true)
-                : await ctx.Builder!.Gate(dir, onStack ?? main, env, Timeout(Step), w, ct, ctx.Options.RunCodeAs);
+                : await Builder!.Gate(dir, onStack ?? main, env, Timeout(Step), w, ct, ctx.Options.RunCodeAs);
         }
         finally
         {
@@ -232,7 +243,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         // A red that is all main's own is not the PR's round: it waits for main to move. The red-main
         // story's own PR is the one that moves it: main's red is its work, whatever part of it the PR
         // already carries, so its red is its round.
-        if (failures.Count > 0 && await MainGateJob.RedAt(ctx, main, ct) is { } mains && failures.IsSubsetOf(mains) && !await FixesMain(ct))
+        if (failures.Count > 0 && ctx.Repos.IsDefault(Repo.Name) && await MainGateJob.RedAt(ctx, main, ct) is { } mains && failures.IsSubsetOf(mains) && !await FixesMain(ct))
         {
             return await Waits(prNumber, sha, main, log, ct);
         }
@@ -287,10 +298,10 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             + (detail is null ? "" : $"\n\n```\n{detail}\n```")
             + $"\n\n{ctx.Texts.Signature}\n{Markers.Gate(green, sha, main)}"
             + (marker is null ? "" : $"\n{marker}");
-        await ctx.Repo.Comment(pr, body);
+        await Repo.Comment(pr, body);
         try
         {
-            await ctx.Repo.SetStatus(sha, Markers.GateContext, green ? "success" : "failure", green ? "build and affected tests green" : "red: see the PR comment");
+            await Repo.SetStatus(sha, Markers.GateContext, green ? "success" : "failure", green ? "build and affected tests green" : "red: see the PR comment");
         }
         catch (ProviderException e)
         {
@@ -319,7 +330,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             + $"\n\n{ctx.Texts.Signature}" + (marker is null ? "" : $"\n{marker}");
         try
         {
-            await ctx.Repo.Comment(pr, body);
+            await Repo.Comment(pr, body);
         }
         catch (ProviderException e)
         {
@@ -332,10 +343,10 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         if (Dropped(await Bodies(pr, ct), pr, sha, "red only where main is red", log) is { } dropped) return dropped;
         var body = HarnessTexts.Fill(ctx.Texts.GateVerdict, ("word", "red"), ("sha", sha[..8]), ("text", HarnessTexts.Fill(ctx.Texts.GateWaits, ("main", main[..8]))))
             + $"\n\n{ctx.Texts.Signature}\n{Markers.GateWaits(sha, main)}";
-        await ctx.Repo.Comment(pr, body);
+        await Repo.Comment(pr, body);
         try
         {
-            await ctx.Repo.SetStatus(sha, Markers.GateContext, "pending", $"red only where main is red at {main[..8]}");
+            await Repo.SetStatus(sha, Markers.GateContext, "pending", $"red only where main is red at {main[..8]}");
         }
         catch (ProviderException e)
         {

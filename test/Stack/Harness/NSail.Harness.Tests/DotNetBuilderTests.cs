@@ -101,6 +101,28 @@ public class DotNetBuilderTests
         Assert.Null(Owned(options, "Directory.Build.props", ".github/x.yml"));
     }
 
+    // What the Npm scripts judge builds the whole solution, so they run: a folder, a glob, a name anywhere,
+    // even over Unbuilt, Owners and Markdown.
+    [Fact]
+    public void AnEverythingFolderOrGlobBuildsTheWholeSolution()
+    {
+        var options = new BuildOptions
+        {
+            Solution = "S.sln",
+            Roots = ["src", "test"],
+            Unbuilt = [".claude-plugin"],
+            Owners = new() { ["web/client"] = "src/App/App.csproj" },
+            Everything = ["package.json", ".claude-plugin", "web/client", "plugins/kit/skills/*/SKILL.md"],
+        };
+
+        Assert.Null(Owned(options, ".claude-plugin/marketplace.json"));
+        Assert.Null(Owned(options, "web/client/page.ts"));
+        Assert.Null(Owned(options, "plugins/kit/skills/new/SKILL.md"));
+        Assert.Null(Owned(options, "src/App/package.json"));
+        Assert.Empty(Owned(options, "plugins/kit/doctrine/page.md", ".claude-plugin.md")!);
+        Assert.Equal(["src/App/App.csproj", "test/App.E2E/App.E2E.csproj"], Owned(options, "src/App/Page.razor"));
+    }
+
     [Fact]
     public void TheSolutionNamesItsProjectsInEitherFormat()
     {

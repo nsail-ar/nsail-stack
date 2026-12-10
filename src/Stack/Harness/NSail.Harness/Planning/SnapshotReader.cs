@@ -128,9 +128,12 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null, List<MergeBackPr>? backs = null)
     {
         var home = repo == repos.Default;
+        var gated = options.Gate && repos.Gates(repo.Name);
         var result = new List<StoryPr>();
         CiFailure? mains = null;
         var mainRead = false;
+        // A gated head's `waits` is of its own repository's main.
+        string? gatedOn = null;
         var open = await repo.OpenPrs(ct);
         foreach (var gone in FailureByPr.Keys.Where(k => k.Repo == repo.Name && open.All(p => p.Number != k.Pr)))
         {
@@ -155,7 +158,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             }
             // A red the CI decides (no gate judges this repository) that main's own newest CI shares is no round.
             var shared = false;
-            if (pr.Ci == CiState.Red && !(home && options.Gate))
+            if (pr.Ci == CiState.Red && !gated)
             {
                 if (!mainRead)
                 {
@@ -168,14 +171,14 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             {
                 FailureByPr.TryRemove((pr.Repo, pr.Number), out _);
             }
-            // The default repository's heads always need their threads (the gate's verdict lives there);
+            // A gated repository's heads always need their threads (the gate's verdict lives there);
             // another's head only once its own CI is green.
-            var bodies = home || pr.Ci == CiState.Green ? await Bodies(repo, pr, ct) : [];
-            var gate = home && options.Gate ? Markers.GateAt(bodies, pr.Sha, main) : null;
+            var bodies = home || gated || pr.Ci == CiState.Green ? await Bodies(repo, pr, ct) : [];
+            var gate = gated ? Markers.GateAt(bodies, pr.Sha, gatedOn ??= home ? main : await repo.Head(repo.DefaultBranch, ct)) : null;
             var green = gate == CiState.Green || (gate is null && pr.Ci == CiState.Green);
-            var read = home ? _markers.ReviewAt(bodies, pr.Sha) : null;
+            var read = home || gated ? _markers.ReviewAt(bodies, pr.Sha) : null;
             var word = green ? read ?? _markers.ReviewAt(bodies, pr.Sha) : null;
-            var queued = home && options.Gate && (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch);
+            var queued = gated && (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch);
             result.Add(new StoryPr(story, pr.Number, pr.Sha, pr.Ci, pr.Repo, word, gate, pr.GreenAt, shared, queued));
         }
         return result;
