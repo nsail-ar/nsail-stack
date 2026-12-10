@@ -29,7 +29,7 @@
         {
             @DefaultWord()
         }
-        @NsKeyCap.Draw(_claimed?.Split(' ')[0])
+        @NsKeyCap.Draw(_hint)
     </span>
 </MudButton>
 
@@ -40,6 +40,8 @@
     Dictionary<string, object> _keys = [];
 
     string? _claimed;
+
+    string? _hint;
 
     string? _chordHint;
 
@@ -189,6 +191,7 @@
         }
 
         _claimed = claimed;
+        _hint = hint;
         _chordHint = chordHint;
 
         // aria-label pinned to the bare word is what keeps the accessible name the word: the

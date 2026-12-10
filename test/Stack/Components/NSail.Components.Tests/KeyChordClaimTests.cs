@@ -307,7 +307,7 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         var host = Mount();
 
         Assert.Empty(host.FindAll("button.filter kbd"));
-        Assert.Empty(host.FindAll(".plain kbd"));
+        Assert.Empty(host.FindAll(".boxplain kbd"));
     }
 
     // A worded anchor is a link in a sentence's ink, not a button's face: its chord stays in its
@@ -324,16 +324,16 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
     // reader read that — and their whisper is the one bubble in the top layer (THE WHISPER),
     // never a node of their own.
     [Theory]
-    [InlineData("button.exit")]
-    [InlineData("button.square")]
-    public void AGlyphOnlyControl_ClaimsTheChordAndWhispersItsWordAlone(string css)
+    [InlineData("button.exit", "Common.Close (Esc)")]
+    [InlineData("button.square", "Dismiss (Esc)")]
+    public void AGlyphOnlyControl_ClaimsTheChordAndWhispersItsWordAlone(string css, string whisper)
     {
         var host = Mount();
 
         var glyph = host.Find(css);
 
         Assert.Equal(NsKeys.Close, glyph.GetAttribute(NsKeys.Attribute));
-        Assert.Equal("Dismiss (Esc)", Whispered(host, "button.square"));
+        Assert.Equal(whisper, Whispered(host, css));
         Assert.Empty(glyph.QuerySelectorAll("kbd"));
     }
 
@@ -356,8 +356,8 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
     {
         var css = ReadStylesheet().Replace("\r\n", "\n", StringComparison.Ordinal);
 
-        Assert.Contains(".ns-chord {\n    display: none;", css, StringComparison.Ordinal);
-        Assert.Contains("@media (min-width: 600px) {\n    .ns-chord {\n        display: inline-block;\n    }\n}\n\n@media (pointer: coarse) {\n    .ns-chord {\n        display: none;", css, StringComparison.Ordinal);
+        Assert.Contains(".ns-chord {\n    display: inline-block;", css, StringComparison.Ordinal);
+        Assert.Contains("@media (max-width: 599.98px), (pointer: coarse) {\n    .ns-chord {\n        display: none;", css, StringComparison.Ordinal);
         Assert.Contains(".ns-chord::after {\n    content: attr(data-key);", css, StringComparison.Ordinal);
         Assert.Contains(".ns-mac .ns-chord[data-key-mac]::after {\n    content: attr(data-key-mac);", css, StringComparison.Ordinal);
         Assert.Contains("classList.toggle(\"ns-mac\", mac)", ReadKeyboardLayer(), StringComparison.Ordinal);

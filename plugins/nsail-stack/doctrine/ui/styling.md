@@ -679,3 +679,11 @@ It names the vendor's own number for the same reason the helpers above do. The c
 query inside it has a number of its own, 740px: past the widest aside that cannot seat a table
 (`NsDrawer` `Lg`, 720px) and short of the narrowest main surface, so that aside stacks and a main
 page's list keeps its columns (cases).
+
+**The phone line is the other window edge, and it asks about the device, not a box**: below
+MudBlazor's own `sm` (`max-width: 599.98px`) a surface takes its phone form — a dialog goes full
+screen, the dashboard grid one column — and a worded button drops its key cap, which is written
+with the coarse pointer in one query because both say "no keyboard here". A container query would
+be the wrong measure for the cap: a small dialog's hero on a desktop would lose a key its keyboard
+can press, and a box too narrow for word and key already cuts the key first (the label's
+ellipsis), never the word (cases).

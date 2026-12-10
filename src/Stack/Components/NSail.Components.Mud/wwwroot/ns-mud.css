@@ -5536,14 +5536,15 @@ div.mud-input-slot.mud-input-root::placeholder {
 /* THE KEY CAP: the chord a worded button answers, after its word and inside its label's span
    (NsKeyCap), so whatever takes the word away takes the key with it and a cramped button cuts
    the key before the word. The button's own ink at a smaller size, framed by a line of the same
-   ink, so it reads on a filled, an outlined and a text face alike; its own case and font, never
-   the vendor's uppercase or kbd's monospace. Drawn from the phone line up and never for a coarse
-   pointer: a finger has no keyboard to press it with, and a phone's button has no width to
-   spare. A device with no pointer at all is a keyboard's, and keeps it.
+   ink, so it reads on a filled and a text face alike; its own case and font, never the vendor's
+   uppercase or kbd's monospace. Gone below MudBlazor's own sm breakpoint (the 599.98px the
+   dialog and the dashboard grid go to their phone form at) and for a coarse pointer: a finger
+   has no keyboard to press it with. A device with no pointer at all is a keyboard's, and keeps
+   it. A narrow box on a wide window keeps it too: the label's ellipsis cuts the key first.
    The key is painted from the cap's attributes, never written as text, so the button's text
    stays its word to anything that reads it; aria-hidden, so the name does too. */
 .ns-chord {
-    display: none;
+    display: inline-block;
     margin-inline-start: .5em;
     padding: 0 .35em;
     border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
@@ -5557,13 +5558,7 @@ div.mud-input-slot.mud-input-root::placeholder {
     white-space: nowrap;
 }
 
-@media (min-width: 600px) {
-    .ns-chord {
-        display: inline-block;
-    }
-}
-
-@media (pointer: coarse) {
+@media (max-width: 599.98px), (pointer: coarse) {
     .ns-chord {
         display: none;
     }

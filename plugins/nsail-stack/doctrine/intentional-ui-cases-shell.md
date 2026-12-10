@@ -242,11 +242,14 @@ before the word. A glyph-only face has no word to stand beside and keeps its cho
 
 **It is drawn where there is a keyboard to press it with**: from the phone line up and never for a
 coarse pointer (`ns-mud.css`, THE KEY CAP); a finger and a phone's width draw the word alone, and
-their bubble says the chord as before. A device with no pointer at all is a keyboard's, and keeps
-it. It takes the face's own ink at a smaller size, so one rule serves a
-filled, an outlined and a text face. **The spelling is the platform's**: a Mac presses a Ctrl
-chord with ⌘ (`ns.js`, `chordOf`), so a cap opening with Ctrl carries `data-key-mac` beside it,
-and `ns.js` marks a Mac on the root for the stylesheet to paint that one instead. The bubble is
+their bubble says the chord as before. The phone line is the window's, not a container's
+(styling.md, *The window*): a narrow box on a wide window keeps the cap, which its ellipsis cuts
+before the word. A device with no pointer at all is a keyboard's, and keeps it. It takes the
+face's own ink at a smaller size, so one rule serves a filled and a text face. **The cap's
+spelling is the platform's**: a Mac presses a Ctrl chord with ⌘ (`ns.js`, `chordOf`), so a cap
+opening with Ctrl carries `data-key-mac` beside it, and `ns.js` marks a Mac on the root for the
+stylesheet to paint that one instead; the bubble, the `?` sheet and `aria-keyshortcuts` keep the
+chord's own spelling. The bubble is
 still `data-ns-whisper`'s `Word (Keys)` beside the bare `aria-label`; whether it opens is derived
 from the rendered face (`ns.js`, `whisperAdds`), and a face showing its cap shows the key the
 bubble would add, so it opens only where the word itself was cut. Their word is a string via

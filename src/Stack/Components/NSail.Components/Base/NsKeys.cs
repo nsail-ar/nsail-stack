@@ -68,10 +68,10 @@ public static class NsKeys
 
     /// <summary>Everything a control carries to claim the given chords, from the one string: the
     /// house's attribute the layer dispatches on, and <c>aria-keyshortcuts</c> — the platform's
-    /// word for the same claim, and the only way somebody who cannot see the badge is told the
-    /// key exists. One call writes both, so a control cannot publish one and forget the other,
-    /// and no spelling of the chord is written twice. The badge is <see cref="Hint"/>, worn by a
-    /// node of its own.
+    /// word for the same claim, and the only way somebody who cannot see the key is told it
+    /// exists. One call writes both, so a control cannot publish one and forget the other, and
+    /// no spelling of the chord is written twice. What a person sees is a worded face's key cap
+    /// (NsKeyCap) or a glyph's whisper, both read off the claim this returns.
     /// <para>Held by the control that calls this, never rebuilt per render: a fresh dictionary
     /// reads as a changed parameter and re-renders the vendor control for nothing
     /// (NsFieldBase's own note). Nulls are skipped, so a caller whose second chord is
