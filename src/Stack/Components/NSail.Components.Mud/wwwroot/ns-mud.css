@@ -2241,8 +2241,12 @@
    its first row and never from a caption: the field's baseline stays its value's line however many
    lines the label takes, so a row aligned on the baseline seats what stands beside the field on
    the value, not on the label. The fixed layout keeps a long value from widening the field. The
-   input leaves positioning so the outline's border, absolute inside it, spans the whole container
-   and the floated label's first line still sits on its top edge. */
+   table fills its field by a fill keyword, never a percentage: in a wrapping flex row a
+   percentage-width table offers the whole line as its max-content, so a field beside it with no
+   basis of its own breaks onto a line of its own. It sets its own border-spacing, which inside a
+   table cell it would otherwise inherit. The input leaves positioning so the outline's border,
+   absolute inside it, spans the whole container and the floated label's first line still sits on
+   its top edge. */
 .mud-input-control > .mud-input-control-input-container > label.mud-input-label.mud-input-label-inputcontrol {
     white-space: normal;
     overflow: visible;
@@ -2253,7 +2257,10 @@
 .mud-input-control > .mud-input-control-input-container:has(> label.mud-input-label-outlined) {
     display: table;
     table-layout: fixed;
-    width: 100%;
+    border-spacing: 0;
+    width: -moz-available;
+    width: -webkit-fill-available;
+    width: stretch;
 }
 
 .mud-input-control > .mud-input-control-input-container:has(> label.mud-input-label-outlined) > .mud-input {
