@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace NSail.BaseServices.Wasm.Tests;
 
-// ci.yml packs the whole solution: a Stack project is a package, under its PackageId. The
+// The release packs the whole solution: a Stack project is a package, under its PackageId. The
 // list is the contract; a project added or dropped changes it on purpose.
 public class PackedPackagesTests
 {
