@@ -308,7 +308,7 @@ public class TenancySeamTests : IDisposable
         var refusal = Assert.Throws<InvalidOperationException>(
             () => scope.ServiceProvider.GetRequiredService<SeamDbContext>());
 
-        Assert.Contains("nsail#355", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("resolved no tenant database", refusal.Message, StringComparison.Ordinal);
     }
 
     // The one provider in the scope is the one a resolver fills: what the middleware enters a
