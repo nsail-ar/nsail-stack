@@ -63,7 +63,7 @@ is guarded by the message it sends, and binds messages:
 
 | Call | Registers |
 |---|---|
-| `AddComponentServices()` (Mud) | MudBlazor services (snackbar bottom-center), `AddRouteTable()`, `DialogManager`, `ProblemManager`, `DeviceMemory`, `IDeviceProvider`, `PageScheme`, `PageGate`, `NavMenu`, the frame's `HelpMenu` contributor (the *Help* group with Atajos de Teclado), `Companion`, this assembly's strings, `AddSettings()`, a default `IBrandProvider` and `IThemeProvider` (`TryAdd`) |
+| `AddComponentServices()` (Mud) | MudBlazor services (snackbar bottom-center), `AddRouteTable()`, `DialogManager`, `ProblemManager`, `DeviceMemory`, `IDeviceProvider`, `PageScheme`, `PageGate`, `NavMenu`, the frame's `HelpMenu` contributor (the *Help* group with Atajos de Teclado), `Companion`, this assembly's strings, `AddSettings()`, a default `IBrandProvider`, `IThemeProvider` and `IHouseMarkProvider` (`TryAdd`) |
 | `AddRoutesFromAssembly(assembly?)` | An `IRouteContributor`; typed URLs come from `GetUrl<TPage>` |
 | `AddMessagePolicies()` | `[Authorize<TMessage>]` support; both hosts call it |
 | `AddNavMenu<T>()`, `AddNavMenuCount<T>()`, `AddNavMenuSearch<T>()`, `AddNavMenuArrangement<T>()` | Menu entries, counts behind an entry, drawer search results, an install's order/label/visibility |
@@ -81,6 +81,15 @@ Without one, `StaticBrandProvider(new Brand())` applies; a per-tenant provider r
 
 ```csharp
 services.AddSingleton<IBrandProvider>(new StaticBrandProvider(new Brand { Name = "Acme Tasks" }));
+```
+
+**House mark.** `IHouseMarkProvider.Mark` answers the product's mark as routes, a `HouseMark(Url,
+DarkUrl)`, or `null`. `NsSplash`, `NsPageFace`, `NsPageNotFound` and `NsErrorBoundary` draw it when
+handed no `LogoUrl`, and `NsHouseMark` draws it on a page. The default fills none (no mark, no
+request); a host fills it once:
+
+```csharp
+services.AddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(new HouseMark("/logo.svg", "/logo-dark.svg")));
 ```
 
 A `BrandTheme` stores only what is picked (`Accent`, `Chrome`, logo, status colours); surfaces and
@@ -106,7 +115,7 @@ inks are derived from it. `Accent` and `Chrome` are picked from `BrandSchemes.Al
 | Fields | `NsTextField`, `NsEmailField`, `NsPhoneField`, `NsUrlField`, `NsTextArea`, `NsPasswordField`, `NsSearchField`, `NsNumericField`, `NsMoneyField`, `NsPercentField`, `NsDateField`, `NsTimeField`, `NsDateTimeField`, `NsDurationField`, `NsColorField`, `NsCheckBox`, `NsSelect`, `NsMultiSelect`, `NsAutocomplete`, `NsRadioGroup`, `NsFileUpload`, `NsMultiFileUpload`, `NsHelp`, `NsNoOptions`. Common parameters: `Label` (derived when omitted), `Value`, `For`, `Disabled`, `ReadOnly`, `Placeholder`, `Helper`, `Required`, `AutoFocus`, `Grow` | [fields.md](../../../plugins/nsail-stack/doctrine/ui/fields.md) |
 | Actions | `NsButton`, `NsAction`, `NsLink`, `NsPageLink`, `NsActionOutlet`, `NsActionToolbar` (`Buttons`: every act drawn as a filled, worded button), `ActionItem` (`As` the act's intention under `Buttons`, `Group` the kebab's affinity, `Heading`/`HeadingIcon` a grouping presenter's heading, `ActionHeading.Of`, `View` a view an in-place presenter draws with an `ActionView`); navigating is `NsLink`, executing is an action component | [actions.md](../../../plugins/nsail-stack/doctrine/ui/actions.md), [menus.md](../../../plugins/nsail-stack/doctrine/ui/menus.md) |
 | Hosts of many things | `NsTable`/`NsTh`/`NsTd` (`Rows`, `OnQuery`, `RowTemplate`, `RowEditor`, `Mode`, `Exportable`, `MaxHeight`: a CSS length the table never grows past, its container the one scroller; `MaxExportRows`: the most rows an export writes, at least 1, `TableExport.DefaultRowCap` unless set; past it the export is refused with a message), `NsTabs`/`NsTab`, `NsListEditor`, `NsTree`, `NsTimeGrid` (`OnClickAt`: a click on bare time, as the column's date and time of day)/`NsTimeBlock` (`OnClickAt`: where in the block a click landed), `NsDashboard` (`Empty`: the gate left no card; `Silent`: every allowed card drew nothing)/`NsSubjectDashboard` (`Empty`: the gate left no card for the subject), `NsLoad` (`OnLoad`: loading, content, failure with retry where a second try can pass) | [hosts.md](../../../plugins/nsail-stack/doctrine/ui/hosts.md) |
-| Layout and styling | `NsPanel`, `NsPageHeader`, `NsTitleBar`, `NsToolbar`, `NsGrid`/`NsItem`, `NsStack`, `NsCard`, `NsPaper`, `NsExpander`, `NsAlert`, `NsText`, `NsChip`, `NsInfoPanel`/`NsFact`, `NsStatusText`/`NsStatusDot`, `NsMeter`, `NsBarChart`, `NsTooltip`, `NsTimeAgo`, `NsRemoteImage`, `NsIcon` | [styling.md](../../../plugins/nsail-stack/doctrine/ui/styling.md) |
+| Layout and styling | `NsPanel`, `NsPageHeader`, `NsTitleBar`, `NsToolbar`, `NsGrid`/`NsItem`, `NsStack`, `NsCard`, `NsPaper`, `NsExpander`, `NsAlert`, `NsText`, `NsChip`, `NsInfoPanel`/`NsFact`, `NsStatusText`/`NsStatusDot`, `NsMeter`, `NsBarChart`, `NsTooltip`, `NsTimeAgo`, `NsRemoteImage`, `NsHouseMark`, `NsIcon` | [styling.md](../../../plugins/nsail-stack/doctrine/ui/styling.md) |
 | Shell and surfaces | `NsRouter`, `NsMainLayout`, `NsContainer`, `NsSurface` (`Surfaces.Aside`, `Modal`, `Dialog`), `NsDrawer`, `NsDialog`, `NsCompanion`, `NsErrorBoundary`, `NsPageNotFound`, `NsPageError`, `DialogManager` | [surfaces.md](../../../plugins/nsail-stack/doctrine/ui/surfaces.md), [focus.md](../../../plugins/nsail-stack/doctrine/ui/focus.md) |
 | Navigation | `NavMenuItem` (`Name`, `Icon`, `PageType`, `Url`, `Command`, `Chord`, `Weight`, `Permission`, ...), `INavMenuContributor`, `HelpMenu`, `NsNavMenu` | [navigation.md](../../../plugins/nsail-stack/doctrine/ui/navigation.md) |
 | Guided flows | `NsWizard` (`Heading`: the sequence's name in its panel's title row; `Brand`: the host's name and logo at the head of the rail, the fragment `NsNavMenu`'s `Brand` takes), `WizardContext`, `NsFullLayout`, `IRouteGate`; `NsGuide`, `NsGuideLink`; `ISkillContributor` | [wizard.md](../../../plugins/nsail-stack/doctrine/ui/wizard.md), [guide.md](../../../plugins/nsail-stack/doctrine/ui/guide.md), [skills.md](../../../plugins/nsail-stack/doctrine/ui/skills.md) |

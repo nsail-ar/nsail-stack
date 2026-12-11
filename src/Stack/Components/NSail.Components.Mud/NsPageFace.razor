@@ -2,10 +2,12 @@
    Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
 
 @namespace NSail.Components
+@using Microsoft.Extensions.DependencyInjection
 @using NSail.Localization
 
 @inject RouteTable Routes
 @inject StringManager Strings
+@inject IServiceProvider Services
 
 @* The chrome NsPageNotFound and NsPageError share -- calqued off NsSplash's own face (see
    NsPageNotFound's own note): the logo, a short message and a door back home. The two
@@ -20,10 +22,10 @@
    centered logo. *@
 <div id="@Id" class="fixed inset-0 z-max d-flex flex-column align-center justify-center pa-6 bg-background">
     <NsStack Align="NsAlign.Center" Gap="NsSize.Md" Class="ns-page-face">
-        @if (LogoUrl is not null)
+        @if (_mark is { } mark)
         {
             <NsStack Align="NsAlign.Center" Class="ns-brand-column">
-                <NsRemoteImage Url="@LogoUrl" DarkUrl="@DarkLogoUrl" Alt="" Height="NsSplash.MarkHeight" As="NsAs.Main" />
+                <NsRemoteImage Url="@mark.Url" DarkUrl="@mark.DarkUrl" Alt="" Height="NsSplash.MarkHeight" As="NsAs.Main" />
             </NsStack>
         }
 
@@ -48,19 +50,20 @@
 @code {
 
     string? _homeUrl;
+    HouseMark? _mark;
 
     /// <summary>The DOM anchor each caller is pinned by in tests -- a Stack component names
     /// no id of its own, so the caller supplies its own (ns-page-not-found, ns-page-error).</summary>
     [Parameter, EditorRequired]
     public string Id { get; set; } = "";
 
-    /// <summary>The app's own well-known logo route (same shape as NsSplash's own
-    /// parameter) — a plain string, no coupling, and no default: a Stack component names
+    /// <summary>A logo route that overrides the house mark (<see cref="IHouseMarkProvider"/>),
+    /// which is drawn when this is unset — a plain string, no coupling: a Stack component names
     /// no app-specific URL.</summary>
     [Parameter]
     public string? LogoUrl { get; set; }
 
-    /// <summary>The mark for a dark page, as <see cref="NsSplash.DarkLogoUrl"/>.</summary>
+    /// <summary>The mark for a dark page, with <see cref="LogoUrl"/>, as <see cref="NsSplash.DarkLogoUrl"/>.</summary>
     [Parameter]
     public string? DarkLogoUrl { get; set; }
 
@@ -92,5 +95,11 @@
     protected override void OnParametersSet()
     {
         _homeUrl = HomePage is not null ? Routes.GetUrl(HomePage) : null;
+
+        // Asked rather than injected: a request that died draws this face on whatever its host
+        // composed (NsProblemDocument), which need not be the component services.
+        _mark = LogoUrl is not null
+            ? new HouseMark(LogoUrl, DarkLogoUrl)
+            : Services.GetService<IHouseMarkProvider>()?.Mark;
     }
 }

@@ -29,9 +29,8 @@
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
 
-    /// <summary>The app's own well-known logo route, forwarded to NsPageError unchanged —
-    /// a plain string, no coupling, and no default: a Stack component names no app-specific
-    /// URL.</summary>
+    /// <summary>A logo route that overrides the house mark, forwarded to NsPageError unchanged
+    /// (<see cref="NsPageFace.LogoUrl"/>).</summary>
     [Parameter]
     public string? LogoUrl { get; set; }
 

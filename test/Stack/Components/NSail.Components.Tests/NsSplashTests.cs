@@ -151,4 +151,16 @@ public sealed class NsSplashTests : BunitContext
             @"\.ns-splash-percent::after\s*\{\s*content:\s*var\(--blazor-load-percentage-text,\s*""…""\);",
             css);
     }
+
+    // The script fetches only from #ns-splash-logo's data attributes, so no host means no request.
+    [Fact]
+    public void WithTheDefaultHouseMarkNoMarkIsDrawnOrRequested()
+    {
+        Services.AddComponentServices();
+
+        var cut = Render<NsSplash>();
+
+        Assert.Empty(cut.FindAll("#ns-splash-logo"));
+        Assert.Empty(cut.FindAll("picture, img"));
+    }
 }

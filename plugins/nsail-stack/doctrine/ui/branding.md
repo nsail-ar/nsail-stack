@@ -305,7 +305,8 @@ nothing on screen moves. React's `NsApp` resolves `dark` in the same order. **`B
 is an owner's pick, never a guess:** null — a new brand's value — leaves the screen to the device,
 and a brand sets it only where its owner wants every reader who has not chosen to open in that
 scheme. `NsTheme` publishes what it resolved as the scoped `PageScheme`, which `NsRemoteImage`
-reads to pick the light or dark logo ([styling.md](styling.md)).
+reads to pick the light or dark logo ([styling.md](styling.md)). The routes that serve the product's
+mark reach the faces through one seam a host fills, `IHouseMarkProvider` (styling.md, the house mark).
 
 **Every saver announces in place; nothing reloads to repaint.** `BrandChanged` is the event —
 published after a successful `CreateBranding`/`UpdateBranding` — and `NsSetup` (theme),
