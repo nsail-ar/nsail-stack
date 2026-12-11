@@ -1661,8 +1661,7 @@
             // A popup's own focus trap places the cursor on the non-interactive fallback div it
             // wraps the dialog in, and it does that AFTER this call -- the field takes the cursor
             // and loses it in the same tick, which is the overlay div the sweep reported for
-            // Conectar un Calendario (ours, then Blazor's
-            // FocusAsync for the trap). The vendor's DefaultFocus option does not withdraw that
+            // Conectar un Calendario (ours, then Blazor's FocusAsync for the trap). The vendor's DefaultFocus option does not withdraw that
             // gesture -- measured, None behaves as Element does. The next frame is after the
             // trap, so the cursor is taken back there, once -- but ONLY from the trap's own
             // landing place, never from a control.

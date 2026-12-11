@@ -13,7 +13,7 @@ public sealed class CommentCitationTests
 
     static readonly string[] Skipped = ["/Migrations/", "/bin/", "/obj/", "/node_modules/", "/dist/"];
 
-    static readonly Regex Comment = new(@"^\s*(//|/\*|\*|@\*)|\s(//|/\*|@\*)\s", RegexOptions.Compiled);
+    static readonly Regex Opener = new(@"(?:^|[\s;{})])(//|/\*|@\*)", RegexOptions.Compiled);
 
     static readonly Regex Citation = new(
         @"[A-Za-z][\w-]*#\d+|\b(?:PR|issue|story)\s+#\d+|\(#\d+\)|\b(?:Leonardo|Emmanuel|Porro|Arias|Gru|Vigía)\b|\b20\d\d-\d\d-\d\d\b",
@@ -35,12 +35,13 @@ public sealed class CommentCitationTests
             }
 
             var lines = File.ReadAllLines(file);
+            string? closer = null;
 
             for (var index = 0; index < lines.Length; index++)
             {
-                var line = lines[index];
+                var text = CommentText(lines[index], ref closer, Path.GetExtension(path) != ".css");
 
-                if (line.Contains("Copyright (c)") || !Comment.IsMatch(line) || !Citation.IsMatch(line))
+                if (text.Contains("Copyright (c)") || !Citation.IsMatch(text))
                 {
                     continue;
                 }
@@ -50,6 +51,58 @@ public sealed class CommentCitationTests
         }
 
         Assert.True(offenders.Count == 0, "Comments that cite an issue, a person or a date:\n" + string.Join('\n', offenders));
+    }
+
+    // The comment text of one line, following a block comment across lines.
+    static string CommentText(string line, ref string? closer, bool lineComments)
+    {
+        var text = new System.Text.StringBuilder();
+        var position = 0;
+
+        while (position < line.Length)
+        {
+            if (closer is not null)
+            {
+                var end = line.IndexOf(closer, position, StringComparison.Ordinal);
+
+                if (end < 0)
+                {
+                    text.Append(line, position, line.Length - position);
+                    return text.ToString();
+                }
+
+                text.Append(line, position, end - position);
+                position = end + closer.Length;
+                closer = null;
+                continue;
+            }
+
+            var opener = Opener.Match(line, position);
+
+            if (!opener.Success)
+            {
+                break;
+            }
+
+            var token = opener.Groups[1];
+
+            if (token.Value == "//")
+            {
+                if (lineComments)
+                {
+                    text.Append(line, token.Index, line.Length - token.Index);
+                    return text.ToString();
+                }
+
+                position = token.Index + 2;
+                continue;
+            }
+
+            closer = token.Value == "/*" ? "*/" : "*@";
+            position = token.Index + 2;
+        }
+
+        return text.ToString();
     }
 
     static string RepoRoot()
