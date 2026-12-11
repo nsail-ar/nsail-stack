@@ -4802,7 +4802,7 @@ div.mud-input-slot.mud-input-root::placeholder {
    15px, which is not another word -- a longer one in another language grows the cell and shows
    up as the consumer's mirror walk failing at every width, which is the only place it can be
    seen. The act is worded at every width (ui/actions.md) and an icon-only face is not the room
-   to spend.
+   to spend; it paints no key cap after its word either (THE KEY CAP), which no 15px holds.
 
    The five items then claim 2.5rem + 7rem + 7rem + 10rem + 9rem + four 1rem gaps = 632px, 17px
    inside the floor, and .ns-money-slot's own width -- read by three screens outside this one --
@@ -5644,6 +5644,13 @@ div.mud-input-slot.mud-input-root::placeholder {
     .ns-chord {
         display: none;
     }
+}
+
+/* A row's act draws none: its cell is the add row's --ns-add-row-act, sized to the word alone
+   and spent again by the column reserved under the row, so a cap would part the mirror at every
+   width. Its chord stays in its whisper and its aria-keyshortcuts, as a glyph-only face's does. */
+.ns-row-submit .ns-chord {
+    display: none;
 }
 
 .ns-chord::after {

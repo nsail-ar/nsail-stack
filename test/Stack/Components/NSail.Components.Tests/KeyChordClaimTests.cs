@@ -363,6 +363,24 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Contains("classList.toggle(\"ns-mac\", mac)", ReadKeyboardLayer(), StringComparison.Ordinal);
     }
 
+    // nsail#5488: a row's act (.ns-row-submit) spends a cell sized to its word alone, which the
+    // column reserved under the row spends again (AddRowFloorTests), so its cap is never painted.
+    // The chord stays in the claim, in aria-keyshortcuts and in the whisper, as a glyph's does.
+    [Fact]
+    public void ARowsAct_PaintsNoKeyCapAndKeepsItsChordInTheWhisper()
+    {
+        var host = Mount();
+
+        Assert.Equal("Ctrl+Enter Ctrl+S", Claim(host, "button.rowact"));
+        Assert.Equal("Control+Enter Control+S", Announced(host, "button.rowact"));
+        Assert.Equal("Agregar (Ctrl+Enter)", Whispered(host, "button.rowact"));
+        Assert.Equal("Agregar", AriaLabel(host, "button.rowact"));
+
+        var css = ReadStylesheet().Replace("\r\n", "\n", StringComparison.Ordinal);
+
+        Assert.Contains("\n.ns-row-submit .ns-chord {\n    display: none;\n}", css, StringComparison.Ordinal);
+    }
+
     // A cap the label's ellipsis took is a key the face no longer shows, but the word in front of
     // it still reads whole: the bubble would repeat it. So an overflowing span opens the bubble
     // only where the cut reached the word -- its end plus the "…" past the span's content box.

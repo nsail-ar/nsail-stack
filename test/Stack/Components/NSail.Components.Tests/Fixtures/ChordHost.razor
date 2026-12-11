@@ -6,7 +6,7 @@
 @using NSail.Components
 
 @* Every control that claims a chord, on one overlay surface: the form's hero, the quiet submit
-   of a filter beside it, both faces of the close, a chromed button claiming one of its own, the
+   of a filter beside it, a row's act, both faces of the close, a chromed button claiming one of its own, the
    page's search box, the app map's box in the drawer, a door claiming the edit key on each face
    a link has and both of a link's faces claiming nothing. A NAMED surface, because NsClose
    removes itself on the main one. *@
@@ -17,6 +17,7 @@
             <NsSearchField Value="@_search" ValueChanged="SetSearch" />
             <NsSubmit Class="hero" />
             <NsSubmit As="NsAs.Filter" Class="filter" />
+            <NsSubmit Class="ns-row-submit rowact" Label="Agregar">Agregar</NsSubmit>
             <NsClose As="NsAs.Inline" Class="exit" />
             <NsClose Class="cancel" />
             <NsButton Label="Shortcuts" Chord="@NsKeys.Help" Class="sheet" />

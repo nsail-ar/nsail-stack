@@ -326,8 +326,9 @@ breakpoint anyway. There is no second knob.
   button's own ink (`NsButton`, `NsSubmit`, the worded `NsClose`, `NsLink`'s chromed face; no
   page's markup asks for it), drawn from the window's phone line up (styling.md, *The
   window*), never for a finger, and in the platform's spelling (⌘ for a Ctrl chord on a Mac). It is `aria-hidden` and holds no text, so
-  the name and the button's words stay the word; a glyph-only face and a worded anchor keep the
-  chord in the whisper (cases, *The chord on a button's face*).
+  the name and the button's words stay the word; a glyph-only face, a worded anchor and a row's
+  act (`.ns-row-submit`, whose cell is sized to its word) keep the chord in the whisper and
+  `aria-keyshortcuts` (cases, *The chord on a button's face*).
 - The honest cost: hover is a pointer's, so on touch a collapsed button is still a bare glyph
   — **it suits universally-read icons, not obscure domain actions** (cases). **`NsChip` is the
   one exception**: a touch tap on a chip with a `Tooltip` opens its whisper at once, through the
