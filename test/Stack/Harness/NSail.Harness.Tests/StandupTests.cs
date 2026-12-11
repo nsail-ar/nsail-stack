@@ -118,6 +118,7 @@ public class StandupTests
         Assert.Equal("feat(web): the cart keeps its items", carried[0].Title);
         Assert.Equal(Link(22), carried[1].Link);
         Assert.Empty(StandupJob.Carried("", Link));
+        Assert.Empty(StandupJob.Carried("* ci: a workflow step by @bot in https://example/pull/34\n* acme#99999999999: too long by @bot in https://example/pull/35", Link));
     }
 
     [Fact]
@@ -128,7 +129,7 @@ public class StandupTests
         Assert.Equal("Standup 2026-12-04: 9 Closed, 5 In-Progress/Review, 2 retenidas, 1 versiones", mail.Subject);
         Assert.Contains("Desde 03/12 09:00 hasta 04/12 09:00", mail.Text, StringComparison.Ordinal);
         Assert.Contains("Board: Backlog 20 · Analyze 0 · Ready 10 · In-Progress 3 · Review 2 · Merged 5 · Released 4 · QA 1 · Closed 9\n", mail.Text, StringComparison.Ordinal);
-        Assert.Contains("Retenidas: ruling 1 · blocked 0 · stalled 0 · hand 0 · unwalkable 1\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("Retenidas: ruling 1 · blocked 0 · stalled 0 · hand 0 · unwalkable 1 · versiones 1\n\nAndon: Shop frenada por #77", mail.Text, StringComparison.Ordinal);
         Assert.Contains("Quién debe qué: 2\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains("  Ana: 1\n  #13 story 13 [espera un ruling]\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains($"  {StandupJob.Nobody}: 1\n  #14 story 14 [QA no puede probarla]\n", mail.Text, StringComparison.Ordinal);

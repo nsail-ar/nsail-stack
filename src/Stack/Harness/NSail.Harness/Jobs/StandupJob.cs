@@ -133,7 +133,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         var carried = new List<StandupStory>();
         foreach (Match m in Change().Matches(notes))
         {
-            var n = int.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture);
+            if (!int.TryParse(m.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) continue;
             if (carried.All(c => c.Number != n)) carried.Add(new StandupStory(n, m.Groups["title"].Value.Trim(), "", link(n)));
         }
 
@@ -214,9 +214,10 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     static string Text(StandupFacts f, string span, string andon, string machine, Func<DateTimeOffset, string> stamp)
     {
         var b = new StringBuilder();
-        b.Append(CultureInfo.InvariantCulture, $"{span}\n\n{andon}\n");
+        b.Append(CultureInfo.InvariantCulture, $"{span}\n");
         b.Append(CultureInfo.InvariantCulture, $"\nBoard: {string.Join(" · ", f.Columns.Select(c => $"{c.Stage} {c.Count}"))} · {Stages.Closed} {f.Closed}\n");
-        b.Append(CultureInfo.InvariantCulture, $"Retenidas: {string.Join(" · ", f.HoldCounts.Select(h => $"{h.Hold} {h.Count}"))}\n");
+        b.Append(CultureInfo.InvariantCulture, $"Retenidas: {string.Join(" · ", f.HoldCounts.Select(h => $"{h.Hold} {h.Count}"))} · versiones {f.Released.Count}\n");
+        b.Append(CultureInfo.InvariantCulture, $"\n{andon}\n");
         void List(string title, IReadOnlyList<StandupStory> stories, int max)
         {
             b.Append(CultureInfo.InvariantCulture, $"\n{title}: {stories.Count}\n");
