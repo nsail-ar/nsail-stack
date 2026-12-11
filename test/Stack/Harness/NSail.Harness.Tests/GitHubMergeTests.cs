@@ -189,11 +189,12 @@ public class GitHubMergeTests
     // A head's failed jobs run once more in each workflow whose newest run is red, and only once: a red run
     // already run again, or a run of another head, buys nothing.
     [Theory]
-    [InlineData(1, "/repos/o/r/actions/runs/2/rerun-failed-jobs")]
-    [InlineData(2, null)]
-    public async Task AHeadsFailedJobsRunOnceMore(int attempt, string? posted)
+    [InlineData(1, "failure", "/repos/o/r/actions/runs/2/rerun-failed-jobs")]
+    [InlineData(2, "failure", null)]
+    [InlineData(1, "startup_failure", null)]
+    public async Task AHeadsFailedJobsRunOnceMore(int attempt, string conclusion, string? posted)
     {
-        var runs = $$"""{"workflow_runs":[{{Run(1, 10, "failure", 1, "2026-12-11T08:00:00Z")}},{{Run(2, 10, "failure", attempt, "2026-12-11T09:00:00Z")}},{{Run(3, 20, "success", 1, "2026-12-11T09:00:00Z")}},{{Run(4, 30, "failure", 1, "2026-12-11T09:00:00Z", "other")}}]}""";
+        var runs = $$"""{"workflow_runs":[{{Run(1, 10, "failure", 1, "2026-12-11T08:00:00Z")}},{{Run(2, 10, conclusion, attempt, "2026-12-11T09:00:00Z")}},{{Run(3, 20, "success", 1, "2026-12-11T09:00:00Z")}},{{Run(4, 30, "failure", 1, "2026-12-11T09:00:00Z", "other")}}]}""";
         var handler = new Runs(runs);
         var gh = new GitHubClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") });
         var repo = new GitHubRepository(gh, new RepositoryOptions { Name = "o/r" }, new StoryNames("app", ["story"]), "t");

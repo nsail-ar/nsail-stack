@@ -310,7 +310,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         var red = Latest(runs.Where(r => r.GetProperty("head_sha").GetString() == sha
             && r.GetProperty("event").GetString() is "pull_request" or "push").ToList())
             .Where(r => r.GetProperty("status").GetString() == "completed" && IsRed(Conclusion(r))).ToList();
-        if (red.Any(r => Attempt(r) > 1)) return 0;
+        // A run that never started (startup_failure, stale) has no failed job to run again.
+        if (red.Any(r => Attempt(r) > 1) || red.Any(r => Conclusion(r) is not ("failure" or "timed_out" or "cancelled"))) return 0;
         foreach (var run in red)
         {
             await gh.Send(HttpMethod.Post, $"repos/{repo}/actions/runs/{run.GetProperty("id").GetInt64()}/rerun-failed-jobs", ct: ct);

@@ -62,7 +62,7 @@ public interface IRepository
     Task<CiFailure?> Failure(string sha, CancellationToken ct = default);
 
     // Runs once more the failed jobs of that CI at this head, once: none when any of its red runs was run
-    // again already. How many runs it sent again.
+    // again already, or never started. How many runs it sent again.
     Task<int> RerunFailed(string sha, CancellationToken ct = default);
 
     // What failed in the newest completed CI run per workflow on the default branch; null when none did.

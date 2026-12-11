@@ -591,14 +591,23 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
         // A round that pushed nothing on a red of its repository's own CI, which the harness does not gate, and
         // said why in words buys that head's failed jobs one more run, once (IRepository.RerunFailed): the CI's
-        // next verdict is the head's, and a second red there buys none.
+        // next verdict is the head's, and a second red there buys none. A head that conflicts has no run to buy,
+        // and a run the code host refuses buys none: the round counts as a voyage, as it did.
         async Task<Ending?> CiAgain(int? pr, string words)
         {
-            if (pushed || ctx.Repos.Gates(repo.Name)) return null;
+            if (pushed || (ctx.Options.Gate && ctx.Repos.Gates(repo.Name))) return null;
             if ((pr ?? (await repo.PrsOf(n, "open", ct)).FirstOrDefault(p => p.Head == branch)?.Number) is not { } number) return null;
             var read = await repo.Pr(number, ct);
-            if (read.HeadSha.Length == 0 || await repo.Ci(read.HeadRef, read.HeadSha, ct) != CiState.Red) return null;
-            if (await repo.RerunFailed(read.HeadSha, ct) == 0) return null;
+            if (read.HeadSha.Length == 0 || read.Conflicting || await repo.Ci(read.HeadRef, read.HeadSha, ct) != CiState.Red) return null;
+            try
+            {
+                if (await repo.RerunFailed(read.HeadSha, ct) == 0) return null;
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("#{Story}: PR #{Pr}'s failed jobs not run again — {Error}", n, number, e.Message);
+                return null;
+            }
             var at = read.HeadSha[..Math.Min(8, read.HeadSha.Length)];
             var said = HarnessTexts.Fill(ctx.Texts.CiOnceMore, ("pr", number), ("head", at));
             await repo.Comment(number, $"{JobContext.Signed(ctx.Markers.Strip(words), Seat)}\n\n{said} {ctx.Texts.Signature}");
