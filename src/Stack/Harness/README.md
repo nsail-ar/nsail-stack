@@ -286,12 +286,14 @@ the files it leaves.
     `exception.inner.stacktrace`, ahead of the outer frames, so a cut keeps the cause); one closed
     and logged again after is filed anew naming it (it broke twice); one closed as not planned mutes
     its error. A Standup mails its `To` once per firing of its `When` schedule, by whichever harness
-    takes it first (the lock `standup-{name}`, then the mark `harness/standup/{name}` on main's head): the
-    stories closed since its last mail, those In-Progress or in Review, those merged and waiting for their
-    release or walk, those held (`ruling`, `blocked`, `stalled`, `unwalkable`, `hand`) grouped by who can free
-    them (the people they are assigned to, named by `People`, login to name; the crew for one that waits only
-    on open blockers; nobody), Ready with `p1` first, the release andon of the loop's last plan, the releases
-    published since and each product's newest, its times in the schedule's `TimeZone`; as text and as HTML,
+    takes it first (the lock `standup-{name}`, then the mark `harness/standup/{name}` on main's head), in the
+    order it is read: the board (each open column's stories and those closed since its last mail, then each
+    hold's: `ruling`, `blocked`, `stalled`, `hand`, `unwalkable`) and the release andon of the loop's last plan;
+    who owes what, the held stories grouped by who can free them (the people they are assigned to, named by
+    `People`, login to name; the crew for one that waits only on open blockers; nobody); each product's newest
+    release, said as out since the last mail or not, and held by its andon where one holds it; the stories each
+    release since carried, as its notes name them (a change line opening `* key#N:`); Ready with `p1` first;
+    its times in the schedule's `TimeZone`; as text and as HTML,
     each story linked to the board. It sends through `Mail` (`Host`, `Port`, `From`, a sign-in as
     `User`/`Password`, each also as a `...File`, and a `Logo`, a PNG the HTML shows inside the mail); a host that registers its own `IMailSender`
     before the harness's services keeps it. A

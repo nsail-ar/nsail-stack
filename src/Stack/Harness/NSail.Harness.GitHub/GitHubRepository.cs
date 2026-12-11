@@ -514,7 +514,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         var releases = (await gh.Get($"repos/{repo}/releases?per_page=100", ct)).EnumerateArray();
         return releases
             .Where(r => !r.GetProperty("draft").GetBoolean() && r.TryGetProperty("published_at", out var p) && p.ValueKind == JsonValueKind.String)
-            .Select(r => new Release(r.GetProperty("tag_name").GetString() ?? "", r.GetProperty("published_at").GetDateTimeOffset()))
+            .Select(r => new Release(r.GetProperty("tag_name").GetString() ?? "", r.GetProperty("published_at").GetDateTimeOffset(),
+                r.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() ?? "" : ""))
             .OrderByDescending(r => r.PublishedAt).ToList();
     }
 

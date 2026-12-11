@@ -91,37 +91,53 @@ public class StandupTests
         Assert.Equal(Link(1), holders[3].Stories[0].Link);
     }
 
+    const string Notes = "## What's Changed\r\n* acme#21: feat(web): the cart keeps its items by @bot in https://example/pull/31\r\n* acme#22: fix(web): a price rounds once by @bot in https://example/pull/32\r\n* acme#21: feat(web): the cart keeps its items, its follow-up by @bot in https://example/pull/33\r\n\r\n**Full Changelog**: https://example/compare";
+
     static StandupFacts Facts(IReadOnlyList<Andon>? andon = null)
     {
+        var web = new Release("web/1.4.0", Fired.AddHours(-2), Notes);
         return new StandupFacts(
             Fired.AddDays(-1),
             Fired,
-            [new StandupStory(10, "acme#10: feat(sales): Quotes print their total", "", Link(10))],
-            [new StandupStory(11, "Invoices list by date", "shop", Link(11))],
-            [new StandupStory(12, "Logo on the receipt", "")],
+            [(Stages.Backlog, 20), (Stages.Analyze, 0), (Stages.Ready, 10), (Stages.InProgress, 3), (Stages.Review, 2), (Stages.Merged, 5), (Stages.Released, 4), (Stages.Qa, 1)],
+            9,
+            [(Labels.Ruling, 1), (Labels.Blocked, 0), (Labels.Stalled, 0), (Labels.Hand, 0), (Labels.Unwalkable, 1)],
             StandupJob.HoldersOf([Held(13, Labels.Ruling, ["ana-g"]), Held(14, Labels.Unwalkable)], new Dictionary<string, string> { ["ana-g"] = "Ana" }, Link),
+            [new Release("api/2.0.1", Fired.AddDays(-3)), web, new Release("shop/3.1.0", Fired.AddDays(-2))],
+            [new StandupRelease(web, StandupJob.Carried(Notes, Link))],
             [new StandupStory(15, "Cash close", "p1"), .. Enumerable.Range(100, 9).Select(n => new StandupStory(n, $"story {n}", ""))],
-            [new Release("web/1.4.0", Fired.AddHours(-2))],
-            [new Release("api/2.0.1", Fired.AddDays(-3)), new Release("web/1.4.0", Fired.AddHours(-2))],
             andon ?? []);
     }
 
     [Fact]
-    public void TheTextSaysWhatClosedWhatRunsWhoHoldsWhatAndWhatShipped()
+    public void AReleaseCarriesTheStoriesItsNotesName()
     {
-        var mail = StandupJob.Render(Facts(), Art, "dev1", logo: true);
+        var carried = StandupJob.Carried(Notes, Link);
 
-        Assert.Equal("Standup 2026-12-04: 1 cerradas, 1 en curso, 2 trabadas, 1 versiones", mail.Subject);
+        Assert.Equal([21, 22], carried.Select(s => s.Number));
+        Assert.Equal("feat(web): the cart keeps its items", carried[0].Title);
+        Assert.Equal(Link(22), carried[1].Link);
+        Assert.Empty(StandupJob.Carried("", Link));
+    }
+
+    [Fact]
+    public void TheTextReadsTheBoardWhoOwesWhatTheVersionsWhatShippedAndWhatFollows()
+    {
+        var mail = StandupJob.Render(Facts([new Andon("Shop", 77, Fired, "the fix of #77: its PR, then its merge")]), Art, "dev1", logo: true);
+
+        Assert.Equal("Standup 2026-12-04: 9 Closed, 5 In-Progress/Review, 2 retenidas, 1 versiones", mail.Subject);
         Assert.Contains("Desde 03/12 09:00 hasta 04/12 09:00", mail.Text, StringComparison.Ordinal);
-        Assert.Contains("Andon vacío: ninguna release está frenada.", mail.Text, StringComparison.Ordinal);
-        Assert.Contains("Hecho: 1\n  #10 Quotes print their total\n", mail.Text, StringComparison.Ordinal);
-        Assert.Contains("En curso: 1\n  #11 Invoices list by date [shop]\n", mail.Text, StringComparison.Ordinal);
-        Assert.Contains("Trabado, por quién lo destraba: 2\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("Board: Backlog 20 · Analyze 0 · Ready 10 · In-Progress 3 · Review 2 · Merged 5 · Released 4 · QA 1 · Closed 9\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("Retenidas: ruling 1 · blocked 0 · stalled 0 · hand 0 · unwalkable 1\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("Quién debe qué: 2\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains("  Ana: 1\n  #13 story 13 [espera un ruling]\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains($"  {StandupJob.Nobody}: 1\n  #14 story 14 [QA no puede probarla]\n", mail.Text, StringComparison.Ordinal);
-        Assert.Contains("Lo que sigue (p1 primero): 10\n  #15 Cash close [p1]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("  api/2.0.1  (01/12 09:00)  no salió\n  web/1.4.0  (04/12 07:00)  salió\n  shop/3.1.0  (02/12 09:00)  no salió: frenada por #77\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("Qué salió nuevo: 1 versiones\n\n  web/1.4.0: 2\n  #21 the cart keeps its items\n  #22 a price rounds once\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("Qué sigue (p1 primero): 10\n  #15 Cash close [p1]\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains("… y 2 más", mail.Text, StringComparison.Ordinal);
-        Assert.Contains("  api/2.0.1  (01/12 09:00)\n  web/1.4.0  (04/12 07:00)  nueva\n", mail.Text, StringComparison.Ordinal);
+        Assert.True(mail.Text.IndexOf("Quién debe qué", StringComparison.Ordinal) < mail.Text.IndexOf("Versiones", StringComparison.Ordinal));
+        Assert.True(mail.Text.IndexOf("Qué salió nuevo", StringComparison.Ordinal) < mail.Text.IndexOf("Qué sigue", StringComparison.Ordinal));
         Assert.EndsWith("— el Harness, desde dev1\n", mail.Text, StringComparison.Ordinal);
     }
 
@@ -134,11 +150,14 @@ public class StandupTests
         Assert.StartsWith("<!DOCTYPE html>", calm.Html, StringComparison.Ordinal);
         Assert.Contains("src=\"cid:logo\"", calm.Html, StringComparison.Ordinal);
         Assert.Contains("Viernes 4 de diciembre", calm.Html, StringComparison.Ordinal);
-        Assert.Contains("<a href=\"https://board.example/10\"", calm.Html, StringComparison.Ordinal);
+        Assert.Contains("<a href=\"https://board.example/21\"", calm.Html, StringComparison.Ordinal);
+        Assert.Contains(">In-Progress</div>", calm.Html, StringComparison.Ordinal);
+        Assert.Contains(">unwalkable</div>", calm.Html, StringComparison.Ordinal);
         Assert.Contains(">Sin dueño <span", calm.Html, StringComparison.Ordinal);
         Assert.Contains("Andon vacío", calm.Html, StringComparison.Ordinal);
         Assert.DoesNotContain("cid:logo", lit.Html, StringComparison.Ordinal);
         Assert.Contains("Andon: Shop frenada por #77, the fix of #77: its PR, then its merge", lit.Text, StringComparison.Ordinal);
+        Assert.Contains("no salió: frenada por #77", lit.Html, StringComparison.Ordinal);
         Assert.Contains("#fdecec", lit.Html, StringComparison.Ordinal);
     }
 
