@@ -147,7 +147,12 @@ public class DevJobRunTests : IDisposable
             return Task.FromResult(Landed);
         }
 
-        public Task<CiState> Ci(string branch, string sha, CancellationToken ct = default)
+        public virtual Task<CiState> Ci(string branch, string sha, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public virtual Task<int> RerunFailed(string sha, CancellationToken ct = default)
         {
             throw new NotSupportedException();
         }
@@ -359,7 +364,12 @@ public class DevJobRunTests : IDisposable
         };
         var repo = Repo;
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
-        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+        // A repository of its own CI is routed beside the default one, which it is not: the harness gates no PR of it.
+        if (repo is CiRepository) options.Repositories.Add(new RepositoryOptions { Name = repo.Name, Label = "area:lib" });
+        IReadOnlyList<(IRepository, RepositoryOptions)> set = repo is CiRepository
+            ? [(new FileRepository(Remote), options.Repositories[0]), (repo, options.Repositories[1])]
+            : [(repo, options.Repositories[0])];
+        var ctx = new JobContext(board, new RepositorySet(set), new Dictionary<string, Workspace> { ["acme/app"] = workspace, [repo.Name] = workspace },
             seat, options, [], logs, new BuildLeases(1)) { Locks = locks };
         var job = new DevJob(item ?? new WorkItem(WorkKind.Dev, 1, null, "rest", "rest", Worker: "develop"), ctx, new JobHistory(Path.Combine(_root, "history")));
         return await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
@@ -1268,6 +1278,84 @@ public class DevJobRunTests : IDisposable
             Statuses.Add((sha, state));
             return Task.CompletedTask;
         }
+    }
+
+    // A repository the harness does not gate: its own CI judges a head, and each head's failed jobs run once more
+    // only while none of its red runs was run again.
+    sealed class CiRepository(string remote) : FileRepository(remote)
+    {
+        public override string Name => "acme/lib";
+
+        public CiState Verdict { get; set; } = CiState.Red;
+
+        public List<string> RunAgain { get; } = [];
+
+        public override Task<CiState> Ci(string branch, string sha, CancellationToken ct = default)
+        {
+            return Task.FromResult(Verdict);
+        }
+
+        public override Task<int> RerunFailed(string sha, CancellationToken ct = default)
+        {
+            if (RunAgain.Contains(sha)) return Task.FromResult(0);
+            RunAgain.Add(sha);
+            return Task.FromResult(1);
+        }
+    }
+
+    async Task<(MemoryBoard Board, string Head)> RedAtItsCi()
+    {
+        await Seed();
+        await Shell.Git(Remote, "update-ref", $"refs/heads/{Story}", "refs/heads/main");
+        _repo = new CiRepository(Remote);
+        Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/lib"));
+        var board = new MemoryBoard();
+        board.Add(1, "a story", stage: Stages.Ready);
+        return (board, (await RemoteHead(Story))!);
+    }
+
+    static WorkItem CiRound(string head)
+    {
+        return new WorkItem(WorkKind.Dev, 1, 7, "round", "round (lib PR #7: CI red)", Sha: head, PrRepo: "acme/lib", Worker: "develop");
+    }
+
+    // nsail#5488, nsail-stack PR #625: a red of a repository's own CI that its round, pushing nothing, says is
+    // not its change (an artifact upload the service dropped) runs its failed jobs once more, with no voyage
+    // marker; a second red at the same head buys nothing, and the round is a voyage again.
+    [Theory]
+    [InlineData("handoff.md")]
+    [InlineData("pr.md")]
+    public async Task ARoundThatPushedNothingOnItsCisRedAndSaidWhyRunsItsFailedJobsOnceMore(string file)
+    {
+        var (board, head) = await RedAtItsCi();
+
+        var outcome = await Run(new Asking(file, "Only the artifact upload failed: ECONNRESET. Nothing of this change."), board, new Lines(), item: CiRound(head));
+
+        Assert.False(outcome.Failed);
+        Assert.Equal($"PR #7: nothing pushed on its CI's red, said why — its failed jobs run once more at {head[..8]}", outcome.Summary);
+        Assert.Equal([head], ((CiRepository)Repo).RunAgain);
+        var told = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.DoesNotContain(Markers.Voyage, told);
+        Assert.Contains($"The failed jobs run once more at `{head[..8]}`", told);
+        Assert.Contains("ECONNRESET", Assert.Single(Repo.Said).Body);
+
+        var again = await Run(new Asking(file, "Still the upload."), board, new Lines(), item: CiRound(head));
+
+        Assert.DoesNotContain("once more", again.Summary);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(Markers.Voyage) || c.Body.Contains("nothing new pushed"));
+    }
+
+    // A green or pending CI is no red to run again: the round that pushed nothing is a voyage as ever.
+    [Fact]
+    public async Task ARoundThatPushedNothingOnACiNotRedRunsNothingAgain()
+    {
+        var (board, head) = await RedAtItsCi();
+        ((CiRepository)Repo).Verdict = CiState.Pending;
+
+        var outcome = await Run(new Asking("handoff.md", "Nothing to do."), board, new Lines(), item: CiRound(head));
+
+        Assert.Equal("handed off, nothing pushed", outcome.Summary);
+        Assert.Empty(((CiRepository)Repo).RunAgain);
     }
 
     // PR #7 at the branch's head, red at its gate with `own` (and main's NSail.A.T.One) on a main whose red
