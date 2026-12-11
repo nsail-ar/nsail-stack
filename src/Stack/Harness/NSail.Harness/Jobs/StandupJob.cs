@@ -12,11 +12,12 @@ using NSail.Harness.Workers;
 
 namespace NSail.Harness.Jobs;
 
-// A Standup worker's mail: what closed since its last mail, what is being worked, what is held and
-// who it waits for, what the queue holds next, the release andon and the releases published — read
-// from the board, the repository and the loop's last plan, written to the worker's To through
-// Harness:Mail as text and HTML. One harness sends it per firing (its lock, then its mark on main's
-// head). No agent runs: it reads and says.
+// A Standup worker's mail, in the order it is read: the board (each column's stories, then each hold's), who
+// owes what (the held stories by who can free them), each product's newest release and whether one went out
+// since its last mail (and, where one did not, the release andon that holds it), what each release since
+// carried (the stories its notes name), and what the queue holds next — read from the board, the repository
+// and the loop's last plan, written to the worker's To through Harness:Mail as text and HTML. One harness
+// sends it per firing (its lock, then its mark on main's head). No agent runs: it reads and says.
 public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IReadOnlyList<Andon>> andon) : IJob
 {
     // The most stories a list names, and a holder's group; past that it says how many more.
@@ -27,7 +28,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     internal const string Nobody = "Sin dueño";
     internal const string LogoId = "logo";
 
-    static readonly string[] Holds = [Labels.Ruling, Labels.Blocked, Labels.Stalled, Labels.Unwalkable, Labels.Hand];
+    static readonly string[] Holds = [Labels.Ruling, Labels.Blocked, Labels.Stalled, Labels.Hand, Labels.Unwalkable];
 
     static readonly Dictionary<string, string> Why = new()
     {
@@ -73,24 +74,14 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         }, ct);
         var head = await ctx.Repo.Head(ctx.Repo.DefaultBranch, ct);
         await ctx.Repo.SetStatus(head, context, "success", $"standup sent by {ctx.Options.Machine}", ct);
-        return new JobOutcome($"standup sent: {facts.Closed.Count} closed, {facts.Working.Count} in progress, {facts.Released.Count} release(s)");
+        return new JobOutcome($"standup sent: {facts.Closed} closed, {facts.Released.Count} release(s)");
     }
 
     async Task<StandupFacts> Read(DateTimeOffset since, DateTimeOffset now, CancellationToken ct)
     {
         var board = ctx.Board;
-        var closed = new List<StandupStory>();
-        foreach (var (number, _) in (await board.ClosedSince(since, ct)).OrderBy(c => c.Number))
-        {
-            closed.Add(new StandupStory(number, (await board.Story(number, ct)).Title, "", board.Link(number)));
-        }
-
+        var closed = (await board.ClosedSince(since, ct)).Count;
         var open = (await board.Stories(ct)).Where(i => i.Stage != Stages.Closed).OrderBy(i => i.Number).ToList();
-        StandupStory Of(Issue i)
-        {
-            return new StandupStory(i.Number, i.Title, Area(i), board.Link(i.Number));
-        }
-
         bool Held(Issue i)
         {
             return Holds.Any(i.Has);
@@ -100,14 +91,14 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         return new StandupFacts(
             since,
             now,
+            Stages.Open.Select(s => (s, open.Count(i => i.Stage == s))).ToList(),
             closed,
-            open.Where(i => i.Stage is Stages.InProgress or Stages.Review && !Held(i)).Select(Of).ToList(),
-            open.Where(i => i.Stage is Stages.Merged or Stages.Released or Stages.Qa && !Held(i)).Select(Of).ToList(),
+            Holds.Select(h => (h, open.Count(i => i.Has(h)))).ToList(),
             HoldersOf(open.Where(Held).ToList(), ctx.Options.People, board.Link),
-            open.Where(i => i.Stage == Stages.Ready && !Held(i)).OrderByDescending(i => i.Has(Labels.P1)).ThenBy(i => i.Number)
-                .Select(i => Of(i) with { Note = i.Has(Labels.P1) ? Labels.P1 : Area(i) }).ToList(),
-            releases.Where(r => r.PublishedAt >= since).OrderBy(r => r.PublishedAt).ToList(),
             releases.GroupBy(r => ProductOf(r.Tag)).Select(g => g.MaxBy(r => r.PublishedAt)!).OrderBy(r => r.Tag, StringComparer.Ordinal).ToList(),
+            releases.Where(r => r.PublishedAt >= since).OrderBy(r => r.PublishedAt).Select(r => new StandupRelease(r, Carried(r.Notes, board.Link))).ToList(),
+            open.Where(i => i.Stage == Stages.Ready && !Held(i)).OrderByDescending(i => i.Has(Labels.P1)).ThenBy(i => i.Number)
+                .Select(i => new StandupStory(i.Number, i.Title, i.Has(Labels.P1) ? Labels.P1 : Area(i), board.Link(i.Number))).ToList(),
             andon());
     }
 
@@ -134,6 +125,28 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             .ThenBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => new StandupHolder(g.Key, g.Value))
             .ToList();
+    }
+
+    // The stories a release's notes name: each change line opens with its story's reference (`* acme#12: fix(x): …`).
+    internal static IReadOnlyList<StandupStory> Carried(string notes, Func<int, Uri?> link)
+    {
+        var carried = new List<StandupStory>();
+        foreach (Match m in Change().Matches(notes))
+        {
+            var n = int.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture);
+            if (carried.All(c => c.Number != n)) carried.Add(new StandupStory(n, m.Groups["title"].Value.Trim(), "", link(n)));
+        }
+
+        return carried;
+    }
+
+    [GeneratedRegex(@"^\*\s+\S+#(?<n>\d+):\s*(?<title>.+?)(\s+by\s+@\S+)?(\s+in\s+\S+)?\s*$", RegexOptions.Multiline)]
+    private static partial Regex Change();
+
+    // The release andon that holds a product, by its name in either case.
+    static Andon? Holding(IReadOnlyList<Andon> andon, string product)
+    {
+        return andon.FirstOrDefault(a => string.Equals(a.Product, product, StringComparison.OrdinalIgnoreCase));
     }
 
     static string Area(Issue i)
@@ -171,7 +184,8 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
 
         var held = f.Holders.Sum(h => h.Stories.Count);
         var day = TimeZoneInfo.ConvertTime(f.Now, zone);
-        var subject = $"Standup {day:yyyy-MM-dd}: {f.Closed.Count} cerradas, {f.Working.Count} en curso, {held} trabadas, {f.Released.Count} versiones";
+        var building = f.Columns.Where(c => Stages.Building(c.Stage)).Sum(c => c.Count);
+        var subject = $"Standup {day:yyyy-MM-dd}: {f.Closed} {Stages.Closed}, {building} {Stages.InProgress}/{Stages.Review}, {held} retenidas, {f.Released.Count} versiones";
         var span = $"Desde {Stamp(f.Since)} hasta {Stamp(f.Now)} ({zone.Id}).";
         var andon = f.Andon.Count == 0
             ? "Andon vacío: ninguna release está frenada."
@@ -188,10 +202,21 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         return $"{Days[(int)at.DayOfWeek]} {at.Day} de {Months[at.Month - 1]}";
     }
 
+    // A product's newest release: new in the period, or not out, held by its andon where one holds it.
+    static (string Product, string Version, string Said, bool New) Version(Release r, StandupFacts f)
+    {
+        var product = ProductOf(r.Tag);
+        var version = r.Tag.Length > product.Length ? r.Tag[(product.Length + 1)..] : "";
+        if (r.PublishedAt >= f.Since) return (product, version, "salió", true);
+        return (product, version, Holding(f.Andon, product) is { } a ? $"no salió: frenada por #{a.Story}" : "no salió", false);
+    }
+
     static string Text(StandupFacts f, string span, string andon, string machine, Func<DateTimeOffset, string> stamp)
     {
         var b = new StringBuilder();
         b.Append(CultureInfo.InvariantCulture, $"{span}\n\n{andon}\n");
+        b.Append(CultureInfo.InvariantCulture, $"\nBoard: {string.Join(" · ", f.Columns.Select(c => $"{c.Stage} {c.Count}"))} · {Stages.Closed} {f.Closed}\n");
+        b.Append(CultureInfo.InvariantCulture, $"Retenidas: {string.Join(" · ", f.HoldCounts.Select(h => $"{h.Hold} {h.Count}"))}\n");
         void List(string title, IReadOnlyList<StandupStory> stories, int max)
         {
             b.Append(CultureInfo.InvariantCulture, $"\n{title}: {stories.Count}\n");
@@ -203,23 +228,27 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             if (stories.Count > max) b.Append(CultureInfo.InvariantCulture, $"  … y {stories.Count - max} más\n");
         }
 
-        List("Hecho", f.Closed, ListMax);
-        List("En curso", f.Working, ListMax);
-        List("Hecho, esperando su release o QA", f.Shipping, ListMax);
-        b.Append(CultureInfo.InvariantCulture, $"\nTrabado, por quién lo destraba: {f.Holders.Sum(h => h.Stories.Count)}\n");
+        b.Append(CultureInfo.InvariantCulture, $"\nQuién debe qué: {f.Holders.Sum(h => h.Stories.Count)}\n");
         foreach (var h in f.Holders)
         {
             List($"  {h.Owner}", h.Stories, GroupMax);
         }
 
-        List("Lo que sigue (p1 primero)", f.Next, ListMax);
-        b.Append("\nVersiones vigentes\n");
+        b.Append("\nVersiones\n");
         foreach (var r in f.Latest)
         {
-            b.Append(CultureInfo.InvariantCulture, $"  {r.Tag}  ({stamp(r.PublishedAt)}){(r.PublishedAt >= f.Since ? "  nueva" : "")}\n");
+            var v = Version(r, f);
+            b.Append(CultureInfo.InvariantCulture, $"  {r.Tag}  ({stamp(r.PublishedAt)})  {v.Said}\n");
         }
 
-        b.Append(CultureInfo.InvariantCulture, $"{f.Released.Count} versiones publicadas en el período.\n\n— el Harness, desde {machine}\n");
+        b.Append(CultureInfo.InvariantCulture, $"\nQué salió nuevo: {f.Released.Count} versiones\n");
+        foreach (var r in f.Released)
+        {
+            List($"  {r.Release.Tag}", r.Stories, ListMax);
+        }
+
+        List("Qué sigue (p1 primero)", f.Next, ListMax);
+        b.Append(CultureInfo.InvariantCulture, $"\n— el Harness, desde {machine}\n");
         return b.ToString();
     }
 
@@ -256,47 +285,53 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             return $"<div style=\"font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:{Soft};font-weight:700;padding-bottom:6px;border-bottom:2px solid {accent}\">{E(title)} <span style=\"color:{accent}\">· {count}</span></div>";
         }
 
-        static string Section(string title, IReadOnlyList<StandupStory> stories, string accent, string chipColor = Soft)
+        static string Group(string title, IReadOnlyList<StandupStory> stories, int max, string titleColor, string chipColor)
         {
-            return $"<tr><td style=\"padding:22px 28px 0\">{Heading(title, stories.Count, accent)}<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">{string.Concat(stories.Take(ListMax).Select(s => Row(s, chipColor)))}{More(stories.Count, ListMax)}</table></td></tr>";
+            return $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-top:12px\"><tr><td style=\"font-size:14px;font-weight:700;color:{titleColor};padding-bottom:4px\">{E(title)} <span style=\"font-weight:400;color:{Soft}\">· {stories.Count}</span></td></tr>{string.Concat(stories.Take(max).Select(s => Row(s, chipColor)))}{More(stories.Count, max)}</table>";
         }
 
+        // A board count: dimmed when nothing is there.
         static string Kpi(int n, string label, string color)
         {
-            return $"<td align=\"center\" style=\"padding:14px 6px;background:#fff;border:1px solid {Line};border-radius:8px\"><div style=\"font-size:26px;font-weight:700;color:{color}\">{n}</div><div style=\"font-size:12px;color:{Soft}\">{E(label)}</div></td>";
+            return $"<td align=\"center\" style=\"padding:10px 2px;background:#fff;border:1px solid {Line};border-radius:8px\"><div style=\"font-size:20px;font-weight:700;color:{(n == 0 ? Line : color)}\">{n}</div><div style=\"font-size:11px;color:{Soft};white-space:nowrap\">{E(label)}</div></td>";
+        }
+
+        static string Kpis(string title, IEnumerable<string> cells)
+        {
+            return $"<div style=\"font-size:11px;color:{Soft};padding:0 4px 2px\">{E(title)}</div><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"4\" style=\"table-layout:fixed\"><tr>{string.Concat(cells)}</tr></table>";
         }
 
         var held = f.Holders.Sum(h => h.Stories.Count);
-        var holders = string.Concat(f.Holders.Select(h =>
-            $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-top:12px\"><tr><td style=\"font-size:14px;font-weight:700;color:{(h.Owner == Nobody ? Bad : Ink)};padding-bottom:4px\">{E(h.Owner)} <span style=\"font-weight:400;color:{Soft}\">· {h.Stories.Count}</span></td></tr>{string.Concat(h.Stories.Take(GroupMax).Select(s => Row(s, Warn)))}{More(h.Stories.Count, GroupMax)}</table>"));
+        var columns = Kpis("Board", f.Columns.Select(c => Kpi(c.Count, c.Stage, Stages.Building(c.Stage) ? Brand : Ink)).Append(Kpi(f.Closed, Stages.Closed, Ok)));
+        var holds = Kpis("Retenidas", f.HoldCounts.Select(h => Kpi(h.Count, h.Hold, Warn)).Append(Kpi(f.Released.Count, "versiones", Ink)));
+        var holders = string.Concat(f.Holders.Select(h => Group(h.Owner, h.Stories, GroupMax, h.Owner == Nobody ? Bad : Ink, Warn)));
         var versions = string.Concat(f.Latest.Select(r =>
         {
-            var at = r.Tag.IndexOf('/', StringComparison.Ordinal);
-            var (product, version) = at < 0 ? (r.Tag, "") : (r.Tag[..at], r.Tag[(at + 1)..]);
-            return $"<tr><td style=\"padding:6px 0;border-top:1px solid {Line};font-weight:600\">{E(product)}</td><td style=\"padding:6px 0;border-top:1px solid {Line};font-family:Consolas,monospace\">{E(version)}{(r.PublishedAt >= f.Since ? Chip("nueva", Ok) : "")}</td><td align=\"right\" style=\"padding:6px 0;border-top:1px solid {Line};color:{Soft}\">{stamp(r.PublishedAt)}</td></tr>";
+            var v = Version(r, f);
+            return $"<tr><td style=\"padding:6px 0;border-top:1px solid {Line};font-weight:600\">{E(v.Product)}</td><td style=\"padding:6px 0;border-top:1px solid {Line};font-family:Consolas,monospace\">{E(v.Version)}{Chip(v.Said, v.New ? Ok : Holding(f.Andon, v.Product) is null ? Soft : Bad)}</td><td align=\"right\" style=\"padding:6px 0;border-top:1px solid {Line};color:{Soft}\">{stamp(r.PublishedAt)}</td></tr>";
         }));
+        var carried = string.Concat(f.Released.Select(r => Group(r.Release.Tag, r.Stories, ListMax, Ink, Soft)));
+        var next = $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">{string.Concat(f.Next.Take(ListMax).Select(s => Row(s, Bad)))}{More(f.Next.Count, ListMax)}</table>";
         var (andonBg, andonInk) = f.Andon.Count == 0 ? ("#ecf8f1", Ok) : ("#fdecec", Bad);
 
         return $"""
             <!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Standup</title></head>
             <body style="margin:0;padding:0;background:#f4f6f9;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
-            <div style="display:none;max-height:0;overflow:hidden">{f.Closed.Count} cerradas, {f.Working.Count} en curso, {held} trabadas, {f.Released.Count} versiones.</div>
+            <div style="display:none;max-height:0;overflow:hidden">{f.Closed} {Stages.Closed}, {held} retenidas, {f.Released.Count} versiones.</div>
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f9"><tr><td align="center" style="padding:24px 12px">
             <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#fff;border-radius:12px;overflow:hidden;border:1px solid {Line}">
               <tr><td style="padding:22px 28px;border-bottom:1px solid {Line}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
                 {(logo ? $"<td width=\"64\"><img src=\"cid:{LogoId}\" width=\"56\" alt=\"\" style=\"display:block\"></td>" : "")}
                 <td style="padding-left:{(logo ? 12 : 0)}px"><div style="font-size:20px;font-weight:700;color:{Ink}">Standup</div><div style="font-size:13px;color:{Soft}">{E(day)} · {E(span)}</div></td>
               </tr></table></td></tr>
-              <tr><td style="padding:20px 22px 4px"><table role="presentation" width="100%" cellpadding="0" cellspacing="6"><tr>{Kpi(f.Closed.Count, "cerradas", Ok)}{Kpi(f.Working.Count, "en curso", Brand)}{Kpi(held, "trabadas", Warn)}{Kpi(f.Released.Count, "versiones", Ink)}</tr></table></td></tr>
+              <tr><td style="padding:16px 20px 0">{columns}</td></tr>
+              <tr><td style="padding:8px 20px 4px">{holds}</td></tr>
               <tr><td style="padding:14px 28px 0"><div style="padding:10px 14px;border-radius:8px;background:{andonBg};color:{andonInk};font-size:14px">{E(andon)}</div></td></tr>
-              {Section("Hecho", f.Closed, Ok)}
-              {Section("En curso", f.Working, Brand)}
-              {Section("Hecho, esperando su release o QA", f.Shipping, Soft)}
-              <tr><td style="padding:22px 28px 0">{Heading("Trabado: quién lo destraba", held, Warn)}{holders}</td></tr>
-              {Section("Lo que sigue (p1 primero)", f.Next, Ink, Bad)}
-              <tr><td style="padding:22px 28px 0">{Heading("Versiones vigentes", f.Latest.Count, Ink)}
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;color:{Ink}">{versions}</table>
-                <div style="font-size:12px;color:{Soft};padding-top:6px">{f.Released.Count} versiones publicadas en el período.</div></td></tr>
+              <tr><td style="padding:22px 28px 0">{Heading("Quién debe qué", held, Warn)}{holders}</td></tr>
+              <tr><td style="padding:22px 28px 0">{Heading("Versiones", f.Latest.Count, Ink)}
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;color:{Ink}">{versions}</table></td></tr>
+              <tr><td style="padding:22px 28px 0">{Heading("Qué salió nuevo", f.Released.Count, Ok)}{carried}</td></tr>
+              <tr><td style="padding:22px 28px 0">{Heading("Qué sigue (p1 primero)", f.Next.Count, Ink)}{next}</td></tr>
               <tr><td style="padding:26px 28px 24px;font-size:12px;color:{Soft}">Cada número abre su historia.<br>— el Harness, desde {E(machine)}</td></tr>
             </table></td></tr></table></body></html>
             """;
@@ -307,16 +342,20 @@ internal sealed record StandupStory(int Number, string Title, string Note, Uri? 
 
 internal sealed record StandupHolder(string Owner, IReadOnlyList<StandupStory> Stories);
 
+internal sealed record StandupRelease(Release Release, IReadOnlyList<StandupStory> Stories);
+
 internal sealed record StandupMail(string Subject, string Text, string Html);
 
+// Columns: each open stage's stories, in the board's order; Closed: the stories closed in the period;
+// HoldCounts: each hold's open stories (a story wearing two counts in both).
 internal sealed record StandupFacts(
     DateTimeOffset Since,
     DateTimeOffset Now,
-    IReadOnlyList<StandupStory> Closed,
-    IReadOnlyList<StandupStory> Working,
-    IReadOnlyList<StandupStory> Shipping,
+    IReadOnlyList<(string Stage, int Count)> Columns,
+    int Closed,
+    IReadOnlyList<(string Hold, int Count)> HoldCounts,
     IReadOnlyList<StandupHolder> Holders,
-    IReadOnlyList<StandupStory> Next,
-    IReadOnlyList<Release> Released,
     IReadOnlyList<Release> Latest,
+    IReadOnlyList<StandupRelease> Released,
+    IReadOnlyList<StandupStory> Next,
     IReadOnlyList<Andon> Andon);
