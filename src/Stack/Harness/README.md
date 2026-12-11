@@ -730,7 +730,7 @@ page), `GET /plan` the whole plan and every held story (searched, filtered by ti
 
 The report to Ops (`OpsReporter`, `Harness:Ops`: `Url`, `Token` or `TokenFile`, every `Minutes`): a
 `HarnessReport` POSTed to `api/ops/node/harness` — the machine, its version, its status and its stats,
-and the ended jobs Ops has not accepted yet (`EndedJob`: id, work, story, started, ended, outcome and
+and the ended jobs Ops has not accepted yet. Of the status's last pass the report keeps the board, `WouldTake` and `Plan.Andon`, and sends the plan with no items, chores, notes or stuck stories: they grow with the queue past Ops' ceiling and Ops reads none of them. The jobs (`EndedJob`: id, work, story, started, ended, outcome and
 result, the outcome cut to `OpsReporter.OutcomeChars`; never the log nor its path; a job is its
 machine, id and start). Which ones Ops accepted lives
 in `ops.json` beside `jobs.json`, moved only by a 2xx, so a refused post or a restart sends them again
@@ -758,7 +758,7 @@ id, `posted`, `stale` or `failed`, and the reason) goes in the next reports' `an
 accepts one, and an answer whose outcome is still waiting is not handled again. Ops reaches no
 GitHub and no Harness; the token never leaves the machine.
 
-The last pass (`Pass`, in the status and the report to Ops) carries the board it planned from
+The last pass (`Pass`, in the status, and in the report to Ops with its plan cut as above) carries the board it planned from
 (`Pass.Board`, a `BoardView`, from the pass's own read, never a second one): the repository, when it
 was read, the open stories in each stage of `Stages.Open` (a stage with none reads 0), and the held
 ones, an entry per hold — `ruling`, `stalled`, `unwalkable`, or `gate` when the PR's gate is red at its

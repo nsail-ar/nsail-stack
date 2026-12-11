@@ -350,6 +350,24 @@ public sealed class OpsReporterTests : IDisposable
     }
 
     [Fact]
+    public async Task ALongQueueGoesWithoutItsPlannedItemsAndTheReportKeepsTheAndonAndWhatItWouldTake()
+    {
+        var item = new WorkItem(WorkKind.Dev, 5512, null, "rest", "rest", Worker: "develop");
+        var andon = new Andon("Optical", 5488, DateTimeOffset.UtcNow, "the cut");
+        var plan = new Plan([.. Enumerable.Repeat(item, 2000)], [], ["a note"]) { Andon = [andon] };
+        var last = new Pass(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(2), plan, [item], [], null);
+        var ops = new Ops();
+
+        await Reporter(History(), _root, ops).Tick(_ => Read(last: last), default);
+
+        Assert.True(Encoding.UTF8.GetByteCount(ops.Bodies[0]) <= new OpsOptions().MaxBytes);
+        var sent = Body(ops, 0).Status.Last!;
+        Assert.Empty(sent.Plan!.Items);
+        Assert.Equal(5488, Assert.Single(sent.Plan.Andon).Story);
+        Assert.Equal(5512, Assert.Single(sent.WouldTake).Story);
+    }
+
+    [Fact]
     public async Task EverySlotBusyAndAFullPieceOfJobsStayUnderTheCeilingWithNoToken()
     {
         var history = History();
