@@ -395,6 +395,13 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   A brand's dark mark (`DarkLogoUrl`) is the one it wears when its own painted ground is dark: the
   splash picks the mark once its own ground is painted, whatever order the host renders
   `<NsSplash>` and `<NsSetup>` in, so a theme `<style>` parsed after the splash still decides it.
+  **The house mark is one seam a host fills** (`IHouseMarkProvider`, a `HouseMark` of a light
+  and an optional dark URL): `NsSplash`, `NsPageFace` and the faces that wear it (`NsPageNotFound`,
+  `NsErrorBoundary`'s `NsPageError`) draw it when handed no `LogoUrl`, and a page draws it with
+  `NsHouseMark` at its own `Height` and `As` — no Stack piece, kit or page writes the mark's URL.
+  A `LogoUrl` passed explicitly beats it. The Stack's default fills none, so nothing is drawn and
+  nothing requested. It is synchronous and a service, not a cascade: the splash renders in the
+  host's document, outside every cascade the router gives.
   Whatever draws the logo by URL (`NsPageFace`, `NsRemoteImage` with `DarkUrl`) draws the mark of the
   scheme the page is painted in: `NsTheme` publishes its own resolution (reader's pick, else the brand's
   `DefaultDark`, else the device) through the scoped `PageScheme`, and nothing decides it a second time.
