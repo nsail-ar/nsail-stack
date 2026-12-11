@@ -84,7 +84,7 @@ sealed class BackgroundJobRunner : BackgroundService
         // no request: a job runs in the install's default language. Without it the loop runs
         // in the invariant culture, LanguageProvider seeds itself with "iv", and every send a
         // job makes looks for a template in a language nobody has — the reminder that never
-        // reached a phone (nsail#1108). Per loop, and so per async flow: nothing here outlives
+        // reached a phone. Per loop, and so per async flow: nothing here outlives
         // the job or reaches a request.
         if (_culture is { } culture)
         {

@@ -190,6 +190,8 @@ Three rules, no exceptions:
 2. **XML `<summary>` only on the Stack's public API, and only where the name is not enough** — contracts consumed by kits/apps, surprising behavior, semantics a signature can't carry. Kits and Apps carry **no summaries**: names plus `docs/agents` cover them. Never restate the name ("Gets or sets the name" is banned).
 3. **Inline comments only for invisible constraints** — why the obvious option is NOT used, invariants the code cannot express. If it can be expressed by renaming, rename instead of commenting.
 
+A comment never cites an issue (`nsail#12`, `PR #12`), a person or a date: that is git's. `CommentCitationTests` fails the build on one under `src`, listing each `path:line`; state the rule the code carries instead.
+
 Good (rule 3 — protects against an "obvious fix" that breaks the aside):
 
 ```csharp

@@ -128,13 +128,12 @@ public class TenancyProvider
     {
         // The other half of the refusal AddDataAccess makes on the Rows switch, made here because
         // this is the switch a provider reads. Serving the install's database to a mode that
-        // asked for the tenant's is the leak the mode was configured to prevent, and no slice
-        // has replaced this provider yet — a host that resolves tenants overrides this and the
-        // refusal goes with it.
+        // asked for the tenant's is the leak the mode was configured to prevent. A scope that
+        // entered a tenant is served by ResolvedTenancyProvider and never reaches this refusal.
         if (_tenancy.Connection == TenancyScope.Tenant)
         {
             throw new InvalidOperationException(
-                $"Tenancy:Mode is {_tenancy.Mode}, which connects per tenant, but nothing resolves one. No slice of nsail#355 implements connection resolution, so this install would serve every tenant the install's own database.");
+                $"Tenancy:Mode is {_tenancy.Mode}, which connects per tenant, but this scope resolved no tenant database: no tenant was entered (the tenancy middleware is not composed, or the work did not enter one) or no tenant resolver is registered. Serving on would give every tenant the install's own database.");
         }
 
         return ConnectionStrings.Complete(installConnectionString);

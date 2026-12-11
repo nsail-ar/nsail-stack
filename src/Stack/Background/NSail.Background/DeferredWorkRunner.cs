@@ -75,7 +75,7 @@ sealed class DeferredWorkRunner : BackgroundService
         // install's default language. Without it the queue runs invariant, LanguageProvider
         // seeds itself with "iv", and the WhatsApp channel refuses the send before the
         // transport because no account holds the template in a language nobody has — the order
-        // confirmation that never reached a phone (nsail#1550), with the mail body rendered out
+        // confirmation that never reached a phone, with the mail body rendered out
         // of the base catalog beside it. Per item rather than once per loop: the item's own work
         // may switch culture for whoever it writes to, and the next item is not its reader.
         if (_culture is { } culture)

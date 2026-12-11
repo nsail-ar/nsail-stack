@@ -136,7 +136,7 @@ public sealed class OpenObserveFailureLog : IFailureLog
     // value in none is a time this reader cannot read, and its row is dropped like a row that
     // carried no time at all.
     // The four candidate units, largest first, and the window a stamp divided by one of them
-    // has to land in: 2001-09-09 to 2096-10-02, in seconds. Wide enough that no install's
+    // has to land in: 10^9 to 4×10^9 seconds since the epoch. Wide enough that no install's
     // clock argues with it, narrow enough that the four bands stay disjoint.
     static readonly long[] Units = [1_000_000_000, 1_000_000, 1_000, 1];
 

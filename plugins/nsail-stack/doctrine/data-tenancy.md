@@ -274,7 +274,7 @@ operation's subtree answers not-found.
   chart two. No ancestor-path column, no closure table. **The outer message decides**: a send
   nested inside the operation finds the scope entered and asks nothing.
 - **A GRANT may say its reads cross the branches, and where the session stands says nothing
-  about it** (nsail#1582, ruled 2026-09-25 and 2026-09-28). What somebody holds towards the whole
+  about it**. What somebody holds towards the whole
   company rather than towards one of its counters — Optical's Cliente — is read from every branch,
   and the filter learns it from the policy that allowed the send: `Policy.EveryOrganization`,
   authored on the row (`PolicyBuilder.AcrossEveryOrganization`, the editor's *Reads every

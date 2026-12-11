@@ -127,7 +127,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             .ToList();
     }
 
-    // The stories a release's notes name: each change line opens with its story's reference (`* acme#12: fix(x): …`).
+    // The stories a release's notes name: each change line opens with its story's reference (`* <repo>#<n>: fix(x): …`).
     internal static IReadOnlyList<StandupStory> Carried(string notes, Func<int, Uri?> link)
     {
         var carried = new List<StandupStory>();
@@ -161,7 +161,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         return at < 0 ? tag : tag[..at];
     }
 
-    // A story's title without the reference and the commit type it may open with (`acme#12: fix(x): `).
+    // A story's title without the reference and the commit type it may open with (`<repo>#<n>: fix(x): `).
     internal static string Plain(string title)
     {
         return CommitType().Replace(Reference().Replace(title, ""), "");
