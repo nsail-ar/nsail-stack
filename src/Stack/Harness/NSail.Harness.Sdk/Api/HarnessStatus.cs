@@ -4,7 +4,7 @@
 namespace NSail.Harness.Api;
 
 // Where the harness stands: whether it starts work, what runs, and its last pass.
-public sealed class HarnessStatus
+public sealed record HarnessStatus
 {
     public required string Repository { get; init; }
     public required string Machine { get; init; }

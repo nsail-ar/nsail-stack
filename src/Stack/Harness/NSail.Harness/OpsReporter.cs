@@ -161,7 +161,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         var answered = Fit(outcomes, limit / 4);
         var rulings = await Rulings(report, stop);
         var asked = rulings is null ? null : Fit(Rotate(rulings), limit / 4);
-        report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Rulings = asked, Answered = answered };
+        report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = Wire(report.Status), Stats = report.Stats, Rulings = asked, Answered = answered };
         if (asked is not null)
         {
             lock (_gate)
@@ -183,6 +183,14 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         {
             _outcomes.RemoveAll(answered.Contains);
         }
+    }
+
+    // Of the last pass Ops reads the board, what it would take and the plan's andon. The rest of the
+    // plan grows with the queue past Ops' body ceiling, and the base of a report is never cut.
+    static HarnessStatus Wire(HarnessStatus status)
+    {
+        if (status.Last is not { Plan: { } plan } last) return status;
+        return status with { Last = last with { Plan = new Planning.Plan([], [], []) { Andon = plan.Andon } } };
     }
 
     static int Cost<T>(T item)
