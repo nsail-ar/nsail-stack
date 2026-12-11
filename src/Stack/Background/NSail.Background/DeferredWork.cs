@@ -61,8 +61,8 @@ public sealed class DeferredWork
     /// as any other assertion, rather than pass on a silently swallowed bug.
     ///
     /// <para>The one thing this does NOT reproduce is the runner's culture: the item runs on the
-    /// caller's own flow and so in the caller's language, while the runner sets the install's
-    /// (nsail#1550). A fixture here proves the rendered body and never the language a deferred
+    /// caller's own flow and so in the caller's language, while the runner sets the install's.
+    /// A fixture here proves the rendered body and never the language a deferred
     /// send would have asked for — that is <c>DeferredWorkLanguageTests</c>' to prove.</para></summary>
     public async Task DrainAll(IServiceScopeFactory scopes, CancellationToken cancellationToken = default)
     {

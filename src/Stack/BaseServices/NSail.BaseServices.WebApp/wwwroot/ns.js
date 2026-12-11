@@ -139,7 +139,7 @@
 
     document.addEventListener("click", onDocumentClick, true);
 
-    // THE SKIP LINK lands the CURSOR on the content and not merely the scroll (nsail#2207).
+    // THE SKIP LINK lands the CURSOR on the content and not merely the scroll.
     // A fragment link does that by itself in a plain document -- the browser focuses the target
     // when it can hold focus, which is what NsMainLayout's tabindex is for -- but not in this
     // one: Blazor intercepts a same-page address and routes it itself, and its own handling
@@ -1191,9 +1191,9 @@
     // placed from here, because all three of the bubble's rules are facts only the document can
     // state and none of them can be kept by drawing it inside the control it names: a bubble
     // inside the control is clipped by the nearest scrolling ancestor (NsPanel's own content
-    // box), it extends that ancestor's scrollable area for as long as it shows (nsail#2197),
-    // and it paints in the control's stacking context, which is under the panel beside it
-    // (nsail#2540). The top layer answers all three at once -- nothing clips it, it is in no
+    // box), it extends that ancestor's scrollable area for as long as it shows,
+    // and it paints in the control's stacking context, which is under the panel beside it.
+    // The top layer answers all three at once -- nothing clips it, it is in no
     // scroll box to grow, and it is over every dialog and drawer without naming a z-index that
     // has to outrank theirs.
     //
@@ -1553,8 +1553,8 @@
     // this script tag -- which NsApp.razor places ahead of blazor.*.js in <head> -- rather than
     // lazily inside focusFirst: Blazor's lazy listener does not exist yet the first time any
     // focus fires on this page, and document.addEventListener runs listeners on the same
-    // node+phase in registration order (Vigía, nsail#1815 round 3: a `focusin` swallow could
-    // not touch this, because `focusin` fires after "focus" already opened the popover).
+    // node+phase in registration order (a `focusin` swallow could not touch
+    // this, because `focusin` fires after "focus" already opened the popover).
     document.addEventListener("focus", function (e) {
         if (e.target === suppressOpenFor) {
             suppressOpenFor = null;
@@ -1640,7 +1640,7 @@
     // and nothing else writes -- NOT the plain `readonly` attribute, because a select's own
     // input carries that unconditionally: the vendor paints the chosen value into a text input
     // nobody types into, and a form whose first field is a select is exactly the shape the
-    // cursor was walking past (nsail#2000).
+    // cursor was walking past.
     //
     // One answer to "a box the cursor may be put in", shared with the grid's own move: both are
     // placing a cursor in somebody's field, and two selectors would drift apart on the next
@@ -1661,7 +1661,7 @@
             // A popup's own focus trap places the cursor on the non-interactive fallback div it
             // wraps the dialog in, and it does that AFTER this call -- the field takes the cursor
             // and loses it in the same tick, which is the overlay div the sweep reported for
-            // Conectar un Calendario (nsail#2000, traced in a browser: ours, then Blazor's
+            // Conectar un Calendario (ours, then Blazor's
             // FocusAsync for the trap). The vendor's DefaultFocus option does not withdraw that
             // gesture -- measured, None behaves as Element does. The next frame is after the
             // trap, so the cursor is taken back there, once -- but ONLY from the trap's own
@@ -1672,7 +1672,7 @@
             // the box they are aiming at. Taking the cursor back off a box the hand had already
             // reached handed the graduation being typed to the lookup it was taken back to --
             // which opens its list on the TEXT, not on the focus the swallow above covers, so
-            // "Crear Medico..." stood over a form nobody had touched it in (nsail#2169).
+            // "Crear Medico..." stood over a form nobody had touched it in.
             requestAnimationFrame(function () {
                 if (!reached(document.activeElement))
                     place(candidate);
@@ -1694,7 +1694,7 @@
     }
 
     // Only a MudAutocomplete's own input wires OpenOnFocus and reacts to THIS focus exactly like
-    // a click, opening its popover over the page (Vigía, nsail#1815 round 2).
+    // a click, opening its popover over the page.
     // stopImmediatePropagation on the listener above halts the WHOLE dispatch, capture through
     // target, not just Blazor's own listener -- arming it for a plain field would suppress
     // `focus` handlers it has no reason to lose, for a popover it never opens. `.focus()`

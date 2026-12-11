@@ -25,7 +25,7 @@ function fill(text: string, args?: Record<string, string> | null): string {
   return text.replace(token, (whole, name: string) => (name in args ? args[name] : whole));
 }
 
-// A day the calendar has, written as ISO: a date that rolls over (2026-02-30) is not one.
+// A day the calendar has, written as ISO: a date that rolls over (February 30) is not one.
 function isDay(text: string): boolean {
   const date = new Date(`${text}T00:00:00Z`);
 
