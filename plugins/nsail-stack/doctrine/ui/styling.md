@@ -97,7 +97,8 @@ marked *(cases)* has its story there.
     one reader outside the grid — which is what makes a width this file's business rather than
     one row's. That cell is also the one term not free to be as narrow as its content reads: a
     field's min-width is `min-content`, so a cell declared under the act's own word grows back
-    to it and parts the mirror — which a browser's mirror walk is the only reader of. The floor
+    to it and parts the mirror — which a browser's mirror walk is the only reader of; so the act
+    paints no key cap after its word (actions.md), which the cell has no room for. The floor
     the sum has to clear is the width `NsTable` stops drawing columns at, since below it both
     halves are dropped anyway — 961px of window, 649px of content once the shell takes its
     312px. Five items (the gutter, the `Grow` basis, a unit picker, the price slot, the act

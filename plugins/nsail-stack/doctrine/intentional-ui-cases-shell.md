@@ -238,7 +238,12 @@ face writes one. The claim stays in `aria-keyshortcuts`, so a reader announcing 
 still exactly once. **It rides inside the label's span**, so whatever takes the word away (a
 collapse, the footer's ladder, a cut) takes the key with it, and a cramped button cuts the key
 before the word. A glyph-only face has no word to stand beside and keeps its chord in THE WHISPER
-(above), as a worded ANCHOR does: a link in a sentence's ink is not a button's face.
+(above), as a worded ANCHOR does: a link in a sentence's ink is not a button's face. **A row's act
+paints none either** (`.ns-row-submit .ns-chord`, ns-mud.css): its cell is `--ns-add-row-act`,
+sized to the word alone and spent again by the column reserved under the row, so a cap would
+widen the act past its cell and part the add row from the sheet at every width; a cell grown to
+hold it would push the row's claim past its floor (styling.md). Its chord stays in the whisper and
+`aria-keyshortcuts`, where a toolbar's or an inline row's button carries it on every platform.
 
 **It is drawn where there is a keyboard to press it with**: from the phone line up and never for a
 coarse pointer (`ns-mud.css`, THE KEY CAP); a finger and a phone's width draw the word alone, and
