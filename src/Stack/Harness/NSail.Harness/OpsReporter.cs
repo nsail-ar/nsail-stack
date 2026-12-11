@@ -8,6 +8,7 @@ using System.Text.Json;
 using NSail.Harness.Api;
 using NSail.Harness.Board;
 using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
 
 namespace NSail.Harness;
 
@@ -190,7 +191,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
     static HarnessStatus Wire(HarnessStatus status)
     {
         if (status.Last is not { Plan: { } plan } last) return status;
-        return status with { Last = last with { Plan = new Planning.Plan([], [], []) { Andon = plan.Andon } } };
+        return status with { Last = last with { Plan = new Plan([], [], []) { Andon = plan.Andon } } };
     }
 
     static int Cost<T>(T item)
