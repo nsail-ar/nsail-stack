@@ -87,9 +87,12 @@ same open. Marking the special case is more intuitive than putting history every
 
 The user expects something to happen, in every case — the trigger was a Persona created from a
 lookup leaving its aside standing. Moving the close to the surface seam removed thirteen
-hand-written `Surface?.Close()` calls. The in-place navigation a create page performs is dropped
-while a popup form is finishing — the surface would close over the page it had just mounted, so
-it never mounts it: one move, not two. On the main surface: an edit page re-fetches after save —
+hand-written `Surface?.Close()` calls. The navigation a create page ends its
+submit with is not mounted in the surface either — it would close over the page it had just
+mounted. A window somebody opened (Nuevo from a list) carries it out instead: the close replaces
+the aside's entry with that destination on the main frame, so the new record's Ficha opens and
+Back returns to the list. A satellite feeding a form still standing underneath (a lookup's
+create, `NoHistory`) and a dialog drop it, so the user stays on the form. On the main surface: an edit page re-fetches after save —
 the form does it, because the form owns the read (below) — and a create page navigates in place
 to the edit route, which `NsSurface` keys by route, so this remounts a fresh `SurfaceContext`.
 

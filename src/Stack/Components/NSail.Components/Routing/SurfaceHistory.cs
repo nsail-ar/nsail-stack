@@ -19,12 +19,22 @@ namespace NSail.Components;
 public sealed class SurfaceHistory
 {
     readonly HashSet<string> _pushed = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _satellites = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Records how a surface was just opened, replacing what its previous open
     /// recorded: a name is one surface, so it holds one open at a time.</summary>
-    public void Opened(Surface surface, bool pushed)
+    public void Opened(Surface surface, bool pushed, bool satellite = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(surface.Name);
+
+        if (satellite)
+        {
+            _satellites.Add(surface.Name);
+        }
+        else
+        {
+            _satellites.Remove(surface.Name);
+        }
 
         if (pushed)
         {
@@ -42,5 +52,14 @@ public sealed class SurfaceHistory
         ArgumentException.ThrowIfNullOrEmpty(surface.Name);
 
         return _pushed.Contains(surface.Name);
+    }
+
+    /// <summary>Whether the current open of <paramref name="surface"/> is a satellite feeding
+    /// a form still standing underneath: its save closes it and carries nowhere.</summary>
+    public bool IsSatellite(Surface surface)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(surface.Name);
+
+        return _satellites.Contains(surface.Name);
     }
 }

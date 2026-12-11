@@ -103,20 +103,32 @@ public sealed class NsFormCloseOnSubmitTests : BunitContext, IAsyncLifetime
         Assert.DoesNotContain("aside=", Navigation.Uri, StringComparison.Ordinal);
     }
 
-    /// <summary>The live reproduction: creating a Persona from a lookup. CreatePartyPage sits in
-    /// the aside, saves, and navigates in place to UpdatePartyPage — so the aside used to stay
-    /// open showing the edit form of the row that was just created, with nothing telling the
-    /// user the save took. The close supersedes that navigation, and it supersedes it rather
-    /// than racing it: the edit page must never be mounted only to be torn down.</summary>
+    /// <summary>A window opened from a list: its create page ends the save with a navigation to
+    /// the new record, and the close carries it to the main frame instead of mounting that page
+    /// inside an aside that is closing — one move, replacing the aside's entry.</summary>
     [Fact]
-    public async Task ASubmitWhoseHandlerNavigatesInPlace_ClosesTheAsideInsteadOfMovingIt()
+    public async Task ASubmitWhoseHandlerNavigatesInPlace_LeavesTheAsideForTheDestination()
     {
         var host = RenderInAside(p => p.Add(x => x.NavigatesTo, "directory/parties/7/edit"));
 
         await host.InvokeAsync(() => host.Find("form").Submit());
 
+        Assert.EndsWith("/directory/parties/7/edit", Navigation.Uri, StringComparison.Ordinal);
         Assert.DoesNotContain("aside=", Navigation.Uri, StringComparison.Ordinal);
-        Assert.DoesNotContain(_locations, location => location.Contains("parties%2F7%2Fedit", StringComparison.Ordinal));
+        Assert.Single(_locations);
+    }
+
+    /// <summary>Creating a Persona from a lookup: the aside is a satellite of the form
+    /// underneath, which the user is still filling, so the save closes it and goes nowhere.</summary>
+    [Fact]
+    public async Task ASatellitesSubmitWhoseHandlerNavigates_ClosesTheAsideAndStaysOnTheForm()
+    {
+        var host = RenderInAside(p => p.Add(x => x.NavigatesTo, "directory/parties/7/edit"));
+        Services.GetRequiredService<SurfaceHistory>().Opened(Surfaces.Aside, pushed: false, satellite: true);
+
+        await host.InvokeAsync(() => host.Find("form").Submit());
+
+        Assert.EndsWith("/directory/parties", Navigation.Uri, StringComparison.Ordinal);
         Assert.Single(_locations);
     }
 
