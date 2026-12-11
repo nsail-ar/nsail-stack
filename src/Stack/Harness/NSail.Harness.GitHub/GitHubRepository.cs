@@ -304,6 +304,26 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             && r.GetProperty("event").GetString() is "pull_request" or "push").ToList(), ct);
     }
 
+    public async Task<int> RerunFailed(string sha, CancellationToken ct = default)
+    {
+        var runs = await gh.GetAll($"repos/{repo}/actions/runs?head_sha={Uri.EscapeDataString(sha)}&per_page=100", b => b.GetProperty("workflow_runs"), ct: ct);
+        var red = Latest(runs.Where(r => r.GetProperty("head_sha").GetString() == sha
+            && r.GetProperty("event").GetString() is "pull_request" or "push").ToList())
+            .Where(r => r.GetProperty("status").GetString() == "completed" && IsRed(Conclusion(r))).ToList();
+        // A run that never started (startup_failure, stale) has no failed job to run again.
+        if (red.Any(r => Attempt(r) > 1) || red.Any(r => Conclusion(r) is not ("failure" or "timed_out" or "cancelled"))) return 0;
+        foreach (var run in red)
+        {
+            await gh.Send(HttpMethod.Post, $"repos/{repo}/actions/runs/{run.GetProperty("id").GetInt64()}/rerun-failed-jobs", ct: ct);
+        }
+        return red.Count;
+    }
+
+    static int Attempt(JsonElement run)
+    {
+        return run.TryGetProperty("run_attempt", out var a) && a.ValueKind == JsonValueKind.Number ? a.GetInt32() : 1;
+    }
+
     public async Task<CiFailure?> MainFailure(CancellationToken ct = default)
     {
         var runs = await gh.Get($"repos/{repo}/actions/runs?branch={Uri.EscapeDataString(options.DefaultBranch)}&event=push&status=completed&per_page=50", ct);

@@ -589,6 +589,33 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new Ending($"PR #{on.Pr}: nothing pushed on its own red, said why — gated once more at {at}");
         }
 
+        // A round that pushed nothing on a red of its repository's own CI, which the harness does not gate, and
+        // said why in words buys that head's failed jobs one more run, once (IRepository.RerunFailed): the CI's
+        // next verdict is the head's, and a second red there buys none. A head that conflicts has no run to buy,
+        // and a run the code host refuses buys none: the round counts as a voyage, as it did.
+        async Task<Ending?> CiAgain(int? pr, string words)
+        {
+            if (pushed || (ctx.Options.Gate && ctx.Repos.Gates(repo.Name))) return null;
+            if ((pr ?? (await repo.PrsOf(n, "open", ct)).FirstOrDefault(p => p.Head == branch)?.Number) is not { } number) return null;
+            var read = await repo.Pr(number, ct);
+            if (read.HeadSha.Length == 0 || read.Conflicting || await repo.Ci(read.HeadRef, read.HeadSha, ct) != CiState.Red) return null;
+            try
+            {
+                if (await repo.RerunFailed(read.HeadSha, ct) == 0) return null;
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("#{Story}: PR #{Pr}'s failed jobs not run again — {Error}", n, number, e.Message);
+                return null;
+            }
+            var at = read.HeadSha[..Math.Min(8, read.HeadSha.Length)];
+            var said = HarnessTexts.Fill(ctx.Texts.CiOnceMore, ("pr", number), ("head", at));
+            await repo.Comment(number, $"{JobContext.Signed(ctx.Markers.Strip(words), Seat)}\n\n{said} {ctx.Texts.Signature}");
+            await board.Comment(n, $"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
+            log.LogInformation("#{Story}: nothing pushed on PR #{Pr}'s CI red, said why — its failed jobs run once more at {Head}", n, number, at);
+            return new Ending($"PR #{number}: nothing pushed on its CI's red, said why — its failed jobs run once more at {at}");
+        }
+
         // What follows a dead voyage, as the count will read it once this one's comment is on the story.
         async Task<string> Next()
         {
@@ -656,6 +683,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 return new Ending($"handed off with nothing pushed, PR #{movedOff.Pr} moved under the round — the gate judges its new head");
             }
             if (await OnMainsRed(null) is { } mainsOff) return await WaitsOnMain(mainsOff, handoff);
+            if (await CiAgain(null, handoff) is { } ranOff) return ranOff;
             await board.Comment(n, $"{JobContext.Signed(handoff, Seat)}\n{Markers.Voyage}\n{Markers.VoyageFrom(claimedAt)}");
             return new Ending("handed off, nothing pushed", "HandedOff");
         }
@@ -688,6 +716,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                     return new Ending($"PR #{open.Number} answered in words, nothing pushed — read again at {at}", "Answered");
                 }
                 if (await Rerun(open.Number) is { } again) return await GatesAgain(again, words);
+                if (await CiAgain(open.Number, words) is { } ran) return ran;
                 await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.NothingPushed, ("pr", open.Number), ("next", await Next())), claimedAt));
                 return new Ending($"PR #{open.Number} open, nothing pushed — dead", Failed: true);
             }
