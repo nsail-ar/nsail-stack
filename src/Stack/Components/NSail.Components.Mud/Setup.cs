@@ -53,5 +53,6 @@ public static class Setup
 
         services.TryAddSingleton<IBrandProvider>(new StaticBrandProvider(new Brand()));
         services.TryAddSingleton<IThemeProvider>(new NullThemeProvider());
+        services.TryAddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(null));
     }
 }

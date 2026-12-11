@@ -3,10 +3,12 @@
 
 @namespace NSail.Components
 @using System.Text.Json
+@using Microsoft.Extensions.DependencyInjection
 @using NSail.Icons
 @using NSail.Localization
 
 @inject StringManager Strings
+@inject IServiceProvider Services
 
 <div id="ns-splash" class="fixed inset-0 z-max d-flex flex-column align-center justify-center pa-6 bg-background">
 
@@ -22,20 +24,20 @@
        It matches NsTheme's own Neutral() grey (NsSetupBrandTests.NeutralDark), never a brand's
        colour. *@
     <div id="ns-splash-block" class="d-flex flex-column align-center" style="width:@(BlockWidth)px; max-width:100%;">
-        @if (LogoUrl is not null)
+        @if (_mark is { } mark)
         {
-            <div id="ns-splash-logo" data-logo="@LogoUrl" data-dark-logo="@DarkLogoUrl"
+            <div id="ns-splash-logo" data-logo="@mark.Url" data-dark-logo="@mark.DarkUrl"
                  style="width:@(MarkHeight)px; height:@(MarkHeight)px; display:flex; align-items:center; justify-content:center; color:var(--mud-palette-primary, #8a8782); margin-bottom:@(MarkGap)px;">
                 @* The first frame, before the inlined mark replaces it: the OS scheme picks the
                    file here, and the script below picks by the ground the splash is painted on.
                    The <img> takes the whole square and contains its file: an SVG with only a
                    viewBox has no size of its own, so width:auto would draw it 0x0. *@
                 <picture style="display:block; width:100%; height:100%;">
-                    @if (DarkLogoUrl is not null)
+                    @if (mark.DarkUrl is not null)
                     {
-                        <source media="(prefers-color-scheme: dark)" srcset="@DarkLogoUrl" />
+                        <source media="(prefers-color-scheme: dark)" srcset="@mark.DarkUrl" />
                     }
-                    <img src="@LogoUrl" alt="" style="display:block; width:100%; height:100%; object-fit:contain;"
+                    <img src="@mark.Url" alt="" style="display:block; width:100%; height:100%; object-fit:contain;"
                          onerror="this.style.display='none'; this.closest('#ns-splash-logo').dataset.failed='1';" />
                 </picture>
             </div>
@@ -253,6 +255,8 @@
 </script>
 
 @code {
+    HouseMark? _mark;
+
     /// <summary>The side in px of the square region the mark is drawn in; <see cref="NsPageFace"/> draws its
     /// mark at the same height.</summary>
     public const int MarkHeight = 112;
@@ -274,16 +278,15 @@
         return JsonSerializer.Serialize(names.Select(n => n.ToLowerInvariant()));
     }
 
-    /// <summary>The app's own well-known logo route (for example an anonymous
-    /// "api/branding/logo", reachable before WASM boots and before any session
-    /// exists) — a plain string, no coupling, and no default: a Stack component names no
-    /// app-specific URL. An SVG response is inlined so it can inherit the splash's primary
-    /// colour, which first passes the <see cref="SvgSanitizer"/> allowlist; anything else stays an isolated
-    /// <c>&lt;img&gt;</c>.</summary>
+    /// <summary>A logo route that overrides the house mark (<see cref="IHouseMarkProvider"/>,
+    /// drawn when this is unset), reachable before WASM boots and before any session exists — a
+    /// plain string, no coupling: a Stack component names no app-specific URL. An SVG response
+    /// is inlined so it can inherit the splash's primary colour, which first passes the
+    /// <see cref="SvgSanitizer"/> allowlist; anything else stays an isolated <c>&lt;img&gt;</c>.</summary>
     [Parameter]
     public string? LogoUrl { get; set; }
 
-    /// <summary>The same mark for a dark ground, where the brand has one: the splash wears it
+    /// <summary>The same mark for a dark ground, with <see cref="LogoUrl"/>: the splash wears it
     /// when its own background is dark. Same route family and same sanitized-SVG rule as
     /// <see cref="LogoUrl"/>; unset, the one logo serves both grounds.</summary>
     [Parameter]
@@ -295,4 +298,13 @@
     /// string, no app-specific default.</summary>
     [Parameter]
     public string? BrandUrl { get; set; }
+
+    // Asked rather than injected: a host renders the splash in its document, and one that never
+    // composed the component services still gets a splash, without a mark.
+    protected override void OnParametersSet()
+    {
+        _mark = LogoUrl is not null
+            ? new HouseMark(LogoUrl, DarkLogoUrl)
+            : Services.GetService<IHouseMarkProvider>()?.Mark;
+    }
 }

@@ -1,0 +1,31 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components
+
+@inject IHouseMarkProvider Marks
+
+@* The mark the host filled, at the size and role the page asks for; with none filled, nothing
+   is drawn and nothing requested. *@
+@if (Marks.Mark is { } mark)
+{
+    <NsRemoteImage Url="@mark.Url" DarkUrl="@mark.DarkUrl" Alt="@Alt" Height="@Height" As="@As" Class="@Class" />
+}
+
+@code {
+
+    /// <summary>As <see cref="NsRemoteImage.Height"/>.</summary>
+    [Parameter]
+    public int? Height { get; set; }
+
+    /// <summary>As <see cref="NsRemoteImage.Alt"/>.</summary>
+    [Parameter]
+    public string? Alt { get; set; }
+
+    /// <summary>As <see cref="NsRemoteImage.As"/>.</summary>
+    [Parameter]
+    public NsAs As { get; set; } = NsAs.Inline;
+
+    [Parameter]
+    public string? Class { get; set; }
+}

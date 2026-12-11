@@ -6,6 +6,7 @@
 
 @inject RouteTable Routes
 @inject StringManager Strings
+@inject IHouseMarkProvider Marks
 
 @* The chrome NsPageNotFound and NsPageError share -- calqued off NsSplash's own face (see
    NsPageNotFound's own note): the logo, a short message and a door back home. The two
@@ -20,10 +21,10 @@
    centered logo. *@
 <div id="@Id" class="fixed inset-0 z-max d-flex flex-column align-center justify-center pa-6 bg-background">
     <NsStack Align="NsAlign.Center" Gap="NsSize.Md" Class="ns-page-face">
-        @if (LogoUrl is not null)
+        @if (Mark is { } mark)
         {
             <NsStack Align="NsAlign.Center" Class="ns-brand-column">
-                <NsRemoteImage Url="@LogoUrl" DarkUrl="@DarkLogoUrl" Alt="" Height="NsSplash.MarkHeight" As="NsAs.Main" />
+                <NsRemoteImage Url="@mark.Url" DarkUrl="@mark.DarkUrl" Alt="" Height="NsSplash.MarkHeight" As="NsAs.Main" />
             </NsStack>
         }
 
@@ -54,15 +55,17 @@
     [Parameter, EditorRequired]
     public string Id { get; set; } = "";
 
-    /// <summary>The app's own well-known logo route (same shape as NsSplash's own
-    /// parameter) — a plain string, no coupling, and no default: a Stack component names
+    /// <summary>A logo route that overrides the house mark (<see cref="IHouseMarkProvider"/>),
+    /// which is drawn when this is unset — a plain string, no coupling: a Stack component names
     /// no app-specific URL.</summary>
     [Parameter]
     public string? LogoUrl { get; set; }
 
-    /// <summary>The mark for a dark page, as <see cref="NsSplash.DarkLogoUrl"/>.</summary>
+    /// <summary>The mark for a dark page, with <see cref="LogoUrl"/>, as <see cref="NsSplash.DarkLogoUrl"/>.</summary>
     [Parameter]
     public string? DarkLogoUrl { get; set; }
+
+    HouseMark? Mark => LogoUrl is not null ? new HouseMark(LogoUrl, DarkLogoUrl) : Marks.Mark;
 
     /// <summary>The page mounted at the app's root, where the door back leads. A Type and
     /// not a path: the URL comes from the route table, never written.</summary>

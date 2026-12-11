@@ -15,13 +15,11 @@
 
 @code {
 
-    /// <summary>The app's own well-known logo route (same shape as NsSplash's own
-    /// parameter) — a plain string, no coupling, and no default: a Stack component names
-    /// no app-specific URL.</summary>
+    /// <summary>A logo route that overrides the house mark, as <see cref="NsPageFace.LogoUrl"/>.</summary>
     [Parameter]
     public string? LogoUrl { get; set; }
 
-    /// <summary>The mark for a dark page, as <see cref="NsSplash.DarkLogoUrl"/>.</summary>
+    /// <summary>The mark for a dark page, with <see cref="LogoUrl"/>, as <see cref="NsSplash.DarkLogoUrl"/>.</summary>
     [Parameter]
     public string? DarkLogoUrl { get; set; }
 
