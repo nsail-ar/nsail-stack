@@ -1586,6 +1586,44 @@
     flex: 1 1 0;
 }
 
+/* A chip on a line of its own (NsChip OwnLine) is held in a box that is that line: a flex
+   item with a full basis, the chip pushed to its end and hugging its text. In the brand row
+   the row wraps for it, the box lifts the half-row cap the rules above set on the chip's side
+   of the row, and the name's box keeps the stretched chip's zero basis, so a long name wraps
+   above the chip beside the logo and never squeezes it. These rules follow the cap for the
+   stretched chip's reason. The chip drops the vendor's end margin, so its outline meets the
+   line's end. */
+.ns-chip-line {
+    display: flex;
+    justify-content: flex-end;
+    flex: 0 0 100%;
+    min-width: 0;
+}
+
+.ns-chip-line .mud-chip {
+    margin-inline-end: 0;
+}
+
+.ns-nav-brand .ns-chip-line .ns-chip-ellipsis.mud-chip {
+    max-width: 100%;
+}
+
+.ns-nav-brand:has(.ns-chip-line),
+.ns-nav-brand :has(.ns-chip-line) {
+    flex-wrap: wrap;
+}
+
+.ns-nav-brand :has(.ns-chip-line),
+.ns-nav-brand .ns-chip-line {
+    max-width: none;
+    flex-basis: 100%;
+}
+
+.ns-nav-brand:has(.ns-chip-line) > :not(:has(.ns-chip-line), .ns-chip-line, img, svg, .ns-remote-image),
+.ns-nav-brand :has(.ns-chip-line) > :not(:has(.ns-chip-line), .ns-chip-line, img, svg, .ns-remote-image) {
+    flex: 1 1 0;
+}
+
 /* The rail: the brand's OWN chrome, in both scales. With no app bar
    above it the rail is the only chrome on screen — the piece the eye reads the install's
    colour off, and its Header (the brand block) and Footer (the session chip) are the two
@@ -2234,11 +2272,19 @@
 /* A field's label that no width of its field can hold reads whole on more lines, never ending in
    an ellipsis: the vendor's one-line cut loses what the label says, and a phone gives a field no
    wider nature to take. The wrap is the label's own; the outlined variant also gives the label's
-   lines beyond the first a grid row of their own above the input: the label's bottom margin takes
-   one line back, so a single line leaves that row empty and the field its height, and each further
-   line pushes the input down by one line, whatever its height (a textarea included). The input
-   leaves positioning so the outline's border, absolute inside it, spans the whole container and
-   the floated label's first line still sits on its top edge. */
+   lines beyond the first room of their own above the input: the label's bottom margin takes one
+   line back, so a single line leaves the field its height, and each further line pushes the input
+   down by one line, whatever its height (a textarea included). The label is the container's
+   caption, at the top whatever its place in the markup, because a table takes its baseline from
+   its first row and never from a caption: the field's baseline stays its value's line however many
+   lines the label takes, so a row aligned on the baseline seats what stands beside the field on
+   the value, not on the label. The fixed layout keeps a long value from widening the field. The
+   table fills its field by a fill keyword, never a percentage: in a wrapping flex row a
+   percentage-width table offers the whole line as its max-content, so a field beside it with no
+   basis of its own breaks onto a line of its own. It sets its own border-spacing, which inside a
+   table cell it would otherwise inherit. The input leaves positioning so the outline's border,
+   absolute inside it, spans the whole container and the floated label's first line still sits on
+   its top edge. */
 .mud-input-control > .mud-input-control-input-container > label.mud-input-label.mud-input-label-inputcontrol {
     white-space: normal;
     overflow: visible;
@@ -2247,20 +2293,24 @@
 }
 
 .mud-input-control > .mud-input-control-input-container:has(> label.mud-input-label-outlined) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    display: table;
+    table-layout: fixed;
+    border-spacing: 0;
+    width: -moz-available;
+    width: -webkit-fill-available;
+    width: stretch;
 }
 
 .mud-input-control > .mud-input-control-input-container:has(> label.mud-input-label-outlined) > .mud-input {
-    grid-area: 2 / 1;
+    display: flex;
     position: static;
 }
 
 .mud-input-control > .mud-input-control-input-container > label.mud-input-label.mud-input-label-inputcontrol.mud-input-label-outlined {
     position: static;
-    grid-area: 1 / 1;
-    justify-self: start;
-    align-self: start;
+    display: table-caption;
+    caption-side: top;
+    width: fit-content;
     margin-bottom: -1lh;
 }
 
@@ -2842,12 +2892,13 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* The attention semaphore's other channel: a STATE wears its own tone — quiet TEXT where the
-   word fits (Estado), a dot where it does not (an agenda block) — never a chip, which
-   decorates every status the same and so makes none of them stand out. Opt-in via a custom
+   word fits (Estado), a dot where it does not (an agenda block) — never a chip in a grid's
+   column, which decorates every status the same and so makes none of them stand out. Opt-in via a custom
    property, never direct inheritance — a color rule here would have to out-specificity Mud's
    own text color, a fight custom properties skip by cascading instead of competing. A status
-   class sets the property and nothing else; ns-status-text, ns-status-dot and an NsInfoPanel's
-   edge are its only consumers. The property inherits into a toned panel's subtree, so every
+   class sets the property and nothing else; ns-status-text, ns-status-dot, an NsInfoPanel's
+   edge and NsChip's tonal tint (ns-chip-tone, below) are its only consumers, so a status ink
+   moves every tinted chip with it. The property inherits into a toned panel's subtree, so every
    consumer inside one wears its own status class and never reads the panel's. Theme severity
    colors only. */
 .ns-status-text {
@@ -2939,6 +2990,45 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 .ns-status-error {
     --ns-status-color: color-mix(in srgb, var(--mud-palette-error) 65%, var(--mud-palette-text-primary));
+}
+
+/* NsChip Severity's soft tint is a tonal chip: the state's leaned ink above, on a ground of its
+   own — the raw severity at BrandTone.RowWashPointed over the surface, the deepest ground a
+   status word is already graded on (BrandThemeContrastTests) — and a thin outline of its hue.
+   The ground is opaque, so a chip reads the same on a card, the canvas or a rail of any
+   colour, and a pointer over a linked chip moves only its outline: a deeper ground would be
+   one the ink was never graded on. The vendor's own text tint mixes against transparent and
+   paints the raw severity as the word, which in light Warning is mustard on cream. */
+.mud-chip.mud-chip-text.ns-chip-tone {
+    color: var(--ns-status-color);
+    background-color: color-mix(in srgb, var(--ns-chip-hue) 10%, var(--mud-palette-surface));
+    border: 1px solid color-mix(in srgb, var(--ns-chip-hue) 50%, var(--mud-palette-surface));
+}
+
+.mud-chip.mud-chip-text.ns-chip-tone.mud-clickable:hover:not(.mud-disabled),
+.mud-chip.mud-chip-text.ns-chip-tone.mud-clickable:focus-visible:not(.mud-disabled) {
+    background-color: color-mix(in srgb, var(--ns-chip-hue) 10%, var(--mud-palette-surface));
+    border-color: var(--ns-status-color);
+}
+
+.mud-chip.ns-chip-tone.ns-status-info {
+    --ns-chip-hue: var(--mud-palette-info);
+}
+
+.mud-chip.ns-chip-tone.ns-status-success {
+    --ns-chip-hue: var(--mud-palette-success);
+}
+
+.mud-chip.ns-chip-tone.ns-status-warning {
+    --ns-chip-hue: var(--mud-palette-warning);
+}
+
+.mud-chip.ns-chip-tone.ns-status-error {
+    --ns-chip-hue: var(--mud-palette-error);
+}
+
+.mud-chip.ns-chip-tone .mud-icon-root {
+    color: inherit;
 }
 
 /* NsInfoPanel: loose facts on one surface. The raised rung (BackgroundGray carries
@@ -4712,7 +4802,7 @@ div.mud-input-slot.mud-input-root::placeholder {
    15px, which is not another word -- a longer one in another language grows the cell and shows
    up as the consumer's mirror walk failing at every width, which is the only place it can be
    seen. The act is worded at every width (ui/actions.md) and an icon-only face is not the room
-   to spend.
+   to spend; it paints no key cap after its word either (THE KEY CAP), which no 15px holds.
 
    The five items then claim 2.5rem + 7rem + 7rem + 10rem + 9rem + four 1rem gaps = 632px, 17px
    inside the floor, and .ns-money-slot's own width -- read by three screens outside this one --
@@ -4966,8 +5056,8 @@ div.mud-input-slot.mud-input-root::placeholder {
    mode, which painted the "shadow" as a glow instead of an edge. Black
    reads as a shadow against either theme's surface, so one shared value serves both — this
    file has no lasting light/dark selector to branch on anyway (the block comment at
-   .ns-drawer.mud-drawer below). The alpha is a notch past the drawer casts' 0.16-0.18
-   because a 20px band has less room to build density than a drawer's longer reach. */
+   .ns-drawer.mud-drawer below). The alpha sits well under the drawer casts' 0.16-0.18 and
+   the band is short: an edge that only says "there is more" is depth, not a line. */
 :root {
     --ns-panel-surface: var(--mud-palette-background);
 }
@@ -5022,15 +5112,19 @@ div.mud-input-slot.mud-input-root::placeholder {
     display: none;
 }
 
+/* The scroll edge says "there is more" and no louder: a faint band, read as depth rather than
+   as a line. The covers ride the content (local) and hide the shadows (scroll) at rest, so the
+   four bands are one size — a cover shorter than its shadow leaves a stripe on a panel that is
+   not scrolled. */
 .ns-scroll-shadow {
     background:
         linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) local,
         linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) 0 100% local,
-        linear-gradient(rgba(0, 0, 0, .22), transparent) scroll,
-        linear-gradient(transparent, rgba(0, 0, 0, .22)) 0 100% scroll;
+        linear-gradient(rgba(0, 0, 0, .09), transparent) scroll,
+        linear-gradient(transparent, rgba(0, 0, 0, .09)) 0 100% scroll;
     background-repeat: no-repeat;
     background-color: var(--ns-panel-surface);
-    background-size: 100% 20px, 100% 20px, 100% 20px, 100% 20px;
+    background-size: 100% 12px, 100% 12px, 100% 12px, 100% 12px;
     background-attachment: local, local, scroll, scroll;
 
     /* A stacked table row wide enough to overflow scrolled with TWO bars, not one. NsPanel's
@@ -5369,12 +5463,11 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 /* ===========================================================================================
    THE KEYBOARD: the link that is only on screen while it has focus, a ring
-   wherever the cursor can land, the key a search box shows inside itself, and the sheet "?"
-   opens. The chord a control with a WORD answers is shown on its tooltip (THE WHISPER above,
-   whose text is the name and the key together) and never drawn beside the word — a hint and
-   the word's own hover bubble are one mechanism, not two; a box has
-   no word to hover and no bubble to carry one, which is the whole reason it is the one control
-   that paints its key.
+   wherever the cursor can land, the key a search box shows inside itself, the key cap a worded
+   button draws after its word, and the sheet "?" opens. A key a person has to hover for is a
+   key they do not remember, so a chord is painted on the control that answers it wherever
+   there is a keyboard to press it with; a glyph-only face has no room for one and keeps it in
+   its whisper (THE WHISPER above).
    The chords themselves are declared on the controls and dispatched in ns.js — nothing about
    which key does what is written here.
    =========================================================================================== */
@@ -5522,9 +5615,56 @@ div.mud-input-slot.mud-input-root::placeholder {
     text-overflow: ellipsis;
 }
 
-/* THE KEY A SEARCH BOX ANSWERS, drawn inside the box at its trailing edge (NsSearchField) —
-   the one place in the house a chord is painted on the control itself, because a box has no
-   word to hover and no bubble to carry it. The wrapper is the field's own box, so the mark is
+/* THE KEY CAP: the chord a worded button answers, after its word and inside its label's span
+   (NsKeyCap), so whatever takes the word away takes the key with it and a cramped button cuts
+   the key before the word. The button's own ink at a smaller size, framed by a line of the same
+   ink, so it reads on a filled and a text face alike; its own case and font, never the vendor's
+   uppercase or kbd's monospace. Gone below MudBlazor's own sm breakpoint (the 599.98px the
+   dialog and the dashboard grid go to their phone form at) and for a coarse pointer: a finger
+   has no keyboard to press it with. A device with no pointer at all is a keyboard's, and keeps
+   it. A narrow box on a wide window keeps it too: the label's ellipsis cuts the key first.
+   The key is painted from the cap's attributes, never written as text, so the button's text
+   stays its word to anything that reads it; aria-hidden, so the name does too. */
+.ns-chord {
+    display: inline-block;
+    margin-inline-start: .5em;
+    padding: 0 .35em;
+    border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+    border-radius: 4px;
+    color: inherit;
+    font: inherit;
+    font-size: .75em;
+    line-height: 1.5;
+    letter-spacing: normal;
+    text-transform: none;
+    white-space: nowrap;
+}
+
+@media (max-width: 599.98px), (pointer: coarse) {
+    .ns-chord {
+        display: none;
+    }
+}
+
+/* A row's act draws none: its cell is the add row's --ns-add-row-act, sized to the word alone
+   and spent again by the column reserved under the row, so a cap would part the mirror at every
+   width. Its chord stays in its whisper and its aria-keyshortcuts, as a glyph-only face's does. */
+.ns-row-submit .ns-chord {
+    display: none;
+}
+
+.ns-chord::after {
+    content: attr(data-key);
+}
+
+/* A chord opening with Ctrl carries the Mac's spelling beside it, and ns.js marks a Mac on the
+   root, where the same chord is pressed with ⌘. */
+.ns-mac .ns-chord[data-key-mac]::after {
+    content: attr(data-key-mac);
+}
+
+/* THE KEY A SEARCH BOX ANSWERS, drawn inside the box at its trailing edge (NsSearchField),
+   because a box has no word to hover and no bubble to carry it. The wrapper is the field's own box, so the mark is
    positioned against the input and not against whatever row the field stands in.
    Untouchable by the pointer: the hit area belongs to the input underneath, and a reminder is
    not a button. It is also drawn only while the box is empty (NsSearchField), which is what
@@ -5563,14 +5703,14 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* A box that also draws the camera button (NsTextField.Camera) ends on the adornment, so the key
-   cap sits beside it, inside the input's own edge, never over the button. */
+   mark sits beside it, inside the input's own edge, never over the button. */
 .ns-search-box.ns-search-scans .ns-search-key {
     right: 48px;
 }
 
-/* A caller's read out (NsTextField.Reading) puts the house spinner where the key cap stands, in
+/* A caller's read out (NsTextField.Reading) puts the house spinner where the key mark stands, in
    the ink every house spinner wears; NsIcons.Progress turns itself (.ns-spin). Drawn on the box
-   and passive, like the cap: the vendor's end slot is a button, and a spinner answers no press.
+   and passive, like the mark: the vendor's end slot is a button, and a spinner answers no press.
    Where that slot holds the camera or the copy button, the spinner stands beside it. The input
    gives up the spinner's room, so typed text ends before it. */
 .ns-search-busy {
@@ -5644,9 +5784,9 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* THE "?" SHEET (NsKeySheet), hosted as an ordinary dialog: the keys that are claimed on the
-   screen behind it, grouped by where the claiming control stands. The one place a key is DRAWN
-   as a key — kbd, which is what the element is for — because here the key is the subject and
-   not a reminder riding something else's word. */
+   screen behind it, grouped by where the claiming control stands. Each key is a kbd, which is
+   what the element is for, set in the page's own type: here the key is the subject and not a
+   reminder riding something else's word, which is what THE KEY CAP is. */
 .ns-sheet-group + .ns-sheet-group {
     margin-top: 20px;
 }

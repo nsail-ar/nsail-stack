@@ -69,8 +69,10 @@ just places `<NsNavMenu />`.
   product needs no override of its own for it. A chip that is `Stretch` lifts the cap, and the row
   wraps for it: the chip's box takes a line to itself, below the name's, and the chip spans it,
   its own margin gone; the name's box keeps a zero flex basis, so a long name breaks its text
-  beside the logo instead of leaving the logo's line. Pushing the chip to the row's end is the
-  fragment's job.
+  beside the logo instead of leaving the logo's line. A chip that is `OwnLine` takes that line
+  the same way and lifts the cap the same way, but hugs its text at the line's end, on the
+  header's right line — the quiet form of a state that marks the install, under its name.
+  Pushing a chip that is neither to the row's end is the fragment's job.
 - **The mechanism for the group order is weight bands**, so contributors compose without
   coordinating: domain groups 10–50, system groups 80+.
 - **A page missing from the route table throws at startup** rather than 404-ing on click
@@ -482,7 +484,8 @@ wins where an entry names both.
   search does: a term left in the box (Enter opened its first match) filters the row out, and
   the key is the frame's, not the filter's. The row keeps `aria-keyshortcuts` and not
   `data-ns-keys`, so one control answers the chord. Its word is on screen and its key is not,
-  so it whispers `Word (Keys)` as a chorded `NsButton` does
+  so it whispers `Word (Keys)`, the text a chorded `NsButton` whispers, and draws no key cap: a
+  menu row is not a button's face
   ([intentional-ui-cases-shell.md](../intentional-ui-cases-shell.md), the whisper).
 - **The frame's own Help group is the Stack's one contribution** (`HelpMenu`, registered by
   `AddComponentServices` ahead of every kit's and app's contributor): *Help* last on the map,

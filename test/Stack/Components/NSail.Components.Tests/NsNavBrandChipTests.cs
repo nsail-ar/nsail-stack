@@ -13,7 +13,8 @@ namespace NSail.Components.Tests;
 /// <summary>A chip in the drawer's brand row keeps its natural width up to half the brand row
 /// itself, not half of whatever box a product's Brand wraps around it, its painted edge — not the
 /// vendor's margin — sits on the header's right line, and the name beside it takes the rest and
-/// wraps; a stretched chip spans the row on a line of its own.</summary>
+/// wraps; a stretched chip spans the row on a line of its own, and a chip on its own line ends it
+/// at its natural width.</summary>
 public sealed class NsNavBrandChipTests : BunitContext
 {
     public NsNavBrandChipTests()
@@ -49,18 +50,28 @@ public sealed class NsNavBrandChipTests : BunitContext
         Assert.DoesNotMatch(@"box-sizing", brand);
     }
 
-    /// <summary>Every NsChip wears the ellipsis, so only the brand row's rule, or the stretched
-    /// chip's own, may move a chip's size or margin.</summary>
+    /// <summary>Every NsChip wears the ellipsis, so a rule that moves a chip's size or margin is
+    /// scoped to one of four places: the brand row, the stretched chip, the box of a chip on its
+    /// own line, or a table's cell.</summary>
     [Fact]
-    public void OnlyTheBrandRowMovesAChipsWidthOrMargin()
+    public void OnlyAScopedRuleMovesAChipsWidthOrMargin()
     {
-        var rules = Regex.Matches(Uncommented(HouseStylesheet.Read()), @"(?<selectors>[^{}]*\.ns-chip-(?:ellipsis|stretch)\.mud-chip[^{}]*)\{(?<body>[^}]*)\}");
+        var rules = Regex.Matches(Uncommented(HouseStylesheet.Read()), @"(?<selectors>[^{}]*\.mud-chip(?![-\w])[^{}]*)\{(?<body>[^}]*)\}");
+
+        Assert.NotEmpty(rules);
 
         foreach (Match rule in rules)
         {
-            if (Regex.IsMatch(rule.Groups["body"].Value, @"max-width|margin"))
+            if (!Regex.IsMatch(rule.Groups["body"].Value, @"max-width|(?<![-\w])width|margin"))
             {
-                Assert.Matches(@"\.ns-nav-brand |\.ns-chip-stretch", rule.Groups["selectors"].Value);
+                continue;
+            }
+
+            foreach (var selector in rule.Groups["selectors"].Value.Split(','))
+            {
+                Assert.Matches(
+                    @"^\s*(?:\.ns-nav-brand |\.ns-chip-stretch\.mud-chip|\.ns-chip-line \.mud-chip|\.ns-table \.mud-table-cell \.mud-chip)",
+                    selector);
             }
         }
     }
@@ -105,6 +116,39 @@ public sealed class NsNavBrandChipTests : BunitContext
             css.IndexOf(".ns-nav-brand :has(.ns-chip-stretch) {\n    max-width: none;", StringComparison.Ordinal)
             > css.IndexOf(".ns-nav-brand * ~ :has(.ns-chip-ellipsis)", StringComparison.Ordinal),
             "the stretch rules tie the half-row cap in specificity and must follow it");
+    }
+
+    /// <summary>nsail#5472 AC3: a chip on its own line is held in a box that is the line, and
+    /// a plain chip keeps no box of its own.</summary>
+    [Fact]
+    public void AChipOnItsOwnLineIsHeldInTheLinesBoxAndAPlainOneIsNot()
+    {
+        var own = Render<NsChip>(p => p.Add(x => x.Text, "Modo prueba").Add(x => x.OwnLine, true));
+        var plain = Render<NsChip>(p => p.Add(x => x.Text, "Modo prueba"));
+
+        Assert.NotNull(own.Find(".ns-chip-line .mud-chip"));
+        Assert.DoesNotContain("ns-chip-stretch", own.Find(".mud-chip").ClassList);
+        Assert.Empty(plain.FindAll(".ns-chip-line"));
+    }
+
+    /// <summary>nsail#5472 AC3: the line's box takes the row's full basis and ends the chip on
+    /// the right line at its natural width; in the brand row the row wraps for it, the box lifts
+    /// the half-row cap after it is set, and the name's box beside the logo wraps above it.</summary>
+    [Fact]
+    public void AChipOnItsOwnLineEndsTheBrandRowsSecondLineAtItsNaturalWidth()
+    {
+        var css = Uncommented(HouseStylesheet.Read());
+
+        Assert.Matches(@"(?:^|\})\s*\.ns-chip-line\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*flex-end;[^}]*flex:\s*0 0 100%;", css);
+        Assert.DoesNotMatch(@"\.ns-chip-line[^{}]*\.mud-chip\s*\{[^}]*(?<!max-)width:\s*100%", css);
+        Assert.Matches(@"\.ns-nav-brand \.ns-chip-line \.ns-chip-ellipsis\.mud-chip\s*\{[^}]*max-width:\s*100%;", css);
+        Assert.Matches(@"\.ns-nav-brand:has\(\.ns-chip-line\),\s*\.ns-nav-brand :has\(\.ns-chip-line\)\s*\{[^}]*flex-wrap:\s*wrap;", css);
+        Assert.Matches(@"\.ns-nav-brand :has\(\.ns-chip-line\),\s*\.ns-nav-brand \.ns-chip-line\s*\{[^}]*max-width:\s*none;[^}]*flex-basis:\s*100%;", css);
+        Assert.Matches(@"\.ns-nav-brand:has\(\.ns-chip-line\) > :not\([^{]*\.ns-remote-image\),\s*\.ns-nav-brand :has\(\.ns-chip-line\) > :not\([^{]*\.ns-remote-image\)\s*\{[^}]*flex:\s*1 1 0;", css);
+        Assert.True(
+            css.IndexOf(".ns-nav-brand :has(.ns-chip-line),\n.ns-nav-brand .ns-chip-line {", StringComparison.Ordinal)
+            > css.IndexOf(".ns-nav-brand * ~ :has(.ns-chip-ellipsis)", StringComparison.Ordinal),
+            "the line's rules tie the half-row cap in specificity and must follow it");
     }
 
     [Fact]

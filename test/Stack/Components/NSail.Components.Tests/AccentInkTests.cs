@@ -55,7 +55,7 @@ public sealed class AccentInkTests : BunitContext
         ".ns-lookup-keys .mud-input-adornment-end:has(.ns-spin) .mud-icon-root",
 
         // A text field's spinner while its caller's read is out (NsTextFieldReadingTests) — the
-        // same spinner, drawn on the box where the key cap stands.
+        // same spinner, drawn on the box where the key mark stands.
         ".ns-search-busy .mud-icon-root",
     ];
 

@@ -97,7 +97,8 @@ marked *(cases)* has its story there.
     one reader outside the grid — which is what makes a width this file's business rather than
     one row's. That cell is also the one term not free to be as narrow as its content reads: a
     field's min-width is `min-content`, so a cell declared under the act's own word grows back
-    to it and parts the mirror — which a browser's mirror walk is the only reader of. The floor
+    to it and parts the mirror — which a browser's mirror walk is the only reader of; so the act
+    paints no key cap after its word (actions.md), which the cell has no room for. The floor
     the sum has to clear is the width `NsTable` stops drawing columns at, since below it both
     halves are dropped anyway — 961px of window, 649px of content once the shell takes its
     312px. Five items (the gutter, the `Grow` basis, a unit picker, the price slot, the act
@@ -475,13 +476,19 @@ takes: an icon that reports no state is the ink of whatever it names.
 
 **`NsChip Severity` is the soft tint; `Solid` is its filled face** — the severity's fill with the
 `TextOn*` ink picked to read on it ([branding.md](branding.md)) — for a state that has to read
-from across the screen. No white override: no one ink serves every fill.
+from across the screen. No white override: no one ink serves every fill. The soft tint is tonal:
+the state's word in the status channel's leaned ink, on an opaque ground of the raw severity at
+`BrandTone.RowWashPointed` over the surface — a ground that ink is already graded on — and a thin
+outline of its hue. Opaque so it reads alike on a card, the canvas or a rail of any colour; a
+pointer over a linked one moves only the outline. The vendor's own tint paints the raw severity
+as the word, which in light Warning is mustard on cream.
 
 Every `NsChip` ends a label that does not fit in `…` (`ns-chip-ellipsis`: `min-width:0` on the chip,
 the clip on `ns-chip-label`, the span around the text). The vendor's `.mud-chip-content` keeps its
 own `inline-flex`, which is what centers the label in the pill; a block there sets the text on the
 pill's top edge. `Stretch` spans the chip across its box, label centered; in the brand row it
-lifts the half-row cap and takes a line of the row. The side menu's cap on it is in
+lifts the half-row cap and takes a line of the row. `OwnLine` holds the chip in a box that is a
+line of its own (`ns-chip-line`) and ends it there at its natural width. The side menu's cap on it is in
 [navigation.md](navigation.md).
 
 **A button's label never wraps** (Material: «Don't wrap text»): one that does not fit ends in `…`
@@ -653,12 +660,12 @@ purpose**: what it hosts is a routed page composing `NsPanel` (cases).
 
 ### The window, where the window is what is being asked about
 
-The exception the rule above allows, and its whole extent: **whether the nav drawer is docked or
-behind the hamburger is a window fact** (`MudDrawer`'s `Breakpoint.Md`, `NsMainLayout`), so
-anything that trades places with the drawer flips on that same edge and on no other — chrome that
-stands in for it while it is hidden (the title row's hamburger), and content that moves *into* it while
-it is (the guide's index rail). Two helpers say it, and a window decision is written with them or
-it is not written:
+The rule above allows two window edges and no others: the drawer's, here, and the phone line
+(below). **Whether the nav drawer is docked or behind the hamburger is a window fact**
+(`MudDrawer`'s `Breakpoint.Md`, `NsMainLayout`), so anything that trades places with the drawer
+flips on that same edge and on no other — chrome that stands in for it while it is hidden (the
+title row's hamburger), and content that moves *into* it while it is (the guide's index rail). Two
+helpers say it, and a decision on the drawer's edge is written with them or it is not written:
 
 | Helper | Class pair | Reads |
 |---|---|---|
@@ -679,3 +686,13 @@ It names the vendor's own number for the same reason the helpers above do. The c
 query inside it has a number of its own, 740px: past the widest aside that cannot seat a table
 (`NsDrawer` `Lg`, 720px) and short of the narrowest main surface, so that aside stacks and a main
 page's list keeps its columns (cases).
+
+**The phone line is the other window edge, and it asks about the device, not a box**: below
+MudBlazor's own `sm` (`max-width: 599.98px`) a surface takes its phone form — a dialog goes full
+screen, the dashboard grid one column — and a worded button drops its key cap. These are
+stylesheet rules on the vendor's number, not the helpers' class pairs: each restyles a surface the
+vendor or a rider draws rather than swapping a slot's two faces, and the cap's rule shares one
+query with the coarse pointer, which no helper reads, because both say "no keyboard here". A
+container query would be the wrong measure for the cap: a small dialog's hero on a desktop would
+lose a key its keyboard can press, and a box too narrow for word and key cuts the key first (the
+label's ellipsis); only once the word itself is cut does the whisper open (cases).

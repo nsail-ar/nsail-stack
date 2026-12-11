@@ -682,7 +682,7 @@
     // THE KEYBOARD LAYER. A chord is declared by the control that runs it (NsKeys, which writes
     // data-ns-keys) and this layer does one thing with it: find the control on screen declaring
     // the chord just pressed and activate it. So the key runs exactly the code the click runs,
-    // the badge on the button and the dispatch are one declaration, and a chord nothing on this
+    // the key cap on the button and the dispatch are one declaration, and a chord nothing on this
     // screen declares does nothing at all -- a control that is hidden, disabled or simply not
     // rendered takes its key with it, with no list of active shortcuts to keep in step.
     //
@@ -695,7 +695,7 @@
     // Escape is here for a PAGE alone, and only for the key nothing else answers (ESCAPED): a
     // routed overlay answers it itself (NsCloseOnEscape) and a hosted dialog through the
     // vendor's own CloseOnEscapeKey, both through the guard the X goes through, so the close
-    // they draw declares the chord for the badge and aria-keyshortcuts and is never pressed
+    // they draw declares the chord for the key cap and aria-keyshortcuts and is never pressed
     // from here -- that would close the surface twice.
     //
     // `character` is the WCAG 2.1.4 question and not the modifier one: a chord typed as a
@@ -749,8 +749,8 @@
         return e.target instanceof Element && e.target.closest(ESCAPE_AROUND) !== null;
     }
 
-    // Which chord a keystroke is, or nothing. Cmd counts as Ctrl: the chord is written in the
-    // one spelling the badge draws, and a Mac's hand reaches for the key in its own place.
+    // Which chord a keystroke is, or nothing. Cmd counts as Ctrl: the chord is written in
+    // Ctrl's spelling alone, and a Mac's hand reaches for the key in its own place.
     // Shift and Alt are never part of a chord the house claims, so a keystroke carrying one is
     // somebody else's -- except where the key itself needs Shift to be typed at all ("?"),
     // which `key` already accounts for because it is the CHARACTER and not the physical key.
@@ -769,6 +769,15 @@
 
         return null;
     }
+
+    // A Mac presses Ctrl's chords with Cmd (chordOf), so a key cap there reads ⌘: the cap writes
+    // both spellings and the stylesheet keeps the one this class names (ns-mud.css, THE KEY CAP).
+    const agent = navigator.userAgentData;
+    const mac = agent && typeof agent.platform === "string"
+        ? agent.platform === "macOS"
+        : /^Mac/.test(navigator.platform || "");
+
+    document.documentElement.classList.toggle("ns-mac", mac);
 
     // WCAG 2.1.4: a chord that IS a character must not act while the person is typing, or "/"
     // and "?" are characters they can never write. role=combobox covers the search box of a lookup, which is
@@ -1159,7 +1168,7 @@
         if (whispered) {
             // The key is cut off the end, and only where there is a key to cut: the same
             // attribute is now written whether or not the control claims a chord, and a Label
-            // that ends in brackets of its own is a word, not a badge. A control that DECLARED
+            // that ends in brackets of its own is a word, not a chord. A control that DECLARED
             // the chord is the only one whose trailing "(...)" the house appended.
             const cut = el.hasAttribute("data-ns-keys") && whispered.endsWith(")")
                 ? whispered.lastIndexOf(" (")
@@ -1244,16 +1253,55 @@
     // breakpoint restated anywhere and nothing to keep in step. Case-folded because a vendor
     // button uppercases its own label in CSS and innerText reports what is painted. A label the
     // stylesheet cut short in "…" still reports its whole text, so the control's own label span is
-    // asked whether it was cut.
+    // asked whether it was cut — and, where a key cap rides in it, whether the cut reached the
+    // word or took the key alone.
     function whisperAdds(el, text) {
         const label = buttonLabel(el);
+        const cap = el.querySelector(".ns-chord");
 
-        if (label && label.scrollWidth > label.clientWidth)
+        if (label && label.scrollWidth > label.clientWidth && wordCut(label, cap))
             return true;
 
         const shown = (el.innerText || "").replace(/\s+/g, " ").trim();
 
+        // A key cap on the face already says the "(Chord)" the bubble would add, so the word in
+        // front of it is all there is left to compare. Its key is painted content, which
+        // innerText never reports.
+        if (cap && cap.getClientRects().length > 0)
+            return shown.toLocaleLowerCase() !== actOf(el).toLocaleLowerCase();
+
         return shown.toLocaleLowerCase() !== text.toLocaleLowerCase();
+    }
+
+    // A span that overflows cut its word unless a painted key cap is what spilled. The cap is an
+    // atomic inline, so the ellipsis hides it whole and then needs its own width after the word:
+    // the word survives only where its end plus the "…" still fits inside the span's content box.
+    function wordCut(label, cap) {
+        if (!cap || cap.getClientRects().length === 0)
+            return true;
+
+        const word = document.createRange();
+        word.setStart(label, 0);
+        word.setEndBefore(cap);
+
+        const style = getComputedStyle(label);
+        const box = label.getBoundingClientRect();
+        const spoken = word.getBoundingClientRect();
+        const dots = ellipsisWidth(style.font);
+
+        if (style.direction === "rtl")
+            return spoken.left - dots < box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+
+        return spoken.right + dots > box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+    }
+
+    let ellipsisPen = null;
+
+    function ellipsisWidth(font) {
+        ellipsisPen = ellipsisPen || document.createElement("canvas").getContext("2d");
+        ellipsisPen.font = font;
+
+        return ellipsisPen.measureText("…").width;
     }
 
     // "manual", never "auto": an auto popover joins the browser's own light-dismiss stack, and

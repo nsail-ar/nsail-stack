@@ -567,7 +567,13 @@ A label wider than its field, floated or resting, wraps onto as many lines as it
 ends in «…» (`ns-mud.css`, the field-label rules): each line past the first pushes the input down by
 one line, a textarea included, so the value never sits under the label; the outline's border still
 spans the whole box. A label that fits keeps one line and the field its height. A wider nature
-(`NsItem Wide`) stays the first answer wherever one exists.
+(`NsItem Wide`) stays the first answer wherever one exists. **The field's baseline stays its
+value's line, however many lines its label takes**: the outlined label is the box's caption,
+which a table never takes its baseline from, so a row aligned on the baseline
+(`NsStack Align="Baseline"`) seats a button beside the field on its value, not on its label.
+The box fills its field by a fill keyword, never `width: 100%`: in a wrapping flex row (a list
+editor's open row) a percentage-width table offers the whole line as its content size, and the
+field beside it with no basis of its own breaks onto a line of its own.
 
 **A field that HOLDS an answer floats its label, whether or not it can read that answer as words
 yet.** The vendor decides the label's rest position from the box's own TEXT, which is right for a
@@ -599,12 +605,12 @@ words land under it and the label then travels off them.
 - **A stepper's figure is `NsNumericField.Stepper`.** Between a caller's own − and + buttons the
   box is sized for a few digits, centered, and draws no spin buttons of its own — two ways to
   step one value side by side is one too many. Typing still writes it.
-- **A box that ends on a key can draw it: `NsTextField.KeyHint`.** The key cap sits at the
+- **A box that ends on a key can draw it: `NsTextField.KeyHint`.** The key mark sits at the
   trailing edge while the box is empty — the mark `NsSearchField` draws for its chord, same
   classes — aria-hidden and never in the placeholder, which is the input's name fallback. It
   is a reminder, not a claim: Enter is answered by `OnCommit` whether or not it is drawn. Beside
-  the camera's button the cap moves inside the input's edge (`ns-search-scans`), never over it.
-  While the caller's read is out (`Reading`) the reading spinner takes the cap's place.
+  the camera's button the mark moves inside the input's edge (`ns-search-scans`), never over it.
+  While the caller's read is out (`Reading`) the reading spinner takes the mark's place.
 - **A permanent suffix is the one shape the derivation cannot reach, and it floats the label
   regardless of value, text or focus.** A `Suffix` or unit prints exactly where a long label
   would otherwise rest at empty, unfocused rest, and no value is coming to lift it. Two shapes
@@ -772,7 +778,7 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   person needs to tell slow from nothing found. A scan box built on `NsTextField` searches on its
   caller's side, so the caller says the read is out (`Reading`), and the field draws the same glyph
   after the same wait, on the box and passive (`ns-search-busy`): the vendor's end slot is a
-  button and the spinner answers no press. It stands where the `KeyHint` cap does, which steps
+  button and the spinner answers no press. It stands where the `KeyHint` mark does, which steps
   aside, as a `Suffix` does; beside a camera or copy button, which keeps its gesture, never over
   it. Typed text ends before it. A box whose caller passes `Reading` is wrapped from its first
   render, so a read going out never rebuilds the input under a reader's burst.
