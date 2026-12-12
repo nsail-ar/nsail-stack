@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace NSail.Data.Tests;
@@ -103,7 +104,7 @@ public sealed class AdvisoryLocksTests : IAsyncLifetime
         Assert.DoesNotContain("gamma", warning);
     }
 
-    sealed class LockLog : Microsoft.Extensions.Logging.ILogger
+    sealed class LockLog : ILogger
     {
         public List<string> Warnings { get; } = [];
 
@@ -112,19 +113,19 @@ public sealed class AdvisoryLocksTests : IAsyncLifetime
             return null;
         }
 
-        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel)
+        public bool IsEnabled(LogLevel logLevel)
         {
             return true;
         }
 
         public void Log<TState>(
-            Microsoft.Extensions.Logging.LogLevel logLevel,
-            Microsoft.Extensions.Logging.EventId eventId,
+            LogLevel logLevel,
+            EventId eventId,
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
-            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+            if (logLevel == LogLevel.Warning)
             {
                 Warnings.Add(formatter(state, exception));
             }

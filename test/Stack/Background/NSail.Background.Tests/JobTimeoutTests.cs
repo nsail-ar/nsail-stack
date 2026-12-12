@@ -41,6 +41,36 @@ sealed class HangingJob : IBackgroundJob
     }
 }
 
+sealed class LateFaultJob : IBackgroundJob
+{
+    readonly TenancyProvider _tenancy;
+    readonly TaskCompletionSource _hung;
+    readonly Signal _signal;
+
+    public LateFaultJob(TenancyProvider tenancy, TaskCompletionSource hung, Signal signal)
+    {
+        _tenancy = tenancy;
+        _hung = hung;
+        _signal = signal;
+    }
+
+    public TimeSpan Interval => TimeSpan.FromHours(1);
+
+    public TenancyScope Tenancy => TenancyScope.Tenant;
+
+    public Task Run(CancellationToken cancellationToken)
+    {
+        if (_tenancy.Current.Slug == "alfa")
+        {
+            return _hung.Task;
+        }
+
+        _signal.Record();
+
+        return Task.CompletedTask;
+    }
+}
+
 sealed class TickingHangingJob : IBackgroundJob
 {
     readonly TenancyProvider _tenancy;
@@ -187,6 +217,12 @@ public sealed class JobTimeoutTests
         await using var provider = Harness.Build(
             services =>
             {
+                var tenancy = new TenancyOptions { Mode = TenancyMode.SingleDb, Tenants = "alfa" };
+
+                services.AddSingleton(tenancy);
+                services.AddSingleton(new TenantRoster(tenancy));
+                services.AddScoped<ResolvedTenancyProvider>();
+                services.AddScoped<TenancyProvider>(p => p.GetRequiredService<ResolvedTenancyProvider>());
                 services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
                     .AddInMemoryCollection(new Dictionary<string, string?> { ["Background:DeferredTimeout"] = "00:00:00.200" })
                     .Build());
@@ -196,7 +232,7 @@ public sealed class JobTimeoutTests
 
         var queue = provider.GetRequiredService<DeferredWork>();
 
-        queue.Enqueue("Tests.Hung", Tenant.None, (_, _) => hung.Task);
+        queue.Enqueue("Tests.Hung", Tenant.For("alfa"), (_, _) => hung.Task);
         queue.Enqueue("Tests.After", Tenant.None, (_, _) =>
         {
             signal.Record();
@@ -212,7 +248,51 @@ public sealed class JobTimeoutTests
 
         await Harness.Run(provider, logged);
 
-        Assert.IsType<InvalidOperationException>((await logged).Exception);
+        var entry = await logged;
+
+        Assert.IsType<InvalidOperationException>(entry.Exception);
+        Assert.Contains("Deferred work", entry.Message);
+        Assert.Contains("alfa", entry.Message);
+    }
+
+    [Fact]
+    public async Task A_job_pass_that_throws_after_it_was_abandoned_is_logged_with_its_job_and_tenant()
+    {
+        var hung = new TaskCompletionSource();
+        var signal = new Signal();
+        var logs = new LogRecorder();
+
+        await using var provider = Harness.Build(
+            services =>
+            {
+                var tenancy = new TenancyOptions { Mode = TenancyMode.SingleDb, Tenants = "alfa,beta" };
+
+                services.AddSingleton(tenancy);
+                services.AddSingleton(new TenantRoster(tenancy));
+                services.AddScoped<ResolvedTenancyProvider>();
+                services.AddScoped<TenancyProvider>(p => p.GetRequiredService<ResolvedTenancyProvider>());
+                services.AddSingleton(hung);
+                services.AddSingleton(signal);
+                services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?> { ["Background:JobTimeouts:LateFaultJob"] = "00:00:00.200" })
+                    .Build());
+                services.AddBackgroundJob<LateFaultJob>();
+            },
+            logs);
+
+        var logged = logs.Awaits(entry => entry.Level == LogLevel.Error && entry.Message.Contains("failed after it was abandoned"));
+
+        _ = signal.Reached.ContinueWith(
+            _ => hung.SetException(new InvalidOperationException("a real bug, just after the timeout")),
+            TaskScheduler.Default);
+
+        await Harness.Run(provider, logged);
+
+        var entry = await logged;
+
+        Assert.IsType<InvalidOperationException>(entry.Exception);
+        Assert.Contains("LateFaultJob", entry.Message);
+        Assert.Contains("alfa", entry.Message);
     }
 
     [Fact]

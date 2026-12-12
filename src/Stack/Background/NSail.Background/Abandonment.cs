@@ -46,7 +46,7 @@ static class Abandonment
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "{Work} for tenant {Tenant} failed after it was abandoned.", work, tenant ?? "-");
+            Log(logger, exception, false, work, tenant);
         }
 
         try
@@ -55,7 +55,26 @@ static class Abandonment
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "{Work} for tenant {Tenant} could not release its scope or lock after it was abandoned.", work, tenant ?? "-");
+            Log(logger, exception, true, work, tenant);
+        }
+    }
+
+    // A logger that throws must not skip the release below it or leave this task unobserved.
+    static void Log(ILogger logger, Exception exception, bool release, string work, string? tenant)
+    {
+        try
+        {
+            if (release)
+            {
+                logger.LogError(exception, "{Work} for tenant {Tenant} could not release its scope or lock after it was abandoned.", work, tenant ?? "-");
+            }
+            else
+            {
+                logger.LogError(exception, "{Work} for tenant {Tenant} failed after it was abandoned.", work, tenant ?? "-");
+            }
+        }
+        catch (Exception)
+        {
         }
     }
 

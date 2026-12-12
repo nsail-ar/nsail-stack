@@ -782,7 +782,8 @@ reads nothing and cannot write at all.
   returns (a dead socket, a lock) would stop every later tenant, so each pass gets
   `BackgroundOptions.JobTimeout`, overridable per job in `JobTimeouts`: the token is cancelled at
   the budget and, after a short grace, the runner stops waiting, counts the pass failed and logs
-  job and tenant; while the abandoned pass runs, that tenant's later ticks are skipped (counted and
+  job and tenant; the abandoned pass is still observed, so a fault it throws later, or a scope or
+  lock that faults on release, is logged at Error with job and tenant; while the abandoned pass runs, that tenant's later ticks are skipped (counted and
   logged) so a hang holds one scope. `DeferredWork` abandons an item that ignores its token the same way
   (`DeferredTimeout`).
 - **A suspended tenant is not swept at all.** The runner asks the install's record once the
@@ -815,7 +816,7 @@ reads nothing and cannot write at all.
   is a restart's, the whole pass runs again ([data.md](data.md#a-database-restart)); otherwise it
   fails the pass at Error. The locks an ended session held die with it, so **every** pass holding one there
   runs unfenced until it ends — the price of one session for a runner's locks, paid only when the
-  server ends it. Under `SingleDb` a tenant's pass meets the ended session earlier, in the tenant setting
+  server ends it and announced then: a Warning names the jobs and tenants that held one. Under `SingleDb` a tenant's pass meets the ended session earlier, in the tenant setting
   its state read writes, which recovers on its own (the session setting, above).
 - **A job runs in the install's default language, and so does a deferred item.** No request sets
   a culture on a loop or on a queue's consumer, so the runner sets `Language:Default` as
