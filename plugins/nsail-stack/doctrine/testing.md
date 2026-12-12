@@ -213,8 +213,11 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   and the client composes a logging provider, so the timeout carries both ends' story.
 - **A test that cannot run on this platform reports a skip, never a pass.** An early `return;`
   off-platform is green in every total, so a lane that never ran it reads as proof. Mark it
-  with the platform (`[FactOn("linux")]`, `[TheoryOn("unix")]` in the Harness tests'
-  `FactOnAttribute.cs`) so the skip is counted where it happens.
+  with the platform (`[FactOn("linux")]`, `[TheoryOn("unix")]`, `skipAsRoot: true` for a root-defeated case, from
+  `test/Shared/FactOnAttribute.cs`, namespace `NSail.Testing`) so the skip is counted where it
+  happens. The file is shared: a test project links it with its own `<Compile Include>`. A test
+  that calls a Unix-only API also carries `[UnsupportedOSPlatform("windows")]`, the analyzer's
+  guard that the attribute is not.
 
 ### Handler harnesses
 

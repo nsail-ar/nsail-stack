@@ -28,4 +28,9 @@
         <Using Include="NSail.Backup" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Include="..\..\..\Shared\FactOnAttribute.cs" Link="FactOnAttribute.cs" />
+        <Using Include="NSail.Testing" />
+    </ItemGroup>
+
 </Project>
