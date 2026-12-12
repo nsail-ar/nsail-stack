@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Xunit;
+
 namespace NSail.Testing;
 
 // A fact that runs only on one platform and reports itself skipped elsewhere, never green. "unix" is

@@ -79,6 +79,12 @@ public sealed class PickerEchoTests : BunitContext, IAsyncLifetime
             Assert.Equal(1, host.Instance.Changes);
             Assert.Equal(1, host.Instance.Notifications);
         });
+
+        // The wait returns the moment the counts reach 1; an echo lands a debounce later.
+        await Task.Delay(400);
+
+        Assert.Equal(1, host.Instance.Changes);
+        Assert.Equal(1, host.Instance.Notifications);
     }
 
     // Two picks inside one round trip: the page still holds its own date when the second pick
@@ -99,8 +105,6 @@ public sealed class PickerEchoTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => Assert.Equal([new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 2)], raised));
     }
 
-    // The vendor's own callbacks, raised the way a pick raises them: the date box is left with a
-    // typed date, the time picker hands its time over.
     static string Filled(PickerKind picker)
     {
         return picker switch
@@ -110,6 +114,8 @@ public sealed class PickerEchoTests : BunitContext, IAsyncLifetime
         };
     }
 
+    // The vendor's own callbacks, raised the way a pick raises them: the date box is left with a
+    // typed date, the time picker hands its time over.
     static Task Pick(IRenderedComponent<PickerNotifyHost> host, PickerKind picker)
     {
         return picker switch

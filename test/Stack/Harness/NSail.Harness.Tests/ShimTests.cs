@@ -83,6 +83,11 @@ public sealed class ShimTests : IDisposable
         while (Leases.Waiting < 1)
         {
             Assert.True(DateTime.UtcNow < deadline, "the run never queued for a turn");
+            if (run.IsFaulted)
+            {
+                await run;
+            }
+
             Assert.False(run.IsCompleted, "the run ended without waiting for a turn");
             await Task.Delay(20);
         }
