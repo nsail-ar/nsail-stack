@@ -178,6 +178,44 @@ public sealed class JobTimeoutTests
     }
 
     [Fact]
+    public async Task Abandoned_work_that_throws_later_is_logged_as_an_error_with_its_tenant()
+    {
+        var logs = new LogRecorder();
+        var hung = new TaskCompletionSource();
+        var signal = new Signal();
+
+        await using var provider = Harness.Build(
+            services =>
+            {
+                services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?> { ["Background:DeferredTimeout"] = "00:00:00.200" })
+                    .Build());
+                services.AddDeferredWork();
+            },
+            logs);
+
+        var queue = provider.GetRequiredService<DeferredWork>();
+
+        queue.Enqueue("Tests.Hung", Tenant.None, (_, _) => hung.Task);
+        queue.Enqueue("Tests.After", Tenant.None, (_, _) =>
+        {
+            signal.Record();
+
+            return Task.CompletedTask;
+        });
+
+        var logged = logs.Awaits(entry => entry.Level == LogLevel.Error && entry.Message.Contains("failed after it was abandoned"));
+
+        _ = signal.Reached.ContinueWith(
+            _ => hung.SetException(new InvalidOperationException("a real bug, just after the timeout")),
+            TaskScheduler.Default);
+
+        await Harness.Run(provider, logged);
+
+        Assert.IsType<InvalidOperationException>((await logged).Exception);
+    }
+
+    [Fact]
     public void A_job_timeout_outside_its_bounds_is_refused()
     {
         var options = new BackgroundOptions { JobTimeouts = { ["X"] = TimeSpan.Zero } };

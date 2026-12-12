@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace NSail.Background;
 
@@ -11,7 +12,7 @@ static class Abandonment
     // is disposed when that work ends, not under it, and so is the lock that fences the pass; the
     // work's fault is observed there too. Work is abandoned when it outlives its budget or the
     // host's stop.
-    internal static async ValueTask Release(AsyncServiceScope? scope, Task? abandoned, IAsyncDisposable? held = null)
+    internal static async ValueTask Release(AsyncServiceScope? scope, Task? abandoned, IAsyncDisposable? held, ILogger logger, string work, string? tenant)
     {
         if (scope is not { } owned)
         {
@@ -30,19 +31,32 @@ static class Abandonment
             return;
         }
 
-        _ = abandoned.ContinueWith(
-                static async (task, state) =>
-                {
-                    _ = task.Exception;
+        _ = Observe(owned, abandoned, held, logger, work, tenant);
+    }
 
-                    var (scoped, lease) = ((AsyncServiceScope, IAsyncDisposable?))state!;
+    // Nobody awaits the abandoned work, so its fault and the release's are logged here or never.
+    static async Task Observe(AsyncServiceScope scope, Task abandoned, IAsyncDisposable? held, ILogger logger, string work, string? tenant)
+    {
+        try
+        {
+            await abandoned.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "{Work} for tenant {Tenant} failed after it was abandoned.", work, tenant ?? "-");
+        }
 
-                    await Dispose(scoped, lease).ConfigureAwait(false);
-                },
-                (owned, held),
-                TaskScheduler.Default)
-            .Unwrap()
-            .ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        try
+        {
+            await Dispose(scope, held).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "{Work} for tenant {Tenant} could not release its scope or lock after it was abandoned.", work, tenant ?? "-");
+        }
     }
 
     // The lock is freed even when the scope faults on dispose: it rides a connection apart from it.

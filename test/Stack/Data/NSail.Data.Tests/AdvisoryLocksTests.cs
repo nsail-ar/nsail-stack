@@ -78,6 +78,59 @@ public sealed class AdvisoryLocksTests : IAsyncLifetime
         Assert.NotNull(again);
     }
 
+    [Fact]
+    public async Task A_connection_dropped_while_two_locks_are_held_is_logged_naming_both_holders()
+    {
+        var log = new LockLog();
+        var locks = new AdvisoryLocks(log);
+        var first = Assert.IsAssignableFrom<IAsyncDisposable>(await locks.TryTake(_capped, "alpha"));
+        var second = Assert.IsAssignableFrom<IAsyncDisposable>(await locks.TryTake(_capped, "beta"));
+
+        await Terminate();
+
+        await using (var third = await locks.TryTake(_capped, "gamma"))
+        {
+            Assert.NotNull(third);
+        }
+
+        await first.DisposeAsync();
+        await second.DisposeAsync();
+
+        var warning = Assert.Single(log.Warnings);
+
+        Assert.Contains("alpha", warning);
+        Assert.Contains("beta", warning);
+        Assert.DoesNotContain("gamma", warning);
+    }
+
+    sealed class LockLog : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel)
+        {
+            return true;
+        }
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel,
+            Microsoft.Extensions.Logging.EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+            {
+                Warnings.Add(formatter(state, exception));
+            }
+        }
+    }
+
     async Task Terminate()
     {
         await Admin($"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{_database}'");

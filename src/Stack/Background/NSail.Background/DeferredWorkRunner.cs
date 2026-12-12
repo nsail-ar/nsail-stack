@@ -150,7 +150,7 @@ sealed class DeferredWorkRunner : BackgroundService
             // Caught here: a fault out of the finally would end the queue's single consumer.
             try
             {
-                await Abandonment.Release(scope, abandoned).ConfigureAwait(false);
+                await Abandonment.Release(scope, abandoned, null, _logger, "Deferred work", item.Tenant.Slug).ConfigureAwait(false);
             }
             catch (Exception exception)
             {

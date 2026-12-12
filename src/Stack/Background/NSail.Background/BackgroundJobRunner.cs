@@ -36,7 +36,7 @@ sealed class BackgroundJobRunner : BackgroundService
 
     // Per runner, never per process: a session holds its locks reentrantly, so two runners on one
     // session would not fence each other.
-    readonly AdvisoryLocks _locks = new();
+    readonly AdvisoryLocks _locks;
 
     readonly IServiceScopeFactory _scopes;
     readonly BackgroundJobs _jobs;
@@ -61,6 +61,7 @@ sealed class BackgroundJobRunner : BackgroundService
         _scopes = scopes;
         _jobs = jobs;
         _logger = logger;
+        _locks = new AdvisoryLocks(logger);
         _tenants = tenants;
         _culture = configuration is null ? null : CultureInfo.GetCultureInfo(configuration.Load<LanguageOptions>().Default);
         _options = configuration is null ? new BackgroundOptions() : configuration.Load<BackgroundOptions>();
@@ -437,7 +438,7 @@ sealed class BackgroundJobRunner : BackgroundService
             // the job's loop as one that could not be started.
             try
             {
-                await Abandonment.Release(scope, abandoned, held).ConfigureAwait(false);
+                await Abandonment.Release(scope, abandoned, held, _logger, "Background job " + jobType.Name, tenant?.Slug).ConfigureAwait(false);
             }
             catch (Exception exception)
             {
