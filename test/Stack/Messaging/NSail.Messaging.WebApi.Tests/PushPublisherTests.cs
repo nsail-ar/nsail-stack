@@ -102,10 +102,8 @@ public sealed class PushPublisherTests
 
             services.AddMessaging();
             services.AddLogging();
-            services.AddSignalR();
+            services.AddPush();
             services.AddSingleton(rig.Book);
-            services.AddSingleton<PushStreams>();
-            services.AddScoped<PushAudience>();
             services.AddScoped<IUnitOfWork, SlowCommit>();
             services.AddScoped<ISender<Move>, InProcessSender<Move>>();
             services.AddScoped<IHandler<Move>, MoveHandler>();

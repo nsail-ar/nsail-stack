@@ -209,7 +209,9 @@ The boundaries, each deliberate:
   instance, so a composing handler's registrations drain together with its inner handler's. A
   registration that throws is logged and swallowed: the answer the caller is waiting for is
   about a commit that stood, and raising would report a failure for a save that did not fail.
-  The one caller is `PartyHandler.Invite`, whose `DeferredWork.Enqueue` the runner would
+  `RegisterOrRun(work, token)` is the same hook for a producer that cannot know whether its
+  caller is an operation: it registers inside one and runs at once outside (`PushPublisher`).
+  The one `Register` caller is `PartyHandler.Invite`, whose `DeferredWork.Enqueue` the runner would
   otherwise win the race against — see the fire-and-forget section above.
 - **A batch of independent operations sends each item with `Mediator.SendApart`.** The send
   starts with no unit on its flow, so it opens a scope, a `DbContext` and a transaction of its
@@ -500,10 +502,11 @@ same tenant**, published again through the client's own Mediator. A screen hears
   `Close()` on sign-out, because it is the one root every page renders under, in the scope the
   screens subscribe in. A host with no transport composes the closed `PushFeed`
   (`AddMessaging`), which is what the server prerender gets.
-- **Publish after the work is done.** The push is fast enough to beat a sibling handler of the
-  same publish, so an event that tells clients to re-read is published after the event the
-  re-read depends on returns (`DbChannelJournal.Moved`: Tickets' routing files the arrival,
-  then the clients are told).
+- **Publish after the work is done, outside an operation.** With no operation the push leaves at
+  once and is fast enough to beat a sibling handler of the same publish, so an event that tells
+  clients to re-read is published after the event the re-read depends on returns
+  (`DbChannelJournal.Moved`: Tickets' routing files the arrival, then the clients are told).
+  Inside an operation there is nothing to order: the push leaves after the commit.
 - **One process.** A group and an open stream alike live in the process that holds the
   connection. A second replica of a product host needs a backplane — SignalR's for the hub, and
   for the streams something that carries a publish between processes — before it ships.
