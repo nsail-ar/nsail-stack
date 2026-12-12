@@ -453,6 +453,11 @@ same tenant**, published again through the client's own Mediator. A screen hears
   logged listener failure (`PushDispatch`) and the retry ladder (`PushRetry`), both
   `NSail.Messaging.Runtime`. The push only ever flows server → browser, which is why SSE
   carries all of it.
+- **A push leaves after the commit.** Published inside an operation, it is registered on the
+  scope's `AfterCommit` (`RegisterOrRun`): a client re-reads the moment it hears, on a
+  connection that sees only what committed, and an operation that rolls back pushes nothing.
+  Outside an operation (a background job, a hosted service) it leaves at once. A producer wraps
+  nothing.
 - **Not exclusive with anything.** Publish is broadcast: the event still reaches every
   server-side `IHandler` and subscription in-process, and the push is one more audience.
   `[Pushed]` says nothing about `Send`; a message that is sent is a command, not something

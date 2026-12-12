@@ -80,6 +80,8 @@ static class AmbientUnitOfWork
                 // connection it was going to open anyway — the accepted cost of the ratified design.
                 await unit.Begin(cancellationToken).ConfigureAwait(false);
 
+                scope.ServiceProvider.GetRequiredService<AfterCommit>().Open();
+
                 result = await Invoke(unit, 1, () => handle(scope.ServiceProvider, cancellationToken))
                     .ConfigureAwait(false);
             }

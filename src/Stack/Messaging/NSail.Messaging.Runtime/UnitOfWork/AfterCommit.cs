@@ -31,6 +31,7 @@ namespace NSail.Messaging.Runtime.UnitOfWork;
 public sealed class AfterCommit
 {
     readonly List<Func<Task>> _registered = [];
+    bool _open;
     readonly ILogger<AfterCommit>? _logger;
 
     // Optional: AddMessaging composes no logging, and a client host may compose none at all.
@@ -51,6 +52,31 @@ public sealed class AfterCommit
         _registered.Add(work);
     }
 
+    /// <summary>Runs <paramref name="work"/> right after the operation commits when this scope
+    /// belongs to one, and at once when it does not (a background job, a hosted service): there
+    /// is no commit to wait for, and a registration made there would never drain. For work a
+    /// producer cannot know the caller's shape for, such as a publisher.</summary>
+    public Task RegisterOrRun(Func<Task> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+
+        if (_open)
+        {
+            _registered.Add(work);
+
+            return Task.CompletedTask;
+        }
+
+        return work();
+    }
+
+    // Set by the outermost send while its operation can still commit; cleared before the drain,
+    // so what a drained callback publishes runs at once instead of joining the list being walked.
+    internal void Open()
+    {
+        _open = true;
+    }
+
     // No cancellation token, for the reason Rollback has none: the commit has happened, and
     // work registered against it must not be skippable by a cancellation that arrived too late.
     //
@@ -60,6 +86,8 @@ public sealed class AfterCommit
     // rollback of nothing. Per callback, so one bad registration does not lose the others.
     internal async Task Drain()
     {
+        _open = false;
+
         foreach (var work in _registered)
         {
             try
