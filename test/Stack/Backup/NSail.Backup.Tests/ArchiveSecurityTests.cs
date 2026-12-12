@@ -9,6 +9,7 @@ namespace NSail.Backup.Tests;
 public sealed class ArchiveSecurityTests
 {
     [FactOn("unix")]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task AnArchiveFileIsCreatedReadableByItsOwnerOnly()
     {
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".nsail.zip");

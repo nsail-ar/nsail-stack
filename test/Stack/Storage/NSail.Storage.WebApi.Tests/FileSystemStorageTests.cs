@@ -63,6 +63,7 @@ public sealed class FileSystemStorageTests
     }
 
     [FactOn("unix", skipAsRoot: true)]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task ListDoesNotWalkADirectoryOutsideThePrefix()
     {
         using var container = new Container();
