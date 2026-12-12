@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Dates;
 using Cronos;
 using NSail.Harness.Agents;
 
@@ -46,7 +47,7 @@ public static class Conditions
     // Open between a Start and the End after it: the next End coming before the next Start.
     public static bool IsOpen(ScheduleCondition schedule, DateTimeOffset now)
     {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(schedule.TimeZone);
+        var zone = Zones.Find(schedule.TimeZone);
         var start = CronExpression.Parse(schedule.Start).GetNextOccurrence(now, zone);
         var end = CronExpression.Parse(schedule.End).GetNextOccurrence(now, zone);
         if (end is null) return false;
@@ -56,7 +57,7 @@ public static class Conditions
     // The schedule's last Start at or before now, within the last week; null if none.
     public static DateTimeOffset? LastFiring(ScheduleCondition schedule, DateTimeOffset now)
     {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(schedule.TimeZone);
+        var zone = Zones.Find(schedule.TimeZone);
         return CronExpression.Parse(schedule.Start).GetOccurrences(now.AddDays(-7), now, zone, fromInclusive: true, toInclusive: true)
             .Cast<DateTimeOffset?>().LastOrDefault();
     }
@@ -79,7 +80,7 @@ public static class Conditions
                 }
                 if (problem is not null) yield return problem;
             }
-            if (!TimeZoneInfo.TryFindSystemTimeZoneById(s.TimeZone, out _)) yield return $"{where}: Schedule.TimeZone \"{s.TimeZone}\" is not a time zone";
+            if (!Zones.TryFind(s.TimeZone, out _)) yield return $"{where}: Schedule.TimeZone \"{s.TimeZone}\" is not a time zone";
         }
         foreach (var (field, load) in new[] { ("Cpu", when.Cpu), ("Memory", when.Memory) })
         {

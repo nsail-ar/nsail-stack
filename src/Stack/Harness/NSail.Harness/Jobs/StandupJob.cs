@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Dates;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -60,7 +61,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
 
         var since = StatusMark.LastAt(marks, context) ?? now.AddDays(-1);
         var facts = await Read(since, now, ct);
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(w.When.Schedule?.TimeZone ?? "UTC");
+        var zone = Zones.Find(w.When.Schedule?.TimeZone ?? "UTC");
         var logo = ctx.Options.Mail.Logo is { Length: > 0 } path ? Path.GetFullPath(path, AppContext.BaseDirectory) : null;
         var rendered = Render(facts, zone, ctx.Options.Machine, logo is not null && File.Exists(logo));
         await using (var file = new StreamWriter(logPath, append: true) { AutoFlush = true })
