@@ -28,12 +28,12 @@ public static class Zones
         {
             return true;
         }
-        if (TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) && TryDirect(iana, out zone))
+        var links = LinksOf(Dir());
+        var current = TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) ? iana : id;
+        if (current != id && TryDirect(current, out zone))
         {
             return true;
         }
-        var links = LinksOf(Dir());
-        var current = id;
         for (var hop = 0; hop < 4 && links.TryGetValue(current, out var target); hop++)
         {
             if (TryDirect(target, out zone))
