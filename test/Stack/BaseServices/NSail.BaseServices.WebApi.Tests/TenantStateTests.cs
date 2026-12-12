@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using Microsoft.EntityFrameworkCore;
@@ -13,16 +14,28 @@ namespace NSail.BaseServices.WebApi.Tests;
 /// is answered the suspended page and reaches nothing else, a pause written ahead of time starts
 /// and ends on the clock rather than on a job, and the page says what the row and the install
 /// gave it to say.</summary>
-public sealed class TenantStateTests
+public sealed class TenantStateTests(TenantStateHosts hosts) : IClassFixture<TenantStateHosts>
 {
-    const string Slug = "lumina";
+    // A slug per test, on hosts the class shares: the state memo and the rows are the tenant's,
+    // so no test can read another's.
+    readonly string _slug = "t" + Guid.NewGuid().ToString("N")[..12];
+
+    TenancyHost Host
+    {
+        get { return hosts.Default; }
+    }
+
+    TestClock Clock
+    {
+        get { return hosts.Clock; }
+    }
 
     [Fact]
     public async Task A_tenant_with_no_state_row_is_served()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb);
+        var host = Host;
 
-        using var response = await host.Client.SendAsync(host.Get("/where", Slug));
+        using var response = await host.Client.SendAsync(host.Get("/where", _slug));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -32,11 +45,11 @@ public sealed class TenantStateTests
     [Fact]
     public async Task A_state_this_stack_cannot_read_is_not_a_suspension()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb);
+        var host = Host;
 
-        await State(host, Slug, new TenantState { Status = "paused-ish" });
+        await State(host, _slug, new TenantState { Status = "paused-ish" });
 
-        using var response = await host.Client.SendAsync(host.Get("/where", Slug));
+        using var response = await host.Client.SendAsync(host.Get("/where", _slug));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -46,9 +59,9 @@ public sealed class TenantStateTests
     [InlineData("en", "Account suspended")]
     public async Task A_suspended_tenants_browser_gets_the_suspended_page(string language, string title)
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, language: language);
+        var host = language == "en" ? hosts.English : Host;
 
-        await State(host, Slug, new TenantState { Status = TenantState.Suspended });
+        await State(host, _slug, new TenantState { Status = TenantState.Suspended });
 
         var document = await Page(host);
 
@@ -67,11 +80,11 @@ public sealed class TenantStateTests
     [Fact]
     public async Task A_suspended_tenants_client_gets_the_problem()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb);
+        var host = Host;
 
-        await State(host, Slug, new TenantState { Status = TenantState.Suspended });
+        await State(host, _slug, new TenantState { Status = TenantState.Suspended });
 
-        using var response = await host.Client.SendAsync(host.Get("/where", Slug));
+        using var response = await host.Client.SendAsync(host.Get("/where", _slug));
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
@@ -83,11 +96,11 @@ public sealed class TenantStateTests
     [Fact]
     public async Task A_suspended_tenant_cannot_sign_in()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb);
+        var host = Host;
 
-        await State(host, Slug, new TenantState { Status = TenantState.Suspended });
+        await State(host, _slug, new TenantState { Status = TenantState.Suspended });
 
-        using var response = await host.Client.SendAsync(host.Get("/sign-in?stamp=true", Slug));
+        using var response = await host.Client.SendAsync(host.Get("/sign-in?stamp=true", _slug));
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
     }
@@ -95,12 +108,12 @@ public sealed class TenantStateTests
     [Fact]
     public async Task A_suspended_tenant_does_not_suspend_its_neighbour()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb);
+        var host = Host;
 
-        await State(host, Slug, new TenantState { Status = TenantState.Suspended });
+        await State(host, _slug, new TenantState { Status = TenantState.Suspended });
 
-        using var refused = await host.Client.SendAsync(host.Get("/where", Slug));
-        using var served = await host.Client.SendAsync(host.Get("/where", "aurora"));
+        using var refused = await host.Client.SendAsync(host.Get("/where", _slug));
+        using var served = await host.Client.SendAsync(host.Get("/where", _slug + "n"));
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
         Assert.Equal(HttpStatusCode.OK, served.StatusCode);
@@ -113,13 +126,13 @@ public sealed class TenantStateTests
     [Fact]
     public async Task A_pause_window_opens_and_closes_on_the_clock()
     {
-        var clock = new TestClock();
+        var clock = Clock;
 
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, clock: clock);
+        var host = Host;
 
         await State(
             host,
-            Slug,
+            _slug,
             new TenantState
             {
                 SuspendedFrom = clock.UtcNow.AddSeconds(30),
@@ -144,11 +157,11 @@ public sealed class TenantStateTests
     [Fact]
     public async Task A_window_with_no_end_does_not_end()
     {
-        var clock = new TestClock();
+        var clock = Clock;
 
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, clock: clock);
+        var host = Host;
 
-        await State(host, Slug, new TenantState { SuspendedFrom = clock.UtcNow.AddSeconds(30) });
+        await State(host, _slug, new TenantState { SuspendedFrom = clock.UtcNow.AddSeconds(30) });
 
         Assert.Equal(HttpStatusCode.OK, await Status(host));
 
@@ -166,11 +179,11 @@ public sealed class TenantStateTests
     [Fact]
     public async Task An_end_with_no_beginning_is_not_a_suspension()
     {
-        var clock = new TestClock();
+        var clock = Clock;
 
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, clock: clock);
+        var host = Host;
 
-        await State(host, Slug, new TenantState { SuspendedUntil = clock.UtcNow.AddDays(1) });
+        await State(host, _slug, new TenantState { SuspendedUntil = clock.UtcNow.AddDays(1) });
 
         Assert.Equal(HttpStatusCode.OK, await Status(host));
     }
@@ -180,13 +193,13 @@ public sealed class TenantStateTests
     [Fact]
     public async Task The_switch_is_not_lifted_by_a_window_that_closed()
     {
-        var clock = new TestClock();
+        var clock = Clock;
 
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, clock: clock);
+        var host = Host;
 
         await State(
             host,
-            Slug,
+            _slug,
             new TenantState
             {
                 Status = TenantState.Suspended,
@@ -203,13 +216,13 @@ public sealed class TenantStateTests
     [Fact]
     public async Task A_suspension_written_from_outside_arrives_when_the_memo_expires()
     {
-        var clock = new TestClock();
+        var clock = Clock;
 
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, clock: clock);
+        var host = Host;
 
         Assert.Equal(HttpStatusCode.OK, await Status(host));
 
-        await State(host, Slug, new TenantState { Status = TenantState.Suspended });
+        await State(host, _slug, new TenantState { Status = TenantState.Suspended });
 
         Assert.Equal(HttpStatusCode.OK, await Status(host));
 
@@ -221,15 +234,15 @@ public sealed class TenantStateTests
     [Fact]
     public async Task A_reactivated_tenant_is_served_again_when_the_memo_expires()
     {
-        var clock = new TestClock();
+        var clock = Clock;
 
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, clock: clock);
+        var host = Host;
 
-        await State(host, Slug, new TenantState { Status = TenantState.Suspended });
+        await State(host, _slug, new TenantState { Status = TenantState.Suspended });
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, await Status(host));
 
-        await State(host, Slug, new TenantState { Status = TenantState.Active });
+        await State(host, _slug, new TenantState { Status = TenantState.Active });
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, await Status(host));
 
@@ -248,9 +261,9 @@ public sealed class TenantStateTests
     [InlineData(null, "Cuenta suspendida")]
     public async Task The_page_words_itself_by_the_reason(string? reason, string title)
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, language: "es");
+        var host = Host;
 
-        await State(host, Slug, new TenantState { Status = TenantState.Suspended, Reason = reason });
+        await State(host, _slug, new TenantState { Status = TenantState.Suspended, Reason = reason });
 
         Assert.Contains(title, await Page(host), StringComparison.Ordinal);
     }
@@ -258,21 +271,28 @@ public sealed class TenantStateTests
     [Fact]
     public async Task The_page_says_when_the_service_comes_back()
     {
-        var clock = new TestClock();
+        var clock = Clock;
 
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, language: "es", clock: clock);
+        var host = Host;
+
+        // Ahead of whatever the shared clock has been moved to.
+        var back = new DateTime(clock.UtcNow.Year, clock.UtcNow.Month, clock.UtcNow.Day, 18, 30, 0, DateTimeKind.Utc)
+            .AddDays(1);
 
         await State(
             host,
-            Slug,
+            _slug,
             new TenantState
             {
                 Reason = TenantState.Reasons.Maintenance,
                 SuspendedFrom = clock.UtcNow.AddSeconds(-1),
-                SuspendedUntil = new DateTime(2026, 6, 1, 18, 30, 0, DateTimeKind.Utc),
+                SuspendedUntil = back,
             });
 
-        Assert.Contains("Volvemos el 01/06/2026 18:30 UTC.", await Page(host), StringComparison.Ordinal);
+        Assert.Contains(
+            $"Volvemos el {back.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)} UTC.",
+            await Page(host),
+            StringComparison.Ordinal);
     }
 
     // A date already behind the reader would be a lie, and the switch does not lift at it, so
@@ -280,13 +300,13 @@ public sealed class TenantStateTests
     [Fact]
     public async Task The_page_does_not_promise_a_return_that_is_already_past()
     {
-        var clock = new TestClock();
+        var clock = Clock;
 
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, language: "es", clock: clock);
+        var host = Host;
 
         await State(
             host,
-            Slug,
+            _slug,
             new TenantState
             {
                 Status = TenantState.Suspended,
@@ -301,11 +321,11 @@ public sealed class TenantStateTests
     [Fact]
     public async Task The_page_shows_the_rows_own_message_escaped()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, language: "es");
+        var host = Host;
 
         await State(
             host,
-            Slug,
+            _slug,
             new TenantState
             {
                 Status = TenantState.Suspended,
@@ -325,12 +345,9 @@ public sealed class TenantStateTests
     [Fact]
     public async Task The_page_names_the_contact_the_install_states()
     {
-        await using var host = await TenancyHost.Start(
-            TenancyMode.SingleDb,
-            language: "es",
-            contact: "soporte@nsail.ar");
+        var host = hosts.WithContact;
 
-        await State(host, Slug, new TenantState { Status = TenantState.Suspended });
+        await State(host, _slug, new TenantState { Status = TenantState.Suspended });
 
         Assert.Contains("Escribinos a soporte@nsail.ar.", await Page(host), StringComparison.Ordinal);
     }
@@ -339,9 +356,9 @@ public sealed class TenantStateTests
     [Fact]
     public async Task The_page_carries_no_contact_line_when_the_install_names_nobody()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, language: "es");
+        var host = Host;
 
-        await State(host, Slug, new TenantState { Status = TenantState.Suspended });
+        await State(host, _slug, new TenantState { Status = TenantState.Suspended });
 
         Assert.DoesNotContain("Escribinos a", await Page(host), StringComparison.Ordinal);
     }
@@ -349,29 +366,29 @@ public sealed class TenantStateTests
     [Fact]
     public async Task The_plan_a_tenant_is_on_is_read_in_that_tenants_scope()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb);
+        var host = Host;
 
-        await State(host, Slug, new TenantState { Status = TenantState.Active, Plan = "Pro" });
+        await State(host, _slug, new TenantState { Status = TenantState.Active, Plan = "Pro" });
 
         await using var scope = host.Services.CreateAsyncScope();
 
-        scope.ServiceProvider.GetRequiredService<ResolvedTenancyProvider>().Enter(Tenant.For(Slug));
+        scope.ServiceProvider.GetRequiredService<ResolvedTenancyProvider>().Enter(Tenant.For(_slug));
 
         var state = await scope.ServiceProvider.GetRequiredService<TenantStates>().Current();
 
         Assert.Equal("Pro", state?.Plan);
     }
 
-    static async Task<HttpStatusCode> Status(TenancyHost host)
+    async Task<HttpStatusCode> Status(TenancyHost host)
     {
-        using var response = await host.Client.SendAsync(host.Get("/where", Slug));
+        using var response = await host.Client.SendAsync(host.Get("/where", _slug));
 
         return response.StatusCode;
     }
 
-    static async Task<string> Page(TenancyHost host)
+    async Task<string> Page(TenancyHost host)
     {
-        var request = host.Get("/where", Slug);
+        var request = host.Get("/where", _slug);
 
         request.Headers.Add("Accept", "text/html");
 
@@ -387,7 +404,7 @@ public sealed class TenantStateTests
     // What whoever operates the fleet does, in the only shape a test can do it: the row is
     // written by the tenant's own key, through no scope of the app's — and replaced whole,
     // because the columns are that writer's contract and it holds all of them.
-    static async Task State(TenancyHost host, string tenant, TenantState row)
+    async Task State(TenancyHost host, string tenant, TenantState row)
     {
         await using var scope = host.Services.CreateAsyncScope();
 
@@ -406,5 +423,58 @@ public sealed class TenantStateTests
         db.Add(row);
 
         await db.SaveChangesAsync();
+    }
+}
+
+/// <summary>The hosts <see cref="TenantStateTests"/> shares: one install per language and
+/// contact the tests need, each paying its migration chain once, and the one clock the
+/// pause-window tests move.</summary>
+public sealed class TenantStateHosts : IAsyncLifetime
+{
+    public TestClock Clock { get; } = new();
+
+    public TenancyHost Default { get; private set; } = null!;
+
+    public TenancyHost English { get; private set; } = null!;
+
+    public TenancyHost WithContact { get; private set; } = null!;
+
+    public async Task InitializeAsync()
+    {
+        try
+        {
+            Default = await TenancyHost.Start(TenancyMode.SingleDb, language: "es", clock: Clock);
+            English = await TenancyHost.Start(TenancyMode.SingleDb, language: "en");
+            WithContact = await TenancyHost.Start(TenancyMode.SingleDb, language: "es", contact: "soporte@nsail.ar");
+        }
+        catch
+        {
+            await DisposeAsync();
+            throw;
+        }
+    }
+
+    public async Task DisposeAsync()
+    {
+        var failures = new List<Exception>();
+        foreach (var host in new TenancyHost?[] { Default, English, WithContact })
+        {
+            try
+            {
+                if (host is not null)
+                {
+                    await host.DisposeAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                failures.Add(ex);
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(failures);
+        }
     }
 }

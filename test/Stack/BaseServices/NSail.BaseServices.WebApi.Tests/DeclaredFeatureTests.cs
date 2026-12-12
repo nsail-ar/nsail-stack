@@ -13,12 +13,12 @@ namespace NSail.BaseServices.WebApi.Tests;
 /// the entitlement keys the build composed into it declares, written to its own table at startup
 /// so whoever operates the fleet types against the version actually running here. The mirror of
 /// <see cref="TenantEntitlementTests"/>, which reads the row the operator writes back.</summary>
-public sealed class DeclaredFeatureTests
+public sealed class DeclaredFeatureTests(DeclaredFeatureHosts hosts) : IClassFixture<DeclaredFeatureHosts>
 {
     [Fact]
     public async Task An_install_publishes_every_key_its_build_declares_with_its_kind_and_default()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, features: typeof(TwoSold));
+        await using var host = await Deployed(typeof(TwoSold));
 
         var published = await Published(host);
 
@@ -42,7 +42,7 @@ public sealed class DeclaredFeatureTests
     [Fact]
     public async Task A_build_that_declares_nothing_publishes_nothing()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb);
+        await using var host = await Deployed(null);
 
         Assert.Empty(await Published(host));
     }
@@ -52,7 +52,7 @@ public sealed class DeclaredFeatureTests
     [Fact]
     public async Task A_second_start_of_the_same_build_rewrites_rather_than_duplicates()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, features: typeof(TwoSold));
+        await using var host = await Deployed(typeof(TwoSold));
 
         await using var redeployed = await TenancyHost.Redeploy(host, features: typeof(TwoSold));
 
@@ -64,7 +64,7 @@ public sealed class DeclaredFeatureTests
     [Fact]
     public async Task A_deploy_that_changes_a_declaration_changes_what_is_published()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, features: typeof(TwoSold));
+        await using var host = await Deployed(typeof(TwoSold));
 
         await using var redeployed = await TenancyHost.Redeploy(host, features: typeof(OneSold));
 
@@ -82,7 +82,7 @@ public sealed class DeclaredFeatureTests
     [Fact]
     public async Task A_mode_that_resolves_no_tenant_publishes_the_same_keys()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.None, features: typeof(TwoSold));
+        var host = hosts.None;
 
         Assert.Equal(["organizations.max", "whatsapp"], (await Published(host)).Select(row => row.Key));
     }
@@ -93,7 +93,7 @@ public sealed class DeclaredFeatureTests
     [Fact]
     public async Task Two_hosts_publishing_together_both_start_and_each_key_is_held_once()
     {
-        await using var first = await TenancyHost.Start(TenancyMode.SingleDb, features: typeof(TwoSold));
+        var first = hosts.SingleDb;
 
         for (var round = 0; round < 5; round++)
         {
@@ -116,7 +116,7 @@ public sealed class DeclaredFeatureTests
     [Fact]
     public async Task A_database_error_while_publishing_is_logged_and_does_not_stop_startup()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb, features: typeof(TwoSold));
+        var host = hosts.SingleDb;
 
         await Execute(host, "ALTER TABLE \"DeclaredFeatures\" RENAME TO \"DeclaredFeaturesAside\"");
 
@@ -132,6 +132,14 @@ public sealed class DeclaredFeatureTests
         }
 
         Assert.Contains(logs.Entries, entry => entry.Level == LogLevel.Warning && entry.Exception is not null);
+    }
+
+    // What this build declares, published by a start of its own over the class's database: the
+    // table is amended to the declaration, so each test begins from the one it states and not
+    // from whatever an earlier test left.
+    Task<TenancyHost> Deployed(Type? features)
+    {
+        return TenancyHost.Redeploy(hosts.SingleDb, features: features);
     }
 
     static async Task Execute(TenancyHost host, string statement)
@@ -225,6 +233,53 @@ sealed class CapturedLogs : ILoggerProvider
             {
                 owner._entries.Add((logLevel, exception));
             }
+        }
+    }
+}
+
+/// <summary>The installs <see cref="DeclaredFeatureTests"/> shares, each paying its migration
+/// chain once.</summary>
+public sealed class DeclaredFeatureHosts : IAsyncLifetime
+{
+    public TenancyHost SingleDb { get; private set; } = null!;
+
+    public TenancyHost None { get; private set; } = null!;
+
+    public async Task InitializeAsync()
+    {
+        try
+        {
+            SingleDb = await TenancyHost.Start(TenancyMode.SingleDb, features: typeof(TwoSold));
+            None = await TenancyHost.Start(TenancyMode.None, features: typeof(TwoSold));
+        }
+        catch
+        {
+            await DisposeAsync();
+            throw;
+        }
+    }
+
+    public async Task DisposeAsync()
+    {
+        var failures = new List<Exception>();
+        foreach (var host in new TenancyHost?[] { SingleDb, None })
+        {
+            try
+            {
+                if (host is not null)
+                {
+                    await host.DisposeAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                failures.Add(ex);
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(failures);
         }
     }
 }
