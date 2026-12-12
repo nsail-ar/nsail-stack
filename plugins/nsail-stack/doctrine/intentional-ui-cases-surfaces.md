@@ -92,8 +92,10 @@ submit with is not mounted in the surface either — it would close over the pag
 mounted. A window somebody opened (Nuevo from a list) carries it out instead: the close replaces
 the aside's entry with that destination on the main frame, so the new record's Ficha opens and
 Back returns to the list. A satellite feeding a form still standing underneath (a lookup's
-create, `NoHistory`) and a dialog drop it, so the user stays on the form. On the main surface: an edit page re-fetches after save —
-the form does it, because the form owns the read (below) — and a create page navigates in place
+create, `NoHistory`) and a dialog drop it, so the user stays on the form; so does a close with
+another overlay under it or unsaved work on the page below — it is a plain close, because the
+save never asked to move or discard what stands there. On the main surface: an edit page
+re-fetches after save — the form does it, because the form owns the read (below) — and a create page navigates in place
 to the edit route, which `NsSurface` keys by route, so this remounts a fresh `SurfaceContext`.
 
 ## The form loads what it will overwrite

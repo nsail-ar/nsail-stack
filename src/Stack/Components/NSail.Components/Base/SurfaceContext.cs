@@ -939,7 +939,8 @@ public sealed class SurfaceContext
 
     /// <summary>The close of a save that took (NsForm): where a create page's own navigation
     /// was headed, it replaces the entry the overlay was open on, so Back returns to what stood
-    /// under it; with no navigation to carry it is Close.</summary>
+    /// under it; with no navigation to carry, or another overlay or unsaved work underneath, it
+    /// is Close.</summary>
     internal void CloseFinished()
     {
         var carried = _carried;
@@ -951,7 +952,29 @@ public sealed class SurfaceContext
             return;
         }
 
+        // The carry moves the main frame, which only a close that is alone over a page with
+        // nothing unsaved may do: another overlay underneath is peeled one at a time (Close),
+        // and the page's own exit guard is not a question a save in an overlay asked.
+        if (_history.PageHasChanges() || StandsOverAnotherOverlay())
+        {
+            Close();
+            return;
+        }
+
         _navigation.NavigateTo(carried, InPlace);
+    }
+
+    bool StandsOverAnotherOverlay()
+    {
+        foreach (var other in new[] { Surfaces.Aside, Surfaces.Modal })
+        {
+            if (other != _name && SurfaceQuery.GetRoute(_navigation, other) is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Closes this surface: host-managed surfaces (dialogs) close through their

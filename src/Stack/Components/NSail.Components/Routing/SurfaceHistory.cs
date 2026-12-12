@@ -21,6 +21,14 @@ public sealed class SurfaceHistory
     readonly HashSet<string> _pushed = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> _satellites = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Asks the main surface whether its page holds unsaved work; set by its host.</summary>
+    internal Func<bool>? PageChanges { get; set; }
+
+    internal bool PageHasChanges()
+    {
+        return PageChanges?.Invoke() ?? false;
+    }
+
     /// <summary>Records how a surface was just opened, replacing what its previous open
     /// recorded: a name is one surface, so it holds one open at a time.</summary>
     public void Opened(Surface surface, bool pushed, bool satellite = false)

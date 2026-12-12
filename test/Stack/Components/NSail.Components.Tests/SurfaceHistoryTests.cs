@@ -122,10 +122,25 @@ public sealed class SurfaceHistoryTests
         Assert.Empty(js.Invocations);
     }
 
+    [Fact]
+    public void A_satellite_open_is_remembered_until_the_name_opens_again()
+    {
+        var history = new SurfaceHistory();
+
+        Assert.False(history.IsSatellite(Surfaces.Aside));
+
+        history.Opened(Surfaces.Aside, pushed: false, satellite: true);
+        Assert.True(history.IsSatellite(Surfaces.Aside));
+        Assert.False(history.IsSatellite(Surfaces.Modal));
+
+        history.Opened(Surfaces.Aside, pushed: true);
+        Assert.False(history.IsSatellite(Surfaces.Aside));
+    }
+
     /// <summary>Open → open. The create→edit handoff every create page performs on save, seen
     /// from inside an aside: it moves the aside's own route, which is the same place in the
-    /// address bar. (6485206e drops this move entirely when the save is closing the surface —
-    /// this is the path that survives, a page navigating its own overlay for any other
+    /// address bar. (A save that is closing the surface takes this move to the main frame
+    /// instead — this is the path for a page navigating its own overlay for any other
     /// reason.)</summary>
     [Fact]
     public void Navigating_inside_a_named_surface_replaces_the_current_history_entry()

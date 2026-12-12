@@ -558,7 +558,7 @@ else if (HasDocument)
             return false;
         }
 
-        // An address that moved while this surface was dropping its own navigations moved for
+        // An address that moved while this surface was taking its own navigations moved for
         // a reason of someone else's — a modal opened, a full-page navigation left. Whoever
         // moved it already said where the user goes.
         return string.Equals(Navigation.Uri, uri, StringComparison.Ordinal);

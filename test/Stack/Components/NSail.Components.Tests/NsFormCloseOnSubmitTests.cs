@@ -132,6 +132,33 @@ public sealed class NsFormCloseOnSubmitTests : BunitContext, IAsyncLifetime
         Assert.Single(_locations);
     }
 
+    /// <summary>The save never asked to discard the page below: with unsaved work there, the
+    /// close is the plain one and the destination is not carried.</summary>
+    [Fact]
+    public async Task ASubmitOverAPageWithUnsavedWork_ClosesTheAsideWithoutCarryingTheNavigation()
+    {
+        var host = RenderInAside(p => p.Add(x => x.NavigatesTo, "directory/parties/7/edit"));
+        Services.GetRequiredService<SurfaceHistory>().PageChanges = () => true;
+
+        await host.InvokeAsync(() => host.Find("form").Submit());
+
+        Assert.EndsWith("/directory/parties", Navigation.Uri, StringComparison.Ordinal);
+        Assert.Single(_locations);
+    }
+
+    /// <summary>A window opened from another overlay is peeled alone: the overlay under it stays.</summary>
+    [Fact]
+    public async Task ASubmitOverAnotherOverlay_ClosesOnlyItself()
+    {
+        var host = RenderInAside(p => p.Add(x => x.NavigatesTo, "directory/parties/7/edit"));
+        Navigation.NavigateTo("/directory/parties?aside=directory%2Fparties%2Fnew&modal=directory%2Fparties%2F1");
+
+        await host.InvokeAsync(() => host.Find("form").Submit());
+
+        Assert.DoesNotContain("/7/edit", Navigation.Uri, StringComparison.Ordinal);
+        Assert.Contains("modal=", Navigation.Uri, StringComparison.Ordinal);
+    }
+
     /// <summary>Success only. A refusal re-marks the form dirty and the surface stays: closing
     /// would destroy the message the form just drew, which is the one answer it is not allowed
     /// to lose (67477552).</summary>

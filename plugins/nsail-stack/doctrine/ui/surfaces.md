@@ -83,11 +83,15 @@ door.** Four transitions, and the caller influences one:
   Back closes it — unless the opener passes `NoHistory`, which replaces. `NoHistory` is a
   parameter on **`NsLink`** and is set inside the two Stack components that compose the satellite
   create — `NsAutocomplete`'s inline create entry and `NsNoOptions`'s empty-picker door — and
-  nowhere else; `NsPageLink` does not forward it and no lookup wrapper sees it.
+  nowhere else; `NsPageLink` does not forward it and no lookup wrapper sees it. It also marks the
+  open a **satellite** (`SurfaceHistory.IsSatellite`): its save closes it and carries nothing.
 - **open → open** (a link pointing an already-open name at another route) **always replaces.** No
   flag changes it, or a back-stack would grow by one per click inside one open surface.
-- **open → closed** (`Close()`: the X, Escape, the backdrop, a successful save) **pops** the entry
-  the matching open pushed, and **replaces** when it pushed none.
+- **open → closed** (`Close()`: the X, Escape, the backdrop, a successful save with nothing to
+  carry) **pops** the entry the matching open pushed, and **replaces** when it pushed none. A save
+  whose create page navigated (`CloseFinished`) **replaces** the overlay's entry with that
+  destination instead — never popping — unless the open was a satellite, another overlay stands
+  under it, or the page below has unsaved work: then it is `Close()`.
 - **a same-page link** (same path, no surface addressed — only `#slug` or the page's own query
   differs, the surface keys set aside) **pushes**: a section of a document, or a door on one tab
   to its sibling (`?tab=`), is a place the reader came from, so Back returns them to the one
