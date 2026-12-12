@@ -441,15 +441,40 @@ public sealed class TenantStateHosts : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        Default = await TenancyHost.Start(TenancyMode.SingleDb, language: "es", clock: Clock);
-        English = await TenancyHost.Start(TenancyMode.SingleDb, language: "en");
-        WithContact = await TenancyHost.Start(TenancyMode.SingleDb, language: "es", contact: "soporte@nsail.ar");
+        try
+        {
+            Default = await TenancyHost.Start(TenancyMode.SingleDb, language: "es", clock: Clock);
+            English = await TenancyHost.Start(TenancyMode.SingleDb, language: "en");
+            WithContact = await TenancyHost.Start(TenancyMode.SingleDb, language: "es", contact: "soporte@nsail.ar");
+        }
+        catch
+        {
+            await DisposeAsync();
+            throw;
+        }
     }
 
     public async Task DisposeAsync()
     {
-        await Default.DisposeAsync();
-        await English.DisposeAsync();
-        await WithContact.DisposeAsync();
+        var failures = new List<Exception>();
+        foreach (var host in new TenancyHost?[] { Default, English, WithContact })
+        {
+            try
+            {
+                if (host is not null)
+                {
+                    await host.DisposeAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                failures.Add(ex);
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(failures);
+        }
     }
 }

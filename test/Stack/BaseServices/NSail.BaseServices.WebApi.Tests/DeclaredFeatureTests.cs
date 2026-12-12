@@ -247,13 +247,39 @@ public sealed class DeclaredFeatureHosts : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        SingleDb = await TenancyHost.Start(TenancyMode.SingleDb, features: typeof(TwoSold));
-        None = await TenancyHost.Start(TenancyMode.None, features: typeof(TwoSold));
+        try
+        {
+            SingleDb = await TenancyHost.Start(TenancyMode.SingleDb, features: typeof(TwoSold));
+            None = await TenancyHost.Start(TenancyMode.None, features: typeof(TwoSold));
+        }
+        catch
+        {
+            await DisposeAsync();
+            throw;
+        }
     }
 
     public async Task DisposeAsync()
     {
-        await SingleDb.DisposeAsync();
-        await None.DisposeAsync();
+        var failures = new List<Exception>();
+        foreach (var host in new TenancyHost?[] { SingleDb, None })
+        {
+            try
+            {
+                if (host is not null)
+                {
+                    await host.DisposeAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                failures.Add(ex);
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(failures);
+        }
     }
 }

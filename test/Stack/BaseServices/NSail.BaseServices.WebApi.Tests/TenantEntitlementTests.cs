@@ -139,13 +139,39 @@ public sealed class TenantEntitlementHosts : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        SingleDb = await TenancyHost.Start(TenancyMode.SingleDb);
-        None = await TenancyHost.Start(TenancyMode.None);
+        try
+        {
+            SingleDb = await TenancyHost.Start(TenancyMode.SingleDb);
+            None = await TenancyHost.Start(TenancyMode.None);
+        }
+        catch
+        {
+            await DisposeAsync();
+            throw;
+        }
     }
 
     public async Task DisposeAsync()
     {
-        await SingleDb.DisposeAsync();
-        await None.DisposeAsync();
+        var failures = new List<Exception>();
+        foreach (var host in new TenancyHost?[] { SingleDb, None })
+        {
+            try
+            {
+                if (host is not null)
+                {
+                    await host.DisposeAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                failures.Add(ex);
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(failures);
+        }
     }
 }
