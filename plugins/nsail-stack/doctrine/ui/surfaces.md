@@ -112,13 +112,13 @@ the one that keeps the session's open surfaces; `Main` replaces the document.
 
 **Which open pushed is `SurfaceHistory`'s** — it also holds which open is a satellite (sealed on
 any open a `NoHistory` link makes, cleared when the surface closes) and a seam to the main page's
-unsaved state (`PageChanges`), the two a save's carried navigation asks. A scoped service, registered beside `RootSurface` in
-`AddRouteTable` and handed to every `SurfaceContext`. It cannot be a field on the context: the
-open is written by the surface UNDERNEATH, and the overlay's own context is keyed by the route
-inside it (`NsSurface`) and rebuilt whenever that route moves, so the object that opens and the
-one that closes are never the same. **That store starting empty IS the deep-link and reload
-fallback** — nothing recorded, so the close rewrites the address and Back never leaves the app;
-there is no separate detector and none is needed.
+unsaved state (`PageChanges`), the two a save's carried navigation asks. A scoped service,
+registered beside `RootSurface` in `AddRouteTable` and handed to every `SurfaceContext`. It cannot
+be a field on the context: the open is written by the surface UNDERNEATH, and the overlay's own
+context is keyed by the route inside it (`NsSurface`) and rebuilt whenever that route moves, so
+the object that opens and the one that closes are never the same. **That store starting empty IS
+the deep-link and reload fallback** — nothing recorded, so the close rewrites the address and Back
+never leaves the app; there is no separate detector and none is needed.
 
 **The destination surface is named by the caller, never diffed out of the address.** `Follow`
 takes the `Target` its href was resolved against (`GetHref`), because a query key appearing on the

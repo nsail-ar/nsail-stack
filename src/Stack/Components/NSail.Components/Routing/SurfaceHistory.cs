@@ -13,9 +13,10 @@ namespace NSail.Components;
 ///
 /// Nothing recorded means nothing was pushed, and that is the whole of the deep-link case: an
 /// address pasted fresh or a reload starts this service empty, so the surface it arrives with
-/// closes by rewriting the address and Back never leaves the app. Nothing is cleared on close
-/// either — an entry stays true for as long as it stays in the browser's stack, so a surface
-/// that comes back through Forward still knows how it got there.
+/// closes by rewriting the address and Back never leaves the app. The push record survives a
+/// close — it stays true for as long as its entry stays in the browser's stack, so a surface
+/// that comes back through Forward still knows how it got there. The satellite seal does not:
+/// it belongs to one open and is cleared when the surface closes.
 /// </summary>
 public sealed class SurfaceHistory
 {
