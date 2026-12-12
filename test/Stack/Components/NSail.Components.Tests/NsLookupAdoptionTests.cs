@@ -89,6 +89,15 @@ public sealed class NsLookupAdoptionTests : BunitContext, IAsyncLifetime
         return Services.GetRequiredService<RootSurface>().Surface.GetHref(field.CreateRoute!, field.CreateTarget);
     }
 
+    // The lookup's own click: a satellite open, which its save closes without carrying the
+    // create page's navigation anywhere.
+    void OpenCreate(IRenderedComponent<NsRouter> app, int index)
+    {
+        var field = app.FindComponents<NsAutocomplete<SelectRef, Guid?>>()[index].Instance;
+
+        Services.GetRequiredService<RootSurface>().Surface.Follow(CreateHrefOf(app, index), field.CreateTarget, noHistory: true);
+    }
+
     static string First(IRenderedComponent<NsRouter> app)
     {
         return app.Find("p.probe-first").TextContent;
@@ -112,7 +121,7 @@ public sealed class NsLookupAdoptionTests : BunitContext, IAsyncLifetime
     {
         var app = RenderApp();
 
-        Navigation.NavigateTo(CreateHrefOf(app, 0));
+        OpenCreate(app, 0);
 
         await app.InvokeAsync(() => app.Find("form").Submit());
 
@@ -125,7 +134,7 @@ public sealed class NsLookupAdoptionTests : BunitContext, IAsyncLifetime
     {
         var app = RenderApp();
 
-        Navigation.NavigateTo(CreateHrefOf(app, 1));
+        OpenCreate(app, 1);
 
         await app.InvokeAsync(() => app.Find("form").Submit());
 
@@ -141,7 +150,10 @@ public sealed class NsLookupAdoptionTests : BunitContext, IAsyncLifetime
     {
         var app = RenderApp();
 
-        Navigation.NavigateTo("/probe/lookup?aside=probe%2Flookup%2Fcreate");
+        var field = app.FindComponents<NsAutocomplete<SelectRef, Guid?>>()[0].Instance;
+
+        Services.GetRequiredService<RootSurface>().Surface.Follow(
+            "/probe/lookup?aside=probe%2Flookup%2Fcreate", field.CreateTarget, noHistory: true);
 
         await app.InvokeAsync(() => app.Find("form").Submit());
 
