@@ -132,6 +132,22 @@ public sealed class NsFormCloseOnSubmitTests : BunitContext, IAsyncLifetime
         Assert.Single(_locations);
     }
 
+    /// <summary>A lookup's create opened onto an aside already standing (open to open) is a
+    /// satellite too: its save closes it and the form underneath stays.</summary>
+    [Fact]
+    public async Task ASatelliteOpenedOverAStandingAside_ClosesAndStaysOnTheForm()
+    {
+        var host = RenderInAside(p => p.Add(x => x.NavigatesTo, "directory/parties/7/edit"));
+
+        host.Instance.Surface!.Follow(
+            "/directory/parties?aside=directory%2Fparties%2Fnew%3Fx%3D1", Surfaces.Aside, noHistory: true);
+
+        await host.InvokeAsync(() => host.Find("form").Submit());
+
+        Assert.DoesNotContain("/7/edit", Navigation.Uri, StringComparison.Ordinal);
+        Assert.DoesNotContain("aside=", Navigation.Uri, StringComparison.Ordinal);
+    }
+
     /// <summary>The save never asked to discard the page below: with unsaved work there, the
     /// close is the plain one and the destination is not carried.</summary>
     [Fact]

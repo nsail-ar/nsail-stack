@@ -110,7 +110,9 @@ document load, which the server serves; the surface-query one (`Aside`, `Modal`,
 target inside an overlay) matches nothing, and `NsSurface` draws nothing, silently. `Blank` is
 the one that keeps the session's open surfaces; `Main` replaces the document.
 
-**Which open pushed is `SurfaceHistory`'s** — a scoped service, registered beside `RootSurface` in
+**Which open pushed is `SurfaceHistory`'s** — it also holds which open is a satellite (sealed on
+any open a `NoHistory` link makes, cleared when the surface closes) and a seam to the main page's
+unsaved state (`PageChanges`), the two a save's carried navigation asks. A scoped service, registered beside `RootSurface` in
 `AddRouteTable` and handed to every `SurfaceContext`. It cannot be a field on the context: the
 open is written by the surface UNDERNEATH, and the overlay's own context is keyed by the route
 inside it (`NsSurface`) and rebuilt whenever that route moves, so the object that opens and the

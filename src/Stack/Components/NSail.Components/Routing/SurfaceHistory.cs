@@ -4,7 +4,8 @@
 namespace NSail.Components;
 
 /// <summary>
-/// How each named surface's current open landed in browser history, for one running app.
+/// How each named surface's current open landed in browser history, for one running app, and
+/// whether it is a satellite, and whether the main page holds unsaved work.
 /// The surface that opens an overlay and the one that closes it are never the same object —
 /// the open is written by the surface underneath, and the overlay's own context is keyed by
 /// the route inside it (NsSurface), so it is torn down and rebuilt whenever that route moves
@@ -51,6 +52,18 @@ public sealed class SurfaceHistory
         }
 
         _pushed.Remove(surface.Name);
+    }
+
+    internal void Satellite(Surface surface)
+    {
+        _satellites.Add(surface.Name);
+    }
+
+    /// <summary>Forgets that the surface was a satellite: the seal belongs to one open, and a
+    /// later open that does not record itself (a pasted address, Forward) is not a satellite.</summary>
+    internal void Closed(Surface surface)
+    {
+        _satellites.Remove(surface.Name);
     }
 
     /// <summary>Whether closing <paramref name="surface"/> pops the entry its open pushed

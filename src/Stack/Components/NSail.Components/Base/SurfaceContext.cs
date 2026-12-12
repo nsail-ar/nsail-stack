@@ -579,7 +579,16 @@ public sealed class SurfaceContext
             // surface is a move inside one that is already open, which is one place (Targets
             // rule 4), and Close spends exactly ONE entry — so pushing there would cost the reader
             // an X per section read in the guide's own aside.
-            var place = Destination(target) is null && MovesPlace(href);
+            var destination = Destination(target);
+            var place = destination is null && MovesPlace(href);
+
+            // A lookup's create opened onto a surface that already stands is still a satellite:
+            // the seal is the navigation's property, not the transition's.
+            if (noHistory && destination is not null
+                && Carries(_navigation.ToAbsoluteUri(href), destination.Value))
+            {
+                _history.Satellite(destination.Value);
+            }
 
             _navigation.NavigateTo(href, place ? s_stacked : InPlace);
             return;
@@ -966,7 +975,7 @@ public sealed class SurfaceContext
 
     bool StandsOverAnotherOverlay()
     {
-        foreach (var other in new[] { Surfaces.Aside, Surfaces.Modal })
+        foreach (var other in Chain)
         {
             if (other != _name && SurfaceQuery.GetRoute(_navigation, other) is not null)
             {
@@ -1006,7 +1015,11 @@ public sealed class SurfaceContext
         // Nothing recorded means nothing was pushed — an address pasted fresh or a reload
         // arrives that way — and there the rewrite below is the only close that cannot walk
         // the user out of the app.
-        if (_history.Pops(_name!.Value))
+        var pops = _history.Pops(_name!.Value);
+
+        _history.Closed(_name!.Value);
+
+        if (pops)
         {
             Pop();
             return;
