@@ -115,7 +115,10 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
     input as a value. A consequence worth knowing before writing an e2e: a form whose ONLY edit
     is an unreadable date is never dirty, so `NsSubmit` never lights up at all — reproducing the
     blocked save in a browser means landing a real edit first (`WorkOrderPromiseMovedTests`).
-  - The other fields on that seam are `MailCopyAddressesField` (Directory) and `NsUrlField` —
+  - The other fields on that seam are `MailCopyAddressesField` (Directory), `NsEmailField` — its
+    format rule is the bound member's `[EmailAddress]` whether or not the member declares one, so
+    a mailbox like `elvio@` is refused in the same submit as every other field instead of a
+    round later by the server — and `NsUrlField` —
     for the latter, the form is `novalidate`, so the native gate a `type="url"` input used to
     carry is the field's own rule now, read off the field's KIND rather than off a declaration
     because a URL box is a URL box wherever it stands. **Three rules come with owning a kind's
