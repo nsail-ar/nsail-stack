@@ -15,14 +15,16 @@ namespace NSail.BaseServices.WebApi.Tests;
 /// writes, the gate reads it through the composed <c>FeatureProvider</c>, and every answer the
 /// bag does not positively close is the permissive one — which is the state of the whole fleet
 /// the day the column ships.</summary>
-public sealed class TenantEntitlementTests
+public sealed class TenantEntitlementTests(TenantEntitlementHosts hosts) : IClassFixture<TenantEntitlementHosts>
 {
-    const string Slug = "lumina";
+    // A slug per test on hosts the class shares: the row is the tenant's, so no test reads
+    // another's.
+    readonly string _slug = "t" + Guid.NewGuid().ToString("N")[..12];
 
     [Fact]
     public async Task A_tenant_with_no_row_has_every_feature_and_no_ceiling()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb);
+        var host = hosts.SingleDb;
 
         var bag = await Bag(host);
 
@@ -33,7 +35,7 @@ public sealed class TenantEntitlementTests
     [Fact]
     public async Task A_row_carrying_no_bag_reads_the_same_as_no_row()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb);
+        var host = hosts.SingleDb;
 
         await State(host, new TenantState { Plan = "starter" });
 
@@ -46,7 +48,7 @@ public sealed class TenantEntitlementTests
     [Fact]
     public async Task A_flag_the_bag_closes_comes_back_closed_and_the_ceiling_beside_it_stands()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb);
+        var host = hosts.SingleDb;
 
         await State(host, new TenantState
         {
@@ -66,7 +68,7 @@ public sealed class TenantEntitlementTests
     [Fact]
     public async Task A_key_the_install_does_not_know_is_carried_and_ignored()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.SingleDb);
+        var host = hosts.SingleDb;
 
         await State(host, new TenantState { Entitlements = """{"sold.next.year": false}""" });
 
@@ -82,7 +84,7 @@ public sealed class TenantEntitlementTests
     [Fact]
     public async Task A_mode_that_resolves_no_tenant_answers_the_permissive_bag()
     {
-        await using var host = await TenancyHost.Start(TenancyMode.None);
+        var host = hosts.None;
 
         using var response = await host.Client.SendAsync(host.Get("/entitlements", tenant: null));
 
@@ -94,9 +96,9 @@ public sealed class TenantEntitlementTests
         Assert.Null(bag.Organizations);
     }
 
-    static async Task<Bag> Bag(TenancyHost host)
+    async Task<Bag> Bag(TenancyHost host)
     {
-        using var response = await host.Client.SendAsync(host.Get("/entitlements", Slug));
+        using var response = await host.Client.SendAsync(host.Get("/entitlements", _slug));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -105,12 +107,12 @@ public sealed class TenantEntitlementTests
 
     // What whoever operates the fleet does, as TenantStateTests does it: the row is written by
     // the tenant's own key and replaced whole, because the columns are that writer's contract.
-    static async Task State(TenancyHost host, TenantState row)
+    async Task State(TenancyHost host, TenantState row)
     {
         await using var scope = host.Services.CreateAsyncScope();
 
         var db = scope.ServiceProvider.GetRequiredService<DbContext>();
-        var key = TenantKey.For(Slug);
+        var key = TenantKey.For(_slug);
 
         if (await db.Set<TenantState>().FirstOrDefaultAsync(existing => existing.TenantId == key) is { } held)
         {
@@ -124,5 +126,26 @@ public sealed class TenantEntitlementTests
         db.Add(row);
 
         await db.SaveChangesAsync();
+    }
+}
+
+/// <summary>The installs <see cref="TenantEntitlementTests"/> shares, each paying its migration
+/// chain once.</summary>
+public sealed class TenantEntitlementHosts : IAsyncLifetime
+{
+    public TenancyHost SingleDb { get; private set; } = null!;
+
+    public TenancyHost None { get; private set; } = null!;
+
+    public async Task InitializeAsync()
+    {
+        SingleDb = await TenancyHost.Start(TenancyMode.SingleDb);
+        None = await TenancyHost.Start(TenancyMode.None);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await SingleDb.DisposeAsync();
+        await None.DisposeAsync();
     }
 }
