@@ -72,7 +72,9 @@ The runners read three things from the host:
   failure.
 - A pass past its budget has its token cancelled and, after a short grace, is abandoned: counted
   failed, logged with job and tenant, and the sweep goes on to the next tenant. A job that ignores
-  its token keeps running unobserved, with its scope held open until it ends, so honour it. While it runs, the
+  its token keeps running, with its scope held open until it ends, so honour it. Its fault after
+  the abandonment, and a scope or lock that faults on release, are logged at Error with job and
+  tenant. While it runs, the
   tenant's later ticks are skipped, each counted failed and logged, so a hang holds one scope, not
   one per tick. Keep a job's budget below `Queue:Lease` (or the lease above the budget), or an
   abandoned drain pass leaves rows another drain claims again. A job
@@ -103,7 +105,7 @@ The runners read three things from the host:
   seconds, and logs a Warning; any other failure, or one past the last wait, fails the pass at
   Error. The locks a session held die with
   it, so every pass holding one on the runner's shared session when it ends is unfenced until it
-  ends.
+  ends, and the drop is logged at Warning naming the jobs and tenants that held one.
 
 **Deferred work** (`DeferredWork`):
 
@@ -111,7 +113,7 @@ The runners read three things from the host:
   sentence. The tenant is re-entered on the item's own scope.
 - One consumer, one item at a time, each with a `DeferredTimeout` budget; a failure or timeout is
   logged and counted and the queue continues. Work that ignores its token is abandoned after a
-  short grace and logged. Its scope stays open until it ends and the queue moves on at once, so
+  short grace and logged; if it faults later, that is logged at Error with its tenant. Its scope stays open until it ends and the queue moves on at once, so
   an item that ignores its token holds a scope (and what it resolved, a connection included) for
   as long as it hangs, one per such item and with no ceiling: honour the token. An item still
   running when the host stops keeps its scope until it ends the same way. An item whose scope

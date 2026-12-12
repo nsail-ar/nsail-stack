@@ -70,12 +70,19 @@ public sealed class DeferredWork
 
         while (_channel.Reader.TryRead(out var item))
         {
-            await using var scope = scopes.CreateAsyncScope();
-
-            item.Enter(scope.ServiceProvider);
-
-            await item.Work(scope.ServiceProvider, cancellationToken);
+            await Run(item, scopes, cancellationToken);
         }
+    }
+
+    // Its own async frame: the tenant an item enters is ambient, and must not outlive it into the
+    // next item, as it never does in the runner.
+    static async Task Run(DeferredWorkItem item, IServiceScopeFactory scopes, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+
+        item.Enter(scope.ServiceProvider);
+
+        await item.Work(scope.ServiceProvider, cancellationToken);
     }
 }
 
