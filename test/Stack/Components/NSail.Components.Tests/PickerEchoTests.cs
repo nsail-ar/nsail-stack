@@ -70,13 +70,15 @@ public sealed class PickerEchoTests : BunitContext, IAsyncLifetime
             .Add(x => x.Picker, picker));
 
         await host.InvokeAsync(host.Instance.FillInPlace);
-        await Task.Delay(400);
+        host.WaitForAssertion(() => Assert.Contains(Filled(picker), host.Find("input").GetAttribute("value")));
 
         await Pick(host, picker);
-        await Task.Delay(400);
 
-        Assert.Equal(1, host.Instance.Changes);
-        Assert.Equal(1, host.Instance.Notifications);
+        host.WaitForAssertion(() =>
+        {
+            Assert.Equal(1, host.Instance.Changes);
+            Assert.Equal(1, host.Instance.Notifications);
+        });
     }
 
     // Two picks inside one round trip: the page still holds its own date when the second pick
@@ -99,6 +101,15 @@ public sealed class PickerEchoTests : BunitContext, IAsyncLifetime
 
     // The vendor's own callbacks, raised the way a pick raises them: the date box is left with a
     // typed date, the time picker hands its time over.
+    static string Filled(PickerKind picker)
+    {
+        return picker switch
+        {
+            PickerKind.Time => "14:30",
+            _ => "2026",
+        };
+    }
+
     static Task Pick(IRenderedComponent<PickerNotifyHost> host, PickerKind picker)
     {
         return picker switch

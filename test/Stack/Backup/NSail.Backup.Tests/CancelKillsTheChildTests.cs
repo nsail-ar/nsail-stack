@@ -7,7 +7,7 @@ namespace NSail.Backup.Tests;
 
 public sealed class CancelKillsTheChildTests
 {
-    [FactOrSkipOnWindows]
+    [FactOn("unix")]
     public async Task ACancelKillsTheChildProcess()
     {
         var pidFile = Path.Combine(Path.GetTempPath(), $"nsail-cancel-{Guid.NewGuid():N}.pid");
@@ -38,17 +38,6 @@ public sealed class CancelKillsTheChildTests
         finally
         {
             File.Delete(pidFile);
-        }
-    }
-}
-
-sealed class FactOrSkipOnWindowsAttribute : FactAttribute
-{
-    public FactOrSkipOnWindowsAttribute()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            Skip = "needs sh and sleep";
         }
     }
 }

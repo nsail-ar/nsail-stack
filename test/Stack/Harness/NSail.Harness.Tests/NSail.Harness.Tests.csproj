@@ -44,4 +44,9 @@
     <ProjectReference Include="..\..\..\..\src\Stack\Harness\NSail.Harness.Hosting\NSail.Harness.Hosting.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\..\Shared\FactOnAttribute.cs" Link="FactOnAttribute.cs" />
+    <Using Include="NSail.Testing" />
+  </ItemGroup>
+
 </Project>

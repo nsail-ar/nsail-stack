@@ -62,14 +62,9 @@ public sealed class FileSystemStorageTests
         Assert.Empty(await _provider.List(container.Target, "../x/"));
     }
 
-    [Fact]
+    [FactOn("unix", skipAsRoot: true)]
     public async Task ListDoesNotWalkADirectoryOutsideThePrefix()
     {
-        if (OperatingSystem.IsWindows() || Environment.UserName == "root")
-        {
-            return;
-        }
-
         using var container = new Container();
 
         await _provider.Put(container.Target, "logos/a.png", new MemoryStream([1]), null);

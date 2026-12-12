@@ -7,10 +7,9 @@ namespace NSail.Harness.Tests;
 
 public class ShellTests
 {
-    [Fact]
+    [FactOn("unix")]
     public async Task AChildThatNeverReadsStdinIsKilledByTheTimeout()
     {
-        if (OperatingSystem.IsWindows()) return;
         var big = new string('x', 4 * 1024 * 1024);
 
         var started = DateTime.UtcNow;
@@ -20,10 +19,9 @@ public class ShellTests
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(30));
     }
 
-    [Fact]
+    [FactOn("unix")]
     public async Task ATokenCancelsAStdinWriteTheChildNeverReads()
     {
-        if (OperatingSystem.IsWindows()) return;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -45,10 +43,9 @@ public class ShellTests
         Assert.Contains("warning: x", log.ToString(), StringComparison.Ordinal);
     }
 
-    [Fact]
+    [FactOn("unix")]
     public async Task OnlyABoundedTailOfALongOutputComesBack()
     {
-        if (OperatingSystem.IsWindows()) return;
         var log = new StringWriter();
 
         var result = await Shell.Run("seq", ["1", "20000"], Path.GetTempPath(), log: log, tailChars: 1000);
@@ -59,11 +56,9 @@ public class ShellTests
         Assert.Contains("19999", log.ToString());
     }
 
-    [Fact]
+    [FactOn("unix")]
     public async Task LinesTheCallerKeepSurviveTheCutOfTheHead()
     {
-        if (OperatingSystem.IsWindows()) return;
-
         var result = await Shell.Run("seq", ["1", "20000"], Path.GetTempPath(), tailChars: 1000, keep: l => l == "7" || l == "19999");
 
         var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -86,11 +81,9 @@ public class ShellTests
         Assert.False(Jobs.GateJob.IsFailureLine("  Passed Foo.Bar [2 ms]"));
     }
 
-    [Fact]
+    [FactOn("unix")]
     public async Task AShortOutputComesBackWhole()
     {
-        if (OperatingSystem.IsWindows()) return;
-
         var result = await Shell.Run("sh", ["-c", "echo a; echo b >&2"], Path.GetTempPath());
 
         Assert.Equal(0, result.ExitCode);
@@ -98,11 +91,9 @@ public class ShellTests
         Assert.Contains("b", result.Output);
     }
 
-    [Fact]
+    [FactOn("unix")]
     public async Task AStdinTheChildReadsIsDelivered()
     {
-        if (OperatingSystem.IsWindows()) return;
-
         var result = await Shell.Run("cat", [], Path.GetTempPath(), stdin: "hello");
 
         Assert.Contains("hello", result.Output);
