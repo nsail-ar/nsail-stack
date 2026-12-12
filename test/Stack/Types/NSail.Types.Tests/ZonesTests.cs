@@ -3,11 +3,28 @@
 
 using NSail.Dates;
 
+
 namespace NSail.Types.Tests;
 
-[Collection("TZDIR")]
+public sealed class FactWhenAttribute : FactAttribute
+{
+    public FactWhenAttribute(string probe, string reason)
+    {
+        var present = typeof(ZonesTests).GetProperty(probe)!.GetValue(null) is true;
+        Skip = present ? null : reason;
+    }
+}
+
 public class ZonesTests
 {
+    const string Zoneinfo = "/usr/share/zoneinfo";
+
+    public static bool HasWindowsIds => TimeZoneInfo.TryConvertWindowsIdToIanaId("Argentina Standard Time", out _);
+
+    public static bool HasZoneinfo => OperatingSystem.IsLinux()
+        && File.Exists(Zoneinfo + "/tzdata.zi")
+        && File.Exists(Zoneinfo + "/America/Argentina/Buenos_Aires");
+
     [Fact]
     public void Resolves_the_canonical_id()
     {
@@ -15,13 +32,9 @@ public class ZonesTests
         Assert.Equal(TimeSpan.FromHours(-3), zone.BaseUtcOffset);
     }
 
-    [Fact]
+    [FactWhen(nameof(HasWindowsIds), "the runtime has no Windows to IANA conversion")]
     public void Resolves_a_windows_id()
     {
-        if (!TimeZoneInfo.TryConvertWindowsIdToIanaId("Argentina Standard Time", out _))
-        {
-            return;
-        }
         Assert.True(Zones.TryFind("Argentina Standard Time", out var zone));
         Assert.Equal(TimeSpan.FromHours(-3), zone.BaseUtcOffset);
     }
@@ -43,18 +56,13 @@ public class ZonesTests
         Assert.Throws<TimeZoneNotFoundException>(() => Zones.Find("Not/AZone"));
     }
 
-    [Fact]
+    [FactWhen(nameof(HasZoneinfo), "the host has no /usr/share/zoneinfo with tzdata.zi")]
     public void Resolves_an_alias_on_a_host_without_the_alias_files()
     {
-        if (!OperatingSystem.IsLinux() || !File.Exists("/usr/share/zoneinfo/tzdata.zi")
-            || !File.Exists("/usr/share/zoneinfo/America/Argentina/Buenos_Aires"))
-        {
-            return;
-        }
         var dir = Path.Combine(Path.GetTempPath(), "tz-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(dir, "America", "Argentina"));
-        File.Copy("/usr/share/zoneinfo/America/Argentina/Buenos_Aires", Path.Combine(dir, "America", "Argentina", "Buenos_Aires"));
-        File.Copy("/usr/share/zoneinfo/tzdata.zi", Path.Combine(dir, "tzdata.zi"));
+        File.Copy(Zoneinfo + "/America/Argentina/Buenos_Aires", Path.Combine(dir, "America", "Argentina", "Buenos_Aires"));
+        File.Copy(Zoneinfo + "/tzdata.zi", Path.Combine(dir, "tzdata.zi"));
         var before = Environment.GetEnvironmentVariable("TZDIR");
         try
         {

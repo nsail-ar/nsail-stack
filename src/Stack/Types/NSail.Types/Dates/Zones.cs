@@ -15,6 +15,7 @@ public static class Zones
 {
     static readonly string[] DefaultDirs = ["/usr/share/zoneinfo", "/usr/share/lib/zoneinfo", "/usr/lib/zoneinfo"];
     static readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> Links = new();
+    static readonly IReadOnlyDictionary<string, string> NoLinks = new Dictionary<string, string>();
 
     public static bool TryFind(string? id, [NotNullWhen(true)] out TimeZoneInfo? zone)
     {
@@ -88,7 +89,7 @@ public static class Zones
     {
         if (dir is null)
         {
-            return new Dictionary<string, string>();
+            return NoLinks;
         }
         return Links.GetOrAdd(dir, Read);
     }

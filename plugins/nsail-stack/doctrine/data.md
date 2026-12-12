@@ -195,11 +195,15 @@ forget, and nobody may forget this one. Deliberate consequences:
     rejects — the handler rejects it as a caller error (`BusinessException`), never coerces it:
     stripping the zone from `18:00Z` silently names a different instant. UTC conversion at rest
     is wrong for the same reason: zone rules can change between writing and the event.
-  - The handler resolves the zone id (`TimeZoneInfo.TryFindSystemTimeZoneById`) and rejects one
-    that does not resolve — a typo stored today fails far from its cause. Resolvable Windows ids
-    are **canonicalized to IANA at rest** (`TryConvertWindowsIdToIanaId`): that preserves
-    meaning (normalize-and-validate in one step, the `IChannelProvider.Normalize` precedent), and
-    the real calendar providers (Google, Graph) demand IANA.
+  - The handler resolves the zone id through `Zones.TryFind` (`NSail.Dates`) and rejects one
+    that does not resolve — a typo stored today fails far from its cause. Never a raw
+    `FindSystemTimeZoneById`: a browser reports tzdata aliases (`America/Buenos_Aires`) that a
+    host without the alias files does not resolve raw, and `Zones` follows the `tzdata.zi` links
+    and Windows ids, so every reader of a stored id agrees. A test in `test/Stack` refuses the raw
+    call outside `Zones`. Resolvable Windows ids are **canonicalized to IANA at rest**
+    (`TryConvertWindowsIdToIanaId`): that preserves meaning (normalize-and-validate in one step,
+    the `IChannelProvider.Normalize` precedent), and the real calendar providers (Google, Graph)
+    demand IANA.
   - **Never branch on zone-id equality.** tzdata keeps its `backward` aliases:
     `TryConvertWindowsIdToIanaId("Argentina Standard Time")` answers `America/Buenos_Aires`, not
     `America/Argentina/Buenos_Aires`, and .NET exposes no alias resolution — so two stored ids
