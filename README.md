@@ -8,7 +8,6 @@
 # NSail Stack
 
 [![NuGet](https://img.shields.io/nuget/vpre/NSail.Messaging.svg)](https://www.nuget.org/profiles/NSail)
-[![CI](https://github.com/nsail-ar/nsail-stack/actions/workflows/ci.yml/badge.svg)](https://github.com/nsail-ar/nsail-stack/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A framework for modular monoliths on .NET 11. You declare an operation once, as a message, and
@@ -270,10 +269,11 @@ dotnet test NSail.sln
 The data tests need PostgreSQL as above (`PGHOST` and `PGPORT` override the host and port).
 Read the doctrine page for the area before you change it, and change the page in the same pull
 request as the code: [CLAUDE.md](CLAUDE.md) holds the rules every change keeps, including the
-license header each source file opens with. Pull requests build, test and pack, and publish
-nothing; a merge to `main` publishes every package to the organization's GitHub Packages feed as
-the next `0.1.<n>` and tags the commit, and nuget.org and npm take that version once a product
-has released on it ([ci.yml](.github/workflows/ci.yml)).
+license header each source file opens with. A pull request is gated by the Harness (build,
+tests, npm typecheck and tests, the plugin's validation) and read by Vigía, and publishes
+nothing; a release puts every package on the organization's GitHub Packages feed as the next
+`0.1.<n>` and tags the commit, and nuget.org and npm take that version once a product has
+released on it ([publish.yml](.github/workflows/publish.yml)).
 
 ## License
 

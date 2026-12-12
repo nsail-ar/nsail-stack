@@ -73,9 +73,9 @@ public sealed class PushTests
     // promise: every time the line comes back, the feed says so (PushConnected) and every
     // listener re-reads. A drop the server forces must end in that event and a working line.
     //
-    // A case per transport rather than a theory's two rows: CI holds the hub's out by its full
-    // name while nsail#2082 finds why a line it cuts sometimes never comes back, and a row's
-    // name carries its argument (.github/workflows/ci.yml).
+    // A case per transport rather than a theory's two rows: a test filter holds the hub's out by
+    // its full name while nsail#2082 finds why a line it cuts sometimes never comes back, and a
+    // row's name carries its argument.
     [Fact]
     public async Task ALineTheServerDropsComesBackAndSaysSo()
     {
