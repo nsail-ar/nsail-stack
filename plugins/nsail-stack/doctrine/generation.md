@@ -323,6 +323,8 @@ same thing.
 | `NSG023` | Error | An `[Http]` message declares no path — it has no route to map or call. |
 | `NSG024` | Error | A header-bound member (`[AsHeader]`) is a collection — HTTP joins a repeated header into one line, which the endpoint binds as one element. |
 | `NSG025` | Error | A `[MapFrom]` member reads a nullable value into a non-nullable member that is not the target's key — nothing says what "no value" becomes. A `[MapTo]` row reads it as the default, since a query provider translates the projection; a null or empty text reads the target's default. `Ignore` on the `[MapFrom]` withdraws the member from that pairing. |
+| `NSG026` | Error | An `[Http]` message has an `init`-only member that is not `required` — the endpoint assigns an optional member after building the message (CS8852). |
+| `NSG027` | Error | An `[Http]` message has no public parameterless constructor (a positional record, a constructor with parameters) — the endpoint builds it with `new T { … }` (CS7036). |
 
 `NSG001` is an error, not a warning: an unbound token is dropped from the mapped route, so
 the endpoint would answer at a URL the message never declared and the mismatch would only

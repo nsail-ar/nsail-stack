@@ -150,7 +150,8 @@ and does not find the file — **the owner hands it over**, which keeps an app's
 app's. A step answering `AlreadyExists` counts as `Skipped`, so a retry after a partial run
 resumes. `PackFailure` sets what a real failure does — `Stop` ends at the first, `Collect`
 reports every row — and the caller turns the errors into its own `Problem`; the replayer
-names none.
+names none. Each step is sent with `SendApart`, an operation of its own, so a caller inside a
+handler never joins the steps into its transaction nor lets one failed step poison the rest.
 
 ---
 

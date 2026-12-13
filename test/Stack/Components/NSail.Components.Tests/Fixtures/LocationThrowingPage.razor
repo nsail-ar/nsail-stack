@@ -1,0 +1,19 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using Microsoft.AspNetCore.Components.Routing
+@using NSail.Components
+
+@inherits NsPage
+
+<div id="ns-probe-location-page">page</div>
+
+@code {
+
+    protected override Task OnLocationChanged(LocationChangedEventArgs args)
+    {
+        throw new InvalidOperationException("location");
+    }
+}

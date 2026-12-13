@@ -771,7 +771,9 @@ The graph rules are Detached Mapper's:
 - **A conversion that cannot hold fails out loud**: on the `[MapFrom]` path a narrowing number
   or enum is `checked` (`OverflowException`, never a wrapped value), and text that does not parse
   as a number, bool, date, `Guid` or enum is the `InvalidFormat` input problem, sourced at the
-  source member the caller sent. A projection stays unchecked and parses nothing — the query
+  source member the caller sent. An enum text names a member (a number or list of a non-flags
+  enum that names none is refused), and a date-time text with no zone is read as UTC, one with a
+  zone converted to it, so the server's zone never shifts a stored moment. A projection stays unchecked and parses nothing — the query
   provider translates it.
 - **A row may be init-only** (`{ get; init; }`, a record): a projection builds it with an
   initializer. A `[MapFrom]` target merges in place, so its members need a setter.
