@@ -13,7 +13,8 @@ The word a string uses for a thing, so the next string follows it. Voice is vose
   for a legitimate use (a silver colour, La Plata), is added there, nowhere else.
 - **One word per concept.** Money in general is *dinero*; a received payment is *cobro*; an
   amount on a document is *importe*; a payment request is *Link de pago*; a customer's balance is
-  *cuenta corriente*. A new string picks the pair's word.
+  *cuenta corriente*; an e-mail address is *Correo* in Spanish and *Email* in English, never
+  *Mail*. A new string picks the pair's word.
 - **Short and formal.** A string says the fact and, when there is one, the next step. Nothing else.
   - **One sentence, one idea.** A second idea is a second sentence; a third is a hint or a doc.
     No aside between dashes or parentheses, no clause that restates the screen, no "so that
