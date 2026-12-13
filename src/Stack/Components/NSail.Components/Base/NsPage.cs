@@ -192,7 +192,19 @@ public abstract class NsPage : NsPartial
 
     void HandleLocationChanged(object? sender, LocationChangedEventArgs args)
     {
-        _ = InvokeAsync(() => OnLocationChanged(args));
+        _ = HandleLocationChangedAsync(args);
+    }
+
+    async Task HandleLocationChangedAsync(LocationChangedEventArgs args)
+    {
+        try
+        {
+            await InvokeAsync(() => OnLocationChanged(args));
+        }
+        catch (Exception exception)
+        {
+            await DispatchExceptionAsync(exception);
+        }
     }
 
     protected virtual Task OnLocationChanged(LocationChangedEventArgs args)

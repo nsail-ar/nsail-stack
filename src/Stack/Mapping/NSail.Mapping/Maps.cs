@@ -18,11 +18,34 @@ public static class Maps
     }
 
     /// <summary>The text read as a <typeparamref name="T"/> in the invariant culture; a text that
-    /// is none is the caller's invalid input, not a crash.</summary>
+    /// is none is the caller's invalid input, not a crash. A date-time text with no zone is read
+    /// as UTC and one with a zone is converted to it, so the server's zone never shifts it.</summary>
     public static T ParseValue<T>(string text, string field)
         where T : IParsable<T>
     {
-        if (T.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var value))
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+
+        if (typeof(T) == typeof(DateTime))
+        {
+            if (DateTime.TryParse(text, culture, ZoneStyles, out var moment))
+            {
+                return (T)(object)moment;
+            }
+
+            throw Invalid(field);
+        }
+
+        if (typeof(T) == typeof(DateTimeOffset))
+        {
+            if (DateTimeOffset.TryParse(text, culture, System.Globalization.DateTimeStyles.AssumeUniversal, out var moment))
+            {
+                return (T)(object)moment;
+            }
+
+            throw Invalid(field);
+        }
+
+        if (T.TryParse(text, culture, out var value))
         {
             return value;
         }
@@ -30,11 +53,16 @@ public static class Maps
         throw Invalid(field);
     }
 
-    /// <summary>The text read as an enum member, by name or number, ignoring case.</summary>
+    const System.Globalization.DateTimeStyles ZoneStyles =
+        System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal;
+
+    /// <summary>The text read as an enum member, by name or number, ignoring case; a number or
+    /// list that names no member of a non-flags enum is invalid, not stored.</summary>
     public static T ParseEnum<T>(string text, string field)
         where T : struct, Enum
     {
-        if (Enum.TryParse<T>(text, true, out var value))
+        if (Enum.TryParse<T>(text, true, out var value)
+            && (typeof(T).IsDefined(typeof(FlagsAttribute), false) || (Enum.IsDefined(value) && !text.Contains(','))))
         {
             return value;
         }

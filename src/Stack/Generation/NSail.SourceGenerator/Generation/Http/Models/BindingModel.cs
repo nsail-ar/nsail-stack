@@ -8,7 +8,6 @@ public enum BindingSource
     Header,
     Query,
     Route,
-    Form,
     Body,
     Services
 }
