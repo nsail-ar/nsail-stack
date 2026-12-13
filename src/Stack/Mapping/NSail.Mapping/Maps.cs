@@ -37,7 +37,7 @@ public static class Maps
 
         if (typeof(T) == typeof(DateTimeOffset))
         {
-            if (DateTimeOffset.TryParse(text, culture, System.Globalization.DateTimeStyles.AssumeUniversal, out var moment))
+            if (DateTimeOffset.TryParse(text, culture, ZoneStyles, out var moment))
             {
                 return (T)(object)moment;
             }
@@ -62,12 +62,18 @@ public static class Maps
         where T : struct, Enum
     {
         if (Enum.TryParse<T>(text, true, out var value)
-            && (typeof(T).IsDefined(typeof(FlagsAttribute), false) || (Enum.IsDefined(value) && !text.Contains(','))))
+            && (EnumShape<T>.IsFlags || (Enum.IsDefined(value) && !text.Contains(','))))
         {
             return value;
         }
 
         throw Invalid(field);
+    }
+
+    static class EnumShape<T>
+        where T : struct, Enum
+    {
+        public static readonly bool IsFlags = typeof(T).IsDefined(typeof(FlagsAttribute), false);
     }
 
     static Exception Invalid(string field)
