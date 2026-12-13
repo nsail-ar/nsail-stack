@@ -8,4 +8,7 @@ namespace NSail.Harness.Lanes;
 internal sealed class WorkspaceFault(string step, Exception inner) : Exception($"{step}: {inner.Message}", inner)
 {
     public string Step { get; } = step;
+
+    // The fault left something running in the slot: handing the slot on would give the next job a tree still being written.
+    public bool HoldsSlot { get; init; }
 }

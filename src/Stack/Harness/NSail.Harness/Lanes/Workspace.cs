@@ -22,6 +22,7 @@ public sealed class Workspace
     readonly SemaphoreSlim _git = new(1);
     // Free slots, the one given back longest ago first.
     readonly List<int> _free;
+    readonly HashSet<int> _held = [];
     // What each slot is kept for, by the key its last keeper gave (`slots.json` beside the slots).
     readonly Dictionary<int, string> _kept = [];
 
@@ -146,11 +147,20 @@ public sealed class Workspace
         }
     }
 
+    // The slot stays out of `_free` for the life of this host: a seat still runs in it.
+    public void Hold(int slot)
+    {
+        lock (_free)
+        {
+            _held.Add(slot);
+        }
+    }
+
     public void Give(int slot)
     {
         lock (_free)
         {
-            _free.Add(slot);
+            if (!_held.Contains(slot)) _free.Add(slot);
         }
     }
 

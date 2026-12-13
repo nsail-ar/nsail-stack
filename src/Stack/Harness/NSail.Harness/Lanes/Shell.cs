@@ -248,6 +248,7 @@ public static class Shell
         var timedOut = false;
         // A seat's sessions are read while it runs: once its process ends, what it left is re-parented out of reach.
         var sessions = new List<int>();
+        var sampled = 0;
         try
         {
             while (runAs is not null && !exited.Task.IsCompleted)
@@ -255,7 +256,8 @@ public static class Shell
                 sessions = SeatSessions(p.Id).Union(sessions).ToList();
                 try
                 {
-                    await exited.Task.WaitAsync(TimeSpan.FromSeconds(2), cts.Token);
+                    // Close together while the command is young: a session it opens and leaves in its first seconds is read too.
+                    await exited.Task.WaitAsync(TimeSpan.FromMilliseconds(sampled++ < 40 ? 250 : 2000), cts.Token);
                 }
                 catch (TimeoutException)
                 {
@@ -289,7 +291,7 @@ public static class Shell
         // output, already in the pipe, drains to the end.
         try
         {
-            await Sweep(p, runAs, scoped, sessions);
+            if (!timedOut) await Sweep(p, runAs, scoped, sessions);
         }
         finally
         {
@@ -469,7 +471,7 @@ public static class Shell
         }
         if (left.Count > 0)
         {
-            throw new WorkspaceFault($"kill seat {runAs}", new InvalidOperationException($"{left.Count} process(es) of its sessions survive ({string.Join(',', left)}); {failure ?? "sudo's rule for the account must allow pkill"}"));
+            throw new WorkspaceFault($"kill seat {runAs}", new InvalidOperationException($"{left.Count} process(es) of its sessions survive ({string.Join(',', left)}); {failure ?? "sudo's rule for the account must allow pkill"}")) { HoldsSlot = true };
         }
     }
 

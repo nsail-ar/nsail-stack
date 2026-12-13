@@ -1664,6 +1664,7 @@ public sealed class HarnessLoop(
         catch (WorkspaceFault e)
         {
             machine = true;
+            if (e.HoldsSlot) workspace.Hold(running.Slot);
             outcome = $"machine fault — {e.Step}";
             var key = WorkerKey(running.Item) ?? BackoffKey(running.Item);
             if (!Holds(key))

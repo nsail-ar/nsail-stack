@@ -370,7 +370,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             if (open.FirstOrDefault(p => !_openAtClaim.Contains((p.Repo, p.Number))) is { } pr) return $"PR #{pr.Number}";
             if (startedAt is null)
             {
-                if ((await Shell.GitOut(dir, "ls-remote", "--heads", "origin", $"refs/heads/{branch}")).Trim().Length > 0) return $"`{branch}`";
+                if ((await Shell.GitOut(ct, dir, "ls-remote", "--heads", "origin", $"refs/heads/{branch}")).Trim().Length > 0) return $"`{branch}`";
             }
             else if (ctx.Locks is { } locks && (await locks.Holder(n, ct))?.Machine != ctx.Options.Machine)
             {
