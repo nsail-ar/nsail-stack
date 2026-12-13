@@ -510,7 +510,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
 
     public async Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default)
     {
-        // The newest 100: every reader takes the head of the list.
+        // The newest 100, for the readers across products; one product's newest is LatestRelease.
         return ReleasesOf(await gh.Get($"repos/{repo}/releases?per_page=100", ct), out _);
     }
 
@@ -538,6 +538,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         return null;
     }
 
+    // 3000 releases back: a bound on the walk, far past any product's idle spell.
     internal const int MaxReleasePages = 30;
 
     // How often, and how far apart, a tag the releases API does not see yet is asked again (Settled).

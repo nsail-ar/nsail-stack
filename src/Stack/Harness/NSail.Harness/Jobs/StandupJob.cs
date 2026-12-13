@@ -90,10 +90,11 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
 
         var releases = (await ctx.Repo.Releases(ct)).ToList();
         // A product idle past the newest page still stands in the standup with its last release.
-        foreach (var product in ctx.Options.Releases.Select(r => r.Product?.ToLowerInvariant()).OfType<string>().Distinct())
+        foreach (var worker in ctx.Options.Releases.Where(r => r.Product is not null && r.Repository is null && (r.Workflow is not null || r.Ships)))
         {
-            if (releases.Any(r => ProductOf(r.Tag) == product)) continue;
-            if (await ctx.Repo.LatestRelease($"{product}/v", ct) is { } idle) releases.Add(idle);
+            var prefix = $"{worker.TagPrefixOf(worker.Product!)}v";
+            if (releases.Any(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal))) continue;
+            if (await ctx.Repo.LatestRelease(prefix, ct) is { } idle) releases.Add(idle);
         }
         return new StandupFacts(
             since,
