@@ -21,11 +21,9 @@ public class SecurityManager
 {
     readonly MessageRegistry _messages;
     readonly RelationProvider _relations;
-    readonly Dictionary<Type, PolicyHandlerFactory> _factories;
-    readonly IReadOnlyList<PolicyHandler> _builtIn;
-    IReadOnlyList<PolicyHandler> _stored = [];
-    IReadOnlyList<PolicyDrop> _drops = [];
-    readonly List<DependencyPolicyHandler> _dependencies = [];
+    Dictionary<Type, PolicyHandlerFactory> _factories;
+    IReadOnlyList<PolicyHandler> _builtIn;
+    volatile PolicySnapshot _snapshot;
     readonly ILogger<SecurityManager> _logger;
     readonly FeatureProvider _features;
 
@@ -42,68 +40,104 @@ public class SecurityManager
     {
         _messages = messages;
         _relations = relations;
-        _factories = factories.ToDictionary(f => f.MessageType);
         _logger = logger ?? NullLogger<SecurityManager>.Instance;
         _features = features ?? new FeatureProvider();
 
         // Built-ins are code: a built-in that fails to hydrate is a deploy-time bug, not a
-        // stale row, so it stays a hard failure — the loop below exists for stored rows only.
-        // Code does not change between scopes, so a process hydrates it once when the host
-        // registered the holder; a manager built by hand hydrates its own.
-        _builtIn = shared is null
-            ? HydrateBuiltIn(builtInPolicies)
-            : shared.Get(() => HydrateBuiltIn(builtInPolicies));
+        // stale row, so it stays a hard failure — the loop in LoadPolicies exists for stored
+        // rows only. Code does not change between scopes, so a process builds the factory map,
+        // the built-in handlers and the snapshot with nothing stored once when the host
+        // registered the holder; a manager built by hand builds its own.
+        var baseline = shared is null
+            ? Baseline(factories, builtInPolicies)
+            : shared.Get(() => Baseline(factories, builtInPolicies));
 
-        Imply();
+        _factories = baseline.Factories;
+        _builtIn = baseline.BuiltIn;
+        _snapshot = baseline.Snapshot;
     }
 
-    List<PolicyHandler> HydrateBuiltIn(IEnumerable<Policy> policies)
+    BuiltInHandlers.Baseline Baseline(IEnumerable<PolicyHandlerFactory> factories, IEnumerable<Policy> builtInPolicies)
     {
-        var handlers = new List<PolicyHandler>();
+        _factories = factories.ToDictionary(f => f.MessageType);
 
-        foreach (var policy in policies)
+        var builtIn = new List<PolicyHandler>();
+
+        foreach (var policy in builtInPolicies)
         {
-            handlers.AddRange(Hydrate(policy, PolicyOrigin.BuiltIn));
+            builtIn.AddRange(Hydrate(policy, PolicyOrigin.BuiltIn));
         }
 
-        return handlers;
+        _builtIn = builtIn;
+
+        return new BuiltInHandlers.Baseline(_factories, builtIn, Compose([], []));
     }
 
-    /// <summary>The [Requires] declarations, turned into handlers once at boot. Nobody names
-    /// the implied message anywhere else: the primary's contract declares it, the generated
-    /// registration carries it, and this is where it starts granting.</summary>
-    void Imply()
+    /// <summary>The handlers in force once the stored set is what is given: indexed by message
+    /// key, with the [Requires] declarations turned into handlers.</summary>
+    PolicySnapshot Compose(IReadOnlyList<PolicyHandler> stored, IReadOnlyList<PolicyDrop> drops)
     {
+        var granting = PolicySnapshot.Index(_builtIn.Concat(stored));
+        var dependencies = Imply((key, session, today) => granting.TryGetValue(key, out var handlers)
+            && handlers.Any(handler => handler.AppliesTo(key, session, today)));
+
+        return new PolicySnapshot(_builtIn.Concat(stored).Concat(dependencies).ToList(), drops);
+    }
+
+    /// <summary>The [Requires] declarations, turned into handlers. Nobody names the implied
+    /// message anywhere else: the primary's contract declares it, the generated registration
+    /// carries it, and this is where it starts granting. <paramref name="grants"/> is the one
+    /// hop it gets: the stored and built-in sets only, so an implied grant can never imply a
+    /// third message.</summary>
+    List<DependencyPolicyHandler> Imply(Func<string, Session, DateOnly, bool> grants)
+    {
+        var dependencies = new List<DependencyPolicyHandler>();
+
         foreach (var factory in _factories.Values)
         {
             var primary = KeyFor(factory.MessageType);
 
             foreach (var required in factory.Requires)
             {
-                _dependencies.Add(new DependencyPolicyHandler(KeyFor(required), primary, Grants));
+                dependencies.Add(new DependencyPolicyHandler(KeyFor(required), primary, grants));
             }
         }
-    }
 
-    /// <summary>What a dependency handler asks, and the one hop it gets: the stored and
-    /// built-in sets only, so an implied grant can never imply a third message.</summary>
-    bool Grants(string messageKey, Session session, DateOnly today)
-    {
-        return _builtIn.Concat(_stored).Any(handler => handler.AppliesTo(messageKey, session, today));
+        return dependencies;
     }
 
     /// <summary>Every source, in the order an audit reads them: the code's, the admin's, and
     /// the ones the contract implies.</summary>
     IEnumerable<PolicyHandler> Handlers()
     {
-        return _builtIn.Concat(_stored).Concat(_dependencies);
+        return _snapshot.All;
+    }
+
+    /// <summary>The handlers that answer for one message key, in the same order.</summary>
+    IReadOnlyList<PolicyHandler> HandlersFor(string key)
+    {
+        return _snapshot.For(key);
+    }
+
+    /// <summary>What the last load put in force, whole: handlers, drops and index. Immutable, so
+    /// a host that caches the hydrated stored set per policy generation hands it to every
+    /// scope's manager through <see cref="Use"/> instead of hydrating again.</summary>
+    public PolicySnapshot Snapshot => _snapshot;
+
+    /// <summary>Puts a snapshot another manager of this process loaded in force, in place of
+    /// hydrating the same rows again.</summary>
+    public void Use(PolicySnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        _snapshot = snapshot;
     }
 
     /// <summary>The stored rows the last load put in force with something excused: the
     /// message keys the registry no longer knows and the constrained fields their departure
     /// left unbound. What an administrator reads to find a stale row, beside the log. The
     /// grant is unchanged — the list exists so the excuse is visible.</summary>
-    public IReadOnlyList<PolicyDrop> Drops => _drops;
+    public IReadOnlyList<PolicyDrop> Drops => _snapshot.Drops;
 
     /// <summary>The code-owned policies, for an editor that has to show them read-only.
     /// Listed from the hydrated set rather than from the injected one: a built-in that did
@@ -198,7 +232,7 @@ public class SecurityManager
     {
         ArgumentNullException.ThrowIfNull(policies);
 
-        // Built aside and swapped whole: a scope sharing this manager enumerates the old list
+        // Built aside and swapped whole: a scope sharing this manager reads the old snapshot
         // or the new one, never a half-filled one.
         var stored = new List<PolicyHandler>();
         var drops = new List<PolicyDrop>();
@@ -224,8 +258,7 @@ public class SecurityManager
             }
         }
 
-        _stored = stored;
-        _drops = drops;
+        _snapshot = Compose(stored, drops);
     }
 
     /// <summary>Called once per stored policy that failed to hydrate. The log lives here
@@ -294,7 +327,7 @@ public class SecurityManager
         var today = BusinessDate.Today;
         var matches = new List<PolicyHandler>();
 
-        foreach (var handler in Handlers())
+        foreach (var handler in HandlersFor(key))
         {
             if (!handler.AppliesTo(key, session, today))
                 continue;
@@ -345,7 +378,7 @@ public class SecurityManager
         var key = KeyFor(messageType);
         var today = BusinessDate.Today;
 
-        return Handlers().Any(handler => handler.AppliesTo(key, session, today));
+        return HandlersFor(key).Any(handler => handler.AppliesTo(key, session, today));
     }
 
     /// <summary>PreAuthorize for a (possibly partial) message instance — same optimistic
@@ -409,7 +442,7 @@ public class SecurityManager
         var today = BusinessDate.Today;
         var matched = false;
 
-        foreach (var handler in Handlers())
+        foreach (var handler in HandlersFor(key))
         {
             if (!handler.AppliesTo(key, session, today))
                 continue;
@@ -443,7 +476,7 @@ public class SecurityManager
         var key = KeyFor(messageType);
         var today = BusinessDate.Today;
 
-        foreach (var handler in Handlers())
+        foreach (var handler in HandlersFor(key))
         {
             if (!handler.AppliesTo(key, session, today))
             {
@@ -479,7 +512,7 @@ public class SecurityManager
         var key = KeyFor(messageType);
         var today = BusinessDate.Today;
 
-        foreach (var handler in Handlers())
+        foreach (var handler in HandlersFor(key))
         {
             if (handler.AppliesTo(key, session, today) && handler.Permits(field, value, session))
             {
