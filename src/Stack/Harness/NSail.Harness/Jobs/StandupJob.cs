@@ -194,11 +194,13 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         var day = TimeZoneInfo.ConvertTime(f.Now, zone);
         var building = f.Columns.Where(c => Stages.Building(c.Stage)).Sum(c => c.Count);
         var subject = $"Standup {day:yyyy-MM-dd}: {f.Closed} {Stages.Closed}, {building} {Stages.InProgress}/{Stages.Review}, {held} retenidas, {f.Released.Count} versiones";
-        var span = $"Desde {Stamp(f.Since)} hasta {Stamp(f.Now)} ({zone.Id}).";
+        var since = TimeZoneInfo.ConvertTime(f.Since, zone);
+        var from = since.Date == day.Date ? "hoy" : since.Date == day.Date.AddDays(-1) ? "ayer" : $"el {since.ToString("dd/MM", CultureInfo.InvariantCulture)}";
+        var span = $"desde {from} {since.ToString("HH:mm", CultureInfo.InvariantCulture)}";
         var andon = f.Andon.Count == 0
             ? "Andon vacío: ninguna release está frenada."
             : "Andon: " + string.Join("; ", f.Andon.Select(a => $"{a.Product} frenada por #{a.Story}, {a.Waits}"));
-        return new StandupMail(subject, Text(f, span, andon, machine, Stamp), Html(f, span, andon, machine, logo, Stamp, Day(day)));
+        return new StandupMail(subject, Text(f, $"{Day(day)} · {span}", andon, machine, Stamp), Html(f, span, andon, machine, logo, Stamp, Day(day)));
     }
 
     static readonly string[] Days = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];

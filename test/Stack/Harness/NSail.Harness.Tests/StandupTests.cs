@@ -127,7 +127,7 @@ public class StandupTests
         var mail = StandupJob.Render(Facts([new Andon("Shop", 77, Fired, "the fix of #77: its PR, then its merge")]), Art, "dev1", logo: true);
 
         Assert.Equal("Standup 2026-12-04: 9 Closed, 5 In-Progress/Review, 2 retenidas, 1 versiones", mail.Subject);
-        Assert.Contains("Desde 03/12 09:00 hasta 04/12 09:00", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("Viernes 4 de diciembre · desde ayer 09:00\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains("Board: Backlog 20 · Analyze 0 · Ready 10 · In-Progress 3 · Review 2 · Merged 5 · Released 4 · QA 1 · Closed 9\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains("Retenidas: ruling 1 · blocked 0 · stalled 0 · hand 0 · unwalkable 1 · versiones 1\n\nAndon: Shop frenada por #77", mail.Text, StringComparison.Ordinal);
         Assert.Contains("Quién debe qué: 2\n", mail.Text, StringComparison.Ordinal);
@@ -150,7 +150,7 @@ public class StandupTests
 
         Assert.StartsWith("<!DOCTYPE html>", calm.Html, StringComparison.Ordinal);
         Assert.Contains("src=\"cid:logo\"", calm.Html, StringComparison.Ordinal);
-        Assert.Contains("Viernes 4 de diciembre", calm.Html, StringComparison.Ordinal);
+        Assert.Contains("Viernes 4 de diciembre · desde ayer 09:00</div>", calm.Html, StringComparison.Ordinal);
         Assert.Contains("<a href=\"https://board.example/21\"", calm.Html, StringComparison.Ordinal);
         Assert.Contains(">In-Progress</div>", calm.Html, StringComparison.Ordinal);
         Assert.Contains(">unwalkable</div>", calm.Html, StringComparison.Ordinal);
