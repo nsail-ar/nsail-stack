@@ -13,7 +13,8 @@ The word a string uses for a thing, so the next string follows it. Voice is vose
   for a legitimate use (a silver colour, La Plata), is added there, nowhere else.
 - **One word per concept.** Money in general is *dinero*; a received payment is *cobro*; an
   amount on a document is *importe*; a payment request is *Link de pago*; a customer's balance is
-  *cuenta corriente*. A new string picks the pair's word.
+  *cuenta corriente*; an email address is *Correo* in Spanish and *Email* in English, never
+  *Mail*. A new string picks the pair's word.
 - **Short and formal.** A string says the fact and, when there is one, the next step. Nothing else.
   - **One sentence, one idea.** A second idea is a second sentence; a third is a hint or a doc.
     No aside between dashes or parentheses, no clause that restates the screen, no "so that
@@ -27,7 +28,7 @@ The word a string uses for a thing, so the next string follows it. Voice is vose
     80 mm)*. Units in the house form (`80 mm`, a space).
   - **Explanations are hints.** A field's explanation shows behind its `?` icon, not as a
     paragraph in the form's flow. A hint keeps the same rules and rarely passes two sentences.
-  - **No sentence in a grid cell, nor loose on a screen** (Leonardo, 2026-11-30). A cell holds a
+  - **No sentence in a grid cell, nor loose on a screen**. A cell holds a
     value, a short status word or a mark. The sentence that explains it goes in the mark's
     `NsHelp` (or the control's whisper), or in the page's subtitle when the whole screen needs it.
     A row that needs attention says so with its tint and its mark, never by growing a line of
