@@ -162,9 +162,7 @@ static class JobsPage
 
     internal static string Tail(string path, int lines)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var reader = new StreamReader(stream);
-        return string.Join('\n', reader.ReadToEnd().Split('\n').TakeLast(lines));
+        return JobActivity.LastLines(path, lines);
     }
 
     internal static StringBuilder Head(string title, bool refresh = false)

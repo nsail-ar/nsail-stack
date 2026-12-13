@@ -19,6 +19,21 @@ public class JobsPageTests : IDisposable
         Directory.CreateDirectory(_root);
     }
 
+    [Fact]
+    public void ALogOfTwoHundredMegabytesShowsItsLastLinesFromABoundedWindow()
+    {
+        var path = Path.Combine(_root, "big.log");
+        using (var file = new FileStream(path, FileMode.Create))
+        {
+            var filler = System.Text.Encoding.UTF8.GetBytes(new string('x', 1023) + "\n");
+            for (var i = 0; i < 200 * 1024; i++) file.Write(filler);
+            file.Write(System.Text.Encoding.UTF8.GetBytes("one\ntwo\nthree\n"));
+        }
+
+        Assert.Equal("two\nthree\n", JobsPage.Tail(path, 3));
+        Assert.Equal("three", JobActivity.Tail(path).Lines![^2]);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);

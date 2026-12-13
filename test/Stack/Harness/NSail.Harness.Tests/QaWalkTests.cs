@@ -281,7 +281,7 @@ public class QaWalkTests
             Answered("b1", "### Page\n- Page URL: https://o.test/"),
             Said($"The thread quotes: {Missing}"));
 
-        Assert.False(QaJob.Browserless(log, ["playwright"]));
+        Assert.False(QaJob.Browserless(log.Split('\n'), ["playwright"]));
     }
 
     [Fact]
@@ -291,7 +291,7 @@ public class QaWalkTests
             Called("b1", "mcp__web__browser_navigate"),
             Answered("b1", $"Error: {Missing}"));
 
-        Assert.True(QaJob.Browserless(log, ["web"]));
-        Assert.False(QaJob.Browserless(log, ["playwright"]));
+        Assert.True(QaJob.Browserless(log.Split('\n'), ["web"]));
+        Assert.False(QaJob.Browserless(log.Split('\n'), ["playwright"]));
     }
 }

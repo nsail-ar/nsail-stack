@@ -16,7 +16,7 @@ public static class JobActivity
     public const int LineCap = 200;
 
     // Only the log's end is read: a dev log runs to megabytes and the status page refreshes often.
-    const int Window = 1 << 20;
+    const int WindowBytes = 1 << 20;
 
     // The job's kind of work: an agent's (dev, analyze, review, QA — a QA script drives an agent and
     // its stream lands in the same log), a build's (a gate), or another.
@@ -71,18 +71,30 @@ public static class JobActivity
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             // The open handle's time: a directory entry can lag behind a file still held for writing.
             var wrote = new DateTimeOffset(File.GetLastWriteTimeUtc(stream.SafeFileHandle), TimeSpan.Zero);
-            var skip = Math.Max(0, stream.Length - Window);
-            stream.Seek(skip, SeekOrigin.Begin);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            var lines = reader.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-            // A window that starts mid-line drops that line's broken head.
-            if (skip > 0 && lines.Count > 0) lines.RemoveAt(0);
-            return (lines, wrote);
+            return (Window(stream).Select(l => l.TrimEnd('\r')).ToList(), wrote);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return (null, null);
         }
+    }
+
+    // The log's last `lines` lines as text, read from its end window whatever the file's size.
+    public static string LastLines(string path, int lines)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return string.Join('\n', Window(stream).TakeLast(lines));
+    }
+
+    static List<string> Window(FileStream stream)
+    {
+        var skip = Math.Max(0, stream.Length - WindowBytes);
+        stream.Seek(skip, SeekOrigin.Begin);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var lines = reader.ReadToEnd().Split('\n').ToList();
+        // A window that starts mid-line drops that line's broken head.
+        if (skip > 0 && lines.Count > 0) lines.RemoveAt(0);
+        return lines;
     }
 
     // The last text block of an assistant event in a stream-json log, its first line cut to LineCap.
