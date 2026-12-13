@@ -156,15 +156,8 @@ static class JobsPage
         html.Append("<div class=logbar><h2>Log</h2><span class=tails>");
         foreach (var t in Tails) html.Append($"<a href=\"/jobs/{Uri.EscapeDataString(id)}?tail={t}\"{(t == lines ? " class=on" : "")}>{(t == 0 ? "all" : $"last {t}")}</a>");
         html.Append($"<a href=\"/jobs/{Uri.EscapeDataString(id)}/log?tail={(lines == 0 ? 1000000 : lines)}\">raw</a></span></div>");
-        html.Append(File.Exists(job.LogPath) ? $"<pre class=log>{StatusPage.Esc(Tail(job.LogPath, lines == 0 ? int.MaxValue : lines))}</pre>" : "<p class=muted>Its log is gone from this machine.</p>");
+        html.Append(File.Exists(job.LogPath) ? $"<pre class=log>{StatusPage.Esc(JobActivity.LastLines(job.LogPath, lines == 0 ? int.MaxValue : lines))}</pre>" : "<p class=muted>Its log is gone from this machine.</p>");
         return html.ToString();
-    }
-
-    internal static string Tail(string path, int lines)
-    {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var reader = new StreamReader(stream);
-        return string.Join('\n', reader.ReadToEnd().Split('\n').TakeLast(lines));
     }
 
     internal static StringBuilder Head(string title, bool refresh = false)
