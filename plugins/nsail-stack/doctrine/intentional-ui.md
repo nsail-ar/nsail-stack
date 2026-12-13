@@ -124,7 +124,7 @@ ordinary actions (cases).
 **Important acts sit at the bottom with text; the top toolbar is for utilities.** Acts that
 move money or state — facturar, cobrar, autorizar, anular — render in the footer as full-size
 TEXT buttons beside the hero, secondary emphasis; output utilities — imprimir, exportar, enviar
-por mail, compartir — and pure navigation are top icons. The test: if refusing the act would
+por correo, compartir — and pure navigation are top icons. The test: if refusing the act would
 need an explanation, it belongs at the bottom with a word on it; if nobody would miss it until
 they needed a paper, it is a top icon (cases). **An act that keeps its word never gives up its
 content width: the footer row GROWS A LINE**, the same answer the title row and the toolbar row
