@@ -732,7 +732,7 @@ outcomes and times, the agent's quota and the rework, then what runs, ten rows o
 what it holds, and the last ten jobs; a list that can grow shows a few rows and a link to its own
 page), `GET /plan` the whole plan and every held story (searched, filtered by tier, 25 a page each),
 `GET /jobs` every job this machine remembers (searched, filtered by role, result and story, 25 a page),
-`GET /jobs/{id}` one job and its log, and `GET /jobs/{id}/log?tail=` its log as plain text (both need the control token: a header, or the `/login` cookie).
+`GET /jobs/{id}` one job and its log, and `GET /jobs/{id}/log?tail=` its log as plain text (read backwards from its end, at most 32 MB, a log cut says so on its first line) (both need the control token: a header, or the `/login` cookie).
 
 The report to Ops (`OpsReporter`, `Harness:Ops`: `Url`, `Token` or `TokenFile`, every `Minutes`): a
 `HarnessReport` POSTed to `api/ops/node/harness` — the machine, its version, its status and its stats,

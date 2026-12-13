@@ -42,7 +42,7 @@ public static class Pages
         {
             var job = history.Jobs().LastOrDefault(j => j.Id == id);
             if (job is null || !File.Exists(job.LogPath)) return Results.NotFound();
-            return Results.Text(JobsPage.Tail(job.LogPath, tail ?? 200), "text/plain; charset=utf-8");
+            return Results.Text(JobActivity.LastLines(job.LogPath, tail ?? 200), "text/plain; charset=utf-8");
         }).WithMetadata(new ControlOnlyAttribute());
     }
 }

@@ -30,8 +30,23 @@ public class JobsPageTests : IDisposable
             file.Write(System.Text.Encoding.UTF8.GetBytes("one\ntwo\nthree\n"));
         }
 
-        Assert.Equal("two\nthree\n", JobsPage.Tail(path, 3));
+        Assert.Equal("two\nthree\n", JobActivity.LastLines(path, 3));
         Assert.Equal("three", JobActivity.Tail(path).Lines![^2]);
+        var all = JobActivity.LastLines(path, int.MaxValue);
+        Assert.True(all.Length < 40 << 20);
+        Assert.StartsWith("[the log is cut", all);
+        Assert.EndsWith("one\ntwo\nthree\n", all);
+    }
+
+    [Fact]
+    public void LinesLongerThanTheWindowAreStillShownWholeWhenAsked()
+    {
+        var path = Path.Combine(_root, "long.log");
+        var big = new string('y', 3 << 20);
+        File.WriteAllText(path, $"{big}\nA{big}\nB{big}\n");
+
+        var text = JobActivity.LastLines(path, 3);
+        Assert.Equal($"A{big}\nB{big}\n", text);
     }
 
     public void Dispose()
