@@ -63,6 +63,14 @@ sealed class TenantBootstrap<TDbContext> : TenantBootstrap
             return;
         }
 
+        var key = $"bootstrap:{slug}";
+
+        // A tenant this process already touched needs no context to be told so.
+        if (_first.Has(key))
+        {
+            return;
+        }
+
         // A context of its own rather than the scope's: the request's context is enlisted in the
         // ambient unit of work, and a bootstrap that joined it would be committed — or rolled
         // back — by whatever the request went on to do.
@@ -70,7 +78,7 @@ sealed class TenantBootstrap<TDbContext> : TenantBootstrap
 
         await _first.Once(
             context.Database.GetConnectionString()!,
-            $"bootstrap:{slug}",
+            key,
             token => Sow(context, tenant, slug, token),
             cancellationToken);
     }

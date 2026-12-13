@@ -42,7 +42,7 @@ public class TenancyOptions
     public int DatabaseMissSeconds { get; set; } = 5;
 
     /// <summary>A file holding the same roster, one slug per line, unioned with
-    /// <see cref="Tenants"/> and read again on every sweep and every request — so whoever
+    /// <see cref="Tenants"/> and read again on the first sweep or request after it changes — so whoever
     /// provisions a tenant can write it where this install reads it and have its next visit served
     /// and the next tick sweep it, with no restart. An install that names none keeps
     /// <see cref="Tenants"/> alone and behaves as it always has, and a mode that connects per

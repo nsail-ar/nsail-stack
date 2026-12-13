@@ -14,7 +14,7 @@ namespace NSail.Data;
 /// the connection, the databases Postgres holds ARE the registry — the same truth a request
 /// resolves against, read whole. Where the wall is the tenant column there is no registry to
 /// read, so the install <b>declares</b> its own, in <c>Tenancy:Tenants</c> and in the file
-/// <c>Tenancy:TenantsFile</c> names — the union of the two, the file read again on every call so
+/// <c>Tenancy:TenantsFile</c> names — the union of the two, the file read again whenever it changed so
 /// that whoever provisions tenants can add one without a restart. Rows cannot answer that
 /// question — a query spanning tenants is exactly what the filter refuses — and a roster read
 /// off the data would name whoever happens to have written, never whoever exists. An install
@@ -34,6 +34,7 @@ public sealed class TenantRoster
     readonly TenantDatabases? _databases;
     readonly TenancyOptions _tenancy;
     readonly IReadOnlyList<Tenant> _declared;
+    volatile Parsed? _memo;
 
     // The registry is optional for the reason ResolvedTenancyProvider's is: only one of the two
     // walls has one.
@@ -78,7 +79,7 @@ public sealed class TenantRoster
 
         var filed = string.IsNullOrWhiteSpace(file)
             ? []
-            : Slugs(await Read(file, cancellationToken).ConfigureAwait(false), $"Tenancy:TenantsFile ('{file}')");
+            : await Filed(file, cancellationToken).ConfigureAwait(false);
 
         return filed.Contains(tenant.Slug, StringComparer.Ordinal)
             || _declared.Any(declared => string.Equals(declared.Slug, tenant.Slug, StringComparison.Ordinal));
@@ -98,8 +99,36 @@ public sealed class TenantRoster
             return _declared;
         }
 
-        return Union(_declared, Named(await Read(file, cancellationToken).ConfigureAwait(false), $"Tenancy:TenantsFile ('{file}')"));
+        var filed = await Filed(file, cancellationToken).ConfigureAwait(false);
+
+        return Union(_declared, filed.Select(Tenant.For).ToList());
     }
+
+    // Parsed once per version of the file: the stamp is its last-write time and length, so a
+    // file replaced atomically is read again on the next call and one that did not change is not.
+    // A file that cannot be read, or holds a bad slug, is never memoized and fails every call.
+    async Task<IReadOnlyList<string>> Filed(string file, CancellationToken cancellationToken)
+    {
+        var info = new FileInfo(file);
+        var stamp = info.Exists ? (info.LastWriteTimeUtc, info.Length) : default;
+        var memo = _memo;
+
+        if (stamp != default && memo is not null && memo.File == file && memo.Stamp == stamp)
+        {
+            return memo.Slugs;
+        }
+
+        var slugs = Slugs(await Read(file, cancellationToken).ConfigureAwait(false), $"Tenancy:TenantsFile ('{file}')");
+
+        if (stamp != default)
+        {
+            _memo = new Parsed(file, stamp, slugs);
+        }
+
+        return slugs;
+    }
+
+    sealed record Parsed(string File, (DateTime Written, long Length) Stamp, IReadOnlyList<string> Slugs);
 
     static async Task<string> Read(string file, CancellationToken cancellationToken)
     {

@@ -220,24 +220,40 @@ public static class Setup
         // install that does not exist must not reach a cookie, a session or an endpoint. Only
         // where a tenant is resolved at all — under None the header is never read, so the
         // pipeline is the one that shipped before the seam existed.
-        if (app.ResolvesTenants())
+        var resolves = app.ResolvesTenants();
+
+        if (resolves
+            && !app.Environment.IsDevelopment()
+            && string.IsNullOrWhiteSpace(app.Services.GetRequiredService<TenancyOptions>().ProxySecret))
         {
-            if (!app.Environment.IsDevelopment()
-                && string.IsNullOrWhiteSpace(app.Services.GetRequiredService<TenancyOptions>().ProxySecret))
-            {
-                logger.LogWarning("Tenancy:ProxySecret is not set: X-NSail-Tenant is believed from whoever sends it, so the listener must be bound to the proxy only.");
-            }
-
-            app.UseMiddleware<TenancyMiddleware>();
-
-            // Immediately behind it, because a tenant the install has suspended is as unreachable
-            // as one that does not exist: no cookie, no session, no throttle counter, no endpoint
-            // and no asset. Only where a tenant is resolved at all — an install with one customer
-            // has nobody to suspend.
-            app.UseMiddleware<TenantStateMiddleware>();
+            logger.LogWarning("Tenancy:ProxySecret is not set: X-NSail-Tenant is believed from whoever sends it, so the listener must be bound to the proxy only.");
         }
 
-        app.UseAuthentication();
+        // The framework's own files and the libraries' static content hold nothing of a tenant, so
+        // they skip the whole tenant-and-credential run: a cold Wasm load asks for hundreds, and
+        // authentication has no tenant to check a ticket against where tenancy did not run.
+        Func<HttpContext, bool> tenanted = context => !resolves || !StaticAssetPaths.Is(context.Request.Path);
+
+        app.UseWhen(tenanted, branch =>
+        {
+            // Before authentication, and before anything a tenant's own rows could answer: an
+            // install that does not exist must not reach a cookie, a session or an endpoint. Only
+            // where a tenant is resolved at all — under None the header is never read, so the
+            // pipeline is the one that shipped before the seam existed.
+            if (resolves)
+            {
+                branch.UseMiddleware<TenancyMiddleware>();
+
+                // Immediately behind it, because a tenant the install has suspended is as unreachable
+                // as one that does not exist: no cookie, no session, no throttle counter and no
+                // endpoint. Only where a tenant is resolved at all — an install with one customer
+                // has nobody to suspend.
+                branch.UseMiddleware<TenantStateMiddleware>();
+            }
+
+            branch.UseAuthentication();
+        });
+
         app.UseAuthorization();
 
         // After authentication, because a claim only exists once the ticket has been read, and
@@ -245,7 +261,7 @@ public static class Setup
         // the page, the handler and the circuit alike. Under None it is not installed at all —
         // and where the wall is the tenant column it matters most, because there the connection
         // is not a wall at all.
-        if (app.ResolvesTenants())
+        if (resolves)
         {
             app.UseMiddleware<TenantClaimMiddleware>();
         }

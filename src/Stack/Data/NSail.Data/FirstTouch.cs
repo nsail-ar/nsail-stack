@@ -15,6 +15,13 @@ sealed class FirstTouch
     // processes; this only keeps the cost off every later request.
     readonly ConcurrentDictionary<string, bool> _done = new(StringComparer.Ordinal);
 
+    /// <summary>Whether this process has already run <paramref name="key"/>, so a caller can skip
+    /// what it would build only to ask.</summary>
+    public bool Has(string key)
+    {
+        return _done.ContainsKey(key);
+    }
+
     /// <summary>Runs <paramref name="work"/> at most once per <paramref name="key"/>, and never
     /// twice at the same moment anywhere: the lock is a Postgres advisory lock, so it crosses
     /// processes and machines with no infrastructure behind it. Two first touches produce one

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Server.Circuits;
@@ -94,6 +95,22 @@ public static class Setup
 
             return new RazorComponentResult<TApp> { StatusCode = StatusCodes.Status404NotFound };
         }));
+    }
+
+    /// <summary>Puts the house's date and time patterns (<c>dd/MM/yyyy</c>, <c>HH:mm</c>) on the
+    /// ambient culture of each request, over the language <see cref="UseBaseWebApp"/> negotiated,
+    /// so call it after that. The culture is built once per name and frozen, so a request costs a
+    /// lookup and a vendor component sees the same reference every render.</summary>
+    public static void UseHouseCulture(this WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        app.Use(async (context, next) =>
+        {
+            CultureInfo.CurrentCulture = HouseCulture.For(CultureInfo.CurrentCulture);
+
+            await next(context);
+        });
     }
 
     // Where the language of a page is decided, once, before anything paints: the choice somebody

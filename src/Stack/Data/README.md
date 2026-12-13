@@ -105,7 +105,7 @@ What is retried and what is not: [data.md](../../../plugins/nsail-stack/doctrine
 | `Mode` | `None` | `None`: one customer, install's own database. `MultiDb`: a database per tenant (`{Product}_{Cell}_{tenant}`). `SingleDb`: one database, a `TenantId` column on every entity |
 | `Product`, `Cell` | none | Required under `MultiDb`; lowercase alphanumerics and hyphens, refused at startup otherwise |
 | `Tenants` | none | Comma-separated slugs: the roster background jobs sweep and requests are checked against. Only read under `SingleDb` |
-| `TenantsFile` | none | A file with one slug per line, unioned with `Tenants` and read again on every sweep and request; replace it atomically. Named but unreadable fails the request |
+| `TenantsFile` | none | A file with one slug per line, unioned with `Tenants` and read again when its last-write time or length changes; replace it atomically. Named but unreadable fails the request |
 | `StateCacheSeconds` | `120` | How long this process holds a tenant's state; range 1 to 3600 |
 | `SupportContact` | none | Shown as a line on the suspended page |
 | `ProxySecret` | none | When set, a request must carry it in `X-Proxy-Secret` (the proxy writes it) or is refused 403 before any tenant is resolved; unset, outside Development, logs a warning at startup that the listener must be bound to the proxy only |
