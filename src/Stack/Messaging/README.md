@@ -202,7 +202,8 @@ tenant's dead letters.
 `{Area}.{Feature}.{Object}`; `Keys` lists them and `Resolve(key)` returns the type.
 `PackReplayer.Replay(pack, PackFailure.Stop | PackFailure.Collect)` sends a `Pack`
 (`name`, `description`, `steps` of `message` and `body`) in order; `AlreadyExists` counts as
-skipped, so a rerun resumes.
+skipped, so a rerun resumes. Each step is its own operation (`SendApart`), so a caller
+inside a handler does not join the steps to its transaction.
 
 ## How it fits
 

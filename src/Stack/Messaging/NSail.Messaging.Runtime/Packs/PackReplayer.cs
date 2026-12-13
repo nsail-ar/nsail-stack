@@ -33,7 +33,7 @@ public class PackReplayer
 
             try
             {
-                await _mediator.Send(Materialize(step), cancellationToken).ConfigureAwait(false);
+                await _mediator.SendApart(Materialize(step), cancellationToken).ConfigureAwait(false);
 
                 replay.Imported++;
             }

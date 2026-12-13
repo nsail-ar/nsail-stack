@@ -76,11 +76,11 @@ public static partial void AddTasksPushPublishers(this IServiceCollection servic
 
 ### What an `[Http]` message derives
 
-- Public instance properties with a public setter or `init` and no `[JsonIgnore]` bind, by `[Http]`'s route tokens, then by verb, then by `[AsRoute]`/`[AsQuery]`/`[AsHeader]`.
+- Public instance properties with a public setter or `init` and no `[JsonIgnore]` bind (an optional `init` member is `NSG026`), by `[Http]`'s route tokens, then by verb, then by `[AsRoute]`/`[AsQuery]`/`[AsHeader]`.
   A route token with no route-bound member is `NSG001`. A token is a whole segment and may carry a
   constraint, `?` or `*` (`{id:guid}`, `{id?}`, `{*rest}`); text beside it in a segment is `NSG017`.
 - A non-`required` query, header or body member is optional: an omitted one is never assigned, so the
-  message's own initializer supplies the value. `required` carries into the generated body type.
+  message's own initializer supplies the value, so it needs a `set`. `required` carries into the generated body type.
 - Enums cross the wire as names, and `long`, `ulong` and `decimal` as strings (`JsonOptions.Wire`).
 - The client's name is derived: the Area of the class that declares the `Http.Clients` holder, taken
   from `[assembly: MetadataTemplate]` when declared, else the second namespace segment
@@ -108,6 +108,8 @@ not a silent skip.
 | `NSG022` | Error | A `[Generated]` holder has no `IServiceCollection` parameter |
 | `NSG023` | Error | An `[Http]` message declares no path |
 | `NSG024` | Error | A header-bound member (`[AsHeader]`) is a collection |
+| `NSG026` | Error | An `[Http]` message has an `init`-only member that is not `required`: the endpoint assigns an optional member after building the message |
+| `NSG027` | Error | An `[Http]` message has no public parameterless constructor (a positional record, a constructor with parameters) |
 | `NSG004`-`NSG013`, `NSG025` | Error / Warning | Entity mapping: see [Mapping](../Mapping/README.md). `NSG011` and `NSG012` are warnings; raise them in `.editorconfig` or `WarningsAsErrors` to refuse them |
 
 ### TypeScript client

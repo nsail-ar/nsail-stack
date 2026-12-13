@@ -131,6 +131,8 @@ public static class HttpModelFactory
 
             var bindings = CreateBindings(messageTypeSymbol, httpMethod, httpPath, paramNamespace);
 
+            CheckConstructible(messageTypeSymbol, httpMethod, httpPath, httpAttribute, diagnostics);
+
             foreach (var header in bindings.Where(b => b.BindingSource == BindingSource.Header && b.IsCollection))
             {
                 diagnostics.Add(DiagnosticInfo.Create(
@@ -156,6 +158,35 @@ public static class HttpModelFactory
         }
 
         return fragments.Count > 0 ? fragments : null;
+    }
+
+    // The entry builds `new Message { required members }` and assigns the rest afterwards, so
+    // an optional init member or a message without a public parameterless constructor would
+    // fail inside the generated file with no word of which message.
+    static void CheckConstructible(
+        INamedTypeSymbol messageTypeSymbol, HttpMethodName httpMethod, string httpPath, AttributeData httpAttribute, List<DiagnosticInfo> diagnostics)
+    {
+        var location = GetAttributeLocation(httpAttribute, messageTypeSymbol);
+
+        if (messageTypeSymbol.IsReferenceType
+            && !messageTypeSymbol.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public))
+        {
+            diagnostics.Add(DiagnosticInfo.Create(
+                GeneratorDiagnostics.HttpMessageNotConstructible, location, messageTypeSymbol.ToDisplayString()));
+        }
+
+        var tokens = GetPropertiesFromPath(httpPath);
+
+        foreach (var property in GetBoundProperties(messageTypeSymbol))
+        {
+            if (property.SetMethod!.IsInitOnly
+                && !property.IsRequired
+                && GetBindingSource(property, httpMethod, tokens) != BindingSource.Route)
+            {
+                diagnostics.Add(DiagnosticInfo.Create(
+                    GeneratorDiagnostics.HttpOptionalInitMember, location, messageTypeSymbol.ToDisplayString(), property.Name));
+            }
+        }
     }
 
     static void CheckThrottledIdentity(INamedTypeSymbol messageTypeSymbol, HttpMethodName httpMethod, string httpPath, List<DiagnosticInfo> diagnostics)
@@ -227,7 +258,6 @@ public static class HttpModelFactory
             switch (source)
             {
                 case BindingSource.Body:
-                case BindingSource.Form:
                     if (!bindingTable.TryGetValue(source, out BindingModel binding))
                     {
                         var owner = new TypeModel(typeSymbol);
@@ -298,7 +328,7 @@ public static class HttpModelFactory
 
     static readonly HashSet<string> LambdaLocals = new(StringComparer.Ordinal)
     {
-        "builder", "message", "pipeline", "result", "body", "form"
+        "builder", "message", "pipeline", "result", "body"
     };
 
     // The wire name stays the lowered property name; the identifier is what the lambda can

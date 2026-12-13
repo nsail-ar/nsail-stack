@@ -112,7 +112,8 @@ Warnings can be raised to errors in `.editorconfig` or `WarningsAsErrors`.
 
 Conversions at run time: a narrowing numeric or enum cast is `checked` (an `OverflowException`,
 never a wrapped value); text that does not parse as a number, bool, date, `Guid` or enum throws a
-`BusinessException` (`InvalidModel`, issue `InvalidFormat` sourced at the source member).
+`BusinessException` (`InvalidModel`, issue `InvalidFormat` sourced at the source member). An enum text must name a member of a non-flags
+enum, and a date-time text with no zone is read as UTC.
 
 ## How it fits
 
