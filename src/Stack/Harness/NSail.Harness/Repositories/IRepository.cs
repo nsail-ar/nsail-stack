@@ -91,6 +91,13 @@ public interface IRepository
     // The published releases, newest first: a tag pushed by a cut that died before publishing is not one.
     Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default);
 
+    // The newest published release whose tag starts with the prefix, however far back it was published:
+    // Releases reads only the newest page.
+    async Task<Release?> LatestRelease(string tagPrefix, CancellationToken ct = default)
+    {
+        return (await Releases(ct)).FirstOrDefault(r => r.Tag.StartsWith(tagPrefix, StringComparison.Ordinal));
+    }
+
     // Publishes the release of a tag the remote already holds, named as the tag, its notes written
     // by the code host. One already published is left as it is.
     Task CreateRelease(string tag, CancellationToken ct = default);

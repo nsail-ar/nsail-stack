@@ -84,6 +84,7 @@ public class NamedFixTests : IDisposable
         {
             ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
             ["RunsSince"] = _ => Task.FromResult(0),
+            ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
             ["Login"] = _ => Task.FromResult("harness"),
         });
         var board = new MemoryBoard();

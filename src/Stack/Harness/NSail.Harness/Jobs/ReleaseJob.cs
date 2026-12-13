@@ -152,7 +152,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         var marks = await Repo.Statuses(ct: ct);
         // The last release is the newest one published: a tag whose cut died before publishing holds
         // nothing that reached anyone, and read as released it would skip every later cut.
-        var last = (await Repo.Releases(ct)).FirstOrDefault(r => r.Tag.StartsWith($"{step.Worker.TagPrefixOf(p)}v", StringComparison.Ordinal))?.Tag;
+        var last = (await Repo.LatestRelease($"{step.Worker.TagPrefixOf(p)}v", ct))?.Tag;
         await w.WriteLineAsync($"== release {p} at {head[..8]} (last tag {last ?? "none"}) on {ctx.Options.Machine} slot {slot}");
 
         // A check presses nothing: no branch carries its fix, no paths make it worth running.
