@@ -662,6 +662,12 @@ the files it leaves.
   there is none, and the guarantee is the service unit's `KillMode=control-group` (systemd's
   default), set in the unit file that runs the harness: the unit's stop kills every process in
   its cgroup. A child whose group join fails is killed at once.
+- **A job's processes die with its command** (`Shell.Run`): each runs in a session of its own on Linux
+  (`setsid`) and a nested job object on Windows, and what is left there when the command exits or times out
+  is killed before the output is drained, so a test host or app host never outlives the job in the slot the
+  next one reuses. A seat's sessions are read while it runs and killed as its own user; sessions still alive
+  afterwards (a sudoers rule that does not allow `pkill`) raise a `WorkspaceFault`, and the slot is not handed on.
+  `Shell.Git`, `Shell.GitOut` and `JobContext.Prepare` take the job's token; the release's `--delete` push has a timeout.
 - **A process's output** goes to the job log line by line as it comes; the caller gets the last
   `Shell.TailChars` characters, preceded by the cut-off lines a caller's `keep` accepts (the gate's
   failure lines, the agent's quota signals). Its stdin is written inside the same timeout window, so a child

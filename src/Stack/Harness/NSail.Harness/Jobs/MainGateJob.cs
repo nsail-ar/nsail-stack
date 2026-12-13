@@ -31,7 +31,7 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
     {
         var dir = await ctx.Workspace.Prepare(slot);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
-        var head = await Shell.Git(dir, "rev-parse", "HEAD");
+        var head = await Shell.Git(ct, dir, "rev-parse", "HEAD");
         var green = StatusMark.Newest(await ctx.Repo.Statuses(ct: ct), Markers.GateContext, ok: true)?.Sha;
         // A base the clone no longer holds (a rewritten history) gates the whole build.
         if (green is not null && (await Shell.Run("git", ["cat-file", "-e", $"{green}^{{commit}}"], dir)).ExitCode != 0) green = null;

@@ -31,6 +31,7 @@ static class ProcessGroup
     // What the harness's exit does to its own job.
     internal static void Close(IntPtr job)
     {
+        if (job == IntPtr.Zero) return;
         CloseHandle(job);
     }
 

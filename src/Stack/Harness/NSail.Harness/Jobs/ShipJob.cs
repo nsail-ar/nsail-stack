@@ -30,10 +30,10 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         var dir = await ctx.Workspace.Prepare(slot);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
         await ctx.Workspace.Fetch(dir, prune: false, $"+refs/tags/{p}/*:refs/tags/{p}/*");
-        var tags = (await Shell.GitOut(dir, "tag", "-l", $"{p}/v*", "--sort=-v:refname")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var tags = (await Shell.GitOut(ct, dir, "tag", "-l", $"{p}/v*", "--sort=-v:refname")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var last = tags.SkipWhile(t => t != tag).Skip(1).FirstOrDefault();
         var range = last is null ? tag : $"{last}..{tag}";
-        var log = await Shell.Git(dir, "log", "--format=%B", range);
+        var log = await Shell.Git(ct, dir, "log", "--format=%B", range);
         await w.WriteLineAsync($"== ship {tag} (since {last ?? "the first commit"}) on {ctx.Options.Machine}");
 
         foreach (var n in Named(log, ctx.Names.Key))

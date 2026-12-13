@@ -42,6 +42,38 @@ public class ProcessGroupTests
         Assert.True(Gone(pid));
     }
 
+    [FactOn("linux")]
+    public async Task AShellThatExitsLeavesNothingRunningAndKeepsItsOutput()
+    {
+        var log = new StringWriter();
+
+        var result = await Shell.Run("sh", ["-c", "sleep 300 & echo $!; echo written before exit"], Path.GetTempPath(), log: log);
+
+        Assert.False(result.TimedOut);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("written before exit", log.ToString(), StringComparison.Ordinal);
+        Assert.True(Gone(int.Parse(result.Output.Trim().Split('\n')[0], System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    [FactOn("linux")]
+    public async Task AGrandchildThatForksASleeperLeavesNothingAfterTheJob()
+    {
+        // The middle process hands the sleeper to init before it exits: only the session still reaches it.
+        var result = await Shell.Run("sh", ["-c", "(sh -c 'sleep 300 & echo $!' ; true) ; sleep 0.2"], Path.GetTempPath());
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.True(Gone(int.Parse(result.Output.Trim().Split('\n')[0], System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    [Fact]
+    public async Task ACancelledTokenStopsAGitCommand()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Shell.Git(cts.Token, Path.GetTempPath(), "--version"));
+    }
+
     static bool Gone(int pid)
     {
         for (var i = 0; i < 50; i++)

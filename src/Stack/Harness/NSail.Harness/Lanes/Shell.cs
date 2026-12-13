@@ -109,7 +109,20 @@ public static class Shell
             lowPriority = false;
         }
 
-        return await Execute(psi, stdin, timeout, log, ct, lowPriority, seat ? runAs : null, tailChars, keep, stdoutOnly);
+        // Everything else gets a session of its own, so what it leaves behind is found and killed when it ends.
+        var scoped = false;
+        if (!seat && OperatingSystem.IsLinux())
+        {
+            scoped = true;
+            var inner = psi.ArgumentList.ToList();
+            psi.ArgumentList.Clear();
+            psi.ArgumentList.Add("-w");
+            psi.ArgumentList.Add(psi.FileName);
+            foreach (var a in inner) psi.ArgumentList.Add(a);
+            psi.FileName = "setsid";
+        }
+
+        return await Execute(psi, stdin, timeout, log, ct, lowPriority, seat ? runAs : null, scoped, tailChars, keep, stdoutOnly);
     }
 
     // Removes a folder through the account that wrote in it, when there is one: a folder the account made for
@@ -166,7 +179,7 @@ public static class Shell
         }
     }
 
-    static async Task<ShellResult> Execute(ProcessStartInfo psi, string? stdin, TimeSpan? timeout, TextWriter? log, CancellationToken ct, bool lowPriority, string? runAs, int tailChars, Func<string, bool>? keep, bool stdoutOnly)
+    static async Task<ShellResult> Execute(ProcessStartInfo psi, string? stdin, TimeSpan? timeout, TextWriter? log, CancellationToken ct, bool lowPriority, string? runAs, bool scoped, int tailChars, Func<string, bool>? keep, bool stdoutOnly)
     {
         using var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
         var tail = new Queue<string>();
@@ -200,14 +213,18 @@ public static class Shell
         p.ErrorDataReceived += (_, e) => Line(e.Data, !stdoutOnly);
         var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         p.Exited += (_, _) => exited.TrySetResult();
-        p.Start();
+        // Windows: a job object of this process alone, nested in the harness's own; closing it kills what the process left.
+        var scope = ProcessGroup.Create();
         try
         {
+            p.Start();
             ProcessGroup.Join(p);
+            ProcessGroup.Join(scope, p);
         }
         catch
         {
             Kill(p);
+            ProcessGroup.Close(scope);
             throw;
         }
         if (lowPriority)
@@ -229,18 +246,54 @@ public static class Shell
         // A child that never reads stdin blocks the write: it runs inside the timeout window, and the kill breaks its pipe.
         if (stdin is not null) _ = WriteStdin(p, stdin);
         var timedOut = false;
+        // A seat's sessions are read while it runs: once its process ends, what it left is re-parented out of reach.
+        var sessions = new List<int>();
         try
         {
+            while (runAs is not null && !exited.Task.IsCompleted)
+            {
+                sessions = SeatSessions(p.Id).Union(sessions).ToList();
+                try
+                {
+                    await exited.Task.WaitAsync(TimeSpan.FromSeconds(2), cts.Token);
+                }
+                catch (TimeoutException)
+                {
+                }
+            }
             await exited.Task.WaitAsync(cts.Token);
         }
         catch (OperationCanceledException)
         {
             timedOut = !ct.IsCancellationRequested;
-            var sessions = runAs is null ? [] : SeatSessions(p.Id);
+            if (runAs is not null) sessions = SeatSessions(p.Id).Union(sessions).ToList();
             Kill(p);
-            if (runAs is not null) await KillSeat(runAs, sessions);
+            try
+            {
+                await Sweep(p, runAs, scoped, sessions);
+            }
+            catch
+            {
+                ProcessGroup.Close(scope);
+                throw;
+            }
             await exited.Task.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None).ContinueWith(_ => { }, TaskScheduler.Default);
-            if (!timedOut) throw;
+            if (!timedOut)
+            {
+                ProcessGroup.Close(scope);
+                throw;
+            }
+        }
+
+        // The command is over: whatever it left running (an app host, a test host, a build server) ends with it, and its
+        // output, already in the pipe, drains to the end.
+        try
+        {
+            await Sweep(p, runAs, scoped, sessions);
+        }
+        finally
+        {
+            ProcessGroup.Close(scope);
         }
 
         // The process has exited, but a child it left behind (an app host, a test host) can hold the
@@ -334,26 +387,101 @@ public static class Shell
         return found;
     }
 
-    // The seat's whole sessions, killed as the seat's own user: sudo's rule for the account must allow `pkill`.
-    static async Task KillSeat(string runAs, List<int> sessions)
+    // What a command left running ends with it. A seat's sessions are killed as its own user, and a seat that is
+    // still there afterwards is the machine's fault: it would keep editing the tree the next job checks out.
+    static async Task Sweep(Process p, string? runAs, bool scoped, List<int> sessions)
     {
-        foreach (var sid in sessions)
+        if (runAs is not null)
         {
-            try
+            if (sessions.Count > 0) await KillSeat(runAs, sessions);
+        }
+        else if (scoped)
+        {
+            foreach (var pid in Members(p.Id))
             {
-                using var kill = Process.Start(new ProcessStartInfo("sudo", ["-n", "-u", runAs, "pkill", "-KILL", "-s", sid.ToString(System.Globalization.CultureInfo.InvariantCulture)]) { UseShellExecute = false });
-                if (kill is not null) await kill.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(15)).Token);
-            }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or OperationCanceledException)
-            {
+                try
+                {
+                    Process.GetProcessById(pid).Kill();
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                }
             }
         }
     }
 
-    // A git command whose output the harness parses: stderr (a warning git chooses to print) is never part of what it reads.
-    public static async Task<string> GitOut(string workDir, params string[] args)
+    // The processes of a session, read from /proc.
+    static List<int> Members(params IEnumerable<int> sessions)
     {
-        var r = await Run("git", args, workDir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(10), stdoutOnly: true);
+        var wanted = sessions.ToHashSet();
+        var found = new List<int>();
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories("/proc"))
+            {
+                if (!int.TryParse(Path.GetFileName(dir), out var pid)) continue;
+                try
+                {
+                    var stat = File.ReadAllText(Path.Combine(dir, "stat"));
+                    var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
+                    // A zombie is dead: it only waits for its parent to read its exit.
+                    if (fields[0] != "Z" && wanted.Contains(int.Parse(fields[3], System.Globalization.CultureInfo.InvariantCulture))) found.Add(pid);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or ArgumentOutOfRangeException or IndexOutOfRangeException)
+                {
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+        return found;
+    }
+
+    // The seat's whole sessions, killed as the seat's own user: sudo's rule for the account must allow `pkill`.
+    // pkill's exit says nothing a missing rule does not also say, so the sessions are read again: any process left is a fault.
+    static async Task KillSeat(string runAs, List<int> sessions)
+    {
+        string? failure = null;
+        foreach (var sid in sessions)
+        {
+            try
+            {
+                using var drain = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var kill = Process.Start(new ProcessStartInfo("sudo", ["-n", "-u", runAs, "pkill", "-KILL", "-s", sid.ToString(System.Globalization.CultureInfo.InvariantCulture)]) { UseShellExecute = false });
+                if (kill is not null)
+                {
+                    await kill.WaitForExitAsync(drain.Token);
+                    if (kill.ExitCode > 1) failure ??= $"sudo -u {runAs} pkill exited {kill.ExitCode}";
+                }
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or OperationCanceledException)
+            {
+                failure ??= $"sudo -u {runAs} pkill: {e.Message}";
+            }
+        }
+
+        var left = Members(sessions);
+        for (var i = 0; i < 50 && left.Count > 0; i++)
+        {
+            await Task.Delay(100);
+            left = Members(sessions);
+        }
+        if (left.Count > 0)
+        {
+            throw new WorkspaceFault($"kill seat {runAs}", new InvalidOperationException($"{left.Count} process(es) of its sessions survive ({string.Join(',', left)}); {failure ?? "sudo's rule for the account must allow pkill"}"));
+        }
+    }
+
+    // A git command whose output the harness parses: stderr (a warning git chooses to print) is never part of what it reads.
+    public static Task<string> GitOut(string workDir, params string[] args)
+    {
+        return GitOut(CancellationToken.None, workDir, args);
+    }
+
+    public static async Task<string> GitOut(CancellationToken ct, string workDir, params string[] args)
+    {
+        var r = await Run("git", args, workDir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(10), ct: ct, stdoutOnly: true);
         if (r.TimedOut) throw new InvalidOperationException($"git {string.Join(' ', args)}: timed out");
         if (r.ExitCode != 0) throw new InvalidOperationException($"git {string.Join(' ', args)} exited {r.ExitCode}: {r.Error.Trim()}");
         return r.Output.Trim();
@@ -361,9 +489,14 @@ public static class Shell
 
     // No git call may hang the harness: a credential helper waiting on a window, a network
     // that never answers. Ten minutes is past any fetch or clone this repository takes.
-    public static async Task<string> Git(string workDir, params string[] args)
+    public static Task<string> Git(string workDir, params string[] args)
     {
-        var r = await Run("git", args, workDir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(10));
+        return Git(CancellationToken.None, workDir, args);
+    }
+
+    public static async Task<string> Git(CancellationToken ct, string workDir, params string[] args)
+    {
+        var r = await Run("git", args, workDir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(10), ct: ct);
         if (r.TimedOut) throw new InvalidOperationException($"git {string.Join(' ', args)}: timed out");
         if (r.ExitCode != 0) throw new InvalidOperationException($"git {string.Join(' ', args)}: {r.Output.Trim()}");
         return r.Output.Trim();

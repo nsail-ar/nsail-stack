@@ -128,8 +128,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         await using (var w = new StreamWriter(logPath, append: true) { AutoFlush = true })
         {
             await w.WriteLineAsync($"== {ctx.Names.Ref(n)} {title} — {model} on {ctx.Options.Machine} slot {slot}, voyage {tries + 1}");
-            await ctx.Prepare(doctrine, env, w);
-            if (home) await ctx.Prepare(work, env, w);
+            await ctx.Prepare(doctrine, env, w, ct);
+            if (home) await ctx.Prepare(work, env, w, ct);
         }
 
         var prompt = await SeatPrompt.Read(doctrine, Seat, new Dictionary<string, string>
