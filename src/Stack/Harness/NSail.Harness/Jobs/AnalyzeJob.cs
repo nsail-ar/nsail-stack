@@ -79,7 +79,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             await using (var w = new StreamWriter(logPath, append: true) { AutoFlush = true })
             {
                 await w.WriteLineAsync(LogHeading(ctx.Names.Ref(n), title, stalled, ctx.Options.Machine, slot, labels, body));
-                await ctx.Prepare(dir, env, w);
+                await ctx.Prepare(dir, env, w, ct);
             }
 
             var prompt = await SeatPrompt.Read(dir, Seat, new Dictionary<string, string>

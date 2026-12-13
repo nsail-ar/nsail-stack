@@ -113,7 +113,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
             await dossier.WriteStory(n, outDir, ct);
             await dossier.WritePrs(n, outDir, ct);
 
-            await ctx.Prepare(dir, env, w);
+            await ctx.Prepare(dir, env, w, ct);
             var mcp = Path.Combine(outDir, "mcp.json");
             await File.WriteAllTextAsync(mcp, McpConfig(step.Worker.Mcp, shots, ctx.Options.Products.Values.Select(p => p.Tenant)), ct);
 

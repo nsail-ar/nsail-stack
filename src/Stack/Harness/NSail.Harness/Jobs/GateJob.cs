@@ -143,7 +143,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         await w.WriteLineAsync($"== gate{ctx.Where(Repo)} PR #{prNumber} at {sha[..8]} on {ctx.Options.Machine} slot {slot}");
 
         var tip = onto == Repo.DefaultBranch ? Workspace.Tip : $"origin/{onto}";
-        var main = await Shell.Git(dir, "rev-parse", tip);
+        var main = await Shell.Git(ct, dir, "rev-parse", tip);
         // A head in the merge queue goes on top of the queued heads before it (MergeQueue): the tests are
         // the ones its own change touches, on the stack it will land on.
         var (stacked, onStack) = onto == Repo.DefaultBranch ? await Stack(dir, sha, main, Markers.Ahead(Item.Ahead), w) : ([], null);
@@ -153,7 +153,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             await Shell.Run("git", ["merge", "--abort"], dir);
             return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateConflict, ("base", onto)), null, "red", new JobOutcome($"red — conflicts with {onto}", Failed: true), log, ct);
         }
-        var tree = await Shell.Git(dir, "rev-parse", "HEAD^{tree}");
+        var tree = await Shell.Git(ct, dir, "rev-parse", "HEAD^{tree}");
 
         // The gate takes its build turn before its clock starts: time waiting in line is not the build's.
         var lease = await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), BuildTurn.Gate, ct);

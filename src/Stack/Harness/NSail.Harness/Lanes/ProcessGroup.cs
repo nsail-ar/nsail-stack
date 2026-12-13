@@ -7,12 +7,13 @@ using System.Runtime.InteropServices;
 
 namespace NSail.Harness.Lanes;
 
-// Every process the harness starts lives in one Windows job object that dies with the harness:
+// Every process the harness starts lives in a Windows job object. The harness's own dies with it:
 // a harness stopped mid-job (a deploy, a crash) takes its builds, test hosts and seats with it.
-// Without it they outlive the harness and keep writing in a slot the next harness hands to a new
-// job, which then reads their file locks as its own red. Children join the job on their own;
-// only the direct child is assigned, a moment after it starts — before it has spawned anything.
-// Linux has no equivalent the harness can set from outside the child.
+// Each run also gets a nested one that closes when its command ends, killing what the command left.
+// Without them processes outlive the job and keep writing in a slot the next job reuses, which
+// then reads their file locks as its own red. Children join the job on their own; only the direct
+// child is assigned, a moment after it starts — before it has spawned anything.
+// Linux has no equivalent the harness can set from outside the child; Shell uses sessions there.
 static class ProcessGroup
 {
     static readonly IntPtr Handle = Create();
@@ -25,12 +26,13 @@ static class ProcessGroup
     internal static void Join(IntPtr job, Process p)
     {
         if (job == IntPtr.Zero) return;
-        if (!AssignProcessToJobObject(job, p.Handle) && !p.HasExited) throw new Win32Exception(Marshal.GetLastWin32Error(), "could not put the job's process in the harness's job object");
+        if (!AssignProcessToJobObject(job, p.Handle) && !p.HasExited) throw new Win32Exception(Marshal.GetLastWin32Error(), "could not put the job's process in the job object");
     }
 
-    // What the harness's exit does to its own job.
+    // Kills what the job still holds (kill-on-close): the harness's exit for its own job, a command's end for a run's.
     internal static void Close(IntPtr job)
     {
+        if (job == IntPtr.Zero) return;
         CloseHandle(job);
     }
 
@@ -38,7 +40,7 @@ static class ProcessGroup
     {
         if (!OperatingSystem.IsWindows()) return IntPtr.Zero;
         var job = CreateJobObject(IntPtr.Zero, null);
-        if (job == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "could not create the harness's job object");
+        if (job == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "could not create a job object");
         var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
         {
             BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION { LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE },
@@ -48,7 +50,7 @@ static class ProcessGroup
         try
         {
             Marshal.StructureToPtr(info, ptr, false);
-            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ptr, (uint)size)) throw new Win32Exception(Marshal.GetLastWin32Error(), "could not set kill-on-close on the harness's job object");
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ptr, (uint)size)) throw new Win32Exception(Marshal.GetLastWin32Error(), "could not set kill-on-close on a job object");
         }
         finally
         {

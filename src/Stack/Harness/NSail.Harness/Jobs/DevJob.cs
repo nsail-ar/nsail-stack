@@ -128,8 +128,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         await using (var w = new StreamWriter(logPath, append: true) { AutoFlush = true })
         {
             await w.WriteLineAsync($"== {ctx.Names.Ref(n)} {title} — {model} on {ctx.Options.Machine} slot {slot}, voyage {tries + 1}");
-            await ctx.Prepare(doctrine, env, w);
-            if (home) await ctx.Prepare(work, env, w);
+            await ctx.Prepare(doctrine, env, w, ct);
+            if (home) await ctx.Prepare(work, env, w, ct);
         }
 
         var prompt = await SeatPrompt.Read(doctrine, Seat, new Dictionary<string, string>
@@ -370,7 +370,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             if (open.FirstOrDefault(p => !_openAtClaim.Contains((p.Repo, p.Number))) is { } pr) return $"PR #{pr.Number}";
             if (startedAt is null)
             {
-                if ((await Shell.GitOut(dir, "ls-remote", "--heads", "origin", $"refs/heads/{branch}")).Trim().Length > 0) return $"`{branch}`";
+                if ((await Shell.GitOut(ct, dir, "ls-remote", "--heads", "origin", $"refs/heads/{branch}")).Trim().Length > 0) return $"`{branch}`";
             }
             else if (ctx.Locks is { } locks && (await locks.Holder(n, ct))?.Machine != ctx.Options.Machine)
             {
