@@ -252,7 +252,7 @@ public class DevJobRunTests : IDisposable
 
     // A seat that commits one file in its slot (none when path is null), leaves the PR's words when it
     // has any, then dies or returns.
-    sealed class Seat(string? path, Exception? dies, string? words = null) : IAgent
+    sealed class Seat(string? path, Exception? dies, string? words = null, Action<string>? meanwhile = null) : IAgent
     {
         public string Committed { get; private set; } = "";
 
@@ -276,6 +276,7 @@ public class DevJobRunTests : IDisposable
                 await Shell.Git(run.WorkDir, "commit", "-q", "-m", "work");
                 Committed = await Shell.Git(run.WorkDir, "rev-parse", "HEAD");
             }
+            meanwhile?.Invoke(run.WorkDir);
             if (dies is not null) throw dies;
             return new AgentResult(0, false, null, false, null);
         }
@@ -869,6 +870,28 @@ public class DevJobRunTests : IDisposable
         Assert.Contains($"`{Labels.AllowProtected}`", said.Body);
         Assert.DoesNotContain(Markers.Voyage, said.Body);
         Assert.Empty(Repo.Opened);
+    }
+
+    [Fact]
+    public async Task AProtectedRefusalWhoseWorkCouldNotBeKeptSaysSoAndPromisesNothing()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new Seat(Workflow, null, "fix(stack): a workflow\n\nThe words.", work =>
+        {
+            var common = Shell.GitOut(work, "rev-parse", "--git-common-dir").GetAwaiter().GetResult().Trim();
+            File.WriteAllText(Path.Combine(Path.IsPathRooted(common) ? common : Path.Combine(work, common), "harness-kept"), "in the way");
+        });
+
+        var outcome = await Run(seat, board, new Lines());
+
+        Assert.True(outcome.Failed);
+        Assert.Contains("could not be kept", outcome.Summary);
+        Assert.Null(await RemoteHead(Story));
+        Assert.Superset(new HashSet<string> { Labels.Ruling, Labels.Screened }, board.Cards[1].Labels);
+        var said = Assert.Single(board.Cards[1].Comments);
+        Assert.Contains("is lost", said.Body);
+        Assert.DoesNotContain("kept work is pushed", said.Body);
     }
 
     [Fact]

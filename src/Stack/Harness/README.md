@@ -111,7 +111,7 @@ the files it leaves.
     the commit resolved at checkout, main is read from the remote, never from a ref the seat can move. `AllowProtectedPaths`
     lifts it for the harness, the `allow-protected` label for one story. A refused story waits where it stands wearing `ruling` and
     `screened` and is not built again; its commits and its ending stay on the machine that built it (a ref and a folder under
-    `harness-kept` in its git directory), never on the remote. The refusal is no dead voyage. Adding `allow-protected` releases
+    `harness-kept` in its git directory), never on the remote; when keeping fails, the comment (`Texts.ProtectedPathsLost`) says the work is lost, promises nothing, and the voyage ends failed. The refusal is no dead voyage. Adding `allow-protected` releases
     it: the planner lifts the `ruling` the screen set (one from any other question stays), and the next voyage on that machine
     pushes the kept work and opens or updates the PR with its builder's words, with no seat, while the story's remote branch is
     still at the head the work was built from (still absent for a new one) and no PR of the story merged since; otherwise it

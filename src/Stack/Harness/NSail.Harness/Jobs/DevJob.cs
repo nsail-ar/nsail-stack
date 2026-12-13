@@ -405,20 +405,28 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             var touched = screen.Count == 0 ? [] : SeatOutput.Protected(await SeatOutput.Changed(dir, since, await ctx.WorkspaceOf(repo).RemoteTip(dir, _onto)), screen);
             if (touched.Count > 0)
             {
+                var kept = true;
                 try
                 {
                     await Keep(dir, branch, startedAt, await MergedOf(repo, n, ct));
                 }
                 catch (Exception e)
                 {
+                    kept = false;
                     log.LogError(e, "#{Story}: the refused work could not be kept", n);
                 }
                 // Held where it stands for a hand's word, never built again meanwhile; a refusal is no dead voyage, so its comment carries no voyage marker.
                 await board.AddLabels(n, Labels.Ruling, Labels.Screened);
                 await board.RemoveLabel(n, Labels.Claimed);
-                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ProtectedPaths, ("paths", string.Join(", ", touched.Select(f => $"`{f}`"))), ("label", Labels.AllowProtected))} {ctx.Texts.Signature}");
+                var paths = string.Join(", ", touched.Select(f => $"`{f}`"));
+                var said = kept
+                    ? HarnessTexts.Fill(ctx.Texts.ProtectedPaths, ("paths", paths), ("label", Labels.AllowProtected))
+                    : HarnessTexts.Fill(ctx.Texts.ProtectedPathsLost, ("paths", paths), ("label", Labels.AllowProtected));
+                await board.Comment(n, $"{said} {ctx.Texts.Signature}");
                 if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
-                return new Ending("push refused — protected paths touched, held for a hand", Failed: true);
+                return kept
+                    ? new Ending("push refused — protected paths touched, held for a hand", Failed: true)
+                    : new Ending("push refused — protected paths touched, the work could not be kept", Failed: true);
             }
             try
             {
