@@ -182,7 +182,7 @@ public class GetPrescription : IMessage<Prescription>
 | `[AsHeader]` | Request header (one value; a collection is `NSG024`) |
 | (default on Post/Put/Patch) | JSON body |
 
-Only public, instance, non-indexer properties with a public `set` or `init` and no `[JsonIgnore]` enter the model, read once as the most derived declaration; any other member is not on the wire.
+Only public, instance, non-indexer properties with a public `set` or `init` (an optional `init` is `NSG026`) and no `[JsonIgnore]` enter the model, read once as the most derived declaration; any other member is not on the wire.
 
 Use `Method` enum (Get, Post, Put, Delete, Patch, Head, Options) — not ASP.NET `[HttpGet]` etc. Members bind from the query string on Get, Delete, Head and Options and from the JSON body on Post, Put and Patch. Head and Options are mapped with `MapMethods` (route tokens and `[AsRoute]`/`[AsHeader]` still win).
 

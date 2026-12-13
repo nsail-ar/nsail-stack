@@ -59,6 +59,12 @@ public sealed class MapsParsing
     }
 
     [Fact]
+    public void A_date_time_offset_with_an_offset_is_converted_to_utc()
+    {
+        Assert.Equal(TimeSpan.Zero, Maps.ParseValue<DateTimeOffset>("2026-03-01T10:00:00-03:00", "At").Offset);
+    }
+
+    [Fact]
     public void A_date_time_that_is_none_is_an_invalid_format()
     {
         Assert.Throws<BusinessException>(() => Maps.ParseValue<DateTime>("not a date", "At"));
