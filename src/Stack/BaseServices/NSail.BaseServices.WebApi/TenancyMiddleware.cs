@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
-using System.Security.Cryptography;
-using System.Text;
 using NSail.Data;
 
 namespace NSail.BaseServices.WebApi;
@@ -36,20 +34,7 @@ public sealed class TenancyMiddleware : IMiddleware
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
 
-        // Resolved per request rather than injected, exactly as the gate beside it is: this
-        // middleware is registered by every host and installed by only some, and a constructor
-        // dependency on a service that a mode does not register fails the container's own
-        // startup validation for hosts that never install it.
         var services = context.RequestServices;
-
-        if (services.GetService<TenancyOptions>()?.ProxySecret is { } secret
-            && !string.IsNullOrWhiteSpace(secret)
-            && !Proven(context.Request.Headers[ProxySecretHeader].ToString(), secret))
-        {
-            context.Response.StatusCode = StatusCodes.Status403Forbidden;
-
-            return;
-        }
 
         // ToString rather than the first value: a request carrying the header twice renders as
         // one comma-joined word, which no slug can be, so a smuggled second copy is refused
@@ -89,11 +74,6 @@ public sealed class TenancyMiddleware : IMiddleware
         }
 
         await next(context);
-    }
-
-    static bool Proven(string presented, string secret)
-    {
-        return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(presented), Encoding.UTF8.GetBytes(secret));
     }
 
     static async Task<Tenant?> Resolve(string slug, TenantRoster? roster, CancellationToken cancellationToken)

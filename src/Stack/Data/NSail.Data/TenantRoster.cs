@@ -14,8 +14,8 @@ namespace NSail.Data;
 /// the connection, the databases Postgres holds ARE the registry — the same truth a request
 /// resolves against, read whole. Where the wall is the tenant column there is no registry to
 /// read, so the install <b>declares</b> its own, in <c>Tenancy:Tenants</c> and in the file
-/// <c>Tenancy:TenantsFile</c> names — the union of the two, the file read again whenever it changed so
-/// that whoever provisions tenants can add one without a restart. Rows cannot answer that
+/// <c>Tenancy:TenantsFile</c> names — the union of the two, the file read again whenever it
+/// changes so that whoever provisions tenants can add one without a restart. Rows cannot answer that
 /// question — a query spanning tenants is exactly what the filter refuses — and a roster read
 /// off the data would name whoever happens to have written, never whoever exists. An install
 /// that declares neither has only the proxy's whitelist, and every well-formed slug is its

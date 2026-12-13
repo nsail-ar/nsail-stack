@@ -65,6 +65,7 @@ public static class Setup
             options.IncludeSubDomains = true;
         });
 
+        builder.Services.AddScoped<ProxySecretMiddleware>();
         builder.Services.AddScoped<TenancyMiddleware>();
         builder.Services.AddScoped<TenantStateMiddleware>();
         builder.Services.AddScoped<TenantClaimMiddleware>();
@@ -216,10 +217,6 @@ public static class Setup
         app.UseErrorHandler();
         app.UseHttpsRedirection();
 
-        // Before authentication, and before anything a tenant's own rows could answer: an
-        // install that does not exist must not reach a cookie, a session or an endpoint. Only
-        // where a tenant is resolved at all — under None the header is never read, so the
-        // pipeline is the one that shipped before the seam existed.
         var resolves = app.ResolvesTenants();
 
         if (resolves
@@ -227,6 +224,12 @@ public static class Setup
             && string.IsNullOrWhiteSpace(app.Services.GetRequiredService<TenancyOptions>().ProxySecret))
         {
             logger.LogWarning("Tenancy:ProxySecret is not set: X-NSail-Tenant is believed from whoever sends it, so the listener must be bound to the proxy only.");
+        }
+
+        // Ahead of the branch below: the proxy's word is asked of every request, static files too.
+        if (resolves)
+        {
+            app.UseMiddleware<ProxySecretMiddleware>();
         }
 
         // The framework's own files and the libraries' static content hold nothing of a tenant, so
