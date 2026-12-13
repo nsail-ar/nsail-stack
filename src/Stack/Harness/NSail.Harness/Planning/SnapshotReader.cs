@@ -47,12 +47,20 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // not asked again, so a pass costs a call only while a new release waits for its walk.
     static readonly ConcurrentDictionary<string, bool> Shipped = new();
 
+    // The newest page of releases answers first; a product idle past it is asked for by its prefix.
+    async Task<Release?> Newest(IReadOnlyList<Release> releases, string prefix, IRepository repo, CancellationToken ct)
+    {
+        return releases.FirstOrDefault(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)) ?? await repo.LatestRelease(prefix, ct);
+    }
+
     async Task<Dictionary<string, string>> ReadUnshipped(IReadOnlyList<Release> releases, CancellationToken ct)
     {
         var result = new Dictionary<string, string>();
-        foreach (var product in options.Releases.Select(r => r.Product?.ToLowerInvariant()).OfType<string>().Distinct())
+        // A check ships nothing and a release of another repository publishes there: neither has a tag here to ask for.
+        foreach (var worker in options.Releases.Where(r => r.Product is not null && r.Repository is null && (r.Workflow is not null || r.Ships)).DistinctBy(r => r.Product!.ToLowerInvariant()))
         {
-            if (releases.FirstOrDefault(r => r.Tag.StartsWith($"{product}/v", StringComparison.Ordinal)) is not { } newest) continue;
+            var product = worker.Product!.ToLowerInvariant();
+            if (await Newest(releases, $"{worker.TagPrefixOf(product)}v", repos.Default, ct) is not { } newest) continue;
             if (Shipped.ContainsKey(newest.Tag)) continue;
             if (await board.VersionClosed(newest.Tag, ct)) Shipped[newest.Tag] = true;
             else result[product] = newest.Tag;
@@ -278,8 +286,11 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (await StoryLanding.Of(repos, board, _markers, i.Number, ct) is not { } merge) continue;
             var product = release.Product!;
             // A release of another repository publishes there, under its own tags.
-            var published = release.Repository is { } other ? await repos.Of(other).Releases(ct) : releases;
-            if (published.Any(r => r.Tag.StartsWith($"{release.TagPrefixOf(product)}v", StringComparison.Ordinal) && r.PublishedAt > merge.At))
+            var prefix = $"{release.TagPrefixOf(product)}v";
+            // A check has no tag to ask for.
+            var newest = release.Workflow is null && !release.Ships ? null
+                : await Newest(release.Repository is null ? releases : [], prefix, release.Repository is { } other ? repos.Of(other) : repos.Default, ct);
+            if (newest is not null && newest.PublishedAt > merge.At)
             {
                 shipped.Add(i.Number);
                 continue;

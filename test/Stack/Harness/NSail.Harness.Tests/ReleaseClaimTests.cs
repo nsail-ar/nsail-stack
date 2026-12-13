@@ -74,4 +74,73 @@ public sealed class ReleaseClaimTests : IDisposable
         Assert.Same(e, thrown);
         Assert.Equal([(Markers.HeldContext("shop"), "failure"), (Markers.HeldContext("shop"), "success")], repo.Written);
     }
+
+    // The last release is older than the newest page of releases: only the prefix's own lookup finds it.
+    sealed class Idle(string remote, string tag) : DevJobRunTests.FileRepository(remote), IRepository
+    {
+        public List<string> Published { get; } = [];
+
+        public new Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<Release>>([]);
+        }
+
+        public Task<Release?> LatestRelease(string tagPrefix, CancellationToken ct = default)
+        {
+            return Task.FromResult<Release?>(tag.StartsWith(tagPrefix, StringComparison.Ordinal) ? new Release(tag, DateTimeOffset.UtcNow.AddDays(-60), "") : null);
+        }
+
+        public new Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
+        {
+            return Task.CompletedTask;
+        }
+
+        public new Task<IReadOnlyList<StatusMark>> Statuses(int depth = 100, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<StatusMark>>([]);
+        }
+
+        public new Task CreateRelease(string tag, CancellationToken ct = default)
+        {
+            Published.Add(tag);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task AProductIdlePastTheNewestPageOfReleasesPublishesNothing()
+    {
+        Directory.CreateDirectory(_root);
+        await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(_root, "clone", "-q", Remote, seed);
+        await File.WriteAllTextAsync(Path.Combine(seed, "paths.txt"), "src\n");
+        Directory.CreateDirectory(Path.Combine(seed, "src"));
+        await File.WriteAllTextAsync(Path.Combine(seed, "src", "a.txt"), "a");
+        await Shell.Git(seed, "add", "-A");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "M");
+        await Shell.Git(seed, "tag", "shop/v1.0.0");
+        await File.WriteAllTextAsync(Path.Combine(seed, "other.txt"), "o");
+        await Shell.Git(seed, "add", "-A");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "elsewhere");
+        await Shell.Git(seed, "push", "-q", "origin", "HEAD:main", "shop/v1.0.0");
+        var options = new HarnessOptions
+        {
+            Machine = "box",
+            WorkRoot = Path.Combine(_root, "work"),
+            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Workers = { ["release"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Paths = "paths.txt" } },
+        };
+        var repo = new Idle(Remote, "shop/v1.0.0");
+        var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
+        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+            new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+        var job = new ReleaseJob(new WorkItem(WorkKind.Release, null, null, "release", "the day's cut", "release-shop.yml", Worker: "release", ProductName: "Shop"), ctx);
+
+        var outcome = await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+
+        Assert.True(outcome.Idle);
+        Assert.Contains("nothing new for shop since shop/v1.0.0", outcome.Summary);
+        Assert.Empty(repo.Published);
+    }
 }
