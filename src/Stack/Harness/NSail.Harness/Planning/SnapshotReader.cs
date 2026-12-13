@@ -287,7 +287,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var product = release.Product!;
             // A release of another repository publishes there, under its own tags.
             var prefix = $"{release.TagPrefixOf(product)}v";
-            var newest = await Newest(release.Repository is null ? releases : [], prefix, release.Repository is { } other ? repos.Of(other) : repos.Default, ct);
+            // A check has no tag to ask for.
+            var newest = release.Workflow is null && !release.Ships ? null
+                : await Newest(release.Repository is null ? releases : [], prefix, release.Repository is { } other ? repos.Of(other) : repos.Default, ct);
             if (newest is not null && newest.PublishedAt > merge.At)
             {
                 shipped.Add(i.Number);

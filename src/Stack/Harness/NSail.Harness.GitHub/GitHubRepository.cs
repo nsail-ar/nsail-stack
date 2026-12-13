@@ -511,12 +511,12 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
     public async Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default)
     {
         // The newest 100, for the readers across products; one product's newest is LatestRelease.
-        return ReleasesOf(await gh.Get($"repos/{repo}/releases?per_page=100", ct), out _);
+        return ReleasesOf(await gh.Get($"repos/{repo}/releases?per_page={ReleasesPerPage}", ct), out _);
     }
 
     static IReadOnlyList<Release> ReleasesOf(JsonElement page, out bool full)
     {
-        full = page.GetArrayLength() >= 100;
+        full = page.GetArrayLength() >= ReleasesPerPage;
         return page.EnumerateArray()
             .Where(r => !r.GetProperty("draft").GetBoolean() && r.TryGetProperty("published_at", out var p) && p.ValueKind == JsonValueKind.String)
             .Select(r => new Release(r.GetProperty("tag_name").GetString() ?? "", r.GetProperty("published_at").GetDateTimeOffset(),
@@ -525,18 +525,21 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
     }
 
     // Pages back until a published release carries the prefix: a product idle for longer than one page
-    // still has its newest release found.
+    // still has its newest release found. None means the history ended without one; a walk that hit its
+    // bound throws, because a prefix of the history must never pass for all of it.
     public async Task<Release?> LatestRelease(string tagPrefix, CancellationToken ct = default)
     {
         for (var page = 1; page <= MaxReleasePages; page++)
         {
-            var found = ReleasesOf(await gh.Get($"repos/{repo}/releases?per_page=100&page={page}", ct), out var full)
+            var found = ReleasesOf(await gh.Get($"repos/{repo}/releases?per_page={ReleasesPerPage}&page={page}", ct), out var full)
                 .FirstOrDefault(r => r.Tag.StartsWith(tagPrefix, StringComparison.Ordinal));
             if (found is not null) return found;
-            if (!full) break;
+            if (!full) return null;
         }
-        return null;
+        throw new GitHubPageLimitException($"repos/{repo}/releases", MaxReleasePages);
     }
+
+    const int ReleasesPerPage = 100;
 
     // 3000 releases back: a bound on the walk, far past any product's idle spell.
     internal const int MaxReleasePages = 30;
