@@ -859,6 +859,13 @@
             return;
         }
 
+        // What is on screen is what the control acts on: a field that commits on change (a date,
+        // a number) only does so on blur, and a mouse press blurs it first where a chord does not.
+        const focused = document.activeElement;
+
+        if (focused && focused !== el && focused.matches("input, textarea, select"))
+            focused.blur();
+
         // A SUBMIT is pressed through its form, naming itself the submitter, which is what a
         // click on it means. Not by the click itself: a click dispatched from script runs the
         // button's own handler to completion inside the dispatch -- renderer batch included --
