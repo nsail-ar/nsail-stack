@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSail.Consulting.Patients;
 using NSail.Messaging;
 using NSail.Messaging.Runtime;
@@ -115,7 +116,7 @@ public sealed class MessageSpanTests
         using var recorder = new SpanRecorder();
         using var app = Harness.Host(credentialed: false, services =>
         {
-            services.AddSingleton<IHandler<RefusedPatient>>(new UnavailablePatientHandler());
+            services.Replace(ServiceDescriptor.Singleton<IHandler<RefusedPatient>>(new UnavailablePatientHandler()));
         });
 
         await using var scope = app.Services.CreateAsyncScope();
