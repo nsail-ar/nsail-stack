@@ -469,7 +469,7 @@ a third runtime dependency buys nothing Caddy and Postgres are not already telli
   `{product}_{cell}_{tenant}` — `Tenancy:Product` and `Tenancy:Cell` from the cell's own
   configuration, the tenant from the header — and the row in `pg_database` **is** the truth that
   the tenant exists. Unknown slug → no database → **404, answered before authentication** and
-  creating nothing. Only the database moves per tenant; server, user and password stay the
+  creating nothing (`/_framework` and `/_content` skip tenancy and are served). Only the database moves per tenant; server, user and password stay the
   install's. The lookup is memoised per name — longer for a hit, shorter for a miss
   (`Tenancy:DatabaseHitSeconds`, `DatabaseMissSeconds`) — so a flood of one unknown slug is one
   round trip, and a tenant Ops provisions is served within the miss window, and one Ops drops or moves still
@@ -478,11 +478,12 @@ a third runtime dependency buys nothing Caddy and Postgres are not already telli
 Under `SingleDb` there is no registry and no database name, so the install's **declared roster**
 (`TenantRoster`, below) is the truth that a tenant exists: a cell that declares one — a
 `Tenancy:Tenants` naming a slug, or a `Tenancy:TenantsFile` at all — answers **404** to a slug the
-roster does not name, ahead of authentication and **before anything is planted for it**. A site
+roster does not name, ahead of authentication and **before anything is planted for it**
+(bar `/_framework` and `/_content`, which skip tenancy). A site
 the proxy still routes to a cell its tenant has left must not get a second, empty copy of that
-tenant there. The file is read again on every such request, so a tenant filed by whoever
-provisions it is served on its next visit with no restart; a named file that cannot be read
-**fails the request** — never served as if the slug were known. A cell that declares no roster
+tenant there. The file is parsed again whenever its last-write time or length changes (once per
+version, not per request), so a tenant filed by whoever provisions it is served on its next visit
+with no restart; a named file that cannot be read **fails the request** — never served as if the slug were known. A cell that declares no roster
 has only the proxy's whitelist, and a well-formed slug **is** its tenant. A malformed one is 404
 in every mode, ahead of everything.
 
@@ -836,7 +837,7 @@ reads nothing and cannot write at all.
   the question — a query spanning tenants is what the filter refuses, and `DISTINCT TenantId`
   would name whoever has written rather than whoever exists.
 - **The file is the same declaration, where whoever provisions a tenant can write it.** It is
-  **read again on every sweep**, never bound once, so an install whose tenants come and go has
+  **read again whenever it changes**, never bound once, so an install whose tenants come and go has
   each new one swept on the next tick with no restart — and the roster is still declared, only
   re-read. It is not read at startup, because an install boots before its first roster is
   written; a named file that is **missing, unreadable or holding an entry that cannot be a slug

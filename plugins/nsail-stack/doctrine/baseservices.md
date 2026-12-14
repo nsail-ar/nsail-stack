@@ -21,7 +21,8 @@ In app hosts:
 3. `AddHttpClients` (clients only)
 4. Kit setup (`AddIamWebApi`, etc.)
 5. App setup (`AddOpticalWebApi`, etc.)
-6. After `Build()`, the pipeline: `UseBaseWebApi`/`UseBaseWebApp`, and a Blazor host
+6. After `Build()`, the pipeline: `UseBaseWebApi`/`UseBaseWebApp`, then `UseHouseCulture()` in a host
+   that wants `dd/MM/yyyy` and `HH:mm` dates, and a Blazor host
    closes with `app.MapRazorApp<App>()` — skip it and the host serves no page.
 
 ---
@@ -66,23 +67,26 @@ the app (the suspended page, below).
   already set is kept. `frame-ancestors` and cookie flags are not its business.
 - Error handler
 - HTTPS redirection
+- `ProxySecretMiddleware` — **only where a tenant is resolved**, on every request, static files included.
+  It refuses first **403** when `Tenancy:ProxySecret` is set and the request does not carry it in
+  `X-Proxy-Secret`, ahead of any tenant being resolved or created; unset, outside Development,
+  startup warns that the listener must be bound to the proxy only.
 - `TenancyMiddleware` — **only where a tenant is resolved** (`host.ResolvesTenants()`: either
   switch), so under `Tenancy:Mode=None` the pipeline has no tenancy step. Before authentication
-  on purpose: the refusals below come ahead of any sign-in. It refuses first **403** when
-  `Tenancy:ProxySecret` is set and the request does not carry it in `X-Proxy-Secret`, ahead of any
-  tenant being resolved or created; unset, outside Development, startup warns that the listener
-  must be bound to the proxy only. Then, under a per-tenant connection a slug that names no
+  on purpose: the refusals below come ahead of any sign-in. Not run for `/_framework` and
+  `/_content`: the framework's files and the libraries' static content hold nothing of a tenant, and
+  a cold Wasm load asks for hundreds. Under a per-tenant connection a slug that names no
   database answers 404, and under `SingleDb` so does a slug off the roster a cell declares, and nothing about it is
   reachable by signing in. See [data-tenancy.md](data-tenancy.md#caddy-assigns-the-tenant-postgres-is-the-registry).
 - `TenantStateMiddleware` — whether this install is serving this tenant at all, **only where a
   tenant is resolved**, immediately behind the step above: a customer the install has suspended is
   as unreachable as one that does not exist, so it is refused ahead of a cookie, a session, a
-  throttle counter, an endpoint and an asset. 503 and the suspended page to a browser, 503 and the
+  throttle counter, and an endpoint (not `/_framework` or `/_content`). 503 and the suspended page to a browser, 503 and the
   `Suspended` problem to a program, worded by the row's reason and carrying its message. A tenant
   with no state row is active; a pause can also be a window, and the clock it opens and closes on
   is read here, on every request. See
   [data-tenancy.md](data-tenancy.md#the-installs-own-record-of-a-tenant-its-state-its-plan-what-the-plan-includes-and-what-it-is-born-with).
-- Authentication + authorization middleware (schemes are registered by kits, e.g. Iam registers cookie auth in `AddIamWebApi`)
+- Authentication (skipped for `/_framework` and `/_content`) + authorization middleware (schemes are registered by kits, e.g. Iam registers cookie auth in `AddIamWebApi`)
 - `TenantClaimMiddleware` — the identity half of the tenant wall, **only where a tenant is
   resolved**, like the one above. After authentication, because the claim only exists once the ticket is read,
   and before every endpoint, so a credential minted for another tenant is refused ahead of the
@@ -465,7 +469,7 @@ the 404 fallback. The fallback is the non-obvious half: `MapRazorComponents` map
 ### Request localization
 
 `UseBaseWebApp` configures it. There is no `UseLocalization` to call and no culture list to
-keep: a host that renders Blazor supports localization, and the supported set is **every
+keep (`UseHouseCulture()`, after it, only sets the date and time patterns on each request's culture, one frozen instance per name): a host that renders Blazor supports localization, and the supported set is **every
 language some `IStringSource` carries** — embed `strings.pt.json` and Portuguese exists. A
 source whose languages are not known at startup (a database one) returns an empty
 `Languages`: `UseRequestLocalization` builds its middleware once, so a language added at

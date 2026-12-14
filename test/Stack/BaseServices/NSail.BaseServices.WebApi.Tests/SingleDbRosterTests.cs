@@ -47,6 +47,30 @@ public sealed class SingleDbRosterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnAssetOfASlugOffTheRosterIsServedAndNothingIsPlanted()
+    {
+        _host = await TenancyHost.Start(TenancyMode.SingleDb, bootstraps: true, tenants: "lumina");
+
+        using var response = await _host.Client.SendAsync(_host.Get("/_framework/blazor.boot.json", "juli"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(0, await RowsOf("juli"));
+    }
+
+    [Fact]
+    public async Task AnAssetOfASignedInUserIsServedAndTheSessionKept()
+    {
+        _host = await TenancyHost.Start(TenancyMode.SingleDb, bootstraps: true, tenants: "lumina");
+
+        var ticket = await _host.SignIn("lumina");
+
+        using var response = await _host.Client.SendAsync(_host.Get("/_framework/blazor.boot.json", "lumina", ticket: ticket));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+    }
+
+    [Fact]
     public async Task ASlugOnTheDeclaredRosterIsPlantedOnItsFirstTouch()
     {
         _host = await TenancyHost.Start(TenancyMode.SingleDb, bootstraps: true, tenants: "lumina");

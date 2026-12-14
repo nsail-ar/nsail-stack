@@ -508,6 +508,42 @@ public class TenancySeamTests : IDisposable
         Assert.Contains(_rosterDirectory, refusal.Message, StringComparison.Ordinal);
     }
 
+    // Parsed once per version of the file, and a replacement is seen on the next call.
+    [Fact]
+    public async Task AFileIsParsedAgainOnlyWhenItChanges()
+    {
+        var file = Filed("lumina\n");
+        var roster = new TenantRoster(SingleDb(file: file));
+
+        Assert.True(await roster.Holds(Tenant.For("lumina")));
+
+        File.WriteAllText(file, "lumina\naurora\n");
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(1));
+
+        Assert.True(await roster.Holds(Tenant.For("aurora")));
+
+        File.Delete(file);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => roster.Holds(Tenant.For("aurora")));
+    }
+
+    // An unchanged file is not read again: the same length and stamp answer from the memo.
+    [Fact]
+    public async Task AnUnchangedFileIsNotParsedAgain()
+    {
+        var file = Filed("lumina\n");
+        var stamp = File.GetLastWriteTimeUtc(file);
+        var roster = new TenantRoster(SingleDb(file: file));
+
+        Assert.True(await roster.Holds(Tenant.For("lumina")));
+
+        File.WriteAllText(file, "aurora\n");
+        File.SetLastWriteTimeUtc(file, stamp);
+
+        Assert.True(await roster.Holds(Tenant.For("lumina")));
+        Assert.False(await roster.Holds(Tenant.For("aurora")));
+    }
+
     // A subset swept in silence is the failure the roster exists to make visible, so one entry
     // nobody can name costs the whole answer.
     [Fact]

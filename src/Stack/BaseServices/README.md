@@ -84,8 +84,8 @@ directory refuses to compose; Development without it seals under a fixed key.
    warning that behind a proxy all callers share one address.
 2. `BuildVersionMiddleware` (`X-NSail-Version`, signed-in callers only) and `ResponseHeadersMiddleware` (`nosniff`, `Referrer-Policy`, `Permissions-Policy`, every response).
 3. Error handler, then HTTPS redirection.
-4. `TenancyMiddleware` (403 first when `Tenancy:ProxySecret` is set and `X-Proxy-Secret` does not carry it) and `TenantStateMiddleware`, only where the host resolves a tenant.
-5. Authentication and authorization.
+4. Only where the host resolves a tenant: `ProxySecretMiddleware` (403 when `Tenancy:ProxySecret` is set and `X-Proxy-Secret` does not carry it), on every request; then, except for `/_framework` and `/_content`, `TenancyMiddleware` and `TenantStateMiddleware`.
+5. Authentication (not for those two paths) and authorization.
 6. `TenantClaimMiddleware`, only where the host resolves a tenant.
 7. `TicketEpochMiddleware`, every host: refuses a ticket stamped with a generation other than
    `Security:TicketEpoch` (0 refuses nothing).
@@ -112,7 +112,8 @@ open circuit and a push line are not requests: a suspension reaches them within
 `IProblemDocumentProvider` that draws the error page for a document navigation.
 `UseBaseWebApp` adds request localization, antiforgery, `Cache-Control: no-cache` on every anonymous HTML
 document (`private, no-store` on an authenticated one; a response already saying `no-store` is left alone) and
-`MapStaticAssets`. `MapRazorApp<TApp>` maps the components with both render modes,
+`MapStaticAssets`. `UseHouseCulture` (after it) puts `dd/MM/yyyy` and `HH:mm` on each request's
+culture, one frozen instance per name. `MapRazorApp<TApp>` maps the components with both render modes,
 adds the assemblies of every `IRouteContributor` and installs the 404 fallback that lets the
 router render its NotFound (it leaves `/api` and file-looking paths alone).
 
