@@ -292,12 +292,19 @@ public sealed class JobContext(
 
     // The project's preparation commands, run in a fresh checkout before a seat starts there. One that
     // fails is the machine's fault: the seat would start without what it prepares, on every story.
-    public async Task Prepare(string dir, IDictionary<string, string> env, TextWriter log, CancellationToken ct = default)
+    // A seat writes the branch, so a relative command is read from `scriptsFrom` (main's checkout) when
+    // given, and none runs with the harness's credential or as the harness user: a branch's files must
+    // not steer what holds more than the seat does.
+    public async Task Prepare(string dir, IDictionary<string, string> env, TextWriter log, CancellationToken ct = default, string? scriptsFrom = null)
     {
         var here = CommandEnv(dir, env);
-        foreach (var command in Options.Prepare)
+        here.Remove("GH_TOKEN");
+        foreach (var configured in Options.Prepare)
         {
-            var prepared = await Commands.Run(command, [], Options, dir, here, TimeSpan.FromMinutes(10), log, ct);
+            var command = scriptsFrom is null || Path.IsPathRooted(configured.Run) || Path.GetExtension(configured.Run).ToLowerInvariant() is not (".sh" or ".ps1")
+                ? configured
+                : new CommandOptions { Run = Path.Combine(scriptsFrom, configured.Run), Args = configured.Args };
+            var prepared = await Commands.Run(command, [], Options, dir, here, TimeSpan.FromMinutes(10), log, ct, runAs: Options.RunCodeAs);
             if (prepared.Failure() is { } failure)
             {
                 await log.WriteLineAsync($"prepare {command} failed ({failure})");

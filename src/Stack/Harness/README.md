@@ -384,7 +384,7 @@ the files it leaves.
     (`harness.jobs{outcome=stopped}`), nothing is said on its story, and the story goes back as a
     break's does. Nor is a job whose workspace this machine cannot prepare (`Workspace.Prepare`: the
     shared clone's branch sweep or `worktree add`, the slot's checkout, reset or clean, and the reset of
-    a job's dossier, out folder or run folder, `reset <folder>`; a `Harness:Prepare` command that exits
+    a job's dossier, out folder or run folder, `reset <folder>`; a `Harness:Prepare` command, which runs without `GH_TOKEN`, as `RunCodeAs`, and for a story's branch from main's copy of its script, that exits
     non-zero or times out, `prepare <command>`, before any seat or plugin install; the mirror's
     clone, config and fetch pause the harness instead, below), as the fault is the machine's and breaks every story its worker takes: nothing is said on
     any story or PR, the story goes back as a break's does, and that worker starts no job on this
@@ -444,7 +444,8 @@ the files it leaves.
   - How a story is named (`{key}#{n}`, `{prefix}/{key}-{n}`) and the words the harness posts (`HarnessTexts`).
   - A provider's own settings sit in its section (`GitHub`, `Claude`: the seats' plugins live there, and
     `SettingsFile`, the Claude Code settings every seat runs with, whatever the repository, beside the repository's own
-    `.claude/settings.json`: the harness marks the seat's workspace trusted in the seat's config (`configRoot/<slot>/.claude.json`, and a worker's
+    `.claude/settings.json` for the builder alone (every other seat runs `--setting-sources user`: a branch's hooks and allow list
+    never undo a reader's or a walker's limits): the harness marks the seat's workspace trusted in the seat's config (`configRoot/<slot>/.claude.json`, and a worker's
     `Command` in its own, `configRoot/qa-<slot>`),
     and the seat's access (`--tools`, `--disallowedTools`) stays the ceiling whatever a repository allows; `RunAs`, a Linux
     account the seats run as through `sudo -n -H -u`, so a seat reads none of the harness user's `~/.ssh`, secrets file or docker
@@ -607,7 +608,8 @@ the files it leaves.
   (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:dead-stalled`) before they are posted, and the builder's `pr.md` any gate or review marker too.
   The dossier a seat reads lays a comment or PR note by any other login fenced and labelled untrusted; the
   logins whose words reach it as the crew's are the harness's own, `Harness:MarkerAuthors` and `Harness:TrustedAuthors`
-  (the owners and the crew, empty by default). It leaves out a packed failure set (`harness:main-red`,
+  (the owners and the crew, empty by default). A crew post signed by a seat that reads such text (a reviewer, a walker, an analyst) is
+  fenced under its own line, `SEAT TEXT`, as a claim to check against the tree. It leaves out a packed failure set (`harness:main-red`,
   `harness:gate:failed`): the words beside it name the failures. Under an open PR it says why its head is not green where no
   gate verdict does: the head does not merge with the default branch, or the CI that runs outside the harness is
   red there — its failed jobs and steps and failed tests (else build errors), the first 30 of each, and the last 40

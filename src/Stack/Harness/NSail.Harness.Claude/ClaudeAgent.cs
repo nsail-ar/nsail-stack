@@ -83,12 +83,21 @@ public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAge
             "--allowedTools", string.Join(',', [Allowed(run.Access), .. run.Tools ?? []]),
             "--disallowedTools", Disallowed(run.Access),
             .. run.Mcp is null ? Array.Empty<string>() : ["--mcp-config", run.Mcp, "--strict-mcp-config"],
+            .. SettingSources(run.Access),
             .. options.Settings() is { } settings ? ["--settings", settings] : Array.Empty<string>(),
         ];
         var result = await Shell.Run(command, args, run.WorkDir, env, run.Timeout, log, stdin: run.Prompt, ct: ct, lowPriority: true, runAs: options.RunAs, keep: StreamSignals.IsSignal);
         var signals = StreamSignals.Read(result.Output);
         Heard(signals);
         return new AgentResult(result.ExitCode, result.TimedOut, signals.QuotaUntil, signals.QuotaRefused, signals.Result, signals.ApiFailure);
+    }
+
+    // Only the builder reads its repository's settings: a branch's hooks and allowed tools would undo
+    // the limits of a reader or a walker, whose branch a seat wrote. The others read the seat's own
+    // config and SettingsFile.
+    internal static string[] SettingSources(AgentAccess access)
+    {
+        return access == AgentAccess.Builder ? [] : ["--setting-sources", "user"];
     }
 
     // Claude Code ignores an untrusted workspace's `.claude/settings.json` allow list. The seat's own

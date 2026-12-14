@@ -5,7 +5,9 @@ using System.Text;
 using System.Text.Json;
 using NSail.Harness.Lanes;
 using NSail.Harness.Repositories;
+using NSail.Harness.Planning;
 using NSail.Harness.Watching;
+using NSail.Harness.Workers;
 
 namespace NSail.Harness.Jobs;
 
@@ -35,13 +37,14 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
         text.AppendLine();
         text.AppendLine("## Thread");
         text.AppendLine();
-        text.AppendLine(Thread(await board.Comments(story, ct), trusted));
+        text.AppendLine(Thread(await board.Comments(story, ct), trusted, Reading()));
         await Lay(Path.Combine(outDir, "story.md"), text.ToString(), ct);
     }
 
     public async Task WritePrs(int story, string outDir, CancellationToken ct)
     {
         var trusted = await Trusted(ct);
+        var reading = Reading();
         var text = new StringBuilder();
         foreach (var which in new[] { "open", "merged" })
         {
@@ -66,7 +69,7 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
                 foreach (var (at, body, author) in await repo.Thread(pr.Number, ct))
                 {
                     text.AppendLine($"--- {at:O}{(trusted.Contains(author) ? "" : $" {author} (untrusted)")}");
-                    text.AppendLine(Voice(author, body, trusted));
+                    text.AppendLine(Voice(author, body, trusted, reading));
                     text.AppendLine();
                 }
             }
@@ -135,9 +138,19 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
     }
 
     // Comments oldest first, each under its author's line: a foreign author's labelled and fenced.
-    internal static string Thread(IEnumerable<Board.StoryComment> comments, ISet<string> trusted)
+    internal static string Thread(IEnumerable<Board.StoryComment> comments, ISet<string> trusted, IReadOnlyList<string>? reading = null)
     {
-        return string.Join("\n\n", comments.Select(c => $"--- {c.Author} {c.At:O}{(trusted.Contains(c.Author) ? "" : " (untrusted)")}\n{Voice(c.Author, c.Body, trusted)}"));
+        return string.Join("\n\n", comments.Select(c => $"--- {c.Author} {c.At:O}{(trusted.Contains(c.Author) ? "" : " (untrusted)")}\n{Voice(c.Author, c.Body, trusted, reading)}"));
+    }
+
+    // The signatures of the seats that read text from outside the crew (reviewer, walker, analyst) and
+    // post as the crew: what they wrote is one hop from that text.
+    internal IReadOnlyList<string> Reading()
+    {
+        return [.. ctx.Options.Workers.Values
+            .Where(w => w.Seat is not null && WorkerTypes.All.TryGetValue(w.Type, out var t) && t.Kind != WorkKind.Dev)
+            .Select(w => ctx.Options.Seats.TryGetValue(w.Seat!, out var s) ? s.Signature : "")
+            .Where(s => s.Length > 0).Distinct()];
     }
 
     // Whose words a seat takes as the crew's: this harness's login, the fleet's and the configured owners and crew.
@@ -150,10 +163,12 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
 
     // A foreign author's text is data: fenced under a line saying so, never loose in the dossier. A
     // packed failure set is left out (Markers.WithoutPacked).
-    internal static string Voice(string author, string body, ISet<string> trusted)
+    // The crew's own words from a seat that read such text come fenced as a claim to verify.
+    internal static string Voice(string author, string body, ISet<string> trusted, IReadOnlyList<string>? reading = null)
     {
         body = Markers.WithoutPacked(body).Trim();
-        return trusted.Contains(author) ? body : Untrusted.Fence(body);
+        if (!trusted.Contains(author)) return Untrusted.Fence(body);
+        return reading?.Any(s => body.Contains(s, StringComparison.Ordinal)) == true ? Untrusted.FenceSeat(body) : body;
     }
 
     public async Task WriteRuns(int story, string outDir, CancellationToken ct)
