@@ -147,6 +147,7 @@
     const svgElements = new Set(@((MarkupString)ToJson(SvgSanitizer.AllowedElements)));
     const svgTextElements = new Set(@((MarkupString)ToJson(SvgSanitizer.AllowedTextElements)));
     const svgAttributes = new Set(@((MarkupString)ToJson(SvgSanitizer.AllowedAttributes)));
+    const svgFunctions = new Set(@((MarkupString)ToJson(SvgSanitizer.AllowedFunctions)).map(f => f.toLowerCase()));
 
     function cleanSvg(source) {
         const doc = new DOMParser().parseFromString(source, "image/svg+xml");
@@ -158,8 +159,9 @@
         return cleanNode(root);
     }
 
-    function localUrls(value) {
-        return [...value.matchAll(/url\(\s*['"]?\s*([^)'"\s]*)/gi)].every(m => m[1].startsWith("#"));
+    function localCalls(value) {
+        return !value.includes("\\") && [...value.matchAll(/([A-Za-z0-9_-]+)\(\s*['"]?\s*(.?)/g)]
+            .every(m => svgFunctions.has(m[1].toLowerCase()) && (m[1].toLowerCase() !== "url" || m[2] === "#"));
     }
 
     function cleanNode(node) {
@@ -174,7 +176,7 @@
             if (attr.name.startsWith("xmlns") || !(svgAttributes.has(attr.name.toLowerCase()) || attr.name.toLowerCase().startsWith("data-")))
                 continue;
 
-            if (attr.localName === "href" ? !value.startsWith("#") : /javascript:|data:/i.test(value) || !localUrls(value))
+            if (attr.localName === "href" ? !value.startsWith("#") : /javascript:|data:/i.test(value) || (attr.localName !== "aria-label" && !localCalls(value)))
                 continue;
 
             copy.setAttribute(attr.name, value);
