@@ -59,7 +59,7 @@ public class KeyProtector
     /// so a sealed value moved to another field reads as tampered.</summary>
     public string Protect(string value, string purpose)
     {
-        ArgumentException.ThrowIfNullOrEmpty(purpose);
+        ArgumentException.ThrowIfNullOrWhiteSpace(purpose);
 
         return Seal(Bound, value, Encoding.UTF8.GetBytes(purpose));
     }
@@ -73,7 +73,7 @@ public class KeyProtector
     /// purpose opens too: it carries none to compare.</summary>
     public string Unprotect(string protectedValue, string purpose)
     {
-        ArgumentException.ThrowIfNullOrEmpty(purpose);
+        ArgumentException.ThrowIfNullOrWhiteSpace(purpose);
 
         return Open(protectedValue, Encoding.UTF8.GetBytes(purpose));
     }
