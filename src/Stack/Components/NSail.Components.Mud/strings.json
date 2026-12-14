@@ -206,6 +206,7 @@
 
   "Problems.Timeout.Title": "The operation took too long",
   "Problems.Timeout": "The operation took too long to complete",
+  "Problems.ServiceUnavailable": "The service is unavailable",
   "Problems.ExternalTimeout.Title": "A service took too long to respond",
   "Problems.ExternalServiceUnavailable.Title": "A service is unavailable",
 

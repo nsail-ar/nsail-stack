@@ -15,7 +15,8 @@ namespace NSail.Messaging.Runtime.UnitOfWork;
 // The ambient travels by AsyncLocal because that is the only channel a handler cannot forget to
 // pass: composing handlers send exactly as they did, and the cure lives once, here.
 //
-// It is deliberately not reachable from a handler: there is no ambient to inspect. A handler may
+// It is deliberately not reachable from a handler: there is no ambient to inspect (CommitWatch,
+// the span's own view of the COMMIT, is internal). A handler may
 // say two things about it. AfterCommit — work that must not race the rows this operation has not
 // committed yet, run strictly after the commit and never at all after a rollback. And
 // Mediator.SendApart — a send that is an operation of its own, for a batch whose items are
@@ -106,11 +107,14 @@ static class AmbientUnitOfWork
                 // nothing, and a COMMIT cancelled in flight would leave its outcome in doubt.
                 await unit.Commit().ConfigureAwait(false);
             }
-            catch
+            catch (Exception failure)
             {
                 await unit.Rollback().ConfigureAwait(false);
+                unit.Settle(failure);
                 throw;
             }
+
+            unit.Settle(null);
 
             // Outside the try, where nothing it does can reach Rollback: the stores have
             // committed, so a failure past this point is a failure of work registered ABOUT a
@@ -119,6 +123,16 @@ static class AmbientUnitOfWork
 
             return result;
         }
+    }
+
+    internal static bool TryWatchCommit(Action<Exception?> settle)
+    {
+        if (Current.Value is { } unit && Depth.Value == 1)
+        {
+            return unit.TryWatch(settle);
+        }
+
+        return false;
     }
 
     public static TTask Apart<TTask>(Func<TTask> start)
@@ -179,6 +193,7 @@ static class AmbientUnitOfWork
         readonly IUnitOfWork[] _stores;
         readonly HashSet<int> _active = [];
         readonly object _gate = new();
+        Action<Exception?>? _watcher;
 
         public Unit(IServiceProvider services)
         {
@@ -187,6 +202,34 @@ static class AmbientUnitOfWork
         }
 
         public IServiceProvider Services { get; }
+
+        public bool TryWatch(Action<Exception?> settle)
+        {
+            lock (_gate)
+            {
+                if (_watcher is not null)
+                {
+                    return false;
+                }
+
+                _watcher = settle;
+
+                return true;
+            }
+        }
+
+        public void Settle(Exception? commitFailure)
+        {
+            Action<Exception?>? watcher;
+
+            lock (_gate)
+            {
+                watcher = _watcher;
+                _watcher = null;
+            }
+
+            watcher?.Invoke(commitFailure);
+        }
 
         // One scope means one DbContext and one connection, and neither survives two operations
         // at once. Sends run one after another inside a handler, so a second one arriving at the

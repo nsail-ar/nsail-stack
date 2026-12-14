@@ -241,6 +241,14 @@ public class S3StorageProvider : IStorageProvider
             return;
         }
 
+        // The store's own failure (500, 503 SlowDown) is an outage and not the caller's rule.
+        if ((int)response.StatusCode >= 500)
+        {
+            throw new BusinessException(response.StatusCode is HttpStatusCode.GatewayTimeout
+                ? ExternalProblem.Timeout("storage")
+                : ExternalProblem.ServiceUnavailable("storage"));
+        }
+
         // The store's own XML refusal says which of the dozen ways a target can be wrong this
         // one is (no such bucket, bad signature, access denied); the status code alone does not.
         var body = await response.Content.ReadAsStringAsync(cancelToken);

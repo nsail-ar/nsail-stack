@@ -3,9 +3,11 @@
 
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSail.Consulting.Patients;
 using NSail.Messaging;
 using NSail.Messaging.Runtime;
+using NSail.Messaging.Runtime.UnitOfWork;
 using NSail.Metadata;
 using NSail.Problems;
 using NSail.Security;
@@ -106,6 +108,75 @@ public sealed class MessageSpanTests
         // The issue's message is the one part of a refusal free to quote the value that caused
         // it, so no tag carries it.
         Assert.DoesNotContain("Juan Perez", span.TagObjects.Select(tag => tag.Value?.ToString() ?? string.Empty));
+    }
+
+    [Fact]
+    public async Task A_problem_of_the_systems_own_is_a_failure_and_not_a_refusal()
+    {
+        using var recorder = new SpanRecorder();
+        using var app = Harness.Host(credentialed: false, services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IHandler<RefusedPatient>>(new UnavailablePatientHandler()));
+        });
+
+        await using var scope = app.Services.CreateAsyncScope();
+
+        await Assert.ThrowsAsync<BusinessException>(() =>
+            Harness.Mediator(scope.ServiceProvider).Send(new RefusedPatient()));
+
+        var span = Assert.Single(recorder.Stopped);
+
+        Assert.Equal(MessageSpan.Failed, span.GetTagItem(MessageSpan.OutcomeTag));
+        Assert.Equal("ExternalServiceUnavailable", span.GetTagItem(MessageSpan.ProblemTag));
+    }
+
+    [Fact]
+    public async Task A_commit_that_fails_leaves_its_span_failed()
+    {
+        using var recorder = new SpanRecorder();
+        using var app = Harness.Host(credentialed: false, services =>
+        {
+            services.AddSingleton<IHandler<CreatePatient, Guid>>(new CreatePatientHandler());
+            services.AddScoped<IUnitOfWork, BrokenCommit>();
+        });
+
+        await using var scope = app.Services.CreateAsyncScope();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Harness.Mediator(scope.ServiceProvider).Send(new CreatePatient("Juan Perez", "20123456789", string.Empty)));
+
+        var span = Assert.Single(recorder.Stopped);
+
+        Assert.Equal(MessageSpan.Failed, span.GetTagItem(MessageSpan.OutcomeTag));
+        Assert.Equal(typeof(InvalidOperationException).FullName, span.GetTagItem(MessageSpan.FailureTag));
+    }
+
+    [Fact]
+    public async Task A_commit_that_fails_fails_the_operation_and_not_what_it_sent_inside()
+    {
+        using var recorder = new SpanRecorder();
+
+        var outer = new CreatePatientHandler();
+
+        using var app = Harness.Host(credentialed: false, services =>
+        {
+            services.AddSingleton<IHandler<CreatePatient, Guid>>(outer);
+            services.AddSingleton<IHandler<ArchivePatient>>(new ArchivePatientHandler());
+            services.AddScoped<IUnitOfWork, BrokenCommit>();
+        });
+
+        await using var scope = app.Services.CreateAsyncScope();
+
+        var mediator = Harness.Mediator(scope.ServiceProvider);
+
+        outer.Nested = () => mediator.Send(new ArchivePatient(Guid.NewGuid()));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            mediator.Send(new CreatePatient("Juan Perez", "20123456789", string.Empty)));
+
+        Assert.Equal(2, recorder.Stopped.Count);
+        Assert.Equal(MessageSpan.Failed, recorder.Stopped.Single(span => span.DisplayName.EndsWith("CreatePatient")).GetTagItem(MessageSpan.OutcomeTag));
+        Assert.Equal(MessageSpan.Succeeded, recorder.Stopped.Single(span => span.DisplayName.EndsWith("ArchivePatient")).GetTagItem(MessageSpan.OutcomeTag));
     }
 
     [Fact]
@@ -254,5 +325,36 @@ public sealed class MessageSpanTests
         using var opened = MessageSpan.Start(new MetadataProvider(), typeof(CreatePatient), null);
 
         Assert.NotNull(opened);
+    }
+
+    sealed class UnavailablePatientHandler : IHandler<RefusedPatient>
+    {
+        public Task Handle(RefusedPatient message, CancellationToken cancellationToken)
+        {
+            throw new BusinessException(ExternalProblem.ServiceUnavailable("storage"));
+        }
+    }
+
+    sealed class BrokenCommit : IUnitOfWork
+    {
+        public Task Begin(CancellationToken cancellationToken)
+        {
+            return Task.CompletedTask;
+        }
+
+        public Task Commit()
+        {
+            throw new InvalidOperationException("the commit was lost");
+        }
+
+        public Task Rollback()
+        {
+            return Task.CompletedTask;
+        }
+
+        public TimeSpan? RetryAfter(Exception failure, int attempt)
+        {
+            return null;
+        }
     }
 }
