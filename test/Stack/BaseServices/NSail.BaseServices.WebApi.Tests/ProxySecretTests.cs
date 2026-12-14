@@ -54,4 +54,12 @@ public sealed class ProxySecretTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    [Fact]
+    public async Task AnAssetWithoutTheSecretIs403()
+    {
+        using var response = await _host.Client.SendAsync(_host.Get("/_framework/blazor.boot.json", "lumina"));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
 }

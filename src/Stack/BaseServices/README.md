@@ -113,7 +113,7 @@ open circuit and a push line are not requests: a suspension reaches them within
 `UseBaseWebApp` adds request localization, antiforgery, `Cache-Control: no-cache` on every anonymous HTML
 document (`private, no-store` on an authenticated one; a response already saying `no-store` is left alone) and
 `MapStaticAssets`. `UseHouseCulture` (after it) puts `dd/MM/yyyy` and `HH:mm` on each request's
-culture, one frozen instance per name.  `MapRazorApp<TApp>` maps the components with both render modes,
+culture, one frozen instance per name. `MapRazorApp<TApp>` maps the components with both render modes,
 adds the assemblies of every `IRouteContributor` and installs the 404 fallback that lets the
 router render its NotFound (it leaves `/api` and file-looking paths alone).
 

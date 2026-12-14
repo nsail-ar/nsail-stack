@@ -545,6 +545,8 @@ public sealed class TenancyHost : IAsyncDisposable
 
     static void Map(WebApplication app)
     {
+        app.MapGet("/_framework/blazor.boot.json", () => Results.Text("{}"));
+
         // The database the scope's own context is connected to, read off the connection rather
         // than off the tenant that was resolved: what is asserted is where the work would run.
         app.MapGet("/where", (TenancyProvider tenancy, DbContext db) => Results.Json(new Where(

@@ -257,6 +257,11 @@ public static class Setup
             branch.UseAuthentication();
         });
 
+        // The branch is a builder of its own, so the mark UseAuthentication leaves never reaches
+        // the app, and WebApplication would add authentication again at the head of the
+        // pipeline, ahead of every refusal above and onto the asset paths.
+        ((IApplicationBuilder)app).Properties["__AuthenticationMiddlewareSet"] = true;
+
         app.UseAuthorization();
 
         // After authentication, because a claim only exists once the ticket has been read, and
@@ -264,9 +269,10 @@ public static class Setup
         // the page, the handler and the circuit alike. Under None it is not installed at all —
         // and where the wall is the tenant column it matters most, because there the connection
         // is not a wall at all.
+        // The branch's own predicate: where tenancy did not run there is no tenant to compare.
         if (resolves)
         {
-            app.UseMiddleware<TenantClaimMiddleware>();
+            app.UseWhen(tenanted, branch => branch.UseMiddleware<TenantClaimMiddleware>());
         }
 
         // Beside the wall above and installed under every mode, because an install with one
