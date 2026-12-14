@@ -74,6 +74,7 @@ public sealed class UniqueRaceTests : IAsyncLifetime
 
         Assert.Equal("AlreadyExists", problem.Code);
         Assert.Equal(409, problem.Status);
+        Assert.Equal("race", problem.ToProblem().Issues[0].Arguments!["value"]);
         Assert.Equal(1, await new ConstraintDbContext(_options, Lumina).Set<CParent>().CountAsync(row => row.Slug == "race"));
     }
 

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using NSail.Problems;
@@ -33,28 +32,42 @@ static class Concurrency
             await ReadModifiedAt(entry, cancellationToken).ConfigureAwait(false));
     }
 
-    // The entity is the failing entry's, else the table the driver names; the value is the key
-    // the driver reports ("Key (Code)=(A-1) already exists."). Both are read by reflection for
-    // the reason ConcurrentNumbering is: the Stack stays provider-agnostic.
+    // The primary key is not a natural key: a row id that collides is a bug in whoever chose it,
+    // and answering it AlreadyExists would let a caller that skips "already there" swallow it.
+    public static bool IsNaturalKey(DbUpdateException exception)
+    {
+        var constraint = Read(exception.InnerException, "ConstraintName");
+        var key = exception.Entries.Count > 0 ? exception.Entries[0].Metadata.FindPrimaryKey() : null;
+
+        return key is null || constraint is null || key.GetName() != constraint;
+    }
+
+    // The entity is the failing entry's, else the table the driver names. The value is what the
+    // user typed: the failing index's properties read off the entry, never the tenant or
+    // organization columns, never the driver's text (it leads with the tenant's id, and is
+    // absent unless the connection asks for error detail). The provider's SQLSTATE and constraint
+    // name are read by reflection for the reason ConcurrentNumbering is: the Stack stays
+    // provider-agnostic.
     public static Problem DescribeDuplicate(DbUpdateException exception)
     {
         var inner = exception.InnerException;
-        var detail = Read(inner, "Detail");
-        var value = detail is null ? null : Regex.Match(detail, @"=\((.*)\) already exists").Groups[1].Value;
-
-        if (string.IsNullOrEmpty(value))
-        {
-            value = Read(inner, "ConstraintName") ?? "?";
-        }
-
         var entry = exception.Entries.Count > 0 ? exception.Entries[0] : null;
 
-        if (entry is not null)
+        if (entry is null)
         {
-            return BusinessProblem.AlreadyExists(entry.Metadata.ClrType, value);
+            return BusinessProblem.AlreadyExists(Read(inner, "TableName") ?? "Common.Resource", "?");
         }
 
-        return BusinessProblem.AlreadyExists(Read(inner, "TableName") ?? "Common.Resource", value);
+        var constraint = Read(inner, "ConstraintName");
+        var index = entry.Metadata.GetIndexes().FirstOrDefault(candidate => candidate.GetDatabaseName() == constraint);
+        var typed = index?.Properties
+            .Where(property => property.Name is not (TenantColumn.Name or "OrganizationId"))
+            .Select(property => entry.Property(property.Name).CurrentValue)
+            .Where(value => value is not null)
+            .ToArray();
+        var value = typed is { Length: > 0 } ? string.Join(", ", typed) : "?";
+
+        return BusinessProblem.AlreadyExists(entry.Metadata.ClrType, value);
     }
 
     static string? Read(Exception? exception, string property)

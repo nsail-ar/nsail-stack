@@ -429,8 +429,8 @@ id lands on the row the tenant was born with.
 A starter pack is a list of message invocations shipped as data, so it writes rows like any
 handler — but it also CREATES them, with ids fixed in the file, and the primary key carries no
 tenant. A pack id written verbatim is one row in the whole install, so the second tenant of a
-cell replaying the same document collides on it: a unique violation at onboarding's Finish, not
-an `AlreadyExists` the replayer could skip.
+cell replaying the same document collides on it: a unique violation at onboarding's Finish, which stays a
+failure (a primary-key collision is not mapped to `AlreadyExists`), not one the replayer could skip.
 
 **`TenancyProvider.Owned(id)` answers a document's guid** the way `Row` answers a handler's
 constant, and tells only one class apart: an id the install SHARES — the seeded rows of an

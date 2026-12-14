@@ -26,7 +26,7 @@ public sealed class ConcurrencyInterceptor<TMessage> : IInterceptor<TMessage>
         {
             throw new BusinessException(await Concurrency.Describe(exception, cancellationToken).ConfigureAwait(false));
         }
-        catch (DbUpdateException exception) when (ConcurrentNumbering.IsUniqueViolation(exception))
+        catch (DbUpdateException exception) when (ConcurrentNumbering.IsUniqueViolation(exception) && Concurrency.IsNaturalKey(exception))
         {
             throw new BusinessException(Concurrency.DescribeDuplicate(exception));
         }
@@ -46,7 +46,7 @@ public sealed class ConcurrencyInterceptor<TMessage, TResult> : IInterceptor<TMe
         {
             throw new BusinessException(await Concurrency.Describe(exception, cancellationToken).ConfigureAwait(false));
         }
-        catch (DbUpdateException exception) when (ConcurrentNumbering.IsUniqueViolation(exception))
+        catch (DbUpdateException exception) when (ConcurrentNumbering.IsUniqueViolation(exception) && Concurrency.IsNaturalKey(exception))
         {
             throw new BusinessException(Concurrency.DescribeDuplicate(exception));
         }
