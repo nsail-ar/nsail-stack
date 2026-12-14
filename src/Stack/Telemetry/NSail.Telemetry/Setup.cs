@@ -115,10 +115,10 @@ public static class Setup
                 tracing.AddAspNetCoreInstrumentation();
                 tracing.AddHttpClientInstrumentation();
 
-                // No options lambda: the package offers none that suppresses the SQL text,
-                // and the parameter values it can capture sit behind an
-                // OTEL_DOTNET_EXPERIMENTAL_* variable nobody sets. What keeps a query out of
-                // a span is the Scrubber below, which owes the vendor nothing.
+                // No options lambda: the parameter values the package can capture sit behind
+                // an OTEL_DOTNET_EXPERIMENTAL_* variable nobody sets. What keeps them, and a
+                // statement's string literals, out of a span is the Scrubber below, which owes
+                // the vendor nothing.
                 tracing.AddEntityFrameworkCoreInstrumentation();
 
                 tracing.AddProcessor(new Scrubber());

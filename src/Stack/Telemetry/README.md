@@ -88,7 +88,9 @@ the unit of work's COMMIT settles, and a failed COMMIT fails it. It never reads 
 - `Scrubber` (span processor) is an allow-list: only `nsail.*` and a closed list of HTTP and
   database tags and Blazor's component type, method and circuit id survive (the list is in
   `Scrubber.cs`); any other tag is dropped. It cuts `url.full` to its origin and sets `url.path`
-  to the route template (`http.route`), dropping it where there is none.
+  to the route template (`http.route`), dropping it where there is none. A database span keeps
+  its statement (`db.query.text`, `db.statement`) with every quoted string literal masked to
+  `?`, and drops its parameters (`db.query.parameter.*`).
 - `LogScrubber` (log processor, at the exporter only, so console and file keep the full line)
   keeps the category, level, event id and message template. An attribute travels only if its type
   cannot carry prose (`Guid`, numbers, `bool`, enums, dates, durations); every string is dropped.

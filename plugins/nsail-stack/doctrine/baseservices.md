@@ -294,10 +294,12 @@ description either. For code NSail did not write, `Scrubber` is a span
 processor and an **allow-list**: only `nsail.*` and the closed list in `Scrubber.cs` survive,
 so a tag a new package version adds fails closed. It cuts `url.full` to its origin and sets
 `url.path` to the route template, since a literal path carries the values the route was filled
-with. Blazor's spans keep only the component type, method and circuit id. A processor rather than
-vendor options on purpose: an instrumentation option can be removed or renamed by the next
-package version (`SetDbStatementForText`, which suppressed SQL text, was removed from the EF
-Core instrumentation), and then fails open silently.
+with. A database span keeps its statement, so a slow one can be named: the template EF Core sends
+carries the user's values as parameters, which are dropped, and every quoted string literal left
+in it is masked to `?` — the OpenTelemetry database conventions' rule for query text. Blazor's spans keep only the component type, method and circuit id. A processor
+rather than vendor options on purpose: an instrumentation option can be removed or renamed by
+the next package version (`SetDbStatementForText`, which suppressed SQL text, was removed from
+the EF Core instrumentation), and then fails open silently.
 
 **The rule binds all three signals, and logs are where it bites**: any `ILogger` in the tree
 writes log lines, and the OTLP exporter sends every attribute, the exception's message and a
