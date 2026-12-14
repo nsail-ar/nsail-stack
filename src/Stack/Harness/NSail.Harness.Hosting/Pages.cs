@@ -20,11 +20,17 @@ public static class Pages
         app.MapGet("/login", () =>
             Results.Content("<form method=\"post\" action=\"/login\"><label>Control token <input type=\"password\" name=\"token\" autofocus></label> <button>Sign in</button></form>", "text/html; charset=utf-8"))
             .ExcludeFromDescription();
-        app.MapPost("/login", async (HttpContext http, HarnessOptions o) =>
+        app.MapPost("/login", async (HttpContext http, HarnessOptions o, LoginThrottle throttle) =>
         {
+            var caller = http.Connection.RemoteIpAddress;
+            if (throttle.Refuses(caller)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
             var form = await http.Request.ReadFormAsync();
             var token = form["token"].ToString();
-            if (!ControlGate.IsControl(o, token)) return Results.StatusCode(StatusCodes.Status401Unauthorized);
+            if (!ControlGate.IsControl(o, token))
+            {
+                throttle.Failed(caller);
+                return Results.StatusCode(StatusCodes.Status401Unauthorized);
+            }
             ControlGate.SignIn(http, token);
             return Results.Redirect("/jobs");
         }).ExcludeFromDescription();

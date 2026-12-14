@@ -4,6 +4,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security;
 using System.Security.Authentication;
+using System.Text;
+using System.Text.Json;
 using NSail.Problems;
 
 namespace NSail.Messaging.WebApi;
@@ -162,6 +164,13 @@ public sealed class ErrorMiddleware : IMiddleware
                 new Issue(
                     code: "BadRequest",
                     message: badHttpRequestException.Message,
+                    source: GetRequestTarget(context))),
+            // A body that is not JSON, or not UTF-8, is the caller's, whichever layer noticed:
+            // the binder wraps a JsonException it caught, but a decoder failure can surface bare.
+            JsonException or DecoderFallbackException or InvalidOperationException { InnerException: DecoderFallbackException or JsonException } => InputProblem.InvalidModel(
+                new Issue(
+                    code: "BadRequest",
+                    message: "The request body is not valid UTF-8 JSON.",
                     source: GetRequestTarget(context))),
             KeyNotFoundException => BusinessProblem.NotFound("Common.Resource", GetRequestTarget(context)),
             TimeoutException => ExternalProblem.Timeout("Dependency"),
