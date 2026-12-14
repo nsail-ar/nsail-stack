@@ -2617,6 +2617,13 @@ div.mud-input-slot.mud-input-root::placeholder {
     margin: 0;
 }
 
+/* User-written text wraps anywhere it has to: one unbroken string (a pasted link) in a text
+   or a table cell must never widen the column that holds it. */
+.ns-text,
+.ns-table .mud-table-cell {
+    overflow-wrap: anywhere;
+}
+
 /* NsText Secondary: the muted rank of body text. Not Color.Secondary — that is the
    brand's spare accent, a different meaning of the same word. */
 .ns-text-muted {
