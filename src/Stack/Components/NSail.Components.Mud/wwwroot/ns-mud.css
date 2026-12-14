@@ -920,6 +920,7 @@
     .ns-table.mud-sm-table .mud-table-cell::before {
         color: var(--mud-palette-text-secondary);
         font-weight: 400;
+        overflow-wrap: normal;
     }
 
     /* The label is the column header, and white-space is inherited from the cell: a Whole cell
@@ -1106,7 +1107,7 @@
     .ns-table.ns-table-compact.mud-sm-table:not(.ns-table-editing) .mud-table-body .mud-table-cell.ns-compact-lead {
         order: 0;
         flex: 1 1 0;
-        overflow-wrap: break-word;
+        overflow-wrap: anywhere;
         color: var(--mud-palette-text-primary);
     }
 
@@ -1190,6 +1191,7 @@
 
         .ns-table.mud-sm-table .mud-table-cell::before {
             content: attr(data-label);
+            overflow-wrap: normal;
             color: var(--mud-palette-text-secondary);
             font-weight: 400;
             padding-inline-end: 16px;
