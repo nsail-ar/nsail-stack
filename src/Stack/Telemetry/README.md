@@ -42,6 +42,10 @@ Turn export on with configuration: the endpoint and the credential are keys of t
 Telemetry__Authorization="Basic ..."    # the finished Authorization header value, used verbatim
 ```
 
+Exactly one of `Endpoint` and `Authorization` set is a misconfiguration: outside Development the host
+refuses to start, in Development it logs a Warning. The exporter's failures (a rejected key, an
+unreachable collector) are logged through `ILogger`, at most once a minute.
+
 With no credential nothing is exported and nothing is collected: no exporter is registered, so a
 dev machine and CI are silent without any environment branch.
 
@@ -51,7 +55,7 @@ dev machine and CI are silent without any environment branch.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Endpoint` | none | The collector's base URL; each signal posts to `{Endpoint}/v1/traces`, `/v1/metrics`, `/v1/logs` (protocol HTTP/protobuf). Export needs this and the credential. |
+| `Endpoint` | none | The collector's base URL; each signal posts to `{Endpoint}/v1/traces`, `/v1/metrics`, `/v1/logs` (protocol HTTP/protobuf). Export needs this and the credential; one without the other refuses the start outside Development. |
 | `Tenant` | machine name | Resource attribute `nsail.tenant`, the install. |
 | `SamplingRatio` | `1` | 0 to 1, parent-based. Never a branch on the environment. |
 | `ServiceName` | derived | Overrides `service.name`; by default the product, taken from the host assembly's Area. |

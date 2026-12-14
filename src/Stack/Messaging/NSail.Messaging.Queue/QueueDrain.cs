@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -26,6 +27,8 @@ namespace NSail.Messaging.Queue;
 /// is due again when the lease ends.</para></summary>
 public sealed class QueueDrain
 {
+    static readonly ActivitySource _source = new(QueueMetrics.SourceName);
+
     readonly DbContext _db;
     readonly IServiceProvider _services;
     readonly SessionProvider _sessions;
@@ -117,6 +120,11 @@ public sealed class QueueDrain
 
             return;
         }
+
+        // The delivery continues the trace of the request that queued the row, as its child:
+        // a dead letter is followed back to that request by its trace id. Null when nobody
+        // listens, which is every host with no exporter.
+        using var activity = Trace(row);
 
         try
         {
@@ -248,6 +256,19 @@ public sealed class QueueDrain
             PartyId = row.ActorPartyId,
             OrganizationId = row.ActorOrganizationId,
         };
+    }
+
+    static Activity? Trace(QueuedMessage row)
+    {
+        var parent = default(ActivityContext);
+
+        if (Headers(row) is { } headers
+            && headers.TryGetValue(QueueMetrics.TraceParent, out var traceparent))
+        {
+            ActivityContext.TryParse(traceparent, null, out parent);
+        }
+
+        return _source.StartActivity("queue.deliver", ActivityKind.Consumer, parent);
     }
 
     static IReadOnlyDictionary<string, string>? Headers(QueuedMessage row)

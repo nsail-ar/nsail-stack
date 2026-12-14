@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -92,11 +93,22 @@ public sealed class QueueSender<TMessage> : ISender<TMessage>, IAmbientSender
 
     string? Headers()
     {
-        if (_context.Context is not { Headers.Count: > 0 } context)
+        var headers = new Dictionary<string, string>();
+
+        if (_context.Context is { Headers.Count: > 0 } context)
         {
-            return null;
+            foreach (var header in context.Headers)
+            {
+                headers[header.Key] = header.Value;
+            }
         }
 
-        return JsonSerializer.Serialize(context.Headers, JsonOptions.Wire);
+        // Written last: the row's trace is the sender's own, never a header a caller passed.
+        if (Activity.Current is { IdFormat: ActivityIdFormat.W3C } current)
+        {
+            headers[QueueMetrics.TraceParent] = current.Id!;
+        }
+
+        return headers.Count == 0 ? null : JsonSerializer.Serialize(headers, JsonOptions.Wire);
     }
 }

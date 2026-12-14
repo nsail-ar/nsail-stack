@@ -77,7 +77,7 @@ public static class Harness
 
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Telemetry:Endpoint"] = Endpoint,
+            ["Telemetry:Endpoint"] = credentialed ? Endpoint : null,
             ["Telemetry:Authorization"] = credentialed ? Credential : null,
         });
 
