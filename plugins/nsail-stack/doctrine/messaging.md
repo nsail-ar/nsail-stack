@@ -881,8 +881,9 @@ recognise a refusal by status number alone.
   so a number or a renamed wire name would leave every send in the shared partition. Where a name repeats in the body the last occurrence wins, as it
   does when the binder assigns the members, so the sender cannot pick a partition apart from
   the value the handler sees. A send whose identity cannot be read — a body past 16 KB, not
-  JSON, or without the property — is counted in one shared partition rather than exempted, so
-  padding or omitting the field is no way out of the cap. The body is buffered in memory only,
+  JSON, not UTF-8, or without the property — is counted in one shared partition rather than
+  exempted, so padding or omitting the field is no way out of the cap; the binder then answers
+  a broken body 400 `InvalidModel`. The body is buffered in memory only,
   within that bound.
 - **The cap has a price**: a stranger can spend a known account's budget and leave its owner on
   429 from their own address for the rest of the minute. That is the trade for bounding guesses
