@@ -60,15 +60,17 @@ static class AmbientUnitOfWork
             return await Join(ambient, messageType, handle, cancellationToken).ConfigureAwait(false);
         }
 
-        // A store's transient failure (a server restarting under it) runs the whole operation
-        // again: a fresh scope, so a fresh context and transaction, and every handler from the
-        // top, because the rollback undid everything the failed attempt did. Never half of it,
-        // and never past the commit, whose outcome a failure leaves in doubt.
+        // A store's transient failure while the unit begins (a session a restart ended, a refused
+        // open) runs the operation again on a fresh scope: nothing of the caller's has run yet.
+        // Once the handler has started it may have called another system, which no rollback
+        // undoes, so a failure from there on reaches the caller — and so does a failed commit,
+        // whose outcome is in doubt.
         for (var attempt = 1; ; attempt++)
         {
             await using var scope = scopeFactory.CreateAsyncScope();
 
             var unit = new Unit(scope.ServiceProvider);
+            var started = false;
             TResult result;
 
             try
@@ -83,6 +85,8 @@ static class AmbientUnitOfWork
 
                 scope.ServiceProvider.GetRequiredService<AfterCommit>().Open();
 
+                started = true;
+
                 result = await Invoke(unit, 1, () => handle(scope.ServiceProvider, cancellationToken))
                     .ConfigureAwait(false);
             }
@@ -90,7 +94,7 @@ static class AmbientUnitOfWork
             {
                 await unit.Rollback().ConfigureAwait(false);
 
-                if (cancellationToken.IsCancellationRequested || unit.RetryAfter(failure, attempt) is not { } wait)
+                if (started || cancellationToken.IsCancellationRequested || unit.RetryAfter(failure, attempt) is not { } wait)
                 {
                     throw;
                 }
