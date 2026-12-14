@@ -9,8 +9,10 @@ namespace NSail.Icons;
 /// <summary>The one allowlist an SVG passes through before it reaches the DOM: a Glyph, a
 /// fetched logo (NsRemoteImage) and the splash mark all draw through it. Only drawing
 /// elements and presentation attributes survive; scripts, event handlers, styles, external
-/// references (<c>image</c>, <c>a</c>, <c>foreignObject</c>, non-fragment <c>href</c>) and
-/// anything that is not well-formed XML are dropped, and markup with nothing left is empty.</summary>
+/// references (<c>image</c>, <c>a</c>, <c>foreignObject</c>, non-fragment <c>href</c>), an
+/// attribute value that calls a function off <see cref="AllowedFunctions"/>, a non-fragment
+/// <c>url()</c> or a CSS escape (<c>aria-label</c> is text and exempt), and anything that is
+/// not well-formed XML are dropped; markup with nothing left is empty.</summary>
 public static class SvgSanitizer
 {
     const string WrapperName = "svg";
@@ -41,6 +43,16 @@ public static class SvgSanitizer
         "stop-opacity", "gradientUnits", "gradientTransform", "fx", "fy", "preserveAspectRatio",
         "clip-path", "mask", "maskUnits", "clipPathUnits", "font-family", "font-size", "font-weight",
         "text-anchor", "dx", "dy", "role", "aria-label", "aria-hidden", "focusable", "href"
+    };
+
+    // The CSS functions a kept value may call: geometry, color and arithmetic, none of which
+    // names a resource. url() is judged apart (a #fragment only); anything else that can fetch
+    // (image-set, image, src, cross-fade) or that a newer engine adds is refused by not being here.
+    static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "url", "matrix", "translate", "scale", "rotate", "skewX", "skewY",
+        "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix",
+        "calc", "min", "max", "clamp", "var"
     };
 
     /// <summary>The element names the allowlist keeps — for a client that must apply the same
@@ -83,6 +95,10 @@ public static class SvgSanitizer
 
     /// <summary>The attribute names the allowlist keeps; see <see cref="AllowedElements"/>.</summary>
     public static IReadOnlyCollection<string> AllowedAttributes => Attributes.ToArray();
+
+    /// <summary>The CSS functions a kept attribute value may call; <c>url()</c> only with a
+    /// <c>#fragment</c>. See <see cref="AllowedElements"/>.</summary>
+    public static IReadOnlyCollection<string> AllowedFunctions => Functions.ToArray();
 
     /// <summary>The markup with everything outside the allowlist removed. A fragment (the
     /// inner content of an svg, as the icon catalogs carry) stays a fragment.</summary>
@@ -288,21 +304,49 @@ public static class SvgSanitizer
             return value.StartsWith('#');
         }
 
-        // url(...) in paint and clip properties is the one place a value can reach out.
-        return !value.Contains("javascript:", StringComparison.OrdinalIgnoreCase)
-            && !(UrlAttributes.Contains(attribute.LocalName) && value.Contains("data:", StringComparison.OrdinalIgnoreCase))
-            && (!value.Contains("url(", StringComparison.OrdinalIgnoreCase) || IsLocalUrl(value));
+        if (value.Contains("javascript:", StringComparison.OrdinalIgnoreCase)
+            || (UrlAttributes.Contains(attribute.LocalName) && value.Contains("data:", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        // An accessible name is text, never parsed as CSS.
+        if (attribute.LocalName == "aria-label")
+        {
+            return true;
+        }
+
+        // Every other value may be read as CSS, where an escape spells any name (u\72l, \75 rl):
+        // none is needed to draw, so none is kept, and what is left is judged as written.
+        return !value.Contains('\\') && CallsOnlyLocal(value);
     }
 
-    static bool IsLocalUrl(string value)
+    // Each function the value calls is on the list, and each url() points at a #fragment.
+    static bool CallsOnlyLocal(string value)
     {
-        var rest = value;
-
-        for (var at = rest.IndexOf("url(", StringComparison.OrdinalIgnoreCase); at >= 0; at = rest.IndexOf("url(", StringComparison.OrdinalIgnoreCase))
+        for (var open = value.IndexOf('('); open >= 0; open = value.IndexOf('(', open + 1))
         {
-            rest = rest[(at + 4)..].TrimStart(' ', '\'', '"');
+            var start = open;
 
-            if (!rest.StartsWith('#'))
+            while (start > 0 && (char.IsAsciiLetterOrDigit(value[start - 1]) || value[start - 1] is '-' or '_'))
+            {
+                start--;
+            }
+
+            if (start == open)
+            {
+                continue;
+            }
+
+            var name = value[start..open];
+
+            if (!Functions.Contains(name))
+            {
+                return false;
+            }
+
+            if (name.Equals("url", StringComparison.OrdinalIgnoreCase)
+                && !value.AsSpan(open + 1).TrimStart(" \t\r\n\f'\"").StartsWith("#"))
             {
                 return false;
             }

@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using NSail.Data;
 using NSail.Messaging;
 using NSail.Messaging.Annotations;
 using NSail.Messaging.WebApi;
@@ -244,6 +245,20 @@ public sealed class ThrottleTests
     }
 
     [Fact]
+    public async Task An_identity_spent_on_one_tenant_is_not_refused_on_another()
+    {
+        await using var host = await ThrottleHost.Start(tenanted: true);
+
+        for (var attempt = 0; attempt < Login.PerMinute; attempt++)
+        {
+            Assert.Equal(200, await host.Post($"10.0.0.{attempt + 1}", "{\"account\":\"qa\"}", tenant: "alpha"));
+        }
+
+        Assert.Equal(429, await host.Post("10.0.1.1", "{\"account\":\"qa\"}", tenant: "alpha"));
+        Assert.Equal(200, await host.Post("10.0.1.2", "{\"account\":\"qa\"}", tenant: "beta"));
+    }
+
+    [Fact]
     public async Task A_query_value_beside_a_json_body_does_not_pick_the_partition()
     {
         await using var host = await ThrottleHost.Start();
@@ -354,6 +369,22 @@ sealed class ThrottleHost : IAsyncDisposable
         return Start(WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment }), forwarded, trustedProxies);
     }
 
+    // A host whose rows belong to a tenant named by the proxy's header, with no database: the
+    // tenancy middleware enters whatever well-formed slug it reads, and nothing here touches a row.
+    public static Task<ThrottleHost> Start(bool tenanted)
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+
+        if (tenanted)
+        {
+            builder.Services.AddSingleton(new TenancyOptions { Mode = TenancyMode.SingleDb });
+            builder.Services.AddScoped<ResolvedTenancyProvider>();
+            builder.Services.AddScoped<TenancyProvider>(provider => provider.GetRequiredService<ResolvedTenancyProvider>());
+        }
+
+        return Start(builder, forwarded: false, []);
+    }
+
     public static Task<ThrottleHost> Start(string environment, WallTrail logs, bool forwarded = false, params string[] trustedProxies)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
@@ -457,7 +488,7 @@ sealed class ThrottleHost : IAsyncDisposable
         return context.Connection.RemoteIpAddress?.ToString();
     }
 
-    public async Task<int> Post(string address, string json, string query = "")
+    public async Task<int> Post(string address, string json, string query = "", string? tenant = null)
     {
         var context = await _app.GetTestServer().SendAsync(request =>
         {
@@ -469,6 +500,11 @@ sealed class ThrottleHost : IAsyncDisposable
             request.Request.ContentType = "application/json";
             request.Request.Body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
             request.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(address);
+
+            if (tenant is not null)
+            {
+                request.Request.Headers[TenancyMiddleware.TenantHeader] = tenant;
+            }
         });
 
         return context.Response.StatusCode;

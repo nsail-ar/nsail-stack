@@ -16,6 +16,9 @@ namespace NSail.Storage.Settings;
 [Injectable]
 public sealed class StorageCredentialProvider
 {
+    // The field the secret is sealed for: a sealed value moved into another field does not open.
+    const string Purpose = "NSail.Storage.SecretKey";
+
     readonly SettingsManager _settings;
     readonly KeyProtector _keys;
     readonly StorageStores _stores;
@@ -96,7 +99,7 @@ public sealed class StorageCredentialProvider
 
     public string? Protect(string? secret)
     {
-        return secret is { Length: > 0 } ? _keys.Protect(secret) : null;
+        return secret is { Length: > 0 } ? _keys.Protect(secret, Purpose) : null;
     }
 
     string Unprotect(string? stored)
@@ -108,7 +111,7 @@ public sealed class StorageCredentialProvider
 
         try
         {
-            return _keys.Unprotect(stored);
+            return _keys.Unprotect(stored, Purpose);
         }
         catch (Exception exception) when (exception is FormatException or CryptographicException or MissingEncryptionKeyException)
         {

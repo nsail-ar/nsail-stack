@@ -870,8 +870,10 @@ recognise a refusal by status number alone.
   names the property that identifies the account (sign-in's login, a code request's address);
   `nameof` because NSG016 refuses a name that matches no readable property, and a bare literal would
   silence the cap after a rename. After the per-address window admits the send, the middleware
-  reads the identity before binding and chains a second fixed window per message and identity,
-  from every address together (case and spaces folded, length bounded). The per-address ceiling
+  reads the identity before binding and chains a second fixed window per message, tenant and
+  identity, from every address together (case and spaces folded, length bounded). The tenant is
+  part of the key because an account name is a tenant's own: a common one (`qa`, `helpdesk`)
+  spent on one tenant must not lock the same name out of every tenant on the cell. The per-address ceiling
   stays, so a shared address is not penalized beyond it; a per-address ceiling alone is never met
   by a botnet or an IPv6 /64 rotating against one known account.
 - **The identity is a member of the JSON body.** The generated endpoint binds a body message's

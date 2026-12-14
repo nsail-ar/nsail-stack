@@ -106,8 +106,11 @@ tenant's key where it is — and **`null` where the wall IS the column and nothi
 Null is the answer: the filter's comparison is lifted, SQL's `= NULL` is unknown, and no row
 equals it — not another tenant's, not the seed's unstamped ones. So a background job that
 entered no tenant reads NOTHING, where a constant-true fallback would hand it every tenant's
-rows. The write cannot answer that way (every value it could stamp is somebody's), so
-`TenantStamp` refuses the save. Work that must touch a tenant's rows enters one
+rows. The write cannot answer that way: every value an insert could stamp is somebody's, and
+an update or a delete carries no tenant filter, so with no tenant to judge it by it would reach
+any tenant's row by its id, with only the policy below — warn-only unless
+`RequireRowSecurity` — behind it. So `TenantStamp` refuses the save, an insert, an update and a
+delete alike, naming the entity; an `IInstallScoped` entity saves under any scope. Work that must touch a tenant's rows enters one
 (`ResolvedTenancyProvider.Enter`), and **which** tenants it enters is the runner's answer, not
 each job's (Background jobs, below).
 

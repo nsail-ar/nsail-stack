@@ -54,6 +54,48 @@ public class SvgSanitizerTests
         Assert.DoesNotContain("<style", clean, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("<path d=\"M0 0\" fill=\"url(#a), url(https://x.test/p)\"/>")]
+    [InlineData("<path d=\"M0 0\" fill=\"url( '#a'), url( 'https://x.test/p')\"/>")]
+    [InlineData("<path d=\"M0 0\" fill=\"image-set('https://x.test/p' 1x)\"/>")]
+    [InlineData("<path d=\"M0 0\" fill=\"-webkit-image-set(url(#a) 1x, 'https://x.test/p' 2x)\"/>")]
+    [InlineData("<path d=\"M0 0\" mask=\"image('https://x.test/p')\"/>")]
+    [InlineData("<path d=\"M0 0\" fill=\"u\\72l(https://x.test/p)\"/>")]
+    [InlineData("<path d=\"M0 0\" fill=\"\\75 rl(https://x.test/p)\"/>")]
+    [InlineData("<path d=\"M0 0\" fill=\"url(#a) \\68ttps://x.test/p\"/>")]
+    [InlineData("<path d=\"M0 0\" fill=\"u&#x72;l(https://x.test/p)\"/>")]
+    public void AnOutsideReferenceSurvivesInNoForm(string markup)
+    {
+        var clean = SvgSanitizer.Sanitize(markup);
+
+        Assert.False(SvgSanitizer.IsClean(markup));
+        Assert.DoesNotContain("x.test", clean, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("<path", clean, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LocalPaintsAndColorFunctions_AreKept()
+    {
+        var markup = "<g><path d=\"M0 0\" fill=\"url(#a)\" stroke=\"url( '#b' )\" clip-path=\"url(#c)\" mask=\"url(#d)\"/><path d=\"M0 0\" fill=\"rgb(1 2 3)\" stroke=\"var(--ns-ink)\" aria-label=\"Total(ARS) \\ x\"/></g>";
+
+        Assert.True(SvgSanitizer.IsClean(markup));
+        Assert.Equal(markup.Replace("/>", "></path>", StringComparison.Ordinal), SvgSanitizer.Sanitize(markup));
+    }
+
+    [Theory]
+    [InlineData("calc(var(--x))")]
+    [InlineData("translate(calc(50% - 10px))")]
+    [InlineData("rgb(calc(255*0.5) 0 0)")]
+    [InlineData("min(calc(1px), 2px)")]
+    [InlineData("calc(url(#a))")]
+    public void ACallNestedFirstIsKept(string value)
+    {
+        var markup = $"<path d=\"M0 0\" fill=\"{value}\"></path>";
+
+        Assert.True(SvgSanitizer.IsClean(markup));
+        Assert.Equal(markup, SvgSanitizer.Sanitize(markup));
+    }
+
     [Fact]
     public void PlainPaths_AreKept()
     {
