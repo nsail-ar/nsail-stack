@@ -151,6 +151,34 @@ public sealed class MessageSpanTests
         Assert.Equal(typeof(InvalidOperationException).FullName, span.GetTagItem(MessageSpan.FailureTag));
     }
 
+    [Fact]
+    public async Task A_commit_that_fails_fails_the_operation_and_not_what_it_sent_inside()
+    {
+        using var recorder = new SpanRecorder();
+
+        var outer = new CreatePatientHandler();
+
+        using var app = Harness.Host(credentialed: false, services =>
+        {
+            services.AddSingleton<IHandler<CreatePatient, Guid>>(outer);
+            services.AddSingleton<IHandler<ArchivePatient>>(new ArchivePatientHandler());
+            services.AddScoped<IUnitOfWork, BrokenCommit>();
+        });
+
+        await using var scope = app.Services.CreateAsyncScope();
+
+        var mediator = Harness.Mediator(scope.ServiceProvider);
+
+        outer.Nested = () => mediator.Send(new ArchivePatient(Guid.NewGuid()));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            mediator.Send(new CreatePatient("Juan Perez", "20123456789", string.Empty)));
+
+        Assert.Equal(2, recorder.Stopped.Count);
+        Assert.Equal(MessageSpan.Failed, recorder.Stopped.Single(span => span.DisplayName.EndsWith("CreatePatient")).GetTagItem(MessageSpan.OutcomeTag));
+        Assert.Equal(MessageSpan.Succeeded, recorder.Stopped.Single(span => span.DisplayName.EndsWith("ArchivePatient")).GetTagItem(MessageSpan.OutcomeTag));
+    }
+
     sealed class UnavailablePatientHandler : IHandler<RefusedPatient>
     {
         public Task Handle(RefusedPatient message, CancellationToken cancellationToken)

@@ -29,6 +29,8 @@ public static class MessageSpan
     /// (<see cref="IFailureLog"/>), and without it that question has no answer.</summary>
     public const string UserTag = "nsail.user";
 
+    const string WatchedKey = "nsail.watched";
+
     /// <summary>Which rule refused, as the KEY its own sentence lives at — the first issue's
     /// code, narrowed by its source where it has one, which are StringManager's own two keys
     /// for a refusal joined into one tag. <see cref="ProblemTag"/> cannot answer this: every
@@ -81,6 +83,22 @@ public static class MessageSpan
             activity?.SetTag(UserTag, user.ToString());
         }
 
+        // Claimed here, before the handler can publish or send anything of its own, so the span
+        // that holds the watch is the outermost send's and no other's.
+        if (activity is not null
+            && CommitWatch.TryWatch(commitFailure =>
+            {
+                if (commitFailure is not null)
+                {
+                    Fail(activity, commitFailure, CancellationToken.None);
+                }
+
+                activity.Dispose();
+            }))
+        {
+            activity.SetCustomProperty(WatchedKey, true);
+        }
+
         return activity;
     }
 
@@ -99,17 +117,8 @@ public static class MessageSpan
             return;
         }
 
-        var watched = CommitWatch.TryWatch(commitFailure =>
-        {
-            if (commitFailure is not null)
-            {
-                Fail(activity, commitFailure, CancellationToken.None);
-            }
-
-            activity.Dispose();
-        });
-
-        if (!watched)
+        // A watched span is ended by the COMMIT's settling, not here.
+        if (activity.GetCustomProperty(WatchedKey) is not true)
         {
             activity.Dispose();
         }

@@ -245,7 +245,7 @@ The boundaries, each deliberate:
   `AfterCommit` registration, drained only by the attempt that commits. A failure no store
   claims reaches the caller at once. Pinned by `AmbientUnitOfWorkTests` and
   `PostgresRestartTests` (`NSail.Background.Tests`, Postgres).
-- **There is otherwise no escape hatch** — no ambient to inspect, no way to suppress it. A
+- **There is otherwise no escape hatch** — no ambient to inspect, no way to suppress it (`CommitWatch`, the span's own view of the commit, is internal). A
   fact that does not belong to the operation, and is not a send, is written through a **scope of
   its own** (`CreateAsyncScope` — own `DbContext` used directly, own connection, committed where
   written). The bar: the write is about something the operation did not do and cannot undo.

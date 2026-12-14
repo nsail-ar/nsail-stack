@@ -15,7 +15,8 @@ namespace NSail.Messaging.Runtime.UnitOfWork;
 // The ambient travels by AsyncLocal because that is the only channel a handler cannot forget to
 // pass: composing handlers send exactly as they did, and the cure lives once, here.
 //
-// It is deliberately not reachable from a handler: there is no ambient to inspect. A handler may
+// It is deliberately not reachable from a handler: there is no ambient to inspect (CommitWatch,
+// the span's own view of the COMMIT, is internal). A handler may
 // say two things about it. AfterCommit — work that must not race the rows this operation has not
 // committed yet, run strictly after the commit and never at all after a rollback. And
 // Mediator.SendApart — a send that is an operation of its own, for a batch whose items are
@@ -192,6 +193,7 @@ static class AmbientUnitOfWork
         readonly IUnitOfWork[] _stores;
         readonly HashSet<int> _active = [];
         readonly object _gate = new();
+        Action<Exception?>? _watcher;
 
         public Unit(IServiceProvider services)
         {
@@ -200,8 +202,6 @@ static class AmbientUnitOfWork
         }
 
         public IServiceProvider Services { get; }
-
-        Action<Exception?>? _watcher;
 
         public bool TryWatch(Action<Exception?> settle)
         {

@@ -205,9 +205,10 @@ because a meter nobody emits on costs a subscription and nothing else, while nam
 and *before* it, so it is the outermost link of `SendPipeline`'s chain and a refusal falls
 inside the span. Its name is `{Area}.{Feature}.{Object}` — the permissions rendering, not
 `MetadataProvider.KeyFor`, which drops Feature. **It does not wrap the unit of work**:
-interceptors are built from the scope `IAmbientSender.Run` opens, so the transaction's
-`COMMIT` closes after the span does. Moving that boundary means moving the span out to
-`SendPipeline.Execute` — a decision, not a fix. `PublishPipeline` reads the same
+interceptors are built from the scope `IAmbientSender.Run` opens, so the span is not the
+transaction. The one exception is the outermost in-process send: its span claims the commit
+watch when it opens (the first span of a unit gets it, so an event the handler publishes never
+does) and stays open until the `COMMIT` settles, which tags a failed commit `failed`. `PublishPipeline` reads the same
 interceptors, so a publish is a span for free.
 
 **The destination is configuration; the credential is not.**
@@ -268,7 +269,7 @@ Area `Optical`), `service.namespace` = `nsail`, `deployment.environment`, `nsail
 is not judged here: the column that holds one declares it, and the model carries the
 declaration to the schema (data.md § Provider). This is shape, not
 discipline. NSail's own span never reads a message's members: it carries `nsail.outcome`
-(`ok`/`refused`/`failed`/`cancelled` — a problem with status 5xx is `failed`, not `refused`; a failed COMMIT of the outermost send fails its span, which stays open until the commit settles; a client abort is not a failure and sets no Error status), `nsail.user` (who asked), and, to say how it ended,
+(`ok`/`refused`/`failed`/`cancelled`: a 5xx problem is `failed`, not `refused`; a failed COMMIT fails the outermost send's span; a client abort is not a failure and sets no Error status), `nsail.user` (who asked), and, to say how it ended,
 `nsail.problem` on a refusal — the Problem's **Code**, never its Title — plus `nsail.rule`,
 the key that refusal's own sentence lives at, or `nsail.failure` on a crash, the exception's
 type. **`nsail.rule` exists because the code cannot tell two rules apart**: every rule of the
