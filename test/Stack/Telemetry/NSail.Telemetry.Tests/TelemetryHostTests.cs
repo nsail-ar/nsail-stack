@@ -3,8 +3,12 @@
 
 using System.Diagnostics.Metrics;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using NSail.Background;
+using NSail.BaseServices.WebApi;
 using NSail.Configuration;
 using NSail.Consulting.Patients;
 using NSail.Data;
@@ -39,6 +43,79 @@ public sealed class TelemetryHostTests
         Assert.Equal(Harness.Endpoint, options.Endpoint);
         Assert.Equal(Harness.Credential, options.Authorization);
         Assert.NotNull(app.Services.GetService<TracerProvider>());
+    }
+
+    [Fact]
+    public void Half_a_credential_refuses_to_start_outside_Development()
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
+
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Telemetry:Endpoint"] = Harness.Endpoint,
+        });
+
+        var refusal = Assert.Throws<InvalidOperationException>(() => builder.AddBaseWebApi());
+
+        Assert.Contains("half configured", refusal.Message);
+    }
+
+    [Fact]
+    public async Task Half_a_credential_in_Development_starts_and_warns()
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+        var lines = new LineSink();
+
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Telemetry:Authorization"] = Harness.Credential,
+        });
+
+        builder.AddBaseWebApi();
+        builder.Logging.AddProvider(lines);
+
+        await using var app = builder.Build();
+
+        await app.StartAsync();
+        await app.StopAsync();
+
+        Assert.Contains(lines.Warnings, line => line.Contains("Telemetry:Endpoint"));
+    }
+
+    sealed class LineSink : ILoggerProvider, ILogger
+    {
+        public List<string> Warnings { get; } = [];
+
+        public ILogger CreateLogger(string categoryName)
+        {
+            return this;
+        }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+        {
+            return null;
+        }
+
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                lock (Warnings)
+                {
+                    Warnings.Add(formatter(state, exception));
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     // The credential is plain configuration: the environment's Telemetry__Authorization reaches

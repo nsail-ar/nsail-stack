@@ -3,6 +3,7 @@
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NSail.Background;
@@ -64,10 +65,27 @@ public static class Setup
             builder.Services.AddHttpClient<IFailureLog, OpenObserveFailureLog>();
         }
 
+        // A cell that names a collector and no key (or the reverse) would boot healthy and
+        // send nothing: outside Development it does not boot, since a cell without telemetry
+        // is not up; in Development it says so once the host has a logger.
+        if (options.IsHalf)
+        {
+            if (!builder.Environment.IsDevelopment())
+            {
+                throw new InvalidOperationException(
+                    "Telemetry is half configured: exactly one of Telemetry:Endpoint and Telemetry:Authorization is set. Set both, or neither to run without telemetry.");
+            }
+
+            builder.Services.AddHostedService<HalfCredentialWarning>();
+        }
+
         if (!options.IsInForce)
         {
             return;
         }
+
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddHostedService<ExporterWatch>();
 
         var resource = Describe(builder, options);
 
@@ -90,6 +108,10 @@ public static class Setup
 
                 tracing.AddSource(MessageSpan.SourceName);
                 tracing.AddSource(_blazor);
+
+                // The names composition passed are meters; a module that also traces (the
+                // queue's delivery span) declares one constant for both.
+                tracing.AddSource(meters);
                 tracing.AddAspNetCoreInstrumentation();
                 tracing.AddHttpClientInstrumentation();
 

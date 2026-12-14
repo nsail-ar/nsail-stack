@@ -250,6 +250,16 @@ The live values are the operations ledger's (nsail-ops `providers/grafana.md`).
   nothing but ingest (the store's ingestion passcode, which cannot search). A repository's
   appsettings never holds either, and the read credential (`SearchAuthorization`) never ships in
   an image: it reads the store back.
+- **Half a pair is a refusal, not a silence.** Exactly one of `Endpoint` and `Authorization`
+  set means a cell that meant to export and cannot: outside Development `AddTelemetry` throws
+  and the host does not start (a cell without telemetry is not up); in Development a hosted
+  service logs a Warning naming the missing key. The exporter's own failures — a rejected key,
+  an unreachable collector — are OpenTelemetry's internal events, which nothing reads by
+  default; `ExporterWatch` carries them to `ILogger`, at most once a minute.
+- **A queued command keeps its trace.** `QueueSender` stores the sender's W3C `traceparent`
+  in the row's headers (`QueueMetrics.TraceParent`) and the drain's delivery span, an
+  `ActivitySource` named by `QueueMetrics.SourceName` (the meter's name, subscribed by the same
+  constant), is its child, so a dead letter is followed back to the request that queued it.
 - **With no credential nothing is collected and nothing is exported.** No exporter is
   registered, so the `ActivitySource` has no listener and costs a `HasListeners` check. A
   dev machine and CI are silent by having no credential, never by a branch. The Mediator
