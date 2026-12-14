@@ -103,7 +103,9 @@ public sealed class QueueSender<TMessage> : ISender<TMessage>, IAmbientSender
             }
         }
 
-        // Written last: the row's trace is the sender's own, never a header a caller passed.
+        // The row's trace is the sender's own, never a header a caller passed.
+        headers.Remove(QueueMetrics.TraceParent);
+
         if (Activity.Current is { IdFormat: ActivityIdFormat.W3C } current)
         {
             headers[QueueMetrics.TraceParent] = current.Id!;

@@ -48,7 +48,7 @@ public sealed class TelemetryHostTests
     [Fact]
     public void Half_a_credential_refuses_to_start_outside_Development()
     {
-        var builder = WebApplication.CreateBuilder();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
 
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {

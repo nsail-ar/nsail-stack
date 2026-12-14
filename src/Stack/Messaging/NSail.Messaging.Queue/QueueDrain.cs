@@ -124,7 +124,9 @@ public sealed class QueueDrain
         // The delivery continues the trace of the request that queued the row, as its child:
         // a dead letter is followed back to that request by its trace id. Null when nobody
         // listens, which is every host with no exporter.
-        using var activity = Trace(row);
+        var headers = Headers(row, out var traceparent);
+
+        using var activity = Trace(traceparent);
 
         try
         {
@@ -133,7 +135,7 @@ public sealed class QueueDrain
             // the scope the delivery itself opens (SessionProvider, the flowing session).
             _sessions.Session = Actor(row);
 
-            await consumer.Deliver(_services, row.Body, Headers(row), cancellationToken).ConfigureAwait(false);
+            await consumer.Deliver(_services, row.Body, headers, cancellationToken).ConfigureAwait(false);
 
             _db.Remove(row);
 
@@ -258,12 +260,11 @@ public sealed class QueueDrain
         };
     }
 
-    static Activity? Trace(QueuedMessage row)
+    static Activity? Trace(string? traceparent)
     {
         var parent = default(ActivityContext);
 
-        if (Headers(row) is { } headers
-            && headers.TryGetValue(QueueMetrics.TraceParent, out var traceparent))
+        if (traceparent is not null)
         {
             ActivityContext.TryParse(traceparent, null, out parent);
         }
@@ -271,14 +272,25 @@ public sealed class QueueDrain
         return _source.StartActivity("queue.deliver", ActivityKind.Consumer, parent);
     }
 
-    static IReadOnlyDictionary<string, string>? Headers(QueuedMessage row)
+    // The row's trace rides in the headers column but is not the caller's header: it is taken
+    // out, so a send that carried no headers delivers none.
+    static IReadOnlyDictionary<string, string>? Headers(QueuedMessage row, out string? traceparent)
     {
-        if (row.Headers is not { Length: > 0 } headers)
+        traceparent = null;
+
+        if (row.Headers is not { Length: > 0 } json)
         {
             return null;
         }
 
-        return JsonSerializer.Deserialize<Dictionary<string, string>>(headers, JsonOptions.Wire);
+        var headers = JsonSerializer.Deserialize<Dictionary<string, string>>(json, JsonOptions.Wire)!;
+
+        if (headers.Remove(QueueMetrics.TraceParent, out var trace))
+        {
+            traceparent = trace;
+        }
+
+        return headers.Count == 0 ? null : headers;
     }
 
     static string Truncate(string message)

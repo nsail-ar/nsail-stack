@@ -297,6 +297,10 @@ process over that database delivers it.
   `Postgres`, `RabbitMq`, `AmazonSqs`, `AzureServiceBus` — and refuses each by name at startup
   until the brokers' own story lands, so an install that reads as configured for one is told
   rather than quietly served the in-process queue.
+- **The row keeps the sender's trace.** The `traceparent` of the sending `Activity` is stored in
+  the headers column and the delivery span is its child; it is the sender's own and never a
+  header a caller passed, and it is taken out before delivery, so a send with no headers still
+  delivers `MessageContext` null.
 - **Tenant-scoped like any other entity.** The row takes its column, its filter and its
   tenant-leading index from the model pass, so each tenant's queue is its own: under
   `SingleDb` the cell's database with the tenant in the column, under `MultiDb` the tenant's

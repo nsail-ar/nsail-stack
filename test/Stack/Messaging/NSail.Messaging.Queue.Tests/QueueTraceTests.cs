@@ -63,6 +63,6 @@ public sealed class QueueTraceTests
 
         Assert.Equal(trace, delivery.TraceId);
         Assert.Equal(ActivityKind.Consumer, delivery.Kind);
-        Assert.NotEqual(request, delivery.SpanId);
+        Assert.Equal(request, delivery.ParentSpanId);
     }
 }
