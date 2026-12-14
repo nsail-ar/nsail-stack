@@ -42,7 +42,7 @@ public sealed class NsSplashTests : BunitContext
 
         foreach (var function in NSail.Icons.SvgSanitizer.AllowedFunctions)
         {
-            Assert.Contains("\"" + function + "\"", script, StringComparison.Ordinal);
+            Assert.Contains("\"" + function.ToLowerInvariant() + "\"", script, StringComparison.Ordinal);
         }
     }
 

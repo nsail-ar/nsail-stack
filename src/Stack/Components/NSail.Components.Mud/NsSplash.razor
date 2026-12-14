@@ -147,7 +147,7 @@
     const svgElements = new Set(@((MarkupString)ToJson(SvgSanitizer.AllowedElements)));
     const svgTextElements = new Set(@((MarkupString)ToJson(SvgSanitizer.AllowedTextElements)));
     const svgAttributes = new Set(@((MarkupString)ToJson(SvgSanitizer.AllowedAttributes)));
-    const svgFunctions = new Set(@((MarkupString)ToJson(SvgSanitizer.AllowedFunctions)).map(f => f.toLowerCase()));
+    const svgFunctions = new Set(@((MarkupString)ToJson(SvgSanitizer.AllowedFunctions)));
 
     function cleanSvg(source) {
         const doc = new DOMParser().parseFromString(source, "image/svg+xml");
