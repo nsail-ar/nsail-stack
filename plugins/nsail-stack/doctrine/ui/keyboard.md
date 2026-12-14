@@ -79,5 +79,5 @@ instead of the vendor, and measuring the pause from the moment the field finishe
 last letter (in a closed box the first letter renders the whole list before it is answered), the
 date-and-time and time boxes' structure, the vendor's own answer to a menu's keys (bUnit pins
 the house's: the face's Enter and a block's Esc and Tab, in `NsMenuTests`), dialogs and wizards,
-tabs. Each is the browser walk's or a bUnit case still to write; none is claimed by the tests
+tabs, and a picker typed into and followed straight by a chord (the blur-then-press in `activate`; the grid's Enter still presses the commit with the box focused). Each is the browser walk's or a bUnit case still to write; none is claimed by the tests
 above.
