@@ -43,7 +43,7 @@ public sealed class StorageSettingsTests
         var stored = (await _settings.Read<StorageSettings>()).Value;
 
         Assert.NotEqual(Secret, stored.SecretKey);
-        Assert.Equal(Secret, _keys.Unprotect(stored.SecretKey!));
+        Assert.Equal(Secret, _keys.Unprotect(stored.SecretKey!, "NSail.Storage.SecretKey"));
 
         var model = (await handler.Handle(new GetStorageSettings { Name = StorageNames.Default })).Value;
 

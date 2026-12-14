@@ -102,7 +102,9 @@ nobody wrote about a tenant reads as on, with no ceiling.
 **Helpers.** `PasswordHash.Hash` / `Verify` (PBKDF2-SHA256; `Verify(…, out needsRehash)` flags a
 hash under the current count, and one outside the floor and ceiling is refused),
 `KeyProtector(key or IEncryptionKeySource).Protect` / `Unprotect` (AES-GCM, a versioned payload with a per-payload salt; the
-earlier format still unseals), `Jwt` (base64url and token splitting, not a JWT library),
+earlier format still unseals; `Protect(value, purpose)` binds the value to the field it is stored in, so
+`Unprotect(value, purpose)` opens it under that purpose only and a value moved to another field fails as a tampered one,
+while a value sealed with no purpose opens under any), `Jwt` (base64url and token splitting, not a JWT library),
 `SafeReturnTo` (guards a return address before a redirect), `PrivateHost.Is(host)` (whether a
 host a setting names points at loopback, private, link-local, CGNAT, unspecified or multicast
 space, literally or by what it resolves to, or is empty, `localhost`, `*.localhost`, `*.local`,
