@@ -4,6 +4,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.FileProviders;
+using NSail.Harness.Api;
 using NSail.Harness.Lanes;
 using NSail.Telemetry;
 using OpenTelemetry.Metrics;
