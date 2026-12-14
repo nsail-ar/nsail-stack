@@ -129,8 +129,9 @@ public class StorageTestHandler : IHandler<TestStorageTarget>
         }
     }
 
-    // An unanchored rule carries "RuleViolation" as its code and the rule as its source
-    // (BusinessProblem.RuleViolation); an anchored one carries the rule as its code.
+    // A 5xx is the system's own problem, never worded for a person. An unanchored rule carries
+    // "RuleViolation" as its code and the rule as its source (BusinessProblem.RuleViolation); an
+    // anchored one carries the rule as its code.
     static bool IsWordedHere(BusinessException refusal)
     {
         return refusal.Status is not >= 500 && refusal.Issues.Count > 0 && refusal.Issues.All(issue => issue.Code != "RuleViolation"

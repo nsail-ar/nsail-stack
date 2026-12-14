@@ -267,6 +267,32 @@ public sealed class StorageSettingsTests
         Assert.Contains(_log.Entries, entry => entry.Contains("405", StringComparison.Ordinal) && entry.Contains(Body, StringComparison.Ordinal));
     }
 
+    // A store's 5xx is an outage and carries no remote words, but the probe still answers the
+    // fixed message and the log keeps what the problem says.
+    [Fact]
+    public async Task AnswersAStoresOutageWithTheFixedMessage()
+    {
+        await _settings.Save(new StorageSettings
+        {
+            Provider = S3StorageProvider.ProviderType,
+            Endpoint = "https://example.com",
+            Container = "bucket",
+            AccessKey = "an-access-key",
+            SecretKey = _keys.Protect(Secret),
+        }, 1);
+
+        var down = new S3StorageProvider(new Refusing(HttpStatusCode.ServiceUnavailable, "<Error><Code>SlowDown</Code></Error>"));
+
+        var error = await Assert.ThrowsAsync<BusinessException>(
+            () => Test(services => services.AddSingleton<IStorageProvider>(down)).Handle(new TestStorageTarget { Name = StorageNames.Default }));
+
+        var issue = Assert.Single(error.Issues);
+
+        Assert.Equal("StorageTestFailed", issue.Source);
+        Assert.Equal(Failed, issue.Message);
+        Assert.Contains(_log.Entries, entry => entry.Contains("not available", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AnswersGitsRefusalWithTheFixedMessageAndLogsGitsText()
     {

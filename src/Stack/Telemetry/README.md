@@ -73,9 +73,11 @@ and any meter names passed to `AddTelemetry`. `AddBaseWebApi` passes `TenantPoli
 
 **The message span.** `TelemetryInterceptor<>` registers open-generic and wraps every send as a
 span named `{Area}.{Feature}.{Object}` (source `NSail.Messaging`), registered whatever the
-configuration. It carries only `nsail.outcome` (`ok`, `refused`, `failed`, `cancelled` when the caller's token was cancelled, which sets no Error status), `nsail.user`, and on a
-refusal `nsail.problem` (the Problem's code) and `nsail.rule`, or on a crash `nsail.failure` (the
-exception type). It never reads a message's members.
+configuration. It carries only `nsail.outcome` (`ok`, `refused`, `failed`, `cancelled` when the caller's token
+was cancelled, which sets no Error status), `nsail.user`, and, by how it ended, `nsail.problem` (the
+Problem's code) and `nsail.rule` on any problem, or `nsail.failure` (the exception type) on a crash.
+A problem of status 500 or more is `failed`, not `refused`. The outermost send's span stays open until
+the unit of work's COMMIT settles, and a failed COMMIT fails it. It never reads a message's members.
 
 **Scrubbing.**
 

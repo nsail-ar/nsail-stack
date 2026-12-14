@@ -179,37 +179,6 @@ public sealed class MessageSpanTests
         Assert.Equal(MessageSpan.Succeeded, recorder.Stopped.Single(span => span.DisplayName.EndsWith("ArchivePatient")).GetTagItem(MessageSpan.OutcomeTag));
     }
 
-    sealed class UnavailablePatientHandler : IHandler<RefusedPatient>
-    {
-        public Task Handle(RefusedPatient message, CancellationToken cancellationToken)
-        {
-            throw new BusinessException(ExternalProblem.ServiceUnavailable("storage"));
-        }
-    }
-
-    sealed class BrokenCommit : IUnitOfWork
-    {
-        public Task Begin(CancellationToken cancellationToken)
-        {
-            return Task.CompletedTask;
-        }
-
-        public Task Commit()
-        {
-            throw new InvalidOperationException("the commit was lost");
-        }
-
-        public Task Rollback()
-        {
-            return Task.CompletedTask;
-        }
-
-        public TimeSpan? RetryAfter(Exception failure, int attempt)
-        {
-            return null;
-        }
-    }
-
     [Fact]
     public async Task A_crash_is_the_exceptions_type_and_no_code()
     {
@@ -356,5 +325,36 @@ public sealed class MessageSpanTests
         using var opened = MessageSpan.Start(new MetadataProvider(), typeof(CreatePatient), null);
 
         Assert.NotNull(opened);
+    }
+
+    sealed class UnavailablePatientHandler : IHandler<RefusedPatient>
+    {
+        public Task Handle(RefusedPatient message, CancellationToken cancellationToken)
+        {
+            throw new BusinessException(ExternalProblem.ServiceUnavailable("storage"));
+        }
+    }
+
+    sealed class BrokenCommit : IUnitOfWork
+    {
+        public Task Begin(CancellationToken cancellationToken)
+        {
+            return Task.CompletedTask;
+        }
+
+        public Task Commit()
+        {
+            throw new InvalidOperationException("the commit was lost");
+        }
+
+        public Task Rollback()
+        {
+            return Task.CompletedTask;
+        }
+
+        public TimeSpan? RetryAfter(Exception failure, int attempt)
+        {
+            return null;
+        }
     }
 }

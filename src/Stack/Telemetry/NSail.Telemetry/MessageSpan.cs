@@ -29,7 +29,7 @@ public static class MessageSpan
     /// (<see cref="IFailureLog"/>), and without it that question has no answer.</summary>
     public const string UserTag = "nsail.user";
 
-    const string WatchedKey = "nsail.watched";
+    const string WatchedKey = "commit-watched";
 
     /// <summary>Which rule refused, as the KEY its own sentence lives at — the first issue's
     /// code, narrowed by its source where it has one, which are StringManager's own two keys
