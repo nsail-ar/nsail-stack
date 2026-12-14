@@ -9,16 +9,17 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using NSail.Messaging;
+using NSail.Messaging.Annotations;
+using NSail.Messaging.WebApi;
 
 namespace NSail.BaseServices.WebApi.Tests;
 
 /// <summary>A body the caller broke is the caller's: 400 <c>InvalidModel</c>, never 500
-/// <c>Unknown</c>. Through the real pipeline, with a body bound the way a generated endpoint
-/// binds its message.</summary>
+/// <c>Unknown</c>. Through the real pipeline, on a message the throttle partitions by a body
+/// member, so the throttle reads the broken string before the binder does.</summary>
 public sealed class MalformedBodyTests
 {
-    const string Path = "/api/probe/sign-in";
-
     [Theory]
     [InlineData(new byte[] { (byte)'{', (byte)'"', (byte)'n', (byte)'a', (byte)'m', (byte)'e', (byte)'"', (byte)':', (byte)'"', 0xC3, 0x28, (byte)'"', (byte)'}' })]
     [InlineData(new byte[] { (byte)'{', (byte)'"', (byte)'n', (byte)'a', (byte)'m', (byte)'e', (byte)'"', (byte)':' })]
@@ -34,7 +35,8 @@ public sealed class MalformedBodyTests
         await using var app = builder.Build();
 
         app.UseBaseWebApi();
-        app.MapPost(Path, (SignInProbe message) => Results.Ok(message.Name));
+        app.MapPost(SignInProbe.Path, (SignInProbe message) => Results.Ok(message.Name))
+           .WithMetadata(new MessageEndpointMetadata(typeof(SignInProbe)));
 
         await app.StartAsync();
 
@@ -43,7 +45,7 @@ public sealed class MalformedBodyTests
 
         content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
 
-        using var response = await client.PostAsync(new Uri($"https://localhost{Path}"), content);
+        using var response = await client.PostAsync(new Uri($"https://localhost/{SignInProbe.Path}"), content);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -53,7 +55,11 @@ public sealed class MalformedBodyTests
     }
 }
 
-public sealed class SignInProbe
+[Http(Method.Post, SignInProbe.Path)]
+[Throttled(10, Identity = nameof(Name))]
+public sealed class SignInProbe : IMessage
 {
+    public const string Path = "api/probe/sign-in";
+
     public string? Name { get; set; }
 }
