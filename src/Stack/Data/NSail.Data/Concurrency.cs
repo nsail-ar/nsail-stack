@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using NSail.Problems;
@@ -30,6 +31,35 @@ static class Concurrency
         return BusinessProblem.Conflict(
             entry.Metadata.ClrType,
             await ReadModifiedAt(entry, cancellationToken).ConfigureAwait(false));
+    }
+
+    // The entity is the failing entry's, else the table the driver names; the value is the key
+    // the driver reports ("Key (Code)=(A-1) already exists."). Both are read by reflection for
+    // the reason ConcurrentNumbering is: the Stack stays provider-agnostic.
+    public static Problem DescribeDuplicate(DbUpdateException exception)
+    {
+        var inner = exception.InnerException;
+        var detail = Read(inner, "Detail");
+        var value = detail is null ? null : Regex.Match(detail, @"=\((.*)\) already exists").Groups[1].Value;
+
+        if (string.IsNullOrEmpty(value))
+        {
+            value = Read(inner, "ConstraintName") ?? "?";
+        }
+
+        var entry = exception.Entries.Count > 0 ? exception.Entries[0] : null;
+
+        if (entry is not null)
+        {
+            return BusinessProblem.AlreadyExists(entry.Metadata.ClrType, value);
+        }
+
+        return BusinessProblem.AlreadyExists(Read(inner, "TableName") ?? "Common.Resource", value);
+    }
+
+    static string? Read(Exception? exception, string property)
+    {
+        return exception?.GetType().GetProperty(property)?.GetValue(exception) as string;
     }
 
     // Read inside the send's own transaction, which is still usable: a version mismatch is not
