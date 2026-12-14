@@ -414,7 +414,8 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   presentation attributes. Scripts, event handlers, `style`, `<image>`, `<a>`, `<foreignObject>`,
   non-fragment `href` (`xlink:href` included) are dropped, and so is an attribute value that calls a CSS
   function off `SvgSanitizer.AllowedFunctions` (`image-set` and every other one that can fetch), a `url()` that is not a
-  `#fragment`, or a CSS escape (`u\72l`), which could spell either. An «Internal CSS» logo keeps its geometry and loses
+  `#fragment`, or a CSS escape (`u\72l`), which could spell either. `aria-label` is text, never
+  read as CSS, so it is exempt: `Total(ARS)` stays. An «Internal CSS» logo keeps its geometry and loses
   its fills. A file with nothing drawable left falls back to the `<img>`
   branch, which cannot execute in the app's origin. The splash applies the same lists, injected
   from the sanitizer, because C# cannot run before boot.

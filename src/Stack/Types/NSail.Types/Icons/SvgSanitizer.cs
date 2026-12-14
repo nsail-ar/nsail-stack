@@ -9,8 +9,10 @@ namespace NSail.Icons;
 /// <summary>The one allowlist an SVG passes through before it reaches the DOM: a Glyph, a
 /// fetched logo (NsRemoteImage) and the splash mark all draw through it. Only drawing
 /// elements and presentation attributes survive; scripts, event handlers, styles, external
-/// references (<c>image</c>, <c>a</c>, <c>foreignObject</c>, non-fragment <c>href</c>) and
-/// anything that is not well-formed XML are dropped, and markup with nothing left is empty.</summary>
+/// references (<c>image</c>, <c>a</c>, <c>foreignObject</c>, non-fragment <c>href</c>), an
+/// attribute value that calls a function off <see cref="AllowedFunctions"/>, a non-fragment
+/// <c>url()</c> or a CSS escape (<c>aria-label</c> is text and exempt), and anything that is
+/// not well-formed XML are dropped; markup with nothing left is empty.</summary>
 public static class SvgSanitizer
 {
     const string WrapperName = "svg";
