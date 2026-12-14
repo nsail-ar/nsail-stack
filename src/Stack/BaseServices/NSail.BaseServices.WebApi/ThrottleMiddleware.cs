@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using NSail.Data;
@@ -202,7 +203,10 @@ public sealed class ThrottleMiddleware : IMiddleware, IDisposable
 
             return found;
         }
-        catch (Exception exception) when (exception is JsonException or IOException or InvalidDataException)
+        // A string that is not UTF-8 fails only when it is read, and as InvalidOperationException:
+        // the body is the caller's, so the binder answers it.
+        catch (Exception exception) when (exception is JsonException or IOException or InvalidDataException
+            or InvalidOperationException { InnerException: DecoderFallbackException })
         {
             return null;
         }
