@@ -185,7 +185,7 @@ public class AnalyzeJobRunTests : IDisposable
 
         Assert.DoesNotContain(Labels.Ruling, board.Cards[1].Labels);
         Assert.DoesNotContain(Labels.Screened, board.Cards[1].Labels);
-        Assert.Equal("Claim, Done, Readers.", Assert.Single(board.Cards[1].Comments).Body);
+        Assert.StartsWith("Claim, Done, Readers.", Assert.Single(board.Cards[1].Comments).Body);
     }
 
     [Fact]
@@ -348,7 +348,8 @@ public class AnalyzeJobRunTests : IDisposable
         var first = board.Cards[100];
         Assert.Equal("The library part", first.Title);
         Assert.Equal(Stages.Ready, first.Stage);
-        Assert.Equal("Claim, Done, Readers.", Assert.Single(first.Comments).Body);
+        Assert.StartsWith("Claim, Done, Readers.", Assert.Single(first.Comments).Body);
+        Assert.Contains("— Timo", first.Comments[0].Body);
         Assert.Equal(new HashSet<string> { "area:shop", Labels.NoWalk }, first.Labels);
         var second = board.Cards[101];
         Assert.Equal("Use the seam. Blocked by #100.", second.Body);
@@ -356,7 +357,7 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Equal([100], second.Blockers);
         Assert.Contains(Labels.Blocked, second.Labels);
         Assert.Contains("area:shop", second.Labels);
-        Assert.Equal("Claim, Done, Readers.", board.Cards[1].Comments[0].Body);
+        Assert.StartsWith("Claim, Done, Readers.", board.Cards[1].Comments[0].Body);
         Assert.Contains("#100, #101", board.Cards[1].Comments[1].Body);
     }
 
@@ -497,7 +498,7 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains(Labels.Blocked, story.Labels);
         Assert.Contains("test:big", story.Labels);
         Assert.DoesNotContain("area:framework", story.Labels);
-        Assert.Equal("Claim, Done, Readers.", story.Comments[0].Body);
+        Assert.StartsWith("Claim, Done, Readers.", story.Comments[0].Body);
         Assert.Contains("#100", story.Comments[^1].Body);
         Assert.Contains(Markers.Elsewhere, story.Comments[^1].Body);
     }

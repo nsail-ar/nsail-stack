@@ -68,7 +68,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             Directory.CreateDirectory(outDir);
             await File.WriteAllTextAsync(Path.Combine(outDir, "original.md"), $"{StoryDossier.Heading(ctx.Names.Ref(n), title, labels, body)}\n\n{StoryDossier.Filed(body, labels)}", ct);
             var dossier = new StoryDossier(ctx, history);
-            await File.WriteAllTextAsync(Path.Combine(outDir, "thread.md"), StoryDossier.Thread(await board.Comments(n, ct), await dossier.Trusted(ct)), ct);
+            await File.WriteAllTextAsync(Path.Combine(outDir, "thread.md"), StoryDossier.Thread(await board.Comments(n, ct), await dossier.Trusted(ct), dossier.Reading()), ct);
             await File.WriteAllTextAsync(Path.Combine(outDir, "labels-known.txt"), string.Join(' ', await KnownLabels(ct)), ct);
             if (Elsewhere.Count > 0) await File.WriteAllLinesAsync(Path.Combine(outDir, "repositories.txt"), Elsewhere.Select(r => $"{r.Label} {r.Name}"), ct);
             if (stalled) await File.WriteAllTextAsync(Path.Combine(outDir, "stalled.txt"), "stalled", ct);
@@ -146,7 +146,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 posted = $"{ruled}\n\n{comment}";
                 if (Seat.RuledLabel is { } ruledLabel) await board.AddLabels(n, ruledLabel);
             }
-            await board.Comment(n, posted);
+            await board.Comment(n, JobContext.Stamped(posted, Seat));
         }
 
         switch (verdict)
@@ -342,7 +342,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 var story = await board.CreateStory(part.Title, body, [.. inherited.Union(SeatOutput.AllowedLabels(part.Labels, known))], ct);
                 filed.Add(story);
                 if (child) await board.AddChild(n, story, ct);
-                if (shaped) await board.Comment(story, refinery);
+                if (shaped) await board.Comment(story, JobContext.Stamped(refinery, Seat));
                 var waits = await WrittenBlockers.Link(board, story, $"{body}\n{refinery}", ctx.Names.Key, ct, ctx.Repos);
                 if (waits.Count == 0 && shaped) await Hold(story, part.Protected, ct);
                 await board.SetStage(story, waits.Count > 0 ? Stages.Backlog : shaped ? Stages.Ready : Stages.Analyze, ct);

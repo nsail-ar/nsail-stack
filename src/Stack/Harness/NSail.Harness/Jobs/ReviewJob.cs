@@ -171,7 +171,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var moved = behind is null && kind == "clean" && Step.Worker.Merge && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
         moved ??= behind is { } b ? $"#{b}" : null;
         // The marker counts rounds; the body is what people read.
-        var body = ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd() + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || moved is not null) ? "approved" : kind, sha);
+        var body = JobContext.Stamped(ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd(), Seat) + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || moved is not null) ? "approved" : kind, sha);
         await Repo.Comment(prNumber, body);
 
         // What a narrow read saw out of its scope stays in that comment, on the record: it is not
