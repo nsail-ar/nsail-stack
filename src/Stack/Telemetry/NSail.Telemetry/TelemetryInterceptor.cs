@@ -38,7 +38,7 @@ public sealed class TelemetryInterceptor<TMessage> : IInterceptor<TMessage>
     {
         ArgumentNullException.ThrowIfNull(next);
 
-        using var activity = MessageSpan.Start(_metadata, typeof(TMessage), _sessions?.Session.UserId);
+        var activity = MessageSpan.Start(_metadata, typeof(TMessage), _sessions?.Session.UserId);
 
         try
         {
@@ -47,10 +47,12 @@ public sealed class TelemetryInterceptor<TMessage> : IInterceptor<TMessage>
         catch (Exception exception)
         {
             MessageSpan.Fail(activity, exception, cancellationToken);
+            activity?.Dispose();
             throw;
         }
 
         MessageSpan.Succeed(activity);
+        MessageSpan.Close(activity);
     }
 }
 
@@ -73,7 +75,7 @@ public sealed class TelemetryInterceptor<TMessage, TResult> : IInterceptor<TMess
     {
         ArgumentNullException.ThrowIfNull(next);
 
-        using var activity = MessageSpan.Start(_metadata, typeof(TMessage), _sessions?.Session.UserId);
+        var activity = MessageSpan.Start(_metadata, typeof(TMessage), _sessions?.Session.UserId);
         TResult result;
 
         try
@@ -83,10 +85,12 @@ public sealed class TelemetryInterceptor<TMessage, TResult> : IInterceptor<TMess
         catch (Exception exception)
         {
             MessageSpan.Fail(activity, exception, cancellationToken);
+            activity?.Dispose();
             throw;
         }
 
         MessageSpan.Succeed(activity);
+        MessageSpan.Close(activity);
 
         return result;
     }

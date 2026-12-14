@@ -215,6 +215,25 @@ public sealed class S3TransportTests
         Assert.Contains(refusal.Issues, issue => issue.Message.Contains("NoSuchBucket", StringComparison.Ordinal));
     }
 
+    // A store that is down is an outage, not a rule the caller broke: it must not read as a 422.
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, 503)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, 503)]
+    [InlineData(HttpStatusCode.GatewayTimeout, 504)]
+    public async Task AServerErrorIsAnOutageAndNotARefusal(HttpStatusCode answer, int status)
+    {
+        var transport = new Transport(_ => new HttpResponseMessage(answer)
+        {
+            Content = new StringContent("<Error><Code>SlowDown</Code><Message>Reduce your request rate</Message></Error>"),
+        });
+
+        var failure = await Assert.ThrowsAsync<BusinessException>(
+            () => Provider(transport).List(Target("https://store.example.com"), null));
+
+        Assert.Equal(status, failure.Status);
+        Assert.DoesNotContain(failure.Issues, issue => issue.Code == "StorageRefused");
+    }
+
     // The registration, not the wire, but the same failure it prevents: HttpClient's 100-second
     // default covers the whole body, so it decides how large an object may be just as surely as
     // the 5 GiB cap does. Held only by a comment, it walks back on the next edit with the suite

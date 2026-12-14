@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Diagnostics;
+using NSail.Messaging.Runtime.UnitOfWork;
 using NSail.Metadata;
 using NSail.Problems;
 
@@ -88,6 +89,32 @@ public static class MessageSpan
         activity?.SetTag(OutcomeTag, Succeeded);
     }
 
+    /// <summary>Ends the span of a send whose handler returned. The outermost send's span stays
+    /// open until its COMMIT settles, so a commit that fails is recorded on it; any other span
+    /// ends here.</summary>
+    public static void Close(Activity? activity)
+    {
+        if (activity is null)
+        {
+            return;
+        }
+
+        var watched = CommitWatch.TryWatch(commitFailure =>
+        {
+            if (commitFailure is not null)
+            {
+                Fail(activity, commitFailure, CancellationToken.None);
+            }
+
+            activity.Dispose();
+        });
+
+        if (!watched)
+        {
+            activity.Dispose();
+        }
+    }
+
     public static void Fail(Activity? activity, Exception exception, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(exception);
@@ -104,9 +131,11 @@ public static class MessageSpan
             return;
         }
 
+        // A problem of the system's own (a 5xx: an outage, a wiring bug) is a failure, not the
+        // user's refusal.
         var refusal = exception as BusinessException;
 
-        activity.SetTag(OutcomeTag, refusal is null ? Failed : Refused);
+        activity.SetTag(OutcomeTag, refusal is null or { Status: >= 500 } ? Failed : Refused);
 
         if (refusal is not null)
         {

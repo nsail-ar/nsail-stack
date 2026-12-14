@@ -18,6 +18,11 @@ public class HttpSenderTests
         {
         }
 
+        public Task Handle(HttpResponseMessage response)
+        {
+            return HandleError(response, CancellationToken.None);
+        }
+
         protected override string Name => "Directory";
 
         protected override HttpRequestMessage BuildMessage(Ping message)
@@ -48,5 +53,24 @@ public class HttpSenderTests
         Assert.Equal("ClientNotConfigured", exception.Code);
         Assert.Contains("Directory", exception.Issues[0].Message);
         Assert.Contains("Ping", exception.Issues[0].Message);
+    }
+
+    // A gateway's HTML page carries no Problem: the failure keeps the gateway's 5xx, so it is
+    // read as an outage and not as the user's refusal.
+    [Theory]
+    [InlineData(502)]
+    [InlineData(504)]
+    public async Task A_gateway_page_on_a_5xx_keeps_its_status(int status)
+    {
+        var sender = new PingSender(CreateFactory(), new MessageContextAccessor());
+
+        using var response = new HttpResponseMessage((System.Net.HttpStatusCode)status)
+        {
+            Content = new StringContent("<html>Bad gateway</html>"),
+        };
+
+        var exception = await Assert.ThrowsAsync<BusinessException>(() => sender.Handle(response));
+
+        Assert.Equal(status, exception.Status);
     }
 }
