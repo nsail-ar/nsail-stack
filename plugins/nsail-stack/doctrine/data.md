@@ -848,6 +848,13 @@ machine that already refuses the illegal move) never carry it — their invarian
   The row's `UpdatedAt` narrates it when the entity has one (issue code `ConflictAt`, `{at}`
   argument, ISO 8601 UTC, localized by the client); the token decides, the audit field only
   says when. Nothing records a **who** yet.
+- **A lost race on a unique index is a Problem too.** The same interceptor maps SQLSTATE `23505`
+  to `BusinessProblem.AlreadyExists` — 409, the failing entry's entity and the value the user
+  typed (the scalar columns of the index or alternate key, read off the entry — never the
+  tenant, organization or foreign-key columns, never the driver's text) — so the loser of two
+  saves of one natural key meets what the handler's own existence check would have thrown, not a
+  500. A handler that catches the violation itself (`ConcurrentNumbering`'s retry,
+  `AlreadyBilled`) keeps its own answer: it catches first. A primary-key collision is not a natural key and stays the raw failure.
 - **The screen keeps the user's values** and draws the Problem where every refusal draws
   (intentional-ui.md). A conflict — only a conflict — adds one act: `NsForm`'s `OnReload`, the
   screen's first read run again. Re-applying the edit is the user's; a merge is never attempted
@@ -857,7 +864,8 @@ Proof: `NSail.Google.WebApi.Tests` (current version saves, stale version answers
 changes nothing, the refusal narrates `at`), `NSail.Components.Tests/NsFormConflictReloadTests`
 (values kept, refusal inline, the act offered only for a conflict and only while it stands), and
 `NSail.Settings.WebApi.Tests/SettingsUnconditionalWriteConcurrencyTests` (a version-zero save
-wins over a row another writer moved under it, instead of throwing).
+wins over a row another writer moved under it, instead of throwing). `NSail.Data.Tests/UniqueRaceTests`
+covers the unique race: two concurrent saves of one key, one wins, the other answers `AlreadyExists`.
 
 ---
 
