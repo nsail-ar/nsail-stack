@@ -159,8 +159,10 @@
         return cleanNode(root);
     }
 
+    // The argument is read by lookahead, so a call nested first (calc(var(--x))) is still matched
+    // whole by the next step.
     function localCalls(value) {
-        return !value.includes("\\") && [...value.matchAll(/([A-Za-z0-9_-]+)\(\s*['"]?\s*(.?)/g)]
+        return !value.includes("\\") && [...value.matchAll(/([A-Za-z0-9_-]+)\((?=[ \t\r\n\f'"]*(.?))/g)]
             .every(m => svgFunctions.has(m[1].toLowerCase()) && (m[1].toLowerCase() !== "url" || m[2] === "#"));
     }
 
