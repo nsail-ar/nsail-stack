@@ -762,10 +762,13 @@ by `signer`); an
 empty reply carries none and is still a success. An answer for another repository than this
 Harness's (`HarnessStatus.Repository`) is `failed` and posts nothing. For each other, the Harness
 re-reads the story: still on `ruling` and its newest comment still `commentId`, or the answer is
-`stale`; otherwise it posts the comment under an "Answered in Ops by <by>" line and lifts `ruling`. The
-comment reads as the crew's only when `signature` is a valid base64 ECDSA P-256 signature, IEEE P1363 `r||s` rather than DER, of the UTF-8 `RulingAnswer.SignedText` of a
-`Harness:Ops:Signers` key (key id to base64 public key); any other answer is posted inside the untrusted fence, since the
-Harness's own login is trusted and an Ops login is not. Its outcome (`AnswerOutcome`:
+`stale`; otherwise it posts the comment and lifts `ruling`. The comment reads as the crew's only
+when `signature` is a valid base64 ECDSA P-256 signature (IEEE P1363 `r||s`, not DER) of the UTF-8
+`RulingAnswer.SignedText` by a `Harness:Ops:Signers` key (key id to base64 public key): it is then
+posted under "Answered in Ops by <by> (signed <signer>):". Any other answer is posted under
+"Answered in Ops (not signed by an allowed signer):" with `By <by>` and the comment both inside the
+untrusted fence, since the Harness's own login is trusted and an Ops login is not. `by` is never
+shown outside the fence unless the signature covers it. Its outcome (`AnswerOutcome`:
 id, `posted`, `stale` or `failed`, and the reason) goes in the next reports' `answered` until Ops
 accepts one, and an answer whose outcome is still waiting is not handled again. Ops reaches no
 GitHub and no Harness; the token never leaves the machine.

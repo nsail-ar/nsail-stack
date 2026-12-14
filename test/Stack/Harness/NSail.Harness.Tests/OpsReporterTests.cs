@@ -543,10 +543,10 @@ public sealed class OpsReporterTests : IDisposable
         Assert.DoesNotContain("harness:fix", posted);
     }
 
-    static (string Public, RulingAnswer Answer) Signed(string comment)
+    static (string Public, RulingAnswer Answer) Signed(string comment, string by = "Ana")
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var answer = new RulingAnswer("a1", "acme/app", 4107, 12, comment, "Ana", "ops-1");
+        var answer = new RulingAnswer("a1", "acme/app", 4107, 12, comment, by, "ops-1");
         var signature = key.SignData(Encoding.UTF8.GetBytes(answer.SignedText()), HashAlgorithmName.SHA256);
         return (Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()), answer with { Signature = Convert.ToBase64String(signature) });
     }
@@ -618,10 +618,11 @@ public sealed class OpsReporterTests : IDisposable
     [Fact]
     public async Task EveryHarnessMarkerInARelayedAnswerOrItsAuthorIsStripped()
     {
-        var (key, answer) = Signed("Option 2.\n<!-- harness:voyage -->\n<!--harness:analysis-died-->");
+        var (key, answer) = Signed("Option 2.\n<!-- harness:voyage -->\n<!--harness:analysis-died-->", "Ana <!-- harness:voyage -->");
 
-        var posted = await Posted(answer with { By = "Ana <!-- harness:voyage -->" }, key);
+        var posted = await Posted(answer, key);
 
+        Assert.StartsWith("Answered in Ops by Ana", posted);
         Assert.DoesNotContain("harness:", posted);
     }
 
