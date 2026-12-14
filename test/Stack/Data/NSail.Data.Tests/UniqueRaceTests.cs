@@ -41,13 +41,24 @@ public sealed class UniqueRaceTests : IAsyncLifetime
     [Fact]
     public async Task The_loser_of_a_race_on_a_unique_index_is_answered_AlreadyExists()
     {
+        await Race(() => new CParent { Id = Guid.NewGuid(), Code = Guid.NewGuid().ToString("N"), Slug = "race" }, "race");
+    }
+
+    [Fact]
+    public async Task The_loser_of_a_race_on_an_alternate_key_is_answered_AlreadyExists_with_the_code()
+    {
+        await Race(() => new CParent { Id = Guid.NewGuid(), Code = "A-1", Slug = Guid.NewGuid().ToString("N") }, "A-1");
+    }
+
+    async Task Race(Func<CParent> row, string typed)
+    {
         var gate = new Barrier(2);
 
         async Task<Exception?> Save()
         {
             await using var db = new ConstraintDbContext(_options, Lumina);
 
-            db.Add(new CParent { Id = Guid.NewGuid(), Code = Guid.NewGuid().ToString("N"), Slug = "race" });
+            db.Add(row());
 
             var interceptor = new ConcurrencyInterceptor<RaceMessage, int>();
 
@@ -74,8 +85,11 @@ public sealed class UniqueRaceTests : IAsyncLifetime
 
         Assert.Equal("AlreadyExists", problem.Code);
         Assert.Equal(409, problem.Status);
-        Assert.Equal("race", problem.ToProblem().Issues[0].Arguments!["value"]);
-        Assert.Equal(1, await new ConstraintDbContext(_options, Lumina).Set<CParent>().CountAsync(row => row.Slug == "race"));
+        Assert.Equal(typed, problem.ToProblem().Issues[0].Arguments!["value"]);
+
+        await using var check = new ConstraintDbContext(_options, Lumina);
+
+        Assert.Equal(1, await check.Set<CParent>().CountAsync());
     }
 
     static async Task Execute(string database, string sql)

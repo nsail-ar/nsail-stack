@@ -10,9 +10,9 @@ namespace NSail.Data;
 
 /// <summary>Turns a lost optimistic-concurrency race into the standard conflict Problem, and a
 /// lost race on a unique index into <c>AlreadyExists</c>, for every send a host with a DbContext
-/// serves. It sits in the pipeline rather than at the HTTP
-/// edge because an in-process caller — a Blazor screen composed into the same host — never
-/// passes through that edge and would otherwise meet the raw provider exception.</summary>
+/// serves. It sits in the pipeline rather than at the HTTP edge because an in-process
+/// caller — a Blazor screen composed into the same host — never passes through that edge and
+/// would otherwise meet the raw provider exception.</summary>
 public sealed class ConcurrencyInterceptor<TMessage> : IInterceptor<TMessage>
     where TMessage : IMessage
 {

@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 using NSail.Problems;
 
 namespace NSail.Data;
@@ -42,12 +43,12 @@ static class Concurrency
         return key is null || constraint is null || key.GetName() != constraint;
     }
 
-    // The entity is the failing entry's, else the table the driver names. The value is what the
-    // user typed: the failing index's properties read off the entry, never the tenant or
-    // organization columns, never the driver's text (it leads with the tenant's id, and is
-    // absent unless the connection asks for error detail). The provider's SQLSTATE and constraint
-    // name are read by reflection for the reason ConcurrentNumbering is: the Stack stays
-    // provider-agnostic.
+    // The entity is the failing entry's, else a generic resource. The value is what the user
+    // typed: the failing index's or alternate key's scalar properties read off the entry, never
+    // the tenant, organization or foreign-key columns, never the driver's text (it leads with
+    // the tenant's id, and is absent unless the connection asks for error detail). The
+    // provider's constraint name is read by reflection for the reason ConcurrentNumbering is:
+    // the Stack stays provider-agnostic.
     public static Problem DescribeDuplicate(DbUpdateException exception)
     {
         var inner = exception.InnerException;
@@ -55,13 +56,20 @@ static class Concurrency
 
         if (entry is null)
         {
-            return BusinessProblem.AlreadyExists(Read(inner, "TableName") ?? "Common.Resource", "?");
+            return BusinessProblem.AlreadyExists("Common.Resource", "?");
         }
 
         var constraint = Read(inner, "ConstraintName");
-        var index = entry.Metadata.GetIndexes().FirstOrDefault(candidate => candidate.GetDatabaseName() == constraint);
-        var typed = index?.Properties
-            .Where(property => property.Name is not (TenantColumn.Name or "OrganizationId"))
+        var columns = entry.Metadata.GetIndexes()
+            .Where(candidate => candidate.GetDatabaseName() == constraint)
+            .Select(candidate => candidate.Properties)
+            .Concat(entry.Metadata.GetKeys()
+                .Where(candidate => candidate.GetName() == constraint)
+                .Select(candidate => candidate.Properties))
+            .FirstOrDefault();
+        var typed = columns?.OfType<IProperty>()
+            .Where(property => property.Name is not (TenantColumn.Name or OrgFilter.Column)
+                && !property.GetContainingForeignKeys().Any())
             .Select(property => entry.Property(property.Name).CurrentValue)
             .Where(value => value is not null)
             .ToArray();
