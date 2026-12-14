@@ -96,7 +96,7 @@ public sealed class HousekeepingTests : IDisposable
         Assert.Equal(["--setting-sources", "user"], ClaudeAgent.SettingSources(AgentAccess.Walker));
     }
 
-    // A repository's allow list widens a seat's: the denies are what no repository lifts.
+    // The denies are what no repository's allow list lifts.
     [Theory]
     [InlineData(AgentAccess.Builder)]
     [InlineData(AgentAccess.Reader)]

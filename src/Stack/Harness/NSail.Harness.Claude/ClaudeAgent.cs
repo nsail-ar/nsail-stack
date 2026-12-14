@@ -10,8 +10,8 @@ namespace NSail.Harness.Claude;
 
 // `claude -p` with the prompt on stdin and stream-json out. Each lane slot has its own
 // CLAUDE_CONFIG_DIR, emptied of plugins before the run (a plugin an earlier job installed at
-// another commit would shadow the doctrine this job reads) and trusting the slot's workspace, so
-// the repository's own settings hold.
+// another commit would shadow the doctrine this job reads) and trusting the slot's workspace; only
+// the builder reads the repository's own settings.
 public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAgent
 {
     // The account's quota windows from the newest run that reported them: the plans read them.
@@ -156,9 +156,9 @@ public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAge
         return new InvalidOperationException(said);
     }
 
-    // A seat's access in Claude Code's tools. A seat also runs under its repository's settings (trusted
+    // A seat's access in Claude Code's tools. The builder also runs under its repository's settings (trusted
     // by Trust) beside SettingsFile, and what they allow widens Allowed; Loaded and Disallowed stay the
-    // ceiling, since a deny wins over an allow. A reader writes only through Write (its out files);
+    // ceiling, since a deny wins over an allow. The other seats read no repository settings. A reader writes only through Write (its out files);
     // nobody gets gh or a push, and nobody gets the tools that end the turn under a subagent or a timer
     // (SendMessage, Agent, Task, Monitor, ...).
     static string Allowed(AgentAccess access)

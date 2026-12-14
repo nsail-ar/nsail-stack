@@ -146,7 +146,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 posted = $"{ruled}\n\n{comment}";
                 if (Seat.RuledLabel is { } ruledLabel) await board.AddLabels(n, ruledLabel);
             }
-            await board.Comment(n, posted);
+            await board.Comment(n, JobContext.Stamped(posted, Seat));
         }
 
         switch (verdict)

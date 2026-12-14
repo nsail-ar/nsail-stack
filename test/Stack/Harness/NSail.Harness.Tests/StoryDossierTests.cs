@@ -175,6 +175,24 @@ public class StoryDossierTests
         }
     }
 
+    [Fact]
+    public void AReadingSeatsPostIsStampedByTheHarnessAndSoFencedInTheNextDossier()
+    {
+        var seat = new AgentOptions { Signature = "— Vigía (QA)" };
+        var options = new HarnessOptions { Seats = { ["qa"] = seat, ["dev"] = new AgentOptions { Signature = "— Gru (Developer)" } } };
+        options.Workers["qa"] = new WorkerOptions { Type = "Review", Seat = "qa" };
+        options.Workers["dev"] = new WorkerOptions { Type = "Dev", Seat = "dev" };
+        options.Repositories = [new RepositoryOptions { Name = "acme/app" }];
+        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(new Notes(Path.GetTempPath()), options.Repositories[0])]), new Dictionary<string, Workspace>(), new DevJobRunTests.NoSeat(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
+        var reading = new StoryDossier(ctx, new JobHistory(Path.GetTempPath())).Reading();
+
+        var posted = JobContext.Stamped("Findings, no signature typed.", seat);
+
+        Assert.Equal(["— Vigía (QA)"], reading);
+        Assert.Equal(posted, JobContext.Stamped(posted, seat));
+        Assert.Contains(Untrusted.SeatLine, StoryDossier.Voice("harness", posted, new HashSet<string> { "harness" }, reading));
+    }
+
     const string Bound = "NSail.Telemetry.Tests.FailureLogTests.The_bound_is_the_period_the_caller_asked_for";
 
     // nsail-stack PR #240's CI as GitHub lays a job's log: every line stamped, the failed step closing on its error, cleanup after.

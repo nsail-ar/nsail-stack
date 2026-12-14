@@ -326,6 +326,13 @@ public sealed class JobContext(
         return label is null ? fallback : label[prefix.Length..];
     }
 
+    // A seat's words stamped with its signature by the harness when the text lacks it: the dossier
+    // fences a reading seat's post by that signature, so it cannot hang on what the seat typed.
+    public static string Stamped(string text, AgentOptions seat)
+    {
+        return seat.Signature.Length == 0 || text.Contains(seat.Signature, StringComparison.Ordinal) ? text : Signed(text, seat);
+    }
+
     // A seat's words, signed as it.
     public static string Signed(string text, AgentOptions seat)
     {
