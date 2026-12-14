@@ -114,7 +114,7 @@ open circuit and a push line are not requests: a suspension reaches them within
 `UseBaseWebApp` adds request localization, antiforgery (its cookie marked `Secure` whatever the scheme, outside Development), `Cache-Control: no-cache` on every anonymous HTML
 document (`private, no-store` on an authenticated one; a response already saying `no-store` is left alone) and
 `MapStaticAssets`. `UseHouseCulture` (after it) puts `dd/MM/yyyy` and `HH:mm` on each request's
-culture, one frozen instance per name. `MapRazorApp<TApp>` maps the components with the WebAssembly render mode, and the server one (`/_blazor`) only where an assembly of the app or of a route contributor names `RenderMode.InteractiveServer` or `InteractiveAuto`,
+culture, one frozen instance per name. `MapRazorApp<TApp>` maps the components with the WebAssembly render mode, and the server one (`/_blazor`) only where an assembly of the host, of the app or of a route contributor, or one they reference, names `RenderMode.InteractiveServer` or `InteractiveAuto` (one that cannot be loaded counts as naming it),
 adds the assemblies of every `IRouteContributor` and installs the 404 fallback that lets the
 router render its NotFound (it leaves `/api` and file-looking paths alone).
 

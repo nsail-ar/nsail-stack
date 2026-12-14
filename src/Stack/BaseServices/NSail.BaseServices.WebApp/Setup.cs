@@ -79,7 +79,12 @@ public static class Setup
         // host that renders nothing on the server, it is an endpoint nobody uses and anybody
         // can reach. The entry assembly too: an App kept in a library leaves the host's own
         // components out of its reach.
-        Assembly[] roots = Assembly.GetEntryAssembly() is { } entry ? [entry, typeof(TApp).Assembly, .. assemblies] : [typeof(TApp).Assembly, .. assemblies];
+        Assembly[] roots = [typeof(TApp).Assembly, .. assemblies];
+        if (Assembly.GetEntryAssembly() is { } entry)
+        {
+            roots = [entry, .. roots];
+        }
+
         if (ServerRendering.Used(roots))
         {
             builder.AddInteractiveServerRenderMode();

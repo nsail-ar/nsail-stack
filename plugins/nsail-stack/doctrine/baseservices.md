@@ -478,10 +478,11 @@ Entry component: `NsApp.razor`.
 
 The Blazor host closes with `app.MapRazorApp<App>()`: it maps the razor components with the
 WebAssembly render mode, and the server one (`/_blazor`) only where an assembly of the app —
-`App`'s, an `IRouteContributor`'s, or one they reference outside the framework — names
-`RenderMode.InteractiveServer` or `InteractiveAuto` (what `@rendermode` compiles to): a render
-mode is a value a component computes, so the metadata is the one place it can be read, and a
-circuit door nobody can open is not mapped. It adds every `IRouteContributor`'s assemblies, and installs
+the host's own, `App`'s, an `IRouteContributor`'s, or one they reference outside the framework —
+names `RenderMode.InteractiveServer` or `InteractiveAuto` (what `@rendermode` compiles to): a
+render mode is a value a component computes, so the metadata is the one place it can be read,
+and a circuit door nobody can open is not mapped. A referenced assembly that cannot be loaded or
+read counts as naming it: a doubt maps the circuit rather than breaking one. It adds every `IRouteContributor`'s assemblies, and installs
 the 404 fallback. The fallback is the non-obvious half: `MapRazorComponents` maps only each
 `@page`'s templates, so without it ASP.NET answers 404 before any component runs and
 `NsRouter` never renders its NotFound. The fallback leaves out `/api` and file-looking paths
