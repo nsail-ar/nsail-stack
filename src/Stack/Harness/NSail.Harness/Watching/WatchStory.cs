@@ -40,10 +40,10 @@ public static partial class WatchStory
         var what = Defang(OneLine(g.Template));
         // One template logs several bugs (`{Item} failed`): the exception's own name tells their titles
         // apart, so a long template is cut before it and never the name.
-        var type = g.ExceptionType is { } t ? $" ({t[(t.LastIndexOf('.') + 1)..]})" : "";
+        var type = g.ExceptionType is { } t ? Defang($" ({t[(t.LastIndexOf('.') + 1)..]})") : "";
         var room = Math.Max(1, TitleLength - type.Length);
         if (what.Length > room) what = what[..(room - 1)].TrimEnd() + "…";
-        return $"telemetry({product}): {what}{type}";
+        return $"telemetry({Defang(product)}): {what}{type}";
     }
 
     // `again`: the story closed for the same error before, which came back after it closed.
