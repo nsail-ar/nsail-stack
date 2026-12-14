@@ -348,7 +348,8 @@ public class AnalyzeJobRunTests : IDisposable
         var first = board.Cards[100];
         Assert.Equal("The library part", first.Title);
         Assert.Equal(Stages.Ready, first.Stage);
-        Assert.Equal("Claim, Done, Readers.", Assert.Single(first.Comments).Body);
+        Assert.StartsWith("Claim, Done, Readers.", Assert.Single(first.Comments).Body);
+        Assert.Contains("— Timo", first.Comments[0].Body);
         Assert.Equal(new HashSet<string> { "area:shop", Labels.NoWalk }, first.Labels);
         var second = board.Cards[101];
         Assert.Equal("Use the seam. Blocked by #100.", second.Body);

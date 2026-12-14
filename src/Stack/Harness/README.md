@@ -384,7 +384,7 @@ the files it leaves.
     (`harness.jobs{outcome=stopped}`), nothing is said on its story, and the story goes back as a
     break's does. Nor is a job whose workspace this machine cannot prepare (`Workspace.Prepare`: the
     shared clone's branch sweep or `worktree add`, the slot's checkout, reset or clean, and the reset of
-    a job's dossier, out folder or run folder, `reset <folder>`; a `Harness:Prepare` command, which runs without `GH_TOKEN`, as `RunCodeAs`, and for a story's branch from main's copy of its script, that exits
+    a job's dossier, out folder or run folder, `reset <folder>`; a `Harness:Prepare` command, which runs without `GH_TOKEN`, as `RunCodeAs`, and for a story's branch from main's copy of its script when `Run` is a relative `.sh`/`.ps1` (any other program runs as it is, and reads the branch), that exits
     non-zero or times out, `prepare <command>`, before any seat or plugin install; the mirror's
     clone, config and fetch pause the harness instead, below), as the fault is the machine's and breaks every story its worker takes: nothing is said on
     any story or PR, the story goes back as a break's does, and that worker starts no job on this

@@ -342,7 +342,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 var story = await board.CreateStory(part.Title, body, [.. inherited.Union(SeatOutput.AllowedLabels(part.Labels, known))], ct);
                 filed.Add(story);
                 if (child) await board.AddChild(n, story, ct);
-                if (shaped) await board.Comment(story, refinery);
+                if (shaped) await board.Comment(story, JobContext.Stamped(refinery, Seat));
                 var waits = await WrittenBlockers.Link(board, story, $"{body}\n{refinery}", ctx.Names.Key, ct, ctx.Repos);
                 if (waits.Count == 0 && shaped) await Hold(story, part.Protected, ct);
                 await board.SetStage(story, waits.Count > 0 ? Stages.Backlog : shaped ? Stages.Ready : Stages.Analyze, ct);

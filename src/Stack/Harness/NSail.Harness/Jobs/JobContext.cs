@@ -292,9 +292,9 @@ public sealed class JobContext(
 
     // The project's preparation commands, run in a fresh checkout before a seat starts there. One that
     // fails is the machine's fault: the seat would start without what it prepares, on every story.
-    // A seat writes the branch, so a relative command is read from `scriptsFrom` (main's checkout) when
-    // given, and none runs with the harness's credential or as the harness user: a branch's files must
-    // not steer what holds more than the seat does.
+    // A seat writes the branch, so a relative `.sh`/`.ps1` command is read from `scriptsFrom` (main's checkout)
+    // when given (any other program runs as it is and reads the branch), and none runs with the harness's
+    // credential or as the harness user: a branch's files must not steer what holds more than the seat does.
     public async Task Prepare(string dir, IDictionary<string, string> env, TextWriter log, CancellationToken ct = default, string? scriptsFrom = null)
     {
         var here = CommandEnv(dir, env);
