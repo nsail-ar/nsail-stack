@@ -384,6 +384,9 @@ for the other answer — a field that commits late cannot be written.
   *Dates* section above measures in full). `NsColorField` is on the leave for the same reason: a
   half-typed hex parses as a real other colour. Those — `NsDateField`, `NsDateTimeField`,
   `NsTimeField`, `NsColorField` — are the whole exception, and they are the pickers.
+  A key chord that presses a control (`ns.js` `activate`) leaves the focused box first, as a
+  mouse press does, so a typed date is committed before Ctrl+Enter submits; the cursor then
+  returns to the box, never the document body.
 
 ### `ValueChanged` answers what the value IS; `OnCommit` answers that the person is DONE
 

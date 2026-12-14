@@ -859,6 +859,24 @@
             return;
         }
 
+        // The pickers (a date, a time, a colour) commit on the leave, and a mouse press leaves
+        // them first where a chord does not: the box blurs before the control acts, and the
+        // cursor goes back to it, never to the document body.
+        const focused = document.activeElement;
+        const leaves = focused && focused !== el && focused.matches("input, textarea, select");
+
+        if (leaves)
+            focused.blur();
+
+        try {
+            press(el);
+        } finally {
+            if (leaves && focused.isConnected && (!document.activeElement || document.activeElement === document.body))
+                place(focused);
+        }
+    }
+
+    function press(el) {
         // A SUBMIT is pressed through its form, naming itself the submitter, which is what a
         // click on it means. Not by the click itself: a click dispatched from script runs the
         // button's own handler to completion inside the dispatch -- renderer batch included --
