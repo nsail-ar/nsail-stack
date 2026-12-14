@@ -86,6 +86,18 @@ public static class Setup
         // install's value and not the default.
         builder.Services.AddSingleton(builder.Configuration.Load<SecurityOptions>());
 
+        // Post-configured, so it lands after the framework's own setup, which — when
+        // ASPNETCORE_FORWARDEDHEADERS_ENABLED is on — empties both known lists, and two empty
+        // lists make the middleware believe every peer. Whichever middleware runs, the
+        // framework's or UseBaseWebApi's, reads these options, so the install's list is the
+        // whole trust and an empty one believes nobody.
+        builder.Services
+            .AddOptions<ForwardedHeadersOptions>()
+            .PostConfigure<SecurityOptions>((options, security) =>
+            {
+                Trust(options, security.TrustedProxies);
+            });
+
         // Ahead of AddSecurity's own TryAdd, for the same reason as the push audience below: the
         // bag a message's feature mark is gated against is what the install records about this
         // tenant, and only a composition that has the store can read it.
@@ -164,47 +176,36 @@ public static class Setup
     {
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("NSail.BaseServices.WebApi");
 
-        if (app.Configuration.GetValue("ASPNETCORE_FORWARDEDHEADERS_ENABLED", false))
-        {
-            var trusted = app.Services.GetRequiredService<SecurityOptions>().TrustedProxies;
+        var trusted = app.Services.GetRequiredService<SecurityOptions>().TrustedProxies;
+        var resolves = app.ResolvesTenants();
 
+        // Development runs on the machine itself, with no proxy in front and nobody else on the
+        // port, so neither key is asked there.
+        if (!app.Environment.IsDevelopment())
+        {
             if (trusted.Length == 0)
             {
-                // Two empty lists make the framework skip the peer check and believe everyone,
-                // so with nobody named the middleware is not installed at all.
-                logger.LogWarning("ASPNETCORE_FORWARDEDHEADERS_ENABLED is on but Security:TrustedProxies is empty: no forwarded header is believed. Behind a proxy every caller shares the proxy's address and every request reads as http, so HSTS is not sent and HTTPS redirection can loop. Name the proxy in Security:TrustedProxies.");
+                throw new InvalidOperationException("Security:TrustedProxies is empty: name the proxy in front of this host, by address or CIDR network, so its forwarded headers are believed and nobody else's are.");
             }
-            else
+
+            if (resolves && string.IsNullOrWhiteSpace(app.Services.GetRequiredService<TenancyOptions>().ProxySecret))
             {
-                var forwardedHeadersOptions = new ForwardedHeadersOptions
-                {
-                    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-                };
+                throw new InvalidOperationException("Tenancy:ProxySecret is empty: X-NSail-Tenant would be believed from whoever sends it. Set the word the proxy writes beside it.");
+            }
+        }
 
-                // Only the proxies the install names are believed; the framework's loopback
-                // default goes too, so the list is the whole trust.
-                forwardedHeadersOptions.KnownIPNetworks.Clear();
-                forwardedHeadersOptions.KnownProxies.Clear();
-
-                foreach (var entry in trusted)
-                {
-                    if (entry.Contains('/'))
-                    {
-                        forwardedHeadersOptions.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(entry));
-                    }
-                    else
-                    {
-                        forwardedHeadersOptions.KnownProxies.Add(IPAddress.Parse(entry));
-                    }
-                }
-
-                app.UseForwardedHeaders(forwardedHeadersOptions);
+        // The framework installs its own middleware when its variable is on (a startup filter,
+        // ahead of everything here), reading the same options AddBaseWebApi narrowed; the Stack
+        // installs it only where that filter did not, so a header is never read twice.
+        if (Forwards(app.Configuration))
+        {
+            if (!FrameworkForwards(app.Configuration))
+            {
+                app.UseForwardedHeaders();
             }
         }
         else if (!app.Environment.IsDevelopment())
         {
-            // Development runs on the machine itself, with no proxy in front, so the warning
-            // would only be noise there.
             logger.LogWarning("Forwarded headers are off: behind a proxy every caller shares the proxy's address, so one flood closes every public door for everyone. Set ASPNETCORE_FORWARDEDHEADERS_ENABLED and Security:TrustedProxies.");
         }
 
@@ -216,15 +217,6 @@ public static class Setup
 
         app.UseErrorHandler();
         app.UseHttpsRedirection();
-
-        var resolves = app.ResolvesTenants();
-
-        if (resolves
-            && !app.Environment.IsDevelopment()
-            && string.IsNullOrWhiteSpace(app.Services.GetRequiredService<TenancyOptions>().ProxySecret))
-        {
-            logger.LogWarning("Tenancy:ProxySecret is not set: X-NSail-Tenant is believed from whoever sends it, so the listener must be bound to the proxy only.");
-        }
 
         // Ahead of the branch below: the proxy's word is asked of every request, static files too.
         if (resolves)
@@ -320,5 +312,50 @@ public static class Setup
         // Mapped here and not by the app, so every host that publishes also has the door its
         // clients listen on — behind the same tenant wall and authentication as every endpoint.
         app.MapPush();
+    }
+
+    static void Trust(ForwardedHeadersOptions options, string[] trusted)
+    {
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+
+        if (trusted.Length == 0)
+        {
+            options.ForwardedHeaders = ForwardedHeaders.None;
+
+            return;
+        }
+
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+
+        foreach (var entry in trusted)
+        {
+            if (entry.Contains('/'))
+            {
+                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(entry));
+            }
+            else
+            {
+                options.KnownProxies.Add(IPAddress.Parse(entry));
+            }
+        }
+    }
+
+    // The variable reaches configuration twice: whole, from the unprefixed environment, and
+    // stripped of its prefix, which is the key the framework's own filter reads. Both are read as
+    // the framework reads it, so the two can never disagree about whether it is on.
+    static bool Forwards(IConfiguration configuration)
+    {
+        return FrameworkForwards(configuration) || IsTrue(configuration["ASPNETCORE_FORWARDEDHEADERS_ENABLED"]);
+    }
+
+    static bool FrameworkForwards(IConfiguration configuration)
+    {
+        return IsTrue(configuration["ForwardedHeaders_Enabled"]);
+    }
+
+    static bool IsTrue(string? value)
+    {
+        return string.Equals("true", value, StringComparison.OrdinalIgnoreCase);
     }
 }

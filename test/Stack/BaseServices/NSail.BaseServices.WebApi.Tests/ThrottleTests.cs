@@ -173,7 +173,7 @@ public sealed class ThrottleTests
     {
         var trail = new WallTrail();
 
-        await using var host = await ThrottleHost.Start(Environments.Production, trail);
+        await using var host = await ThrottleHost.Start(Environments.Production, trail, forwarded: false, "10.0.0.0/8");
 
         var warning = Assert.Single(trail.Warnings, said => said.Contains("shares the proxy's address", StringComparison.Ordinal));
 
@@ -191,17 +191,14 @@ public sealed class ThrottleTests
         Assert.DoesNotContain(trail.Warnings, said => said.Contains("proxy", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task With_forwarded_headers_on_and_no_proxy_named_startup_warns_that_nothing_is_believed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Outside_Development_with_no_proxy_named_the_host_refuses_to_start(bool forwarded)
     {
-        var trail = new WallTrail();
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => ThrottleHost.Start(Environments.Production, new WallTrail(), forwarded));
 
-        await using var host = await ThrottleHost.Start(Environments.Production, trail, forwarded: true);
-
-        var warning = Assert.Single(trail.Warnings, said => said.Contains("proxy", StringComparison.Ordinal));
-
-        Assert.Contains("no forwarded header is believed", warning, StringComparison.Ordinal);
-        Assert.Contains("HSTS", warning, StringComparison.Ordinal);
+        Assert.Contains("Security:TrustedProxies", refusal.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -212,6 +209,17 @@ public sealed class ThrottleTests
         await using var host = await ThrottleHost.Start(Environments.Production, trail, forwarded: true, "10.0.0.0/8");
 
         Assert.DoesNotContain(trail.Warnings, said => said.Contains("proxy", StringComparison.Ordinal));
+    }
+
+    // The framework's own setup, which the variable turns on, believes every peer; the request
+    // here is the one the story names, and keeps its own address.
+    [Fact]
+    public async Task With_the_variable_on_an_untrusted_peer_keeps_its_own_address()
+    {
+        await using var host = await ThrottleHost.Start(forwarded: true, "10.0.0.1");
+
+        Assert.Equal("10.0.0.9", await host.RemoteAddress("10.0.0.9", "1.2.3.4"));
+        Assert.Equal("1.2.3.4", await host.RemoteAddress("10.0.0.1", "1.2.3.4"));
     }
 
     [Fact]
@@ -337,9 +345,13 @@ sealed class ThrottleHost : IAsyncDisposable
 
     HttpClient Client { get; set; } = null!;
 
+    /// <summary>Outside Development a host with no proxy named refuses to start, so a host that
+    /// names none runs as Development.</summary>
     public static Task<ThrottleHost> Start(bool forwarded = false, params string[] trustedProxies)
     {
-        return Start(WebApplication.CreateBuilder(), forwarded, trustedProxies);
+        var environment = trustedProxies.Length == 0 ? Environments.Development : Environments.Production;
+
+        return Start(WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment }), forwarded, trustedProxies);
     }
 
     public static Task<ThrottleHost> Start(string environment, WallTrail logs, bool forwarded = false, params string[] trustedProxies)
@@ -354,9 +366,12 @@ sealed class ThrottleHost : IAsyncDisposable
     static async Task<ThrottleHost> Start(WebApplicationBuilder builder, bool forwarded, string[] trustedProxies)
     {
 
+        // Both keys the variable reaches configuration as: the whole name, and the one stripped
+        // of its prefix that turns on the framework's own middleware.
         if (forwarded)
         {
             builder.Configuration["ASPNETCORE_FORWARDEDHEADERS_ENABLED"] = "true";
+            builder.Configuration["FORWARDEDHEADERS_ENABLED"] = "true";
         }
 
         for (var index = 0; index < trustedProxies.Length; index++)
@@ -378,7 +393,16 @@ sealed class ThrottleHost : IAsyncDisposable
 
         var app = builder.Build();
 
-        app.UseBaseWebApi();
+        try
+        {
+            app.UseBaseWebApi();
+        }
+        catch
+        {
+            await app.DisposeAsync();
+
+            throw;
+        }
 
         await app.StartAsync();
 
@@ -414,6 +438,23 @@ sealed class ThrottleHost : IAsyncDisposable
         });
 
         return context.Response.StatusCode;
+    }
+
+    /// <summary>The address the pipeline settled on for a request from <paramref name="peer"/>
+    /// carrying <c>X-Forwarded-For</c>, read where the endpoint would read it.</summary>
+    public async Task<string?> RemoteAddress(string peer, string forwardedFor)
+    {
+        var context = await _app.GetTestServer().SendAsync(request =>
+        {
+            request.Request.Scheme = "https";
+            request.Request.Method = HttpMethods.Get;
+            request.Request.Host = new HostString("localhost");
+            request.Request.Path = "/" + Uncapped.Path;
+            request.Request.Headers["X-Forwarded-For"] = forwardedFor;
+            request.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(peer);
+        });
+
+        return context.Connection.RemoteIpAddress?.ToString();
     }
 
     public async Task<int> Post(string address, string json, string query = "")
