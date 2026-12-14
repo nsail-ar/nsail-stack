@@ -52,9 +52,15 @@ the app (the suspended page, below).
 
 `UseBaseWebApi(app)` configures, in order:
 
+- Outside Development, a refusal to start: `Security:TrustedProxies` empty, or, where a tenant
+  is resolved, `Tenancy:ProxySecret` empty, throws naming the key. A host with nobody named
+  behind a proxy would read every caller as the proxy and every request as `http`; one with no
+  secret would believe the tenant header from whoever reached the port.
 - Forwarded headers, when `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is on: believed only from the
-  proxies in `Security:TrustedProxies`; with none named the middleware is not installed, so
-  behind a proxy the scheme reads as `http` too (no HSTS, and HTTPS redirection can loop).
+  proxies in `Security:TrustedProxies`. The variable also turns on the framework's own
+  middleware, whose defaults believe every peer; `AddBaseWebApi` post-configures the
+  `ForwardedHeadersOptions` both read, so the named list is the whole trust whichever runs, and
+  an empty one believes nobody.
 - `BuildVersionMiddleware` — the build this host is running (`BuildVersion.Current`) under
   `X-NSail-Version` on the response to a **signed-in caller**: an anonymous probe is not told
   the build, and neither is an answer cut short before authentication (the HTTPS redirect, an
@@ -70,7 +76,7 @@ the app (the suspended page, below).
 - `ProxySecretMiddleware` — **only where a tenant is resolved**, on every request, static files included.
   It refuses first **403** when `Tenancy:ProxySecret` is set and the request does not carry it in
   `X-Proxy-Secret`, ahead of any tenant being resolved or created; unset, outside Development,
-  startup warns that the listener must be bound to the proxy only.
+  the host refuses to start (above).
 - `TenancyMiddleware` — **only where a tenant is resolved** (`host.ResolvesTenants()`: either
   switch), so under `Tenancy:Mode=None` the pipeline has no tenancy step. Before authentication
   on purpose: the refusals below come ahead of any sign-in. Not run for `/_framework` and
@@ -87,6 +93,13 @@ the app (the suspended page, below).
   is read here, on every request. See
   [data-tenancy.md](data-tenancy.md#the-installs-own-record-of-a-tenant-its-state-its-plan-what-the-plan-includes-and-what-it-is-born-with).
 - Authentication (skipped for `/_framework` and `/_content`) + authorization middleware (schemes are registered by kits, e.g. Iam registers cookie auth in `AddIamWebApi`)
+- `CrossSiteGateMiddleware`, between the two — refuses **403** a POST, PUT, PATCH or DELETE that a
+  cookie scheme authenticated (read off the ticket's scheme, not a header) when `Sec-Fetch-Site`
+  is `same-site` or `cross-site`, or, with no `Sec-Fetch-Site`, when `Origin` is not the
+  request's own. Tenants are sibling subdomains of one site, so `SameSite=Lax` sends the cookie
+  with a form from any of them, and a command with no body fires from a plain form. A request
+  with neither header (a server, a webhook), an anonymous one (a cross-site `form_post` callback)
+  and a bearer one pass: another site cannot borrow what the browser does not attach itself.
 - `TenantClaimMiddleware` — the identity half of the tenant wall, **only where a tenant is
   resolved**, like the one above. After authentication, because the claim only exists once the ticket is read,
   and before every endpoint, so a credential minted for another tenant is refused ahead of the
@@ -456,11 +469,19 @@ Entry component: `NsApp.razor`.
   resolve. It lives here rather than in `AddBaseWebApi` because it serves pages: an API-only
   host has none and should not reference a Razor library. The Wasm client registers the same
   pair — see permissions.md.
+- `UseBaseWebApp` marks the antiforgery cookie `Secure` on its way out, whatever the request's
+  scheme, outside Development: a request that reaches the app as `http` must not carry it in
+  the clear. Not `SecurePolicy.Always`, which refuses to issue a token over `http` and so fails
+  the page; Development keeps the framework's `SameAsRequest` for a host on plain `http`.
 
 ### MapRazorApp
 
 The Blazor host closes with `app.MapRazorApp<App>()`: it maps the razor components with the
-server + WebAssembly render modes, adds every `IRouteContributor`'s assemblies, and installs
+WebAssembly render mode, and the server one (`/_blazor`) only where an assembly of the app —
+`App`'s, an `IRouteContributor`'s, or one they reference outside the framework — names
+`RenderMode.InteractiveServer` or `InteractiveAuto` (what `@rendermode` compiles to): a render
+mode is a value a component computes, so the metadata is the one place it can be read, and a
+circuit door nobody can open is not mapped. It adds every `IRouteContributor`'s assemblies, and installs
 the 404 fallback. The fallback is the non-obvious half: `MapRazorComponents` maps only each
 `@page`'s templates, so without it ASP.NET answers 404 before any component runs and
 `NsRouter` never renders its NotFound. The fallback leaves out `/api` and file-looking paths

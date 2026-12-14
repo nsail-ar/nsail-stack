@@ -76,16 +76,17 @@ directory refuses to compose; Development without it seals under a fixed key.
 
 `UseBaseWebApi` builds the pipeline in this order:
 
-1. Forwarded headers, only when `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is true (`X-Forwarded-For`
-   and `X-Forwarded-Proto`), believed only from the peers in `Security:TrustedProxies`
-   (addresses or CIDR networks). Empty trusts nobody and logs a warning: behind a proxy every
-   request then reads as `http`, so HSTS is not sent and HTTPS redirection can loop, and naming
-   the proxy is required to keep both. With the flag off outside Development, startup logs a
-   warning that behind a proxy all callers share one address.
+1. Outside Development, the host refuses to start when `Security:TrustedProxies` is empty or,
+   where it resolves tenants, `Tenancy:ProxySecret` is empty; the error names the key.
+   Forwarded headers, only when `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is true (`X-Forwarded-For`
+   and `X-Forwarded-Proto`), are believed only from the peers in `Security:TrustedProxies`
+   (addresses or CIDR networks), whether the framework's own middleware (which the variable
+   turns on) or the Stack's reads them; empty believes nobody. With the flag off outside
+   Development, startup logs a warning that behind a proxy all callers share one address.
 2. `BuildVersionMiddleware` (`X-NSail-Version`, signed-in callers only) and `ResponseHeadersMiddleware` (`nosniff`, `Referrer-Policy`, `Permissions-Policy`, every response).
 3. Error handler, then HTTPS redirection.
-4. Only where the host resolves a tenant: `ProxySecretMiddleware` (403 when `Tenancy:ProxySecret` is set and `X-Proxy-Secret` does not carry it), on every request; then, except for `/_framework` and `/_content`, `TenancyMiddleware` and `TenantStateMiddleware`.
-5. Authentication (not for those two paths) and authorization.
+4. Only where the host resolves a tenant: `ProxySecretMiddleware` (403 when `X-Proxy-Secret` does not carry `Tenancy:ProxySecret`), on every request; then, except for `/_framework` and `/_content`, `TenancyMiddleware` and `TenantStateMiddleware`.
+5. Authentication (not for those two paths), then `CrossSiteGateMiddleware` (403 for a POST, PUT, PATCH or DELETE a cookie scheme authenticated when `Sec-Fetch-Site` is `same-site` or `cross-site`, or, without it, when `Origin` is not the request's own; no header, anonymous or bearer passes), then authorization.
 6. `TenantClaimMiddleware`, only where the host resolves a tenant.
 7. `TicketEpochMiddleware`, every host: refuses a ticket stamped with a generation other than
    `Security:TicketEpoch` (0 refuses nothing).
@@ -110,10 +111,10 @@ open circuit and a push line are not requests: a suspension reaches them within
 `TenancyCircuit` that carries the tenant onto the circuit and onto every event's send, `AddMessagePolicies` (so a page's
 `[Authorize<TMessage>]` resolves), the per-request `IDeviceProvider` and the
 `IProblemDocumentProvider` that draws the error page for a document navigation.
-`UseBaseWebApp` adds request localization, antiforgery, `Cache-Control: no-cache` on every anonymous HTML
+`UseBaseWebApp` adds request localization, antiforgery (its cookie marked `Secure` whatever the scheme, outside Development), `Cache-Control: no-cache` on every anonymous HTML
 document (`private, no-store` on an authenticated one; a response already saying `no-store` is left alone) and
 `MapStaticAssets`. `UseHouseCulture` (after it) puts `dd/MM/yyyy` and `HH:mm` on each request's
-culture, one frozen instance per name. `MapRazorApp<TApp>` maps the components with both render modes,
+culture, one frozen instance per name. `MapRazorApp<TApp>` maps the components with the WebAssembly render mode, and the server one (`/_blazor`) only where an assembly of the app or of a route contributor names `RenderMode.InteractiveServer` or `InteractiveAuto`,
 adds the assemblies of every `IRouteContributor` and installs the 404 fallback that lets the
 router render its NotFound (it leaves `/api` and file-looking paths alone).
 
@@ -122,8 +123,8 @@ router render its NotFound (it leaves `/api` and file-looking paths alone).
 | Section | Keys | Read by |
 |---|---|---|
 | `Language` | `Base` (default `en`), `Default` (default `en`), `Offered` (default empty, meaning `Default` alone) | `UseBaseWebApp` request localization, the suspended page |
-| `Security` | `TicketEpoch` (int, default 0); `TrustedProxies` (addresses or CIDR networks, default none); `KeysDirectory` (the per-tenant key files) | `TicketEpochMiddleware`; forwarded headers; `AddTenantKeys` |
-| `Tenancy` | `Mode`, `StateCacheSeconds`, `SupportContact`, ... | the tenant steps and the credential wall's stamp read; options are `TenancyOptions` in `NSail.Data` |
+| `Security` | `TicketEpoch` (int, default 0); `TrustedProxies` (addresses or CIDR networks, default none, required outside Development); `KeysDirectory` (the per-tenant key files) | `TicketEpochMiddleware`; forwarded headers; `AddTenantKeys` |
+| `Tenancy` | `Mode`, `StateCacheSeconds`, `SupportContact`, `ProxySecret` (required outside Development where a tenant is resolved), ... | the tenant steps and the credential wall's stamp read; options are `TenancyOptions` in `NSail.Data` |
 | `Telemetry` | see [Telemetry](../Telemetry/README.md) | `AddBaseWebApi` |
 | `HttpClients` | `<Area>:BaseUrl`, `<Area>:TimeoutSeconds` | `AddHttpClients` (Wasm), from `NSail.Messaging.Http` |
 
