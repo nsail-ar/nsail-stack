@@ -872,7 +872,7 @@
             press(el);
         } finally {
             if (leaves && focused.isConnected && (!document.activeElement || document.activeElement === document.body))
-                focused.focus();
+                place(focused);
         }
     }
 
