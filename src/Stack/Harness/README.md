@@ -707,7 +707,7 @@ It listens on `127.0.0.1:6190`. Loopback is no boundary (a seat's process reache
 `Harness:Control:Hosts` is refused (421; the port is not looked at). The routes that drive the harness (`restart`, `pause`, `resume`,
 `wake`, `take-new`, `runs`) and a job's transcript (`/jobs/{id}`, `/jobs/{id}/log`) need
 `Harness:Control:Token` or `TokenFile` (as `Authorization: Bearer` or `X-Harness-Token`; a browser signs in once at `/login`,
-which keeps it in a cookie, and refuses an address 429 for the rest of a minute once it has failed five times in it; the token never travels in a URL, which the log would record); with none configured they answer 401. A message route
+which keeps it in a cookie, and refuses an address 429 for the rest of a minute once it has failed five times in it — on loopback every caller is one address, so that minute is everyone's; the token never travels in a URL, which the log would record); with none configured they answer 401. A message route
 needs it unless its message carries `[HarnessAccess]` (the Sdk marks the build-turn routes `Lease` and the
 reads `Open`), and a page needs it only if it is mapped `ControlOnly`. The token and the lease token must
 differ (the start fails otherwise). Like `GH_TOKEN`, a token passed as an environment variable is readable
