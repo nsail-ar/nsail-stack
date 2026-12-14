@@ -95,8 +95,8 @@ the app (the suspended page, below).
 - Authentication (skipped for `/_framework` and `/_content`) + authorization middleware (schemes are registered by kits, e.g. Iam registers cookie auth in `AddIamWebApi`)
 - `CrossSiteGateMiddleware`, between the two — refuses **403** a POST, PUT, PATCH or DELETE that a
   cookie scheme authenticated (read off the ticket's scheme, not a header) when `Sec-Fetch-Site`
-  is `same-site` or `cross-site`, or, with no `Sec-Fetch-Site`, when `Origin` is not the
-  request's own. Tenants are sibling subdomains of one site, so `SameSite=Lax` sends the cookie
+  is `same-site` or `cross-site` or arrives twice (no browser writes it so), or, with no
+  `Sec-Fetch-Site`, when `Origin` is not the request's own. Tenants are sibling subdomains of one site, so `SameSite=Lax` sends the cookie
   with a form from any of them, and a command with no body fires from a plain form. A request
   with neither header (a server, a webhook), an anonymous one (a cross-site `form_post` callback)
   and a bearer one pass: another site cannot borrow what the browser does not attach itself.

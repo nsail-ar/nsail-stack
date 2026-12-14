@@ -464,7 +464,8 @@ a third runtime dependency buys nothing Caddy and Postgres are not already telli
 - **The installation's proxy secret.** The proxy also writes `X-Proxy-Secret`
   (`Tenancy:ProxySecret`), one value for the whole installation, not per block: when configured, a
   request without it is **403** before any tenant is resolved or created; unconfigured outside
-  Development, startup warns that the listener must be bound to the proxy only.
+  Development, the host refuses to start, naming the key, since the tenant header would be
+  believed from whoever sends it.
 - **Postgres is the registry — under `MultiDb`.** `TenantDatabases` derives the name as
   `{product}_{cell}_{tenant}` — `Tenancy:Product` and `Tenancy:Cell` from the cell's own
   configuration, the tenant from the header — and the row in `pg_database` **is** the truth that

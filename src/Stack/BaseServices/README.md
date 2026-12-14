@@ -86,7 +86,7 @@ directory refuses to compose; Development without it seals under a fixed key.
 2. `BuildVersionMiddleware` (`X-NSail-Version`, signed-in callers only) and `ResponseHeadersMiddleware` (`nosniff`, `Referrer-Policy`, `Permissions-Policy`, every response).
 3. Error handler, then HTTPS redirection.
 4. Only where the host resolves a tenant: `ProxySecretMiddleware` (403 when `X-Proxy-Secret` does not carry `Tenancy:ProxySecret`), on every request; then, except for `/_framework` and `/_content`, `TenancyMiddleware` and `TenantStateMiddleware`.
-5. Authentication (not for those two paths), then `CrossSiteGateMiddleware` (403 for a POST, PUT, PATCH or DELETE a cookie scheme authenticated when `Sec-Fetch-Site` is `same-site` or `cross-site`, or, without it, when `Origin` is not the request's own; no header, anonymous or bearer passes), then authorization.
+5. Authentication (not for those two paths), then `CrossSiteGateMiddleware` (403 for a POST, PUT, PATCH or DELETE a cookie scheme authenticated when `Sec-Fetch-Site` is `same-site` or `cross-site` or arrives twice, or, without it, when `Origin` is not the request's own; no header, anonymous or bearer passes), then authorization.
 6. `TenantClaimMiddleware`, only where the host resolves a tenant.
 7. `TicketEpochMiddleware`, every host: refuses a ticket stamped with a generation other than
    `Security:TicketEpoch` (0 refuses nothing).
@@ -131,7 +131,7 @@ router render its NotFound (it leaves `/api` and file-looking paths alone).
 ```json
 {
   "Language": { "Base": "en", "Default": "es", "Offered": ["es", "en"] },
-  "Security": { "TicketEpoch": 0, "TrustedProxies": [] },
+  "Security": { "TicketEpoch": 0, "TrustedProxies": ["10.0.0.0/8"] },
   "HttpClients": { "Tasks": { "BaseUrl": "{scheme}://{host}:{port}", "TimeoutSeconds": 30 } }
 }
 ```

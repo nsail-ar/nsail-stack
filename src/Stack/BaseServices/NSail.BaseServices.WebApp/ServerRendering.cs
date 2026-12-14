@@ -11,8 +11,8 @@ namespace NSail.BaseServices.WebApp;
 /// metadata of its assemblies: a render mode is a value a component computes, so no attribute or
 /// registration says it, but a mode that is never named cannot be rendered. An assembly names the
 /// server or auto mode by referencing <c>RenderMode.InteractiveServer</c> or
-/// <c>InteractiveAuto</c> (which <c>@rendermode</c> compiles to) or either mode's type. An assembly whose file cannot
-/// be read is counted as naming it, so a doubt maps the circuit rather than breaking one.</summary>
+/// <c>InteractiveAuto</c> (which <c>@rendermode</c> compiles to) or either mode's type. An assembly that cannot
+/// be loaded or read is counted as naming it, so a doubt maps the circuit rather than breaking one.</summary>
 static class ServerRendering
 {
     const string Namespace = "Microsoft.AspNetCore.Components.Web";
@@ -45,10 +45,17 @@ static class ServerRendering
 
             foreach (var reference in assembly.GetReferencedAssemblies())
             {
-                if (!IsFramework(reference) && Load(reference) is { } loaded)
+                if (IsFramework(reference))
                 {
-                    pending.Push(loaded);
+                    continue;
                 }
+
+                if (Load(reference) is not { } loaded)
+                {
+                    return true;
+                }
+
+                pending.Push(loaded);
             }
         }
 
@@ -114,7 +121,7 @@ static class ServerRendering
         {
             return Assembly.Load(name);
         }
-        catch (FileNotFoundException)
+        catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException)
         {
             return null;
         }

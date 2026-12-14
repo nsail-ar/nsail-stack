@@ -36,7 +36,15 @@ public sealed class CrossSiteGateMiddleware : IMiddleware
 
     static bool FromAnotherSite(HttpRequest request)
     {
-        var site = request.Headers["Sec-Fetch-Site"].ToString();
+        var sites = request.Headers["Sec-Fetch-Site"];
+
+        // A browser writes it once; twice is no browser's answer and is nobody's own site.
+        var site = sites.ToString();
+
+        if (sites.Count > 1 || site.Contains(','))
+        {
+            return true;
+        }
 
         if (site.Length > 0)
         {

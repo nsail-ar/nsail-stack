@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Globalization;
+using System.Reflection;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components;
@@ -76,8 +77,10 @@ public static class Setup
 
         // The circuit's door (/_blazor) only where something can open a circuit: mapped in a
         // host that renders nothing on the server, it is an endpoint nobody uses and anybody
-        // can reach.
-        if (ServerRendering.Used([typeof(TApp).Assembly, .. assemblies]))
+        // can reach. The entry assembly too: an App kept in a library leaves the host's own
+        // components out of its reach.
+        Assembly[] roots = Assembly.GetEntryAssembly() is { } entry ? [entry, typeof(TApp).Assembly, .. assemblies] : [typeof(TApp).Assembly, .. assemblies];
+        if (ServerRendering.Used(roots))
         {
             builder.AddInteractiveServerRenderMode();
         }

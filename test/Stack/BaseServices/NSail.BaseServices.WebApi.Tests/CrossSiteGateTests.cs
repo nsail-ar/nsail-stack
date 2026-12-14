@@ -86,6 +86,16 @@ public sealed class CrossSiteGateTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("same-site, same-site")]
+    [InlineData("same-origin, same-origin")]
+    public async Task A_fetch_site_written_twice_is_403(string site)
+    {
+        using var response = await Send(HttpMethod.Post, cookie: true, site: site);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Theory]
     [InlineData("https://lumina.nsail.ar")]
     [InlineData("http://demo.nsail.ar")]
     [InlineData("null")]
