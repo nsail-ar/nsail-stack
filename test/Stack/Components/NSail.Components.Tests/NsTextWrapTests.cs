@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.RegularExpressions;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
@@ -41,9 +42,12 @@ public sealed class NsTextWrapTests : BunitContext, IAsyncLifetime
     public void TheStylesheetWrapsTheTextAndTheTableCellAnywhere()
     {
         var css = HouseStylesheet.Read();
-        var at = css.IndexOf(".ns-text,\n.ns-table .mud-table-cell {", StringComparison.Ordinal);
+        var rule = Regex.Match(css, @"\.ns-text,\s*\.ns-table td\.mud-table-cell:not\(([^)]*)\)\s*\{([^}]*)\}");
 
-        Assert.True(at >= 0);
-        Assert.Contains("overflow-wrap: anywhere;", css[at..css.IndexOf('}', at)], StringComparison.Ordinal);
+        Assert.True(rule.Success);
+        Assert.Contains("overflow-wrap: anywhere;", rule.Groups[2].Value, StringComparison.Ordinal);
+        Assert.Contains(".ns-col-numeric", rule.Groups[1].Value, StringComparison.Ordinal);
+        Assert.Contains(".ns-col-money", rule.Groups[1].Value, StringComparison.Ordinal);
+        Assert.Contains(".ns-col-whole", rule.Groups[1].Value, StringComparison.Ordinal);
     }
 }

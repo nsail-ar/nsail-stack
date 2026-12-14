@@ -2617,10 +2617,12 @@ div.mud-input-slot.mud-input-root::placeholder {
     margin: 0;
 }
 
-/* User-written text wraps anywhere it has to: one unbroken string (a pasted link) in a text
-   or a table cell must never widen the column that holds it. */
+/* Text wraps anywhere it has to: one unbroken string (a pasted link) in a text or a body cell
+   must never widen the column that holds it. A figure or a Whole value is not free text and
+   keeps its one line: anywhere counts in min-content, so it would split them and spare
+   fitColumns nothing to shed. */
 .ns-text,
-.ns-table .mud-table-cell {
+.ns-table td.mud-table-cell:not(.ns-col-numeric, .ns-col-money, .ns-col-whole) {
     overflow-wrap: anywhere;
 }
 
