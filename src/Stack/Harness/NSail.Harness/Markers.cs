@@ -102,7 +102,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     static readonly Regex FixLine = new(@"^<!-- harness:fix ([0-9a-f]{40}(?:\|[0-9a-f]{40})*) -->[ \t]*\r?$", RegexOptions.Multiline);
 
     // Every marker the harness writes on a story's thread, which a seat's or an outsider's words never carry.
-    static readonly Regex AnyStoryMarker = new(@"<!--\s*harness:[^>]*>?");
+    static readonly Regex AnyStoryMarker = new(@"<!--\s*harness:[^>]*-->");
 
     public static string Fix(IEnumerable<string> shas)
     {

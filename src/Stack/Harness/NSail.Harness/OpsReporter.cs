@@ -127,9 +127,10 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
     {
         var by = Markers.StripStory(answer.By ?? "unknown").ReplaceLineEndings(" ").Trim();
         var text = Markers.StripStory(answer.Comment);
+        var attributed = $"By {by}\n\n{text}";
         return Verified(answer)
             ? $"Answered in Ops by {by} (signed {answer.Signer}):\n\n{text}"
-            : $"Answered in Ops by {by} (not signed by an allowed signer):\n\n{Untrusted.Fence(text)}";
+            : $"Answered in Ops (not signed by an allowed signer):\n\n{Untrusted.Fence(attributed)}";
     }
 
     bool Verified(RulingAnswer answer)

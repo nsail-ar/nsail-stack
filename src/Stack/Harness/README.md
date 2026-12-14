@@ -763,9 +763,9 @@ empty reply carries none and is still a success. An answer for another repositor
 Harness's (`HarnessStatus.Repository`) is `failed` and posts nothing. For each other, the Harness
 re-reads the story: still on `ruling` and its newest comment still `commentId`, or the answer is
 `stale`; otherwise it posts the comment under an "Answered in Ops by <by>" line and lifts `ruling`. The
-comment reads as the crew's only when `signature` is a valid ECDSA P-256 signature (`RulingAnswer.SignedText`) of a
+comment reads as the crew's only when `signature` is a valid base64 ECDSA P-256 signature, IEEE P1363 `r||s` rather than DER, of the UTF-8 `RulingAnswer.SignedText` of a
 `Harness:Ops:Signers` key (key id to base64 public key); any other answer is posted inside the untrusted fence, since the
-Harness's own login is trusted and a Ops login is not. Its outcome (`AnswerOutcome`:
+Harness's own login is trusted and an Ops login is not. Its outcome (`AnswerOutcome`:
 id, `posted`, `stale` or `failed`, and the reason) goes in the next reports' `answered` until Ops
 accepts one, and an answer whose outcome is still waiting is not handled again. Ops reaches no
 GitHub and no Harness; the token never leaves the machine.

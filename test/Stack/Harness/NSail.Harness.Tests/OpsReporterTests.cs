@@ -581,7 +581,8 @@ public sealed class OpsReporterTests : IDisposable
 
         var unsigned = await Posted(answer with { Signature = null }, key);
         Assert.Contains(Untrusted.Line, unsigned);
-        Assert.Contains("Answered in Ops by Ana", unsigned);
+        Assert.StartsWith("Answered in Ops (not signed by an allowed signer):", unsigned);
+        Assert.True(unsigned.IndexOf("By Ana", StringComparison.Ordinal) > unsigned.IndexOf(Untrusted.Line, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -597,11 +598,21 @@ public sealed class OpsReporterTests : IDisposable
     [Fact]
     public async Task AnAnswerOfASignerNotInTheListIsPostedUnderTheUntrustedFence()
     {
-        var (_, answer) = Signed("Option 2.");
+        var (key, answer) = Signed("Option 2.");
 
-        var posted = await Posted(answer, null);
+        var posted = await Posted(answer with { Signer = "ops-2" }, key);
 
         Assert.Contains(Untrusted.Line, posted);
+    }
+
+    [Fact]
+    public async Task AnOpenedMarkerWithoutAnEndKeepsTheTextAfterIt()
+    {
+        var (key, answer) = Signed("No `<!-- harness:fix` lines.\nOption 2.");
+
+        var posted = await Posted(answer, key);
+
+        Assert.Contains("Option 2.", posted);
     }
 
     [Fact]
