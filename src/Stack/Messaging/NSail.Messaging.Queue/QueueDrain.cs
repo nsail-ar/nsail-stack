@@ -12,8 +12,9 @@ using NSail.Serialization;
 namespace NSail.Messaging.Queue;
 
 /// <summary>One pass over this tenant's due rows. The claim, the backoff and the dead letter
-/// are the Stack's own — no vendor retry sits on top of them, which would retry inside a retry
-/// and make the configured attempt count a lie.
+/// are the Stack's own, and no retry runs inside one attempt — not a vendor's, and not the unit
+/// of work's, which runs an operation again only when it failed before its handler started — so
+/// the configured attempt count is how many times the handler runs.
 ///
 /// <para>Delivery is at least once, and that is the honest reading of the fourth criterion: a
 /// process that dies between a handler's commit and this pass deleting its row delivers that

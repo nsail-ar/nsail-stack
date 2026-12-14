@@ -233,18 +233,19 @@ The boundaries, each deliberate:
   ends only at the database's lock or statement timeout, and never where none is set: the batch
   writes what is its own after its items, or not at all. Pinned by `AmbientUnitOfWorkTests`
   and `SendApartTests` (`NSail.Data.Tests`, Postgres).
-- **A store's transient failure runs the whole operation again.** When an attempt fails before
-  its commit and a store claims the failure (`IUnitOfWork.RetryAfter` — the database's is a
-  server restarting under it: [data.md](data.md#a-database-restart)), the outermost send rolls
-  back, waits what the store says, and runs again from the top: a fresh scope, `DbContext` and
-  transaction, every interceptor, rule and nested send, so the rollback undid everything the
-  failed attempt did and nothing of it is kept. Never half of an operation, and **never past a
-  commit**: a commit that fails has its outcome in doubt and reaches the caller. What a handler
-  does outside its operation is done again on the re-run — a call to another system, an item it
-  sent apart — which is one more reason work that must happen once after the save is an
-  `AfterCommit` registration, drained only by the attempt that commits. A failure no store
-  claims reaches the caller at once. Pinned by `AmbientUnitOfWorkTests` and
-  `PostgresRestartTests` (`NSail.Background.Tests`, Postgres).
+- **Only a failure before the handler starts runs the operation again.** When the unit fails
+  to begin — the connection opens or the transaction starts — and a store claims the failure
+  (`IUnitOfWork.RetryAfter` — the database's is a server restarting under it:
+  [data.md](data.md#a-database-restart)), the outermost send rolls back, waits what the store
+  says, and runs again from the top on a fresh scope, `DbContext` and transaction: nothing of the
+  caller's has run yet. **Once the handler has started, a failure reaches the caller**, a
+  transient one included (a deadlock, a serialization failure, a session a restart ended): the
+  rollback undoes the rows, but not a call to another system or an item sent apart, and running
+  the handler again would make that call twice. The operation rolls back and the caller, or the
+  queue's next attempt, decides whether to run it again. **Never past a commit** either: a commit
+  that fails has its outcome in doubt and reaches the caller. A failure no store claims reaches
+  the caller at once. Pinned by `AmbientUnitOfWorkTests`, `DeadlockTests` (`NSail.Data.Tests`,
+  Postgres) and `PostgresRestartTests` (`NSail.Background.Tests`, Postgres).
 - **There is otherwise no escape hatch** — no ambient to inspect, no way to suppress it (`CommitWatch`, the span's own view of the
   commit, is internal). A
   fact that does not belong to the operation, and is not a send, is written through a **scope of
@@ -353,6 +354,10 @@ process over that database delivers it.
 - **Delivery is at least once.** A process that dies between a handler's commit and the pass
   that deletes its row delivers that row again. The alternative — delete first — loses the
   work, which is the one thing a durable queue may not do.
+- **A delivery's retry is the queue's own attempt.** A delivery is an outermost send, so a
+  failure inside its handler — a transient one included — is one failed attempt, backed off and
+  dead-lettered after the last; no retry runs inside it, so `Queue:MaxAttempts` is how many times
+  the handler runs. Pinned by `QueueDeliveryLoopTests` (Postgres).
 
 An opt-in like the interceptor, and the generated holder is the opt-in: it composes the queue
 whether or not the kit has reached its first `[Queue]` message yet, and a kit declares that
