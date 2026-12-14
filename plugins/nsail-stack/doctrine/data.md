@@ -45,7 +45,7 @@ Infrastructure only. No domain entities, no shared DbContext type.
 | `[Personal]` / `[NotPersonal]` / `PersonalDataComment` | What a column holds about a person, declared on the property and carried to the column's comment — see Provider |
 | `PagedQueryExtensions.ToDataPageAsync` | The seam every paged list reads through: counts on the first page or without a `KnownTotal`, see Paged lists count once |
 | `SearchKeys` (`HasSearchKey`, `Search`) | The indexed search seam: a folded key the database computes, its trigram index, and the term helper — see Indexes |
-| `Transient` (`Is`, `RetryAfter`, `Open`) | Which failures a database restart produces, the bounded wait before the unit they cut runs again, and an open that waits it out — see A database restart |
+| `Transient` (`Is`, `RetryAfter`, `Open`) | Which failures a database restart produces, the bounded wait before the unit they cut runs again — an open, an operation whose handler had not started, a pass — and an open that waits it out — see A database restart |
 
 Connection string: app `{App}Options` with `[Required] ConnectionString`, loaded via
 `configuration.Load<OpticalOptions>()` from `NSail.Configuration`. See
@@ -676,7 +676,8 @@ survivable. `SetDefaultDbContext<T>()` enlists the scope's context (`DbContextUn
 
 A restart under the cell (a patched library, a failover, a cell move) ends every session for a
 few seconds: the ones in use fail with `57P01`, new ones are refused, then refused at
-authentication with `57P03`. The data layer rides it; nothing in a handler or a job does.
+authentication with `57P03`. The data layer rides it up to where a handler starts; nothing in a
+handler or a job does, and a handler the restart cut fails to its caller.
 
 - **What is transient** is `Transient.Is` (`NSail.Data`): `57P01`, `57P02`, `57P03`, a refused
   or reset socket, and what Npgsql calls transient. **A timeout is not**: it is a slow server,
@@ -685,11 +686,15 @@ authentication with `57P03`. The data layer rides it; nothing in a handler or a 
 - **Opening a connection is always retried** — nothing of the caller's has run on it:
   every EF open (`TransientOpen`), the tenant write's reopen of a session that ended in the pool
   (data-tenancy.md), the advisory locks and the tenant registry go through `Transient.Open`.
-- **Work already sent is retried only whole.** The outermost send runs its whole operation
-  again on a fresh scope and transaction ([messaging.md](messaging.md#the-ambient-unit-of-work));
-  a background pass runs again on a fresh scope and lock. Never a statement inside a
-  transaction on its own, and never a commit, whose outcome a failure leaves in doubt. EF's
-  retrying execution strategy stays off: it refuses the transaction the unit of work opens.
+- **An operation is retried only before its handler starts.** A transient failure while the
+  outermost send's unit begins (the open, the tenant write, the transaction) runs the operation
+  again on a fresh scope and transaction: nothing of the caller's has run. One inside the handler
+  rolls the operation back and reaches the caller, because the handler may have called another
+  system, which no rollback undoes ([messaging.md](messaging.md#the-ambient-unit-of-work)); a
+  `[Queue]` delivery's retry is the queue's next attempt. A background pass runs again whole on a
+  fresh scope and lock. Never a statement inside a transaction on its own, and never a commit,
+  whose outcome a failure leaves in doubt. EF's retrying execution strategy stays off: it
+  refuses the transaction the unit of work opens.
 - **The wait is seconds, then the failure is loud.** `Transient.RetryAfter` holds the
   schedule — a few waits growing to a few seconds, in code, not configuration. A server still
   gone past the last is down, and the caller is told.
@@ -700,7 +705,7 @@ authentication with `57P03`. The data layer rides it; nothing in a handler or a 
   logs its Error once.
 
 Pinned by `PostgresRestartTests` (`NSail.Background.Tests`), which restarts the Data tests'
-Postgres under a running host through a relay, and `TransientTests` (`NSail.Data.Tests`).
+Postgres under a running host through a relay, and `TransientTests` and `DeadlockTests` (`NSail.Data.Tests`).
 
 ---
 

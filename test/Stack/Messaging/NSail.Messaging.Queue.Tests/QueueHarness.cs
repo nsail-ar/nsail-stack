@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 using NSail.Data;
 using NSail.Data.Testing;
 using NSail.Messaging.Annotations;
@@ -127,6 +128,24 @@ public sealed class FailsWithRule : IMessage
 }
 
 [QueueAttribute]
+public sealed class CallsVendorThenDeadlocks : IMessage
+{
+}
+
+/// <summary>The calls a handler made to another system, which no rollback undoes.</summary>
+public sealed class VendorCalls
+{
+    int _count;
+
+    public int Count => Volatile.Read(ref _count);
+
+    public void Call()
+    {
+        Interlocked.Increment(ref _count);
+    }
+}
+
+[QueueAttribute]
 public sealed class LoseRowThenFail : IMessage
 {
 }
@@ -188,6 +207,23 @@ sealed class FailsWithRuleHandler : IHandler<FailsWithRule>
     public Task Handle(FailsWithRule message, CancellationToken cancellationToken = default)
     {
         throw new BusinessException("NotFound", "Resource not found", [new Issue("NotFound", "Letter 42 does not exist.")]);
+    }
+}
+
+sealed class CallsVendorThenDeadlocksHandler : IHandler<CallsVendorThenDeadlocks>
+{
+    readonly VendorCalls _vendor;
+
+    public CallsVendorThenDeadlocksHandler(VendorCalls vendor)
+    {
+        _vendor = vendor;
+    }
+
+    public Task Handle(CallsVendorThenDeadlocks message, CancellationToken cancellationToken = default)
+    {
+        _vendor.Call();
+
+        throw new PostgresException("deadlock detected", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected);
     }
 }
 
@@ -298,6 +334,8 @@ public static class QueueHarness
     public const string AlwaysFailsKey = "Messaging.Queue.AlwaysFails";
     public const string FailsWithRuleKey = "Messaging.Queue.FailsWithRule";
 
+    public const string CallsVendorThenDeadlocksKey = "Messaging.Queue.CallsVendorThenDeadlocks";
+
     public const string WriteLetterThenFailKey = "Messaging.Queue.WriteLetterThenFail";
 
     public const string WriteLetterAndQueueKey = "Messaging.Queue.WriteLetterAndQueue";
@@ -328,8 +366,9 @@ public static class QueueHarness
         // factory and the registry entry from the same line.
         services.AddSingleton<SavePointProbe>();
         services.AddSingleton<RowThief>();
+        services.AddSingleton<VendorCalls>();
 
-        foreach (var type in new[] { typeof(WriteLetter), typeof(AlwaysFails), typeof(FailsWithRule), typeof(WriteLetterThenFail), typeof(WriteLetterAndQueue), typeof(LoseRowThenFail) })
+        foreach (var type in new[] { typeof(WriteLetter), typeof(AlwaysFails), typeof(FailsWithRule), typeof(WriteLetterThenFail), typeof(WriteLetterAndQueue), typeof(LoseRowThenFail), typeof(CallsVendorThenDeadlocks) })
         {
             services.AddSingleton(new PolicyHandlerFactory(type, policy => new FlatPolicyHandler(policy)));
             services.AddSingleton(new MessageRegistration(type));
@@ -338,7 +377,7 @@ public static class QueueHarness
         services.AddBuiltInPolicy(new Policy
         {
             Name = "Clerks queue their own work",
-            Messages = granted.Length > 0 ? granted : [WriteLetterKey, AlwaysFailsKey, FailsWithRuleKey, WriteLetterThenFailKey, WriteLetterAndQueueKey, LoseRowThenFailKey],
+            Messages = granted.Length > 0 ? granted : [WriteLetterKey, AlwaysFailsKey, FailsWithRuleKey, WriteLetterThenFailKey, WriteLetterAndQueueKey, LoseRowThenFailKey, CallsVendorThenDeadlocksKey],
             Audience = new PolicyAudience { HasRole = Clerk },
         });
 
@@ -346,6 +385,7 @@ public static class QueueHarness
         services.AddScoped<ISender<AlwaysFails>, QueueSender<AlwaysFails>>();
         services.AddScoped<ISender<FailsWithRule>, QueueSender<FailsWithRule>>();
         services.AddScoped<ISender<LoseRowThenFail>, QueueSender<LoseRowThenFail>>();
+        services.AddScoped<ISender<CallsVendorThenDeadlocks>, QueueSender<CallsVendorThenDeadlocks>>();
         services.AddScoped<ISender<WriteLetterThenFail>, InProcessSender<WriteLetterThenFail>>();
         services.AddScoped<ISender<WriteLetterAndQueue>, InProcessSender<WriteLetterAndQueue>>();
 
@@ -353,11 +393,13 @@ public static class QueueHarness
         services.AddSingleton<QueueConsumer>(new QueueConsumer<AlwaysFails>());
         services.AddSingleton<QueueConsumer>(new QueueConsumer<FailsWithRule>());
         services.AddSingleton<QueueConsumer>(new QueueConsumer<LoseRowThenFail>());
+        services.AddSingleton<QueueConsumer>(new QueueConsumer<CallsVendorThenDeadlocks>());
 
         services.AddScoped<IHandler<WriteLetter>, WriteLetterHandler>();
         services.AddScoped<IHandler<AlwaysFails>, AlwaysFailsHandler>();
         services.AddScoped<IHandler<FailsWithRule>, FailsWithRuleHandler>();
         services.AddScoped<IHandler<LoseRowThenFail>, LoseRowThenFailHandler>();
+        services.AddScoped<IHandler<CallsVendorThenDeadlocks>, CallsVendorThenDeadlocksHandler>();
         services.AddScoped<IHandler<WriteLetterThenFail>, WriteLetterThenFailHandler>();
         services.AddScoped<IHandler<WriteLetterAndQueue>, WriteLetterAndQueueHandler>();
     }

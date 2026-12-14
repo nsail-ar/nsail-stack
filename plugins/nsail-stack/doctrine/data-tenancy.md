@@ -157,8 +157,8 @@ refused rather than stored.
   written there, since nothing of the caller's has run. Once is enough: Npgsql empties the pool
   when a session breaks, so a restart that ended every pooled session still hands the second
   open a fresh one, and that open waits out a server still coming back. A second failure of the
-  write is the caller's; what runs again after it is the whole unit
-  ([data.md](data.md#a-database-restart)), never the statement alone.
+  write is the caller's; what runs again after it is the whole unit, which has not started its
+  handler yet ([data.md](data.md#a-database-restart)), never the statement alone.
 - **The chain is the install's own work and its connection says so.** `ApplyMigrations` writes
   the install's key onto the connection it opens and runs the whole chain on it: a startup scope
   resolves no tenant, and a data migration's INSERT into a tenant-scoped table would otherwise

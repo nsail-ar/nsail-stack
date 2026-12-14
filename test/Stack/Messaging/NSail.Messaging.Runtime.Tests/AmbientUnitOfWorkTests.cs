@@ -420,25 +420,48 @@ public sealed class AmbientUnitOfWorkTests
         Assert.Equal(log.Scopes[0], log.Scopes[3]);
     }
 
-    // A store's transient failure (a server restarting under it) runs the whole operation again,
-    // nested sends included, on a fresh scope: what the failed attempt wrote is undone, and only
-    // the attempt that commits stands.
+    // A store's transient failure while the unit begins (a session a restart ended) runs the
+    // operation again on a fresh scope: nothing of the caller's had run, and only the attempt
+    // that commits stands.
     [Fact]
-    public async Task A_transient_failure_runs_the_whole_operation_again_on_a_fresh_scope()
+    public async Task A_transient_failure_while_the_unit_begins_runs_the_operation_again_on_a_fresh_scope()
     {
         var services = Build();
 
         var log = services.GetRequiredService<Log>();
         var ledger = services.GetRequiredService<Ledger>();
 
+        log.BeginFailures = 1;
+
         await using (var scope = services.CreateAsyncScope())
         {
-            await scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Flaky { Failures = 1 });
+            await scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Flaky());
         }
 
         Assert.Equal(["begin", "rollback", "begin", "commit"], log.Steps);
-        Assert.Equal(["flaky 2"], ledger.Entries);
-        Assert.Equal(2, log.Scopes.Distinct().Count());
+        Assert.Equal(["flaky 1"], ledger.Entries);
+        Assert.Equal(1, services.GetRequiredService<Vendor>().Calls);
+        Assert.Equal(2, log.Begun.Distinct().Count());
+    }
+
+    // Once the handler has started it may have called another system, which no rollback undoes:
+    // a transient failure from there on undoes the operation and reaches the caller, run once.
+    [Fact]
+    public async Task A_transient_failure_inside_the_handler_reaches_the_caller_and_is_not_run_again()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await Assert.ThrowsAsync<StoreRestarted>(
+                () => scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Flaky { Failures = 1 }));
+        }
+
+        Assert.Equal(["begin", "rollback"], log.Steps);
+        Assert.Equal(1, services.GetRequiredService<Vendor>().Calls);
+        Assert.Empty(services.GetRequiredService<Ledger>().Entries);
     }
 
     [Fact]
@@ -448,14 +471,16 @@ public sealed class AmbientUnitOfWorkTests
 
         var log = services.GetRequiredService<Log>();
 
+        log.BeginFailures = int.MaxValue;
+
         await using (var scope = services.CreateAsyncScope())
         {
             await Assert.ThrowsAsync<StoreRestarted>(
-                () => scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Flaky { Failures = int.MaxValue }));
+                () => scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Flaky()));
         }
 
         Assert.Equal(RecordingUnitOfWork.Retries + 1, log.Steps.Count(step => step == "begin"));
-        Assert.Empty(services.GetRequiredService<Ledger>().Entries);
+        Assert.Equal(0, services.GetRequiredService<Vendor>().Calls);
     }
 
     // A commit that fails has an outcome in doubt, so the operation is not run behind it.
@@ -485,6 +510,7 @@ public sealed class AmbientUnitOfWorkTests
 
         services.AddSingleton<Log>();
         services.AddSingleton<Ledger>();
+        services.AddSingleton<Vendor>();
         services.AddScoped<ScopeMarker>();
         services.AddScoped<Book>();
         services.AddSingleton<Caller>();
@@ -588,7 +614,11 @@ public sealed class AmbientUnitOfWorkTests
 
         public List<string> Steps { get; } = [];
 
+        public List<Guid> Begun { get; } = [];
+
         public bool FailCommit { get; set; }
+
+        public int BeginFailures { get; set; }
 
         public int Runs { get; set; }
 
@@ -639,6 +669,19 @@ public sealed class AmbientUnitOfWorkTests
         }
     }
 
+    // Another system a handler calls: nothing the operation's rollback reaches.
+    sealed class Vendor
+    {
+        int _calls;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public void Call()
+        {
+            Interlocked.Increment(ref _calls);
+        }
+    }
+
     // A write reaches the ledger at once and is undone by the scope's own unit — the shape a
     // DbContext has inside a transaction, where SaveChanges is visible immediately and durable
     // only at the commit. A write made through some other scope's book is nobody's to undo.
@@ -674,16 +717,26 @@ public sealed class AmbientUnitOfWorkTests
     {
         readonly Log _log;
         readonly Book _book;
+        readonly ScopeMarker _marker;
 
-        public RecordingUnitOfWork(Log log, Book book)
+        public RecordingUnitOfWork(Log log, Book book, ScopeMarker marker)
         {
             _log = log;
             _book = book;
+            _marker = marker;
         }
 
         public Task Begin(CancellationToken cancellationToken)
         {
             _log.Step("begin");
+            _log.Begun.Add(_marker.Id);
+
+            if (_log.BeginFailures > 0)
+            {
+                _log.BeginFailures--;
+                throw new StoreRestarted();
+            }
+
             return Task.CompletedTask;
         }
 
@@ -721,19 +774,22 @@ public sealed class AmbientUnitOfWorkTests
         readonly ScopeMarker _marker;
         readonly Book _book;
         readonly Log _log;
+        readonly Vendor _vendor;
 
-        public FlakyHandler(Mediator mediator, ScopeMarker marker, Book book, Log log)
+        public FlakyHandler(Mediator mediator, ScopeMarker marker, Book book, Log log, Vendor vendor)
         {
             _mediator = mediator;
             _marker = marker;
             _book = book;
             _log = log;
+            _vendor = vendor;
         }
 
         public async Task Handle(Flaky message, CancellationToken cancellationToken = default)
         {
             var run = ++_log.Runs;
 
+            _vendor.Call();
             _log.Add(_marker.Id);
             _book.Write("flaky " + run);
 
