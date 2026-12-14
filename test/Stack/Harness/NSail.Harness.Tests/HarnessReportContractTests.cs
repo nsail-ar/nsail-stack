@@ -59,13 +59,13 @@ public sealed class HarnessReportContractTests
     [Fact]
     public void AReplyCarriesItsAnswersThroughTheWire()
     {
-        var answer = new RulingAnswer("a1", "nsail-ar/nsail", 4997, 123, "**Ruling (Ana):** option 2.");
+        var answer = new RulingAnswer("a1", "nsail-ar/nsail", 4997, 123, "**Ruling (Ana):** option 2.", "Ana", "ops-1", "c2ln");
 
         var read = RoundTrip(new HarnessReply { Answers = [answer] });
 
         Assert.Equal([answer], read.Answers);
         var json = JsonSerializer.Serialize(new HarnessReply { Answers = [answer] }, JsonSerializerOptions.Web);
-        Assert.Equal("{\"answers\":[{\"id\":\"a1\",\"repository\":\"nsail-ar/nsail\",\"story\":4997,\"commentId\":123,\"comment\":\"**Ruling (Ana):** option 2.\"}]}", json);
+        Assert.Equal("{\"answers\":[{\"id\":\"a1\",\"repository\":\"nsail-ar/nsail\",\"story\":4997,\"commentId\":123,\"comment\":\"**Ruling (Ana):** option 2.\",\"by\":\"Ana\",\"signer\":\"ops-1\",\"signature\":\"c2ln\"}]}", json);
     }
 
     [Fact]

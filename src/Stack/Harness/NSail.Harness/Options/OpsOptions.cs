@@ -15,6 +15,10 @@ public sealed class OpsOptions
     // Never less than OpsReporter.MinBytes.
     public int MaxBytes { get; set; } = 60 * 1024;
 
+    // Ops signers whose answers the seats read as the crew's: key id to the base64 SubjectPublicKeyInfo
+    // of its ECDSA P-256 key. An answer not signed by one of them reaches the seats as untrusted text.
+    public Dictionary<string, string> Signers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     public string? ResolveToken()
     {
         return !string.IsNullOrWhiteSpace(Token) ? Token.Trim()

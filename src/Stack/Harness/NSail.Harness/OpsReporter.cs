@@ -4,6 +4,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using NSail.Harness.Api;
 using NSail.Harness.Board;
@@ -109,13 +111,40 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
             {
                 return new AnswerOutcome(answer.Id, AnswerOutcome.Stale);
             }
-            await board.Comment(story, Markers.StripStory(answer.Comment));
+            await board.Comment(story, Relay(answer));
             await board.RemoveLabel(story, Labels.Ruling);
             return new AnswerOutcome(answer.Id, AnswerOutcome.Posted);
         }
         catch (Exception e) when (!stop.IsCancellationRequested)
         {
             return new AnswerOutcome(answer.Id, AnswerOutcome.Failed, Cut(e.Message, OutcomeChars));
+        }
+    }
+
+    // The answer under the line that says it came from Ops and who answered there. Only a signature of an
+    // allow-listed signer lets it read as the crew's; any other is fenced, so a seat takes it as data.
+    string Relay(RulingAnswer answer)
+    {
+        var by = Markers.StripStory(answer.By ?? "unknown").ReplaceLineEndings(" ").Trim();
+        var text = Markers.StripStory(answer.Comment);
+        return Verified(answer)
+            ? $"Answered in Ops by {by} (signed {answer.Signer}):\n\n{text}"
+            : $"Answered in Ops by {by} (not signed by an allowed signer):\n\n{Untrusted.Fence(text)}";
+    }
+
+    bool Verified(RulingAnswer answer)
+    {
+        if (answer.Signer is not { } signer || answer.Signature is not { } signature) return false;
+        if (!options.Ops.Signers.TryGetValue(signer, out var key)) return false;
+        try
+        {
+            using var ecdsa = ECDsa.Create();
+            ecdsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(key), out _);
+            return ecdsa.VerifyData(Encoding.UTF8.GetBytes(answer.SignedText()), Convert.FromBase64String(signature), HashAlgorithmName.SHA256);
+        }
+        catch (Exception e) when (e is CryptographicException or FormatException)
+        {
+            return false;
         }
     }
 

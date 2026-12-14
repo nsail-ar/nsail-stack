@@ -755,13 +755,17 @@ read of each story's comments; a board that cannot be read costs the report its 
 `IBoard` must fill `StoryComment.Id`, or the stale check below has nothing to compare. The outcomes
 and the rulings each have a budget of a quarter of `MaxBytes` of their own, whatever the status
 weighs, so they never crowd the owed jobs out; a ruling that does not fit goes behind the ones
-that did the next time, so every one is carried in turn. The posted body loses any story marker
+that did the next time, so every one is carried in turn. The posted body loses every `harness:` marker
 (`Markers.StripStory`), like every outsider's word the Harness repeats. The reply may carry `answers` (`HarnessReply`:
-`RulingAnswer` id, `repository`, story, `commentId`, and the `comment` Ops composed and signed); an
+`RulingAnswer` id, `repository`, story, `commentId`, the `comment` Ops composed, `by` (who answered there) and a `signature`
+by `signer`); an
 empty reply carries none and is still a success. An answer for another repository than this
 Harness's (`HarnessStatus.Repository`) is `failed` and posts nothing. For each other, the Harness
 re-reads the story: still on `ruling` and its newest comment still `commentId`, or the answer is
-`stale`; otherwise it posts the comment and lifts `ruling`. Its outcome (`AnswerOutcome`:
+`stale`; otherwise it posts the comment under an "Answered in Ops by <by>" line and lifts `ruling`. The
+comment reads as the crew's only when `signature` is a valid ECDSA P-256 signature (`RulingAnswer.SignedText`) of a
+`Harness:Ops:Signers` key (key id to base64 public key); any other answer is posted inside the untrusted fence, since the
+Harness's own login is trusted and a Ops login is not. Its outcome (`AnswerOutcome`:
 id, `posted`, `stale` or `failed`, and the reason) goes in the next reports' `answered` until Ops
 accepts one, and an answer whose outcome is still waiting is not handled again. Ops reaches no
 GitHub and no Harness; the token never leaves the machine.
