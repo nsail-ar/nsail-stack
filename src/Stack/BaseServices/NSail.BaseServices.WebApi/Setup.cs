@@ -44,6 +44,7 @@ public static class Setup
         builder.Services.AddMessagingJson();
         builder.Services.AddErrorHandler();
         builder.Services.AddScoped<EndpointGateMiddleware>();
+        builder.Services.AddSingleton<CrossSiteGateMiddleware>();
 
         // Singleton, and that is the whole of what it is: the counters ARE the middleware, so
         // one built per request would count to one and cap nothing.
@@ -253,6 +254,11 @@ public static class Setup
         // the app, and WebApplication would add authentication again at the head of the
         // pipeline, ahead of every refusal above and onto the asset paths.
         ((IApplicationBuilder)app).Properties["__AuthenticationMiddlewareSet"] = true;
+
+        // Right behind authentication, because the refusal turns on which scheme authenticated
+        // the request, and ahead of everything that could act on it: a body-less command is
+        // whole by the time it reaches its endpoint.
+        app.UseMiddleware<CrossSiteGateMiddleware>();
 
         app.UseAuthorization();
 
