@@ -96,7 +96,7 @@ public sealed class Runner : IDisposable
         catch (Exception ex)
         {
             // The person reads only "Something went wrong", so this line is the one place the
-            // cause survives: the browser console on WebAssembly, the server log on a circuit.
+            // cause survives: the server's telemetry, reached by the browser's error report on WebAssembly and by the log on a circuit.
             _log.LogError(ex, "Run in {Source} failed unhandled", _host.Source.GetType().FullName);
 
             var problem = SystemProblem.Unhandled();

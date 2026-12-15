@@ -2,6 +2,81 @@
     if (window.nsapp)
         return;
 
+    // The page's own uncaught errors, reported through the same message the WebAssembly logger
+    // sends (Telemetry.Browser.ReportBrowserErrors, api/telemetry/browser-errors): what the
+    // server's telemetry receives is the error's type and frames, never its message, which is
+    // free to quote what the person typed, and never a URL's query or fragment. A failed post is
+    // dropped: a page that cannot reach the server has nowhere to say so.
+    (function () {
+        var url = new URL("api/telemetry/browser-errors", document.baseURI).href;
+        var session = window.crypto && crypto.randomUUID
+            ? crypto.randomUUID()
+            : "00000000-0000-4000-8000-" + (Date.now().toString(16) + "000000000000").slice(0, 12);
+        var pending = [];
+        var timer = null;
+        var sent = 0;
+        var perPage = 20;
+
+        function name(value) {
+            return String(value || "").replace(/[^A-Za-z0-9_.`+<>\-]/g, "_").slice(0, 200);
+        }
+
+        function frames(error, file, line, column) {
+            var text = error && typeof error.stack === "string" ? error.stack : "";
+            var kept = text.split("\n")
+                .filter(function (row) { return /^\s*at\s/.test(row) || /@.*:\d+:\d+\s*$/.test(row); })
+                .join("\n");
+
+            if (!kept && file) {
+                kept = "at " + file + ":" + (line || 0) + ":" + (column || 0);
+            }
+
+            return kept.replace(/[?#][^\s):]*/g, "").slice(0, 4000);
+        }
+
+        function flush() {
+            timer = null;
+
+            if (pending.length === 0)
+                return;
+
+            var errors = pending.splice(0, 10);
+            var body = JSON.stringify({ session: session, page: location.href.split(/[?#]/)[0], errors: errors });
+
+            try {
+                fetch(url, { method: "POST", keepalive: true, credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: body })
+                    .catch(function () { });
+            } catch (e) { }
+
+            if (pending.length > 0)
+                timer = setTimeout(flush, 5000);
+        }
+
+        function report(source, type, stack) {
+            if (sent >= perPage)
+                return;
+
+            sent++;
+            pending.push({ source: source, category: "Browser.Script", type: name(type) || "Error", stack: stack });
+
+            if (!timer)
+                timer = setTimeout(flush, 1000);
+        }
+
+        window.addEventListener("error", function (e) {
+            if (!e.error && !e.filename)
+                return;
+
+            report("Window", e.error && e.error.name, frames(e.error, e.filename, e.lineno, e.colno));
+        });
+
+        window.addEventListener("unhandledrejection", function (e) {
+            var reason = e.reason;
+
+            report("Promise", reason && reason.name ? reason.name : "UnhandledRejection", frames(reason));
+        });
+    })();
+
     let ready = false;
     let lastDetail = null;
 

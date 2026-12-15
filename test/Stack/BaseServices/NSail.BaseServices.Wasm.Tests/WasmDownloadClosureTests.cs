@@ -25,6 +25,9 @@ public sealed class WasmDownloadClosureTests
         ["NSail.Messaging"] = "IMessage and IHandler, which every message in every Sdk implements",
         ["NSail.Metadata"] = "MetadataProvider, which derives every key the Runtime and the Sdks read",
         ["NSail.Types"] = "Problem, Page, Reference and the wire serialization every response carries",
+        ["NSail.Telemetry.Sdk"] = "AddHttpClients reports the errors every client meets (ReportBrowserErrors), so no client ships without telemetry",
+        ["NSail.Messaging.Annotations"] = "the [Http] and [Throttled] declarations every Sdk's messages, this one's included, are written with",
+        ["NSail.SourceGeneration.Annotations"] = "the [Generated] holder of the Sdk's client, which the source generator fills",
         ["NSail.BclExtensions"] = "the BCL helpers the Runtime and the HTTP sender are written on",
     };
 
