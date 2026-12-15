@@ -63,9 +63,18 @@ public class ServiceRegistrationTests
             }
             """;
 
-        var compilation = new CompilationUnitBuilder()
-            .AddSource(markedFirst ? "A.cs" : "B.cs", marked)
-            .AddSource(markedFirst ? "B.cs" : "A.cs", plain)
+        var builder = new CompilationUnitBuilder();
+
+        if (markedFirst)
+        {
+            builder.AddSource("A.cs", marked).AddSource("B.cs", plain);
+        }
+        else
+        {
+            builder.AddSource("A.cs", plain).AddSource("B.cs", marked);
+        }
+
+        var compilation = builder
             .AddSource("Holder.cs", holder)
             .AddFrameworkReferences()
             .AddContainingAssembly<GeneratedAttribute>()

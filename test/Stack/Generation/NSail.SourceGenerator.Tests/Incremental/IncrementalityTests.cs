@@ -18,6 +18,7 @@ using NSail.SourceGenerator.Generation.Mappers;
 using NSail.SourceGenerator.Generation.Policies;
 using NSail.SourceGenerator.Generation.Push;
 using NSail.SourceGenerator.Generation.Queue;
+using NSail.SourceGenerator.Generation;
 using NSail.SourceGenerator.Generation.Services;
 
 namespace NSail.SourceGenerator.Tests.Incremental;
@@ -168,6 +169,38 @@ public class IncrementalityTests
         driver = driver.RunGenerators(Edit(compilation, "Unrelated.cs", Unrelated + "\n// a comment\n"));
 
         AssertNothingRan(driver);
+    }
+
+    // An unmarked type and a migration must not reach an inspection at all: what the scan hands
+    // to `inspect` is observed, since the step that holds it cannot report Cached.
+    [Fact]
+    public void Unmarked_types_and_a_migration_never_reach_an_inspection()
+    {
+        var seen = new List<string>();
+        var driver = CSharpGeneratorDriver.Create(new ScanProbe(seen));
+
+        driver.RunGenerators(Compile(Holder("Services.Registration", scoped: false), Unrelated));
+
+        Assert.Contains("InboxService", seen);
+        Assert.DoesNotContain("Calendar", seen);
+        Assert.DoesNotContain("Init", seen);
+        Assert.DoesNotContain("CalendarModelSnapshot", seen);
+    }
+
+    sealed class ScanProbe(List<string> seen) : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var targets = context.FindGeneratedTargets(0);
+            var scoped = context.GatherInScope(targets, type =>
+            {
+                seen.Add(type.Name);
+
+                return (object?)null;
+            });
+
+            context.RegisterSourceOutput(scoped, static (_, _) => { });
+        }
     }
 
     [Fact]
