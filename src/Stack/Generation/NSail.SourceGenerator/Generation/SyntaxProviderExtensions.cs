@@ -146,8 +146,9 @@ public static class GeneratedSyntaxExtensions
             sources);
     }
 
-    /// <summary>Inspects every class of the assembly from its own declaration, so an edit
-    /// re-reads the types of the edited file alone; a holder with <c>[Source]</c> reads the
+    /// <summary>Inspects the types of the assembly that carry an attribute or a base other than
+    /// the store's own, from their own declaration, so an edit re-reads the types of the edited
+    /// file alone; a holder with <c>[Source]</c> reads the
     /// scopes it names from the compilation instead — the one step that depends on it, and one
     /// whose result is compared by value, so nothing after it runs when it is unchanged.</summary>
     public static IncrementalValuesProvider<Scoped<T>> GatherInScope<T>(
@@ -238,6 +239,13 @@ public static class GeneratedSyntaxExtensions
         return declaration.AttributeLists.Any(static list => list.Attributes.Any(static a => !IsEntityFrameworkAttribute(a.Name)));
     }
 
+    // A DbContext is always written with its base, so a declaration without one, or with only the
+    // store's own, is a migration, its designer or the snapshot.
+    internal static bool IsContextCandidate(SyntaxNode node)
+    {
+        return node is ClassDeclarationSyntax { BaseList: { } baseList } && baseList.Types.Any(static t => !IsEntityFrameworkBase(t.Type));
+    }
+
     static bool IsEntityFrameworkBase(TypeSyntax type)
     {
         return LastName(type) is "Migration" or "ModelSnapshot";
@@ -259,12 +267,21 @@ public static class GeneratedSyntaxExtensions
         };
     }
 
-    // A partial class is declared more than once and its symbol is the same each time.
+    // A partial class is declared more than once and its symbol is the same each time; the
+    // inspection runs on the first declaration that is a candidate, wherever the others sit.
     static bool IsFirstDeclaration(INamedTypeSymbol type, SyntaxNode node)
     {
-        var first = type.DeclaringSyntaxReferences.FirstOrDefault();
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (!IsCandidate(reference.GetSyntax()))
+            {
+                continue;
+            }
 
-        return first is not null && first.SyntaxTree == node.SyntaxTree && first.Span == node.Span;
+            return reference.SyntaxTree == node.SyntaxTree && reference.Span == node.Span;
+        }
+
+        return false;
     }
 
     /// <summary>The holder's method, found again in a compilation: the mapper emission walks

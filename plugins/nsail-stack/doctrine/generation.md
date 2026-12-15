@@ -365,7 +365,11 @@ An edit must not re-read the project. A generator's pipeline holds only value-eq
   renderer.
 - **The holder comes from the attribute provider** (`FindGeneratedTargets`), and the types in
   scope are inspected from their own declarations (`GatherInScope`), so an edit re-reads the
-  types of the edited file only.
+  types of the edited file only. Only a declaration that carries an attribute, or a base type,
+  other than the store's own (`Migration`, `ModelSnapshot`, `[DbContext]`, `[Migration]`) reaches
+  the semantic step — a migration is the bulk of a Data project — so an inspection reads an
+  attribute or a base, never the name or the members of an unmarked type. A partial type is
+  inspected once, on its first declaration that qualifies.
 - **A step reads the compilation in two cases only**: a holder with `[Source]`, whose scopes are
   referenced assemblies reachable no other way, and the mapper emission, which walks the types
   reachable from the declarations. Either step's output is an equatable model, so nothing after

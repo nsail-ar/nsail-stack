@@ -94,15 +94,28 @@ public class IncrementalityTests
     const string Unrelated = """
         namespace Acme.Unrelated;
 
+        using Microsoft.EntityFrameworkCore;
+        using Microsoft.EntityFrameworkCore.Infrastructure;
+        using Microsoft.EntityFrameworkCore.Migrations;
+
         public class Calendar
         {
             public int Today() { return 1; }
         }
 
-        // The shape of a migration: only the store's own attributes and base, which no generator reads.
+        // The shape of a migration, as EF splits it: the base in one file, the attributes in its
+        // designer, and the model snapshot — only the store's own, which no generator reads.
+        public partial class Init : Migration
+        {
+        }
+
         [DbContext(typeof(Calendar))]
         [Migration("20260101000000_Init")]
-        public partial class Init : Migration
+        public partial class Init
+        {
+        }
+
+        public class CalendarModelSnapshot : ModelSnapshot
         {
         }
         """;
@@ -304,6 +317,9 @@ public class IncrementalityTests
             .ToArray();
 
         Assert.Contains(steps, p => p.Key == "Targets");
+
+        // A scan that is renamed or lost must not switch the guarantee off.
+        Assert.Contains(steps, p => p.Key is "LocalTypes" or "ContextSets");
         Assert.NotEmpty(result.TrackedOutputSteps);
 
         foreach (var (name, runs) in steps)
@@ -311,7 +327,7 @@ public class IncrementalityTests
             foreach (var output in runs.SelectMany(r => r.Outputs))
             {
                 // The scan of the assembly's own types is the step an unrelated edit must not touch.
-                var allowed = name == "LocalTypes"
+                var allowed = name is "LocalTypes" or "ContextSets"
                     ? output.Reason is IncrementalStepRunReason.Cached
                     : output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged;
 
