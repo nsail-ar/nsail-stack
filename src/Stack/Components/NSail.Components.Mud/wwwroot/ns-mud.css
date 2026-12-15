@@ -4317,6 +4317,13 @@ div.mud-input-slot.mud-input-root::placeholder {
     padding-inline-start: 1.5em;
 }
 
+/* A list nested in an item is part of that item: the gap that parts blocks would split it from
+   the sibling under it. */
+.ns-contract-text li > :is(ul, ol),
+.ns-markdown li > :is(ul, ol) {
+    margin-bottom: 0;
+}
+
 .ns-contract-text blockquote,
 .ns-markdown blockquote {
     margin: 0 0 0.75em;
