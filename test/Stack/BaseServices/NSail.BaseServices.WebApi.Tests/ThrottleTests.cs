@@ -304,6 +304,51 @@ public sealed class ThrottleTests
         Assert.Equal(200, await host.Post("10.0.1.1", "{\"account\":\"admin\"}"));
     }
 
+    // Valid JSON whose string holds bytes that are not UTF-8: JsonDocument parses it and only
+    // reading the string fails, so the throttle must take that as an identity it cannot read.
+    static byte[] Bytes(string before, byte[] invalid, string after)
+    {
+        return [.. System.Text.Encoding.UTF8.GetBytes(before), .. invalid, .. System.Text.Encoding.UTF8.GetBytes(after)];
+    }
+
+    static readonly byte[] InValue = Bytes("{\"account\":\"", [0xFF, 0xFE], "\"}");
+
+    static readonly byte[] InName = Bytes("{\"acc", [0xFF], "ount\":\"admin\"}");
+
+    [Fact]
+    public async Task An_identity_value_that_is_not_UTF8_counts_as_unread_and_reaches_the_endpoint()
+    {
+        await using var host = await ThrottleHost.Start();
+
+        var context = await host.Send("10.0.0.1", InValue);
+
+        Assert.Equal(200, context.Response.StatusCode);
+        Assert.Equal(InValue.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), context.Response.Headers[Probe.ReceivedHeader].ToString());
+    }
+
+    [Fact]
+    public async Task A_member_name_that_is_not_UTF8_counts_as_unread_and_reaches_the_endpoint()
+    {
+        await using var host = await ThrottleHost.Start();
+
+        Assert.Equal(200, await host.Post("10.0.0.1", InName));
+    }
+
+    [Fact]
+    public async Task Sends_whose_identity_is_not_UTF8_share_the_unread_budget()
+    {
+        await using var host = await ThrottleHost.Start();
+
+        for (var attempt = 0; attempt < Login.PerMinute; attempt++)
+        {
+            Assert.Equal(200, await host.Post($"10.0.0.{attempt + 1}", attempt % 2 == 0 ? InValue : InName));
+        }
+
+        Assert.Equal(429, await host.Post("10.0.1.1", InValue));
+        Assert.Equal(429, await host.Post("10.0.1.2", "{\"pad\":\"" + new string('x', 20_000) + "\"}"));
+        Assert.Equal(200, await host.Post("10.0.1.3", "{\"account\":\"admin\"}"));
+    }
+
     static async Task<string> Code(HttpResponseMessage response)
     {
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -488,9 +533,20 @@ sealed class ThrottleHost : IAsyncDisposable
         return context.Connection.RemoteIpAddress?.ToString();
     }
 
-    public async Task<int> Post(string address, string json, string query = "", string? tenant = null)
+    public Task<int> Post(string address, string json, string query = "", string? tenant = null)
     {
-        var context = await _app.GetTestServer().SendAsync(request =>
+        return Post(address, System.Text.Encoding.UTF8.GetBytes(json), query, tenant);
+    }
+
+    /// <summary>A body as raw bytes, which a string cannot carry when they are not UTF-8.</summary>
+    public async Task<int> Post(string address, byte[] body, string query = "", string? tenant = null)
+    {
+        return (await Send(address, body, query, tenant)).Response.StatusCode;
+    }
+
+    public Task<HttpContext> Send(string address, byte[] body, string query = "", string? tenant = null)
+    {
+        return _app.GetTestServer().SendAsync(request =>
         {
             request.Request.Scheme = "https";
             request.Request.Method = HttpMethods.Post;
@@ -498,7 +554,7 @@ sealed class ThrottleHost : IAsyncDisposable
             request.Request.Path = "/" + Login.Path;
             request.Request.QueryString = new QueryString(query);
             request.Request.ContentType = "application/json";
-            request.Request.Body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+            request.Request.Body = new MemoryStream(body);
             request.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(address);
 
             if (tenant is not null)
@@ -506,8 +562,6 @@ sealed class ThrottleHost : IAsyncDisposable
                 request.Request.Headers[TenancyMiddleware.TenantHeader] = tenant;
             }
         });
-
-        return context.Response.StatusCode;
     }
 
     public async ValueTask DisposeAsync()
@@ -538,8 +592,19 @@ sealed class Probe : IEndpointEntry
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        var route = _post ? builder.MapPost(_path, () => Results.Ok()) : builder.MapGet(_path, () => Results.Ok());
+        var route = _post ? builder.MapPost(_path, Received) : builder.MapGet(_path, () => Results.Ok());
 
         route.WithMetadata(new MessageEndpointMetadata(_message));
     }
+
+    // The bytes the endpoint was handed, so a test can see the throttle left the body whole.
+    static async Task Received(HttpContext context)
+    {
+        using var buffer = new MemoryStream();
+
+        await context.Request.Body.CopyToAsync(buffer, context.RequestAborted);
+        context.Response.Headers[ReceivedHeader] = buffer.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public const string ReceivedHeader = "X-Probe-Received";
 }
