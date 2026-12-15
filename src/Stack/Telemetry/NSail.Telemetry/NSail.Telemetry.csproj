@@ -25,11 +25,23 @@
 		     behind every kit that ships a job. -->
 		<ProjectReference Include="..\..\Background\NSail.Background\NSail.Background.csproj" />
 		<ProjectReference Include="..\..\Configuration\NSail.Configuration\NSail.Configuration.csproj" />
+		<ProjectReference Include="..\..\Localization\NSail.Localization\NSail.Localization.csproj" />
+		<ProjectReference Include="..\..\Injection\NSail.Injection.Annotations\NSail.Injection.Annotations.csproj" />
 		<ProjectReference Include="..\..\Messaging\NSail.Messaging.Runtime\NSail.Messaging.Runtime.csproj" />
+		<ProjectReference Include="..\..\Messaging\NSail.Messaging.WebApi\NSail.Messaging.WebApi.csproj" />
 		<ProjectReference Include="..\..\Metadata\NSail.Metadata\NSail.Metadata.csproj" />
 		<!-- The span names the acting user, which only the ambient Session knows. The arrow
 		     points this way because the gate does not run on every host and the span does. -->
 		<ProjectReference Include="..\..\Security\NSail.Security\NSail.Security.csproj" />
+		<ProjectReference Include="..\NSail.Telemetry.Sdk\NSail.Telemetry.Sdk.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\..\Generation\NSail.SourceGenerator\NSail.SourceGenerator.csproj">
+			<OutputItemType>Analyzer</OutputItemType>
+			<PrivateAssets>all</PrivateAssets>
+			<ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+		</ProjectReference>
 	</ItemGroup>
 
 </Project>

@@ -1,0 +1,4 @@
+{
+  "Telemetry.Policies.BrowserErrors": "Cualquier navegador puede informar sus errores",
+  "Telemetry.Browser.ReportBrowserErrors.Permission": "Informar errores del navegador"
+}

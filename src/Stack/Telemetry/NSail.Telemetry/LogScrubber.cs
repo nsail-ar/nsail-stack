@@ -52,7 +52,7 @@ public sealed class LogScrubber : BaseProcessor<LogRecord>
 
         if (data.Exception is { } exception)
         {
-            kept.Add(new KeyValuePair<string, object?>(TypeTag, exception.GetType().FullName));
+            kept.Add(new KeyValuePair<string, object?>(TypeTag, exception is IRemoteException remote ? remote.TypeName : exception.GetType().FullName));
 
             if (exception.StackTrace is { } frames)
             {
