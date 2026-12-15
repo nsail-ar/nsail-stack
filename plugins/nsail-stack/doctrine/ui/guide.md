@@ -98,9 +98,14 @@ blockquote, ordered and unordered lists, paragraphs, bold and italic, a link, **
 row over a `|---|` rule) and **an inline code span** (`` `--kiosk-printing` ``, read as CommonMark
 reads it: nothing inside is markup, and `.ns-markdown` draws it monospace, whole on one line
 when it fits the column and breaking inside its own box only when it does not) — the line a
-reader copies is written as code, so the copy carries no backtick and no line break at a hyphen. There is no lazy continuation: a list item is one physical line, and a
-second line under a bullet ends the list and starts a paragraph — `GuideChapterFileTests`
-enforces this over every chapter `GuideShelf` knows, in every language it ships.
+reader copies is written as code, so the copy carries no backtick and no line break at a hyphen.
+A list item holds what is indented under it to its content column (two spaces under `- `, three
+under `1. `), as CommonMark reads it: a marker there opens a list nested in the item, at any depth
+and of either kind, a quote or a table there is a block inside the item, and other text continues
+the item. A blank line before a sibling marker at the margin keeps the list one list, counting on,
+and draws it loose, a paragraph per item with the gap between them. There is no lazy
+continuation: a line under an item indented short of that column ends the list and starts a
+paragraph.
 Everything else passes through as literal text, HTML-encoded. `MarkdownOptions.Prose` — the
 default, and what every channel on the send path renders with — admits no image, table or code span,
 so the same source read by a WhatsApp body is exactly the text its author typed.
