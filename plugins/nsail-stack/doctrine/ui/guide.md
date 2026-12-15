@@ -101,7 +101,8 @@ when it fits the column and breaking inside its own box only when it does not) �
 reader copies is written as code, so the copy carries no backtick and no line break at a hyphen. A
 list item holds what is indented under it to its content column (two spaces under `- `, three
 under `1. `), as CommonMark reads it: a marker there opens a list nested in the item, at any
-depth and of either kind, and other text continues the item. There is no lazy continuation: a
+depth and of either kind, a quote or a table there is a block inside the item, and other text
+continues the item. There is no lazy continuation: a
 line under an item indented short of that column ends the list and starts a paragraph.
 Everything else passes through as literal text, HTML-encoded. `MarkdownOptions.Prose` — the
 default, and what every channel on the send path renders with — admits no image, table or code span,

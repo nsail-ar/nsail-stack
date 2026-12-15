@@ -4317,10 +4317,12 @@ div.mud-input-slot.mud-input-root::placeholder {
     padding-inline-start: 1.5em;
 }
 
-/* A list nested in an item is part of that item: the gap that parts blocks would split it from
-   the sibling under it. */
+/* A list nested in an item, and an item's last block, are part of that item: the gap that parts
+   blocks would split it from the sibling under it. */
 .ns-contract-text li > :is(ul, ol),
-.ns-markdown li > :is(ul, ol) {
+.ns-contract-text li > :last-child,
+.ns-markdown li > :is(ul, ol),
+.ns-markdown li > :last-child {
     margin-bottom: 0;
 }
 
