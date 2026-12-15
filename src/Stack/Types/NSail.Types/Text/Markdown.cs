@@ -9,11 +9,12 @@ using System.Text.RegularExpressions;
 namespace NSail.Text;
 
 /// <summary>Renders a closed subset of markdown — headings (1-6), blockquote, ordered and
-/// unordered lists nested to any depth, paragraphs, inline bold/italic and a link — to HTML or to text, plus the
-/// images, pipe tables and inline code spans a MarkdownOptions admits. Nothing else: code fences and everything
-/// an option did not open are not recognized and pass through as literal text. Source text is
-/// HTML-encoded before any tag is added, so the input never needs to be trusted, and a link or
-/// an image whose scheme is not one of the few allowed stays literal text.</summary>
+/// unordered lists nested to any depth, paragraphs, inline bold/italic and a link — to HTML or
+/// to text, plus the images, pipe tables and inline code spans a MarkdownOptions admits. Nothing
+/// else: code fences and everything an option did not open are not recognized and pass through
+/// as literal text. Source text is HTML-encoded before any tag is added, so the input never
+/// needs to be trusted, and a link or an image whose scheme is not one of the few allowed stays
+/// literal text.</summary>
 public static class Markdown
 {
     static readonly Regex Heading = new(@"^(#{1,6})\s+(.*)$", RegexOptions.Compiled);
@@ -197,7 +198,7 @@ public static class Markdown
 
             case MarkdownBlockKind.OrderedList:
             case MarkdownBlockKind.UnorderedList:
-                AppendList(html, block, options);
+                AppendList(html, block, options, seen);
                 break;
 
             case MarkdownBlockKind.Table:
@@ -212,7 +213,7 @@ public static class Markdown
 
     // An item's text stands bare in its <li>, as a tight list draws it; only an item whose text
     // a blank line split wears a <p> per part, so the parts do not run together.
-    static void AppendList(StringBuilder html, MarkdownBlock list, MarkdownOptions options)
+    static void AppendList(StringBuilder html, MarkdownBlock list, MarkdownOptions options, HashSet<string> seen)
     {
         var tag = list.Kind == MarkdownBlockKind.OrderedList ? "ol" : "ul";
 
@@ -226,7 +227,7 @@ public static class Markdown
             {
                 if (part.Kind != MarkdownBlockKind.Paragraph)
                 {
-                    AppendList(html, part, options);
+                    AppendHtml(html, part, options, seen);
                     continue;
                 }
 
@@ -293,8 +294,8 @@ public static class Markdown
     }
 
     // One line per item, under its parent and two spaces deeper per level, each list counting
-    // from one; an item's text that follows its nested list takes a line of its own at the
-    // nested items' depth.
+    // from one; an item's text that follows its nested list, and each paragraph of a quote in
+    // it, takes a line of its own at the nested items' depth.
     static void AppendItems(StringBuilder text, MarkdownBlock list, MarkdownStyle style, int depth)
     {
         var indent = new string(' ', depth * 2);
@@ -309,6 +310,18 @@ public static class Markdown
             for (var index = 0; index < item.Parts.Count; index++)
             {
                 var part = item.Parts[index];
+
+                if (part.Kind == MarkdownBlockKind.Quote)
+                {
+                    foreach (var paragraph in part.Lines)
+                    {
+                        text.Append(indent).Append("  ").Append(style.Quote)
+                            .Append(Inline(paragraph, html: false, style, MarkdownOptions.Prose))
+                            .Append('\n');
+                    }
+
+                    continue;
+                }
 
                 if (part.Kind != MarkdownBlockKind.Paragraph)
                 {
@@ -375,7 +388,7 @@ public static class Markdown
 
             if (OrderedItem.IsMatch(line) || UnorderedItem.IsMatch(line))
             {
-                blocks.Add(ReadList(lines, ref index));
+                blocks.Add(ReadList(lines, ref index, options));
                 continue;
             }
 
@@ -440,11 +453,11 @@ public static class Markdown
 
     // CommonMark's list item: a line indented to at least an item's content column — where the
     // text after its marker starts — belongs to that item, a marker there opening a list nested
-    // in it and any other text continuing its own. A blank line ends the list unless the next
-    // line is indented into it. What stands at the margin is a sibling only with the top list's
-    // marker kind, and anything indented short of the content column ends the list, as a lazy
-    // continuation is not read.
-    static MarkdownBlock ReadList(string[] lines, ref int index)
+    // in it, a quote or a table there a block of its own inside it, and any other text continuing
+    // its own. A blank line ends the list unless the next line is indented into it. What stands
+    // at the margin is a sibling only with the top list's marker kind, and anything indented
+    // short of the content column ends the list, as a lazy continuation is not read.
+    static MarkdownBlock ReadList(string[] lines, ref int index, MarkdownOptions options)
     {
         var open = new List<OpenList>();
         var separated = false;
@@ -494,7 +507,42 @@ public static class Markdown
                 open.RemoveRange(owner + 1, open.Count - owner - 1);
 
                 var item = open[owner].Block.Items[^1];
+                var content = open[owner].Content;
                 var last = item.Parts[^1];
+
+                if (IsQuote(text))
+                {
+                    var quoted = new List<string>();
+
+                    while (index < lines.Length && IsQuote(lines[index]) && Indent(lines[index]) >= content)
+                    {
+                        quoted.Add(StripQuoteMarker(lines[index]));
+                        index++;
+                    }
+
+                    item.Parts.Add(new MarkdownBlock(MarkdownBlockKind.Quote, JoinParagraphs(quoted)));
+                    item.Loose |= separated;
+                    separated = false;
+                    continue;
+                }
+
+                if (IsTableHead(lines, index, options) && Indent(lines[index + 1]) >= content)
+                {
+                    var rows = new List<string> { lines[index] };
+
+                    index += 2;
+
+                    while (index < lines.Length && TableRow.IsMatch(lines[index]) && Indent(lines[index]) >= content)
+                    {
+                        rows.Add(lines[index]);
+                        index++;
+                    }
+
+                    item.Parts.Add(new MarkdownBlock(MarkdownBlockKind.Table, rows));
+                    item.Loose |= separated;
+                    separated = false;
+                    continue;
+                }
 
                 if (!separated && last.Kind == MarkdownBlockKind.Paragraph)
                 {
@@ -840,7 +888,8 @@ public static class Markdown
         public List<MarkdownItem> Items { get; } = [];
     }
 
-    // The blocks an item holds in order: paragraphs of its text and the lists nested in it.
+    // The blocks an item holds in order: paragraphs of its text and the lists, quotes and tables
+    // nested in it.
     sealed class MarkdownItem(List<MarkdownBlock> parts)
     {
         public List<MarkdownBlock> Parts { get; } = parts;

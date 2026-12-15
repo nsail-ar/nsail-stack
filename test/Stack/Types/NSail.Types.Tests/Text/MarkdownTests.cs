@@ -418,6 +418,38 @@ public sealed class MarkdownTests
         Assert.Equal("<ol><li>one</li></ol><p>  - a</p>", html);
     }
 
+    // A comment quotes or tabulates inside a point as often as at the margin.
+    [Fact]
+    public void ToHtml_draws_a_quote_indented_under_an_item_as_a_quote_inside_it()
+    {
+        var html = Markdown.ToHtml("1. one\n   > said\n   > twice\n   after\n2. two");
+
+        Assert.Equal("<ol><li>one<blockquote><p>said twice</p></blockquote>after</li><li>two</li></ol>", html);
+    }
+
+    [Fact]
+    public void ToHtml_draws_a_table_indented_under_an_item_as_a_table_inside_it()
+    {
+        var html = Markdown.ToHtml("- item\n  | a | b |\n  |---|---|\n  | 1 | 2 |\n- next", MarkdownOptions.Document);
+
+        Assert.Equal(
+            "<ul><li>item<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></li>"
+            + "<li>next</li></ul>",
+            html);
+    }
+
+    [Fact]
+    public void ToHtml_keeps_an_indented_table_as_text_where_tables_are_not_admitted()
+    {
+        Assert.Equal("<ul><li>item | a | b | |---|---|</li></ul>", Markdown.ToHtml("- item\n  | a | b |\n  |---|---|"));
+    }
+
+    [Fact]
+    public void ToText_puts_a_quote_under_an_item_on_its_own_lines_beneath_it()
+    {
+        Assert.Equal("- one\n  > said\n- two", Markdown.ToText("- one\n  > said\n- two"));
+    }
+
     [Fact]
     public void ToText_puts_each_nested_item_on_its_own_line_under_its_parent()
     {
