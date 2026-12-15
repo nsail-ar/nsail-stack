@@ -22,7 +22,7 @@ public static partial class BrowserPage
 
         var path = page;
 
-        if (Uri.TryCreate(page, UriKind.Absolute, out var uri))
+        if (Uri.TryCreate(page, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
         {
             path = uri.AbsolutePath;
         }

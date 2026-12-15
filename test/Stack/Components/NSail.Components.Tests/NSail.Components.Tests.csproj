@@ -23,6 +23,7 @@
         <ProjectReference Include="..\..\..\..\src\Stack\Components\NSail.Components\NSail.Components.csproj" />
         <ProjectReference Include="..\..\..\..\src\Stack\Components\NSail.Components.Mud\NSail.Components.Mud.csproj" />
         <ProjectReference Include="..\..\..\..\src\Stack\BaseServices\NSail.BaseServices.WebApp\NSail.BaseServices.WebApp.csproj" />
+        <ProjectReference Include="..\..\..\..\src\Stack\BaseServices\NSail.BaseServices.Wasm\NSail.BaseServices.Wasm.csproj" />
     </ItemGroup>
 
     <ItemGroup>
