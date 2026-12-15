@@ -158,7 +158,7 @@ public static class GeneratedSyntaxExtensions
     {
         var local = context.SyntaxProvider
             .CreateSyntaxProvider(
-                static (node, _) => node is ClassDeclarationSyntax or RecordDeclarationSyntax,
+                static (node, _) => IsCandidate(node),
                 (ctx, ct) =>
                 {
                     if (ctx.SemanticModel.GetDeclaredSymbol(ctx.Node, ct) is not INamedTypeSymbol type
@@ -216,6 +216,47 @@ public static class GeneratedSyntaxExtensions
                 return found.Target.Sources.Count > 0 ? found : new Scoped<T>(found.Target, fragments, found.Diagnostics);
             })
             .WithTrackingName("Scoped");
+    }
+
+    // What every inspection reads is an attribute or a base type, so a declaration with
+    // neither never reaches the semantic step. A migration is the bulk of a Data project and
+    // carries only its own attributes and bases, which no generator reads.
+    static bool IsCandidate(SyntaxNode node)
+    {
+        if (node is not (ClassDeclarationSyntax or RecordDeclarationSyntax))
+        {
+            return false;
+        }
+
+        var declaration = (TypeDeclarationSyntax)node;
+
+        if (declaration.BaseList is { } baseList && baseList.Types.Any(static t => !IsEntityFrameworkBase(t.Type)))
+        {
+            return true;
+        }
+
+        return declaration.AttributeLists.Any(static list => list.Attributes.Any(static a => !IsEntityFrameworkAttribute(a.Name)));
+    }
+
+    static bool IsEntityFrameworkBase(TypeSyntax type)
+    {
+        return LastName(type) is "Migration" or "ModelSnapshot";
+    }
+
+    static bool IsEntityFrameworkAttribute(NameSyntax name)
+    {
+        return LastName(name) is "Migration" or "MigrationAttribute" or "DbContext" or "DbContextAttribute";
+    }
+
+    static string LastName(TypeSyntax type)
+    {
+        return type switch
+        {
+            QualifiedNameSyntax qualified => LastName(qualified.Right),
+            AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+            SimpleNameSyntax simple => simple.Identifier.ValueText,
+            _ => string.Empty,
+        };
     }
 
     // A partial class is declared more than once and its symbol is the same each time.

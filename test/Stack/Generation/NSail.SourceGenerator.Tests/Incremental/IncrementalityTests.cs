@@ -98,6 +98,13 @@ public class IncrementalityTests
         {
             public int Today() { return 1; }
         }
+
+        // The shape of a migration: only the store's own attributes and base, which no generator reads.
+        [DbContext(typeof(Calendar))]
+        [Migration("20260101000000_Init")]
+        public partial class Init : Migration
+        {
+        }
         """;
 
     // The compiler's own inputs — the compilation, and the attribute lookup that takes it — are
@@ -303,9 +310,12 @@ public class IncrementalityTests
         {
             foreach (var output in runs.SelectMany(r => r.Outputs))
             {
-                Assert.True(
-                    output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
-                    $"{name}: {output.Reason}");
+                // The scan of the assembly's own types is the step an unrelated edit must not touch.
+                var allowed = name == "LocalTypes"
+                    ? output.Reason is IncrementalStepRunReason.Cached
+                    : output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged;
+
+                Assert.True(allowed, $"{name}: {output.Reason}");
             }
         }
     }
