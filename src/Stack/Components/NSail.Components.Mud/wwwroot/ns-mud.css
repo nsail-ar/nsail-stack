@@ -4326,6 +4326,13 @@ div.mud-input-slot.mud-input-root::placeholder {
     margin-bottom: 0;
 }
 
+/* A loose list's items wear paragraphs; the blank line that parted them in the source parts them
+   on the page. */
+.ns-contract-text li:has(> p) + li,
+.ns-markdown li:has(> p) + li {
+    margin-top: 0.75em;
+}
+
 .ns-contract-text blockquote,
 .ns-markdown blockquote {
     margin: 0 0 0.75em;

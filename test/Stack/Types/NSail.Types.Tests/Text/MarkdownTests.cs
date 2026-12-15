@@ -410,6 +410,30 @@ public sealed class MarkdownTests
         Assert.Equal("<ul><li><p>one</p><p>more</p></li></ul>", html);
     }
 
+    // A ruling comment parts its numbered points with a blank line; the list counts on across it.
+    [Fact]
+    public void ToHtml_keeps_one_list_across_a_blank_line_before_a_sibling_and_draws_it_loose()
+    {
+        Assert.Equal("<ol><li><p>uno</p></li><li><p>dos</p></li></ol>", Markdown.ToHtml("1. uno\n\n2. dos"));
+
+        Assert.Equal(
+            "<ol><li><p><strong>One.</strong></p><ul><li>a) x</li></ul></li><li><p><strong>Two.</strong></p><ul><li>a) y</li></ul></li></ol>",
+            Markdown.ToHtml("1. **One.**\n   - a) x\n\n2. **Two.**\n   - a) y"));
+    }
+
+    [Fact]
+    public void ToHtml_ends_the_list_at_a_blank_line_before_a_marker_of_the_other_kind()
+    {
+        Assert.Equal("<ol><li>uno</li></ol><ul><li>dos</li></ul>", Markdown.ToHtml("1. uno\n\n- dos"));
+    }
+
+    [Fact]
+    public void ToText_keeps_the_blank_line_between_the_items_of_a_loose_list_and_counts_on()
+    {
+        Assert.Equal("1. uno\n\n2. dos", Markdown.ToText("1. uno\n\n2. dos"));
+        Assert.Equal("• a\n\n• b", Markdown.ToText("- a\n\n- b", new MarkdownStyle { Bullet = "• " }));
+    }
+
     [Fact]
     public void ToHtml_ends_the_list_at_a_line_indented_short_of_the_content_column()
     {
