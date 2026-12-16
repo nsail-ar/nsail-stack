@@ -376,7 +376,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             string[] narrowed = only.Length > 0 ? ["--filter", only] : [];
             var at = run.Mark;
             result = await run.Dotnet(["test", Filter(dir, IntegrationFilterName, integration), "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. narrowed]);
-            if (NoneMatched(run.Since(at))) result = run.Say("Integration: no test left to run once the cut's reds are out.");
+            if (NoneMatched(result, run.Since(at))) result = run.Say("Integration: no test left to run once the cut's reds are out.");
             else if (result.ExitCode != 0) return result;
         }
 
@@ -385,7 +385,9 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         var named = solution.ToLookup(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase);
         foreach (var (record, suiteEnv) in suites.Browser)
         {
-            if (!projects.Contains(record.Suite!, StringComparer.OrdinalIgnoreCase)) continue;
+            var suitePath = record.Suite!.Replace('\\', '/');
+            if (suitePath.StartsWith("./", StringComparison.Ordinal)) suitePath = suitePath[2..];
+            if (!projects.Any(p => p.Equals(suitePath, StringComparison.OrdinalIgnoreCase) || p.StartsWith(suitePath.TrimEnd('/') + '/', StringComparison.OrdinalIgnoreCase))) continue;
             var selection = SuiteRecords.Select(record, name => named[name].Any(Reaches), changed, file => File.Exists(Path.Combine(dir, file)) ? File.ReadAllText(Path.Combine(dir, file)) : null);
             if (selection is null)
             {
@@ -406,15 +408,19 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             var from = run.Mark;
             result = await run.Dotnet(["test", record.Suite!, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--filter", SuiteRecords.Filter(selection.Terms, record.Red)], suiteEnv);
             // The map is older than the tree: a class it names may be gone, or hold only the cut's reds.
-            if (NoneMatched(run.Since(from))) result = run.Say($"{record.Suite}: no test of those classes left to run (gone, or only the cut's reds).");
+            if (NoneMatched(result, run.Since(from))) result = run.Say($"{record.Suite}: no test of those classes left to run (gone, or only the cut's reds).");
             else if (result.ExitCode != 0) return result;
         }
         return result;
     }
 
-    static bool NoneMatched(string output)
+    // One dotnet test over several projects runs each apart: a project its filter matched nothing in
+    // passes only when no other failed, and a run cut by the clock never does.
+    internal static bool NoneMatched(ShellResult result, string output)
     {
-        return output.Contains("No test matches the given testcase filter", StringComparison.Ordinal);
+        return !result.TimedOut
+            && output.Contains("No test matches the given testcase filter", StringComparison.Ordinal)
+            && !output.Split('\n').Any(NSail.Harness.Jobs.GateJob.IsFailureLine);
     }
 
     // The part a project sits in (BuildOptions.Parts): the name of the folder a pattern matches above

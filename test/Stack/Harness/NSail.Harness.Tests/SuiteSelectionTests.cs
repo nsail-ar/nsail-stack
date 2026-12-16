@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Builds;
+using NSail.Harness.Lanes;
 
 namespace NSail.Harness.Tests;
 
@@ -67,6 +68,15 @@ public class SuiteSelectionTests
     public void ADeletedClassFileOrAPageOfProseUnderTheSuiteChoosesNothing()
     {
         Assert.Null(Select([Suite], ["test/App.E2E/SalesTests.cs", "test/App.E2E/README.md"]));
+    }
+
+    [Fact]
+    public void AProjectItsFilterLeftEmptyFailsNothingUnlessAnotherFailedOrTheClockCutIt()
+    {
+        const string empty = "No test matches the given testcase filter `x` in /w/A.Tests.dll\n";
+        Assert.True(DotNetBuilder.NoneMatched(new ShellResult(1, "", TimedOut: false), empty + "Passed!  - Failed:     0, Passed:     3 - B.Tests.dll\n"));
+        Assert.False(DotNetBuilder.NoneMatched(new ShellResult(1, "", TimedOut: false), empty + "  Failed B.Tests.Balances.Double [12 ms]\n"));
+        Assert.False(DotNetBuilder.NoneMatched(new ShellResult(124, "", TimedOut: true), empty));
     }
 
     [Fact]
