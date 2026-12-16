@@ -116,12 +116,13 @@
         return Placeholder ?? Strings.Translate("Common.Search");
     }
 
-    // Wired only for a box answering OnEnterCommit: the undebounced track it needs costs every
-    // OTHER caller nothing, since an unset TextChanged is the vendor's own untouched path — the
-    // one a tree's own clearing relies on.
+    // Wired only for a box answering a commit: a debounced box has not yet written the last
+    // keystrokes through ValueChanged when Enter lands, so the commit reads the undebounced
+    // track. A box with no commit handler keeps the vendor's untouched path, which a tree's own
+    // clearing relies on.
     EventCallback<string?> GetTextChanged()
     {
-        return OnEnterCommit.HasDelegate
+        return OnCommit.HasDelegate || OnEnterCommit.HasDelegate
             ? EventCallback.Factory.Create<string?>(this, HoldTyped)
             : default;
     }

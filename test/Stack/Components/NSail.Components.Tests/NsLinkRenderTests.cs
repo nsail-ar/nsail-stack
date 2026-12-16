@@ -27,23 +27,53 @@ public sealed class NsLinkRenderTests : BunitContext
         Services.AddSingleton<StringManager>();
     }
 
-    [Fact]
-    public void AnAddressChangeThatMovesNothing_DoesNotRenderTheLink()
+    NavigationManager Navigation
     {
-        var navigation = Services.GetRequiredService<NavigationManager>();
-        navigation.NavigateTo("/optical/work-orders");
+        get { return Services.GetRequiredService<NavigationManager>(); }
+    }
 
-        var cut = Render<SurfaceLinkHost>(p => p
+    IRenderedComponent<NsLink> RenderLink(string href, Surface? target)
+    {
+        Navigation.NavigateTo("/optical/work-orders");
+
+        return Render<SurfaceLinkHost>(p => p
             .Add(x => x.RouteTable, new RouteTable(typeof(NsLinkRenderTests).Assembly, []))
-            .Add(x => x.Href, "https://example.com/docs")
-            .Add(x => x.Label, "Docs"));
+            .Add(x => x.Href, href)
+            .Add(x => x.Target, target)
+            .Add(x => x.Label, "Docs"))
+            .FindComponent<NsLink>();
+    }
 
-        var link = cut.FindComponent<NsLink>();
+    // The render is posted to the renderer's dispatcher: an absence is read only after it has
+    // had its turn, or the assertion would pass against a link that does render.
+    async Task Navigate(IRenderedComponent<NsLink> link, string address)
+    {
+        await link.InvokeAsync(() => Navigation.NavigateTo(address));
+        await link.InvokeAsync(() => { });
+        await link.InvokeAsync(() => { });
+    }
+
+    [Fact]
+    public async Task AnAddressChangeThatMovesNothing_DoesNotRenderTheLink()
+    {
+        var link = RenderLink("/optical/orders", null);
         var before = link.RenderCount;
 
-        navigation.NavigateTo("/optical/work-orders?q=a");
-        navigation.NavigateTo("/optical/work-orders?q=ab");
+        await Navigate(link, "/optical/work-orders?q=a");
+        await Navigate(link, "/optical/work-orders?q=ab");
 
         Assert.Equal(before, link.RenderCount);
+    }
+
+    [Fact]
+    public async Task AnAddressChangeThatMovesTheHref_RendersTheLink()
+    {
+        var link = RenderLink("/optical/orders", Surfaces.Aside);
+        var before = link.RenderCount;
+
+        await Navigate(link, "/optical/work-orders?q=a");
+
+        Assert.True(link.RenderCount > before);
+        Assert.Contains("q=a", link.Find("a").GetAttribute("href"), StringComparison.Ordinal);
     }
 }

@@ -410,8 +410,8 @@ when the entry ENDS — Enter pressed, or the box left — carrying what the box
   Enter opens the record its term names, where a box merely losing the cursor must open nothing.
   A debounced box cannot answer that through `ValueChanged`, which is still carrying the
   keystroke BEFORE the one Enter ends — a span the Enter lands inside — so `NsSearchField` tracks
-  its text undebounced for this seam alone (`HoldTyped`) and leaves every other caller on the
-  vendor's untouched path. A list reaches it as `NsPageHeader.SearchCommitted`
+  its text undebounced for any box answering `OnCommit` or `OnEnterCommit` (`HoldTyped`) and
+  leaves every other caller on the vendor's untouched path. A list reaches it as `NsPageHeader.SearchCommitted`
   ([surfaces.md](surfaces.md)).
 - **A field that TAKES the text takes it at the end of the entry, and the submit is not that
   end.** The heading above is about a box whose value IS the form's — a chip list's entry box is

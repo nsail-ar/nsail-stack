@@ -74,4 +74,23 @@ public sealed class NsSearchFieldDebounceTests : BunitContext
 
         Assert.Equal(["a", "ab"], received);
     }
+
+    /// <summary>A code typed and ended by Enter inside the debounce span is what the commit
+    /// carries, for a box that answers OnCommit alone.</summary>
+    [Fact]
+    public async Task EnterInsideTheDebounce_CommitsTheTypedText()
+    {
+        var committed = new List<string?>();
+
+        var cut = Render<NsSearchField>(parameters => parameters
+            .Add(field => field.Value, (string?)null)
+            .Add(field => field.OnCommit, EventCallback.Factory.Create<string?>(this, text => committed.Add(text))));
+
+        var input = cut.Find("input");
+
+        await cut.InvokeAsync(() => input.Input("7791234567890"));
+        await cut.InvokeAsync(() => input.KeyDown(Key.Enter));
+
+        Assert.Equal("7791234567890", Assert.Single(committed));
+    }
 }
