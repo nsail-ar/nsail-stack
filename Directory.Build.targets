@@ -44,9 +44,10 @@
 		<Using Include="NSail.Testing" />
 	</ItemGroup>
 
-	<!-- Every test assembly pins culture and zone; keyed on the xunit reference, as above. -->
+	<!-- Every test assembly pins culture and zone and can mark a platform-bound test; keyed on the xunit reference, as above. -->
 	<ItemGroup Condition="@(PackageReference->WithMetadataValue('Identity', 'xunit')->Count()) &gt; 0">
 		<Compile Include="$(MSBuildThisFileDirectory)test\Shared\InvariantCulture.cs" Link="Fixtures\InvariantCulture.cs" />
+		<Compile Include="$(MSBuildThisFileDirectory)test\Shared\FactOnAttribute.cs" Link="Fixtures\FactOnAttribute.cs" />
 	</ItemGroup>
 
 </Project>

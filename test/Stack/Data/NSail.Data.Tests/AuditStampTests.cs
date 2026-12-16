@@ -158,7 +158,7 @@ public sealed class AuditStampTests : IAsyncLifetime
         }
     }
 
-    // The stamp reads the wall clock and the column keeps microseconds: wait for the clock to
+    // The stamp reads the wall clock and the store keeps sub-millisecond digits: wait for the clock to
     // pass the stored stamp by a millisecond rather than for a guessed interval.
     static void WaitUntilAfter(DateTime stamp)
     {

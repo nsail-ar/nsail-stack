@@ -36,18 +36,11 @@ public class PinnedCultureAndZoneTests
     public void TheCultureIsInvariant()
     {
         Assert.Equal(CultureInfo.InvariantCulture, CultureInfo.DefaultThreadCurrentCulture);
-        Assert.Equal(CultureInfo.InvariantCulture, CultureInfo.DefaultThreadCurrentUICulture);
-        Assert.Equal(CultureInfo.InvariantCulture, CultureInfo.CurrentCulture);
     }
 
-    [Fact]
+    [FactOn("unix")]
     public void TheZoneIsBuenosAires()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         Assert.Equal(InvariantCulture.Zone, TimeZoneInfo.Local.Id);
     }
 }

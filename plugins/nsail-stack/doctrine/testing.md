@@ -217,9 +217,14 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   off-platform is green in every total, so a lane that never ran it reads as proof. Mark it
   with the platform (`[FactOn("linux")]`, `[TheoryOn("unix")]`, `skipAsRoot: true` for a root-defeated case, from
   `test/Shared/FactOnAttribute.cs`, namespace `NSail.Testing`) so the skip is counted where it
-  happens. The file is shared: a test project links it with its own `<Compile Include>`. A test
+  happens. The file is linked into every test assembly by `Directory.Build.targets`. A test
   that calls a Unix-only API also carries `[UnsupportedOSPlatform("windows")]`, the analyzer's
   guard that the attribute is not.
+- **Culture and zone are pinned in every test assembly.** `Directory.Build.targets` links
+  `test/Shared/InvariantCulture.cs` into each project that references xunit: invariant culture,
+  `TZ=America/Argentina/Buenos_Aires` (POSIX hosts; Windows ignores `TZ`, so a test there names
+  its zone). The linked file carries `PinnedCultureAndZoneTests`, so an assembly where the pin did
+  not take fails in that assembly. A test that needs another culture or zone names it.
 
 ### Handler harnesses
 
@@ -296,11 +301,6 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   before the test's constructor while `AddAuthorizationCore()` only ever `TryAdd`s, so the
   real services need a `RemoveAll` first or the placeholder wins and throws
   `MissingBunitAuthorizationException`.
-- **Culture and zone are pinned in every test assembly.** `Directory.Build.targets` links
-  `test/Shared/InvariantCulture.cs` into each project that references xunit: invariant culture,
-  `TZ=America/Argentina/Buenos_Aires` (POSIX hosts; Windows ignores `TZ`, so a test there names
-  its zone). The same file carries `PinnedCultureAndZoneTests`, so an assembly where the pin did
-  not take fails in that assembly. A test that needs another culture or zone names it.
 - **The bUnit suites flake on shared CI runners, a different test each run.** A family, not
   one test — a single red bUnit case on a CI run is a rerun, not a bug hunt. The ceiling is
   already widened (`test/Shared/BunitWaitTimeout.cs` sets `BunitContext.DefaultWaitTimeout`
