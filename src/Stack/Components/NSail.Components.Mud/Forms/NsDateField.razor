@@ -25,6 +25,7 @@
                Required="IsRequired"
                Disabled="IsDisabled"
                ReadOnly="IsReadOnly"
+               Adornment="@(IsReadOnly ? Adornment.None : Adornment.End)"
                Editable="true"
                Culture="@RegionCulture.For(Language)"
                Variant="Variant.Outlined"

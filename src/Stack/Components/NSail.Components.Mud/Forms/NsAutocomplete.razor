@@ -83,7 +83,7 @@
                      Variant="Variant.Outlined"
                      Margin="Margin.Dense"
                      Class="@FieldClass"
-                     Adornment="@(Lazy && !CanScan ? Adornment.None : Adornment.End)"
+                     Adornment="@(IsReadOnly || (Lazy && !CanScan) ? Adornment.None : Adornment.End)"
                      AdornmentIcon="@EndIcon"
                      AdornmentAriaLabel="@EndLabel"
                      OnAdornmentClick="@EndClick"
