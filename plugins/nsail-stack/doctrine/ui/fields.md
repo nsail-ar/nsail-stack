@@ -355,7 +355,8 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
 
 ## What the box holds is what the form submits
 
-**A text-shaped box commits every keystroke, and there is no knob that says otherwise.**
+**A text-shaped box commits every keystroke, and there is no knob that says otherwise — except
+`NsSearchField`, whose `Debounce` defaults to 300 ms.**
 `NsTextField`, `NsTextArea`, `NsEmailField`, `NsPhoneField`, `NsUrlField`, `NsPasswordField`,
 `NsSearchField`, `NsNumericField`, `NsMoneyField`, `NsPercentField` and `NsDurationField` each
 hardcode the vendor's `Immediate` on. With it off the input carries **no `oninput` handler at
@@ -387,6 +388,10 @@ for the other answer — a field that commits late cannot be written.
   A key chord that presses a control (`ns.js` `activate`) leaves the focused box first, as a
   mouse press does, so a typed date is committed before Ctrl+Enter submits; the cursor then
   returns to the box, never the document body.
+- **`NsSearchField` waits for the typing to settle.** Its `Debounce` is 300 ms so a reactive
+  filter queries once per burst; `Debounce="0"` is the opt-in for instant. Bound inside a form,
+  a value typed and submitted inside that span has not reached the model yet, so a search box
+  that is a form member sets `Debounce="0"`; one that filters a list keeps the default.
 
 ### `ValueChanged` answers what the value IS; `OnCommit` answers that the person is DONE
 
@@ -410,8 +415,8 @@ when the entry ENDS — Enter pressed, or the box left — carrying what the box
   Enter opens the record its term names, where a box merely losing the cursor must open nothing.
   A debounced box cannot answer that through `ValueChanged`, which is still carrying the
   keystroke BEFORE the one Enter ends — a span the Enter lands inside — so `NsSearchField` tracks
-  its text undebounced for this seam alone (`HoldTyped`) and leaves every other caller on the
-  vendor's untouched path. A list reaches it as `NsPageHeader.SearchCommitted`
+  its text undebounced for any box answering `OnCommit` or `OnEnterCommit` (`HoldTyped`) and
+  leaves every other caller on the vendor's untouched path. A list reaches it as `NsPageHeader.SearchCommitted`
   ([surfaces.md](surfaces.md)).
 - **A field that TAKES the text takes it at the end of the entry, and the submit is not that
   end.** The heading above is about a box whose value IS the form's — a chip list's entry box is
