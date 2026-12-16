@@ -276,10 +276,7 @@ sealed class BackgroundJobRunner : BackgroundService
             if (tenant is not null)
             {
                 // Exactly what the request edge does (TenancyMiddleware), from the one place
-                // that has no request. What is deliberately NOT done here is the first touch
-                // beside it: a job provisions nothing, so a tenant whose schema or rows no
-                // request has ever asked for fails this pass, loudly, instead of having a
-                // migration applied by a clock.
+                // that has no request.
                 scope.Value.ServiceProvider.GetRequiredService<ResolvedTenancyProvider>().Enter(tenant);
 
                 // And what the request edge asks next (TenantStateMiddleware): a customer the
@@ -290,6 +287,22 @@ sealed class BackgroundJobRunner : BackgroundService
                     && await states.IsSuspended(stoppingToken).ConfigureAwait(false))
                 {
                     return (false, null);
+                }
+
+                // The edge's first touch, only for a tenant one already reached: a deploy runs
+                // its code on every tenant at once and its chain on each at its first request,
+                // so a quiet tenant would run this pass on the schema before it. A tenant no
+                // request has touched is not provisioned by a clock — its pass fails, loudly.
+                // The host's token and not the budget, as at the edge: a chain cut off by one
+                // job's timeout would be cut off again on every pass after it.
+                if (scope.Value.ServiceProvider.GetService<TenantMigrator>() is { } migrator)
+                {
+                    await migrator.CatchUpCurrent(stoppingToken).ConfigureAwait(false);
+                }
+
+                if (scope.Value.ServiceProvider.GetService<TenantBootstrap>() is { } bootstrap)
+                {
+                    await bootstrap.CatchUpCurrent(stoppingToken).ConfigureAwait(false);
                 }
             }
 

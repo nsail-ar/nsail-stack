@@ -370,7 +370,7 @@ installation's, set once.
   recorded and is tried again. It has rows only where rows are a tenant's; under `None` and
   `MultiDb` the install's EF chain is the truth and the table stays empty. **The memo is per
   process on purpose**: a deploy restarts the process, so a step that deploy added runs on the
-  first touch after it.
+  first touch after it — a request's, or a per-tenant job's pass for a slug already planted.
 - **The touch is the tenant's, not its caller's.** It runs on the host's stopping token, never
   the request's abort: a caller that leaves mid-touch (a reload, a closed tab, a proxy that gives
   up) would otherwise cancel a step's transaction in flight and end the request 500. A host that
@@ -754,7 +754,9 @@ the first request reaches it, and that request applies the chain. The lock is a 
 **advisory lock on the tenant's own database**, so it crosses processes and replicas with nothing
 to install; two concurrent first touches produce one migration and one wait. A per-process memo
 keeps the cost off every later request. Like the bootstrap's, it runs on the host's stopping
-token, so a caller that leaves mid-chain leaves the chain applying.
+token, so a caller that leaves mid-chain leaves the chain applying. A per-tenant job's pass runs
+the same touch for a database a request already migrated, and only for one (A job provisions
+nothing, below).
 
 For a host: `ApplyMigrations<T>` and any other startup pass over "the install's database" **do
 nothing** under a per-tenant connection — ask `host.ConnectsPerTenant()` — because there is no
@@ -885,9 +887,16 @@ reads nothing and cannot write at all.
   distinct label value is a series on the backend.
 - **Under `None` nothing is registered and the tick is the single pass it always was** — the
   invariant the contract must not break, held by the runner's suite.
-- **A job provisions nothing.** The runner does not run the first touch beside `Enter` the way
-  the middleware does, so under `MultiDb` a tenant whose database no request has reached fails
-  its pass, loudly, rather than having a migration applied by a clock.
+- **A job provisions nothing, and brings a tenant already touched up to the chain before its
+  pass.** After `Enter` and the suspension check the runner asks `TenantMigrator.CatchUpCurrent`
+  and `TenantBootstrap.CatchUpCurrent`: a database with a migration history (`MultiDb`) or a slug
+  with applied seed steps (`SingleDb`) gets what the deploy added, under the first touch's lock
+  and memo, on the host's stopping token — so a quiet tenant never runs release N's jobs on
+  N-1's schema, and its queued rows are not dead-lettered before anyone visits. A tenant no
+  request has touched gets nothing: under `MultiDb` its pass fails, loudly, rather than having a
+  database provisioned by a clock; under `SingleDb` its first touch reads the birth request, so a
+  clock that ran it would plant before the birth landed. A catch-up that throws fails that
+  tenant's pass, and the sweep goes on.
 
 `BnaRateJob`, `HolidayFeedJob`, `HorizonJob`, `ScheduledMessageJob` and
 `WhatsAppTemplateSyncJob` all declare `Tenant`. The question is asked rather than left to the job
