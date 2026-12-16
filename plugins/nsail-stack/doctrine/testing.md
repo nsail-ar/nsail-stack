@@ -99,6 +99,8 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
      awaiting the dispatch is not enough. It carries its reason in the code.
    - **Never both at one site, and never a bare `Task.Delay`.** A site already read through
      a `WaitForAssertion` is cured; adding the await on top is the opposite mistake.
+     `BunitSleepTests` refuses `Task.Delay`/`Thread.Sleep` in bUnit sources; its exemption list
+     names each site with the reason no `HandWoundClock` or condition serves it.
    - The bar is **`AwaitedActTests`** (enforced in the products' repository), not a grep and not a count: greps over-report so badly
      (hundreds of act sites, a handful of defects) that judging hits by hand is the recurring
      audit ruling 3 refuses. The test reads statements, so the awaited form spread over three
@@ -215,9 +217,14 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   off-platform is green in every total, so a lane that never ran it reads as proof. Mark it
   with the platform (`[FactOn("linux")]`, `[TheoryOn("unix")]`, `skipAsRoot: true` for a root-defeated case, from
   `test/Shared/FactOnAttribute.cs`, namespace `NSail.Testing`) so the skip is counted where it
-  happens. The file is shared: a test project links it with its own `<Compile Include>`. A test
+  happens. The file is linked into every test assembly by `Directory.Build.targets`. A test
   that calls a Unix-only API also carries `[UnsupportedOSPlatform("windows")]`, the analyzer's
   guard that the attribute is not.
+- **Culture and zone are pinned in every test assembly.** `Directory.Build.targets` links
+  `test/Shared/InvariantCulture.cs` into each project that references xunit: invariant culture,
+  `TZ=America/Argentina/Buenos_Aires` (POSIX hosts; Windows ignores `TZ`, so a test there names
+  its zone). The linked file carries `PinnedCultureAndZoneTests`, so an assembly where the pin did
+  not take fails in that assembly. A test that needs another culture or zone names it.
 
 ### Handler harnesses
 
