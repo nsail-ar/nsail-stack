@@ -100,4 +100,28 @@ public sealed class NsAutocompleteSpinnerTests : BunitContext, IAsyncLifetime
             Assert.Equal(ShowOptions, adornment.GetAttribute("aria-label"));
         });
     }
+
+    [Fact]
+    public void ABrowsedLookupThatIsReadOnlyStillShowsTheSpinnerWhileItResolvesItsValue()
+    {
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var row = new SelectRef(Guid.NewGuid(), "Caja");
+        var cut = Render<SearchLookupHost>(ps => ps
+            .Add(p => p.Lazy, false)
+            .Add(p => p.ReadOnly, true)
+            .Add(p => p.Rows, [row])
+            .Add(p => p.Value, row.Id)
+            .Add(p => p.LoadGate, held.Task));
+
+        cut.WaitForAssertion(() =>
+        {
+            var adornment = Assert.Single(cut.FindAll(Adornment));
+
+            Assert.Contains("ns-spin", adornment.InnerHtml, StringComparison.Ordinal);
+        });
+
+        held.SetResult();
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(Adornment)));
+    }
 }
