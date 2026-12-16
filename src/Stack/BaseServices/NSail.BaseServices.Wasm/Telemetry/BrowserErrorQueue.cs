@@ -32,7 +32,6 @@ public sealed class BrowserErrorQueue : IDisposable
 
     Timer? _timer;
 
-    string _page = string.Empty;
 
     bool _retried;
 
@@ -80,7 +79,7 @@ public sealed class BrowserErrorQueue : IDisposable
         {
             await using var scope = _scopes.CreateAsyncScope();
 
-            var page = scope.ServiceProvider.GetService<NavigationManager>()?.Uri ?? _page;
+            var page = scope.ServiceProvider.GetService<NavigationManager>()?.Uri ?? string.Empty;
             var sender = scope.ServiceProvider.GetRequiredService<ISender<ReportBrowserErrors>>();
 
             await sender.Send(new ReportBrowserErrors { Session = _session, Page = Clip(page), Errors = batch }, CancellationToken.None);

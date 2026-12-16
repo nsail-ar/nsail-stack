@@ -35,7 +35,7 @@ public sealed class ReportBrowserErrorsHandler : IHandler<ReportBrowserErrors>
     {
         _loggers = loggers;
         _budget = budget;
-        _sessions = services.GetService(typeof(SessionProvider)) as SessionProvider;
+        _sessions = services.GetService<SessionProvider>();
     }
 
     public Task Handle(ReportBrowserErrors message, CancellationToken cancellationToken = default)

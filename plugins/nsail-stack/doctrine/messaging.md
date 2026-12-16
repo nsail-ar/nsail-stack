@@ -120,7 +120,9 @@ the fast lane reaches for `DeferredWork` itself; the shared sender does not grow
 type.** The key is the permissions rendering of the metadata — `{Area}.{Feature}.{Object}` —
 and the set comes from the **generator, never a DI scan**: the `Policies.Handlers` target
 emits a `MessageRegistration` beside each `PolicyHandlerFactory`, so the server and the
-WebAssembly client (which registers no handler) hold the identical registry. A scan would
+WebAssembly client (which registers no handler) hold the identical registry, save the one door the Stack opens
+for the browser's own error report (its holder lives in the server project, so the Sdk the client
+downloads stays free of `NSail.Security`; [permissions.md](permissions.md) says why). A scan would
 hand the client an empty one exactly where the policy editor needs the keys.
 `AddMessageRegistry()` composes it; `AddMessaging` and `AddSecurity` both call it.
 

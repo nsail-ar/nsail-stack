@@ -5,9 +5,10 @@ using System.Collections.Concurrent;
 
 namespace NSail.Telemetry;
 
-/// <summary>How many browser errors one page load may report in a minute. The address-level
-/// ceiling on the message stops a flood from one place; this one stops a page stuck in an error
-/// loop from filling the store, whatever number of addresses a proxy shows it as.</summary>
+/// <summary>How many browser errors one page load may report in a minute, and which categories a
+/// browser may mint. The address-level ceiling on the message stops a flood from one place; this
+/// one stops a page stuck in an error loop from filling the store, whatever number of addresses a
+/// proxy shows it as, and caps the distinct logger categories the host will ever create.</summary>
 public sealed class BrowserErrorBudget
 {
     public const int PerMinute = 60;

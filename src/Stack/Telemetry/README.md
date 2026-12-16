@@ -106,8 +106,9 @@ session exists; `AddHttpClients` on the Wasm builder registers the sender.
   `nsail.browser.session` and `nsail.browser.tenant`; the records join it by `traceId`.
 - **Ceilings.** `[Throttled(60)]` per address on the message, and `BrowserErrorBudget` per session
   id: 60 errors a minute, past which the send is refused `TooManyRequests`. The browser's session id
-  is its own, minted per page load, so the ns.js reporter and the WebAssembly one count separately. The distinct logger categories a browser may mint are capped (256, then `Browser.Other`):
-  the host's logger factory keeps every category for the life of the process.
+  is its own, minted per page load, so the ns.js reporter and the WebAssembly one count separately.
+  The distinct logger categories a browser may mint are capped (256, then `Browser.Other`): the
+  host's logger factory keeps every category for the life of the process.
 
 **Scrubbing.**
 
