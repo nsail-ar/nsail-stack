@@ -99,6 +99,10 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
      awaiting the dispatch is not enough. It carries its reason in the code.
    - **Never both at one site, and never a bare `Task.Delay`.** A site already read through
      a `WaitForAssertion` is cured; adding the await on top is the opposite mistake.
+     `BunitSleepTests` refuses `Task.Delay`/`Thread.Sleep` in bUnit sources; its exemption list
+     names each site with the reason no `HandWoundClock` or condition serves it.
+   - **Culture and zone are pinned.** Every test assembly links `test/Shared/InvariantCulture.cs`:
+     invariant culture, `TZ=America/Argentina/Buenos_Aires`. A test that needs another names it.
    - The bar is **`AwaitedActTests`** (enforced in the products' repository), not a grep and not a count: greps over-report so badly
      (hundreds of act sites, a handful of defects) that judging hits by hand is the recurring
      audit ruling 3 refuses. The test reads statements, so the awaited form spread over three

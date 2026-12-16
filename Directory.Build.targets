@@ -44,4 +44,9 @@
 		<Using Include="NSail.Testing" />
 	</ItemGroup>
 
+	<!-- Every test assembly pins culture and zone; keyed on the xunit reference, as above. -->
+	<ItemGroup Condition="@(PackageReference->WithMetadataValue('Identity', 'xunit')->Count()) &gt; 0">
+		<Compile Include="$(MSBuildThisFileDirectory)test\Shared\InvariantCulture.cs" Link="Fixtures\InvariantCulture.cs" />
+	</ItemGroup>
+
 </Project>
