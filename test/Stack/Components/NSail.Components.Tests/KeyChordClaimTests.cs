@@ -199,7 +199,7 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
             Assert.Empty(host.FindAll("form .ns-search-box .ns-search-key"));
             Assert.DoesNotContain("ns-search-keyed", wrapper.ClassList);
             Assert.Null(wrapper.GetAttribute("style"));
-        }, TimeSpan.FromSeconds(3));
+        });
     }
 
     // The door a screen offers onto a record takes the edit key the desktop spends on it, on

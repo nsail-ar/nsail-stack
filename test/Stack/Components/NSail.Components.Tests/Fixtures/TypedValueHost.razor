@@ -15,7 +15,7 @@
     <NsPhoneField @bind-Value="context.Phone" />
     <NsUrlField @bind-Value="context.Site" />
     <NsPasswordField @bind-Value="context.Secret" />
-    <NsSearchField @bind-Value="context.Search" />
+    <NsSearchField @bind-Value="context.Search" Debounce="0" />
     <NsNumericField TValue="decimal?" @bind-Value="context.Amount" />
     <NsMoneyField TValue="decimal?" @bind-Value="context.Price" />
     <NsPercentField TValue="decimal?" @bind-Value="context.Share" />
