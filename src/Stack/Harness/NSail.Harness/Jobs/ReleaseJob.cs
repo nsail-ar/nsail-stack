@@ -688,7 +688,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             if (step.Worker.Integration)
             {
                 var integration = await Builder!.Integration(dir, filter, env, TimeSpan.FromMinutes(step.Minutes), w, ct, ctx.Options.RunCodeAs);
-                if (filter is null) await Keep(dir, null, null, integration, ct);
+                if (filter is null) await Keep(dir, null, null, integration, w, ct);
                 return integration;
             }
             var suite = step.Worker.Suite!.Replace("{Product}", product, StringComparison.Ordinal);
@@ -696,7 +696,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             var map = Path.Combine(dir, Path.GetDirectoryName(suite) ?? "", "bin", "suite-map.json");
             if (filter is null) env["HARNESS_SUITE_MAP"] = map;
             var result = await Builder!.Suite(dir, suite, filter, env, TimeSpan.FromMinutes(step.Minutes), w, ct, ctx.Options.RunCodeAs);
-            if (filter is null) await Keep(dir, suite, map, result, ct);
+            if (filter is null) await Keep(dir, suite, map, result, w, ct);
             return result;
         }
         finally
@@ -707,10 +707,19 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 
     // A whole run's record for the gates after it (SuiteRecord): its reds, and the map the suite wrote.
     // A run that ended before its tests wrote nothing to judge by, and leaves the last record standing.
-    async Task Keep(string dir, string? suite, string? map, ShellResult result, CancellationToken ct)
+    // A map the suite did not finish writing is no map: the last one stands.
+    async Task Keep(string dir, string? suite, string? map, ShellResult result, TextWriter w, CancellationToken ct)
     {
         var red = SuiteRecords.Reds(GateJob.FailureSet(result.Output, dir));
-        var classes = map is not null && File.Exists(map) ? SuiteRecords.ReadMap(map) : null;
+        IReadOnlyDictionary<string, SuiteClass>? classes = null;
+        try
+        {
+            if (map is not null && File.Exists(map)) classes = SuiteRecords.ReadMap(map);
+        }
+        catch (JsonException e)
+        {
+            await w.WriteLineAsync($"the suite's map at {map} does not read ({e.Message}): the last one stands");
+        }
         if (result.ExitCode != 0 && red.Count == 0 && classes is null) return;
         var sha = (await Shell.Git(ct, dir, "rev-parse", "HEAD")).Trim();
         var kept = SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name).FirstOrDefault(r => r.Worker == Item.Worker);

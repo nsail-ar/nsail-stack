@@ -64,6 +64,12 @@ public class SuiteSelectionTests
     }
 
     [Fact]
+    public void ADeletedClassFileOrAPageOfProseUnderTheSuiteChoosesNothing()
+    {
+        Assert.Null(Select([Suite], ["test/App.E2E/SalesTests.cs", "test/App.E2E/README.md"]));
+    }
+
+    [Fact]
     public void AChangedFixtureReachesEveryClass()
     {
         var files = new Dictionary<string, string> { ["test/App.E2E/Fixtures/AppFixture.cs"] = "public class AppFixture { }" };
@@ -84,7 +90,7 @@ public class SuiteSelectionTests
 
         Assert.Equal("Sales", builder.PartOf("src/Kits/Sales/Sales.Shared/Sales.Shared.csproj"));
         Assert.Equal("Sales", builder.PartOf("test/Kits/Sales/Sales.WebApi.Tests/Sales.WebApi.Tests.csproj"));
-        Assert.Equal("Optical", builder.PartOf("src/Apps/Optical/Optical.Web/Optical.Web.csproj"));
+        Assert.Equal("Shop", builder.PartOf("src/Apps/Shop/Shop.Web/Shop.Web.csproj"));
         Assert.Null(builder.PartOf("src/Stack/Data/Data.csproj"));
         Assert.Null(builder.PartOf("src/Kits/Kits.csproj"));
     }

@@ -108,6 +108,8 @@ public static class SuiteRecords
         {
             var stem = Path.GetFileNameWithoutExtension(file);
             var own = record.Classes.Where(c => c.Key.EndsWith("." + stem, StringComparison.Ordinal)).ToList();
+            if (file.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) continue;
+            if (own.Count > 0 && read(file) is null) continue;
             if (own.Count > 0)
             {
                 foreach (var (name, entry) in own) chosen[name + "."] = entry.Seconds;

@@ -325,8 +325,9 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 
         if (await NpmInstall(run) is { } npm) return npm;
         if (await run.Dotnet(["restore", options.Solution, .. options.RestoreArgs]) is { ExitCode: not 0 } restore) return restore;
-        var projects = affected ?? Projects(dir);
-        run.Say($"Affected: {projects.Count} of {Projects(dir).Count} projects{(affected is null ? " (the whole solution)" : "")}:\n{string.Join('\n', projects)}");
+        var solution = Projects(dir);
+        var projects = affected ?? solution;
+        run.Say($"Affected: {projects.Count} of {solution.Count} projects{(affected is null ? " (the whole solution)" : "")}:\n{string.Join('\n', projects)}");
 
         var build = Filter(dir, BuildFilterName, projects);
         if (await run.Dotnet(["build", build, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } built) return built;
@@ -336,7 +337,8 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         var affectedTests = projects.Where(IsTest).ToList();
         var integration = IntegrationOf(affectedTests, p => Named(dir, p));
         var tests = affectedTests.Except(integration, StringComparer.OrdinalIgnoreCase).ToList();
-        var runsIntegration = options.GateIntegration && affected is not null && integration.Count > 0;
+        // Main's gate is handed no suites: what the cut found red is the cut's, and the cut is main's net.
+        var runsIntegration = options.GateIntegration && suites is not null && affected is not null && integration.Count > 0;
         if (integration.Count > 0 && !runsIntegration) run.Say($"Built and not run here, {integration.Count} integration test project(s) (they reference {string.Join(", ", options.Integration)}): the integration suite runs them.");
         var result = run.Say(tests.Count == 0 ? "No unit test project is affected by this change." : $"Unit tests: {tests.Count} project(s).");
         if (tests.Count > 0)
@@ -352,7 +354,6 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         // What the change touches, for the suites past the unit tests: with Parts, the parts its own
         // projects sit in; without, everything it affects.
         var changed = affected is null ? [] : await Changed(dir, [baseSha!, "HEAD"], ct) ?? [];
-        var solution = Projects(dir);
         var seeds = affected is null || options.Parts.Count == 0 ? null : Seeds(changed, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, baseSha!, changed, ct));
         var touched = seeds?.Select(PartOf).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         bool Reaches(string project)
@@ -373,8 +374,10 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             run.Say($"Integration: {integration.Count} project(s){(suites?.Integration is { Red.Count: > 0 } r ? $", leaving out the {r.Red.Count} test(s) red at the integration suite's {r.Sha[..Math.Min(8, r.Sha.Length)]}" : "")}.");
             var only = SuiteRecords.Filter([], suites?.Integration?.Red ?? [], options.TestFilter);
             string[] narrowed = only.Length > 0 ? ["--filter", only] : [];
+            var at = run.Mark;
             result = await run.Dotnet(["test", Filter(dir, IntegrationFilterName, integration), "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. narrowed]);
-            if (result.ExitCode != 0) return result;
+            if (NoneMatched(run.Since(at))) result = run.Say("Integration: no test left to run once the cut's reds are out.");
+            else if (result.ExitCode != 0) return result;
         }
 
         if (options.GateSuiteMinutes <= 0 || suites is not { Browser.Count: > 0 }) return result;
@@ -394,11 +397,24 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 run.Say($"{record.Suite}: {selection.Terms.Count} class(es) ({selection.Why}) took {selection.Seconds / 60:0} min at the cut, past the gate's {options.GateSuiteMinutes}: the cut runs them.");
                 continue;
             }
+            if (selection.Seconds > run.Left.TotalSeconds)
+            {
+                run.Say($"{record.Suite}: {selection.Terms.Count} class(es) ({selection.Why}) took {selection.Seconds / 60:0} min at the cut, past the {run.Left.TotalMinutes:0} min left on the gate's clock: the cut runs them.");
+                continue;
+            }
             run.Say($"{record.Suite}: {selection.Terms.Count} class(es), {selection.Why}{(record.Red.Count > 0 ? $", leaving out the {record.Red.Count} test(s) red at the cut's {record.Sha[..Math.Min(8, record.Sha.Length)]}" : "")}.");
+            var from = run.Mark;
             result = await run.Dotnet(["test", record.Suite!, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--filter", SuiteRecords.Filter(selection.Terms, record.Red)], suiteEnv);
-            if (result.ExitCode != 0) return result;
+            // The map is older than the tree: a class it names may be gone, or hold only the cut's reds.
+            if (NoneMatched(run.Since(from))) result = run.Say($"{record.Suite}: no test of those classes left to run (gone, or only the cut's reds).");
+            else if (result.ExitCode != 0) return result;
         }
         return result;
+    }
+
+    static bool NoneMatched(string output)
+    {
+        return output.Contains("No test matches the given testcase filter", StringComparison.Ordinal);
     }
 
     // The part a project sits in (BuildOptions.Parts): the name of the folder a pattern matches above
@@ -604,6 +620,16 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     sealed class Run(string dir, IDictionary<string, string> env, DateTimeOffset until, TextWriter log, CancellationToken ct, string? runAs)
     {
         readonly StringBuilder _output = new();
+
+        // Where the output stands, and what came after a mark: one step's own output.
+        public int Mark => _output.Length;
+
+        public TimeSpan Left => until - DateTimeOffset.UtcNow;
+
+        public string Since(int mark)
+        {
+            return _output.ToString(mark, _output.Length - mark);
+        }
 
         public async Task<ShellResult> Dotnet(string[] args, IDictionary<string, string>? with = null)
         {
