@@ -47,6 +47,7 @@ public sealed class SurfaceContext
     volatile bool _formDisabled;
     volatile bool _formRunning;
     volatile bool _finishing;
+    volatile string? _carried;
     bool _closesOnArrival;
     bool _popping;
     bool _asking;
@@ -449,14 +450,17 @@ public sealed class SurfaceContext
     public void Navigate(string route)
     {
         // The surface is about to close on a save that took, so where its own content would
-        // move next has no reader. Every create page ends its submit with an in-place
-        // navigation to the new record's edit route — main-surface doctrine
-        // (create-thin-then-enrich), and inside an overlay the close supersedes it. Dropping
-        // it here rather than closing on top of it is what keeps the two from racing: the
-        // destination page would otherwise mount, start its own load, and be torn down a
-        // frame later.
+        // move next has no reader inside it: mounting that page here would race the close.
+        // A window somebody opened carries the move out to the main frame instead, where the
+        // close lands it (CloseFinished); a satellite feeding a form underneath, or a dialog,
+        // has nowhere to carry it and drops it.
         if (_finishing)
         {
+            if (_name is not null && _close is null && !_history.IsSatellite(_name.Value))
+            {
+                _carried = Rooted(route);
+            }
+
             return;
         }
 
@@ -468,6 +472,11 @@ public sealed class SurfaceContext
     /// after a save and its pages navigate exactly as they always have.</summary>
     internal void SetFinishing(bool finishing)
     {
+        if (finishing)
+        {
+            _carried = null;
+        }
+
         _finishing = finishing;
     }
 
@@ -570,13 +579,22 @@ public sealed class SurfaceContext
             // surface is a move inside one that is already open, which is one place (Targets
             // rule 4), and Close spends exactly ONE entry — so pushing there would cost the reader
             // an X per section read in the guide's own aside.
-            var place = Destination(target) is null && MovesPlace(href);
+            var destination = Destination(target);
+            var place = destination is null && MovesPlace(href);
+
+            // A lookup's create opened onto a surface that already stands is still a satellite:
+            // the seal is the navigation's property, not the transition's.
+            if (noHistory && destination is not null
+                && Carries(_navigation.ToAbsoluteUri(href), destination.Value))
+            {
+                _history.Satellite(destination.Value);
+            }
 
             _navigation.NavigateTo(href, place ? s_stacked : InPlace);
             return;
         }
 
-        _history.Opened(opened.Value, pushed: !noHistory);
+        _history.Opened(opened.Value, pushed: !noHistory, satellite: noHistory);
 
         _navigation.NavigateTo(href, noHistory ? InPlace : s_stacked);
     }
@@ -928,6 +946,46 @@ public sealed class SurfaceContext
         Open(surface, _routeTable.GetUrl<T>(parameters));
     }
 
+    /// <summary>The close of a save that took (NsForm): where a create page's own navigation
+    /// was headed, it replaces the entry the overlay was open on, so Back returns to what stood
+    /// under it; with no navigation to carry, or another overlay or unsaved work underneath, it
+    /// is Close.</summary>
+    internal void CloseFinished()
+    {
+        var carried = _carried;
+        _carried = null;
+
+        if (carried is null)
+        {
+            Close();
+            return;
+        }
+
+        // The carry moves the main frame, which only a close that is alone over a page with
+        // nothing unsaved may do: another overlay underneath is peeled one at a time (Close),
+        // and the page's own exit guard is not a question a save in an overlay asked.
+        if (_history.PageHasChanges() || StandsOverAnotherOverlay())
+        {
+            Close();
+            return;
+        }
+
+        _navigation.NavigateTo(carried, InPlace);
+    }
+
+    bool StandsOverAnotherOverlay()
+    {
+        foreach (var other in Chain)
+        {
+            if (other != _name && SurfaceQuery.GetRoute(_navigation, other) is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Closes this surface: host-managed surfaces (dialogs) close through their
     /// host, asking first over changes nothing saved; named ones by leaving the entry their
     /// open pushed, or by removing their query parameter when the open pushed nothing. No-op
@@ -957,7 +1015,11 @@ public sealed class SurfaceContext
         // Nothing recorded means nothing was pushed — an address pasted fresh or a reload
         // arrives that way — and there the rewrite below is the only close that cannot walk
         // the user out of the app.
-        if (_history.Pops(_name!.Value))
+        var pops = _history.Pops(_name!.Value);
+
+        _history.Closed(_name!.Value);
+
+        if (pops)
         {
             Pop();
             return;

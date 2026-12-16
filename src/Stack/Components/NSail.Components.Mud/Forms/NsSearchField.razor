@@ -50,9 +50,9 @@
 @code {
 
     /// <summary>Milliseconds to wait after the last keystroke before the value updates —
-    /// keeps a reactive filter from querying on every character. 0 updates immediately.</summary>
+    /// keeps a reactive filter from querying on every character. Defaults to 300; 0 updates immediately.</summary>
     [Parameter]
-    public double Debounce { get; set; }
+    public double Debounce { get; set; } = 300;
 
     /// <summary>Whether this box searches the app's MAP — the drawer's own search over the menu
     /// entries — which is what makes it the box Ctrl+K lands in. Off everywhere else: "go
@@ -116,12 +116,13 @@
         return Placeholder ?? Strings.Translate("Common.Search");
     }
 
-    // Wired only for a box answering OnEnterCommit: the undebounced track it needs costs every
-    // OTHER caller nothing, since an unset TextChanged is the vendor's own untouched path — the
-    // one a tree's own clearing relies on.
+    // Wired only for a box answering a commit: a debounced box has not yet written the last
+    // keystrokes through ValueChanged when Enter lands, so the commit reads the undebounced
+    // track. A box with no commit handler keeps the vendor's untouched path, which a tree's own
+    // clearing relies on.
     EventCallback<string?> GetTextChanged()
     {
-        return OnEnterCommit.HasDelegate
+        return OnCommit.HasDelegate || OnEnterCommit.HasDelegate
             ? EventCallback.Factory.Create<string?>(this, HoldTyped)
             : default;
     }

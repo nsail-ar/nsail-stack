@@ -107,7 +107,8 @@ issue. Install targets (`StorageOptions`) are trusted and not checked by it.
 Saving a changed `Provider`, `Endpoint` or `Container` with no new secret clears the stored one.
 `TestStorageTarget` answers a failed probe — a provider's refusal with the remote's text
 included — with a fixed message and logs the detail; a refusal anchored on a field and the
-probe's own verdicts keep their own.
+probe's own verdicts keep their own. A store's 5xx is an `ExternalProblem` (503, 504 for a gateway
+timeout) and carries no remote text.
 
 | Call | Meaning |
 |---|---|

@@ -150,4 +150,77 @@ public sealed class NsPageFaceTests : BunitContext
 
         Assert.Equal(expected, cut.Find("img").GetAttribute("src"));
     }
+
+    void FillHouseMark(HouseMark? mark)
+    {
+        Services.AddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(mark));
+    }
+
+    void PaintScheme(bool dark)
+    {
+        var scheme = new PageScheme();
+        scheme.Set(dark);
+        Services.AddSingleton(scheme);
+    }
+
+    [Theory]
+    [InlineData(true, "/house/mark-dark.svg")]
+    [InlineData(false, "/house/mark.svg")]
+    public void HandedNoLogoTheFaceWearsTheHouseMarkOfThePaintedScheme(bool dark, string expected)
+    {
+        FillHouseMark(new HouseMark("/house/mark.svg", "/house/mark-dark.svg"));
+        PaintScheme(dark);
+
+        var cut = Render<NsPageFace>(ps => ps.Add(p => p.Id, "ns-probe-face").Add(p => p.Message, "m"));
+
+        Assert.Equal(expected, cut.Find("#ns-probe-face .ns-brand-column img").GetAttribute("src"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHouseMarkWithNoDarkUrlServesBothGrounds(bool dark)
+    {
+        FillHouseMark(new HouseMark("/house/mark.svg"));
+        PaintScheme(dark);
+
+        var cut = Render<NsPageFace>(ps => ps.Add(p => p.Id, "ns-probe-face").Add(p => p.Message, "m"));
+
+        Assert.Equal("/house/mark.svg", cut.Find("#ns-probe-face img").GetAttribute("src"));
+    }
+
+    [Theory]
+    [InlineData(true, "/probe/logo-dark.svg")]
+    [InlineData(false, "/probe/logo.svg")]
+    public void ANamedLogoBeatsTheHouseMark(bool dark, string expected)
+    {
+        FillHouseMark(new HouseMark("/house/mark.svg", "/house/mark-dark.svg"));
+        PaintScheme(dark);
+
+        var cut = Render<NsPageFace>(ps => ps
+            .Add(p => p.Id, "ns-probe-face")
+            .Add(p => p.Message, "m")
+            .Add(p => p.LogoUrl, "/probe/logo.svg")
+            .Add(p => p.DarkLogoUrl, "/probe/logo-dark.svg"));
+
+        Assert.Equal(expected, cut.Find("img").GetAttribute("src"));
+    }
+
+    [Fact]
+    public void WithNoHouseMarkFilledTheFaceDrawsNoMarkAndRequestsNothing()
+    {
+        var requests = 0;
+        Services.AddSingleton<IHttpClientFactory>(new FixedHttpClientFactory(() =>
+        {
+            requests++;
+
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        }));
+
+        var cut = Render<NsPageFace>(ps => ps.Add(p => p.Id, "ns-probe-face").Add(p => p.Message, "m"));
+
+        Assert.Empty(cut.FindAll(".ns-brand-column"));
+        Assert.Empty(cut.FindAll("img, picture"));
+        Assert.Equal(0, requests);
+    }
 }

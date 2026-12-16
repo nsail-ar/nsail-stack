@@ -5,7 +5,8 @@ using System.Collections.Concurrent;
 
 namespace NSail.Data;
 
-/// <summary>Work a tenant pays for exactly once, on the first request that needs it: applying
+/// <summary>Work a tenant pays for exactly once per process, on the first request that needs it
+/// or the first background pass over a tenant a request already reached: applying
 /// the chain to a database provisioning only created, planting the rows a shared database's
 /// tenant is born with. Shared by both walls because the discipline is the same one — a lock
 /// that crosses processes, and a memo that keeps the cost off every later request.</summary>
@@ -14,6 +15,13 @@ sealed class FirstTouch
     // What this process has already done. The lock below is what makes the answer safe across
     // processes; this only keeps the cost off every later request.
     readonly ConcurrentDictionary<string, bool> _done = new(StringComparer.Ordinal);
+
+    /// <summary>Whether this process has already run <paramref name="key"/>, so a caller can skip
+    /// what it would build only to ask.</summary>
+    public bool Has(string key)
+    {
+        return _done.ContainsKey(key);
+    }
 
     /// <summary>Runs <paramref name="work"/> at most once per <paramref name="key"/>, and never
     /// twice at the same moment anywhere: the lock is a Postgres advisory lock, so it crosses

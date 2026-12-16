@@ -168,4 +168,40 @@ public class GitHubMergeTests
 
         Assert.Equal(deletes, await repo.DeletesMergedHeads());
     }
+
+    sealed class Runs(string runs) : HttpMessageHandler
+    {
+        public List<string> Posted { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Post) Posted.Add(request.RequestUri!.AbsolutePath);
+            var body = request.Method == HttpMethod.Get ? runs : "{}";
+            return Task.FromResult(new HttpResponseMessage(request.Method == HttpMethod.Post ? HttpStatusCode.Created : HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
+    }
+
+    static string Run(long id, long workflow, string conclusion, int attempt, string started, string sha = "abc")
+    {
+        return $$"""{"id":{{id}},"workflow_id":{{workflow}},"head_sha":"{{sha}}","event":"pull_request","status":"completed","conclusion":"{{conclusion}}","run_attempt":{{attempt}},"run_started_at":"{{started}}"}""";
+    }
+
+    // A head's failed jobs run once more in each workflow whose newest run is red, and only once: a red run
+    // already run again, or a run of another head, buys nothing.
+    [Theory]
+    [InlineData(1, "failure", "/repos/o/r/actions/runs/2/rerun-failed-jobs")]
+    [InlineData(2, "failure", null)]
+    [InlineData(1, "startup_failure", null)]
+    public async Task AHeadsFailedJobsRunOnceMore(int attempt, string conclusion, string? posted)
+    {
+        var runs = $$"""{"workflow_runs":[{{Run(1, 10, "failure", 1, "2026-12-11T08:00:00Z")}},{{Run(2, 10, conclusion, attempt, "2026-12-11T09:00:00Z")}},{{Run(3, 20, "success", 1, "2026-12-11T09:00:00Z")}},{{Run(4, 30, "failure", 1, "2026-12-11T09:00:00Z", "other")}}]}""";
+        var handler = new Runs(runs);
+        var gh = new GitHubClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") });
+        var repo = new GitHubRepository(gh, new RepositoryOptions { Name = "o/r" }, new StoryNames("app", ["story"]), "t");
+
+        var sent = await repo.RerunFailed("abc");
+
+        Assert.Equal(posted is null ? 0 : 1, sent);
+        Assert.Equal(posted is null ? [] : [posted], handler.Posted);
+    }
 }

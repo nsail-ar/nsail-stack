@@ -62,6 +62,11 @@
     {
         _surfaceContext = new SurfaceContext(Name, Navigation, RouteTable, JS, History, Close, PageType, Leaves);
         _surfaceContext.StateChanged += OnStateChanged;
+
+        if (Name is null)
+        {
+            History.PageChanges = () => _surfaceContext.HasUnansweredChanges;
+        }
     }
 
     // The only thing this component's own render reads off the surface is the lock's own answer
@@ -121,5 +126,10 @@
     {
         _surfaceContext.StateChanged -= OnStateChanged;
         _surfaceContext.Detach();
+
+        if (Name is null)
+        {
+            History.PageChanges = null;
+        }
     }
 }

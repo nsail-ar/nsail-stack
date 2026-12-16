@@ -39,6 +39,11 @@ public sealed class NsSplashTests : BunitContext
         {
             Assert.Contains("\"" + element.ToLowerInvariant() + "\"", script, StringComparison.Ordinal);
         }
+
+        foreach (var function in NSail.Icons.SvgSanitizer.AllowedFunctions)
+        {
+            Assert.Contains("\"" + function.ToLowerInvariant() + "\"", script, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -150,5 +155,17 @@ public sealed class NsSplashTests : BunitContext
         Assert.Matches(
             @"\.ns-splash-percent::after\s*\{\s*content:\s*var\(--blazor-load-percentage-text,\s*""…""\);",
             css);
+    }
+
+    // The script fetches only from #ns-splash-logo's data attributes, so no host means no request.
+    [Fact]
+    public void WithTheDefaultHouseMarkNoMarkIsDrawnOrRequested()
+    {
+        Services.AddComponentServices();
+
+        var cut = Render<NsSplash>();
+
+        Assert.Empty(cut.FindAll("#ns-splash-logo"));
+        Assert.Empty(cut.FindAll("picture, img"));
     }
 }

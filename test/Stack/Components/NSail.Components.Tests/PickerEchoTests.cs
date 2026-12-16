@@ -70,9 +70,17 @@ public sealed class PickerEchoTests : BunitContext, IAsyncLifetime
             .Add(x => x.Picker, picker));
 
         await host.InvokeAsync(host.Instance.FillInPlace);
-        await Task.Delay(400);
+        host.WaitForAssertion(() => Assert.Contains(Filled(picker), host.Find("input").GetAttribute("value")));
 
         await Pick(host, picker);
+
+        host.WaitForAssertion(() =>
+        {
+            Assert.Equal(1, host.Instance.Changes);
+            Assert.Equal(1, host.Instance.Notifications);
+        });
+
+        // The wait returns the moment the counts reach 1; an echo lands a debounce later.
         await Task.Delay(400);
 
         Assert.Equal(1, host.Instance.Changes);
@@ -95,6 +103,15 @@ public sealed class PickerEchoTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() => cut.Find("input").Change("11/02/2026"));
 
         cut.WaitForAssertion(() => Assert.Equal([new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 2)], raised));
+    }
+
+    static string Filled(PickerKind picker)
+    {
+        return picker switch
+        {
+            PickerKind.Time => "14:30",
+            _ => "2026",
+        };
     }
 
     // The vendor's own callbacks, raised the way a pick raises them: the date box is left with a

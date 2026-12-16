@@ -3,18 +3,24 @@
 
 namespace NSail.Security;
 
-/// <summary>The hydrated code-owned handlers, one per process: built-ins are code, so what they
-/// hydrate to cannot differ between the scoped managers that read them.</summary>
+/// <summary>What code alone decides, built once per process: the factory map, the hydrated
+/// built-in handlers and the snapshot with nothing stored. None of it can differ between the
+/// scoped managers that read it.</summary>
 public sealed class BuiltInHandlers
 {
     readonly object _gate = new();
-    IReadOnlyList<PolicyHandler>? _handlers;
+    Baseline? _baseline;
 
-    internal IReadOnlyList<PolicyHandler> Get(Func<IReadOnlyList<PolicyHandler>> build)
+    internal Baseline Get(Func<Baseline> build)
     {
         lock (_gate)
         {
-            return _handlers ??= build();
+            return _baseline ??= build();
         }
     }
+
+    internal sealed record Baseline(
+        Dictionary<Type, PolicyHandlerFactory> Factories,
+        IReadOnlyList<PolicyHandler> BuiltIn,
+        PolicySnapshot Snapshot);
 }

@@ -28,4 +28,8 @@
         <Using Include="NSail.Backup" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Using Include="NSail.Testing" />
+    </ItemGroup>
+
 </Project>

@@ -36,7 +36,7 @@ sealed class BackgroundJobRunner : BackgroundService
 
     // Per runner, never per process: a session holds its locks reentrantly, so two runners on one
     // session would not fence each other.
-    readonly AdvisoryLocks _locks = new();
+    readonly AdvisoryLocks _locks;
 
     readonly IServiceScopeFactory _scopes;
     readonly BackgroundJobs _jobs;
@@ -61,6 +61,7 @@ sealed class BackgroundJobRunner : BackgroundService
         _scopes = scopes;
         _jobs = jobs;
         _logger = logger;
+        _locks = new AdvisoryLocks(logger);
         _tenants = tenants;
         _culture = configuration is null ? null : CultureInfo.GetCultureInfo(configuration.Load<LanguageOptions>().Default);
         _options = configuration is null ? new BackgroundOptions() : configuration.Load<BackgroundOptions>();
@@ -84,7 +85,7 @@ sealed class BackgroundJobRunner : BackgroundService
         // no request: a job runs in the install's default language. Without it the loop runs
         // in the invariant culture, LanguageProvider seeds itself with "iv", and every send a
         // job makes looks for a template in a language nobody has — the reminder that never
-        // reached a phone (nsail#1108). Per loop, and so per async flow: nothing here outlives
+        // reached a phone. Per loop, and so per async flow: nothing here outlives
         // the job or reaches a request.
         if (_culture is { } culture)
         {
@@ -275,10 +276,7 @@ sealed class BackgroundJobRunner : BackgroundService
             if (tenant is not null)
             {
                 // Exactly what the request edge does (TenancyMiddleware), from the one place
-                // that has no request. What is deliberately NOT done here is the first touch
-                // beside it: a job provisions nothing, so a tenant whose schema or rows no
-                // request has ever asked for fails this pass, loudly, instead of having a
-                // migration applied by a clock.
+                // that has no request.
                 scope.Value.ServiceProvider.GetRequiredService<ResolvedTenancyProvider>().Enter(tenant);
 
                 // And what the request edge asks next (TenantStateMiddleware): a customer the
@@ -289,6 +287,22 @@ sealed class BackgroundJobRunner : BackgroundService
                     && await states.IsSuspended(stoppingToken).ConfigureAwait(false))
                 {
                     return (false, null);
+                }
+
+                // The edge's first touch, only for a tenant one already reached: a deploy runs
+                // its code on every tenant at once and its chain on each at its first request,
+                // so a quiet tenant would run this pass on the schema before it. A tenant no
+                // request has touched is not provisioned by a clock — its pass fails, loudly.
+                // The host's token and not the budget, as at the edge: a chain cut off by one
+                // job's timeout would be cut off again on every pass after it.
+                if (scope.Value.ServiceProvider.GetService<TenantMigrator>() is { } migrator)
+                {
+                    await migrator.CatchUpCurrent(stoppingToken).ConfigureAwait(false);
+                }
+
+                if (scope.Value.ServiceProvider.GetService<TenantBootstrap>() is { } bootstrap)
+                {
+                    await bootstrap.CatchUpCurrent(stoppingToken).ConfigureAwait(false);
                 }
             }
 
@@ -437,7 +451,7 @@ sealed class BackgroundJobRunner : BackgroundService
             // the job's loop as one that could not be started.
             try
             {
-                await Abandonment.Release(scope, abandoned, held).ConfigureAwait(false);
+                await Abandonment.Release(scope, abandoned, held, _logger, "Background job " + jobType.Name, tenant?.Slug).ConfigureAwait(false);
             }
             catch (Exception exception)
             {

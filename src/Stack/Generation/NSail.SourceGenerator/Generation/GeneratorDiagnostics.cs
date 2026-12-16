@@ -235,4 +235,22 @@ public static class GeneratorDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "Writing the type's default for \"no value\" would turn an absent amount into zero without a word; a key is exempt, where no value is the id still to be made. A text source is not a nullable value: a null or empty string reads the target's default.");
+
+    public static readonly DiagnosticDescriptor HttpOptionalInitMember = new(
+        id: "NSG026",
+        title: "An [Http] message has an optional init member",
+        messageFormat: "'{0}.{1}' is init-only and not required, but the generated endpoint assigns an optional member after the message is built (CS8852). Make it 'required', or give it a 'set'.",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "The endpoint builds the message with its required members and assigns the rest only when the request supplied them, which an init accessor does not allow.");
+
+    public static readonly DiagnosticDescriptor HttpMessageNotConstructible = new(
+        id: "NSG027",
+        title: "An [Http] message has no accessible parameterless constructor",
+        messageFormat: "'{0}' is built by a generated endpoint but has no public parameterless constructor (CS7036); a positional record or a constructor with parameters cannot be bound",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "The generated endpoint builds the message with new T { ... } from the request's values.");
 }

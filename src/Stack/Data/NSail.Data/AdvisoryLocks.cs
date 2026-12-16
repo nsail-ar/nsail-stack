@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace NSail.Data;
@@ -13,6 +14,12 @@ namespace NSail.Data;
 public sealed class AdvisoryLocks
 {
     readonly Dictionary<string, Session> _sessions = [];
+    readonly ILogger? _logger;
+
+    public AdvisoryLocks(ILogger? logger = null)
+    {
+        _logger = logger;
+    }
 
     /// <summary>Takes the lock on <paramref name="key"/>, or answers null where another session
     /// holds it. Disposing the answer frees the lock, and the last one held frees the
@@ -31,9 +38,9 @@ public sealed class AdvisoryLocks
 
             try
             {
-                if (await session.TryLock(connectionString, lockKey, again: true, cancellationToken).ConfigureAwait(false) is { } connection)
+                if (await session.TryLock(connectionString, lockKey, key, again: true, cancellationToken).ConfigureAwait(false) is { } connection)
                 {
-                    return new Held(this, session, connection, lockKey);
+                    return new Held(this, session, connection, lockKey, key);
                 }
             }
             finally
@@ -61,7 +68,7 @@ public sealed class AdvisoryLocks
         {
             if (!_sessions.TryGetValue(connectionString, out var session))
             {
-                session = new Session(connectionString);
+                session = new Session(connectionString, _logger);
                 _sessions.Add(connectionString, session);
             }
 
@@ -88,11 +95,17 @@ public sealed class AdvisoryLocks
 
     sealed class Session
     {
+        readonly ILogger? _logger;
+
+        // The keys the current connection carries, by name: what its loss would release.
+        readonly List<string> _held = [];
+
         NpgsqlConnection? _connection;
 
-        public Session(string connectionString)
+        public Session(string connectionString, ILogger? logger)
         {
             ConnectionString = connectionString;
+            _logger = logger;
         }
 
         public string ConnectionString { get; }
@@ -105,7 +118,7 @@ public sealed class AdvisoryLocks
         // Answers the connection the lock was taken on, or null where another session holds it.
         // A session the server ended (a restart, a terminate) is opened again and asked once
         // more, as AdvisoryLock does; any other failure is the caller's to report.
-        public async Task<NpgsqlConnection?> TryLock(string connectionString, long key, bool again, CancellationToken cancellationToken)
+        public async Task<NpgsqlConnection?> TryLock(string connectionString, long key, string name, bool again, CancellationToken cancellationToken)
         {
             var connection = await Open(connectionString, cancellationToken).ConfigureAwait(false);
 
@@ -115,19 +128,26 @@ public sealed class AdvisoryLocks
 
                 command.Parameters.AddWithValue("key", key);
 
-                return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is true ? connection : null;
+                if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not true)
+                {
+                    return null;
+                }
+
+                _held.Add(name);
+
+                return connection;
             }
             catch (Exception exception) when (again && AdvisoryLock.Ended(exception))
             {
                 await Drop(connection).ConfigureAwait(false);
 
-                return await TryLock(connectionString, key, again: false, cancellationToken).ConfigureAwait(false);
+                return await TryLock(connectionString, key, name, again: false, cancellationToken).ConfigureAwait(false);
             }
         }
 
         // Freed on the connection it was taken on. One the session lost with its connection is
         // already free: a session's end is what frees its locks.
-        public async ValueTask Unlock(NpgsqlConnection connection, long key)
+        public async ValueTask Unlock(NpgsqlConnection connection, long key, string name)
         {
             await Gate.WaitAsync().ConfigureAwait(false);
 
@@ -137,6 +157,8 @@ public sealed class AdvisoryLocks
                 {
                     return;
                 }
+
+                _held.Remove(name);
 
                 await using var command = new NpgsqlCommand("SELECT pg_advisory_unlock(@key)", connection);
 
@@ -197,6 +219,16 @@ public sealed class AdvisoryLocks
             if (ReferenceEquals(connection, _connection))
             {
                 _connection = null;
+
+                if (_held.Count > 0)
+                {
+                    _logger?.LogWarning(
+                        "An advisory-lock connection was dropped while carrying {Count} lock(s) that the server released with it, so their passes no longer hold them: {Holders}.",
+                        _held.Count,
+                        string.Join(", ", _held));
+
+                    _held.Clear();
+                }
             }
 
             await connection.DisposeAsync().ConfigureAwait(false);
@@ -209,11 +241,13 @@ public sealed class AdvisoryLocks
         readonly Session _session;
         readonly NpgsqlConnection _connection;
         readonly long _key;
+        readonly string _name;
 
         int _released;
 
-        public Held(AdvisoryLocks owner, Session session, NpgsqlConnection connection, long key)
+        public Held(AdvisoryLocks owner, Session session, NpgsqlConnection connection, long key, string name)
         {
+            _name = name;
             _owner = owner;
             _session = session;
             _connection = connection;
@@ -229,7 +263,7 @@ public sealed class AdvisoryLocks
 
             try
             {
-                await _session.Unlock(_connection, _key).ConfigureAwait(false);
+                await _session.Unlock(_connection, _key, _name).ConfigureAwait(false);
             }
             finally
             {

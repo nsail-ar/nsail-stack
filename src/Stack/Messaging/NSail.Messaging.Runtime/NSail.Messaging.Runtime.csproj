@@ -16,6 +16,8 @@
 		     off for a delivery. Both are internal on purpose — one named consumer keeps the
 		     list of things that can do either readable. -->
 		<InternalsVisibleTo Include="NSail.Messaging.Queue" />
+		<!-- The span of the outermost send learns how the COMMIT ended (CommitWatch). -->
+		<InternalsVisibleTo Include="NSail.Telemetry" />
 	</ItemGroup>
 
 	<ItemGroup>

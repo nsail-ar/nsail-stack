@@ -101,7 +101,7 @@ writes.
 
 One call on the builder and one on the app give a host the runtime, error handling, telemetry,
 tenant walls, throttling and Swagger.
-`NSail.BaseServices.WebApi` · `.WebApp` · `.Wasm` · `NSail.Configuration` · `NSail.Telemetry`
+`NSail.BaseServices.WebApi` · `.WebApp` · `.Wasm` · `NSail.Configuration` · `NSail.Telemetry` (+ `.Sdk`)
 → [BaseServices](src/Stack/BaseServices/README.md) · [Configuration](src/Stack/Configuration/README.md) · [Telemetry](src/Stack/Telemetry/README.md)
 
 ### Harness

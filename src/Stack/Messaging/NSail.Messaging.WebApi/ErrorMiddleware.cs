@@ -112,8 +112,8 @@ public sealed class ErrorMiddleware : IMiddleware
     // The document is a render on a request that already died once, so it is the one write here
     // that can fail on its own — and a failure that left this handler would arrive as the
     // request's fault and bury the exception just logged above. That is how a page whose
-    // prerender threw answered with nothing but "'RemoteNavigationManager' already initialized"
-    // (nsail#1837): the real cause was reported and then overwritten. So the page gets its own
+    // prerender threw answered with nothing but "'RemoteNavigationManager' already initialized":
+    // the real cause was reported and then overwritten. So the page gets its own
     // line and the caller gets the machine's answer, which needs no renderer.
     async Task<bool> Draw(IProblemDocumentProvider document, HttpContext context, Problem problem)
     {

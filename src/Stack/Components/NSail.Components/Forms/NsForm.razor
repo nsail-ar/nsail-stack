@@ -461,8 +461,8 @@ else if (HasDocument)
             Model = _model
         };
 
-        // Told before the handler runs, not after: the surface drops the in-place navigation
-        // a create page ends its submit with, so the close is the only move that happens.
+        // Told before the handler runs, not after: the surface takes the navigation a create
+        // page ends its submit with, so the close is the only move that happens.
         surface?.SetFinishing(finishes);
 
         IReadOnlyCollection<object> echoed = [];
@@ -509,7 +509,7 @@ else if (HasDocument)
 
         if (finishes && Finished(surface!, uri))
         {
-            surface!.Close();
+            surface!.CloseFinished();
 
             return;
         }
@@ -558,7 +558,7 @@ else if (HasDocument)
             return false;
         }
 
-        // An address that moved while this surface was dropping its own navigations moved for
+        // An address that moved while this surface was taking its own navigations moved for
         // a reason of someone else's — a modal opened, a full-page navigation left. Whoever
         // moved it already said where the user goes.
         return string.Equals(Navigation.Uri, uri, StringComparison.Ordinal);

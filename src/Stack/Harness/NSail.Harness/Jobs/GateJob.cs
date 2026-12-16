@@ -143,7 +143,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         await w.WriteLineAsync($"== gate{ctx.Where(Repo)} PR #{prNumber} at {sha[..8]} on {ctx.Options.Machine} slot {slot}");
 
         var tip = onto == Repo.DefaultBranch ? Workspace.Tip : $"origin/{onto}";
-        var main = await Shell.Git(dir, "rev-parse", tip);
+        var main = await Shell.Git(ct, dir, "rev-parse", tip);
         // A head in the merge queue goes on top of the queued heads before it (MergeQueue): the tests are
         // the ones its own change touches, on the stack it will land on.
         var (stacked, onStack) = onto == Repo.DefaultBranch ? await Stack(dir, sha, main, Markers.Ahead(Item.Ahead), w) : ([], null);
@@ -153,7 +153,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             await Shell.Run("git", ["merge", "--abort"], dir);
             return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateConflict, ("base", onto)), null, "red", new JobOutcome($"red — conflicts with {onto}", Failed: true), log, ct);
         }
-        var tree = await Shell.Git(dir, "rev-parse", "HEAD^{tree}");
+        var tree = await Shell.Git(ct, dir, "rev-parse", "HEAD^{tree}");
 
         // The gate takes its build turn before its clock starts: time waiting in line is not the build's.
         var lease = await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), BuildTurn.Gate, ct);
@@ -170,13 +170,40 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             // A worker's Command is the default repository's gate; a gated one's is its own Build.
             result = Step.Command is { } command && ctx.Repos.IsDefault(Repo.Name)
                 ? await ctx.Run(command, [onStack ?? main], dir, env, Timeout(Step), w, ct, keep: IsKeptLine, runsCode: true)
-                : await Builder!.Gate(dir, onStack ?? main, env, Timeout(Step), w, ct, ctx.Options.RunCodeAs);
+                : await Builder!.Gate(dir, onStack ?? main, env, Timeout(Step), w, ct, ctx.Options.RunCodeAs, await Suites(env, ct));
         }
         finally
         {
             ctx.Leases.Release(lease.Id);
         }
         return await Judge(prNumber, sha, main, dir, result, log, ct, Markers.GateStack(sha, tree, stacked));
+    }
+
+    // What the release workers' last whole runs left for this repository (SuiteRecord): the integration
+    // suite's, and each browser suite's with the environment its worker runs it in — the gate's own,
+    // the worker's variables over it. A record whose worker is gone or off is not read. None when the
+    // repository's Build asks the gate for neither.
+    async Task<GateSuites?> Suites(IDictionary<string, string> env, CancellationToken ct)
+    {
+        if (ctx.Repos.OptionsOf(Repo).Build is not { } build || (!build.GateIntegration && build.GateSuiteMinutes <= 0)) return null;
+        SuiteRecord? integration = null;
+        var browser = new List<GateSuite>();
+        foreach (var record in SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name))
+        {
+            if (!ctx.Options.Workers.TryGetValue(record.Worker, out var worker) || !worker.Enabled) continue;
+            if (record.Suite is null)
+            {
+                integration = record;
+                continue;
+            }
+            if (build.GateSuiteMinutes <= 0) continue;
+            var variables = new Dictionary<string, string>(Step.Variables);
+            foreach (var (name, value) in worker.Variables) variables[name] = value;
+            var own = await ctx.LaneEnv(DateTimeOffset.UtcNow + Timeout(Step), Item, Step with { Variables = variables }, ct, runsCode: true);
+            foreach (var name in new[] { "HARNESS_LEASE_HELD", "GATE_WORK", "TEST_OUTPUT" }) own[name] = env[name];
+            browser.Add(new GateSuite(record, own));
+        }
+        return new GateSuites(integration, browser);
     }
 
     // The queued heads before this one (WorkItem.Ahead) merged onto main in their order, each one that

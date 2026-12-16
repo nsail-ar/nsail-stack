@@ -25,6 +25,12 @@ public abstract class TenantBootstrap
     /// triggering request's: the touch is the tenant's and runs to its end whoever
     /// leaves.</summary>
     public abstract Task TouchCurrent(CancellationToken cancellationToken = default);
+
+    /// <summary>The same, for a tenant already planted: the steps a deploy added run, and a slug
+    /// that has run none is left as it is, because its first touch reads the request that births
+    /// it. The caller is work with no request behind it — a background pass provisions
+    /// nothing.</summary>
+    public abstract Task CatchUpCurrent(CancellationToken cancellationToken = default);
 }
 
 sealed class TenantBootstrap<TDbContext> : TenantBootstrap
@@ -56,9 +62,27 @@ sealed class TenantBootstrap<TDbContext> : TenantBootstrap
         _caches = caches;
     }
 
-    public override async Task TouchCurrent(CancellationToken cancellationToken = default)
+    public override Task TouchCurrent(CancellationToken cancellationToken = default)
+    {
+        return Touch(planted: false, cancellationToken);
+    }
+
+    public override Task CatchUpCurrent(CancellationToken cancellationToken = default)
+    {
+        return Touch(planted: true, cancellationToken);
+    }
+
+    async Task Touch(bool planted, CancellationToken cancellationToken)
     {
         if (_tenancy.Current is not { IsResolved: true, Slug: { } slug } tenant || !_seeds.Any())
+        {
+            return;
+        }
+
+        var key = $"bootstrap:{slug}";
+
+        // A tenant this process already touched needs no context to be told so.
+        if (_first.Has(key))
         {
             return;
         }
@@ -68,9 +92,14 @@ sealed class TenantBootstrap<TDbContext> : TenantBootstrap
         // back — by whatever the request went on to do.
         await using var context = await _contexts.CreateDbContextAsync(cancellationToken);
 
+        if (planted && !await context.Set<AppliedSeedStep>().AnyAsync(cancellationToken))
+        {
+            return;
+        }
+
         await _first.Once(
             context.Database.GetConnectionString()!,
-            $"bootstrap:{slug}",
+            key,
             token => Sow(context, tenant, slug, token),
             cancellationToken);
     }
@@ -91,7 +120,7 @@ sealed class TenantBootstrap<TDbContext> : TenantBootstrap
         }
 
         // Whatever the steps wrote, they wrote beside every cache: a process can read a tenant
-        // before its first touch here — a background job enters a tenant and touches nothing.
+        // before its first touch here — a background job enters a tenant it does not plant.
         foreach (var cache in _caches)
         {
             cache.Forget(tenant);

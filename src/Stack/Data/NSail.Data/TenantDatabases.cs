@@ -181,6 +181,11 @@ public class TenantDatabases
         return _first.Once(On(database), database, migrate, cancellationToken);
     }
 
+    internal bool Touched(string database)
+    {
+        return _first.Has(database);
+    }
+
     async Task<bool> Exists(string database, CancellationToken cancellationToken)
     {
         await using var registry = new NpgsqlConnection(On(MaintenanceDatabase));

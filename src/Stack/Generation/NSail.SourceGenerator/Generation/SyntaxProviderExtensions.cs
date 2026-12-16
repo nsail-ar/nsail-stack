@@ -146,8 +146,9 @@ public static class GeneratedSyntaxExtensions
             sources);
     }
 
-    /// <summary>Inspects every class of the assembly from its own declaration, so an edit
-    /// re-reads the types of the edited file alone; a holder with <c>[Source]</c> reads the
+    /// <summary>Inspects the types of the assembly that carry an attribute or a base other than
+    /// the store's own, from their own declaration, so an edit re-reads the types of the edited
+    /// file alone; a holder with <c>[Source]</c> reads the
     /// scopes it names from the compilation instead — the one step that depends on it, and one
     /// whose result is compared by value, so nothing after it runs when it is unchanged.</summary>
     public static IncrementalValuesProvider<Scoped<T>> GatherInScope<T>(
@@ -158,7 +159,7 @@ public static class GeneratedSyntaxExtensions
     {
         var local = context.SyntaxProvider
             .CreateSyntaxProvider(
-                static (node, _) => node is ClassDeclarationSyntax or RecordDeclarationSyntax,
+                static (node, _) => IsCandidate(node),
                 (ctx, ct) =>
                 {
                     if (ctx.SemanticModel.GetDeclaredSymbol(ctx.Node, ct) is not INamedTypeSymbol type
@@ -218,12 +219,69 @@ public static class GeneratedSyntaxExtensions
             .WithTrackingName("Scoped");
     }
 
-    // A partial class is declared more than once and its symbol is the same each time.
+    // What every inspection reads is an attribute or a base type, so a declaration with
+    // neither never reaches the semantic step. A migration is the bulk of a Data project and
+    // carries only its own attributes and bases, which no generator reads.
+    static bool IsCandidate(SyntaxNode node)
+    {
+        if (node is not (ClassDeclarationSyntax or RecordDeclarationSyntax))
+        {
+            return false;
+        }
+
+        var declaration = (TypeDeclarationSyntax)node;
+
+        if (declaration.BaseList is { } baseList && baseList.Types.Any(static t => !IsEntityFrameworkBase(t.Type)))
+        {
+            return true;
+        }
+
+        return declaration.AttributeLists.Any(static list => list.Attributes.Any(static a => !IsEntityFrameworkAttribute(a.Name)));
+    }
+
+    // A DbContext is always written with its base, so a declaration without one, or with only the
+    // store's own, is a migration, its designer or the snapshot.
+    internal static bool IsContextCandidate(SyntaxNode node)
+    {
+        return node is ClassDeclarationSyntax { BaseList: { } baseList } && baseList.Types.Any(static t => !IsEntityFrameworkBase(t.Type));
+    }
+
+    static bool IsEntityFrameworkBase(TypeSyntax type)
+    {
+        return LastName(type) is "Migration" or "ModelSnapshot";
+    }
+
+    static bool IsEntityFrameworkAttribute(NameSyntax name)
+    {
+        return LastName(name) is "Migration" or "MigrationAttribute" or "DbContext" or "DbContextAttribute";
+    }
+
+    static string LastName(TypeSyntax type)
+    {
+        return type switch
+        {
+            QualifiedNameSyntax qualified => LastName(qualified.Right),
+            AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+            SimpleNameSyntax simple => simple.Identifier.ValueText,
+            _ => string.Empty,
+        };
+    }
+
+    // A partial class is declared more than once and its symbol is the same each time; the
+    // inspection runs on the first declaration that is a candidate, wherever the others sit.
     static bool IsFirstDeclaration(INamedTypeSymbol type, SyntaxNode node)
     {
-        var first = type.DeclaringSyntaxReferences.FirstOrDefault();
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (!IsCandidate(reference.GetSyntax()))
+            {
+                continue;
+            }
 
-        return first is not null && first.SyntaxTree == node.SyntaxTree && first.Span == node.Span;
+            return reference.SyntaxTree == node.SyntaxTree && reference.Span == node.Span;
+        }
+
+        return false;
     }
 
     /// <summary>The holder's method, found again in a compilation: the mapper emission walks

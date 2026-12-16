@@ -145,6 +145,17 @@ public sealed class DailyCapTests : IDisposable
         Assert.Equal(1, _history.Seated("dev-5", DateTimeOffset.UtcNow.AddHours(-1)));
     }
 
+    [Fact]
+    public async Task AFailureWritingAJobsEndIsLoggedAndTheJobStillEndsInMemory()
+    {
+        _board.Cards[Story].Stage = Stages.InProgress;
+        Directory.CreateDirectory(Path.Combine(_root, "history", "jobs.json.tmp"));
+
+        var ended = await End(new Sits(Dev(), _jobs, seat: true));
+
+        Assert.NotNull(ended.Ended);
+    }
+
     async Task<JobRecord> End(IJob job)
     {
         var id = $"{DateTimeOffset.UtcNow:MMddHHmmss}{_n++}-dev-5";

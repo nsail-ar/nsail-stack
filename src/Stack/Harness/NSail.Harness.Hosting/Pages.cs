@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.AspNetCore.Routing;
 using NSail.Harness.Api;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
@@ -20,14 +21,7 @@ public static class Pages
         app.MapGet("/login", () =>
             Results.Content("<form method=\"post\" action=\"/login\"><label>Control token <input type=\"password\" name=\"token\" autofocus></label> <button>Sign in</button></form>", "text/html; charset=utf-8"))
             .ExcludeFromDescription();
-        app.MapPost("/login", async (HttpContext http, HarnessOptions o) =>
-        {
-            var form = await http.Request.ReadFormAsync();
-            var token = form["token"].ToString();
-            if (!ControlGate.IsControl(o, token)) return Results.StatusCode(StatusCodes.Status401Unauthorized);
-            ControlGate.SignIn(http, token);
-            return Results.Redirect("/jobs");
-        }).ExcludeFromDescription();
+        app.MapLogin();
         app.MapGet("/jobs", (HarnessOptions o, JobHistory history, string? role, string? result, int? story, int? page, string? q) =>
             Results.Content(JobsPage.List(o, history, role, result, story, page, q), "text/html; charset=utf-8"))
             .ExcludeFromDescription();
@@ -42,7 +36,28 @@ public static class Pages
         {
             var job = history.Jobs().LastOrDefault(j => j.Id == id);
             if (job is null || !File.Exists(job.LogPath)) return Results.NotFound();
-            return Results.Text(JobsPage.Tail(job.LogPath, tail ?? 200), "text/plain; charset=utf-8");
+            return Results.Text(JobActivity.LastLines(job.LogPath, tail ?? 200), "text/plain; charset=utf-8");
         }).WithMetadata(new ControlOnlyAttribute());
+    }
+
+    // The form's POST, with its own throttle: an address past its failures is answered 429 before
+    // the form is read, so a right token in the refused minute is refused too.
+    public static void MapLogin(this IEndpointRouteBuilder app)
+    {
+        var throttle = new LoginThrottle(TimeProvider.System);
+        app.MapPost("/login", async (HttpContext http, HarnessOptions o) =>
+        {
+            var caller = http.Connection.RemoteIpAddress;
+            if (throttle.Refuses(caller)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            var form = await http.Request.ReadFormAsync();
+            var token = form["token"].ToString();
+            if (!ControlGate.IsControl(o, token))
+            {
+                throttle.Failed(caller);
+                return Results.StatusCode(StatusCodes.Status401Unauthorized);
+            }
+            ControlGate.SignIn(http, token);
+            return Results.Redirect("/jobs");
+        }).ExcludeFromDescription();
     }
 }

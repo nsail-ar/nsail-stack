@@ -3,5 +3,5 @@
 
 namespace NSail.Harness.Repositories;
 
-// A published release on the code host: its tag, and when it was published.
-public sealed record Release(string Tag, DateTimeOffset PublishedAt);
+// A published release on the code host: its tag, when it was published, and its notes.
+public sealed record Release(string Tag, DateTimeOffset PublishedAt, string Notes = "");

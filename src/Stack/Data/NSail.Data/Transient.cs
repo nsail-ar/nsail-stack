@@ -9,7 +9,8 @@ namespace NSail.Data;
 
 /// <summary>The Postgres failures a restart, a failover or a cell move produce, and the bounded
 /// wait before the work they cut runs again. What runs again is always a whole unit — an open,
-/// an operation, a job's pass — never the half of one a failure left behind.</summary>
+/// an operation whose handler had not started, a job's pass — never the half of one a failure
+/// left behind.</summary>
 public static class Transient
 {
     // Seconds in total, not minutes: a restart under the cell takes one to three, and a server

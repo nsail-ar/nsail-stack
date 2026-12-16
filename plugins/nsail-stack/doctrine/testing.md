@@ -8,14 +8,18 @@ What a test proves in NSail, and which layer owes it.
 
 Each layer proves one kind of truth. A test in the wrong layer proves nothing twice.
 
-**Where each layer runs.** The gate (a PR's, and main's) runs only what needs no database: the
+**Where each layer runs.** The gate (a PR's, and main's) runs what needs no database: the
 Stack unit tests, Shared/bUnit, the app tests that touch no Postgres and `Architecture.Tests`.
 Everything that runs against real Postgres (every test project on `NSail.Data.Testing`: the kit
 handler harnesses, the apps' web and scenario tests, the migration script sweep) runs on main with
 the browser suites at each release cut, twice a day, and a product is cut from the last commit
 where both are green. What is slow runs at the cut, and the cut runs often enough that a red
 points at half a day of commits; the gate stays the build and the fast tests. The gate still
-builds the integration projects a change touches, so a compile error stays the PR's. **A builder runs, before
+builds the integration projects a change touches, so a compile error stays the PR's; and where the
+product's Harness turns it on (`GateIntegration`, `GateSuiteMinutes`, `Parts`: the Harness README), a
+PR's gate also runs the integration projects of the kits and apps its change touches and the
+browser classes that open their screens — the map the cut leaves says which — with what the cut
+found red left out. Main's gate never does: the cut is its net. **A builder runs, before
 its push, the Postgres suites of the kits and apps its change touches**, as it runs the E2E of what
 it touched: the cut's run is the net, not the first time a new handler test runs. One red there
 holds every product's cut of that round, as a failed browser suite holds its own.
@@ -99,6 +103,8 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
      awaiting the dispatch is not enough. It carries its reason in the code.
    - **Never both at one site, and never a bare `Task.Delay`.** A site already read through
      a `WaitForAssertion` is cured; adding the await on top is the opposite mistake.
+     `BunitSleepTests` refuses `Task.Delay`/`Thread.Sleep` in bUnit sources; its exemption list
+     names each site with the reason no `HandWoundClock` or condition serves it.
    - The bar is **`AwaitedActTests`** (enforced in the products' repository), not a grep and not a count: greps over-report so badly
      (hundreds of act sites, a handful of defects) that judging hits by hand is the recurring
      audit ruling 3 refuses. The test reads statements, so the awaited form spread over three
@@ -173,9 +179,10 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
     after** — *cerrar caja* and *cerrar caja con diferencia* are two paths, two tests, two
     paragraphs. **The test's name, the path's name and the `##` title of its guide paragraph
     are the same words**, so "which E2E does this change touch" is a grep and not a
-    judgement. The suites are out of the gate on purpose and run with the Postgres
-    suites, at the product's release cut (the layer map, *Where each layer runs*), so a
-    path's proof is the builder's own run before the push. This bounds nothing in ruling 7:
+    judgement. The suites run whole with the Postgres suites at the product's release cut, and a
+    PR's gate runs only the classes whose screens its change touches, where the product turns
+    that on (the layer map, *Where each layer runs*), so a path's proof is still the builder's
+    own run before the push. This bounds nothing in ruling 7:
     an outcome the product promises is a contract, and the anecdote it refuses is a second
     test of the same outcome. What it costs a story: the product's story template (a product page);
     the guide half: [ui/guide.md](ui/guide.md).
@@ -213,8 +220,16 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   and the client composes a logging provider, so the timeout carries both ends' story.
 - **A test that cannot run on this platform reports a skip, never a pass.** An early `return;`
   off-platform is green in every total, so a lane that never ran it reads as proof. Mark it
-  with the platform (`[FactOn("linux")]`, `[TheoryOn("unix")]` in the Harness tests'
-  `FactOnAttribute.cs`) so the skip is counted where it happens.
+  with the platform (`[FactOn("linux")]`, `[TheoryOn("unix")]`, `skipAsRoot: true` for a root-defeated case, from
+  `test/Shared/FactOnAttribute.cs`, namespace `NSail.Testing`) so the skip is counted where it
+  happens. The file is linked into every test assembly by `Directory.Build.targets`. A test
+  that calls a Unix-only API also carries `[UnsupportedOSPlatform("windows")]`, the analyzer's
+  guard that the attribute is not.
+- **Culture and zone are pinned in every test assembly.** `Directory.Build.targets` links
+  `test/Shared/InvariantCulture.cs` into each project that references xunit: invariant culture,
+  `TZ=America/Argentina/Buenos_Aires` (POSIX hosts; Windows ignores `TZ`, so a test there names
+  its zone). The linked file carries `PinnedCultureAndZoneTests`, so an assembly where the pin did
+  not take fails in that assembly. A test that needs another culture or zone names it.
 
 ### Handler harnesses
 

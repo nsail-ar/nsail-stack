@@ -92,7 +92,7 @@ static partial class StatusPage
         return $"<span class=sw style=\"background:{(index < 0 ? "var(--faint)" : Colors[index])}\"></span>";
     }
 
-    // A job's role read off its work's first word (`gate PR #837…`, `dev #835 (…)`, `gate main at…`).
+    // A job's role read off its work's first word (`gate PR #<n>…`, `dev #<n> (…)`, `gate main at…`).
     internal static string RoleOfWork(string work)
     {
         return work.Split(' ', 2)[0] switch
@@ -117,7 +117,7 @@ static partial class StatusPage
     {
         if (o.DefaultRepository.Provider != "GitHub") return Esc(text);
         // Linked on the raw text and escaped piece by piece: escaping first would let `&#39;` read as #39.
-        // Another repository's PR is named by its short name (`nsail-stack PR #130`); any other #N is the
+        // Another repository's PR is named by its short name (`nsail-stack PR #<n>`); any other #N is the
         // default repository's.
         var html = new StringBuilder();
         var last = 0;

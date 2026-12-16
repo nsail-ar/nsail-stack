@@ -29,7 +29,7 @@ public class TenancyOptions
     /// <summary>The word the proxy writes beside the tenant header (<c>X-Proxy-Secret</c>). When
     /// set, a request whose tenant header does not arrive with it is refused 403 before any
     /// tenant is resolved or created, so a caller that reaches the app port directly cannot pick
-    /// a tenant. Empty means the listener itself must be bound to the proxy only.</summary>
+    /// a tenant. Empty outside Development, a host that resolves tenants refuses to start.</summary>
     public string? ProxySecret { get; set; }
 
     /// <summary>How long a database that exists is remembered, in seconds.</summary>
@@ -42,8 +42,8 @@ public class TenancyOptions
     public int DatabaseMissSeconds { get; set; } = 5;
 
     /// <summary>A file holding the same roster, one slug per line, unioned with
-    /// <see cref="Tenants"/> and read again on every sweep and every request — so whoever
-    /// provisions a tenant can write it where this install reads it and have its next visit served
+    /// <see cref="Tenants"/> and read again on the first sweep or request after it changes — so
+    /// whoever provisions a tenant can write it where this install reads it and have its next visit served
     /// and the next tick sweep it, with no restart. An install that names none keeps
     /// <see cref="Tenants"/> alone and behaves as it always has, and a mode that connects per
     /// tenant reads its databases instead and ignores both. An install that names one

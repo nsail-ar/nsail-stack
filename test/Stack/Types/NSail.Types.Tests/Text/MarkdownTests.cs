@@ -364,4 +364,123 @@ public sealed class MarkdownTests
         Assert.Equal("Usar `--kiosk-printing`", Markdown.Headings(source)[0].Text);
         Assert.Contains($"id=\"{Markdown.Headings(source)[0].Slug}\"", Markdown.ToHtml(source, MarkdownOptions.Document), StringComparison.Ordinal);
     }
+
+    // A ruling question's options sit under each numbered point, as GitHub draws them.
+    [Fact]
+    public void ToHtml_nests_a_list_indented_under_an_item_and_the_outer_list_keeps_counting()
+    {
+        var html = Markdown.ToHtml("1. **Dónde espera.**\n   - a) Backlog\n   - b) Ready\n2. **Quién.**\n   - a) Gru");
+
+        Assert.Equal(
+            "<ol><li><strong>D&#243;nde espera.</strong><ul><li>a) Backlog</li><li>b) Ready</li></ul></li>"
+            + "<li><strong>Qui&#233;n.</strong><ul><li>a) Gru</li></ul></li></ol>",
+            html);
+    }
+
+    [Theory]
+    [InlineData("- a\n  - b\n    - c", "<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li></ul>")]
+    [InlineData("1. a\n   1. b\n      1. c", "<ol><li>a<ol><li>b<ol><li>c</li></ol></li></ol></li></ol>")]
+    [InlineData("- a\n  1. b\n     - c", "<ul><li>a<ol><li>b<ul><li>c</li></ul></li></ol></li></ul>")]
+    public void ToHtml_nests_lists_at_any_depth_and_of_either_kind(string markdown, string expected)
+    {
+        Assert.Equal(expected, Markdown.ToHtml(markdown));
+    }
+
+    [Fact]
+    public void ToHtml_continues_an_item_with_an_indented_line_that_is_no_marker()
+    {
+        var html = Markdown.ToHtml("1. one\n   more of one\n   - a\n   after a\n2. two");
+
+        Assert.Equal("<ol><li>one more of one<ul><li>a</li></ul>after a</li><li>two</li></ol>", html);
+    }
+
+    [Fact]
+    public void ToHtml_keeps_an_item_whole_across_a_blank_line_indented_into_it()
+    {
+        var html = Markdown.ToHtml("1. one\n\n   - a\n2. two");
+
+        Assert.Equal("<ol><li>one<ul><li>a</li></ul></li><li>two</li></ol>", html);
+    }
+
+    [Fact]
+    public void ToHtml_draws_each_part_of_an_item_a_blank_line_split_as_a_paragraph()
+    {
+        var html = Markdown.ToHtml("- one\n\n  more");
+
+        Assert.Equal("<ul><li><p>one</p><p>more</p></li></ul>", html);
+    }
+
+    // A ruling comment parts its numbered points with a blank line; the list counts on across it.
+    [Fact]
+    public void ToHtml_keeps_one_list_across_a_blank_line_before_a_sibling_and_draws_it_loose()
+    {
+        Assert.Equal("<ol><li><p>uno</p></li><li><p>dos</p></li></ol>", Markdown.ToHtml("1. uno\n\n2. dos"));
+
+        Assert.Equal(
+            "<ol><li><p><strong>One.</strong></p><ul><li>a) x</li></ul></li><li><p><strong>Two.</strong></p><ul><li>a) y</li></ul></li></ol>",
+            Markdown.ToHtml("1. **One.**\n   - a) x\n\n2. **Two.**\n   - a) y"));
+    }
+
+    [Fact]
+    public void ToHtml_ends_the_list_at_a_blank_line_before_a_marker_of_the_other_kind()
+    {
+        Assert.Equal("<ol><li>uno</li></ol><ul><li>dos</li></ul>", Markdown.ToHtml("1. uno\n\n- dos"));
+    }
+
+    [Fact]
+    public void ToText_keeps_the_blank_line_between_the_items_of_a_loose_list_and_counts_on()
+    {
+        Assert.Equal("1. uno\n\n2. dos", Markdown.ToText("1. uno\n\n2. dos"));
+        Assert.Equal("• a\n\n• b", Markdown.ToText("- a\n\n- b", new MarkdownStyle { Bullet = "• " }));
+    }
+
+    [Fact]
+    public void ToHtml_ends_the_list_at_a_line_indented_short_of_the_content_column()
+    {
+        var html = Markdown.ToHtml("1. one\n  - a");
+
+        Assert.Equal("<ol><li>one</li></ol><p>  - a</p>", html);
+    }
+
+    // A comment quotes or tabulates inside a point as often as at the margin.
+    [Fact]
+    public void ToHtml_draws_a_quote_indented_under_an_item_as_a_quote_inside_it()
+    {
+        var html = Markdown.ToHtml("1. one\n   > said\n   > twice\n   after\n2. two");
+
+        Assert.Equal("<ol><li>one<blockquote><p>said twice</p></blockquote>after</li><li>two</li></ol>", html);
+    }
+
+    [Fact]
+    public void ToHtml_draws_a_table_indented_under_an_item_as_a_table_inside_it()
+    {
+        var html = Markdown.ToHtml("- item\n  | a | b |\n  |---|---|\n  | 1 | 2 |\n- next", MarkdownOptions.Document);
+
+        Assert.Equal(
+            "<ul><li>item<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></li>"
+            + "<li>next</li></ul>",
+            html);
+    }
+
+    [Fact]
+    public void ToHtml_keeps_an_indented_table_as_text_where_tables_are_not_admitted()
+    {
+        Assert.Equal("<ul><li>item | a | b | |---|---|</li></ul>", Markdown.ToHtml("- item\n  | a | b |\n  |---|---|"));
+    }
+
+    [Fact]
+    public void ToText_puts_a_quote_under_an_item_on_its_own_lines_beneath_it()
+    {
+        Assert.Equal("- one\n  > said\n- two", Markdown.ToText("- one\n  > said\n- two"));
+    }
+
+    [Fact]
+    public void ToText_puts_each_nested_item_on_its_own_line_under_its_parent()
+    {
+        var text = Markdown.ToText(
+            "1. One\n   - a\n     1. x\n     7. y\n   - b\n9. Two",
+            new MarkdownStyle { Bullet = "• " });
+
+        Assert.Equal("1. One\n  • a\n    1. x\n    2. y\n  • b\n2. Two", text);
+    }
 }

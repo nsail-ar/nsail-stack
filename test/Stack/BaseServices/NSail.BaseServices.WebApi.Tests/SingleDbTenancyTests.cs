@@ -210,6 +210,66 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
         Assert.Equal(3, await unscoped.Set<NoteKind>().CountAsync());
     }
 
+    // An UPDATE or DELETE carries no tenant filter, so with no tenant to judge it by it would
+    // reach a row of any tenant by its id. Refused as the insert is, and the row stays.
+    [Fact]
+    public async Task ATenantScopedUpdateWithNoTenantThrowsAndTheRowStays()
+    {
+        await Write("lumina", "stays");
+
+        var id = await IdOf("lumina");
+
+        await using var scope = _host.Services.CreateAsyncScope();
+
+        var unscoped = scope.ServiceProvider.GetRequiredService<DbContext>();
+
+        unscoped.Update(new Note { Id = id, Text = "rewritten" });
+
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => unscoped.SaveChangesAsync());
+
+        Assert.Contains("resolved no tenant", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("stays"));
+    }
+
+    [Fact]
+    public async Task ATenantScopedDeleteWithNoTenantThrowsAndTheRowStays()
+    {
+        await Write("lumina", "kept");
+
+        var id = await IdOf("lumina");
+
+        await using var scope = _host.Services.CreateAsyncScope();
+
+        var unscoped = scope.ServiceProvider.GetRequiredService<DbContext>();
+
+        unscoped.Remove(new Note { Id = id });
+
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => unscoped.SaveChangesAsync());
+
+        Assert.Contains("resolved no tenant", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(1, await Rows());
+    }
+
+    [Fact]
+    public async Task AnInstallScopedUpdateAndDeleteWithNoTenantAreFine()
+    {
+        await using var scope = _host.Services.CreateAsyncScope();
+
+        var unscoped = scope.ServiceProvider.GetRequiredService<DbContext>();
+        var kind = new NoteKind { Id = Guid.NewGuid(), Name = "everybody's" };
+
+        unscoped.Add(kind);
+        await unscoped.SaveChangesAsync();
+
+        kind.Name = "still everybody's";
+        await unscoped.SaveChangesAsync();
+
+        unscoped.Remove(kind);
+        await unscoped.SaveChangesAsync();
+
+        Assert.Equal(2, await unscoped.Set<NoteKind>().CountAsync());
+    }
+
     // An UPDATE carries no tenant filter, so an entity handed to Update detached would rewrite the
     // row's tenant to its default. The save refuses, naming the entity, and the row stays put.
     [Fact]

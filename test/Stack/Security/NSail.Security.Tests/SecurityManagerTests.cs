@@ -254,6 +254,26 @@ public sealed class SecurityManagerTests
         Assert.Same(Assert.Single(first.BuiltInPolicies), Assert.Single(second.BuiltInPolicies));
     }
 
+    [Fact]
+    public async Task A_snapshot_one_manager_loaded_answers_for_another_without_hydrating_again()
+    {
+        var factories = Factories();
+        var registry = Registry.For(factories);
+        var shared = new BuiltInHandlers();
+        var first = new SecurityManager(registry, new FakeRelations(), factories, [], shared: shared);
+        var second = new SecurityManager(registry, new FakeRelations(), factories, [], shared: shared);
+
+        Assert.False(second.PreAuthorize(typeof(TestMessage), Doctor()));
+
+        first.LoadPolicies([new Policy { Name = "open", Messages = [Key], Audience = new() { Authenticated = true } }]);
+        second.Use(first.Snapshot);
+
+        Assert.Same(first.Snapshot, second.Snapshot);
+        Assert.True(second.PreAuthorize(typeof(TestMessage), Doctor()));
+        Assert.False(second.PreAuthorize(typeof(UpdateTestMessage), Doctor()));
+        Assert.True((await second.Authorize(new TestMessage(), Doctor())).Allowed);
+    }
+
     static RecordingSecurityManager Recording(params Policy[] builtIns)
     {
         var factories = Factories();

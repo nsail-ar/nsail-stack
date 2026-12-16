@@ -157,7 +157,8 @@ public sealed class TenancyHost : IAsyncDisposable
         Type? features = null,
         string? tenants = null,
         string? tenantsFile = null,
-        string? proxySecret = null)
+        string? proxySecret = null,
+        Action<IServiceCollection>? compose = null)
     {
         var owned = cell is null;
 
@@ -306,6 +307,10 @@ public sealed class TenancyHost : IAsyncDisposable
 
         // What a kit holding a tenant's rows in memory registers, recording instead of holding.
         builder.Services.AddTenantCache<ForgottenTenants>();
+
+        // What this build adds beside the pipeline — a background job, whose runner starts with
+        // the host.
+        compose?.Invoke(builder.Services);
 
         var app = builder.Build();
 
@@ -545,6 +550,8 @@ public sealed class TenancyHost : IAsyncDisposable
 
     static void Map(WebApplication app)
     {
+        app.MapGet("/_framework/blazor.boot.json", () => Results.Text("{}"));
+
         // The database the scope's own context is connected to, read off the connection rather
         // than off the tenant that was resolved: what is asserted is where the work would run.
         app.MapGet("/where", (TenancyProvider tenancy, DbContext db) => Results.Json(new Where(

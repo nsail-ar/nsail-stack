@@ -198,6 +198,37 @@ public class HttpRouteDiagnosticTests
         Assert.Contains("Attempts", reported.GetMessage());
     }
 
+    [Theory]
+    [InlineData("[AsQuery] public int PageSize { get; init; }")]
+    [InlineData("public string? Name { get; init; }")]
+    public void An_optional_init_member_is_a_build_error_naming_the_message_and_member(string member)
+    {
+        var diagnostics = Run(RouteSource("[Http(Method.Get, \"api/items\")]", member));
+
+        var reported = Assert.Single(diagnostics.Where(d => d.Id == "NSG026"));
+
+        Assert.Contains("GetItem", reported.GetMessage());
+        Assert.Contains(member.Contains("PageSize") ? "PageSize" : "Name", reported.GetMessage());
+    }
+
+    [Fact]
+    public void A_required_init_member_is_no_error()
+    {
+        var diagnostics = Run(RouteSource("[Http(Method.Get, \"api/items\")]", "public required int PageSize { get; init; }"));
+
+        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+    }
+
+    [Fact]
+    public void A_message_without_a_public_parameterless_constructor_is_a_build_error()
+    {
+        var diagnostics = Run(RouteSource("[Http(Method.Get, \"api/items\")]", "public GetItem(int id) { }"));
+
+        var reported = Assert.Single(diagnostics.Where(d => d.Id == "NSG027"));
+
+        Assert.Contains("GetItem", reported.GetMessage());
+    }
+
     [Fact]
     public void A_single_value_header_is_no_error()
     {

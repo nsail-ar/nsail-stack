@@ -88,7 +88,7 @@ scope's `TenancyProvider`), enlists the context in the ambient unit of work and 
 
 It also rides a Postgres restart with nothing to configure: every connection it opens waits out a
 server that refuses it for a few seconds (`Transient.Open`), an outermost send a restart cut
-before its commit runs again whole, and EF's own report of a failed command, query, save or
+while its unit began runs again whole (one cut inside its handler reaches its caller), and EF's own report of a failed command, query, save or
 transaction is logged at Warning — the exception it copies is logged as an error where it ends.
 What is retried and what is not: [data.md](../../../plugins/nsail-stack/doctrine/data.md#a-database-restart).
 
@@ -105,10 +105,10 @@ What is retried and what is not: [data.md](../../../plugins/nsail-stack/doctrine
 | `Mode` | `None` | `None`: one customer, install's own database. `MultiDb`: a database per tenant (`{Product}_{Cell}_{tenant}`). `SingleDb`: one database, a `TenantId` column on every entity |
 | `Product`, `Cell` | none | Required under `MultiDb`; lowercase alphanumerics and hyphens, refused at startup otherwise |
 | `Tenants` | none | Comma-separated slugs: the roster background jobs sweep and requests are checked against. Only read under `SingleDb` |
-| `TenantsFile` | none | A file with one slug per line, unioned with `Tenants` and read again on every sweep and request; replace it atomically. Named but unreadable fails the request |
+| `TenantsFile` | none | A file with one slug per line, unioned with `Tenants` and read again when its last-write time or length changes; replace it atomically. Named but unreadable fails the request |
 | `StateCacheSeconds` | `120` | How long this process holds a tenant's state; range 1 to 3600 |
 | `SupportContact` | none | Shown as a line on the suspended page |
-| `ProxySecret` | none | When set, a request must carry it in `X-Proxy-Secret` (the proxy writes it) or is refused 403 before any tenant is resolved; unset, outside Development, logs a warning at startup that the listener must be bound to the proxy only |
+| `ProxySecret` | none | When set, a request must carry it in `X-Proxy-Secret` (the proxy writes it) or is refused 403 before any tenant is resolved; unset outside Development, a host that resolves tenants refuses to start, naming the key |
 | `DatabaseHitSeconds` / `DatabaseMissSeconds` | `30` / `5` | How long MultiDb remembers that a tenant database exists / does not; a tenant provisioned meanwhile is served once the miss window lapses, and a database dropped or moved still resolves until the hit window lapses (the request then fails on connect, not 404) |
 | `RequireRowSecurity` | `false` | Refuse to start if the Postgres role can bypass the tenant row policies. Valid only under `SingleDb` |
 

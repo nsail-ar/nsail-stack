@@ -178,6 +178,7 @@ public class ReleaseAndonTests
         {
             ["MergeOf"] = _ => Task.FromResult<Merge?>(new Merge("fixsha", mergedAt)),
             ["RunsSince"] = _ => Task.FromResult(0),
+            ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
             ["Login"] = _ => Task.FromResult("harness"),
         });
         var reader = new SnapshotReader(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), null!, options);
@@ -200,6 +201,7 @@ public class ReleaseAndonTests
             ["Changes"] = _ => Task.FromResult<IReadOnlyList<Merge>>(pinned ? [new Merge("bump", mergedAt.AddHours(1))] : []),
             ["FileAt"] = _ => Task.FromResult<string?>("<V>1.0.1</V>"),
             ["RunsSince"] = a => Task.FromResult((DateTimeOffset)a[1]! == mergedAt.AddHours(1) ? 0 : 9),
+            ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
         });
         var libRepo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {

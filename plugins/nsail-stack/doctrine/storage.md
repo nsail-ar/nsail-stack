@@ -106,7 +106,9 @@ settings screen's is `NSail.Storage.Shared.Tests` beside it.
   `Resolve`'s refusals, an install storing nowhere and a provider no host composed, because a
   caller at the door can do nothing different about either.
 - **The credential is sealed with the key of the tenant it belongs to** (`KeyProtector`,
-  `NSail.Security`; `AddTenantKeys` reads one file per tenant). A tenant without a key makes the
+  `NSail.Security`; `AddTenantKeys` reads one file per tenant), and for its field, under the
+  purpose `NSail.Storage.SecretKey`: a sealed value moved into another field does not open, and
+  renaming the purpose would orphan every stored secret. A tenant without a key makes the
   seal throw. An open that cannot happen reads as an empty secret: the target is still
   configured and a provider that signs with the secret refuses the write, so a stored secret
   that no longer opens must be saved again. `AddStorageWebApi` does not register a
@@ -206,5 +208,6 @@ field, are worded by the install and travel as they came. Every other failure â€
 `StorageRefused` or `GitRefused` included â€” answers the fixed `StorageTestFailed`, and the
 server log keeps the refusal with the remote's text: the far end's words are whatever the
 address happens to serve (an HTML page, git's stderr), not an answer to put before a person.
-Outside the test a provider's refusal still carries them. Success is a `Notify`, which is news
+Outside the test a provider's refusal still carries them. A store's 5xx is not a refusal: it is
+`ExternalProblem` (503, or 504) and carries no remote text, in the test or out of it. Success is a `Notify`, which is news
 and not a refusal.

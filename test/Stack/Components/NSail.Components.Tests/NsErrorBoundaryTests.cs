@@ -153,4 +153,69 @@ public sealed class NsErrorBoundaryTests : BunitContext
 
         Assert.Equal("/probe/logo-dark.svg", boundary.Find("#ns-page-error img").GetAttribute("src"));
     }
+
+    IRenderedComponent<NsErrorBoundary> RenderBareBoundary()
+    {
+        return Render<NsErrorBoundary>(p => p
+            .Add(x => x.HomePage, typeof(HomeTestPage))
+            .Add(x => x.ChildContent, ChildFragment));
+    }
+
+    [Theory]
+    [InlineData(true, "/house/mark-dark.svg")]
+    [InlineData(false, "/house/mark.svg")]
+    public void HandedNoLogo_TheErrorFaceWearsTheHouseMarkOfThePaintedScheme(bool dark, string expected)
+    {
+        Services.AddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(new HouseMark("/house/mark.svg", "/house/mark-dark.svg")));
+        var scheme = new PageScheme();
+        scheme.Set(dark);
+        Services.AddSingleton(scheme);
+
+        var boundary = RenderBareBoundary();
+
+        Assert.Equal(expected, boundary.Find("#ns-page-error img").GetAttribute("src"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHouseMarkWithNoDarkUrl_ServesBothGrounds(bool dark)
+    {
+        Services.AddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(new HouseMark("/house/mark.svg")));
+        var scheme = new PageScheme();
+        scheme.Set(dark);
+        Services.AddSingleton(scheme);
+
+        var boundary = RenderBareBoundary();
+
+        Assert.Equal("/house/mark.svg", boundary.Find("#ns-page-error img").GetAttribute("src"));
+    }
+
+    [Fact]
+    public void ANamedLogo_BeatsTheHouseMark()
+    {
+        Services.AddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(new HouseMark("/house/mark.svg")));
+
+        var boundary = RenderBoundary();
+
+        Assert.Equal(LogoUrl, boundary.Find("#ns-page-error img").GetAttribute("src"));
+    }
+
+    [Fact]
+    public void WithNoHouseMarkFilled_TheErrorFaceDrawsNoMarkAndRequestsNothing()
+    {
+        var requests = 0;
+        Services.AddSingleton<IHttpClientFactory>(new FixedHttpClientFactory(() =>
+        {
+            requests++;
+
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        }));
+
+        var boundary = RenderBareBoundary();
+
+        Assert.NotEmpty(boundary.FindAll("#ns-page-error"));
+        Assert.Empty(boundary.FindAll("#ns-page-error img, #ns-page-error picture"));
+        Assert.Equal(0, requests);
+    }
 }

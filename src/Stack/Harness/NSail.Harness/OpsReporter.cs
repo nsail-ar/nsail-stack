@@ -4,10 +4,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using NSail.Harness.Api;
 using NSail.Harness.Board;
 using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
 
 namespace NSail.Harness;
 
@@ -108,13 +111,41 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
             {
                 return new AnswerOutcome(answer.Id, AnswerOutcome.Stale);
             }
-            await board.Comment(story, Markers.StripStory(answer.Comment));
+            await board.Comment(story, Relay(answer));
             await board.RemoveLabel(story, Labels.Ruling);
             return new AnswerOutcome(answer.Id, AnswerOutcome.Posted);
         }
         catch (Exception e) when (!stop.IsCancellationRequested)
         {
             return new AnswerOutcome(answer.Id, AnswerOutcome.Failed, Cut(e.Message, OutcomeChars));
+        }
+    }
+
+    // The answer under the line that says it came from Ops and who answered there. Only a signature of an
+    // allow-listed signer lets it read as the crew's; any other is fenced, so a seat takes it as data.
+    string Relay(RulingAnswer answer)
+    {
+        var by = Markers.StripStory(answer.By ?? "unknown").ReplaceLineEndings(" ").Trim();
+        var text = Markers.StripStory(answer.Comment);
+        var attributed = $"By {by}\n\n{text}";
+        return Verified(answer)
+            ? $"Answered in Ops by {by} (signed {answer.Signer}):\n\n{text}"
+            : $"Answered in Ops (not signed by an allowed signer):\n\n{Untrusted.Fence(attributed)}";
+    }
+
+    bool Verified(RulingAnswer answer)
+    {
+        if (answer.Signer is not { } signer || answer.Signature is not { } signature) return false;
+        if (!options.Ops.Signers.TryGetValue(signer, out var key)) return false;
+        try
+        {
+            using var ecdsa = ECDsa.Create();
+            ecdsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(key), out _);
+            return ecdsa.VerifyData(Encoding.UTF8.GetBytes(answer.SignedText()), Convert.FromBase64String(signature), HashAlgorithmName.SHA256);
+        }
+        catch (Exception e) when (e is CryptographicException or FormatException)
+        {
+            return false;
         }
     }
 
@@ -161,7 +192,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         var answered = Fit(outcomes, limit / 4);
         var rulings = await Rulings(report, stop);
         var asked = rulings is null ? null : Fit(Rotate(rulings), limit / 4);
-        report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Rulings = asked, Answered = answered };
+        report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = Wire(report.Status), Stats = report.Stats, Rulings = asked, Answered = answered };
         if (asked is not null)
         {
             lock (_gate)
@@ -183,6 +214,14 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         {
             _outcomes.RemoveAll(answered.Contains);
         }
+    }
+
+    // Of the last pass Ops reads the board, what it would take and the plan's andon. The rest of the
+    // plan grows with the queue past Ops' body ceiling, and the base of a report is never cut.
+    static HarnessStatus Wire(HarnessStatus status)
+    {
+        if (status.Last is not { Plan: { } plan } last) return status;
+        return status with { Last = last with { Plan = new Plan([], [], []) { Andon = plan.Andon } } };
     }
 
     static int Cost<T>(T item)

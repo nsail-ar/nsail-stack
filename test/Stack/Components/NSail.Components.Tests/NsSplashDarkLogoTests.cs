@@ -95,4 +95,47 @@ public sealed class NsSplashDarkLogoTests : BunitContext
 
         Assert.Equal(channels, Regex.Matches(computed, pattern).Select(m => m.Value).ToArray());
     }
+
+    [Fact]
+    public void HandedNoLogoTheSplashWearsTheHouseMarkAndItsDarkMark()
+    {
+        Setup();
+        Services.AddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(new HouseMark("/house/mark.svg", "/house/mark-dark.svg")));
+
+        var cut = Render<NsSplash>();
+
+        var host = cut.Find("#ns-splash-logo");
+
+        Assert.Equal("/house/mark.svg", host.GetAttribute("data-logo"));
+        Assert.Equal("/house/mark-dark.svg", host.GetAttribute("data-dark-logo"));
+        Assert.Equal("/house/mark-dark.svg", cut.Find("picture > source").GetAttribute("srcset"));
+        Assert.Equal("/house/mark.svg", cut.Find("picture > img").GetAttribute("src"));
+    }
+
+    [Fact]
+    public void AHouseMarkWithNoDarkUrlServesBothGrounds()
+    {
+        Setup();
+        Services.AddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(new HouseMark("/house/mark.svg")));
+
+        var cut = Render<NsSplash>();
+
+        Assert.Equal("/house/mark.svg", cut.Find("picture > img").GetAttribute("src"));
+        Assert.Empty(cut.FindAll("picture > source"));
+        Assert.Null(cut.Find("#ns-splash-logo").GetAttribute("data-dark-logo"));
+    }
+
+    [Fact]
+    public void ANamedLogoBeatsTheHouseMark()
+    {
+        Setup();
+        Services.AddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(new HouseMark("/house/mark.svg", "/house/mark-dark.svg")));
+
+        var cut = Render<NsSplash>(parameters => parameters
+            .Add(splash => splash.LogoUrl, "/api/branding/logo")
+            .Add(splash => splash.DarkLogoUrl, "/api/branding/logo?dark=true"));
+
+        Assert.Equal("/api/branding/logo", cut.Find("#ns-splash-logo").GetAttribute("data-logo"));
+        Assert.Equal("/api/branding/logo?dark=true", cut.Find("#ns-splash-logo").GetAttribute("data-dark-logo"));
+    }
 }

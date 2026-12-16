@@ -27,7 +27,8 @@ public class SecurityOptions
     /// <summary>The proxies whose <c>X-Forwarded-*</c> headers are believed when
     /// <c>ASPNETCORE_FORWARDEDHEADERS_ENABLED</c> is on: addresses or CIDR networks
     /// (<c>10.0.0.0/8</c>). A header from any other peer is ignored, so a caller who reaches the
-    /// app port directly cannot pick its own address. Empty trusts nobody.</summary>
+    /// app port directly cannot pick its own address. Empty trusts nobody, and outside Development
+    /// a host that names none refuses to start.</summary>
     public string[] TrustedProxies { get; set; } = [];
 
     /// <summary>The directory holding one <c>{slug}.key</c> file per tenant, which

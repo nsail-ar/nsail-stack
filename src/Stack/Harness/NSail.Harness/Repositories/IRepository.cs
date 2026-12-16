@@ -61,6 +61,10 @@ public interface IRepository
     // What failed in that CI at this head (its newest run per workflow); null when none of them failed.
     Task<CiFailure?> Failure(string sha, CancellationToken ct = default);
 
+    // Runs once more the failed jobs of that CI at this head, once: none when any of its red runs was run
+    // again already, or never started. How many runs it sent again.
+    Task<int> RerunFailed(string sha, CancellationToken ct = default);
+
     // What failed in the newest completed CI run per workflow on the default branch; null when none did.
     Task<CiFailure?> MainFailure(CancellationToken ct = default);
 
@@ -86,6 +90,13 @@ public interface IRepository
 
     // The published releases, newest first: a tag pushed by a cut that died before publishing is not one.
     Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default);
+
+    // The newest published release whose tag starts with the prefix, however far back it was published:
+    // Releases reads only the newest page.
+    async Task<Release?> LatestRelease(string tagPrefix, CancellationToken ct = default)
+    {
+        return (await Releases(ct)).FirstOrDefault(r => r.Tag.StartsWith(tagPrefix, StringComparison.Ordinal));
+    }
 
     // Publishes the release of a tag the remote already holds, named as the tag, its notes written
     // by the code host. One already published is left as it is.

@@ -88,7 +88,15 @@ public sealed class HousekeepingTests : IDisposable
         Assert.Equal("Read,Glob,Grep,Write,Skill,Bash", ClaudeAgent.Loaded(AgentAccess.Walker, ["Bash(.github/qa-mail.sh:*)", "mcp__playwright__browser_click"]));
     }
 
-    // A repository's allow list widens a seat's: the denies are what no repository lifts.
+    [Fact]
+    public void OnlyTheBuilderReadsItsRepositorysSettings()
+    {
+        Assert.Empty(ClaudeAgent.SettingSources(AgentAccess.Builder));
+        Assert.Equal(["--setting-sources", "user"], ClaudeAgent.SettingSources(AgentAccess.Reader));
+        Assert.Equal(["--setting-sources", "user"], ClaudeAgent.SettingSources(AgentAccess.Walker));
+    }
+
+    // The denies are what no repository's allow list lifts.
     [Theory]
     [InlineData(AgentAccess.Builder)]
     [InlineData(AgentAccess.Reader)]
@@ -136,13 +144,13 @@ public sealed class HousekeepingTests : IDisposable
     {
         var script = Path.Combine(_root, "setup.sh");
         var dying = Path.Combine(_root, "dying");
-        Executable.Write(script, $"(sleep 3) &\ntouch '{dying}'\nkill -TERM $$\n");
+        Executable.Write(script, $"(setsid sleep 3) &\ntouch '{dying}'\nkill -TERM $$\n");
         var log = new Lines();
         using var stop = new CancellationTokenSource();
 
         var setUp = Loop(log, ("a", new CommandOptions { Run = script })).SetUp(stop.Token);
         while (!File.Exists(dying)) await Task.Delay(20);
-        // The leftover child holds the output open for three seconds: the cut comes after the death, before the return.
+        // The leftover child, in a session of its own, holds the output open for three seconds: the cut comes after the death, before the return.
         await Task.Delay(300);
         await stop.CancelAsync();
 

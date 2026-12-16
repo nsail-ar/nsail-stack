@@ -39,7 +39,7 @@
 
     string GetClasses()
     {
-        return new NsClassBuilder()
+        return new NsClassBuilder("ns-text")
             .Add("ns-text-muted", Secondary)
             .Add(Class)
             .ToString();

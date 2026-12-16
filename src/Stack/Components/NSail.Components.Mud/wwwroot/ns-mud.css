@@ -920,6 +920,7 @@
     .ns-table.mud-sm-table .mud-table-cell::before {
         color: var(--mud-palette-text-secondary);
         font-weight: 400;
+        overflow-wrap: normal;
     }
 
     /* The label is the column header, and white-space is inherited from the cell: a Whole cell
@@ -1106,7 +1107,7 @@
     .ns-table.ns-table-compact.mud-sm-table:not(.ns-table-editing) .mud-table-body .mud-table-cell.ns-compact-lead {
         order: 0;
         flex: 1 1 0;
-        overflow-wrap: break-word;
+        overflow-wrap: anywhere;
         color: var(--mud-palette-text-primary);
     }
 
@@ -1190,6 +1191,7 @@
 
         .ns-table.mud-sm-table .mud-table-cell::before {
             content: attr(data-label);
+            overflow-wrap: normal;
             color: var(--mud-palette-text-secondary);
             font-weight: 400;
             padding-inline-end: 16px;
@@ -2337,6 +2339,23 @@
     border-color: var(--ns-accent-ink, var(--mud-palette-text-primary));
 }
 
+/* A read-only field takes no typing, so focus does not light it: the border and the label stay
+   at rest (the field's own aria-readonly mark, which the vendor's `readonly` attribute cannot
+   stand for on a select). */
+.mud-input.mud-input-outlined:has(:is(input, textarea)[aria-readonly="true"]):focus-within > .mud-input-outlined-border,
+.mud-input.mud-input-outlined:has(:is(input, textarea)[aria-readonly="true"]):focus-within .mud-shrink > .mud-input-outlined-border {
+    border-color: var(--mud-palette-lines-inputs);
+    border-width: 1px;
+}
+
+.mud-input:has(:is(input, textarea)[aria-readonly="true"]):focus-within ~ label.mud-input-label.mud-input-label-inputcontrol {
+    color: var(--mud-palette-text-secondary);
+}
+
+.mud-input:has(:is(input, textarea)[aria-readonly="true"]) {
+    cursor: default;
+}
+
 /* Every place MudBlazor paints Color.Primary as TEXT rather than a fill — a text button
    (the confirm dialog's destructive answer among them), and the Color.Primary icon/label
    utility class kits and apps reach for directly. Both are the vendor's own classes, read
@@ -2615,6 +2634,15 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-card-header .mud-card-header-actions {
     align-self: center;
     margin: 0;
+}
+
+/* Text wraps anywhere it has to: one unbroken string (a pasted link) in a text or a body cell
+   must never widen the column that holds it. A figure or a Whole value is not free text and
+   keeps its one line: anywhere counts in min-content, so it would split them and spare
+   fitColumns nothing to shed. */
+.ns-text,
+.ns-table td.mud-table-cell:not(.ns-col-numeric, .ns-col-money, .ns-col-whole) {
+    overflow-wrap: anywhere;
 }
 
 /* NsText Secondary: the muted rank of body text. Not Color.Secondary — that is the
@@ -4304,6 +4332,22 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-markdown ul,
 .ns-markdown ol {
     padding-inline-start: 1.5em;
+}
+
+/* A list nested in an item, and an item's last block, are part of that item: the gap that parts
+   blocks would split it from the sibling under it. */
+.ns-contract-text li > :is(ul, ol),
+.ns-contract-text li > :last-child,
+.ns-markdown li > :is(ul, ol),
+.ns-markdown li > :last-child {
+    margin-bottom: 0;
+}
+
+/* A loose list's items wear paragraphs; the blank line that parted them in the source parts them
+   on the page. */
+.ns-contract-text li:has(> p) + li,
+.ns-markdown li:has(> p) + li {
+    margin-top: 0.75em;
 }
 
 .ns-contract-text blockquote,

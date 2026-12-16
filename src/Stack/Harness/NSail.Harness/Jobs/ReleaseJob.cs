@@ -40,7 +40,9 @@ namespace NSail.Harness.Jobs;
 // check's name, and its green — nothing ships to say so — closes that story once the head holds the
 // fix. A worker that Needs a check cuts where the check's newest verdict stands green, wherever main
 // has moved to since, and waits while there is none; a red fix's cut that green is no place for
-// asks for the check on main's head, and the loop runs it (HarnessLoop.AwaitedChecks).
+// asks for the check on main's head, and the loop runs it (HarnessLoop.AwaitedChecks). A red fix cut
+// on its release branch does not wait on the check's red: the branch was opened where the check stood
+// green and carries only the fixes its PRs' gates passed, so main's red judges code it does not ship.
 public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 {
     public WorkItem Item { get; } = item;
@@ -50,6 +52,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 
     // How many release branches of a product are kept; older ones are deleted when a new one opens.
     const int BranchesKept = 3;
+
+    // The check's red a red fix passed by for its release branch: said again if the fix goes on main's head.
+    string? _checkRed;
+
+    // The cut only waited: the round stays due.
+    bool _waited;
 
     // The repository the worker releases (WorkerOptions.Repository), its slots and its builder.
     IRepository Repo => ctx.StepOf(Item).Worker.Repository is { } named ? ctx.Repos.Of(named) : ctx.Repo;
@@ -76,7 +84,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         var dir = await Workspace.Prepare(slot);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
         await Workspace.Fetch(dir, prune: true, $"+refs/tags/{step.Worker.TagPrefixOf(p)}v*:refs/tags/{step.Worker.TagPrefixOf(p)}v*", $"+refs/heads/{BranchPrefix(p)}*:refs/remotes/origin/{BranchPrefix(p)}*");
-        var head = await Shell.Git(dir, "rev-parse", "HEAD");
+        var head = await Shell.Git(ct, dir, "rev-parse", "HEAD");
         // The plan this cut came from may be older than another harness's cut of the same round, ended
         // since: under the lock, the round's cut is read again before anything is claimed.
         if (Item.Story is null && Item.Why == DaysCut && step.Worker.When.Schedule is { } schedule
@@ -91,8 +99,16 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         if (step.Worker.Needs is { } needs)
         {
             var said = StatusMark.Newest(await Repo.Statuses(ct: ct), Markers.SuiteContext(needs.ToLowerInvariant()));
-            if (said is not { Ok: true }) return new JobOutcome($"{needs}'s suite {(said is null ? "has no verdict yet" : $"is red at {said.Sha[..8]}")} — {p}'s cut waits for its green", Idle: true);
-            at = said.Sha;
+            if (said is not { Ok: true })
+            {
+                var waits = $"{needs}'s suite {(said is null ? "has no verdict yet" : $"is red at {said.Sha[..8]}")} — {p}'s cut waits for its green";
+                if (!await GoesOnBranch(p, step, dir)) return new JobOutcome(waits, Idle: true);
+                _checkRed = waits;
+            }
+            else
+            {
+                at = said.Sha;
+            }
         }
         // The claim keeps the fleet's other harnesses off the cut while this one works, renewed while
         // the job lives (a wait for a build turn has no bound); the cut mark, written once the cut
@@ -114,9 +130,16 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             throw;
         }
         await EndBeat(beat, beating);
-        await Repo.SetStatus(head, Markers.CutContext(p), "success", $"cut tried on {ctx.Options.Machine}", ct);
+        if (!_waited) await Repo.SetStatus(head, Markers.CutContext(p), "success", $"cut tried on {ctx.Options.Machine}", ct);
         await Repo.SetStatus(head, held, "success", $"cut let go on {ctx.Options.Machine}", ct);
         return outcome;
+    }
+
+    // Whether this cut is a red fix's that goes on the product's release branch (FixOnBranch).
+    async Task<bool> GoesOnBranch(string p, JobStep step, string dir)
+    {
+        var check = step.Worker.Workflow is null && !step.Worker.Ships;
+        return Item.Story is not null && HasSuite(step) && !check && step.Worker.Packages is null && (await Branches(p, dir)).Count > 0;
     }
 
     async Task Beat(string head, string held, CancellationToken ct)
@@ -152,12 +175,18 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         var marks = await Repo.Statuses(ct: ct);
         // The last release is the newest one published: a tag whose cut died before publishing holds
         // nothing that reached anyone, and read as released it would skip every later cut.
-        var last = (await Repo.Releases(ct)).FirstOrDefault(r => r.Tag.StartsWith($"{step.Worker.TagPrefixOf(p)}v", StringComparison.Ordinal))?.Tag;
+        var last = (await Repo.LatestRelease($"{step.Worker.TagPrefixOf(p)}v", ct))?.Tag;
         await w.WriteLineAsync($"== release {p} at {head[..8]} (last tag {last ?? "none"}) on {ctx.Options.Machine} slot {slot}");
 
         // A check presses nothing: no branch carries its fix, no paths make it worth running.
         var check = step.Worker.Workflow is null && !step.Worker.Ships;
         if (Item.Story is { } red && HasSuite(step) && !check && step.Worker.Packages is null && await FixOnBranch(p, product, red, dir, step, w, logPath, ct) is { } carried) return carried;
+        if (_checkRed is { } waits)
+        {
+            _waited = true;
+            await w.WriteLineAsync(waits);
+            return new JobOutcome(waits, Idle: true);
+        }
 
         // A red fix that goes the whole way runs where the check stands green. A green older than the
         // fix would judge a commit without it, and one the suite already went red on has nothing new
@@ -169,9 +198,9 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             return new JobOutcome($"{needs}'s green at {head[..8]} is no place to cut the fix of #{story} — asked for its verdict on main's head", Idle: true);
         }
 
-        if (step.Worker.Needs is not null && await Shell.Git(dir, "rev-parse", "HEAD") != head)
+        if (step.Worker.Needs is not null && await Shell.Git(ct, dir, "rev-parse", "HEAD") != head)
         {
-            await Shell.Git(dir, "checkout", "-q", "--detach", head);
+            await Shell.Git(ct, dir, "checkout", "-q", "--detach", head);
             await w.WriteLineAsync($"cutting at {head[..8]}, where {step.Worker.Needs}'s suite is green: main has moved on");
         }
 
@@ -181,7 +210,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             if (!File.Exists(Path.Combine(dir, pathsFile))) return new JobOutcome($"no {pathsFile}", Idle: true);
             if (last is not null)
             {
-                var news = await Shell.Git(dir, ["log", "--format=%h", $"{last}..HEAD", "--", .. await Paths(dir, step, ct)]);
+                var news = await Shell.Git(ct, dir, ["log", "--format=%h", $"{last}..HEAD", "--", .. await Paths(dir, step, ct)]);
                 if (news.Trim().Length == 0) return new JobOutcome($"nothing new for {p} since {last}", Idle: true);
             }
         }
@@ -202,7 +231,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         }
         else if (HasSuite(step))
         {
-            var where = check || step.Worker.Packages is not null ? "main's head" : $"main's head, on `{await OpenBranch(p, dir, w)}`";
+            var where = check || step.Worker.Packages is not null ? "main's head" : $"main's head, on `{await OpenBranch(p, dir, w, ct)}`";
             var result = await Suite(product, null, dir, step, w, ct, version);
             var why = result.ExitCode == 0 ? "green" : result.TimedOut ? $"passed {step.Minutes} min" : "red";
             await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on {ctx.Options.Machine}", ct);
@@ -213,7 +242,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
                 if (check || step.Worker.Workflow is null) return new JobOutcome($"suite {why} at {head[..8]}", Failed: true);
                 return await CutLastGreen(p, dir, last, StatusMark.Newest(marks, Markers.SuiteContext(p), ok: true)?.Sha, $"suite {why} at {head[..8]}", ct);
             }
-            if (check && step.Worker.Publish is { } publish && await PublishOutput(publish, dir, head, w) is { } notPublished)
+            if (check && step.Worker.Publish is { } publish && await PublishOutput(publish, dir, head, w, ct) is { } notPublished)
             {
                 return new JobOutcome($"suite green at {head[..8]}, its output not published: {notPublished}", Failed: true);
             }
@@ -248,10 +277,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     {
         const StringSplitOptions lines = StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries;
         var prefix = step.Worker.TagPrefixOf(p);
-        var tags = (await Shell.GitOut(dir, "tag", "--list", $"{prefix}v*")).Split('\n', lines);
+        var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{prefix}v*")).Split('\n', lines);
         var newest = ReleaseVersion.Last(prefix, tags);
         IReadOnlyList<string> subjects = newest is null ? []
-            : (await Shell.GitOut(dir, ["log", "--format=%s", $"{newest}..HEAD", "--", .. await Paths(dir, step, ct)])).Split('\n', lines);
+            : (await Shell.GitOut(ct, dir, ["log", "--format=%s", $"{newest}..HEAD", "--", .. await Paths(dir, step, ct)])).Split('\n', lines);
         var version = await ReleaseVersion.Next(prefix, tags, subjects, ctx.Names.Key, tag => ctx.Board.HasVersion(tag, ct), patches: step.Worker.Packages is not null);
         await w.WriteLineAsync($"version {version} ({ReleaseVersion.TagOf(prefix, version)}): after {newest ?? "no tag"}, {subjects.Count} commit(s) reaching {p} since");
         return version;
@@ -589,16 +618,16 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // The day's branch, at main's head (a retried cut reuses it); the oldest beyond the kept few go.
-    async Task<string> OpenBranch(string p, string dir, TextWriter w)
+    async Task<string> OpenBranch(string p, string dir, TextWriter w, CancellationToken ct)
     {
         var branch = $"{BranchPrefix(p)}{DateTimeOffset.UtcNow:yyyyMMdd}";
-        await Shell.Git(dir, [.. Workspace.Guard, "push", "-q", "--force", Workspace.Url, $"HEAD:refs/heads/{branch}"]);
+        await Shell.Git(ct, dir, [.. Workspace.Guard, "push", "-q", "--force", Workspace.Url, $"HEAD:refs/heads/{branch}"]);
         await w.WriteLineAsync($"opened {branch}");
         // A push by address leaves no tracking ref, so the new branch joins the list here.
         var known = (await Branches(p, dir)).Append(branch).Distinct().OrderByDescending(b => b, StringComparer.Ordinal);
         foreach (var old in known.Skip(BranchesKept))
         {
-            var gone = await Shell.Run("git", [.. Workspace.Guard, "push", "-q", Workspace.Url, "--delete", old], dir);
+            var gone = await Shell.Run("git", [.. Workspace.Guard, "push", "-q", Workspace.Url, "--delete", old], dir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(10), ct: ct);
             await w.WriteLineAsync(gone.ExitCode == 0 ? $"deleted {old}" : $"could not delete {old}: {gone.Output.Trim()}");
         }
         return branch;
@@ -624,7 +653,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     // A green check's output, as the one commit of its branch: what the command wrote, in a repository
     // of its own so nothing of the checkout's history travels with it. Null once published, else why
     // not: the suite stays green, and its day is not run again for a publish that failed.
-    async Task<string?> PublishOutput(PublishOptions publish, string dir, string head, TextWriter w)
+    async Task<string?> PublishOutput(PublishOptions publish, string dir, string head, TextWriter w, CancellationToken ct)
     {
         var from = Path.Combine(dir, publish.Path);
         if (!Directory.Exists(from) || !Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories).Any())
@@ -642,10 +671,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
                 File.Copy(file, to);
             }
 
-            await Shell.Git(stage, "init", "-q");
-            await Shell.Git(stage, "add", "-A");
-            await Shell.Git(stage, "-c", $"user.name={ctx.Options.CommitName}", "-c", $"user.email={ctx.Options.CommitEmail}", "commit", "-q", "-m", $"{publish.Branch} at {head}");
-            await Shell.Git(stage, [.. Workspace.Guard, "push", "-q", "--force", Workspace.Url, $"HEAD:refs/heads/{publish.Branch}"]);
+            await Shell.Git(ct, stage, "init", "-q");
+            await Shell.Git(ct, stage, "add", "-A");
+            await Shell.Git(ct, stage, "-c", $"user.name={ctx.Options.CommitName}", "-c", $"user.email={ctx.Options.CommitEmail}", "commit", "-q", "-m", $"{publish.Branch} at {head}");
+            await Shell.Git(ct, stage, [.. Workspace.Guard, "push", "-q", "--force", Workspace.Url, $"HEAD:refs/heads/{publish.Branch}"]);
             await w.WriteLineAsync($"published {publish.Path} on {publish.Branch} at {head[..8]}");
             return null;
         }
@@ -685,14 +714,53 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
                 string[] args = filter is null ? [product] : [product, filter];
                 return await ctx.Run(command, args, dir, env, TimeSpan.FromMinutes(step.Minutes), w, ct, keep: GateJob.IsFailureLine, runsCode: true);
             }
-            if (step.Worker.Integration) return await Builder!.Integration(dir, filter, env, TimeSpan.FromMinutes(step.Minutes), w, ct, ctx.Options.RunCodeAs);
+            if (step.Worker.Integration)
+            {
+                var integration = await Builder!.Integration(dir, filter, env, TimeSpan.FromMinutes(step.Minutes), w, ct, ctx.Options.RunCodeAs);
+                if (filter is null) await Keep(dir, null, null, integration, w, ct);
+                return integration;
+            }
             var suite = step.Worker.Suite!.Replace("{Product}", product, StringComparison.Ordinal);
-            return await Builder!.Suite(dir, suite, filter, env, TimeSpan.FromMinutes(step.Minutes), w, ct, ctx.Options.RunCodeAs);
+            // The map lands beside the suite's build, which its account writes and its next run clears.
+            var map = Path.Combine(dir, Path.GetDirectoryName(suite) ?? "", "bin", "suite-map.json");
+            if (filter is null) env["HARNESS_SUITE_MAP"] = map;
+            var result = await Builder!.Suite(dir, suite, filter, env, TimeSpan.FromMinutes(step.Minutes), w, ct, ctx.Options.RunCodeAs);
+            if (filter is null) await Keep(dir, suite, map, result, w, ct);
+            return result;
         }
         finally
         {
             ctx.Leases.Release(lease.Id);
         }
+    }
+
+    // A whole run's record for the gates after it (SuiteRecord): its reds, and the map the suite wrote.
+    // A run that ended before its tests wrote nothing to judge by, and leaves the last record standing.
+    // A map the suite did not finish writing is no map: the last one stands.
+    async Task Keep(string dir, string? suite, string? map, ShellResult result, TextWriter w, CancellationToken ct)
+    {
+        var red = SuiteRecords.Reds(GateJob.FailureSet(result.Output, dir));
+        IReadOnlyDictionary<string, SuiteClass>? classes = null;
+        try
+        {
+            if (map is not null && File.Exists(map)) classes = SuiteRecords.ReadMap(map);
+        }
+        catch (JsonException e)
+        {
+            await w.WriteLineAsync($"the suite's map at {map} does not read ({e.Message}): the last one stands");
+        }
+        if (result.ExitCode != 0 && red.Count == 0 && classes is null) return;
+        var sha = (await Shell.Git(ct, dir, "rev-parse", "HEAD")).Trim();
+        var kept = SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name).FirstOrDefault(r => r.Worker == Item.Worker);
+        SuiteRecords.Save(ctx.Options.WorkRoot, Repo.Name, new SuiteRecord
+        {
+            Worker = Item.Worker!,
+            Suite = suite,
+            Sha = sha,
+            At = DateTimeOffset.UtcNow,
+            Red = red,
+            Classes = classes ?? kept?.Classes ?? new Dictionary<string, SuiteClass>(),
+        });
     }
 
     // The red story's fix on the newest release branch, merged there by its own PR or carried there
@@ -717,22 +785,22 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             return null;
         }
 
-        await Shell.Git(dir, "checkout", "-q", "--detach", $"origin/{branch}");
-        var bas = await Shell.Git(dir, "merge-base", "HEAD", "origin/main");
-        var picked = await Shell.Git(dir, "log", "--format=%B", $"{bas}..HEAD");
+        await Shell.Git(ct, dir, "checkout", "-q", "--detach", $"origin/{branch}");
+        var bas = await Shell.Git(ct, dir, "merge-base", "HEAD", "origin/main");
+        var picked = await Shell.Git(ct, dir, "log", "--format=%B", $"{bas}..HEAD");
         // The story's fix on main past the branch: its own merges (a squash names its PR at the end of
         // its subject) and the commits its analysis named as already holding its work.
         var prs = (await Repo.PrsOf(red, "merged", ct)).Select(pr => pr.Number).ToList();
         // A fix merged in a pinned repository lands on main as the commit that moved the pin.
         var named = ctx.Markers.FixOf(await ctx.Board.Comments(red, ct), await Repo.Login(ct))?.Shas ?? [];
         if (await ctx.Repos.LandingOf(red, ct) is { } landing && !named.Contains(landing.Sha)) named = [.. named, landing.Sha];
-        var fixes = FixesIn(await Shell.Git(dir, "log", "--reverse", "--format=%H %s", $"{bas}..origin/main"), prs, named)
+        var fixes = FixesIn(await Shell.Git(ct, dir, "log", "--reverse", "--format=%H %s", $"{bas}..origin/main"), prs, named)
             .Where(s => !picked.Contains($"cherry picked from commit {s}", StringComparison.Ordinal)).ToList();
         var landed = await LandedOn(dir, bas, prs);
         if (fixes.Count == 0 && landed.Count == 0)
         {
             await w.WriteLineAsync($"no commit of #{red} on main past {branch}, nor on it — the whole suite on main's head");
-            await Shell.Git(dir, "checkout", "-q", "--detach", "origin/main");
+            await Shell.Git(ct, dir, "checkout", "-q", "--detach", "origin/main");
             return null;
         }
         foreach (var fix in fixes)
@@ -741,14 +809,14 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             if (pick.ExitCode == 0) continue;
             await Shell.Run("git", ["cherry-pick", "--abort"], dir);
             await w.WriteLineAsync($"the fix {fix[..8]} does not apply on {branch}: {pick.Output.Trim()}");
-            await Shell.Git(dir, "checkout", "-q", "--detach", "origin/main");
+            await Shell.Git(ct, dir, "checkout", "-q", "--detach", "origin/main");
             await w.WriteLineAsync("the whole suite on main's head instead");
             return null;
         }
-        var tip = await Shell.Git(dir, "rev-parse", "HEAD");
+        var tip = await Shell.Git(ct, dir, "rev-parse", "HEAD");
         if (fixes.Count > 0)
         {
-            await Shell.Git(dir, [.. Workspace.Guard, "push", "-q", Workspace.Url, $"HEAD:refs/heads/{branch}"]);
+            await Shell.Git(ct, dir, [.. Workspace.Guard, "push", "-q", Workspace.Url, $"HEAD:refs/heads/{branch}"]);
             await w.WriteLineAsync($"carried {string.Join(", ", fixes.Select(f => f[..8]))} to {branch} at {tip[..8]}; again: {string.Join(", ", failed)}");
         }
         else
@@ -763,7 +831,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         if (result.Output.Contains("No test matches the given testcase filter", StringComparison.Ordinal))
         {
             await w.WriteLineAsync("the failed tests are gone by those names — the whole suite on main's head");
-            await Shell.Git(dir, "checkout", "-q", "--detach", "origin/main");
+            await Shell.Git(ct, dir, "checkout", "-q", "--detach", "origin/main");
             return null;
         }
         var green = result.ExitCode == 0;

@@ -278,7 +278,15 @@ else
 
     void OnLocationChanged(object? sender, LocationChangedEventArgs args)
     {
+        var href = _href;
+        var intercepts = _intercepts;
         UpdateHref();
+
+        if (href == _href && intercepts == _intercepts)
+        {
+            return;
+        }
+
         _ = InvokeAsync(StateHasChanged);
     }
 

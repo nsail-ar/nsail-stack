@@ -63,7 +63,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var started = DateTimeOffset.UtcNow;
         var doctrine = await ctx.Workspace.PrepareDoctrine(slot);
         var dir = await Workspace.Prepare(slot);
-        await Shell.Git(dir, "checkout", "-q", "--detach", "-f", sha);
+        await Shell.Git(ct, dir, "checkout", "-q", "--detach", "-f", sha);
 
         var (reads, last) = await PriorReads(prNumber, dir, ct);
 
@@ -83,7 +83,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         await using (var w = new StreamWriter(logPath, append: true) { AutoFlush = true })
         {
             await w.WriteLineAsync($"== review{ctx.Where(Repo)} PR #{prNumber} at {sha[..8]} (story {n?.ToString(CultureInfo.InvariantCulture) ?? "-"}, reads {reads}) on {ctx.Options.Machine} slot {slot}");
-            await ctx.Prepare(doctrine, env, w);
+            await ctx.Prepare(doctrine, env, w, ct);
         }
         File.Delete(Path.Combine(dir, FindingsFile));
 
@@ -171,7 +171,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var moved = behind is null && kind == "clean" && Step.Worker.Merge && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
         moved ??= behind is { } b ? $"#{b}" : null;
         // The marker counts rounds; the body is what people read.
-        var body = ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd() + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || moved is not null) ? "approved" : kind, sha);
+        var body = JobContext.Stamped(ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd(), Seat) + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || moved is not null) ? "approved" : kind, sha);
         await Repo.Comment(prNumber, body);
 
         // What a narrow read saw out of its scope stays in that comment, on the record: it is not
@@ -311,13 +311,13 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         // A stacked green is of more than main: its heads must land first, or it is gated again.
         if (main == gated && stack is not { Ahead.Count: > 0 }) return null;
 
-        await Shell.Git(dir, "checkout", "-q", "--detach", "-f", sha);
+        await Shell.Git(ct, dir, "checkout", "-q", "--detach", "-f", sha);
         bool? meets = null;
         if ((await Shell.Run("git", ["merge", "--no-edit", "-q", main], dir, ct: ct)).ExitCode == 0)
         {
             // The tree it would land is the tree its gate tested: the green stands, whatever moved. A
             // stack that tested other heads beside it lapses unless it is that tree.
-            var tree = await Shell.Git(dir, "rev-parse", "HEAD^{tree}");
+            var tree = await Shell.Git(ct, dir, "rev-parse", "HEAD^{tree}");
             meets = stack switch
             {
                 { Tree: var tested } when tested == tree => false,
@@ -329,7 +329,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         {
             await Shell.Run("git", ["merge", "--abort"], dir);
         }
-        await Shell.Git(dir, "checkout", "-q", "--detach", "-f", sha);
+        await Shell.Git(ct, dir, "checkout", "-q", "--detach", "-f", sha);
         if (meets == false) return null;
 
         log.LogInformation("PR #{Pr}: green on {Gated} lapsed at {Sha} — main is {Main}", pr, gated[..Math.Min(8, gated.Length)], sha[..Math.Min(8, sha.Length)], main[..8]);

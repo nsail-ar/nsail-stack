@@ -34,7 +34,7 @@ public sealed class ProblemDocumentProvider : IProblemDocumentProvider
         // NavigationManager is one per scope and refuses a second Initialize, and the render
         // that just died is what initialized the request's: drawing the face on that scope threw
         // "'RemoteNavigationManager' already initialized" out of the error handler and masked the
-        // exception this page exists to report (nsail#1837). A request that died BEFORE any
+        // exception this page exists to report. A request that died BEFORE any
         // render never hit it, which is why every test of this page passed while a page's own
         // prerender answered a bare 500.
         var request = context.RequestServices;

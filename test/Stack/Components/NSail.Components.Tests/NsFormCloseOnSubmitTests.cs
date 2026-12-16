@@ -103,21 +103,76 @@ public sealed class NsFormCloseOnSubmitTests : BunitContext, IAsyncLifetime
         Assert.DoesNotContain("aside=", Navigation.Uri, StringComparison.Ordinal);
     }
 
-    /// <summary>The live reproduction: creating a Persona from a lookup. CreatePartyPage sits in
-    /// the aside, saves, and navigates in place to UpdatePartyPage — so the aside used to stay
-    /// open showing the edit form of the row that was just created, with nothing telling the
-    /// user the save took. The close supersedes that navigation, and it supersedes it rather
-    /// than racing it: the edit page must never be mounted only to be torn down.</summary>
+    /// <summary>A window opened from a list: its create page ends the save with a navigation to
+    /// the new record, and the close carries it to the main frame instead of mounting that page
+    /// inside an aside that is closing — one move, replacing the aside's entry.</summary>
     [Fact]
-    public async Task ASubmitWhoseHandlerNavigatesInPlace_ClosesTheAsideInsteadOfMovingIt()
+    public async Task ASubmitWhoseHandlerNavigatesInPlace_LeavesTheAsideForTheDestination()
     {
         var host = RenderInAside(p => p.Add(x => x.NavigatesTo, "directory/parties/7/edit"));
 
         await host.InvokeAsync(() => host.Find("form").Submit());
 
+        Assert.EndsWith("/directory/parties/7/edit", Navigation.Uri, StringComparison.Ordinal);
         Assert.DoesNotContain("aside=", Navigation.Uri, StringComparison.Ordinal);
-        Assert.DoesNotContain(_locations, location => location.Contains("parties%2F7%2Fedit", StringComparison.Ordinal));
         Assert.Single(_locations);
+    }
+
+    /// <summary>Creating a Persona from a lookup: the aside is a satellite of the form
+    /// underneath, which the user is still filling, so the save closes it and goes nowhere.</summary>
+    [Fact]
+    public async Task ASatellitesSubmitWhoseHandlerNavigates_ClosesTheAsideAndStaysOnTheForm()
+    {
+        var host = RenderInAside(p => p.Add(x => x.NavigatesTo, "directory/parties/7/edit"));
+        Services.GetRequiredService<SurfaceHistory>().Opened(Surfaces.Aside, pushed: false, satellite: true);
+
+        await host.InvokeAsync(() => host.Find("form").Submit());
+
+        Assert.EndsWith("/directory/parties", Navigation.Uri, StringComparison.Ordinal);
+        Assert.Single(_locations);
+    }
+
+    /// <summary>A lookup's create opened onto an aside already standing (open to open) is a
+    /// satellite too: its save closes it and the form underneath stays.</summary>
+    [Fact]
+    public async Task ASatelliteOpenedOverAStandingAside_ClosesAndStaysOnTheForm()
+    {
+        var host = RenderInAside(p => p.Add(x => x.NavigatesTo, "directory/parties/7/edit"));
+
+        host.Instance.Surface!.Follow(
+            "/directory/parties?aside=directory%2Fparties%2Fnew%3Fx%3D1", Surfaces.Aside, noHistory: true);
+
+        await host.InvokeAsync(() => host.Find("form").Submit());
+
+        Assert.DoesNotContain("/7/edit", Navigation.Uri, StringComparison.Ordinal);
+        Assert.DoesNotContain("aside=", Navigation.Uri, StringComparison.Ordinal);
+    }
+
+    /// <summary>The save never asked to discard the page below: with unsaved work there, the
+    /// close is the plain one and the destination is not carried.</summary>
+    [Fact]
+    public async Task ASubmitOverAPageWithUnsavedWork_ClosesTheAsideWithoutCarryingTheNavigation()
+    {
+        var host = RenderInAside(p => p.Add(x => x.NavigatesTo, "directory/parties/7/edit"));
+        Services.GetRequiredService<SurfaceHistory>().PageChanges = () => true;
+
+        await host.InvokeAsync(() => host.Find("form").Submit());
+
+        Assert.EndsWith("/directory/parties", Navigation.Uri, StringComparison.Ordinal);
+        Assert.Single(_locations);
+    }
+
+    /// <summary>A window opened from another overlay is peeled alone: the overlay under it stays.</summary>
+    [Fact]
+    public async Task ASubmitOverAnotherOverlay_ClosesOnlyItself()
+    {
+        var host = RenderInAside(p => p.Add(x => x.NavigatesTo, "directory/parties/7/edit"));
+        Navigation.NavigateTo("/directory/parties?aside=directory%2Fparties%2Fnew&modal=directory%2Fparties%2F1");
+
+        await host.InvokeAsync(() => host.Find("form").Submit());
+
+        Assert.DoesNotContain("/7/edit", Navigation.Uri, StringComparison.Ordinal);
+        Assert.Contains("modal=", Navigation.Uri, StringComparison.Ordinal);
     }
 
     /// <summary>Success only. A refusal re-marks the form dirty and the surface stays: closing

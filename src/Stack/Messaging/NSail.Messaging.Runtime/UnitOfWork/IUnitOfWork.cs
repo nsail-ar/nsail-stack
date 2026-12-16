@@ -21,12 +21,13 @@ public interface IUnitOfWork
     /// already cancelled, so cancellation must not be able to skip it.</summary>
     Task Rollback();
 
-    /// <summary>How long to wait before the whole operation runs again — a fresh scope, a fresh
-    /// transaction, every handler from the top — after its attempt number
-    /// <paramref name="attempt"/> (from 1) failed with <paramref name="failure"/> before its
-    /// commit, or null where it must not. A store answers for its own transient failures (a
-    /// server restarting under it); a failure no store claims reaches the caller. A commit that
-    /// fails is never run again: its outcome is in doubt.</summary>
+    /// <summary>How long to wait before the operation runs again on a fresh scope and transaction
+    /// after its attempt number <paramref name="attempt"/> (from 1) failed with
+    /// <paramref name="failure"/> while the unit began, or null where it must not. A store answers
+    /// for its own transient failures (a server restarting under it); a failure no store claims
+    /// reaches the caller. Asked only before the handler starts: past that point the handler may
+    /// have called another system no rollback undoes, so a failure there, and a failed commit,
+    /// reach the caller.</summary>
     TimeSpan? RetryAfter(Exception failure, int attempt)
     {
         return null;

@@ -60,13 +60,13 @@ var policy = PolicyBuilder.Named("Clinic.Prescriptions.Own")
 |---|---|---|
 | `TicketEpoch` | `0` | The ticket generation this install honours. Raising it signs out everyone holding an older ticket and nobody else: an HTTP request meets the 401 at once, and an open Blazor circuit meets it as a 401 on its next send (the security gate asks again) and reaches the sign-in page on its next document load, where the request wall signs the ticket out. What it cannot reach is a circuit that sends nothing, and a push feed, which are not asked until they act or reconnect. The value is read at startup, so a change takes a restart. `0` means never raised: nothing is stamped or refused. From `1` up, a ticket must carry exactly this generation |
 | `KeysDirectory` | none | The directory of one `{slug}.key` file per tenant, read by `AddTenantKeys`. Required outside Development by a host that calls `AddTenantKeys` |
-| `TrustedProxies` | `[]` | Proxies (addresses or CIDR networks) whose `X-Forwarded-*` headers are believed when `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is on. Any other peer's are ignored; empty trusts nobody |
+| `TrustedProxies` | `[]` | Proxies (addresses or CIDR networks) whose `X-Forwarded-*` headers are believed when `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is on. Any other peer's are ignored, by the framework's middleware as by the Stack's. Required outside Development: a host with none refuses to start |
 
 **Registration**
 
 | Call | Does |
 |---|---|
-| `AddSecurity()` | TryAdds `SessionProvider`, `RelationProvider`, `FeatureProvider`, `CredentialProvider`, `RequestOrganizationProvider`, `SecurityManager` (and the process-wide `BuiltInHandlers` it shares; a derived manager passes it to the base constructor, or keeps hydrating per scope) with permissive defaults (anonymous session, every relation true, every feature on). A host with sign-in and a policy store replaces them |
+| `AddSecurity()` | TryAdds `SessionProvider`, `RelationProvider`, `FeatureProvider`, `CredentialProvider`, `RequestOrganizationProvider`, `SecurityManager` (and the process-wide `BuiltInHandlers` it shares — factory map, built-in handlers; a derived manager passes it to the base constructor, or keeps hydrating per scope) with permissive defaults (anonymous session, every relation true, every feature on). A host with sign-in and a policy store replaces them. A host that caches its stored policies hands the manager's `Snapshot` (after `LoadPolicies`, which also builds the key index) to each scope's manager through `Use` |
 | `AddSecurityEnforcement()` | `AddSecurity()` plus the `SecurityInterceptor` on every send: deny by default. What a reaction, a queue delivery or a delegated send (`DelegatedSend.Run`, inside the handler of a send the gate passed) sends is not asked again, under the caller's own session (permissions.md, Evaluation). The host refuses to start while `RelationProvider` or `CredentialProvider` is still the permissive default (every relation constraint would pass, stale tickets be honoured): Iam registers the DB-backed ones |
 | `AddTenantKeys()` (`NSail.BaseServices.WebApi`, on the builder) | Registers the `KeyProtector` that seals with the current tenant's key from `Security:KeysDirectory`. A tenant with no file makes a seal or an open throw `MissingEncryptionKeyException`; Development without a directory seals under a fixed key, any other environment refuses to compose. The file is the cell's copy of a key kept elsewhere, and is read at every call, so a key written while the host runs is honoured |
 | `AcceptPermissiveProviders()` | Says an enforcing host has no Iam (a fixture, a sample) and runs over the permissive providers on purpose |
@@ -102,7 +102,9 @@ nobody wrote about a tenant reads as on, with no ceiling.
 **Helpers.** `PasswordHash.Hash` / `Verify` (PBKDF2-SHA256; `Verify(…, out needsRehash)` flags a
 hash under the current count, and one outside the floor and ceiling is refused),
 `KeyProtector(key or IEncryptionKeySource).Protect` / `Unprotect` (AES-GCM, a versioned payload with a per-payload salt; the
-earlier format still unseals), `Jwt` (base64url and token splitting, not a JWT library),
+earlier format still unseals; `Protect(value, purpose)` binds the value to the field it is stored in, so
+`Unprotect(value, purpose)` opens it under that purpose only and a value moved to another field fails as a tampered one,
+while a value sealed with no purpose opens under any), `Jwt` (base64url and token splitting, not a JWT library),
 `SafeReturnTo` (guards a return address before a redirect), `PrivateHost.Is(host)` (whether a
 host a setting names points at loopback, private, link-local, CGNAT, unspecified or multicast
 space, literally or by what it resolves to, or is empty, `localhost`, `*.localhost`, `*.local`,

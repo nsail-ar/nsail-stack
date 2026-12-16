@@ -118,4 +118,78 @@ public sealed class PageNotFoundTests : BunitContext
 
         Assert.Equal(expected, app.Find("#ns-page-not-found img").GetAttribute("src"));
     }
+
+    IRenderedComponent<NsRouter> RenderBareApp(string uri)
+    {
+        Navigation.NavigateTo(uri);
+
+        return Render<NsRouter>(p => p
+            .Add(x => x.AppAssembly, typeof(HomeTestPage).Assembly)
+            .Add(x => x.AdditionalAssemblies, [])
+            .Add(x => x.DefaultLayout, typeof(ProbeLayout))
+            .Add(x => x.NotFound, (RenderFragment)(builder =>
+            {
+                builder.OpenComponent<NsPageNotFound>(0);
+                builder.AddAttribute(1, nameof(NsPageNotFound.HomePage), typeof(HomeTestPage));
+                builder.CloseComponent();
+            })));
+    }
+
+    [Theory]
+    [InlineData(true, "/house/mark-dark.svg")]
+    [InlineData(false, "/house/mark.svg")]
+    public void HandedNoLogo_TheNotFoundFaceWearsTheHouseMarkOfThePaintedScheme(bool dark, string expected)
+    {
+        Services.AddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(new HouseMark("/house/mark.svg", "/house/mark-dark.svg")));
+        var scheme = new PageScheme();
+        scheme.Set(dark);
+        Services.AddSingleton(scheme);
+
+        var app = RenderBareApp("/nowhere");
+
+        Assert.Equal(expected, app.Find("#ns-page-not-found img").GetAttribute("src"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHouseMarkWithNoDarkUrl_ServesBothGrounds(bool dark)
+    {
+        Services.AddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(new HouseMark("/house/mark.svg")));
+        var scheme = new PageScheme();
+        scheme.Set(dark);
+        Services.AddSingleton(scheme);
+
+        var app = RenderBareApp("/nowhere");
+
+        Assert.Equal("/house/mark.svg", app.Find("#ns-page-not-found img").GetAttribute("src"));
+    }
+
+    [Fact]
+    public void ANamedLogo_BeatsTheHouseMark()
+    {
+        Services.AddSingleton<IHouseMarkProvider>(new StaticHouseMarkProvider(new HouseMark("/house/mark.svg")));
+
+        var app = RenderApp("/nowhere");
+
+        Assert.Equal(LogoUrl, app.Find("#ns-page-not-found img").GetAttribute("src"));
+    }
+
+    [Fact]
+    public void WithNoHouseMarkFilled_TheNotFoundFaceDrawsNoMarkAndRequestsNothing()
+    {
+        var requests = 0;
+        Services.AddSingleton<IHttpClientFactory>(new FixedHttpClientFactory(() =>
+        {
+            requests++;
+
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        }));
+
+        var app = RenderBareApp("/nowhere");
+
+        Assert.NotEmpty(app.FindAll("#ns-page-not-found"));
+        Assert.Empty(app.FindAll("#ns-page-not-found img, #ns-page-not-found picture"));
+        Assert.Equal(0, requests);
+    }
 }

@@ -395,6 +395,13 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   A brand's dark mark (`DarkLogoUrl`) is the one it wears when its own painted ground is dark: the
   splash picks the mark once its own ground is painted, whatever order the host renders
   `<NsSplash>` and `<NsSetup>` in, so a theme `<style>` parsed after the splash still decides it.
+  **The house mark is one seam a host fills** (`IHouseMarkProvider`, a `HouseMark` of a light
+  and an optional dark URL): `NsSplash`, `NsPageFace` and the faces that wear it (`NsPageNotFound`,
+  `NsErrorBoundary`'s `NsPageError`) draw it when handed no `LogoUrl`, and a page draws it with
+  `NsHouseMark` at its own `Height` and `As` — no Stack piece, kit or page writes the mark's URL.
+  A `LogoUrl` passed explicitly beats it. The Stack's default fills none, so nothing is drawn and
+  nothing requested. It is synchronous and a service, not a cascade: the splash renders in the
+  host's document, outside every cascade the router gives.
   Whatever draws the logo by URL (`NsPageFace`, `NsRemoteImage` with `DarkUrl`) draws the mark of the
   scheme the page is painted in: `NsTheme` publishes its own resolution (reader's pick, else the brand's
   `DefaultDark`, else the device) through the scoped `PageScheme`, and nothing decides it a second time.
@@ -405,8 +412,11 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
 - **Inlined SVG passes `SvgSanitizer` (`NSail.Icons`) and no other inlined SVG reaches the DOM**:
   a `Glyph`, a fetched logo and the splash mark share its one allowlist of drawing elements and
   presentation attributes. Scripts, event handlers, `style`, `<image>`, `<a>`, `<foreignObject>`,
-  non-fragment `href` (`xlink:href` included) and non-local `url(...)` are dropped, so an «Internal CSS» logo keeps its
-  geometry and loses its fills. A file with nothing drawable left falls back to the `<img>`
+  non-fragment `href` (`xlink:href` included) are dropped, and so is an attribute value that calls a CSS
+  function off `SvgSanitizer.AllowedFunctions` (`image-set` and every other one that can fetch), a `url()` that is not a
+  `#fragment`, or a CSS escape (`u\72l`), which could spell either. `aria-label` is text, never
+  read as CSS, so it is exempt: `Total(ARS)` stays. An «Internal CSS» logo keeps its geometry and loses
+  its fills. A file with nothing drawable left falls back to the `<img>`
   branch, which cannot execute in the app's origin. The splash applies the same lists, injected
   from the sanitizer, because C# cannot run before boot.
 - **A color string a model carries passes `NsColorText` (`NSail.Components`) before it is
@@ -634,6 +644,13 @@ Which channel a screen is in — state versus condition — is the core doc's
   both of its uses are: a note the staff wrote on a ticket and nobody said out loud
   (`TicketPage`), and the card the assistant draws for an action it will not carry out until
   the person clicks (`AssistantPage`, the product's assistant page).
+- **`NsText` and a table's body cells wrap an unbroken string anywhere** (`.ns-text`,
+  `overflow-wrap: anywhere`): a pasted link must never widen the column that holds it. A
+  numeric, money or `Whole` cell is exempt — `anywhere` counts in min-content and would split a
+  figure or defeat the `Whole` reserve (see [hosts.md](hosts.md)), and it weakens the
+  `fitColumns` trigger a little, since every other column's min-content falls to one character. A
+  date is not numeric: a column that must keep it whole says `Whole`. The compact lead cell and
+  the stacked card get the same wrap; the card's `data-label` echo keeps normal wrapping.
 - **A handful of facts said as a list is a real `<ul class="ns-bullets">`**, so they are
   announced as a list and not as one sentence that wrapped — the browser's own marker kept, its
   indent and margin corrected to the one the house's markdown lists wear, and the gap between

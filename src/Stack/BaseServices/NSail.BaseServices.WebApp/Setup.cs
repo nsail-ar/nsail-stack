@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
+using System.Reflection;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Server.Circuits;
@@ -9,6 +12,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using NSail.Components;
 using NSail.Configuration;
 using NSail.Localization;
@@ -42,6 +46,7 @@ public static class Setup
     public static void UseBaseWebApp(this WebApplication app)
     {
         app.UseRequestLanguage();
+        app.UseSecureAntiforgeryCookie();
         app.UseAntiforgery();
 
         // Deferred to OnStarting so it is the last word on Cache-Control regardless of what a
@@ -64,12 +69,26 @@ public static class Setup
     public static void MapRazorApp<TApp>(this WebApplication app) where TApp : IComponent
     {
         var builder = app.MapRazorComponents<TApp>()
-               .AddInteractiveServerRenderMode()
                .AddInteractiveWebAssemblyRenderMode();
 
         var assemblies = app.Services.GetServices<IRouteContributor>()
                             .Select(r => r.Assembly)
                             .ToArray();
+
+        // The circuit's door (/_blazor) only where something can open a circuit: mapped in a
+        // host that renders nothing on the server, it is an endpoint nobody uses and anybody
+        // can reach. The entry assembly too: an App kept in a library leaves the host's own
+        // components out of its reach.
+        Assembly[] roots = [typeof(TApp).Assembly, .. assemblies];
+        if (Assembly.GetEntryAssembly() is { } entry)
+        {
+            roots = [entry, .. roots];
+        }
+
+        if (ServerRendering.Used(roots))
+        {
+            builder.AddInteractiveServerRenderMode();
+        }
 
         if (assemblies.Length > 0)
         {
@@ -94,6 +113,61 @@ public static class Setup
 
             return new RazorComponentResult<TApp> { StatusCode = StatusCodes.Status404NotFound };
         }));
+    }
+
+    /// <summary>Puts the house's date and time patterns (<c>dd/MM/yyyy</c>, <c>HH:mm</c>) on the
+    /// ambient culture of each request, over the language <see cref="UseBaseWebApp"/> negotiated,
+    /// so call it after that. The culture is built once per name and frozen, so a request costs a
+    /// lookup and a vendor component sees the same reference every render.</summary>
+    public static void UseHouseCulture(this WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        app.Use(async (context, next) =>
+        {
+            CultureInfo.CurrentCulture = HouseCulture.For(CultureInfo.CurrentCulture);
+
+            await next(context);
+        });
+    }
+
+    // Secure whatever the request's scheme, outside Development: a request that reaches the app
+    // as http (a proxy whose word is not believed, a caller on the app port) must not carry the
+    // token's cookie out in the clear. Marked on the way out rather than with SecurePolicy.Always,
+    // which refuses to issue a token over http at all and so fails the page. Development keeps the
+    // framework's SameAsRequest, so a host on plain http there still posts its forms.
+    internal static void UseSecureAntiforgeryCookie(this WebApplication app)
+    {
+        if (app.Environment.IsDevelopment())
+        {
+            return;
+        }
+
+        var name = app.Services.GetRequiredService<IOptions<AntiforgeryOptions>>().Value.Cookie.Name + "=";
+
+        app.Use(async (context, next) =>
+        {
+            context.Response.OnStarting(() =>
+            {
+                var cookies = context.Response.Headers.SetCookie;
+
+                if (cookies.Any(cookie => Insecure(cookie, name)))
+                {
+                    context.Response.Headers.SetCookie = new([.. cookies.Select(cookie => Insecure(cookie, name) ? cookie + "; secure" : cookie)]);
+                }
+
+                return Task.CompletedTask;
+            });
+
+            await next(context);
+        });
+    }
+
+    static bool Insecure(string? cookie, string name)
+    {
+        return cookie is not null
+            && cookie.StartsWith(name, StringComparison.Ordinal)
+            && !cookie.Split(';').Any(part => part.Trim().Equals("secure", StringComparison.OrdinalIgnoreCase));
     }
 
     // Where the language of a page is decided, once, before anything paints: the choice somebody

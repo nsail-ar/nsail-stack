@@ -134,6 +134,18 @@ public class WorkspaceTests : IDisposable
 
     // The mirror's steps are every job's: one that fails says which, as a SharedStepException.
     [Fact]
+    public async Task AHeldSlotIsNotGivenBack()
+    {
+        var ws = await Warm();
+        var slot = ws.Take()!.Value;
+
+        ws.Hold(slot);
+        ws.Give(slot);
+
+        Assert.DoesNotContain(slot, ws.Free().Free);
+    }
+
+    [Fact]
     public async Task AFetchThatFailsIsTheSharedStepNamingIt()
     {
         var ws = await Warm();

@@ -11,6 +11,14 @@ public static class QueueMetrics
 {
     public const string MeterName = "NSail.Messaging.Queue";
 
+    /// <summary>The delivery span's source: the meter's own name, so the one constant that
+    /// composition hands <c>AddTelemetry</c> subscribes both.</summary>
+    public const string SourceName = MeterName;
+
+    /// <summary>The header the row carries the sender's W3C trace context under, so a
+    /// delivery — minutes later, on another thread — continues the request that queued it.</summary>
+    public const string TraceParent = "traceparent";
+
     /// <summary>One measurement per row the drain finished with, by message and outcome — the
     /// only question a durable queue has to answer for an alert: is anything failing or being
     /// dropped, and which message.</summary>

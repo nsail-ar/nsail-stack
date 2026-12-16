@@ -61,8 +61,8 @@ public sealed class DeferredWork
     /// as any other assertion, rather than pass on a silently swallowed bug.
     ///
     /// <para>The one thing this does NOT reproduce is the runner's culture: the item runs on the
-    /// caller's own flow and so in the caller's language, while the runner sets the install's
-    /// (nsail#1550). A fixture here proves the rendered body and never the language a deferred
+    /// caller's own flow and so in the caller's language, while the runner sets the install's.
+    /// A fixture here proves the rendered body and never the language a deferred
     /// send would have asked for — that is <c>DeferredWorkLanguageTests</c>' to prove.</para></summary>
     public async Task DrainAll(IServiceScopeFactory scopes, CancellationToken cancellationToken = default)
     {
@@ -70,12 +70,19 @@ public sealed class DeferredWork
 
         while (_channel.Reader.TryRead(out var item))
         {
-            await using var scope = scopes.CreateAsyncScope();
-
-            item.Enter(scope.ServiceProvider);
-
-            await item.Work(scope.ServiceProvider, cancellationToken);
+            await Run(item, scopes, cancellationToken);
         }
+    }
+
+    // Its own async frame: the tenant an item enters is ambient, and must not outlive it into the
+    // next item, as it never does in the runner.
+    static async Task Run(DeferredWorkItem item, IServiceScopeFactory scopes, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+
+        item.Enter(scope.ServiceProvider);
+
+        await item.Work(scope.ServiceProvider, cancellationToken);
     }
 }
 

@@ -106,8 +106,11 @@ tenant's key where it is — and **`null` where the wall IS the column and nothi
 Null is the answer: the filter's comparison is lifted, SQL's `= NULL` is unknown, and no row
 equals it — not another tenant's, not the seed's unstamped ones. So a background job that
 entered no tenant reads NOTHING, where a constant-true fallback would hand it every tenant's
-rows. The write cannot answer that way (every value it could stamp is somebody's), so
-`TenantStamp` refuses the save. Work that must touch a tenant's rows enters one
+rows. The write cannot answer that way: every value an insert could stamp is somebody's, and
+an update or a delete carries no tenant filter, so with no tenant to judge it by it would reach
+any tenant's row by its id, with only the policy below — warn-only unless
+`RequireRowSecurity` — behind it. So `TenantStamp` refuses the save, an insert, an update and a
+delete alike, naming the entity; an `IInstallScoped` entity saves under any scope. Work that must touch a tenant's rows enters one
 (`ResolvedTenancyProvider.Enter`), and **which** tenants it enters is the runner's answer, not
 each job's (Background jobs, below).
 
@@ -154,8 +157,8 @@ refused rather than stored.
   written there, since nothing of the caller's has run. Once is enough: Npgsql empties the pool
   when a session breaks, so a restart that ended every pooled session still hands the second
   open a fresh one, and that open waits out a server still coming back. A second failure of the
-  write is the caller's; what runs again after it is the whole unit
-  ([data.md](data.md#a-database-restart)), never the statement alone.
+  write is the caller's; what runs again after it is the whole unit, which has not started its
+  handler yet ([data.md](data.md#a-database-restart)), never the statement alone.
 - **The chain is the install's own work and its connection says so.** `ApplyMigrations` writes
   the install's key onto the connection it opens and runs the whole chain on it: a startup scope
   resolves no tenant, and a data migration's INSERT into a tenant-scoped table would otherwise
@@ -274,7 +277,7 @@ operation's subtree answers not-found.
   chart two. No ancestor-path column, no closure table. **The outer message decides**: a send
   nested inside the operation finds the scope entered and asks nothing.
 - **A GRANT may say its reads cross the branches, and where the session stands says nothing
-  about it** (nsail#1582, ruled 2026-09-25 and 2026-09-28). What somebody holds towards the whole
+  about it**. What somebody holds towards the whole
   company rather than towards one of its counters — Optical's Cliente — is read from every branch,
   and the filter learns it from the policy that allowed the send: `Policy.EveryOrganization`,
   authored on the row (`PolicyBuilder.AcrossEveryOrganization`, the editor's *Reads every
@@ -367,7 +370,7 @@ installation's, set once.
   recorded and is tried again. It has rows only where rows are a tenant's; under `None` and
   `MultiDb` the install's EF chain is the truth and the table stays empty. **The memo is per
   process on purpose**: a deploy restarts the process, so a step that deploy added runs on the
-  first touch after it.
+  first touch after it — a request's, or a per-tenant job's pass for a slug already planted.
 - **The touch is the tenant's, not its caller's.** It runs on the host's stopping token, never
   the request's abort: a caller that leaves mid-touch (a reload, a closed tab, a proxy that gives
   up) would otherwise cancel a step's transaction in flight and end the request 500. A host that
@@ -426,8 +429,8 @@ id lands on the row the tenant was born with.
 A starter pack is a list of message invocations shipped as data, so it writes rows like any
 handler — but it also CREATES them, with ids fixed in the file, and the primary key carries no
 tenant. A pack id written verbatim is one row in the whole install, so the second tenant of a
-cell replaying the same document collides on it: a unique violation at onboarding's Finish, not
-an `AlreadyExists` the replayer could skip.
+cell replaying the same document collides on it: a unique violation at onboarding's Finish, which stays
+a failure (a primary-key collision is not mapped to `AlreadyExists`), not one the replayer could skip.
 
 **`TenancyProvider.Owned(id)` answers a document's guid** the way `Row` answers a handler's
 constant, and tells only one class apart: an id the install SHARES — the seeded rows of an
@@ -464,12 +467,13 @@ a third runtime dependency buys nothing Caddy and Postgres are not already telli
 - **The installation's proxy secret.** The proxy also writes `X-Proxy-Secret`
   (`Tenancy:ProxySecret`), one value for the whole installation, not per block: when configured, a
   request without it is **403** before any tenant is resolved or created; unconfigured outside
-  Development, startup warns that the listener must be bound to the proxy only.
+  Development, the host refuses to start, naming the key, since the tenant header would be
+  believed from whoever sends it.
 - **Postgres is the registry — under `MultiDb`.** `TenantDatabases` derives the name as
   `{product}_{cell}_{tenant}` — `Tenancy:Product` and `Tenancy:Cell` from the cell's own
   configuration, the tenant from the header — and the row in `pg_database` **is** the truth that
   the tenant exists. Unknown slug → no database → **404, answered before authentication** and
-  creating nothing. Only the database moves per tenant; server, user and password stay the
+  creating nothing (`/_framework` and `/_content` skip tenancy and are served). Only the database moves per tenant; server, user and password stay the
   install's. The lookup is memoised per name — longer for a hit, shorter for a miss
   (`Tenancy:DatabaseHitSeconds`, `DatabaseMissSeconds`) — so a flood of one unknown slug is one
   round trip, and a tenant Ops provisions is served within the miss window, and one Ops drops or moves still
@@ -478,11 +482,12 @@ a third runtime dependency buys nothing Caddy and Postgres are not already telli
 Under `SingleDb` there is no registry and no database name, so the install's **declared roster**
 (`TenantRoster`, below) is the truth that a tenant exists: a cell that declares one — a
 `Tenancy:Tenants` naming a slug, or a `Tenancy:TenantsFile` at all — answers **404** to a slug the
-roster does not name, ahead of authentication and **before anything is planted for it**. A site
+roster does not name, ahead of authentication and **before anything is planted for it**
+(bar `/_framework` and `/_content`, which skip tenancy). A site
 the proxy still routes to a cell its tenant has left must not get a second, empty copy of that
-tenant there. The file is read again on every such request, so a tenant filed by whoever
-provisions it is served on its next visit with no restart; a named file that cannot be read
-**fails the request** — never served as if the slug were known. A cell that declares no roster
+tenant there. The file is parsed again whenever its last-write time or length changes (once per
+version, not per request), so a tenant filed by whoever provisions it is served on its next visit
+with no restart; a named file that cannot be read **fails the request** — never served as if the slug were known. A cell that declares no roster
 has only the proxy's whitelist, and a well-formed slug **is** its tenant. A malformed one is 404
 in every mode, ahead of everything.
 
@@ -749,7 +754,9 @@ the first request reaches it, and that request applies the chain. The lock is a 
 **advisory lock on the tenant's own database**, so it crosses processes and replicas with nothing
 to install; two concurrent first touches produce one migration and one wait. A per-process memo
 keeps the cost off every later request. Like the bootstrap's, it runs on the host's stopping
-token, so a caller that leaves mid-chain leaves the chain applying.
+token, so a caller that leaves mid-chain leaves the chain applying. A per-tenant job's pass runs
+the same touch for a database a request already migrated, and only for one (A job provisions
+nothing, below).
 
 For a host: `ApplyMigrations<T>` and any other startup pass over "the install's database" **do
 nothing** under a per-tenant connection — ask `host.ConnectsPerTenant()` — because there is no
@@ -782,7 +789,8 @@ reads nothing and cannot write at all.
   returns (a dead socket, a lock) would stop every later tenant, so each pass gets
   `BackgroundOptions.JobTimeout`, overridable per job in `JobTimeouts`: the token is cancelled at
   the budget and, after a short grace, the runner stops waiting, counts the pass failed and logs
-  job and tenant; while the abandoned pass runs, that tenant's later ticks are skipped (counted and
+  job and tenant; the abandoned pass is still observed, so a fault it throws later, or a scope or
+  lock that faults on release, is logged at Error with job and tenant; while the abandoned pass runs, that tenant's later ticks are skipped (counted and
   logged) so a hang holds one scope. `DeferredWork` abandons an item that ignores its token the same way
   (`DeferredTimeout`).
 - **A suspended tenant is not swept at all.** The runner asks the install's record once the
@@ -815,7 +823,7 @@ reads nothing and cannot write at all.
   is a restart's, the whole pass runs again ([data.md](data.md#a-database-restart)); otherwise it
   fails the pass at Error. The locks an ended session held die with it, so **every** pass holding one there
   runs unfenced until it ends — the price of one session for a runner's locks, paid only when the
-  server ends it. Under `SingleDb` a tenant's pass meets the ended session earlier, in the tenant setting
+  server ends it and announced then: a Warning names the jobs and tenants that held one. Under `SingleDb` a tenant's pass meets the ended session earlier, in the tenant setting
   its state read writes, which recovers on its own (the session setting, above).
 - **A job runs in the install's default language, and so does a deferred item.** No request sets
   a culture on a loop or on a queue's consumer, so the runner sets `Language:Default` as
@@ -835,7 +843,7 @@ reads nothing and cannot write at all.
   the question — a query spanning tenants is what the filter refuses, and `DISTINCT TenantId`
   would name whoever has written rather than whoever exists.
 - **The file is the same declaration, where whoever provisions a tenant can write it.** It is
-  **read again on every sweep**, never bound once, so an install whose tenants come and go has
+  **read again whenever it changes**, never bound once, so an install whose tenants come and go has
   each new one swept on the next tick with no restart — and the roster is still declared, only
   re-read. It is not read at startup, because an install boots before its first roster is
   written; a named file that is **missing, unreadable or holding an entry that cannot be a slug
@@ -879,9 +887,16 @@ reads nothing and cannot write at all.
   distinct label value is a series on the backend.
 - **Under `None` nothing is registered and the tick is the single pass it always was** — the
   invariant the contract must not break, held by the runner's suite.
-- **A job provisions nothing.** The runner does not run the first touch beside `Enter` the way
-  the middleware does, so under `MultiDb` a tenant whose database no request has reached fails
-  its pass, loudly, rather than having a migration applied by a clock.
+- **A job provisions nothing, and brings a tenant already touched up to the chain before its
+  pass.** After `Enter` and the suspension check the runner asks `TenantMigrator.CatchUpCurrent`
+  and `TenantBootstrap.CatchUpCurrent`: a database with a migration history (`MultiDb`) or a slug
+  with applied seed steps (`SingleDb`) gets what the deploy added, under the first touch's lock
+  and memo, on the host's stopping token — so a quiet tenant never runs release N's jobs on
+  N-1's schema, and its queued rows are not dead-lettered before anyone visits. A tenant no
+  request has touched gets nothing: under `MultiDb` its pass fails, loudly, rather than having a
+  database provisioned by a clock; under `SingleDb` its first touch reads the birth request, so a
+  clock that ran it would plant before the birth landed. A catch-up that throws fails that
+  tenant's pass, and the sweep goes on.
 
 `BnaRateJob`, `HolidayFeedJob`, `HorizonJob`, `ScheduledMessageJob` and
 `WhatsAppTemplateSyncJob` all declare `Tenant`. The question is asked rather than left to the job

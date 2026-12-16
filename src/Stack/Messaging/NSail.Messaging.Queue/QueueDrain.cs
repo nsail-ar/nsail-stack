@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -11,8 +12,9 @@ using NSail.Serialization;
 namespace NSail.Messaging.Queue;
 
 /// <summary>One pass over this tenant's due rows. The claim, the backoff and the dead letter
-/// are the Stack's own — no vendor retry sits on top of them, which would retry inside a retry
-/// and make the configured attempt count a lie.
+/// are the Stack's own, and no retry runs inside one attempt — not a vendor's, and not the unit
+/// of work's, which runs an operation again only when it failed before its handler started — so
+/// the configured attempt count is how many times the handler runs.
 ///
 /// <para>Delivery is at least once, and that is the honest reading of the fourth criterion: a
 /// process that dies between a handler's commit and this pass deleting its row delivers that
@@ -26,6 +28,8 @@ namespace NSail.Messaging.Queue;
 /// is due again when the lease ends.</para></summary>
 public sealed class QueueDrain
 {
+    static readonly ActivitySource _source = new(QueueMetrics.SourceName);
+
     readonly DbContext _db;
     readonly IServiceProvider _services;
     readonly SessionProvider _sessions;
@@ -118,6 +122,13 @@ public sealed class QueueDrain
             return;
         }
 
+        // The delivery continues the trace of the request that queued the row, as its child:
+        // a dead letter is followed back to that request by its trace id. Null when nobody
+        // listens, which is every host with no exporter.
+        var headers = Headers(row, out var traceparent);
+
+        using var activity = Trace(traceparent);
+
         try
         {
             // Re-entered per row and not once per pass: the next row is somebody else's.
@@ -125,7 +136,7 @@ public sealed class QueueDrain
             // the scope the delivery itself opens (SessionProvider, the flowing session).
             _sessions.Session = Actor(row);
 
-            await consumer.Deliver(_services, row.Body, Headers(row), cancellationToken).ConfigureAwait(false);
+            await consumer.Deliver(_services, row.Body, headers, cancellationToken).ConfigureAwait(false);
 
             _db.Remove(row);
 
@@ -250,14 +261,37 @@ public sealed class QueueDrain
         };
     }
 
-    static IReadOnlyDictionary<string, string>? Headers(QueuedMessage row)
+    static Activity? Trace(string? traceparent)
     {
-        if (row.Headers is not { Length: > 0 } headers)
+        var parent = default(ActivityContext);
+
+        if (traceparent is not null)
+        {
+            ActivityContext.TryParse(traceparent, null, out parent);
+        }
+
+        return _source.StartActivity("queue.deliver", ActivityKind.Consumer, parent);
+    }
+
+    // The row's trace rides in the headers column but is not the caller's header: it is taken
+    // out, so a send that carried no headers delivers none.
+    static IReadOnlyDictionary<string, string>? Headers(QueuedMessage row, out string? traceparent)
+    {
+        traceparent = null;
+
+        if (row.Headers is not { Length: > 0 } json)
         {
             return null;
         }
 
-        return JsonSerializer.Deserialize<Dictionary<string, string>>(headers, JsonOptions.Wire);
+        var headers = JsonSerializer.Deserialize<Dictionary<string, string>>(json, JsonOptions.Wire)!;
+
+        if (headers.Remove(QueueMetrics.TraceParent, out var trace))
+        {
+            traceparent = trace;
+        }
+
+        return headers.Count == 0 ? null : headers;
     }
 
     static string Truncate(string message)

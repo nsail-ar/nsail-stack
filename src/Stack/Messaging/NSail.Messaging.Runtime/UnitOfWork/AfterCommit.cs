@@ -30,7 +30,10 @@ namespace NSail.Messaging.Runtime.UnitOfWork;
 /// at that send's own commit.</para></summary>
 public sealed class AfterCommit
 {
+    // A Publish opens no unit, so a publisher registers from outside the handler's serial flow.
+    readonly Lock _gate = new();
     readonly List<Func<Task>> _registered = [];
+    bool _open;
     readonly ILogger<AfterCommit>? _logger;
 
     // Optional: AddMessaging composes no logging, and a client host may compose none at all.
@@ -48,7 +51,42 @@ public sealed class AfterCommit
     {
         ArgumentNullException.ThrowIfNull(work);
 
-        _registered.Add(work);
+        lock (_gate)
+        {
+            _registered.Add(work);
+        }
+    }
+
+    /// <summary>Runs <paramref name="work"/> right after the operation commits when this scope
+    /// belongs to one, and at once, with <paramref name="cancellationToken"/>, when it does not
+    /// (a background job, a hosted service): no send's commit is there to drain a registration.
+    /// Work deferred runs with <see cref="CancellationToken.None"/>, as every drained callback
+    /// does. For work a producer cannot know the caller's shape for, such as a publisher.</summary>
+    public Task RegisterOrRun(Func<CancellationToken, Task> work, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+
+        lock (_gate)
+        {
+            if (_open)
+            {
+                _registered.Add(() => work(CancellationToken.None));
+
+                return Task.CompletedTask;
+            }
+        }
+
+        return work(cancellationToken);
+    }
+
+    // Set by the outermost send while its operation can still commit; cleared before the drain,
+    // so what a drained callback publishes runs at once instead of joining the list being walked.
+    internal void Open()
+    {
+        lock (_gate)
+        {
+            _open = true;
+        }
     }
 
     // No cancellation token, for the reason Rollback has none: the commit has happened, and
@@ -60,7 +98,16 @@ public sealed class AfterCommit
     // rollback of nothing. Per callback, so one bad registration does not lose the others.
     internal async Task Drain()
     {
-        foreach (var work in _registered)
+        Func<Task>[] drained;
+
+        lock (_gate)
+        {
+            _open = false;
+            drained = [.. _registered];
+            _registered.Clear();
+        }
+
+        foreach (var work in drained)
         {
             try
             {
@@ -71,7 +118,5 @@ public sealed class AfterCommit
                 _logger?.LogError(exception, "After-commit work failed; the operation stands committed.");
             }
         }
-
-        _registered.Clear();
     }
 }

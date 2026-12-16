@@ -113,7 +113,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
             await dossier.WriteStory(n, outDir, ct);
             await dossier.WritePrs(n, outDir, ct);
 
-            await ctx.Prepare(dir, env, w);
+            await ctx.Prepare(dir, env, w, ct);
             var mcp = Path.Combine(outDir, "mcp.json");
             await File.WriteAllTextAsync(mcp, McpConfig(step.Worker.Mcp, shots, ctx.Options.Products.Values.Select(p => p.Tenant)), ct);
 
@@ -148,7 +148,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
                 Mcp: mcp,
                 Tools: tools), ct);
             // A walker whose browser is not there still writes a verdict from the story alone: the walk is void, and loud.
-            if (File.Exists(logPath) && Browserless(await File.ReadAllTextAsync(logPath, ct), step.Worker.Mcp.Keys))
+            if (File.Exists(logPath) && Browserless(File.ReadLines(logPath), step.Worker.Mcp.Keys))
             {
                 await File.AppendAllTextAsync(logPath, $"{ctx.Names.Ref(n)} — the walker had no browser: walk void{Environment.NewLine}", ct);
                 return new JobOutcome("walk void: the walker's browser is not installed on this machine (npx @playwright/mcp install-browser chromium)", Event: "NoVerdict", Failed: true, Report: "");
@@ -209,12 +209,12 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     // Whether a browser tool's own result says its browser is not installed. Only the stream's objects
     // are read — a result tied through its tool_use_id to a `mcp__<server>__` call, whatever its
     // is_error says — since the thread the walker reads can quote an earlier walk's failure.
-    internal static bool Browserless(string log, IEnumerable<string> servers)
+    internal static bool Browserless(IEnumerable<string> log, IEnumerable<string> servers)
     {
         var prefixes = servers.Select(k => $"mcp__{k}__").ToList();
         var browser = new HashSet<string>(StringComparer.Ordinal);
         var failed = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var line in log.Split('\n'))
+        foreach (var line in log)
         {
             var t = line.Trim();
             if (t.Length == 0 || t[0] != '{') continue;

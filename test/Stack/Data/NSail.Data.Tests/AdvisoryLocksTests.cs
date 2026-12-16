@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace NSail.Data.Tests;
@@ -76,6 +77,59 @@ public sealed class AdvisoryLocksTests : IAsyncLifetime
         await using var again = await AdvisoryLock.TryTake(_open, "first");
 
         Assert.NotNull(again);
+    }
+
+    [Fact]
+    public async Task A_connection_dropped_while_two_locks_are_held_is_logged_naming_both_holders()
+    {
+        var log = new LockLog();
+        var locks = new AdvisoryLocks(log);
+        var first = Assert.IsAssignableFrom<IAsyncDisposable>(await locks.TryTake(_capped, "alpha"));
+        var second = Assert.IsAssignableFrom<IAsyncDisposable>(await locks.TryTake(_capped, "beta"));
+
+        await Terminate();
+
+        await using (var third = await locks.TryTake(_capped, "gamma"))
+        {
+            Assert.NotNull(third);
+        }
+
+        await first.DisposeAsync();
+        await second.DisposeAsync();
+
+        var warning = Assert.Single(log.Warnings);
+
+        Assert.Contains("alpha", warning);
+        Assert.Contains("beta", warning);
+        Assert.DoesNotContain("gamma", warning);
+    }
+
+    sealed class LockLog : ILogger
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
+
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                Warnings.Add(formatter(state, exception));
+            }
+        }
     }
 
     async Task Terminate()

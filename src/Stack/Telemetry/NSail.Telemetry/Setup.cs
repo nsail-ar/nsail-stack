@@ -3,12 +3,15 @@
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NSail.Background;
 using NSail.Configuration;
+using NSail.Localization;
 using NSail.Messaging.Runtime.Pipelines;
 using NSail.Metadata;
+using NSail.Security;
 using OpenTelemetry;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
@@ -56,6 +59,21 @@ public static class Setup
         builder.Services.AddScoped(typeof(IInterceptor<>), typeof(TelemetryInterceptor<>));
         builder.Services.AddScoped(typeof(IInterceptor<,>), typeof(TelemetryInterceptor<,>));
 
+        // The browser's door. Its policy has no audience: the error splash and a failed sign-in
+        // both happen before there is a session to grant anything to.
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<BrowserErrorBudget>();
+        builder.Services.AddStringsFromAssembly();
+        builder.Services.AddBuiltInPolicy(new Policy
+        {
+            Name = "Telemetry.Policies.BrowserErrors",
+            Messages = ["Telemetry.Browser.ReportBrowserErrors"],
+        });
+        builder.Services.AddTelemetryServices();
+        builder.Services.AddTelemetryPermissions();
+        builder.Services.AddTelemetryEndpoints();
+        builder.Services.AddTelemetryInProcessClients();
+
         // The reader hangs off its own credential, not the exporter's: an install may post
         // telemetry to a store it is not allowed to query back, and a door that would have
         // read it finds no IFailureLog and says so in its own words.
@@ -64,10 +82,26 @@ public static class Setup
             builder.Services.AddHttpClient<IFailureLog, OpenObserveFailureLog>();
         }
 
+        // A cell that names a collector and no key (or the reverse) would boot healthy and
+        // send nothing: outside Development it does not boot, since a cell without telemetry
+        // is not up; in Development it says so once the host has a logger.
+        if (options.IsHalf)
+        {
+            if (!builder.Environment.IsDevelopment())
+            {
+                throw new InvalidOperationException(
+                    "Telemetry is half configured: exactly one of Telemetry:Endpoint and Telemetry:Authorization is set. Set both, or neither to run without telemetry.");
+            }
+
+            builder.Services.AddHostedService<HalfCredentialWarning>();
+        }
+
         if (!options.IsInForce)
         {
             return;
         }
+
+        builder.Services.AddHostedService<ExporterWatch>();
 
         var resource = Describe(builder, options);
 
@@ -90,13 +124,17 @@ public static class Setup
 
                 tracing.AddSource(MessageSpan.SourceName);
                 tracing.AddSource(_blazor);
+
+                // The names composition passed are meters; a module that also traces (the
+                // queue's delivery span) declares one constant for both.
+                tracing.AddSource(meters);
                 tracing.AddAspNetCoreInstrumentation();
                 tracing.AddHttpClientInstrumentation();
 
-                // No options lambda: the package offers none that suppresses the SQL text,
-                // and the parameter values it can capture sit behind an
-                // OTEL_DOTNET_EXPERIMENTAL_* variable nobody sets. What keeps a query out of
-                // a span is the Scrubber below, which owes the vendor nothing.
+                // No options lambda: the parameter values the package can capture sit behind
+                // an OTEL_DOTNET_EXPERIMENTAL_* variable nobody sets. What keeps them, and a
+                // statement's string literals, out of a span is the Scrubber below, which owes
+                // the vendor nothing.
                 tracing.AddEntityFrameworkCoreInstrumentation();
 
                 tracing.AddProcessor(new Scrubber());

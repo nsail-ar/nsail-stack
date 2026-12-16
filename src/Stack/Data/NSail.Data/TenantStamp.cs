@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace NSail.Data;
@@ -66,6 +67,18 @@ sealed class TenantStamp : SaveChangesInterceptor
                 continue;
             }
 
+            // The read half answers "nothing" by comparing against NULL; the write half cannot.
+            // An insert has to carry some value and every value here would be somebody's:
+            // stamping the install's key would hide the row from every tenant AND show it to
+            // every unresolved scope. An UPDATE or DELETE carries no tenant filter, so with no
+            // tenant to judge it by it would reach any tenant's row, with only row security —
+            // which an install may run without — behind it. Every such save is refused, loudly,
+            // at the seam.
+            if (tenant is not { } own)
+            {
+                throw Unresolved(entry);
+            }
+
             // A row's tenant never moves. An UPDATE carries no tenant filter, so a detached entity
             // handed to Update (its shadow column at the default) or a column set by hand would
             // rewrite the row under another tenant, or reach a known id in one. Judged by value: a
@@ -73,7 +86,7 @@ sealed class TenantStamp : SaveChangesInterceptor
             // the queue's retry and the mapper's concurrency carrier both rely on marking it.
             if (entry.State == EntityState.Modified)
             {
-                if (tenant is { } own && !Equals(entry.Property(TenantColumn.Name).CurrentValue, own))
+                if (!Equals(entry.Property(TenantColumn.Name).CurrentValue, own))
                 {
                     throw new InvalidOperationException(
                         $"Updating a {entry.Metadata.DisplayName()} would carry a tenant other than the resolved one. A row's tenant is fixed when it is added and the stamp owns it; load the row under its tenant and change its fields instead of handing a detached entity to Update.");
@@ -88,7 +101,7 @@ sealed class TenantStamp : SaveChangesInterceptor
             // tenant carries it.
             if (entry.State == EntityState.Deleted)
             {
-                if (tenant is { } own && !Equals(entry.Property(TenantColumn.Name).CurrentValue, own))
+                if (!Equals(entry.Property(TenantColumn.Name).CurrentValue, own))
                 {
                     throw new InvalidOperationException(
                         $"Deleting a {entry.Metadata.DisplayName()} would carry a tenant other than the resolved one. Load the row under its tenant and remove it instead of removing an entity that was never loaded.");
@@ -97,18 +110,20 @@ sealed class TenantStamp : SaveChangesInterceptor
                 continue;
             }
 
-            // The read half answers "nothing" by comparing against NULL; the write half cannot,
-            // because a row has to carry some value and every value here would be somebody's.
-            // Stamping the install's key would hide the row from every tenant AND show it to
-            // every unresolved scope, so the save is refused instead — loudly, at the seam,
-            // rather than as a row nobody ever reads back.
-            if (tenant is not { } key)
-            {
-                throw new InvalidOperationException(
-                    $"Saving a new {entry.Metadata.DisplayName()} under a scope that resolved no tenant, in a mode whose rows belong to one. Work that runs outside a request says whose it is: a background job declares IBackgroundJob.Tenancy = Tenant and the runner gives it one pass per tenant on the roster, each with that tenant entered (ResolvedTenancyProvider.Enter). Work that is the install's own touches no tenant-scoped entity.");
-            }
-
-            entry.Property(TenantColumn.Name).CurrentValue = key;
+            entry.Property(TenantColumn.Name).CurrentValue = own;
         }
+    }
+
+    static InvalidOperationException Unresolved(EntityEntry entry)
+    {
+        var verb = entry.State switch
+        {
+            EntityState.Modified => "Updating a",
+            EntityState.Deleted => "Deleting a",
+            _ => "Saving a new",
+        };
+
+        return new InvalidOperationException(
+            $"{verb} {entry.Metadata.DisplayName()} under a scope that resolved no tenant, in a mode whose rows belong to one. Work that runs outside a request says whose it is: a background job declares IBackgroundJob.Tenancy = Tenant and the runner gives it one pass per tenant on the roster, each with that tenant entered (ResolvedTenancyProvider.Enter). Work that is the install's own touches no tenant-scoped entity.");
     }
 }

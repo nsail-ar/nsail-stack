@@ -21,7 +21,8 @@ In app hosts:
 3. `AddHttpClients` (clients only)
 4. Kit setup (`AddIamWebApi`, etc.)
 5. App setup (`AddOpticalWebApi`, etc.)
-6. After `Build()`, the pipeline: `UseBaseWebApi`/`UseBaseWebApp`, and a Blazor host
+6. After `Build()`, the pipeline: `UseBaseWebApi`/`UseBaseWebApp`, then `UseHouseCulture()` in a host
+   that wants `dd/MM/yyyy` and `HH:mm` dates, and a Blazor host
    closes with `app.MapRazorApp<App>()` — skip it and the host serves no page.
 
 ---
@@ -51,9 +52,15 @@ the app (the suspended page, below).
 
 `UseBaseWebApi(app)` configures, in order:
 
+- Outside Development, a refusal to start: `Security:TrustedProxies` empty, or, where a tenant
+  is resolved, `Tenancy:ProxySecret` empty, throws naming the key. A host with nobody named
+  behind a proxy would read every caller as the proxy and every request as `http`; one with no
+  secret would believe the tenant header from whoever reached the port.
 - Forwarded headers, when `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is on: believed only from the
-  proxies in `Security:TrustedProxies`; with none named the middleware is not installed, so
-  behind a proxy the scheme reads as `http` too (no HSTS, and HTTPS redirection can loop).
+  proxies in `Security:TrustedProxies`. The variable also turns on the framework's own
+  middleware, whose defaults believe every peer; `AddBaseWebApi` post-configures the
+  `ForwardedHeadersOptions` both read, so the named list is the whole trust whichever runs, and
+  an empty one believes nobody.
 - `BuildVersionMiddleware` — the build this host is running (`BuildVersion.Current`) under
   `X-NSail-Version` on the response to a **signed-in caller**: an anonymous probe is not told
   the build, and neither is an answer cut short before authentication (the HTTPS redirect, an
@@ -66,23 +73,33 @@ the app (the suspended page, below).
   already set is kept. `frame-ancestors` and cookie flags are not its business.
 - Error handler
 - HTTPS redirection
+- `ProxySecretMiddleware` — **only where a tenant is resolved**, on every request, static files included.
+  It refuses first **403** when `Tenancy:ProxySecret` is set and the request does not carry it in
+  `X-Proxy-Secret`, ahead of any tenant being resolved or created; unset, outside Development,
+  the host refuses to start (above).
 - `TenancyMiddleware` — **only where a tenant is resolved** (`host.ResolvesTenants()`: either
   switch), so under `Tenancy:Mode=None` the pipeline has no tenancy step. Before authentication
-  on purpose: the refusals below come ahead of any sign-in. It refuses first **403** when
-  `Tenancy:ProxySecret` is set and the request does not carry it in `X-Proxy-Secret`, ahead of any
-  tenant being resolved or created; unset, outside Development, startup warns that the listener
-  must be bound to the proxy only. Then, under a per-tenant connection a slug that names no
+  on purpose: the refusals below come ahead of any sign-in. Not run for `/_framework` and
+  `/_content`: the framework's files and the libraries' static content hold nothing of a tenant, and
+  a cold Wasm load asks for hundreds. Under a per-tenant connection a slug that names no
   database answers 404, and under `SingleDb` so does a slug off the roster a cell declares, and nothing about it is
   reachable by signing in. See [data-tenancy.md](data-tenancy.md#caddy-assigns-the-tenant-postgres-is-the-registry).
 - `TenantStateMiddleware` — whether this install is serving this tenant at all, **only where a
   tenant is resolved**, immediately behind the step above: a customer the install has suspended is
   as unreachable as one that does not exist, so it is refused ahead of a cookie, a session, a
-  throttle counter, an endpoint and an asset. 503 and the suspended page to a browser, 503 and the
+  throttle counter, and an endpoint (not `/_framework` or `/_content`). 503 and the suspended page to a browser, 503 and the
   `Suspended` problem to a program, worded by the row's reason and carrying its message. A tenant
   with no state row is active; a pause can also be a window, and the clock it opens and closes on
   is read here, on every request. See
   [data-tenancy.md](data-tenancy.md#the-installs-own-record-of-a-tenant-its-state-its-plan-what-the-plan-includes-and-what-it-is-born-with).
-- Authentication + authorization middleware (schemes are registered by kits, e.g. Iam registers cookie auth in `AddIamWebApi`)
+- Authentication (skipped for `/_framework` and `/_content`) + authorization middleware (schemes are registered by kits, e.g. Iam registers cookie auth in `AddIamWebApi`)
+- `CrossSiteGateMiddleware`, between the two — refuses **403** a POST, PUT, PATCH or DELETE that a
+  cookie scheme authenticated (read off the ticket's scheme, not a header) when `Sec-Fetch-Site`
+  is `same-site` or `cross-site` or arrives twice (no browser writes it so), or, with no
+  `Sec-Fetch-Site`, when `Origin` is not the request's own. Tenants are sibling subdomains of one site, so `SameSite=Lax` sends the cookie
+  with a form from any of them, and a command with no body fires from a plain form. A request
+  with neither header (a server, a webhook), an anonymous one (a cross-site `form_post` callback)
+  and a bearer one pass: another site cannot borrow what the browser does not attach itself.
 - `TenantClaimMiddleware` — the identity half of the tenant wall, **only where a tenant is
   resolved**, like the one above. After authentication, because the claim only exists once the ticket is read,
   and before every endpoint, so a credential minted for another tenant is refused ahead of the
@@ -99,7 +116,7 @@ the app (the suspended page, below).
   permission question, and a flood is refused before any policy evaluation. It reads
   `[Throttled(perMinute)]` off the message the matched route names, so an endpoint whose
   message declares none passes untouched; a message that names an `Identity` is also counted per
-  submitted identity; see messaging.md.
+  tenant and submitted identity; see messaging.md.
 - `RequestBudgetMiddleware` — a tenant's whole volume, beside the throttle: the authenticated
   message sends of each tenant per minute, against the figure `RequestBudgetProvider` answers
   (none in the base; the Stack names no key), refused past it with 429 and `Retry-After`. The
@@ -188,10 +205,12 @@ because a meter nobody emits on costs a subscription and nothing else, while nam
 and *before* it, so it is the outermost link of `SendPipeline`'s chain and a refusal falls
 inside the span. Its name is `{Area}.{Feature}.{Object}` — the permissions rendering, not
 `MetadataProvider.KeyFor`, which drops Feature. **It does not wrap the unit of work**:
-interceptors are built from the scope `IAmbientSender.Run` opens, so the transaction's
-`COMMIT` closes after the span does. Moving that boundary means moving the span out to
-`SendPipeline.Execute` — a decision, not a fix. `PublishPipeline` reads the same
-interceptors, so a publish is a span for free.
+interceptors are built from the scope `IAmbientSender.Run` opens, so the span is not the
+transaction. The one exception is the outermost in-process send: its span claims the commit
+watch when it opens (the first span of a unit gets it, so an event the handler publishes never
+does) and stays open until the `COMMIT` settles, which tags a failed commit `failed`. A problem of
+status 500 or more is `failed`, not `refused`; a client abort is `cancelled` and sets no Error
+status. `PublishPipeline` reads the same interceptors, so a publish is a span for free.
 
 **The destination is configuration; the credential is not.**
 
@@ -231,6 +250,16 @@ The live values are the operations ledger's (nsail-ops `providers/grafana.md`).
   nothing but ingest (the store's ingestion passcode, which cannot search). A repository's
   appsettings never holds either, and the read credential (`SearchAuthorization`) never ships in
   an image: it reads the store back.
+- **Half a pair is a refusal, not a silence.** Exactly one of `Endpoint` and `Authorization`
+  set means a cell that meant to export and cannot: outside Development `AddTelemetry` throws
+  and the host does not start (a cell without telemetry is not up); in Development a hosted
+  service logs a Warning naming the missing key. The exporter's own failures — a rejected key,
+  an unreachable collector — are OpenTelemetry's internal events, which nothing reads by
+  default; `ExporterWatch` carries them to `ILogger`, at most once a minute.
+- **A queued command keeps its trace.** `QueueSender` stores the sender's W3C `traceparent`
+  in the row's headers (`QueueMetrics.TraceParent`) and the drain's delivery span, an
+  `ActivitySource` named by `QueueMetrics.SourceName` (the meter's name, subscribed by the same
+  constant), is its child, so a dead letter is followed back to the request that queued it.
 - **With no credential nothing is collected and nothing is exported.** No exporter is
   registered, so the `ActivitySource` has no listener and costs a `HasListeners` check. A
   dev machine and CI are silent by having no credential, never by a branch. The Mediator
@@ -247,13 +276,37 @@ The live values are the operations ledger's (nsail-ops `providers/grafana.md`).
 Area `Optical`), `service.namespace` = `nsail`, `deployment.environment`, `nsail.tenant`
 (the `Tenant` setting, else the machine name).
 
+**The browser reports its own errors, through the same pipeline.** Nothing a person's browser
+meets (a render exception under the error splash, an interop throw, a script `error`, an
+`unhandledrejection`) reaches a server exporter on its own, so the user reads "Something went
+wrong" and the crew reads nothing. The page sends `ReportBrowserErrors`
+(`NSail.Telemetry.Sdk`, `[Http] api/telemetry/browser-errors`) and `NSail.Telemetry`'s handler
+re-logs each error under category `Browser.{category}`, so it leaves through `LogScrubber` like any
+line. The WebAssembly side is wired by `AddHttpClients` with no line of the product's: an
+`ILoggerProvider` at Error and above, an `IErrorBoundaryLogger`, and one batching queue, in
+`NSail.BaseServices.Wasm`; the circuit host's pages report through `ns.js`'s `error` and
+`unhandledrejection` listeners to the same door. Three rules keep it a telemetry door and not a
+second log:
+
+- **The browser sends the type and the frames, never the message or the template.** A message
+  quotes what the person typed; the exception's type is carried through `IRemoteException` so the
+  record reads as the browser's own. `nsail.browser.page` is the address cut to its route shape
+  (`BrowserPage.Shape`), because the address bar holds what the person was looking at.
+- **The door is public and says its ceilings.** A page fails before it has a session, so the
+  message is admitted by an audience-less built-in policy registered by `AddTelemetry`, and is
+  `[Throttled]` per address plus a per-session budget in the handler (`BrowserErrorBudget`).
+  `EndpointGateTests` derives its open doors from the registered built-in policies and keeps no list.
+- **Its own failure is not reported again.** The sender's HTTP categories are not exported by the
+  provider, and a batch that fails is kept once and then dropped; a client that cannot reach the
+  server has nowhere to say so.
+
 **No personal data reaches telemetry — ids, timings and codes only.** What counts as personal
 is not judged here: the column that holds one declares it, and the model carries the
 declaration to the schema (data.md § Provider). This is shape, not
 discipline. NSail's own span never reads a message's members: it carries `nsail.outcome`
-(`ok`/`refused`/`failed`/`cancelled` — a client abort is not a failure and sets no Error status), `nsail.user` (who asked), and, to say how it ended,
-`nsail.problem` on a refusal — the Problem's **Code**, never its Title — plus `nsail.rule`,
-the key that refusal's own sentence lives at, or `nsail.failure` on a crash, the exception's
+(`ok`/`refused`/`failed`/`cancelled`), `nsail.user` (who asked), and, to say how it ended,
+`nsail.problem` on any problem — the Problem's **Code**, never its Title — plus `nsail.rule`,
+the key that problem's own sentence lives at, or `nsail.failure` on a crash, the exception's
 type. **`nsail.rule` exists because the code cannot tell two rules apart**: every rule of the
 house refuses under the one Problem code `RuleViolation` and names itself on the issue, so the
 tag carries the first issue's code narrowed by its source — `StringManager`'s own two keys for
@@ -265,10 +318,12 @@ description either. For code NSail did not write, `Scrubber` is a span
 processor and an **allow-list**: only `nsail.*` and the closed list in `Scrubber.cs` survive,
 so a tag a new package version adds fails closed. It cuts `url.full` to its origin and sets
 `url.path` to the route template, since a literal path carries the values the route was filled
-with. Blazor's spans keep only the component type, method and circuit id. A processor rather than
-vendor options on purpose: an instrumentation option can be removed or renamed by the next
-package version (`SetDbStatementForText`, which suppressed SQL text, was removed from the EF
-Core instrumentation), and then fails open silently.
+with. A database span keeps its statement, so a slow one can be named: the template EF Core sends
+carries the user's values as parameters, which are dropped, and every quoted string literal left
+in it is masked to `?` — the OpenTelemetry database conventions' rule for query text. Blazor's spans keep only the component type, method and circuit id. A processor
+rather than vendor options on purpose: an instrumentation option can be removed or renamed by
+the next package version (`SetDbStatementForText`, which suppressed SQL text, was removed from
+the EF Core instrumentation), and then fails open silently.
 
 **The rule binds all three signals, and logs are where it bites**: any `ILogger` in the tree
 writes log lines, and the OTLP exporter sends every attribute, the exception's message and a
@@ -452,11 +507,20 @@ Entry component: `NsApp.razor`.
   resolve. It lives here rather than in `AddBaseWebApi` because it serves pages: an API-only
   host has none and should not reference a Razor library. The Wasm client registers the same
   pair — see permissions.md.
+- `UseBaseWebApp` marks the antiforgery cookie `Secure` on its way out, whatever the request's
+  scheme, outside Development: a request that reaches the app as `http` must not carry it in
+  the clear. Not `SecurePolicy.Always`, which refuses to issue a token over `http` and so fails
+  the page; Development keeps the framework's `SameAsRequest` for a host on plain `http`.
 
 ### MapRazorApp
 
 The Blazor host closes with `app.MapRazorApp<App>()`: it maps the razor components with the
-server + WebAssembly render modes, adds every `IRouteContributor`'s assemblies, and installs
+WebAssembly render mode, and the server one (`/_blazor`) only where an assembly of the app —
+the host's own, `App`'s, an `IRouteContributor`'s, or one they reference outside the framework —
+names `RenderMode.InteractiveServer` or `InteractiveAuto` (what `@rendermode` compiles to): a
+render mode is a value a component computes, so the metadata is the one place it can be read,
+and a circuit door nobody can open is not mapped. A referenced assembly that cannot be loaded or
+read counts as naming it: a doubt maps the circuit rather than breaking one. It adds every `IRouteContributor`'s assemblies, and installs
 the 404 fallback. The fallback is the non-obvious half: `MapRazorComponents` maps only each
 `@page`'s templates, so without it ASP.NET answers 404 before any component runs and
 `NsRouter` never renders its NotFound. The fallback leaves out `/api` and file-looking paths
@@ -465,7 +529,7 @@ the 404 fallback. The fallback is the non-obvious half: `MapRazorComponents` map
 ### Request localization
 
 `UseBaseWebApp` configures it. There is no `UseLocalization` to call and no culture list to
-keep: a host that renders Blazor supports localization, and the supported set is **every
+keep (`UseHouseCulture()`, after it, only sets the date and time patterns on each request's culture, one frozen instance per name): a host that renders Blazor supports localization, and the supported set is **every
 language some `IStringSource` carries** — embed `strings.pt.json` and Portuguese exists. A
 source whose languages are not known at startup (a database one) returns an empty
 `Languages`: `UseRequestLocalization` builds its middleware once, so a language added at
@@ -544,7 +608,8 @@ builder.Services.AddPush(new Uri(builder.HostEnvironment.BaseAddress));  // the 
 builder.Services.AddOpticalWasm();     // app-specific
 ```
 
-Client hosts need HTTP client configuration for remote `Send` via `ISender`.
+Client hosts need HTTP client configuration for remote `Send` via `ISender`. `AddHttpClients` also
+registers the browser's error reporting (`AddBrowserTelemetry`; Telemetry, above).
 
 The push's transport is the host's own line, not a preset's: `NSail.BaseServices.Wasm`
 references no transport project, because one referenced there rides in every client's download
@@ -559,7 +624,10 @@ declared one does. The closure is closed, and held closed by a test rather than 
 `WasmDownloadClosureTests` (`NSail.BaseServices.Wasm.Tests`) names every project and package in
 it with the reason every Wasm client needs that one, and goes red the moment one more arrives.
 A reference only some clients need goes on the host or kit that needs it, composed from that
-host's own `Program.cs`; adding it here adds it to every client's download at once.
+host's own `Program.cs`; adding it here adds it to every client's download at once. The one
+exception ever made is `NSail.Telemetry.Sdk` (and the two annotation projects its message is written
+with): `AddHttpClients` reports the errors every client meets, because no client ships without
+telemetry (Telemetry, above).
 
 ---
 

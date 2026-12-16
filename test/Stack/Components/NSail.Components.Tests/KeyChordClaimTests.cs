@@ -191,11 +191,15 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
 
         await host.InvokeAsync(() => host.Find(PageBox).Input("lentes"));
 
-        var wrapper = host.Find("form .ns-search-box");
+        // The value settles after the field's debounce.
+        host.WaitForAssertion(() =>
+        {
+            var wrapper = host.Find("form .ns-search-box");
 
-        Assert.Empty(host.FindAll("form .ns-search-box .ns-search-key"));
-        Assert.DoesNotContain("ns-search-keyed", wrapper.ClassList);
-        Assert.Null(wrapper.GetAttribute("style"));
+            Assert.Empty(host.FindAll("form .ns-search-box .ns-search-key"));
+            Assert.DoesNotContain("ns-search-keyed", wrapper.ClassList);
+            Assert.Null(wrapper.GetAttribute("style"));
+        });
     }
 
     // The door a screen offers onto a record takes the edit key the desktop spends on it, on

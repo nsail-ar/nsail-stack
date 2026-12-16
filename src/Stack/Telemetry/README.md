@@ -10,7 +10,8 @@ discipline.
 
 | Package | What it is | Referenced by |
 |---|---|---|
-| `NSail.Telemetry` | `AddTelemetry`, `TelemetryOptions`, the message span and interceptor, the scrubbers, `IFailureLog` | `NSail.BaseServices.WebApi`; server hosts only, never a Wasm client |
+| `NSail.Telemetry` | `AddTelemetry`, `TelemetryOptions`, the message span and interceptor, the scrubbers, `IFailureLog`, the handler of the browser's error report | `NSail.BaseServices.WebApi`; server hosts only, never a Wasm client |
+| `NSail.Telemetry.Sdk` | `ReportBrowserErrors` and its generated client (`AddTelemetryHttpClients`) | `NSail.Telemetry` (the handler), `NSail.BaseServices.Wasm` (the sender) |
 
 ## Use it
 
@@ -42,6 +43,10 @@ Turn export on with configuration: the endpoint and the credential are keys of t
 Telemetry__Authorization="Basic ..."    # the finished Authorization header value, used verbatim
 ```
 
+Exactly one of `Endpoint` and `Authorization` set is a misconfiguration: outside Development the host
+refuses to start, in Development it logs a Warning. The exporter's failures (a rejected key, an
+unreachable collector) are logged through `ILogger`, at most once a minute.
+
 With no credential nothing is exported and nothing is collected: no exporter is registered, so a
 dev machine and CI are silent without any environment branch.
 
@@ -51,7 +56,7 @@ dev machine and CI are silent without any environment branch.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Endpoint` | none | The collector's base URL; each signal posts to `{Endpoint}/v1/traces`, `/v1/metrics`, `/v1/logs` (protocol HTTP/protobuf). Export needs this and the credential. |
+| `Endpoint` | none | The collector's base URL; each signal posts to `{Endpoint}/v1/traces`, `/v1/metrics`, `/v1/logs` (protocol HTTP/protobuf). Export needs this and the credential; one without the other refuses the start outside Development. |
 | `Tenant` | machine name | Resource attribute `nsail.tenant`, the install. |
 | `SamplingRatio` | `1` | 0 to 1, parent-based. Never a branch on the environment. |
 | `ServiceName` | derived | Overrides `service.name`; by default the product, taken from the host assembly's Area. |
@@ -73,16 +78,46 @@ and any meter names passed to `AddTelemetry`. `AddBaseWebApi` passes `TenantPoli
 
 **The message span.** `TelemetryInterceptor<>` registers open-generic and wraps every send as a
 span named `{Area}.{Feature}.{Object}` (source `NSail.Messaging`), registered whatever the
-configuration. It carries only `nsail.outcome` (`ok`, `refused`, `failed`, `cancelled` when the caller's token was cancelled, which sets no Error status), `nsail.user`, and on a
-refusal `nsail.problem` (the Problem's code) and `nsail.rule`, or on a crash `nsail.failure` (the
-exception type). It never reads a message's members.
+configuration. It carries only `nsail.outcome` (`ok`, `refused`, `failed`, `cancelled` when the caller's token
+was cancelled, which sets no Error status), `nsail.user`, and, by how it ended, `nsail.problem` (the
+Problem's code) and `nsail.rule` on any problem, or `nsail.failure` (the exception type) on a crash.
+A problem of status 500 or more is `failed`, not `refused`. The outermost send's span stays open until
+the unit of work's COMMIT settles, and a failed COMMIT fails it. It never reads a message's members.
+
+**The browser's errors.** A server-side exporter sees nothing of what breaks in the page, so the
+browser reports its own through one message, `ReportBrowserErrors` (`POST api/telemetry/browser-errors`),
+and the host re-logs each error through the pipeline above. No registration is needed on either
+side: `AddTelemetry` registers the handler, the endpoint and an audience-less built-in policy
+(`Telemetry.Policies.BrowserErrors`), because the error splash and the sign-in page fail before a
+session exists; `AddHttpClients` on the Wasm builder registers the sender.
+
+- **Sources.** The WebAssembly client's `ILoggerProvider` takes every call at Error or above
+  and an `IErrorBoundaryLogger` takes what an `ErrorBoundary` catches (`BrowserErrorSource.Log`,
+  `Boundary`); `ns.js` forwards `error` and `unhandledrejection` (`Window`, `Promise`), so a
+  script failure reaches the same door from a circuit host too. A batch leaves after two seconds
+  (ten at most), is kept once on a failure and then dropped; the export's own HTTP failures are
+  never reported again.
+- **What travels.** The logger's category, the exception's type and its frames, the source and a
+  per-page-load session id. Never the message or the template, which are free to quote what was
+  typed: `LogScrubber` would cut them again at the exporter, and the browser does not send them.
+  The record's `exception.type` is the browser's own, through `IRemoteException`.
+- **Where it is attached.** The message's span carries `nsail.browser.page` (the address cut to its
+  route shape: query and fragment dropped, any segment that reads as a value becomes `{id}`),
+  `nsail.browser.session` and `nsail.browser.tenant`; the records join it by `traceId`.
+- **Ceilings.** `[Throttled(60)]` per address on the message, and `BrowserErrorBudget` per session
+  id: 60 errors a minute, past which the send is refused `TooManyRequests`. The browser's session id
+  is its own, minted per page load, so the ns.js reporter and the WebAssembly one count separately.
+  The distinct logger categories a browser may mint are capped (256, then `Browser.Other`): the
+  host's logger factory keeps every category for the life of the process.
 
 **Scrubbing.**
 
 - `Scrubber` (span processor) is an allow-list: only `nsail.*` and a closed list of HTTP and
   database tags and Blazor's component type, method and circuit id survive (the list is in
   `Scrubber.cs`); any other tag is dropped. It cuts `url.full` to its origin and sets `url.path`
-  to the route template (`http.route`), dropping it where there is none.
+  to the route template (`http.route`), dropping it where there is none. A database span keeps
+  its statement (`db.query.text`, `db.statement`) with every quoted string literal masked to
+  `?`, and drops its parameters (`db.query.parameter.*`).
 - `LogScrubber` (log processor, at the exporter only, so console and file keep the full line)
   keeps the category, level, event id and message template. An attribute travels only if its type
   cannot carry prose (`Guid`, numbers, `bool`, enums, dates, durations); every string is dropped.

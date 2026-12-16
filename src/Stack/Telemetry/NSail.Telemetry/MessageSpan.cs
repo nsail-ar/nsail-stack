@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Diagnostics;
+using NSail.Messaging.Runtime.UnitOfWork;
 using NSail.Metadata;
 using NSail.Problems;
 
@@ -27,6 +28,8 @@ public static class MessageSpan
     /// the store is searched by when somebody asks why their own last action failed
     /// (<see cref="IFailureLog"/>), and without it that question has no answer.</summary>
     public const string UserTag = "nsail.user";
+
+    const string WatchedKey = "commit-watched";
 
     /// <summary>Which rule refused, as the KEY its own sentence lives at — the first issue's
     /// code, narrowed by its source where it has one, which are StringManager's own two keys
@@ -80,12 +83,45 @@ public static class MessageSpan
             activity?.SetTag(UserTag, user.ToString());
         }
 
+        // Claimed here, before the handler can publish or send anything of its own, so the span
+        // that holds the watch is the outermost send's and no other's.
+        if (activity is not null
+            && CommitWatch.TryWatch(commitFailure =>
+            {
+                if (commitFailure is not null)
+                {
+                    Fail(activity, commitFailure, CancellationToken.None);
+                }
+
+                activity.Dispose();
+            }))
+        {
+            activity.SetCustomProperty(WatchedKey, true);
+        }
+
         return activity;
     }
 
     public static void Succeed(Activity? activity)
     {
         activity?.SetTag(OutcomeTag, Succeeded);
+    }
+
+    /// <summary>Ends the span of a send whose handler returned. The outermost send's span stays
+    /// open until its COMMIT settles, so a commit that fails is recorded on it; any other span
+    /// ends here.</summary>
+    public static void Close(Activity? activity)
+    {
+        if (activity is null)
+        {
+            return;
+        }
+
+        // A watched span is ended by the COMMIT's settling, not here.
+        if (activity.GetCustomProperty(WatchedKey) is not true)
+        {
+            activity.Dispose();
+        }
     }
 
     public static void Fail(Activity? activity, Exception exception, CancellationToken cancellationToken)
@@ -104,9 +140,11 @@ public static class MessageSpan
             return;
         }
 
+        // A problem of the system's own (a 5xx: an outage, a wiring bug) is a failure, not the
+        // user's refusal.
         var refusal = exception as BusinessException;
 
-        activity.SetTag(OutcomeTag, refusal is null ? Failed : Refused);
+        activity.SetTag(OutcomeTag, refusal is null or { Status: >= 500 } ? Failed : Refused);
 
         if (refusal is not null)
         {

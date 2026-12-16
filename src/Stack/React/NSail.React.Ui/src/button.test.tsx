@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 // @vitest-environment happy-dom
 
-import { afterEach, describe, expect, it } from "vitest";
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BusinessError } from "@nsail/stack";
 import { NsButton } from "./button";
 import { clear, draw } from "./app.test-support";
 
@@ -55,5 +57,71 @@ describe("NsButton", () => {
 
     expect(button.querySelector(".MuiButton-startIcon")).toBeNull();
     expect(button.disabled).toBe(true);
+  });
+
+  describe("onPress", () => {
+    const refusal = new BusinessError({ code: "RequestFailed", title: "No se pudo", issues: [], status: 500 });
+
+    async function press(host: HTMLElement) {
+      await act(async () => {
+        host.querySelector("button")!.click();
+      });
+    }
+
+    it("is busy while it runs and refuses a second press", async () => {
+      let finish!: () => void;
+      const onPress = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+      const { host } = await draw(<NsButton text="Shop.Pay" onPress={onPress} />, { catalog });
+
+      await press(host);
+      expect(host.querySelector("button")!.getAttribute("aria-busy")).toBe("true");
+      host.querySelector("button")!.click();
+      expect(onPress).toHaveBeenCalledTimes(1);
+
+      await act(async () => finish());
+      expect(host.querySelector("button")!.getAttribute("aria-busy")).toBeNull();
+    });
+
+    it("draws a rejected act as its refusal under the button, with a retry", async () => {
+      const onPress = vi.fn(() => Promise.reject(refusal));
+      const { host } = await draw(<NsButton text="Shop.Pay" onPress={onPress} />, { catalog });
+
+      await press(host);
+
+      expect(host.querySelector("[role=alert]")).not.toBeNull();
+      expect(host.querySelector("button")!.disabled).toBe(false);
+
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>("[role=alert] button")!.click();
+      });
+      expect(onPress).toHaveBeenCalledTimes(2);
+    });
+
+    it("clears the refusal when the next try passes", async () => {
+      const onPress = vi.fn().mockRejectedValueOnce(refusal).mockResolvedValue(undefined);
+      const { host } = await draw(<NsButton text="Shop.Pay" onPress={onPress} />, { catalog });
+
+      await press(host);
+      await press(host);
+
+      expect(host.querySelector("[role=alert]")).toBeNull();
+    });
+
+    it("returns the focus to the act after it ran, and after its retry", async () => {
+      const onPress = vi.fn().mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
+      const { host } = await draw(<NsButton text="Shop.Pay" onPress={onPress} />, { catalog });
+      const act1 = host.querySelector("button")!;
+
+      act1.focus();
+      await press(host);
+      expect(document.activeElement).toBe(act1);
+
+      const retry = host.querySelector<HTMLButtonElement>("[role=alert] button")!;
+      retry.focus();
+      await act(async () => {
+        retry.click();
+      });
+      expect(document.activeElement).toBe(act1);
+    });
   });
 });

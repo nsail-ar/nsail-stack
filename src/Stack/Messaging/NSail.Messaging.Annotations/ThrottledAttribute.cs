@@ -37,7 +37,7 @@ public sealed class ThrottledAttribute : Attribute
     /// under its own name (no JsonPropertyName); NSG016 refuses any other.</summary>
     public string? Identity { get; init; }
 
-    /// <summary>How many sends one identity gets inside a minute, from every address together.
+    /// <summary>How many sends one identity gets inside a minute on one tenant, from every address together.
     /// Defaults to <see cref="PerMinute"/>; the per-address ceiling stays, so a shop's shared
     /// address is not penalized beyond it.</summary>
     public int IdentityPerMinute { get; init; }

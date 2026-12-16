@@ -292,12 +292,19 @@ public sealed class JobContext(
 
     // The project's preparation commands, run in a fresh checkout before a seat starts there. One that
     // fails is the machine's fault: the seat would start without what it prepares, on every story.
-    public async Task Prepare(string dir, IDictionary<string, string> env, TextWriter log)
+    // A seat writes the branch, so a relative `.sh`/`.ps1` command is read from `scriptsFrom` (main's checkout)
+    // when given (any other program runs as it is and reads the branch), and none runs with the harness's
+    // credential or as the harness user: a branch's files must not steer what holds more than the seat does.
+    public async Task Prepare(string dir, IDictionary<string, string> env, TextWriter log, CancellationToken ct = default, string? scriptsFrom = null)
     {
         var here = CommandEnv(dir, env);
-        foreach (var command in Options.Prepare)
+        here.Remove("GH_TOKEN");
+        foreach (var configured in Options.Prepare)
         {
-            var prepared = await Commands.Run(command, [], Options, dir, here, TimeSpan.FromMinutes(10), log);
+            var command = scriptsFrom is null || Path.IsPathRooted(configured.Run) || Path.GetExtension(configured.Run).ToLowerInvariant() is not (".sh" or ".ps1")
+                ? configured
+                : new CommandOptions { Run = Path.Combine(scriptsFrom, configured.Run), Args = configured.Args };
+            var prepared = await Commands.Run(command, [], Options, dir, here, TimeSpan.FromMinutes(10), log, ct, runAs: Options.RunCodeAs);
             if (prepared.Failure() is { } failure)
             {
                 await log.WriteLineAsync($"prepare {command} failed ({failure})");
@@ -317,6 +324,13 @@ public sealed class JobContext(
         var prefix = driver + ":";
         var label = labels.FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
         return label is null ? fallback : label[prefix.Length..];
+    }
+
+    // A seat's words stamped with its signature by the harness when the text lacks it: the dossier
+    // fences a reading seat's post by that signature, so it cannot hang on what the seat typed.
+    public static string Stamped(string text, AgentOptions seat)
+    {
+        return seat.Signature.Length == 0 || text.Contains(seat.Signature, StringComparison.Ordinal) ? text : Signed(text, seat);
     }
 
     // A seat's words, signed as it.

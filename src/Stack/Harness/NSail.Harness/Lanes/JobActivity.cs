@@ -15,8 +15,12 @@ public static class JobActivity
 {
     public const int LineCap = 200;
 
-    // Only the log's end is read: a dev log runs to megabytes and the status page refreshes often.
-    const int Window = 1 << 20;
+    // Only the log's end is read: a dev log runs to megabytes and the status page and a job's page
+    // refresh often.
+    const int WindowBytes = 1 << 20;
+
+    // What a job's page and its /log read at most from the end of its log, however many lines are asked for.
+    const int MaxReadBytes = 32 << 20;
 
     // The job's kind of work: an agent's (dev, analyze, review, QA — a QA script drives an agent and
     // its stream lands in the same log), a build's (a gate), or another.
@@ -71,18 +75,56 @@ public static class JobActivity
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             // The open handle's time: a directory entry can lag behind a file still held for writing.
             var wrote = new DateTimeOffset(File.GetLastWriteTimeUtc(stream.SafeFileHandle), TimeSpan.Zero);
-            var skip = Math.Max(0, stream.Length - Window);
-            stream.Seek(skip, SeekOrigin.Begin);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            var lines = reader.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-            // A window that starts mid-line drops that line's broken head.
-            if (skip > 0 && lines.Count > 0) lines.RemoveAt(0);
-            return (lines, wrote);
+            return (Window(stream).Select(l => l.TrimEnd('\r')).ToList(), wrote);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return (null, null);
         }
+    }
+
+    // The log's last `lines` lines as text, read backwards from its end until they are found or
+    // MaxReadBytes is read, whatever the file's size. A log cut by the cap says so on its first line.
+    public static string LastLines(string path, int lines)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var end = stream.Length;
+        var start = end;
+        var newlines = 0;
+        var chunks = new List<byte[]>();
+        while (start > 0 && newlines <= lines && end - start < MaxReadBytes)
+        {
+            var size = (int)Math.Min(WindowBytes, start);
+            start -= size;
+            stream.Seek(start, SeekOrigin.Begin);
+            var chunk = new byte[size];
+            stream.ReadExactly(chunk);
+            newlines += chunk.AsSpan().Count((byte)'\n');
+            chunks.Add(chunk);
+        }
+        var all = new byte[end - start];
+        var at = all.Length;
+        foreach (var chunk in chunks)
+        {
+            at -= chunk.Length;
+            Buffer.BlockCopy(chunk, 0, all, at, chunk.Length);
+        }
+        var parts = Encoding.UTF8.GetString(all).Split('\n').ToList();
+        // A read that starts mid-line drops that line's broken head, unless it is all there is.
+        if (start > 0 && parts.Count > 1) parts.RemoveAt(0);
+        var text = string.Join('\n', parts.TakeLast(lines));
+        return start > 0 && parts.Count < lines ? $"[the log is cut: only its last {MaxReadBytes >> 20} MB is read]\n{text}" : text;
+    }
+
+    static List<string> Window(FileStream stream)
+    {
+        var skip = Math.Max(0, stream.Length - WindowBytes);
+        stream.Seek(skip, SeekOrigin.Begin);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var lines = reader.ReadToEnd().Split('\n').ToList();
+        // A window that starts mid-line drops that line's broken head.
+        if (skip > 0 && lines.Count > 0) lines.RemoveAt(0);
+        return lines;
     }
 
     // The last text block of an assistant event in a stream-json log, its first line cut to LineCap.

@@ -51,10 +51,27 @@ export function display(strings: Strings, field: Field, value: unknown, options?
 function decimal(language: string, text: string, useGrouping: boolean | undefined): string {
   const negative = text.startsWith("-");
   const [whole, fraction] = (negative ? text.slice(1) : text).split(".");
-  const parts = new Intl.NumberFormat(language).formatToParts(-0.5);
-  const point = parts.find((part) => part.type === "decimal")?.value ?? ".";
-  const minus = parts.find((part) => part.type === "minusSign")?.value ?? "-";
-  const grouped = BigInt(whole === "" ? "0" : whole).toLocaleString(language, { useGrouping });
+  const { formatter, point, minus } = decimalFormat(language, useGrouping);
+  const grouped = formatter.format(BigInt(whole === "" ? "0" : whole));
 
   return `${negative ? minus : ""}${grouped}${fraction ? `${point}${fraction}` : ""}`;
+}
+
+const decimalFormats = new Map<string, { formatter: Intl.NumberFormat; point: string; minus: string }>();
+
+function decimalFormat(language: string, useGrouping: boolean | undefined) {
+  const key = `${language}|${useGrouping}`;
+  let entry = decimalFormats.get(key);
+
+  if (!entry) {
+    const parts = new Intl.NumberFormat(language).formatToParts(-0.5);
+    entry = {
+      formatter: new Intl.NumberFormat(language, { useGrouping }),
+      point: parts.find((part) => part.type === "decimal")?.value ?? ".",
+      minus: parts.find((part) => part.type === "minusSign")?.value ?? "-",
+    };
+    decimalFormats.set(key, entry);
+  }
+
+  return entry;
 }

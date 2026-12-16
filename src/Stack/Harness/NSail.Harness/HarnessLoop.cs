@@ -1664,6 +1664,7 @@ public sealed class HarnessLoop(
         catch (WorkspaceFault e)
         {
             machine = true;
+            if (e.HoldsSlot) workspace.Hold(running.Slot);
             outcome = $"machine fault — {e.Step}";
             var key = WorkerKey(running.Item) ?? BackoffKey(running.Item);
             if (!Holds(key))
@@ -1738,18 +1739,33 @@ public sealed class HarnessLoop(
             _handStopped.TryRemove(running.Id, out _);
         }
         var ending = provider ? ProviderResult : stopped ? StoppedResult : shared ? SharedResult : machine ? MachineResult : ended is null ? "broke" : ended.Quiet ? "quiet" : ended.Failed ? "failed" : "ok";
-        metrics.JobEnded(running.Item.Kind.ToString().ToLowerInvariant(), ending is "broke" or ProviderResult or StoppedResult or SharedResult or MachineResult ? ending : "ok", jobs.RepoOf(running.Item).Name);
-        TimeSpan? waited = _waited.TryRemove(running.Id, out var wait) ? wait : null;
-        await Quietly(() =>
+        // A failure recording the end is logged, never left to fault the task: the history is written whatever the metrics did, and it holds the job ended in memory even when its file write fails.
+        try
         {
-            // A provider's outage, the host's stop, the harness's pause or the machine's fault is not the crew's work, as the quota wall is not.
-            if (!provider && !stopped && !shared && !machine) stats.Ended(running.Item.Kind, story, running.Started, DateTimeOffset.UtcNow, waited, ended);
-            // A review that read its PR clean lands it (ReviewJob.Land): the story's PR merged.
-            if (running.Item is { Kind: WorkKind.Review, Pr: { } pr } && ended?.Event == "Clean") stats.Merged(pr, story, DateTimeOffset.UtcNow);
-            return Task.CompletedTask;
-        }, "stats");
-        history.Record(new JobRecord(running.Id, running.Item.ToString(), story, running.Started, DateTimeOffset.UtcNow, outcome, running.LogPath, ending, jobs.TookSeat(running.LogPath)));
-        log.LogInformation("✓ {Item} [{Id}]: {Outcome}", running.Item, running.Id, outcome);
+            metrics.JobEnded(running.Item.Kind.ToString().ToLowerInvariant(), ending is "broke" or ProviderResult or StoppedResult or SharedResult or MachineResult ? ending : "ok", jobs.RepoOf(running.Item).Name);
+            TimeSpan? waited = _waited.TryRemove(running.Id, out var wait) ? wait : null;
+            await Quietly(() =>
+            {
+                // A provider's outage, the host's stop, the harness's pause or the machine's fault is not the crew's work, as the quota wall is not.
+                if (!provider && !stopped && !shared && !machine) stats.Ended(running.Item.Kind, story, running.Started, DateTimeOffset.UtcNow, waited, ended);
+                // A review that read its PR clean lands it (ReviewJob.Land): the story's PR merged.
+                if (running.Item is { Kind: WorkKind.Review, Pr: { } pr } && ended?.Event == "Clean") stats.Merged(pr, story, DateTimeOffset.UtcNow);
+                return Task.CompletedTask;
+            }, "stats");
+        }
+        catch (Exception e)
+        {
+            log.LogError(e, "{Item} [{Id}]: its metrics failed", running.Item, running.Id);
+        }
+        try
+        {
+            history.Record(new JobRecord(running.Id, running.Item.ToString(), story, running.Started, DateTimeOffset.UtcNow, outcome, running.LogPath, ending, jobs.TookSeat(running.LogPath)));
+            log.LogInformation("✓ {Item} [{Id}]: {Outcome}", running.Item, running.Id, outcome);
+        }
+        catch (Exception e)
+        {
+            log.LogError(e, "{Item} [{Id}]: recording its end failed", running.Item, running.Id);
+        }
         StopIfDrained();
         Wake();
     }

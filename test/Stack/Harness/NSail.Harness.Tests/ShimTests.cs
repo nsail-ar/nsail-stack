@@ -79,7 +79,18 @@ public sealed class ShimTests : IDisposable
         for (var i = 0; i < 3; i++) held.Add(await Leases.Acquire($"other-{i}", 1, CancellationToken.None));
 
         var run = Shim("run", "--project", "src/Apps/Market/NSail.Market.Web");
-        await Task.Delay(TimeSpan.FromSeconds(2));
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (Leases.Waiting < 1)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the run never queued for a turn");
+            if (run.IsFaulted)
+            {
+                await run;
+            }
+
+            Assert.False(run.IsCompleted, "the run ended without waiting for a turn");
+            await Task.Delay(20);
+        }
 
         Assert.DoesNotContain(Said(), l => l.StartsWith("dotnet", StringComparison.Ordinal));
         Assert.Equal(1, Leases.Waiting);

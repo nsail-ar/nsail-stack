@@ -70,4 +70,35 @@ public sealed class KeyProtectorTests
         Assert.ThrowsAny<CryptographicException>(() => new KeyProtector("k").Unprotect("v2.AAAA"));
         Assert.ThrowsAny<CryptographicException>(() => new KeyProtector("k").Unprotect("AAAA"));
     }
+
+    [Fact]
+    public void A_value_sealed_for_a_purpose_opens_under_it_only()
+    {
+        var protector = new KeyProtector("k");
+        var sealedValue = protector.Protect("secret", "Storage.SecretKey");
+
+        Assert.StartsWith("v3.", sealedValue);
+        Assert.Equal("secret", protector.Unprotect(sealedValue, "Storage.SecretKey"));
+        Assert.ThrowsAny<CryptographicException>(() => protector.Unprotect(sealedValue, "Mail.Password"));
+        Assert.ThrowsAny<CryptographicException>(() => protector.Unprotect(sealedValue));
+    }
+
+    [Fact]
+    public void A_purpose_bound_value_relabelled_as_purposeless_throws()
+    {
+        var protector = new KeyProtector("k");
+        var sealedValue = protector.Protect("secret", "Storage.SecretKey");
+
+        Assert.ThrowsAny<CryptographicException>(() => protector.Unprotect("v2." + sealedValue[3..]));
+        Assert.ThrowsAny<CryptographicException>(() => protector.Unprotect("v2." + sealedValue[3..], "Storage.SecretKey"));
+    }
+
+    [Fact]
+    public void A_value_sealed_with_no_purpose_opens_under_one()
+    {
+        var protector = new KeyProtector("k");
+
+        Assert.Equal("secret", protector.Unprotect(protector.Protect("secret"), "Storage.SecretKey"));
+        Assert.Equal("secret", protector.Unprotect(LegacyProtect("k", "secret"), "Storage.SecretKey"));
+    }
 }
