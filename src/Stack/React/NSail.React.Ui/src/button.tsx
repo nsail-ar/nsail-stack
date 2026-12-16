@@ -3,7 +3,7 @@
 
 import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from "react";
 import Button from "@mui/material/Button";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { problemOf, useStrings, type Problem } from "@nsail/stack";
 import { faces } from "./faces";
 import { NsProblem } from "./problem";
@@ -26,12 +26,26 @@ export function NsButton({ text, variant = "default", busy = false, icon, type =
   const [pressing, setPressing] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const working = busy || pressing;
+  const box = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+
+  // A disabled button, or a retry that unmounts, drops the focus on the body: it returns to the act once it can take it.
+  useEffect(() => {
+    if (!pressing && restoreFocus.current) {
+      restoreFocus.current = false;
+      if (!document.activeElement || document.activeElement === document.body) {
+        button.current?.focus();
+      }
+    }
+  }, [pressing]);
 
   async function run() {
     if (!onPress || pressing) {
       return;
     }
 
+    restoreFocus.current = !!box.current?.contains(document.activeElement);
     setPressing(true);
     setProblem(null);
 
@@ -50,20 +64,20 @@ export function NsButton({ text, variant = "default", busy = false, icon, type =
   }
 
   // At the start, the progress sits beside the word in the icon's slot; centred, the vendor hides the word under it.
-  const button = (
-    <Button {...rest} {...faces[variant]} type={type} onClick={onPress || onClick ? press : undefined} disabled={disabled || working} loading={working || undefined} loadingPosition="start" startIcon={working ? undefined : icon} aria-busy={working || undefined}>
+  const drawn = (
+    <Button {...rest} ref={button} {...faces[variant]} type={type} onClick={onPress || onClick ? press : undefined} disabled={disabled || working} loading={working || undefined} loadingPosition="start" startIcon={working ? undefined : icon} aria-busy={working || undefined}>
       {strings.translate(text)}
     </Button>
   );
 
   if (!onPress) {
-    return button;
+    return drawn;
   }
 
-  // One wrapper whether or not a refusal shows, so the button is never remounted and keeps the focus when one appears.
+  // One wrapper whether or not a refusal shows, so the button is never remounted.
   return (
-    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
-      {button}
+    <span ref={box} style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+      {drawn}
       {problem && <NsProblem problem={problem} retry={() => void run()} />}
     </span>
   );

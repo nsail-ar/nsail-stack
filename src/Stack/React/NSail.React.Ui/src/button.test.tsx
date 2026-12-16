@@ -106,5 +106,22 @@ describe("NsButton", () => {
 
       expect(host.querySelector("[role=alert]")).toBeNull();
     });
+
+    it("returns the focus to the act after it ran, and after its retry", async () => {
+      const onPress = vi.fn().mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
+      const { host } = await draw(<NsButton text="Shop.Pay" onPress={onPress} />, { catalog });
+      const act1 = host.querySelector("button")!;
+
+      act1.focus();
+      await press(host);
+      expect(document.activeElement).toBe(act1);
+
+      const retry = host.querySelector<HTMLButtonElement>("[role=alert] button")!;
+      retry.focus();
+      await act(async () => {
+        retry.click();
+      });
+      expect(document.activeElement).toBe(act1);
+    });
   });
 });
