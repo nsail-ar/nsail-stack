@@ -179,7 +179,7 @@ anything leaves, with `MessageValidator`'s own codes, sources and arguments — 
 sentence under a field is the same whether the browser or the server refused it. A failure
 is always a `BusinessError` carrying a `Problem`: the server's own when it sent one,
 `RequestFailed` with `NetworkProblem`'s issue codes when it did not. A request is abandoned after
-`SendOptions.timeout` (30 s by default; `0` abandons at once, it is not "no limit"), combined with the
+`SendOptions.timeout` (30 s by default; `0` abandons at once, `Infinity` is no limit), combined with the
 caller's `signal`, whose abort stays an `AbortError`.
 
 | Piece | Package | Does |

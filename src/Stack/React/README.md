@@ -93,7 +93,7 @@ without it only when the pattern has no `\p{}`, `\P{}` or `\u{}`.
 collections), body and headers as the C# `HttpSender` does, refuses an invalid request before it
 leaves, and throws a `BusinessError` carrying a `Problem` on any failure. Every send leaves
 `credentials` at `same-origin`: the session is the host's HttpOnly cookie, never a token the client
-holds. A send that has not answered in `timeout` ms (30 s unset) fails as a request that failed (`0` abandons at once, it is not "no limit"); the caller's `signal` still aborts it as an `AbortError`.
+holds. A send that has not answered in `timeout` ms (30 s unset) fails as a request that failed (`0` abandons at once; `Infinity` is no limit); the caller's `signal` still aborts it as an `AbortError`.
 
 **`NsApp`** props: `mediator`, `language`, `strings?` (loader of the app's catalog, merged over
 the Stack's own sentences; the app's keys win), `session?` (the Sdk message that answers

@@ -63,8 +63,10 @@ export class Mediator {
 
     let response: Response;
     const limit = new AbortController();
-    const timer = setTimeout(() => limit.abort(), options.timeout ?? defaultSendTimeout);
-    const signal = options.signal ? any([options.signal, limit.signal]) : limit.signal;
+    const wait = options.timeout ?? defaultSendTimeout;
+    // A non-finite timeout is no limit: setTimeout would truncate it to zero.
+    const timer = Number.isFinite(wait) ? setTimeout(() => limit.abort(), wait) : undefined;
+    const [signal, release] = options.signal ? any([options.signal, limit.signal]) : [limit.signal, () => {}];
 
     try {
       response = await this.#fetch(this.url(message, request), {
@@ -78,6 +80,7 @@ export class Mediator {
       });
     } catch (error) {
       clearTimeout(timer);
+      release();
 
       if (options.signal?.aborted && error instanceof DOMException && error.name === "AbortError") {
         throw error;
@@ -98,6 +101,7 @@ export class Mediator {
       throw new BusinessError(requestFailed(response.status, "DeserializationFailed"));
     } finally {
       clearTimeout(timer);
+      release();
     }
 
     if (!response.ok) {
@@ -237,9 +241,11 @@ export class Mediator {
   }
 }
 
-// AbortSignal.any is not in every browser the clients run on.
-function any(signals: AbortSignal[]): AbortSignal {
+// AbortSignal.any is not in every browser the clients run on. `release` drops the listeners left
+// on the caller's signal, which a reused controller would otherwise accumulate one per send.
+function any(signals: AbortSignal[]): [AbortSignal, () => void] {
   const combined = new AbortController();
+  const listeners: [AbortSignal, () => void][] = [];
 
   for (const signal of signals) {
     if (signal.aborted) {
@@ -247,8 +253,11 @@ function any(signals: AbortSignal[]): AbortSignal {
       break;
     }
 
-    signal.addEventListener("abort", () => combined.abort(signal.reason), { once: true, signal: combined.signal });
+    const listener = () => combined.abort(signal.reason);
+
+    signal.addEventListener("abort", listener, { once: true });
+    listeners.push([signal, listener]);
   }
 
-  return combined.signal;
+  return [combined.signal, () => listeners.forEach(([signal, listener]) => signal.removeEventListener("abort", listener))];
 }
