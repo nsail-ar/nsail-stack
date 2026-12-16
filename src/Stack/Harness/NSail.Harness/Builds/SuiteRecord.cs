@@ -67,9 +67,20 @@ public static class SuiteRecords
     {
         var folder = Folder(workRoot, repo);
         if (!Directory.Exists(folder)) return [];
-        return Directory.EnumerateFiles(folder, "*.json").Order(StringComparer.Ordinal)
-            .Select(f => JsonSerializer.Deserialize<SuiteRecord>(File.ReadAllText(f), Json)!)
-            .ToList();
+        return Directory.EnumerateFiles(folder, "*.json").Order(StringComparer.Ordinal).Select(Read).OfType<SuiteRecord>().ToList();
+    }
+
+    // A record another version of the Harness wrote in another shape is no record: the next cut writes it again.
+    static SuiteRecord? Read(string file)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<SuiteRecord>(File.ReadAllText(file), Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     // The classes a suite's own run wrote, as `{ "classes": { name: { "seconds", "projects" } } }`.
