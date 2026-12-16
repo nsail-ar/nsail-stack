@@ -387,7 +387,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         {
             var suitePath = record.Suite!.Replace('\\', '/');
             if (suitePath.StartsWith("./", StringComparison.Ordinal)) suitePath = suitePath[2..];
-            if (!projects.Any(p => p.Equals(suitePath, StringComparison.OrdinalIgnoreCase) || p.StartsWith(suitePath.TrimEnd('/') + '/', StringComparison.OrdinalIgnoreCase))) continue;
+            if (!projects.Contains(suitePath, StringComparer.OrdinalIgnoreCase)) continue;
             var selection = SuiteRecords.Select(record, name => named[name].Any(Reaches), changed, file => File.Exists(Path.Combine(dir, file)) ? File.ReadAllText(Path.Combine(dir, file)) : null);
             if (selection is null)
             {

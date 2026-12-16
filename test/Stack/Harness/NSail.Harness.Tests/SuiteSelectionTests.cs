@@ -165,4 +165,21 @@ public class SuiteSelectionTests
             File.Delete(file);
         }
     }
+
+    [Fact]
+    public void ARecordThatDoesNotReadIsNoRecord()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var folder = SuiteRecords.Folder(root, "org/repo");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "old.json"), "{ \"shape\": [");
+            Assert.Empty(SuiteRecords.Load(root, "org/repo"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
