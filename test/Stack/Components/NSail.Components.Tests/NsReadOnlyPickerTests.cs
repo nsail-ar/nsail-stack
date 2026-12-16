@@ -65,4 +65,30 @@ public sealed class NsReadOnlyPickerTests : BunitContext, IAsyncLifetime
         Assert.NotEmpty(writable.FindAll(".mud-input-adornment"));
         Assert.Empty(locked.FindAll(".mud-input-adornment"));
     }
+
+    [Fact]
+    public void AColorDrawsItsPaletteOnlyWhenWritable()
+    {
+        var writable = Render<NsColorField>();
+        var locked = Render<NsColorField>(p => p.Add(x => x.ReadOnly, true));
+
+        Assert.NotEmpty(writable.FindAll(".mud-input-adornment"));
+        Assert.Empty(locked.FindAll(".mud-input-adornment"));
+    }
+
+    [Fact]
+    public void TheStylesheetKeepsAReadOnlyFieldAtRestOnFocus()
+    {
+        var css = HouseStylesheet.Read();
+        const string mark = ":has(:is(input, textarea)[aria-readonly=\"true\"]):focus-within";
+
+        Assert.Contains(".mud-input.mud-input-outlined" + mark + " > .mud-input-outlined-border", css);
+        Assert.Contains(".mud-input.mud-input-outlined" + mark + " .mud-shrink > .mud-input-outlined-border", css);
+        Assert.Contains(".mud-input" + mark + " ~ label.mud-input-label.mud-input-label-inputcontrol", css);
+
+        var rule = css[css.IndexOf(".mud-input.mud-input-outlined" + mark + " > .mud-input-outlined-border", StringComparison.Ordinal)..];
+        rule = rule[..rule.IndexOf('}')];
+        Assert.Contains("border-color: var(--mud-palette-lines-inputs);", rule);
+        Assert.Contains("border-width: 1px;", rule);
+    }
 }

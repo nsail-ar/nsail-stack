@@ -328,9 +328,10 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   type ([settings.md](settings.md), *A secret is write-only*) and a save that reads a blank field
   as "unchanged" (Storage: unless the target moved).
 - **A read-only picker reads as read-only.** `NsSelect`, `NsMultiSelect`, `NsDateField`, `NsTimeField`,
-  `NsDateTimeField` and `NsAutocomplete` draw no end adornment (arrow, calendar, clock) when the field
-  is `ReadOnly` or under an `NsForm ReadOnly`, and focus does not light the border or the label
+  `NsDateTimeField`, `NsColorField` and `NsAutocomplete` draw no vendor end adornment (arrow, calendar,
+  clock, palette) when the field is `ReadOnly` or under an `NsForm ReadOnly`, and focus does not light the border or the label
   (`ns-mud.css`, off the field's `aria-readonly`): a mark that opens nothing invites a click that does nothing.
+  A `Lazy` lookup's passive glyph is not the vendor's adornment and stays (see the glyph rule below).
 - **`NsPasswordField` draws an eye that reveals what is typed.** A pasted secret is long and a box of
   dots cannot be checked before it is saved, so every password box carries an end button that
   flips it between password and text (`Components.NsPasswordField.Show` / `.Hide` as its label).
