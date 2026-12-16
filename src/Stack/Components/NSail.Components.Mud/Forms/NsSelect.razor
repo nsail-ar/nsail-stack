@@ -37,6 +37,7 @@
            Required="IsRequired"
            Disabled="IsDisabled"
            ReadOnly="IsReadOnly"
+           Adornment="@(IsReadOnly ? Adornment.None : Adornment.End)"
            Clearable="Clearable"
            Variant="Variant.Outlined"
            Margin="Margin.Dense"

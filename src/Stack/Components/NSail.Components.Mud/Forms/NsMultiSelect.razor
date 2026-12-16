@@ -17,6 +17,7 @@
            Required="IsRequired"
            Disabled="IsDisabled"
            ReadOnly="IsReadOnly"
+           Adornment="@(IsReadOnly ? Adornment.None : Adornment.End)"
            Variant="Variant.Outlined" Margin="Margin.Dense"
            Error="@HasError()" ErrorText="@GetErrorText()"
            UserAttributes="InputAttributes">

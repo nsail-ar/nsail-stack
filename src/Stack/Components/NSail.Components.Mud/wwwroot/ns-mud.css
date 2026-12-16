@@ -2339,6 +2339,23 @@
     border-color: var(--ns-accent-ink, var(--mud-palette-text-primary));
 }
 
+/* A read-only field takes no typing, so focus does not light it: the border and the label stay
+   at rest (the field's own aria-readonly mark, which the vendor's `readonly` attribute cannot
+   stand for on a select). */
+.mud-input.mud-input-outlined:has(:is(input, textarea)[aria-readonly="true"]):focus-within > .mud-input-outlined-border,
+.mud-input.mud-input-outlined:has(:is(input, textarea)[aria-readonly="true"]):focus-within .mud-shrink > .mud-input-outlined-border {
+    border-color: var(--mud-palette-lines-inputs);
+    border-width: 1px;
+}
+
+.mud-input:has(:is(input, textarea)[aria-readonly="true"]):focus-within ~ label.mud-input-label.mud-input-label-inputcontrol {
+    color: var(--mud-palette-text-secondary);
+}
+
+.mud-input:has(:is(input, textarea)[aria-readonly="true"]) {
+    cursor: default;
+}
+
 /* Every place MudBlazor paints Color.Primary as TEXT rather than a fill — a text button
    (the confirm dialog's destructive answer among them), and the Color.Primary icon/label
    utility class kits and apps reach for directly. Both are the vendor's own classes, read
