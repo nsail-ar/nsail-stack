@@ -2,12 +2,10 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 import type { ReactNode } from "react";
-import Alert from "@mui/material/Alert";
-import AlertTitle from "@mui/material/AlertTitle";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
-import { isRetryable, useStrings, type Load } from "@nsail/stack";
-import { NsButton } from "./button";
+import { useStrings, type Load } from "@nsail/stack";
+import { NsProblem } from "./problem";
 
 export interface NsLoadProps<T> {
   load: Load<T>;
@@ -21,18 +19,7 @@ export function NsLoad<T>({ load, children }: NsLoadProps<T>) {
   const strings = useStrings();
 
   if (load.state === "failed") {
-    return (
-      <Alert
-        severity="error"
-        role="alert"
-        action={isRetryable(load.problem) ? <NsButton text="Common.Retry" variant="quiet" onClick={load.reload} /> : undefined}
-      >
-        <AlertTitle>{strings.problem(load.problem)}</AlertTitle>
-        {load.problem.issues.map((issue, index) => (
-          <div key={index}>{strings.issue(issue)}</div>
-        ))}
-      </Alert>
-    );
+    return <NsProblem problem={load.problem} retry={load.reload} />;
   }
 
   if (load.data === undefined) {

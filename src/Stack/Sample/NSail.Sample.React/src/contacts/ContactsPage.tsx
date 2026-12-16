@@ -53,7 +53,7 @@ export function ContactsPage() {
               columns={["name", "kind", "email", "phone", "rating", "isFavorite", "updatedAt"]}
               empty="Sample.ContactsPage.Empty"
               onRowClick={(row) => navigate(routes.contact.href({ id: row.id }))}
-              actions={(row) => <NsButton text="Actions.Delete" variant="quiet" onClick={() => void remove(row)} />}
+              actions={(row) => <NsButton text="Actions.Delete" variant="quiet" onPress={() => remove(row)} />}
             />
             <NsPager page={page} onPage={(pageIndex) => setFilter((current) => ({ ...current, pageIndex, knownTotal: page.totalCount }))} />
           </>
