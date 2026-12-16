@@ -40,7 +40,9 @@ namespace NSail.Harness.Jobs;
 // check's name, and its green — nothing ships to say so — closes that story once the head holds the
 // fix. A worker that Needs a check cuts where the check's newest verdict stands green, wherever main
 // has moved to since, and waits while there is none; a red fix's cut that green is no place for
-// asks for the check on main's head, and the loop runs it (HarnessLoop.AwaitedChecks).
+// asks for the check on main's head, and the loop runs it (HarnessLoop.AwaitedChecks). A red fix cut
+// on its release branch does not wait on the check's red: the branch was opened where the check stood
+// green and carries only the fixes its PRs' gates passed, so main's red judges code it does not ship.
 public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 {
     public WorkItem Item { get; } = item;
@@ -50,6 +52,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 
     // How many release branches of a product are kept; older ones are deleted when a new one opens.
     const int BranchesKept = 3;
+
+    // The check's red a red fix passed by for its release branch: said again if the fix goes on main's head.
+    string? _checkRed;
+
+    // The cut only waited: the round stays due.
+    bool _waited;
 
     // The repository the worker releases (WorkerOptions.Repository), its slots and its builder.
     IRepository Repo => ctx.StepOf(Item).Worker.Repository is { } named ? ctx.Repos.Of(named) : ctx.Repo;
@@ -91,8 +99,16 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         if (step.Worker.Needs is { } needs)
         {
             var said = StatusMark.Newest(await Repo.Statuses(ct: ct), Markers.SuiteContext(needs.ToLowerInvariant()));
-            if (said is not { Ok: true }) return new JobOutcome($"{needs}'s suite {(said is null ? "has no verdict yet" : $"is red at {said.Sha[..8]}")} — {p}'s cut waits for its green", Idle: true);
-            at = said.Sha;
+            if (said is not { Ok: true })
+            {
+                var waits = $"{needs}'s suite {(said is null ? "has no verdict yet" : $"is red at {said.Sha[..8]}")} — {p}'s cut waits for its green";
+                if (!await GoesOnBranch(p, step, dir)) return new JobOutcome(waits, Idle: true);
+                _checkRed = waits;
+            }
+            else
+            {
+                at = said.Sha;
+            }
         }
         // The claim keeps the fleet's other harnesses off the cut while this one works, renewed while
         // the job lives (a wait for a build turn has no bound); the cut mark, written once the cut
@@ -114,9 +130,16 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             throw;
         }
         await EndBeat(beat, beating);
-        await Repo.SetStatus(head, Markers.CutContext(p), "success", $"cut tried on {ctx.Options.Machine}", ct);
+        if (!_waited) await Repo.SetStatus(head, Markers.CutContext(p), "success", $"cut tried on {ctx.Options.Machine}", ct);
         await Repo.SetStatus(head, held, "success", $"cut let go on {ctx.Options.Machine}", ct);
         return outcome;
+    }
+
+    // Whether this cut is a red fix's that goes on the product's release branch (FixOnBranch).
+    async Task<bool> GoesOnBranch(string p, JobStep step, string dir)
+    {
+        var check = step.Worker.Workflow is null && !step.Worker.Ships;
+        return Item.Story is not null && HasSuite(step) && !check && step.Worker.Packages is null && (await Branches(p, dir)).Count > 0;
     }
 
     async Task Beat(string head, string held, CancellationToken ct)
@@ -158,6 +181,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         // A check presses nothing: no branch carries its fix, no paths make it worth running.
         var check = step.Worker.Workflow is null && !step.Worker.Ships;
         if (Item.Story is { } red && HasSuite(step) && !check && step.Worker.Packages is null && await FixOnBranch(p, product, red, dir, step, w, logPath, ct) is { } carried) return carried;
+        if (_checkRed is { } waits)
+        {
+            _waited = true;
+            await w.WriteLineAsync(waits);
+            return new JobOutcome(waits, Idle: true);
+        }
 
         // A red fix that goes the whole way runs where the check stands green. A green older than the
         // fix would judge a commit without it, and one the suite already went red on has nothing new
