@@ -16,6 +16,12 @@ public abstract class TenantMigrator
     /// migrate one thing and serve another. A scope with no tenant resolved does nothing. The
     /// token is the host's, never the triggering request's, as the bootstrap's is.</summary>
     public abstract Task MigrateCurrent(CancellationToken cancellationToken = default);
+
+    /// <summary>The same, for a database whose chain was already applied once: one a deploy has
+    /// moved ahead of is brought up to it, and one no request has migrated yet is left as it is.
+    /// The caller is work with no request behind it — a background pass provisions
+    /// nothing.</summary>
+    public abstract Task CatchUpCurrent(CancellationToken cancellationToken = default);
 }
 
 sealed class TenantMigrator<TDbContext> : TenantMigrator
@@ -51,6 +57,26 @@ sealed class TenantMigrator<TDbContext> : TenantMigrator
         }
 
         return _databases.FirstTouch(database, token => Apply(tenant, token), cancellationToken);
+    }
+
+    public override async Task CatchUpCurrent(CancellationToken cancellationToken = default)
+    {
+        if (_tenancy.Current is not { IsResolved: true, Database: { } database } tenant || _databases.Touched(database))
+        {
+            return;
+        }
+
+        // Asked outside the lock: a touch racing this one is waited for by the lock below once
+        // the history shows, and a database with none is not this caller's to start.
+        await using (var context = await _contexts.CreateDbContextAsync(cancellationToken))
+        {
+            if (!(await context.Database.GetAppliedMigrationsAsync(cancellationToken)).Any())
+            {
+                return;
+            }
+        }
+
+        await _databases.FirstTouch(database, token => Apply(tenant, token), cancellationToken);
     }
 
     async Task Apply(Tenant tenant, CancellationToken cancellationToken)
