@@ -685,14 +685,53 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
                 string[] args = filter is null ? [product] : [product, filter];
                 return await ctx.Run(command, args, dir, env, TimeSpan.FromMinutes(step.Minutes), w, ct, keep: GateJob.IsFailureLine, runsCode: true);
             }
-            if (step.Worker.Integration) return await Builder!.Integration(dir, filter, env, TimeSpan.FromMinutes(step.Minutes), w, ct, ctx.Options.RunCodeAs);
+            if (step.Worker.Integration)
+            {
+                var integration = await Builder!.Integration(dir, filter, env, TimeSpan.FromMinutes(step.Minutes), w, ct, ctx.Options.RunCodeAs);
+                if (filter is null) await Keep(dir, null, null, integration, w, ct);
+                return integration;
+            }
             var suite = step.Worker.Suite!.Replace("{Product}", product, StringComparison.Ordinal);
-            return await Builder!.Suite(dir, suite, filter, env, TimeSpan.FromMinutes(step.Minutes), w, ct, ctx.Options.RunCodeAs);
+            // The map lands beside the suite's build, which its account writes and its next run clears.
+            var map = Path.Combine(dir, Path.GetDirectoryName(suite) ?? "", "bin", "suite-map.json");
+            if (filter is null) env["HARNESS_SUITE_MAP"] = map;
+            var result = await Builder!.Suite(dir, suite, filter, env, TimeSpan.FromMinutes(step.Minutes), w, ct, ctx.Options.RunCodeAs);
+            if (filter is null) await Keep(dir, suite, map, result, w, ct);
+            return result;
         }
         finally
         {
             ctx.Leases.Release(lease.Id);
         }
+    }
+
+    // A whole run's record for the gates after it (SuiteRecord): its reds, and the map the suite wrote.
+    // A run that ended before its tests wrote nothing to judge by, and leaves the last record standing.
+    // A map the suite did not finish writing is no map: the last one stands.
+    async Task Keep(string dir, string? suite, string? map, ShellResult result, TextWriter w, CancellationToken ct)
+    {
+        var red = SuiteRecords.Reds(GateJob.FailureSet(result.Output, dir));
+        IReadOnlyDictionary<string, SuiteClass>? classes = null;
+        try
+        {
+            if (map is not null && File.Exists(map)) classes = SuiteRecords.ReadMap(map);
+        }
+        catch (JsonException e)
+        {
+            await w.WriteLineAsync($"the suite's map at {map} does not read ({e.Message}): the last one stands");
+        }
+        if (result.ExitCode != 0 && red.Count == 0 && classes is null) return;
+        var sha = (await Shell.Git(ct, dir, "rev-parse", "HEAD")).Trim();
+        var kept = SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name).FirstOrDefault(r => r.Worker == Item.Worker);
+        SuiteRecords.Save(ctx.Options.WorkRoot, Repo.Name, new SuiteRecord
+        {
+            Worker = Item.Worker!,
+            Suite = suite,
+            Sha = sha,
+            At = DateTimeOffset.UtcNow,
+            Red = red,
+            Classes = classes ?? kept?.Classes ?? new Dictionary<string, SuiteClass>(),
+        });
     }
 
     // The red story's fix on the newest release branch, merged there by its own PR or carried there

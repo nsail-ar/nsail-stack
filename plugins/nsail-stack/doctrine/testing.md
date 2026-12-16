@@ -8,14 +8,18 @@ What a test proves in NSail, and which layer owes it.
 
 Each layer proves one kind of truth. A test in the wrong layer proves nothing twice.
 
-**Where each layer runs.** The gate (a PR's, and main's) runs only what needs no database: the
+**Where each layer runs.** The gate (a PR's, and main's) runs what needs no database: the
 Stack unit tests, Shared/bUnit, the app tests that touch no Postgres and `Architecture.Tests`.
 Everything that runs against real Postgres (every test project on `NSail.Data.Testing`: the kit
 handler harnesses, the apps' web and scenario tests, the migration script sweep) runs on main with
 the browser suites at each release cut, twice a day, and a product is cut from the last commit
 where both are green. What is slow runs at the cut, and the cut runs often enough that a red
 points at half a day of commits; the gate stays the build and the fast tests. The gate still
-builds the integration projects a change touches, so a compile error stays the PR's. **A builder runs, before
+builds the integration projects a change touches, so a compile error stays the PR's; and where the
+product's Harness turns it on (`GateIntegration`, `GateSuiteMinutes`, `Parts`: the Harness README), a
+PR's gate also runs the integration projects of the kits and apps its change touches and the
+browser classes that open their screens — the map the cut leaves says which — with what the cut
+found red left out. Main's gate never does: the cut is its net. **A builder runs, before
 its push, the Postgres suites of the kits and apps its change touches**, as it runs the E2E of what
 it touched: the cut's run is the net, not the first time a new handler test runs. One red there
 holds every product's cut of that round, as a failed browser suite holds its own.
@@ -175,9 +179,10 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
     after** — *cerrar caja* and *cerrar caja con diferencia* are two paths, two tests, two
     paragraphs. **The test's name, the path's name and the `##` title of its guide paragraph
     are the same words**, so "which E2E does this change touch" is a grep and not a
-    judgement. The suites are out of the gate on purpose and run with the Postgres
-    suites, at the product's release cut (the layer map, *Where each layer runs*), so a
-    path's proof is the builder's own run before the push. This bounds nothing in ruling 7:
+    judgement. The suites run whole with the Postgres suites at the product's release cut, and a
+    PR's gate runs only the classes whose screens its change touches, where the product turns
+    that on (the layer map, *Where each layer runs*), so a path's proof is still the builder's
+    own run before the push. This bounds nothing in ruling 7:
     an outcome the product promises is a contract, and the anecdote it refuses is a second
     test of the same outcome. What it costs a story: the product's story template (a product page);
     the guide half: [ui/guide.md](ui/guide.md).

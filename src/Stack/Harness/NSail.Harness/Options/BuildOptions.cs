@@ -9,8 +9,8 @@ namespace NSail.Harness;
 // so runs Npm: build configuration, and what the Npm scripts judge. Tests: the test
 // projects the gate runs, by file name; TestFilter narrows them (the browser suites stay out).
 // Integration: the packages or projects whose reference makes a test project an integration one (it
-// needs what a gate does not bring up, a real database): the gate builds it and does not run it, and
-// a Release worker's integration suite runs every one of them. Empty: the gate runs them all.
+// needs a real database): the gate builds it and runs it only under GateIntegration, and a Release
+// worker's integration suite runs every one of them. Empty: the gate runs them all.
 // Owners: a folder (repository-relative) to the project that builds it, for files no project sits
 // above (a front end built by a host project): a change under the folder seeds that project.
 // Unbuilt: folders or globs whose changes build nothing, as Markdown does. Everything wins over both.
@@ -32,4 +32,21 @@ public sealed class BuildOptions
     // .NET build and before its tests (a repository that ships an npm workspace beside its solution): the
     // files they judge belong in Everything. Empty: npm is not run.
     public List<string> Npm { get; set; } = [];
+
+    // The gate also runs the affected integration test projects (it needs what they need: a worker
+    // whose When brings the database), the integration suite's own reds left out. Not when the whole
+    // solution is affected: the integration suite runs it all.
+    public bool GateIntegration { get; set; }
+
+    // The parts of the repository (folder patterns, as "src/Kits/*"; a part is named by the folder
+    // the pattern matches): the gate's integration projects and browser classes run for the parts a
+    // change touches — a test project of a touched part's name, a class that opened a page of one —
+    // rather than for everything that builds on them. Empty: for every project the change affects.
+    public List<string> Parts { get; set; } = [];
+
+    // The gate also runs the classes of each browser suite a change can break (SuiteRecords.Select),
+    // read off the map the suite's last whole run left, its reds left out, while the cut took no more
+    // than these minutes for them; past them, or with the whole solution affected, the cut runs them.
+    // Zero: the gate runs no browser suite.
+    public int GateSuiteMinutes { get; set; }
 }
