@@ -52,7 +52,7 @@
     /// <summary>Milliseconds to wait after the last keystroke before the value updates —
     /// keeps a reactive filter from querying on every character. 0 updates immediately.</summary>
     [Parameter]
-    public double Debounce { get; set; }
+    public double Debounce { get; set; } = 300;
 
     /// <summary>Whether this box searches the app's MAP — the drawer's own search over the menu
     /// entries — which is what makes it the box Ctrl+K lands in. Off everywhere else: "go
