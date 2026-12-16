@@ -10,7 +10,8 @@ discipline.
 
 | Package | What it is | Referenced by |
 |---|---|---|
-| `NSail.Telemetry` | `AddTelemetry`, `TelemetryOptions`, the message span and interceptor, the scrubbers, `IFailureLog` | `NSail.BaseServices.WebApi`; server hosts only, never a Wasm client |
+| `NSail.Telemetry` | `AddTelemetry`, `TelemetryOptions`, the message span and interceptor, the scrubbers, `IFailureLog`, the handler of the browser's error report | `NSail.BaseServices.WebApi`; server hosts only, never a Wasm client |
+| `NSail.Telemetry.Sdk` | `ReportBrowserErrors` and its generated client (`AddTelemetryHttpClients`) | `NSail.Telemetry` (the handler), `NSail.BaseServices.Wasm` (the sender) |
 
 ## Use it
 
@@ -82,6 +83,32 @@ was cancelled, which sets no Error status), `nsail.user`, and, by how it ended, 
 Problem's code) and `nsail.rule` on any problem, or `nsail.failure` (the exception type) on a crash.
 A problem of status 500 or more is `failed`, not `refused`. The outermost send's span stays open until
 the unit of work's COMMIT settles, and a failed COMMIT fails it. It never reads a message's members.
+
+**The browser's errors.** A server-side exporter sees nothing of what breaks in the page, so the
+browser reports its own through one message, `ReportBrowserErrors` (`POST api/telemetry/browser-errors`),
+and the host re-logs each error through the pipeline above. No registration is needed on either
+side: `AddTelemetry` registers the handler, the endpoint and an audience-less built-in policy
+(`Telemetry.Policies.BrowserErrors`), because the error splash and the sign-in page fail before a
+session exists; `AddHttpClients` on the Wasm builder registers the sender.
+
+- **Sources.** The WebAssembly client's `ILoggerProvider` takes every call at Error or above
+  and an `IErrorBoundaryLogger` takes what an `ErrorBoundary` catches (`BrowserErrorSource.Log`,
+  `Boundary`); `ns.js` forwards `error` and `unhandledrejection` (`Window`, `Promise`), so a
+  script failure reaches the same door from a circuit host too. A batch leaves after two seconds
+  (ten at most), is kept once on a failure and then dropped; the export's own HTTP failures are
+  never reported again.
+- **What travels.** The logger's category, the exception's type and its frames, the source and a
+  per-page-load session id. Never the message or the template, which are free to quote what was
+  typed: `LogScrubber` would cut them again at the exporter, and the browser does not send them.
+  The record's `exception.type` is the browser's own, through `IRemoteException`.
+- **Where it is attached.** The message's span carries `nsail.browser.page` (the address cut to its
+  route shape: query and fragment dropped, any segment that reads as a value becomes `{id}`),
+  `nsail.browser.session` and `nsail.browser.tenant`; the records join it by `traceId`.
+- **Ceilings.** `[Throttled(60)]` per address on the message, and `BrowserErrorBudget` per session
+  id: 60 errors a minute, past which the send is refused `TooManyRequests`. The browser's session id
+  is its own, minted per page load, so the ns.js reporter and the WebAssembly one count separately.
+  The distinct logger categories a browser may mint are capped (256, then `Browser.Other`): the
+  host's logger factory keeps every category for the life of the process.
 
 **Scrubbing.**
 

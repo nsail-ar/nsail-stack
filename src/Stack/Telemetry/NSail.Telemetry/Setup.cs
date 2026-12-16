@@ -8,8 +8,10 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NSail.Background;
 using NSail.Configuration;
+using NSail.Localization;
 using NSail.Messaging.Runtime.Pipelines;
 using NSail.Metadata;
+using NSail.Security;
 using OpenTelemetry;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
@@ -57,6 +59,21 @@ public static class Setup
         builder.Services.AddScoped(typeof(IInterceptor<>), typeof(TelemetryInterceptor<>));
         builder.Services.AddScoped(typeof(IInterceptor<,>), typeof(TelemetryInterceptor<,>));
 
+        // The browser's door. Its policy has no audience: the error splash and a failed sign-in
+        // both happen before there is a session to grant anything to.
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<BrowserErrorBudget>();
+        builder.Services.AddStringsFromAssembly();
+        builder.Services.AddBuiltInPolicy(new Policy
+        {
+            Name = "Telemetry.Policies.BrowserErrors",
+            Messages = ["Telemetry.Browser.ReportBrowserErrors"],
+        });
+        builder.Services.AddTelemetryServices();
+        builder.Services.AddTelemetryPermissions();
+        builder.Services.AddTelemetryEndpoints();
+        builder.Services.AddTelemetryInProcessClients();
+
         // The reader hangs off its own credential, not the exporter's: an install may post
         // telemetry to a store it is not allowed to query back, and a door that would have
         // read it finds no IFailureLog and says so in its own words.
@@ -84,7 +101,6 @@ public static class Setup
             return;
         }
 
-        builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddHostedService<ExporterWatch>();
 
         var resource = Describe(builder, options);

@@ -276,6 +276,30 @@ The live values are the operations ledger's (nsail-ops `providers/grafana.md`).
 Area `Optical`), `service.namespace` = `nsail`, `deployment.environment`, `nsail.tenant`
 (the `Tenant` setting, else the machine name).
 
+**The browser reports its own errors, through the same pipeline.** Nothing a person's browser
+meets (a render exception under the error splash, an interop throw, a script `error`, an
+`unhandledrejection`) reaches a server exporter on its own, so the user reads "Something went
+wrong" and the crew reads nothing. The page sends `ReportBrowserErrors`
+(`NSail.Telemetry.Sdk`, `[Http] api/telemetry/browser-errors`) and `NSail.Telemetry`'s handler
+re-logs each error under category `Browser.{category}`, so it leaves through `LogScrubber` like any
+line. The WebAssembly side is wired by `AddHttpClients` with no line of the product's: an
+`ILoggerProvider` at Error and above, an `IErrorBoundaryLogger`, and one batching queue, in
+`NSail.BaseServices.Wasm`; the circuit host's pages report through `ns.js`'s `error` and
+`unhandledrejection` listeners to the same door. Three rules keep it a telemetry door and not a
+second log:
+
+- **The browser sends the type and the frames, never the message or the template.** A message
+  quotes what the person typed; the exception's type is carried through `IRemoteException` so the
+  record reads as the browser's own. `nsail.browser.page` is the address cut to its route shape
+  (`BrowserPage.Shape`), because the address bar holds what the person was looking at.
+- **The door is public and says its ceilings.** A page fails before it has a session, so the
+  message is admitted by an audience-less built-in policy registered by `AddTelemetry`, and is
+  `[Throttled]` per address plus a per-session budget in the handler (`BrowserErrorBudget`).
+  `EndpointGateTests` derives its open doors from the registered built-in policies and keeps no list.
+- **Its own failure is not reported again.** The sender's HTTP categories are not exported by the
+  provider, and a batch that fails is kept once and then dropped; a client that cannot reach the
+  server has nowhere to say so.
+
 **No personal data reaches telemetry — ids, timings and codes only.** What counts as personal
 is not judged here: the column that holds one declares it, and the model carries the
 declaration to the schema (data.md § Provider). This is shape, not
@@ -584,7 +608,8 @@ builder.Services.AddPush(new Uri(builder.HostEnvironment.BaseAddress));  // the 
 builder.Services.AddOpticalWasm();     // app-specific
 ```
 
-Client hosts need HTTP client configuration for remote `Send` via `ISender`.
+Client hosts need HTTP client configuration for remote `Send` via `ISender`. `AddHttpClients` also
+registers the browser's error reporting (`AddBrowserTelemetry`; Telemetry, above).
 
 The push's transport is the host's own line, not a preset's: `NSail.BaseServices.Wasm`
 references no transport project, because one referenced there rides in every client's download
@@ -599,7 +624,10 @@ declared one does. The closure is closed, and held closed by a test rather than 
 `WasmDownloadClosureTests` (`NSail.BaseServices.Wasm.Tests`) names every project and package in
 it with the reason every Wasm client needs that one, and goes red the moment one more arrives.
 A reference only some clients need goes on the host or kit that needs it, composed from that
-host's own `Program.cs`; adding it here adds it to every client's download at once.
+host's own `Program.cs`; adding it here adds it to every client's download at once. The one
+exception ever made is `NSail.Telemetry.Sdk` (and the two annotation projects its message is written
+with): `AddHttpClients` reports the errors every client meets, because no client ships without
+telemetry (Telemetry, above).
 
 ---
 

@@ -14,6 +14,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\Messaging\NSail.Messaging.Http\NSail.Messaging.Http.csproj" />
+		<ProjectReference Include="..\..\Telemetry\NSail.Telemetry.Sdk\NSail.Telemetry.Sdk.csproj" />
 	</ItemGroup>
 
 </Project>
