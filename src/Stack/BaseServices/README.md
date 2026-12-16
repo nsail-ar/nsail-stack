@@ -11,7 +11,7 @@ adds its HTTP clients. Apps and kits compose on top of these calls, never around
 |---|---|---|
 | `NSail.BaseServices.WebApi` | `AddBaseWebApi` / `UseBaseWebApi`: the API host | Web host |
 | `NSail.BaseServices.WebApp` | `AddBaseWebApp` / `UseBaseWebApp` / `MapRazorApp<TApp>`: the Blazor host | Web host that renders Blazor |
-| `NSail.BaseServices.Wasm` | `AddHttpClients` for the WebAssembly builder | Wasm client |
+| `NSail.BaseServices.Wasm` | `AddHttpClients` for the WebAssembly builder, which also reports the browser's errors to the server's telemetry | Wasm client |
 
 `NSail.BaseServices` must not reference a kit or an app.
 
