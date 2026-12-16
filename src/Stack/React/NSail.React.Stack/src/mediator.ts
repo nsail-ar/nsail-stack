@@ -247,7 +247,7 @@ function any(signals: AbortSignal[]): AbortSignal {
       break;
     }
 
-    signal.addEventListener("abort", () => combined.abort(signal.reason), { once: true });
+    signal.addEventListener("abort", () => combined.abort(signal.reason), { once: true, signal: combined.signal });
   }
 
   return combined.signal;

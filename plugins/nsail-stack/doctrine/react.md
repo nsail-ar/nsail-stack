@@ -178,14 +178,16 @@ members as JSON, header members as headers), and refuses an invalid request **be
 anything leaves, with `MessageValidator`'s own codes, sources and arguments — so the
 sentence under a field is the same whether the browser or the server refused it. A failure
 is always a `BusinessError` carrying a `Problem`: the server's own when it sent one,
-`RequestFailed` with `NetworkProblem`'s issue codes when it did not.
+`RequestFailed` with `NetworkProblem`'s issue codes when it did not. A request is abandoned after
+`SendOptions.timeout` (30 s by default; `0` abandons at once, it is not "no limit"), combined with the
+caller's `signal`, whose abort stays an `AbortError`.
 
 | Piece | Package | Does |
 |---|---|---|
 | `NsApp` | ui | `StackProvider` plus the catalog read before the first paint (`useCatalog`) (a regional `language` such as `es-AR` uses its base language's Stack strings), the theme from `brand` in the scheme `dark` names (unset wears `brand.defaultDark`, and with that unset the device's, as `NsTheme` does; no `brand` is the Stack's own) and the one confirmation surface |
 | `Strings` | stack | `StringManager`'s resolution: a miss renders the key; `Problems.{Code}.{Source}` → `Problems.{Code}` → the message; the `entity` argument is a key, `at` an ISO instant shown in the reader's zone and `dates` ISO dates shown in the language's padded short date |
 | `useLoad` + `NsLoad` | stack + ui | A region owns its read (convert-to-nsload's contract): a spinner the first time, the last answer dimmed while it re-reads, a failure in place with a retry where a second try can pass (`isRetryable`) — never a toast |
-| `useSession` + `NsSignedIn` | stack + ui | Who is signed in, read once for the client from its session message; a region that draws its content only once the session is read and signed in, and the failure of the read, with its retry, when it failed; `Mediator.send` abandons a request after `SendOptions.timeout` (30 s by default), combined with the caller's `signal` (Sign-in, below) |
+| `useSession` + `NsSignedIn` | stack + ui | Who is signed in, read once for the client from its session message; a region that draws its content only once the session is read and signed in, and the failure of the read, with its retry, when it failed |
 | `useForm` + `NsForm` + `NsField` | stack + ui | A form over one message, one send at a time (a call while one is in flight returns `false`), `saved` only while nothing changed since the send, `reset` clearing it unless `keepSaved` marks the re-read of what was just sent: `NsField name="…"` picks its input from the member's kind, its label from the member's key, its bounds from the message; refusals are checked as the user types and the server's land under the field they name; anything no field can show is drawn above the fields; `onReload` is offered only for a `Conflict` |
 | `NsTable`, `NsPager`, `NsSearch`, `NsEnumSelect` | ui | A projection's rows with headers from keys and cells formatted by kind (`ungrouped` columns skip digit grouping), rows that open by click also open from the keyboard; a `DataPage`'s pager; a debounced search bound by its member; an enum pick whose options come from the descriptor |
 | `NsPage`, `NsButton`, `useConfirm` | ui | A titled page; a button whose `text` is a key, never a sentence, wearing an optional `icon` (a node the client brings) before its word, which the progress replaces while it is busy, and an async `onPress` that tracks its own busy, ignores a second press and draws a throw under the button as `NsLoad` draws a failed read — an act that sends never `try/finally`s or `void`s its send; one native `<dialog>` for confirmations, worn in the theme rather than MUI's `Dialog` so the focus trap stays the browser's (a second `confirm()` resolves the first `false`, as does an unmount), opening on the act it offers and on the way out when `danger` says the act destroys ([ui/forms.md](ui/forms.md), *Focus on open*) |
@@ -230,7 +232,7 @@ const mediator = new Mediator({ signIn: routes.signIn.href() });
   once for the whole client; `useSession()` answers it as a `Load`, and its `reload()` is how the
   client reports a sign-in or a sign-out it made. `NsSignedIn` draws its content only once the
   session is read and signed in — never while it is read, never from a read that failed — and
-  `anonymous` otherwise. A failed read draws its failure alert in place, with a retry where a
+  `anonymous` when nobody is signed in. A failed read draws its failure alert in place, with a retry where a
   second try can pass.
 - **The sign-in address** (`signIn`, on `Mediator`) is a route of the client's table, never a
   literal, and it is an address on the page's host: `location.assign` does not read the router's

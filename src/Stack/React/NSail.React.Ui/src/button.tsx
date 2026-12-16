@@ -57,10 +57,10 @@ export function NsButton({ text, variant = "default", busy = false, icon, type =
   );
 
   return problem ? (
-    <>
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
       {button}
       <NsProblem problem={problem} retry={onPress ? () => void run() : undefined} />
-    </>
+    </span>
   ) : (
     button
   );

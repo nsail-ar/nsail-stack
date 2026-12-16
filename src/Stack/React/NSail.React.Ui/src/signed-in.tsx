@@ -12,7 +12,8 @@ export interface NsSignedInProps {
 }
 
 /** A region that requires a session: its content is drawn only once the session is read and
- * signed in — never while it is being read, a read that failed is drawn as its failure, with a retry where a second try can pass. */
+ * signed in — never while it is being read, and never from a read that failed, which is drawn as
+ * its failure, with a retry where a second try can pass. */
 export function NsSignedIn({ anonymous, children }: NsSignedInProps) {
   const session = useSession();
 
