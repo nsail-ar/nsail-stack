@@ -56,11 +56,15 @@ export function NsButton({ text, variant = "default", busy = false, icon, type =
     </Button>
   );
 
-  // One wrapper in both states, so the button is never remounted and keeps the focus when a refusal appears.
+  if (!onPress) {
+    return button;
+  }
+
+  // One wrapper whether or not a refusal shows, so the button is never remounted and keeps the focus when one appears.
   return (
-    <span style={problem ? { display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 8 } : { display: "contents" }}>
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
       {button}
-      {problem && <NsProblem problem={problem} retry={onPress ? () => void run() : undefined} />}
+      {problem && <NsProblem problem={problem} retry={() => void run()} />}
     </span>
   );
 }
