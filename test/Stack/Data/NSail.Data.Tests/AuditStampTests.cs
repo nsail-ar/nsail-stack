@@ -81,7 +81,7 @@ public sealed class AuditStampTests : IAsyncLifetime
         var created = note.CreatedAt;
         var updated = note.UpdatedAt;
 
-        await Task.Delay(20);
+        WaitUntilAfter(updated);
 
         note.Text = "after";
         note.CreatedAt = DateTime.UtcNow.AddYears(-5);
@@ -113,7 +113,7 @@ public sealed class AuditStampTests : IAsyncLifetime
         var note = await db.Set<Note>().SingleAsync(n => n.Id == id);
         var updated = note.UpdatedAt;
 
-        await Task.Delay(20);
+        WaitUntilAfter(updated);
 
         note.Text = "same";
 
@@ -156,5 +156,12 @@ public sealed class AuditStampTests : IAsyncLifetime
         {
             modelBuilder.Entity<Note>();
         }
+    }
+
+    // The stamp reads the wall clock and the column keeps microseconds: wait for the clock to
+    // pass the stored stamp by a millisecond rather than for a guessed interval.
+    static void WaitUntilAfter(DateTime stamp)
+    {
+        Assert.True(SpinWait.SpinUntil(() => DateTime.UtcNow > stamp.AddMilliseconds(1), TimeSpan.FromSeconds(5)));
     }
 }

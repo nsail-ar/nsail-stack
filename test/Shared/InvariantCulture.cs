@@ -13,14 +13,41 @@ namespace NSail.Testing;
 // TZ; Windows ignores it, so a test there names its zone).
 internal static class InvariantCulture
 {
+    internal const string Zone = "America/Argentina/Buenos_Aires";
+
     [ModuleInitializer]
     internal static void Pin()
     {
-        Environment.SetEnvironmentVariable("TZ", "America/Argentina/Buenos_Aires");
+        Environment.SetEnvironmentVariable("TZ", Zone);
+        TimeZoneInfo.ClearCachedData();
 
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
         CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+    }
+}
+
+// Linked into every test assembly with the initializer, so a pin the host read past, or a
+// project that set another zone, turns red in the assembly it happened in.
+public class PinnedCultureAndZoneTests
+{
+    [Fact]
+    public void TheCultureIsInvariant()
+    {
+        Assert.Equal(CultureInfo.InvariantCulture, CultureInfo.DefaultThreadCurrentCulture);
+        Assert.Equal(CultureInfo.InvariantCulture, CultureInfo.DefaultThreadCurrentUICulture);
+        Assert.Equal(CultureInfo.InvariantCulture, CultureInfo.CurrentCulture);
+    }
+
+    [Fact]
+    public void TheZoneIsBuenosAires()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Assert.Equal(InvariantCulture.Zone, TimeZoneInfo.Local.Id);
     }
 }

@@ -101,8 +101,6 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
      a `WaitForAssertion` is cured; adding the await on top is the opposite mistake.
      `BunitSleepTests` refuses `Task.Delay`/`Thread.Sleep` in bUnit sources; its exemption list
      names each site with the reason no `HandWoundClock` or condition serves it.
-   - **Culture and zone are pinned.** Every test assembly links `test/Shared/InvariantCulture.cs`:
-     invariant culture, `TZ=America/Argentina/Buenos_Aires`. A test that needs another names it.
    - The bar is **`AwaitedActTests`** (enforced in the products' repository), not a grep and not a count: greps over-report so badly
      (hundreds of act sites, a handful of defects) that judging hits by hand is the recurring
      audit ruling 3 refuses. The test reads statements, so the awaited form spread over three
@@ -298,6 +296,11 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   before the test's constructor while `AddAuthorizationCore()` only ever `TryAdd`s, so the
   real services need a `RemoveAll` first or the placeholder wins and throws
   `MissingBunitAuthorizationException`.
+- **Culture and zone are pinned in every test assembly.** `Directory.Build.targets` links
+  `test/Shared/InvariantCulture.cs` into each project that references xunit: invariant culture,
+  `TZ=America/Argentina/Buenos_Aires` (POSIX hosts; Windows ignores `TZ`, so a test there names
+  its zone). The same file carries `PinnedCultureAndZoneTests`, so an assembly where the pin did
+  not take fails in that assembly. A test that needs another culture or zone names it.
 - **The bUnit suites flake on shared CI runners, a different test each run.** A family, not
   one test — a single red bUnit case on a CI run is a rerun, not a bug hunt. The ceiling is
   already widened (`test/Shared/BunitWaitTimeout.cs` sets `BunitContext.DefaultWaitTimeout`
