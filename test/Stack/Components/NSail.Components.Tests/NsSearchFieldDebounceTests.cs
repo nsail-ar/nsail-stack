@@ -43,18 +43,14 @@ public sealed class NsSearchFieldDebounceTests : BunitContext
             .Add(field => field.Value, (string?)null)
             .Add(field => field.ValueChanged, EventCallback.Factory.Create<string?>(this, text => received.Add(text))));
 
-        var input = cut.Find("input");
-
         foreach (var typed in new[] { "a", "ab", "abc", "abcd", "abcde" })
         {
-            await cut.InvokeAsync(() => input.Input(typed));
+            await cut.InvokeAsync(() => cut.Find("input").Input(typed));
         }
 
         Assert.Empty(received);
 
-        await Task.Delay(700);
-
-        Assert.Equal("abcde", Assert.Single(received));
+        cut.WaitForAssertion(() => Assert.Equal("abcde", Assert.Single(received)));
     }
 
     [Fact]
@@ -67,10 +63,8 @@ public sealed class NsSearchFieldDebounceTests : BunitContext
             .Add(field => field.Value, (string?)null)
             .Add(field => field.ValueChanged, EventCallback.Factory.Create<string?>(this, text => received.Add(text))));
 
-        var input = cut.Find("input");
-
-        await cut.InvokeAsync(() => input.Input("a"));
-        await cut.InvokeAsync(() => input.Input("ab"));
+        await cut.InvokeAsync(() => cut.Find("input").Input("a"));
+        await cut.InvokeAsync(() => cut.Find("input").Input("ab"));
 
         Assert.Equal(["a", "ab"], received);
     }
@@ -86,10 +80,8 @@ public sealed class NsSearchFieldDebounceTests : BunitContext
             .Add(field => field.Value, (string?)null)
             .Add(field => field.OnCommit, EventCallback.Factory.Create<string?>(this, text => committed.Add(text))));
 
-        var input = cut.Find("input");
-
-        await cut.InvokeAsync(() => input.Input("7791234567890"));
-        await cut.InvokeAsync(() => input.KeyDown(Key.Enter));
+        await cut.InvokeAsync(() => cut.Find("input").Input("7791234567890"));
+        await cut.InvokeAsync(() => cut.Find("input").KeyDown(Key.Enter));
 
         Assert.Equal("7791234567890", Assert.Single(committed));
     }
