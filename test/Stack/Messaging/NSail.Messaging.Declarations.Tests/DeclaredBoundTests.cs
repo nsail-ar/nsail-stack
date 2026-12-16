@@ -17,6 +17,7 @@ public class DeclaredBoundTests
         typeof(NSail.Storage.Settings.SaveStorageSettings),
         typeof(NSail.Storage.Settings.StorageStoreSaved),
         typeof(NSail.Harness.Api.GetStatus),
+        typeof(NSail.Telemetry.Browser.ReportBrowserErrors),
         typeof(NSail.Sample.Contacts.CreateContact),
         typeof(NSail.Sample.Contacts.ContactSaved),
         typeof(NSail.Messaging.Runtime.Publishing.PushConnected),

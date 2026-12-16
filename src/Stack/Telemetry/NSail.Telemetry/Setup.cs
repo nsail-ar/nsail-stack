@@ -70,6 +70,7 @@ public static class Setup
             Messages = ["Telemetry.Browser.ReportBrowserErrors"],
         });
         builder.Services.AddTelemetryServices();
+        builder.Services.AddTelemetryPermissions();
         builder.Services.AddTelemetryEndpoints();
         builder.Services.AddTelemetryInProcessClients();
 
