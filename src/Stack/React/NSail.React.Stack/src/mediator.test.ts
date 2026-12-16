@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Mediator } from "./mediator";
 import { BusinessError } from "./problems";
 import { ListOrders, RepriceOrder, UpdateOrder } from "./fixtures.test-support";
@@ -108,5 +108,56 @@ describe("Mediator.send exact numbers", () => {
 
     expect(JSON.parse(calls[0].init.body as string)).toEqual(order);
     expect(result).toEqual(order);
+  });
+});
+
+describe("Mediator.send timeout", () => {
+  function abortable(): typeof fetch {
+    return ((_url: unknown, init: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      })) as unknown as typeof fetch;
+  }
+
+  it("abandons a send that never answers as a failed request", async () => {
+    vi.useFakeTimers();
+
+    try {
+      const sent = new Mediator({ fetch: abortable() }).send(ListOrders, {}, { timeout: 50 }).catch((e: unknown) => e);
+
+      await vi.advanceTimersByTimeAsync(60);
+
+      const error = await sent;
+
+      expect(error).toBeInstanceOf(BusinessError);
+      expect((error as BusinessError).problem.code).toBe("RequestFailed");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("still lets the caller's own signal abort it, and says so as an abort", async () => {
+    const caller = new AbortController();
+    const sent = new Mediator({ fetch: abortable() }).send(ListOrders, {}, { signal: caller.signal }).catch((e: unknown) => e);
+
+    caller.abort();
+
+    const error = await sent;
+
+    expect(error).toBeInstanceOf(DOMException);
+    expect((error as DOMException).name).toBe("AbortError");
+  });
+
+  it("hands fetch a signal even when the caller gave none", async () => {
+    let seen: AbortSignal | null | undefined;
+    const fetcher = (async (_url: unknown, init: RequestInit) => {
+      seen = init.signal;
+
+      return new Response("[]");
+    }) as unknown as typeof fetch;
+
+    await new Mediator({ fetch: fetcher }).send(ListOrders, {});
+
+    expect(seen).toBeInstanceOf(AbortSignal);
   });
 });

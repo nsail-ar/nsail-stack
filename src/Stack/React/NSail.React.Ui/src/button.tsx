@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from "react";
 import Button from "@mui/material/Button";
-import { useStrings } from "@nsail/stack";
+import { useState } from "react";
+import { problemOf, useStrings, type Problem } from "@nsail/stack";
 import { faces } from "./faces";
+import { NsProblem } from "./problem";
 
 export interface NsButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "color"> {
   /** A string key, never a sentence: the label is the catalog's. */
@@ -13,15 +15,53 @@ export interface NsButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEleme
   busy?: boolean;
   /** Drawn before the word; while busy, the progress takes its place. */
   icon?: ReactNode;
+  /** An act that sends: the button is busy until it settles, a second press while it runs is
+   * ignored, and a throw is drawn under the button as its refusal — never swallowed. Runs after
+   * `onClick`. */
+  onPress?: () => Promise<unknown> | void;
 }
 
-export function NsButton({ text, variant = "default", busy = false, icon, type = "button", disabled, ...rest }: NsButtonProps) {
+export function NsButton({ text, variant = "default", busy = false, icon, type = "button", disabled, onPress, onClick, ...rest }: NsButtonProps) {
   const strings = useStrings();
+  const [pressing, setPressing] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const working = busy || pressing;
+
+  async function run() {
+    if (!onPress || pressing) {
+      return;
+    }
+
+    setPressing(true);
+    setProblem(null);
+
+    try {
+      await onPress();
+    } catch (error) {
+      setProblem(problemOf(error));
+    } finally {
+      setPressing(false);
+    }
+  }
+
+  function press(event: MouseEvent<HTMLButtonElement>) {
+    onClick?.(event);
+    void run();
+  }
 
   // At the start, the progress sits beside the word in the icon's slot; centred, the vendor hides the word under it.
-  return (
-    <Button {...rest} {...faces[variant]} type={type} disabled={disabled || busy} loading={busy || undefined} loadingPosition="start" startIcon={busy ? undefined : icon} aria-busy={busy || undefined}>
+  const button = (
+    <Button {...rest} {...faces[variant]} type={type} onClick={onPress || onClick ? press : undefined} disabled={disabled || working} loading={working || undefined} loadingPosition="start" startIcon={working ? undefined : icon} aria-busy={working || undefined}>
       {strings.translate(text)}
     </Button>
+  );
+
+  return problem ? (
+    <>
+      {button}
+      <NsProblem problem={problem} retry={onPress ? () => void run() : undefined} />
+    </>
+  ) : (
+    button
   );
 }

@@ -20,7 +20,11 @@ export interface MediatorOptions {
 
 export interface SendOptions {
   signal?: AbortSignal;
+  /** Milliseconds before a send that has not answered is abandoned; the default when unset. */
+  timeout?: number;
 }
+
+export const defaultSendTimeout = 30_000;
 
 // SignInRoutes.ReturnUrlParameter and StaleParameter: the spellings Iam's sign-in page reads and
 // NsNotAuthorized writes.
@@ -58,6 +62,9 @@ export class Mediator {
     }
 
     let response: Response;
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), options.timeout ?? defaultSendTimeout);
+    const signal = options.signal ? any([options.signal, limit.signal]) : limit.signal;
 
     try {
       response = await this.#fetch(this.url(message, request), {
@@ -67,10 +74,12 @@ export class Mediator {
         // The session is the host's HttpOnly cookie: it travels to the page's own host and no
         // script reads it or holds a token in its place.
         credentials: "same-origin",
-        signal: options.signal,
+        signal,
       });
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
+      clearTimeout(timer);
+
+      if (options.signal?.aborted && error instanceof DOMException && error.name === "AbortError") {
         throw error;
       }
 
@@ -82,11 +91,13 @@ export class Mediator {
     try {
       text = await response.text();
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
+      if (options.signal?.aborted && error instanceof DOMException && error.name === "AbortError") {
         throw error;
       }
 
       throw new BusinessError(requestFailed(response.status, "DeserializationFailed"));
+    } finally {
+      clearTimeout(timer);
     }
 
     if (!response.ok) {
@@ -224,4 +235,20 @@ export class Mediator {
       return requestFailed(status, "DeserializationFailed");
     }
   }
+}
+
+// AbortSignal.any is not in every browser the clients run on.
+function any(signals: AbortSignal[]): AbortSignal {
+  const combined = new AbortController();
+
+  for (const signal of signals) {
+    if (signal.aborted) {
+      combined.abort(signal.reason);
+      break;
+    }
+
+    signal.addEventListener("abort", () => combined.abort(signal.reason), { once: true });
+  }
+
+  return combined.signal;
 }
