@@ -317,7 +317,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         return string.Join('/', parts);
     }
 
-    public async Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)
+    public async Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null, GateSuites? suites = null)
     {
         var run = new Run(dir, env, DateTimeOffset.UtcNow + timeout, log, ct, runAs);
         var affected = await Affected(dir, baseSha, ct);
@@ -336,13 +336,82 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         var affectedTests = projects.Where(IsTest).ToList();
         var integration = IntegrationOf(affectedTests, p => Named(dir, p));
         var tests = affectedTests.Except(integration, StringComparer.OrdinalIgnoreCase).ToList();
-        if (integration.Count > 0) run.Say($"Built and not run here, {integration.Count} integration test project(s) (they reference {string.Join(", ", options.Integration)}): the integration suite runs them.");
-        if (tests.Count == 0) return run.Say(integration.Count > 0 ? "No test project the gate runs is affected by this change." : "No test project is affected by this change.");
-        var testFilter = Filter(dir, TestFilterName, tests);
-        string[] filter = options.TestFilter is { } f ? ["--filter", f] : [];
-        // Minimal still writes every failed test and each assembly's count; a line per passed test is
-        // megabytes nobody reads.
-        return await run.Dotnet(["test", testFilter, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. filter]);
+        var runsIntegration = options.GateIntegration && affected is not null && integration.Count > 0;
+        if (integration.Count > 0 && !runsIntegration) run.Say($"Built and not run here, {integration.Count} integration test project(s) (they reference {string.Join(", ", options.Integration)}): the integration suite runs them.");
+        var result = run.Say(tests.Count == 0 ? "No unit test project is affected by this change." : $"Unit tests: {tests.Count} project(s).");
+        if (tests.Count > 0)
+        {
+            var testFilter = Filter(dir, TestFilterName, tests);
+            string[] filter = options.TestFilter is { } f ? ["--filter", f] : [];
+            // Minimal still writes every failed test and each assembly's count; a line per passed test is
+            // megabytes nobody reads.
+            result = await run.Dotnet(["test", testFilter, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. filter]);
+            if (result.ExitCode != 0) return result;
+        }
+
+        // What the change touches, for the suites past the unit tests: with Parts, the parts its own
+        // projects sit in; without, everything it affects.
+        var changed = affected is null ? [] : await Changed(dir, [baseSha!, "HEAD"], ct) ?? [];
+        var solution = Projects(dir);
+        var seeds = affected is null || options.Parts.Count == 0 ? null : Seeds(changed, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, baseSha!, changed, ct));
+        var touched = seeds?.Select(PartOf).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool Reaches(string project)
+        {
+            if (seeds is null || touched is null) return projects.Contains(project, StringComparer.OrdinalIgnoreCase);
+            return seeds.Contains(project) || (PartOf(project) is { } part && touched.Contains(part));
+        }
+
+        if (runsIntegration)
+        {
+            var gated = integration.Where(Reaches).ToList();
+            if (gated.Count < integration.Count) run.Say($"Integration: {integration.Count - gated.Count} affected project(s) of parts this change does not touch ({string.Join(", ", touched ?? [])} touched): the integration suite runs them.");
+            integration = gated;
+        }
+
+        if (runsIntegration && integration.Count > 0)
+        {
+            run.Say($"Integration: {integration.Count} project(s){(suites?.Integration is { Red.Count: > 0 } r ? $", leaving out the {r.Red.Count} test(s) red at the integration suite's {r.Sha[..Math.Min(8, r.Sha.Length)]}" : "")}.");
+            var only = SuiteRecords.Filter([], suites?.Integration?.Red ?? [], options.TestFilter);
+            string[] narrowed = only.Length > 0 ? ["--filter", only] : [];
+            result = await run.Dotnet(["test", Filter(dir, IntegrationFilterName, integration), "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. narrowed]);
+            if (result.ExitCode != 0) return result;
+        }
+
+        if (options.GateSuiteMinutes <= 0 || suites is not { Browser.Count: > 0 }) return result;
+        if (affected is null) return run.Say("The whole solution is affected: the browser suites are the cut's.");
+        var named = solution.ToLookup(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase);
+        foreach (var (record, suiteEnv) in suites.Browser)
+        {
+            if (!projects.Contains(record.Suite!, StringComparer.OrdinalIgnoreCase)) continue;
+            var selection = SuiteRecords.Select(record, name => named[name].Any(Reaches), changed, file => File.Exists(Path.Combine(dir, file)) ? File.ReadAllText(Path.Combine(dir, file)) : null);
+            if (selection is null)
+            {
+                run.Say($"{record.Suite}: no class opens a page this change reaches.");
+                continue;
+            }
+            if (selection.Seconds > options.GateSuiteMinutes * 60)
+            {
+                run.Say($"{record.Suite}: {selection.Terms.Count} class(es) ({selection.Why}) took {selection.Seconds / 60:0} min at the cut, past the gate's {options.GateSuiteMinutes}: the cut runs them.");
+                continue;
+            }
+            run.Say($"{record.Suite}: {selection.Terms.Count} class(es), {selection.Why}{(record.Red.Count > 0 ? $", leaving out the {record.Red.Count} test(s) red at the cut's {record.Sha[..Math.Min(8, record.Sha.Length)]}" : "")}.");
+            result = await run.Dotnet(["test", record.Suite!, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--filter", SuiteRecords.Filter(selection.Terms, record.Red)], suiteEnv);
+            if (result.ExitCode != 0) return result;
+        }
+        return result;
+    }
+
+    // The part a project sits in (BuildOptions.Parts): the name of the folder a pattern matches above
+    // it, segment for segment; none when no pattern does.
+    internal string? PartOf(string project)
+    {
+        var folders = Normalize(project).Split('/');
+        foreach (var pattern in options.Parts)
+        {
+            var depth = Normalize(pattern).Split('/').Length;
+            if (depth < folders.Length && FileSystemName.MatchesSimpleExpression(Normalize(pattern), string.Join('/', folders[..depth]))) return folders[depth - 1];
+        }
+        return null;
     }
 
     public async Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default)
