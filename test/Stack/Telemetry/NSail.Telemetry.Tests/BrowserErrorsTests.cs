@@ -95,6 +95,20 @@ public sealed class BrowserErrorsTests
         await Report(app, new ReportBrowserErrors { Session = Guid.NewGuid(), Errors = [new BrowserErrorModel { Type = "Error" }] });
     }
 
+    [Fact]
+    public void The_categories_a_browser_may_mint_are_capped()
+    {
+        var budget = new BrowserErrorBudget(TimeProvider.System);
+
+        for (var i = 0; i < 256; i++)
+        {
+            Assert.Equal("C" + i, budget.Category("C" + i));
+        }
+
+        Assert.Equal("C0", budget.Category("C0"));
+        Assert.Equal(BrowserErrorBudget.OtherCategory, budget.Category("Fresh"));
+    }
+
     [Theory]
     [InlineData("https://app.test/contacts/1f0e9c1e-6f56-4f3a-8d41-7b0a9d3b1a11", "/contacts/{id}")]
     [InlineData("/contacts/42/addresses?x=1", "/contacts/{id}/addresses")]

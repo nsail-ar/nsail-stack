@@ -64,7 +64,7 @@ public sealed class ReportBrowserErrorsHandler : IHandler<ReportBrowserErrors>
 
         foreach (var error in message.Errors)
         {
-            var logger = _loggers.CreateLogger(CategoryPrefix + (error.Category.Length == 0 ? "Unknown" : error.Category));
+            var logger = _loggers.CreateLogger(CategoryPrefix + _budget.Category(error.Category.Length == 0 ? "Unknown" : error.Category));
             var exception = new BrowserException(error.Type.Length == 0 ? "Unknown" : error.Type, BrowserPage.Frames(error.Stack));
 
             logger.LogError(exception, "Browser error {Source} in session {Session}", error.Source, message.Session);

@@ -16,13 +16,41 @@ public sealed class BrowserErrorBudget
     // cap guards a caller minting ids to grow it.
     const int MaxSessions = 10_000;
 
+    // A logger category lives as long as the host's LoggerFactory, which never evicts one; the
+    // browser names its own, so the distinct names it may mint are capped.
+    const int MaxCategories = 256;
+
+    public const string OtherCategory = "Other";
+
     readonly ConcurrentDictionary<Guid, Window> _windows = new();
+
+    readonly ConcurrentDictionary<string, bool> _categories = new();
 
     readonly TimeProvider _time;
 
     public BrowserErrorBudget(TimeProvider time)
     {
         _time = time;
+    }
+
+    public string Category(string category)
+    {
+        if (_categories.ContainsKey(category))
+        {
+            return category;
+        }
+
+        lock (_categories)
+        {
+            if (_categories.Count >= MaxCategories)
+            {
+                return OtherCategory;
+            }
+
+            _categories[category] = true;
+
+            return category;
+        }
     }
 
     public bool TrySpend(Guid session, int count)

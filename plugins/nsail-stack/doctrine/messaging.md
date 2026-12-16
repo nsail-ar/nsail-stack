@@ -861,8 +861,9 @@ and answers every caller identically.
 `EndpointGateTests` (the products' `NSail.Architecture.Tests`, enforced in the products' repository;
 the Sample's endpoints in `test/Stack/BaseServices/NSail.BaseServices.WebApi.Tests/EndpointGateTests.cs`) pins the contract: every generated endpoint,
 probed anonymously with no body and no content type, must answer the gate's denial. It runs
-against a host with **no policy registered at all**, so the sweep is total, with no
-anonymous-exception list to maintain.
+against a host whose only policies are the Stack's own audience-less built-ins (`AddTelemetry`'s):
+the test derives from those policies which doors must pass the gate and every other endpoint must
+deny, so the sweep is total, with no anonymous-exception list to maintain.
 
 ### A public door declares its ceiling, and the message is where
 

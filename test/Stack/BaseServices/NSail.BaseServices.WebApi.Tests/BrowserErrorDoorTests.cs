@@ -35,7 +35,7 @@ public sealed class BrowserErrorDoorTests
         await using var app = await Host();
         using var client = app.GetTestClient();
 
-        var errors = Enumerable.Range(0, 21).Select(_ => new { source = "Window", category = "Browser.Script", type = "TypeError", stack = "" });
+        var errors = Enumerable.Range(0, 21).Select(_ => new { source = "Window", category = "Script", type = "TypeError", stack = "" });
 
         using var response = await client.PostAsJsonAsync(Route, new { session = Guid.NewGuid(), page = "/", errors });
 
@@ -66,7 +66,7 @@ public sealed class BrowserErrorDoorTests
         {
             session = Guid.NewGuid(),
             page = "https://localhost/contacts",
-            errors = new[] { new { source = "Window", category = "Browser.Script", type = "TypeError", stack = "at render (https://localhost/app.js:1:2)" } },
+            errors = new[] { new { source = "Window", category = "Script", type = "TypeError", stack = "at render (https://localhost/app.js:1:2)" } },
         };
     }
 

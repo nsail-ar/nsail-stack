@@ -41,7 +41,7 @@
                 return;
 
             var errors = pending.splice(0, 10);
-            var body = JSON.stringify({ session: session, page: location.href.split(/[?#]/)[0], errors: errors });
+            var body = JSON.stringify({ session: session, page: location.href.split(/[?#]/)[0].slice(0, 200), errors: errors });
 
             try {
                 fetch(url, { method: "POST", keepalive: true, credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: body })
@@ -57,7 +57,7 @@
                 return;
 
             sent++;
-            pending.push({ source: source, category: "Browser.Script", type: name(type) || "Error", stack: stack });
+            pending.push({ source: source, category: "Script", type: name(type) || "Error", stack: stack });
 
             if (!timer)
                 timer = setTimeout(flush, 1000);

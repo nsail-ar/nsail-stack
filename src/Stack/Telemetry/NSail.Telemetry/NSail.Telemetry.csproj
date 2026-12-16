@@ -10,6 +10,15 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<EmbeddedResource Include="strings*.json" />
+		<EmbeddedResource Update="strings.*.json">
+			<DependentUpon>strings.json</DependentUpon>
+			<LogicalName>$(RootNamespace).%(Filename)%(Extension)</LogicalName>
+			<WithCulture>false</WithCulture>
+		</EmbeddedResource>
+	</ItemGroup>
+
+	<ItemGroup>
 		<PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.18.0" />
 		<PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.18.0" />
 		<PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.18.0" />
