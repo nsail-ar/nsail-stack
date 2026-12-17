@@ -42,7 +42,7 @@
                 {
                     @Strings.Translate("Common.Close")
                 }
-                @NsKeyCap.Draw(NsKeys.Close)
+                @NsKeyCap.Draw(KeyCap ? NsKeys.Close : null)
             </span>
         </MudButton>
     }
@@ -79,6 +79,12 @@
     /// flat rung with nothing to word — is the header's X.</summary>
     [Parameter]
     public NsAs As { get; set; } = NsAs.Default;
+
+    /// <summary>Draws Esc as a key cap after the word. Off by default: the page chooses the few
+    /// acts where a shortcut is worth teaching. The chord is answered either way. Inert on the
+    /// wordless face.</summary>
+    [Parameter]
+    public bool KeyCap { get; set; }
 
     [Parameter]
     public string? Class { get; set; }

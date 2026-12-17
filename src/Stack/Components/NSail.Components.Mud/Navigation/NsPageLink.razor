@@ -21,6 +21,7 @@
             Label="@_label"
             Size="@Size"
             Chord="@Chord"
+            KeyCap="@KeyCap"
             Disabled="@Disabled"
             Breakpoint="@Breakpoint"
             Class="@ProbedClass" />
@@ -64,6 +65,10 @@
     /// See NsLink.Chord.</summary>
     [Parameter]
     public string? Chord { get; set; }
+
+    /// <summary>Draws the chord as a key cap on the chromed face. See NsLink.KeyCap.</summary>
+    [Parameter]
+    public bool KeyCap { get; set; }
 
     /// <summary>Greys the link out and drops its href — for a scoped route whose scope
     /// hasn't been picked yet (its token would resolve to an empty segment).</summary>

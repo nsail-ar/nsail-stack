@@ -46,7 +46,7 @@
             @* The key cap rides inside the label's span, so whatever takes the word away (a
                collapse, the footer's ladder) takes the key with it; a wordless face keeps its
                chord in the whisper alone. *@
-            <span class="@LabelClasses">@(Wordless ? null : Label)@(Wordless ? null : NsKeyCap.Draw(Chord))</span>
+            <span class="@LabelClasses">@(Wordless ? null : Label)@(Wordless ? null : NsKeyCap.Draw(KeyCap ? Chord : null))</span>
         </MudButton>
     }
 </CascadingValue>
@@ -107,6 +107,12 @@
     /// button with no chord, which is almost all of them.</summary>
     [Parameter]
     public string? Chord { get; set; }
+
+    /// <summary>Draws the chord as a key cap after the word. Off by default: a shortcut shown on
+    /// every button is noise, so the page chooses the few acts where it is worth teaching. The
+    /// chord is answered, whispered and declared either way.</summary>
+    [Parameter]
+    public bool KeyCap { get; set; }
 
     [Parameter]
     public string? Class { get; set; }
