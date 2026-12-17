@@ -24,7 +24,7 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   issue**: a member a composed editor edits without rendering a field for it (an attendee list
   whose rows are `PartyRef` while the refused member is a `List<Guid>`, so the list cannot share
   its `TValue`) has nothing to announce it, and its refusal falls to the form's foot as the
-  generic "Valor inválido". The editor places it; the **PAGE** writes its `For` against the model
+  generic "Valor inválido", prefixed by the member's label when that is translated. The editor places it; the **PAGE** writes its `For` against the model
   member, because `FieldIdentifier` resolves the object the member hangs off and an expression
   written inside the editor would name the editor. Clean it renders nothing, so the member costs
   the surface no height until something refuses it, and the words it does draw announce

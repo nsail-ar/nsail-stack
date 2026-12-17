@@ -72,6 +72,9 @@ public sealed class NsFormFootRefusalTests : BunitContext, IAsyncLifetime
     [Fact]
     public async Task ARuleRatherThanAMember_KeepsTheSendersWordsAlone()
     {
+        var key = new MetadataProvider().KeyFor(typeof(FormProblemModel), nameof(FormProblemModel.Nickname));
+        _strings[key] = "Apodo";
+
         Assert.Equal("Obligatorio", await Foot(Required("AxisRange")));
     }
 }

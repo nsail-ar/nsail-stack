@@ -765,7 +765,7 @@ business rules.
 - **A rule a HANDLER owns names a code the same way.** `InputProblemBuilder.AddInvalid(code,
   field, message, arguments)` is the shape; the two-argument sibling puts every rule on one
   field under the shared `Invalid` code, so none of them can be worded or placed apart (the
-  screen draws "Valor inválido" and names nothing). The same sweep counts these sites, so a
+  screen draws "Valor inválido" and names the reason nowhere). The same sweep counts these sites, so a
   minted code with no row fails the build, and a file half converted is the thing to avoid —
   the claim worth being able to make is that no bare `AddInvalid(field, message)` is left in it.
 - **A rule may be about two members, and it reads the second off the model.**

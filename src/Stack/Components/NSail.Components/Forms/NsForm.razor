@@ -5,6 +5,7 @@
 
 @using Microsoft.AspNetCore.Components.Forms
 @using NSail.Localization
+@using NSail.Metadata
 
 @typeparam TModel where TModel : class
 @inherits NsComponent
@@ -13,7 +14,6 @@
 @implements IFormRows
 
 @inject StringManager Strings
-@using NSail.Metadata
 @inject MetadataProvider Metadata
 @inject NavigationManager Navigation
 @inject IJSRuntime JS

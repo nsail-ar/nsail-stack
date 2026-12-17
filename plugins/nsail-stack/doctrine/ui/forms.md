@@ -418,7 +418,7 @@ which is the silence the placement exists to prevent (`RefusalPlacement.Forget`)
   one thing a screen hands over.** A member no field binds — an attendee list drawn as a panel of
   rows, whose rows are `PartyRef` while the refused member is a `List<Guid>` — has nothing to
   announce it, so its refusal falls to the foot wearing the Stack's generic "Valor inválido",
-  naming neither the reason nor the place. The editor places an `NsFieldRefusal` (a field with no
+  naming the reason nowhere and the place only when the member's label is translated. The editor places an `NsFieldRefusal` (a field with no
   input: [fields.md](fields.md)) and the PAGE writes its expression against the model member
   (`For="() => _model.AttendeePartyIds"`) — `FieldIdentifier` resolves the object the member hangs
   off, so an expression written inside the editor would name the editor and match nothing. An

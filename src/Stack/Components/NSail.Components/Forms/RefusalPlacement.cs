@@ -246,6 +246,11 @@ sealed class RefusalPlacement(StringManager strings, MetadataProvider metadata) 
             return message;
         }
 
+        if (message.Length == 0)
+        {
+            return label;
+        }
+
         var text = message.Any(char.IsWhiteSpace) || message.Length == 0
             ? message
             : char.ToLower(message[0], System.Globalization.CultureInfo.CurrentCulture) + message[1..];
