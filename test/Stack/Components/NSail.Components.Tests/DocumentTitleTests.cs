@@ -80,3 +80,48 @@ public sealed class DocumentTitleTests : BunitContext
         head.WaitForAssertion(() => Assert.Equal("Esta página no existe. · Óptica NSail", head.Find("title").TextContent));
     }
 }
+
+/// <summary>nsail#5758: a face outside any surface asks the brand once the authentication
+/// state settles — a per-organization provider answers null until then.</summary>
+public sealed class DocumentTitleLateBrandTests : BunitContext
+{
+    sealed class ArmedBrandProvider(TaskCompletionSource armed) : IBrandProvider
+    {
+        public Task<Brand?> GetBrand(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<Brand?>(armed.Task.IsCompleted ? new Brand { Name = "Óptica NSail" } : null);
+        }
+    }
+
+    [Fact]
+    public void TheNotFoundFace_WaitsForTheSessionBeforeAskingTheBrand()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddComponentServices();
+        Services.AddScoped<MudBlazor.IKeyInterceptorService, NoopKeyInterceptorService>();
+        Services.AddSingleton(new StringCatalog([new FixedStrings(new Dictionary<string, string>
+        {
+            ["Common.PageNotFound"] = "Esta página no existe.",
+        })]));
+        Services.AddSingleton<LanguageProvider>();
+        Services.AddSingleton<MetadataProvider>();
+        Services.AddSingleton<StringManager>();
+        Services.AddSingleton<Mediator>(new CapturingMediator());
+        Services.AddSingleton<MessageContextAccessor>();
+        Services.AddSingleton(new RouteTable(typeof(HomeTestPage).Assembly, []));
+
+        var armed = new TaskCompletionSource();
+        var state = new TaskCompletionSource<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>();
+        Services.AddSingleton<IBrandProvider>(new ArmedBrandProvider(armed));
+
+        var head = Render<Microsoft.AspNetCore.Components.Web.HeadOutlet>();
+        Render<Microsoft.AspNetCore.Components.CascadingValue<Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>>>(p => p
+            .Add(x => x.Value, state.Task)
+            .AddChildContent<NsPageNotFound>());
+
+        armed.SetResult();
+        state.SetResult(new(new System.Security.Claims.ClaimsPrincipal()));
+
+        head.WaitForAssertion(() => Assert.Equal("Esta página no existe. · Óptica NSail", head.Find("title").TextContent));
+    }
+}

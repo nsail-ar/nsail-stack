@@ -2,6 +2,7 @@
    Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
 
 @namespace NSail.Components
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.DependencyInjection
 @using NSail.Localization
 @using NSail.Messaging.Runtime
@@ -33,6 +34,9 @@
     [CascadingParameter]
     SurfaceContext? Surface { get; set; }
 
+    [CascadingParameter]
+    Task<AuthenticationState>? AuthenticationState { get; set; }
+
     /// <summary>The page's name where it is not announced by a header — a face that stands
     /// outside any surface. Unset, the surface's announced title is read.</summary>
     [Parameter]
@@ -56,8 +60,16 @@
             }));
     }
 
+    // Awaiting the state is ordering, as NsSetup does: the client fills its session while it
+    // completes, and a provider per organization answers null until then. A face outside any
+    // surface has no announcement to ask again on, so this is the one moment it can.
     async Task LoadBrand()
     {
+        if (AuthenticationState is not null)
+        {
+            await AuthenticationState;
+        }
+
         var provider = Services.GetService<IBrandProvider>();
         var brand = provider is null ? null : await provider.GetBrand();
 
