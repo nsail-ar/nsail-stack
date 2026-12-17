@@ -203,7 +203,7 @@ public sealed class HarnessLoop(
             _sharedPause = false;
             Persist();
         }
-        log.LogWarning("paused: {Why}", why);
+        log.LogWarning("paused ({Kind}): {Why}", PauseKind.Hand, why);
     }
 
     // A step every job shares failed: the harness stops starting work and names the step, and the
@@ -221,7 +221,7 @@ public sealed class HarnessLoop(
                 Persist();
             }
         }
-        log.LogWarning(e, "paused: {Why}", e.Message);
+        log.LogWarning(e, "paused ({Kind}): {Why}", PauseKind.SharedStep, e.Message);
     }
 
     // Run again at the head of every pass while a shared step holds the pause; the first success lifts it, unless a restart is draining.
@@ -236,7 +236,7 @@ public sealed class HarnessLoop(
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            log.LogWarning("still paused: {Why}", e.Message);
+            log.LogWarning("still paused ({Kind}): {Why}", PauseKind.SharedStep, e.Message);
             return;
         }
         lock (_gate)
@@ -279,10 +279,12 @@ public sealed class HarnessLoop(
     {
         var now = DateTimeOffset.UtcNow;
         var by = DrainEnd(_running.Values.Select(r => (r.Started, LimitOf(r.Item))), now);
+        DateTimeOffset until;
         _restarting = true;
         lock (_gate)
         {
-            _drainBy = _drainBy is { } known && known > by ? known : by;
+            until = _drainBy is { } known && known > by ? known : by;
+            _drainBy = until;
             if (within is { } bound) _cutAt = _cutAt is { } cut && cut < now + bound ? cut : now + bound;
             _restartReason = $"restart: {why} — draining until {_drainBy:HH:mm} UTC{(_cutAt is { } at ? $", cut at {at:HH:mm}" : "")}; only what ends before starts";
             if (_paused is null)
@@ -292,7 +294,7 @@ public sealed class HarnessLoop(
                 _restartPause = true;
             }
         }
-        log.LogWarning("paused: restart: {Why}", why);
+        log.LogWarning("paused ({Kind}) until {DrainBy:HH:mm} UTC: {Why}", PauseKind.Restart, until, why);
         StopIfDrained();
     }
 
@@ -359,8 +361,10 @@ public sealed class HarnessLoop(
     // A hand's pause, the shared step's and the quota wall lift; a pending restart stays and keeps draining.
     public void Resume()
     {
+        PauseKind? lifted;
         lock (_gate)
         {
+            lifted = _paused is null || _restartPause ? null : _sharedPause ? PauseKind.SharedStep : PauseKind.Hand;
             if (!_restarting)
             {
                 _pausedSince = null;
@@ -376,6 +380,7 @@ public sealed class HarnessLoop(
             _sharedProbe = null;
             Persist();
         }
+        if (lifted is { } kind) log.LogInformation("resumed by a hand: the {Kind} pause lifted", kind);
         Wake();
     }
 
@@ -399,6 +404,9 @@ public sealed class HarnessLoop(
         log.LogInformation("harness on {Machine}, mode {Mode}, limits {Agents} agents / {Builds} builds / {Browsers} browsers, gate {Gate}, work in {Root}",
             o.Machine, o.Mode, o.Agents, o.Builds, o.Browsers, o.Gate ? "on" : "off", o.WorkRoot);
         log.LogInformation("workers: {Workers}", string.Join(", ", _workers.Select(w => w.Name)));
+        string? kept;
+        lock (_gate) kept = _paused;
+        if (kept is not null) log.LogWarning("paused ({Kind}), kept from before this start; it holds until a resume: {Why}", PauseKind.Hand, kept);
         stats.Begun(Version(), DateTimeOffset.UtcNow);
         // The host's stopping signal comes before this service's stop token.
         using (var starting = CancellationTokenSource.CreateLinkedTokenSource(stop, lifetime.ApplicationStopping))
