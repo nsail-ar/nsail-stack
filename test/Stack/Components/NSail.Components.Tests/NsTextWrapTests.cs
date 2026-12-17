@@ -50,4 +50,21 @@ public sealed class NsTextWrapTests : BunitContext, IAsyncLifetime
         Assert.Contains(".ns-col-money", rule.Groups[1].Value, StringComparison.Ordinal);
         Assert.Contains(".ns-col-whole", rule.Groups[1].Value, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void TheStackedCardWrapsEveryLineInsteadOfWideningTheTable()
+    {
+        var css = HouseStylesheet.Read();
+        var rules = Regex.Matches(css, @"\.ns-table\.mud-sm-table \.mud-table-cell\s*\{([^}]*)\}")
+            .Select(m => m.Groups[1].Value)
+            .Where(body => body.Contains("overflow-wrap: anywhere;", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.Equal(2, rules.Count);
+        Assert.All(rules, body =>
+        {
+            Assert.Contains("min-width: 0;", body, StringComparison.Ordinal);
+            Assert.Contains("white-space: normal;", body, StringComparison.Ordinal);
+        });
+    }
 }

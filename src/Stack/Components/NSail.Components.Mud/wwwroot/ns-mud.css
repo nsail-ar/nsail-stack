@@ -908,6 +908,17 @@
         min-width: 0;
     }
 
+    /* A card line never sets the width of the card: one unbroken value (a surname, an email, a
+       tax id) wraps inside its line, so it cannot push every row's values off a phone. A figure
+       or a Whole value keeps its one line in a column, where fitColumns sheds what does not fit;
+       a card has no column to shed from, so there they wrap too. min-width: 0 lets the value
+       side of the flex line shrink below its content. */
+    .ns-table.mud-sm-table .mud-table-cell {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
     /* The stacked label RECEDES so the value leads. In a stacked card every cell is drawn
        label-then-value, and the label is the column header echoed through data-label on the
        vendor's ::before. The vendor paints that pseudo at font-weight:500 (.mud-sm-table
@@ -1187,6 +1198,12 @@
 
         .ns-table.mud-sm-table .mud-table-row .mud-table-cell:last-child {
             border-bottom: 1px solid var(--mud-palette-table-lines);
+        }
+
+        .ns-table.mud-sm-table .mud-table-cell {
+            min-width: 0;
+            overflow-wrap: anywhere;
+            white-space: normal;
         }
 
         .ns-table.mud-sm-table .mud-table-cell::before {
