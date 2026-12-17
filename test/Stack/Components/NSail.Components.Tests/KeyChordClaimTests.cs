@@ -305,6 +305,19 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Empty(cap.TextContent);
     }
 
+    // The cap is chosen per control: a button answers its chord and whispers it, and draws the
+    // cap only where the page asks (KeyCap).
+    [Fact]
+    public void AChordedButtonNotAskingForTheCap_AnswersAndWhispersButDrawsNone()
+    {
+        var host = Mount();
+
+        Assert.Equal("F3", Claim(host, "button.quiet"));
+        Assert.Equal("Quiet (F3)", Whispered(host, "button.quiet"));
+        Assert.Equal("Quiet", AriaLabel(host, "button.quiet"));
+        Assert.Empty(host.FindAll("button.quiet kbd"));
+    }
+
     [Fact]
     public void AControlClaimingNothing_DrawsNoKeyCap()
     {

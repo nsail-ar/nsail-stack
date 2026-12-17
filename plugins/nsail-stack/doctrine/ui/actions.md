@@ -322,9 +322,11 @@ breakpoint anyway. There is no second knob.
   whispers that span's words once they are cut or hidden, which still names it to the pointer
   alone. **`NsSubmit` names itself with its CONTENT and must stay at `Always`** until it is
   given a name it can restate.
-- **A worded button that answers a chord shows it after its word**, as a key cap in the
-  button's own ink (`NsButton`, `NsSubmit`, the worded `NsClose`, `NsLink`'s chromed face; no
-  page's markup asks for it), drawn from the window's phone line up (styling.md, *The
+- **A worded button that answers a chord shows it after its word only where the page asks**:
+  `KeyCap` on the control (`NsButton`, `NsSubmit`, the worded `NsClose`, `NsLink`'s chromed face),
+  off by default and chosen control by control, because a shortcut shown everywhere is noise —
+  the answer, the whisper and `aria-keyshortcuts` do not depend on it. The cap is a key cap in the
+  button's own ink, drawn from the window's phone line up (styling.md, *The
   window*), never for a finger, and in the platform's spelling (⌘ for a Ctrl chord on a Mac). It is `aria-hidden` and holds no text, so
   the name and the button's words stay the word; a glyph-only face, a worded anchor and a row's
   act (`.ns-row-submit`, whose cell is sized to its word) keep the chord in the whisper and

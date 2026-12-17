@@ -146,7 +146,7 @@ else
                data-ns-probe="@Probe"
                data-ns-keys="@ClaimedKeys"
                aria-keyshortcuts="@AnnouncedKeys">
-        <span class="@LabelClasses">@(Wordless ? null : Label)@(Wordless ? null : NsKeyCap.Draw(Chord))</span>
+        <span class="@LabelClasses">@(Wordless ? null : Label)@(Wordless ? null : NsKeyCap.Draw(KeyCap ? Chord : null))</span>
     </MudButton>
 }
     </text>;
@@ -243,6 +243,11 @@ else
     /// rather than iconed. It stays on screen at every width.</para></summary>
     [Parameter]
     public NsBreakpoint Breakpoint { get; set; } = NsBreakpoint.Sm;
+
+    /// <summary>Draws the chord as a key cap after the word. Off by default: the page chooses
+    /// the few acts where a shortcut is worth teaching. The chord is answered either way.</summary>
+    [Parameter]
+    public bool KeyCap { get; set; }
 
     [Parameter]
     public string? Class { get; set; }
