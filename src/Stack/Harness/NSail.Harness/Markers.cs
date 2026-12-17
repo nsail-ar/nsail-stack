@@ -52,10 +52,11 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"harness/cut/{product}/held";
     }
 
-    // A Standup worker's mail sent, on main's head: the day's is not sent twice, whichever harness sent it.
-    public static string StandupContext(string worker)
+    // A scheduled worker's run done (a Standup's mail, a Packages' prune), on main's head: a firing is not
+    // run twice, whichever harness ran it.
+    public static string ScheduledContext(Planning.WorkKind kind, string worker)
     {
-        return $"harness/standup/{worker}";
+        return $"harness/{kind.ToString().ToLowerInvariant()}/{worker}";
     }
 
     // What a dead voyage's comment on the story carries, so the next one can count them.

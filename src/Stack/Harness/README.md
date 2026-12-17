@@ -170,7 +170,7 @@ the files it leaves.
     `unwalkable` where it stands (the `Unwalkable` event) and waits for a hand, as a walk that found the same
     does. Never on a release red.
   - `Workers` (by name, ordered by `Priority`): everything the harness takes.
-    Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, Standup, UpdateBoard) whose defaults
+    Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, Standup, Packages, UpdateBoard) whose defaults
     (`Workers/WorkerTypes.cs`: filter, events, what each event does on the board, minutes) it changes only
     where it says: `Filter` (status, labels `x`/`!x`/`a|b`, PR and its checks, sub-issues,
     blockers, title, an epic started or with every child closed), `When` (schedule, CPU, memory, quota, reachable endpoints, named
@@ -296,7 +296,20 @@ the files it leaves.
     its times in the schedule's `TimeZone`; as text and as HTML,
     each story linked to the board. It sends through `Mail` (`Host`, `Port`, `From`, a sign-in as
     `User`/`Password`, each also as a `...File`, and a `Logo`, a PNG the HTML shows inside the mail); a host that registers its own `IMailSender`
-    before the harness's services keeps it. A
+    before the harness's services keeps it. A Packages worker prunes the default repository owner's container
+    packages (on GitHub, ghcr.io; never its NuGet or npm ones) once per firing of its `When` schedule, which it
+    needs, by whichever harness takes it first (the lock `packages-{name}`, then the mark `harness/packages/{name}`
+    on main's head, set whatever the run found: what failed waits for the next firing). Per package
+    (`Pruning/PackagePrune.cs`): one with no tagged version is not touched; the `Keep` (default 5) newest tagged
+    versions stay, and every version wearing a tag `Pinned` lists for that package (package name to tags,
+    `"ops": ["0.36.0"]`); each kept tagged version keeps the untagged versions created in the 15 minutes before it,
+    its own instant included, since a multi-arch list points at untagged platform manifests and deleting them breaks
+    its pulls; every untagged version newer than the newest tagged one stays, a push in flight; the rest is deleted.
+    A package whose versions were not read whole (a page that failed) loses nothing. `DryRun` (default `true`)
+    deletes nothing and says what it would. Each version kept and deleted goes to the job's log; the log store
+    gets one line per run with its counts (packages, versions kept, deleted or that would be, packages failed).
+    Its token is `Harness:Packages` (`Token` or `TokenFile`, a token that may read and delete the organization's
+    packages, apart from the harness's own); without one the run warns and prunes nothing. A
     seat's `PromptFile` beside the harness's configuration (`prompts/`) is the harness's, for every
     repository; any other is the repository's. A pass: the UpdateBoard keepers, every story worker over
     the `bug` stories (broken where a customer runs: before a release too, and past the WIP limit), the

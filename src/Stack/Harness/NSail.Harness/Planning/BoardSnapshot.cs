@@ -26,9 +26,10 @@ public sealed record BoardSnapshot(
     // head now, whatever its schedule (HarnessLoop.AwaitedChecks).
     public IReadOnlySet<string> AwaitedChecks { get; init; } = new HashSet<string>();
 
-    // The Watch workers whose next pass is due and that run nowhere here.
+    // The Watch workers whose next pass is due and that run nowhere here, and the scheduled workers
+    // (Standup, Packages) whose firing is due.
     public IReadOnlyList<string> DueWatches { get; init; } = [];
-    public IReadOnlyList<string> DueStandups { get; init; } = [];
+    public IReadOnlyList<string> DueScheduled { get; init; } = [];
 
     // main's head, and the last head of main a harness's gate judged or is judging (null: none yet).
     public string? MainSha { get; init; }

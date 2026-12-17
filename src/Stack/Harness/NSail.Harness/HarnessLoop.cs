@@ -653,7 +653,7 @@ public sealed class HarnessLoop(
     internal static string? CutOf(WorkItem item)
     {
         return item.Kind == WorkKind.Release && item.Product is { } product ? $"release-{product}"
-            : item.Kind == WorkKind.Standup && item.Worker is { } worker ? $"standup-{worker}" : null;
+            : IsScheduled(item.Kind) && item.Worker is { } worker ? $"{item.Kind.ToString().ToLowerInvariant()}-{worker}" : null;
     }
 
     internal static string? SweepReason(LockHolder h, string machine, string instance, bool owned, DateTimeOffset now)
@@ -785,19 +785,25 @@ public sealed class HarnessLoop(
         return claim is { Ok: false } && now - claim.At < Markers.ClaimLapse;
     }
 
-    // A Standup worker's mail is due from its schedule's last firing until one is sent after it, by any
-    // harness (its mark on main), and never twice at once.
-    IReadOnlyList<string> DueStandups(IReadOnlyList<StatusMark> marks, DateTimeOffset now)
+    // The workers that run once per firing of their schedule, fleet-wide: a Standup's mail, a Packages' prune.
+    internal static bool IsScheduled(WorkKind kind)
     {
-        var running = _running.Values.Where(r => r.Item.Kind == WorkKind.Standup).Select(r => r.Item.Worker).ToHashSet();
-        return _workers.Where(w => w.Kind == WorkKind.Standup && !running.Contains(w.Name) && w.Options.When.Schedule is { } schedule
-                && StandupDue(marks, w.Name, Conditions.LastFiring(schedule, now)))
+        return kind is WorkKind.Standup or WorkKind.Packages;
+    }
+
+    // A scheduled worker's run is due from its schedule's last firing until one is done after it, by any
+    // harness (its mark on main), and never twice at once.
+    IReadOnlyList<string> DueScheduled(IReadOnlyList<StatusMark> marks, DateTimeOffset now)
+    {
+        var running = _running.Values.Where(r => IsScheduled(r.Item.Kind)).Select(r => r.Item.Worker).ToHashSet();
+        return _workers.Where(w => w.Kind is { } kind && IsScheduled(kind) && !running.Contains(w.Name) && w.Options.When.Schedule is { } schedule
+                && ScheduledDue(marks, Markers.ScheduledContext(kind, w.Name), Conditions.LastFiring(schedule, now)))
             .Select(w => w.Name).ToList();
     }
 
-    internal static bool StandupDue(IReadOnlyList<StatusMark> marks, string worker, DateTimeOffset? fired)
+    internal static bool ScheduledDue(IReadOnlyList<StatusMark> marks, string context, DateTimeOffset? fired)
     {
-        return fired is { } at && (StatusMark.LastAt(marks, Markers.StandupContext(worker)) is not { } sent || sent < at);
+        return fired is { } at && (StatusMark.LastAt(marks, context) is not { } done || done < at);
     }
 
     // A Watch worker's pass is due its period after the last one read, and never twice at once.
@@ -1119,7 +1125,7 @@ public sealed class HarnessLoop(
                 AwaitedChecks = awaited,
                 DueReleases = DueReleases(marks, await ForeignMarks(stop), DateTimeOffset.UtcNow),
                 DueWatches = DueWatches(DateTimeOffset.UtcNow),
-                DueStandups = DueStandups(marks, DateTimeOffset.UtcNow),
+                DueScheduled = DueScheduled(marks, DateTimeOffset.UtcNow),
                 MainGated = MainGatedOf(marks, DateTimeOffset.UtcNow, MainPendingFor(_workers)),
                 LastQaAt = StatusMark.LastAt(marks, Markers.QaContext),
                 UnjudgedFixes = unjudged,
@@ -1542,6 +1548,7 @@ public sealed class HarnessLoop(
             WorkKind.Ship => new ShipJob(item, jobs),
             WorkKind.Watch => new WatchJob(item, jobs, watches),
             WorkKind.Standup => new StandupJob(item, jobs, () => _lit),
+            WorkKind.Packages => new PackagesJob(item, jobs),
             _ => new AnalyzeJob(item, jobs, history),
         };
         try

@@ -186,6 +186,8 @@ public static class WorkerTypes
         // Reads a log source for errors and files a story per new one (Watching): no agent, no story of its own.
         ["Watch"] = new("Watch", WorkKind.Watch, false, false, new FilterOptions(), WorkerType.BaseEvents, None, Minutes: 10),
         ["Standup"] = new("Standup", WorkKind.Standup, false, false, new FilterOptions(), WorkerType.BaseEvents, None, Minutes: 10),
+        // Prunes the organization's container packages once per firing (Pruning.PackagePrune): no agent, no story.
+        ["Packages"] = new("Packages", WorkKind.Packages, false, false, new FilterOptions(), WorkerType.BaseEvents, None, Minutes: 60),
         ["UpdateBoard"] = new("UpdateBoard", null, true, false, new FilterOptions(), ["Executed"], None, Minutes: 0),
     };
 

@@ -16,6 +16,7 @@ namespace NSail.Harness.Tests;
 public class StandupTests
 {
     static readonly DateTimeOffset Fired = new(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
+    static readonly string Context = Markers.ScheduledContext(WorkKind.Standup, "standup");
     static readonly TimeZoneInfo Art = TimeZoneInfo.FindSystemTimeZoneById("America/Argentina/Buenos_Aires");
 
     sealed class Outbox : IMailSender
@@ -28,7 +29,7 @@ public class StandupTests
 
     static StatusMark Sent(DateTimeOffset at)
     {
-        return new StatusMark("abc", Markers.StandupContext("standup"), true, at);
+        return new StatusMark("abc", Context, true, at);
     }
 
     static Issue Held(int n, string label, string[]? assignees = null, int[]? blockers = null)
@@ -47,10 +48,10 @@ public class StandupTests
     [Fact]
     public void AFiringIsDueUntilAMailIsSentAfterIt()
     {
-        Assert.True(HarnessLoop.StandupDue([], "standup", Fired));
-        Assert.True(HarnessLoop.StandupDue([Sent(Fired.AddDays(-1))], "standup", Fired));
-        Assert.False(HarnessLoop.StandupDue([Sent(Fired.AddMinutes(3))], "standup", Fired));
-        Assert.False(HarnessLoop.StandupDue([], "standup", null));
+        Assert.True(HarnessLoop.ScheduledDue([], Context, Fired));
+        Assert.True(HarnessLoop.ScheduledDue([Sent(Fired.AddDays(-1))], Context, Fired));
+        Assert.False(HarnessLoop.ScheduledDue([Sent(Fired.AddMinutes(3))], Context, Fired));
+        Assert.False(HarnessLoop.ScheduledDue([], Context, null));
     }
 
     [Fact]
@@ -59,7 +60,7 @@ public class StandupTests
         var o = new HarnessOptions { Workers = { ["standup"] = new WorkerOptions { Type = "Standup", To = ["a@example.com"] } } };
         var workers = Worker.Compile(o);
 
-        var due = WorkerPlanner.Make(new Fixture().Build() with { DueStandups = ["standup"] }, workers, new PlannerOptions());
+        var due = WorkerPlanner.Make(new Fixture().Build() with { DueScheduled = ["standup"] }, workers, new PlannerOptions());
         var idle = WorkerPlanner.Make(new Fixture().Build(), workers, new PlannerOptions());
 
         var item = Assert.Single(due.Items);
