@@ -251,7 +251,7 @@ sealed class RefusalPlacement(StringManager strings, MetadataProvider metadata) 
             return label;
         }
 
-        var text = message.Any(char.IsWhiteSpace) || message.Length == 0
+        var text = message.Any(char.IsWhiteSpace)
             ? message
             : char.ToLower(message[0], System.Globalization.CultureInfo.CurrentCulture) + message[1..];
 

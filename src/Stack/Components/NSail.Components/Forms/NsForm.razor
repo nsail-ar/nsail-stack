@@ -115,7 +115,8 @@ else if (HasDocument)
            the button that asked — a row that already exists, so nothing is reserved and
            nothing jumps. This fallback is only for a form no footer claimed (a bare card),
            and it draws only when there is something to say. The text is the sender's own,
-           already localized — the Stack invents no wording here. *@
+           already localized, preceded by the member's label when it has one — the Stack
+           invents no wording here. *@
         @if (_claims == 0 && Placement.Unplaced.Count > 0)
         {
             <div class="ns-form-problem ns-form-problem-shown" role="alert">
