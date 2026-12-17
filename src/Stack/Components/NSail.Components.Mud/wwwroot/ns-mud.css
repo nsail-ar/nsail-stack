@@ -718,8 +718,8 @@
 /* The one verb that destroys never sits at the toolbar's own gap from its neighbour — a
    mis-tap there deletes instead of editing. only-child is excluded on purpose: a row whose
    only visible act is Delete has nothing beside it to separate from, and the extra room would
-   only widen that row's slot past the others' (NsActionToolbar.razor, IsDestructive — read off
-   NsIcons.Delete, so every existing call site gets this without declaring anything).
+   only widen that row's slot past the others' (Destructive.cs — NsAs.Danger, or the
+   NsIcons.Delete glyph every existing call site already passes without declaring anything).
 
    Both sides, not just the leading one: the toolbar draws Visible() before Door
    (NsActionToolbar.razor), so a row whose Door is its edit and whose only contributed verb
@@ -5279,6 +5279,16 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-menu-item-check {
     margin-left: 1rem;
     flex: none;
+}
+
+/* A row whose act destroys (Destructive.cs, the rule the toolbar's strip reads too) wears the
+   error status ink on its word and its glyph — the graded one NsStatusText reads, never a raw
+   palette value. Restated past the vendor's own glyph rule (.mud-menu-item > .mud-icon-root),
+   which paints every row's icon the action ink. A refused row never carries the class, so the
+   vendor's disabled ink stands. */
+.mud-menu-item.ns-menu-item-destructive,
+.mud-menu-item.ns-menu-item-destructive > .mud-icon-root {
+    color: var(--ns-status-color);
 }
 
 /* THE TAB THE READER IS ON. The vendor paints its label with the accent at full strength
