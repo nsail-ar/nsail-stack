@@ -80,6 +80,7 @@ public static class HarnessServices
             {
                 LogSources = sp.GetServices<Watching.ILogSource>().ToList(),
                 Mail = sp.GetService<Mailing.IMailSender>(),
+                Packages = sp.GetService<Pruning.IContainerPackages>(),
                 Configured = key => configuration[key],
                 Pressure = sp.GetRequiredService<IPressure>(),
                 Locks = sp.GetRequiredService<IStoryLock>(),

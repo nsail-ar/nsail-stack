@@ -4,7 +4,7 @@
 namespace NSail.Harness;
 
 // A worker: one kind of work the harness takes, by its Type (Analyze, Develop, Review, Verify, Test,
-// Release, Watch, UpdateBoard), over the stories its Filter matches, when its When holds. Workers live in a
+// Release, Watch, Standup, Packages, UpdateBoard), over the stories its Filter matches, when its When holds. Workers live in a
 // dictionary by name, so a machine's appsettings.Local.json changes one by its name; Priority orders
 // them (lower first), because a configuration's keys come back sorted, not in the order written.
 // What a Type does by default — its filter, its conditions, its events — is the type's own
@@ -114,6 +114,12 @@ public sealed class WorkerOptions
 
     // Standup: who its mail goes to.
     public List<string> To { get; set; } = [];
+
+    // Packages: the newest tagged versions each container package keeps, the tags kept whatever their age
+    // by package name, and whether it only says what it would delete.
+    public int Keep { get; set; } = 5;
+    public Dictionary<string, List<string>> Pinned { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool DryRun { get; set; } = true;
 
     // Watch: minutes the window's end trails now, for a line the source ingests late (none, five).
     public int? IngestLag { get; set; }

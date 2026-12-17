@@ -53,6 +53,9 @@ public sealed class JobContext(
     // How a Standup worker sends its mail (Harness:Mail).
     public Mailing.IMailSender? Mail { get; init; }
 
+    // The registry a Packages worker prunes: the code host's provider (AddGitHub).
+    public Pruning.IContainerPackages? Packages { get; init; }
+
     // The machine's pressure as the kernel reports it, read where a decision needs it.
     public IPressure Pressure { get; init; } = new ProcPressure();
 
@@ -177,7 +180,7 @@ public sealed class JobContext(
     // The name a job's build turns are held under, so they all come back when the job ends.
     public static string HolderOf(WorkItem item)
     {
-        return $"{item.Kind.ToString().ToLowerInvariant()}-{item.Story?.ToString(CultureInfo.InvariantCulture) ?? item.Product ?? (item.Kind == WorkKind.Main ? "head" : item.Kind is WorkKind.Watch or WorkKind.Standup ? item.Worker ?? "watch" : "drain")}";
+        return $"{item.Kind.ToString().ToLowerInvariant()}-{item.Story?.ToString(CultureInfo.InvariantCulture) ?? item.Product ?? (item.Kind == WorkKind.Main ? "head" : item.Kind is WorkKind.Watch or WorkKind.Standup or WorkKind.Packages ? item.Worker ?? "watch" : "drain")}";
     }
 
     public string LogPath(WorkItem item, DateTimeOffset at)
