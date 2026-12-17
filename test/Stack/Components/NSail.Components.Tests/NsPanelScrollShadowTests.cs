@@ -70,8 +70,9 @@ public sealed class NsPanelScrollShadowTests : BunitContext, IAsyncLifetime
         Assert.DoesNotContain("--mud-palette-text-primary-rgb", rule, StringComparison.Ordinal);
     }
 
-    /// <summary>nsail#5472 AC4, K2: the shadow is a faint band — black at .09 over 12px — and
-    /// its covers are the shadows' own size, so a panel at rest shows no stripe.</summary>
+    /// <summary>nsail#5472 AC4, K2: the shadow is a faint band — the scheme's --ns-scroll-shadow,
+    /// light's black .09 when no theme emits one, over 12px — and its covers are the shadows' own
+    /// size, so a panel at rest shows no stripe.</summary>
     [Fact]
     public void TheShadowIsAFaintBandItsCoversHideAtRest()
     {
@@ -82,9 +83,26 @@ public sealed class NsPanelScrollShadowTests : BunitContext, IAsyncLifetime
         var rule = css[css.IndexOf(".ns-scroll-shadow {", StringComparison.Ordinal)..];
         rule = rule[..rule.IndexOf("}", StringComparison.Ordinal)];
 
-        Assert.Equal(2, rule.Split("rgba(0, 0, 0, .09)").Length - 1);
+        Assert.Equal(2, rule.Split("var(--ns-scroll-shadow, rgba(0, 0, 0, .09))").Length - 1);
         Assert.DoesNotContain("rgba(0, 0, 0, .2", rule, StringComparison.Ordinal);
         Assert.Contains("background-size: 100% 12px, 100% 12px, 100% 12px, 100% 12px;", rule, StringComparison.Ordinal);
+    }
+
+    /// <summary>nsail#5782 AC4: the nav rail's panel scrolls on the chrome, so the rule there reads
+    /// the token NsTheme derives against the chrome, restated on the selector that binds the
+    /// rail's ground.</summary>
+    [Fact]
+    public void TheRailsScrollShadowAnswersTheChrome()
+    {
+        var css = File.ReadAllText(Path.Combine(
+            RepoRoot(),
+            "src/Stack/Components/NSail.Components.Mud/wwwroot/ns-mud.css"));
+
+        var rail = css[css.IndexOf("--ns-rail-ground: var(--mud-palette-drawer-background);", StringComparison.Ordinal)..];
+        rail = rail[..rail.IndexOf("\n}", StringComparison.Ordinal)];
+
+        Assert.Contains("--ns-panel-surface: var(--ns-rail-ground);", rail, StringComparison.Ordinal);
+        Assert.Contains("--ns-scroll-shadow: var(--ns-scroll-shadow-on-chrome);", rail, StringComparison.Ordinal);
     }
 
     static string RepoRoot()

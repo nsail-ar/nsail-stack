@@ -1661,6 +1661,11 @@
        rail. */
     --ns-panel-surface: var(--ns-rail-ground);
 
+    /* The scroll edge falls on that same ground, so its alpha answers the chrome's luminance
+       and not the scheme's: dark's band on a light chrome is a hard line. Unresolved, the
+       rule's own fallback. */
+    --ns-scroll-shadow: var(--ns-scroll-shadow-on-chrome);
+
     /* The house bar (:root below) mixes the content's ink; the rail's panel scrolls on the
        band, so its thumb mixes the band's. scrollbar-color is restated because the inherited
        value was resolved against :root's variables. */
@@ -5097,11 +5102,13 @@ div.mud-input-slot.mud-input-root::placeholder {
    The shadow itself has no dedicated palette slot. It is a plain black at a low alpha, the
    same idiom .ns-drawer/.ns-nav-drawer already cast their own edge with (rgba(0, 0, 0, ...)
    below) rather than text-primary's -rgb companion: text-primary flips near-white in dark
-   mode, which painted the "shadow" as a glow instead of an edge. Black
-   reads as a shadow against either theme's surface, so one shared value serves both — this
-   file has no lasting light/dark selector to branch on anyway (the block comment at
-   .ns-drawer.mud-drawer below). The alpha sits well under the drawer casts' 0.16-0.18 and
-   the band is short: an edge that only says "there is more" is depth, not a line. */
+   mode, which painted the "shadow" as a glow instead of an edge. Its alpha is per scheme:
+   a black alpha darkens in proportion to the ground under it, so light's faint .09 moves a
+   dark drawer by a step nobody sees. This file has no lasting light/dark selector to branch
+   on (the block comment at .ns-drawer.mud-drawer below), so NsTheme emits the value as
+   --ns-scroll-shadow for the scheme that is lit, and the rule falls back to light's. The nav
+   rail restates it from --ns-scroll-shadow-on-chrome: its ground is the chrome, a free pick a
+   dark scheme can wear light (.ns-nav-drawer.mud-drawer below). */
 :root {
     --ns-panel-surface: var(--mud-palette-background);
 }
@@ -5156,16 +5163,16 @@ div.mud-input-slot.mud-input-root::placeholder {
     display: none;
 }
 
-/* The scroll edge says "there is more" and no louder: a faint band, read as depth rather than
-   as a line. The covers ride the content (local) and hide the shadows (scroll) at rest, so the
-   four bands are one size — a cover shorter than its shadow leaves a stripe on a panel that is
-   not scrolled. */
+/* The scroll edge says "there is more" and no louder: a faint band of --ns-scroll-shadow, read
+   as depth rather than as a line. The covers ride the content (local) and hide the shadows
+   (scroll) at rest, so the four bands are one size — a cover shorter than its shadow leaves a
+   stripe on a panel that is not scrolled. */
 .ns-scroll-shadow {
     background:
         linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) local,
         linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) 0 100% local,
-        linear-gradient(rgba(0, 0, 0, .09), transparent) scroll,
-        linear-gradient(transparent, rgba(0, 0, 0, .09)) 0 100% scroll;
+        linear-gradient(var(--ns-scroll-shadow, rgba(0, 0, 0, .09)), transparent) scroll,
+        linear-gradient(transparent, var(--ns-scroll-shadow, rgba(0, 0, 0, .09))) 0 100% scroll;
     background-repeat: no-repeat;
     background-color: var(--ns-panel-surface);
     background-size: 100% 12px, 100% 12px, 100% 12px, 100% 12px;

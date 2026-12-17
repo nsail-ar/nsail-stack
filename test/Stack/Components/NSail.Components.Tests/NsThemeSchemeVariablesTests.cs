@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -63,6 +65,90 @@ public sealed class NsThemeSchemeVariablesTests : BunitContext
         // Never the raw fill nor the vendor's own ink: a theme that painted the dark pair in
         // light would be invisible on the canvas rather than merely loud.
         Assert.DoesNotContain($"--ns-alert-info-bg:{light.Info};", cut.Markup);
+    }
+
+    /// <summary>nsail#5782 AC4, K3: the scroll edge is black in both schemes — light keeps its
+    /// faint .09, dark carries its own — and never an ink off the scheme's text.</summary>
+    [Theory]
+    [InlineData(true, "rgba(0,0,0,.4)")]
+    [InlineData(false, "rgba(0,0,0,.09)")]
+    public void TheScrollShadowIsBlackAtTheLitSchemesAlpha(bool dark, string expected)
+    {
+        JSInterop.Setup<bool>("mudThemeProvider.isDarkMode", _ => true).SetResult(!dark);
+
+        var cut = Render<NsTheme>(p => p
+            .Add(x => x.Brand, TwoSchemeBrand)
+            .Add(x => x.Dark, dark));
+
+        Assert.Contains($"--ns-scroll-shadow:{expected};", cut.Markup);
+    }
+
+    /// <summary>nsail#5782 AC4: on the default dark drawer, the scrolled edge lands 8 to 16 levels
+    /// under the ground on every channel — enough to read, never a line. Measured from the token
+    /// the rail reads, over the chrome the rail paints.</summary>
+    [Fact]
+    public void TheDarkScrollEdgeReadsOnTheDefaultDarkDrawer()
+    {
+        JSInterop.Setup<bool>("mudThemeProvider.isDarkMode", _ => true).SetResult(false);
+
+        var brand = new Brand();
+
+        var cut = Render<NsTheme>(p => p
+            .Add(x => x.Brand, brand)
+            .Add(x => x.Dark, true));
+
+        var alpha = double.Parse(
+            Regex.Match(cut.Markup, @"--ns-scroll-shadow-on-chrome:rgba\(0,0,0,(\.\d+)\);").Groups[1].Value,
+            CultureInfo.InvariantCulture);
+        var chrome = brand.Dark.Chrome;
+
+        Assert.Equal("#201f1b", chrome);
+
+        foreach (var offset in new[] { 1, 3, 5 })
+        {
+            var ground = Convert.ToInt32(chrome.Substring(offset, 2), 16);
+            var edge = (int)Math.Round(ground * (1 - alpha), MidpointRounding.AwayFromZero);
+
+            Assert.InRange(ground - edge, 8, 16);
+        }
+    }
+
+    /// <summary>nsail#5782 AC4, K3: the rail's edge follows the chrome it falls on. A light chrome
+    /// under the dark scheme keeps light's faint band, where dark's would be a line; a dark chrome
+    /// under the light scheme keeps the light scheme's .09.</summary>
+    [Theory]
+    [InlineData(true, "#201f1b", "rgba(0,0,0,.4)")]
+    [InlineData(true, "#fcfbf9", "rgba(0,0,0,.09)")]
+    [InlineData(false, "#fcfbf9", "rgba(0,0,0,.09)")]
+    [InlineData(false, "#201f1b", "rgba(0,0,0,.09)")]
+    public void TheRailsScrollShadowFollowsItsChrome(bool dark, string chrome, string expected)
+    {
+        JSInterop.Setup<bool>("mudThemeProvider.isDarkMode", _ => true).SetResult(!dark);
+
+        var brand = new Brand();
+        brand.Dark.Chrome = chrome;
+        brand.Light.Chrome = chrome;
+
+        var cut = Render<NsTheme>(p => p
+            .Add(x => x.Brand, brand)
+            .Add(x => x.Dark, dark));
+
+        Assert.Contains($"--ns-scroll-shadow-on-chrome:{expected};", cut.Markup);
+    }
+
+    /// <summary>nsail#5782 K4: no pick and the device answering dark paints dark's shadow, the
+    /// same as an explicit dark pick.</summary>
+    [Fact]
+    public void TheDevicesDarkBlockCarriesDarksScrollShadow()
+    {
+        JSInterop.Setup<bool>("mudThemeProvider.isDarkMode", _ => true);
+
+        var cut = Render<NsTheme>(p => p.Add(x => x.Brand, new Brand()));
+
+        var block = cut.Markup[cut.Markup.IndexOf("@media (prefers-color-scheme: dark)", StringComparison.Ordinal)..];
+
+        Assert.Contains("--ns-scroll-shadow:rgba(0,0,0,.4);", block);
+        Assert.Contains("--ns-scroll-shadow-on-chrome:rgba(0,0,0,.4);", block);
     }
 
     [Fact]
