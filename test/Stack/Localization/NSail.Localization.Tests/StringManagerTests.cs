@@ -206,6 +206,23 @@ public sealed class StringManagerTests
     }
 
     [Theory]
+    [InlineData("value", "1.1")]
+    [InlineData("id", "10.50")]
+    [InlineData("code", "1.1.0")]
+    [InlineData("code", "2026-12-25")]
+    [InlineData("code", "1,234.56")]
+    public void Translate_issue_fills_what_is_not_a_measure_as_sent(string name, string text)
+    {
+        var manager = Build("es", new FakeSource("es", new Dictionary<string, string>
+        {
+            ["Problems.Taken"] = "taken {" + name + "}."
+        }));
+        var issue = new Issue("Taken", "server text", null, new Dictionary<string, string> { [name] = text });
+
+        Assert.Equal($"taken {text}.", manager.Translate(issue));
+    }
+
+    [Theory]
     [InlineData("soon")]
     [InlineData("2026-12-25, soon")]
     [InlineData("2026-12-25,2027-01-01")]

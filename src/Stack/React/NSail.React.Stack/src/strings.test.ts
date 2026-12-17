@@ -51,6 +51,15 @@ describe("Strings", () => {
     expect(range("en")).toBe("from -30.00 to 30.00");
   });
 
+  it("leaves identifiers and non-decimal text as sent", () => {
+    const taken = (name: string, value: string) => new Strings("es", { "Problems.Taken": `taken {${name}}` }).issue({ code: "Taken", message: "x", arguments: { [name]: value } });
+
+    expect(taken("value", "1.1")).toBe("taken 1.1");
+    expect(taken("id", "10.50")).toBe("taken 10.50");
+    expect(taken("code", "1.1.0")).toBe("taken 1.1.0");
+    expect(taken("code", "1,234.56")).toBe("taken 1,234.56");
+  });
+
   it("renders a missing key as itself and an enum value by its key", () => {
     expect(strings.translate("Shop.Nowhere")).toBe("Shop.Nowhere");
     expect(strings.enumValue(defineEnum("Shop.Status", ["Open", "Shipped"]), "Open")).toBe("Abierto");

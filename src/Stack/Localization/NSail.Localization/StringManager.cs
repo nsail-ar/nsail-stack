@@ -15,6 +15,9 @@ namespace NSail.Localization;
 public sealed partial class StringManager(StringCatalog catalog, LanguageProvider language, MetadataProvider metadata)
 {
     const string EntityArgument = "entity";
+    // Identifiers, what the user typed: "1.1" is a code there, not a measure.
+    const string ValueArgument = "value";
+    const string IdArgument = "id";
     const string InstantArgument = "at";
     const string DatesArgument = "dates";
     const string DatesSeparator = ", ";
@@ -169,7 +172,7 @@ public sealed partial class StringManager(StringCatalog catalog, LanguageProvide
 
         foreach (var (name, value) in arguments)
         {
-            if (name is EntityArgument or InstantArgument or DatesArgument || !InvariantDecimal().IsMatch(value))
+            if (name is EntityArgument or InstantArgument or DatesArgument or ValueArgument or IdArgument || !InvariantDecimal().IsMatch(value))
             {
                 continue;
             }

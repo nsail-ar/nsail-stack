@@ -754,7 +754,7 @@ business rules.
     `at` (an instant, on the reader's clock in `RegionCulture.ForMoments`' shape —
     [localization.md](ui/localization.md)) and `dates` (one ISO date or several joined by
     `", "`, in the date field's padded short date); an invariant decimal (`-30.00`, `0.25`) in
-    any other argument takes the reader's decimal separator, and every other argument
+    any argument but `value` and `id` (identifiers keep what was typed) takes the reader's decimal separator, and every other argument
     reaches the sentence as the wire carries it, so name an instant `at`, calendar dates
     `dates`, and send integers and decimals as invariant numbers.
   - **Every declared code has its sentence in every language**: `CodedValidationStringTests`

@@ -39,10 +39,8 @@ function shortDate(day: string, language: string): string {
 }
 
 // An invariant decimal ("-30.00") written with the language's decimal separator.
-function localDecimal(value: string, language: string): string {
-  const separator = new Intl.NumberFormat(language).formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
-
-  return value.replace(".", separator);
+function decimalSeparator(language: string): string {
+  return new Intl.NumberFormat(language).formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
 }
 
 /** StringManager, for the browser: a missing key renders as the key itself (or the fallback
@@ -105,9 +103,11 @@ export class Strings {
     }
 
     if (args) {
+      const separator = decimalSeparator(this.language);
+
       for (const [name, value] of Object.entries(args)) {
-        if (!["entity", "at", "dates"].includes(name) && /^-?\d+\.\d+$/.test(value)) {
-          args[name] = localDecimal(value, this.language);
+        if (!["entity", "at", "dates", "value", "id"].includes(name) && /^-?\d+\.\d+$/.test(value)) {
+          args[name] = value.replace(".", separator);
         }
       }
     }
