@@ -300,7 +300,7 @@ slot says so for the same reason. Both halves ride `ExportChanged`.
 **Chrome that reads the announcement must subscribe to it.** The surface cascade is `IsFixed`
 and `Announce` raises `AnnouncementChanged` alone — never `StateChanged`, which is a separate
 event for a reason (cases). So a component whose markup reads `Surface.Title` — an overlay's own
-row (`NsSurfaceChrome`), and `NsAppBar` for a host that mounts one, which no layout does; the
+row (`NsSurfaceChrome`), the tab (`NsDocumentTitle`, on the main surface), and `NsAppBar` for a host that mounts one, which no layout does; the
 drawer's header shows the brand unconditionally and reads no announcement at all — hooks
 `AnnouncementChanged` in `OnInitialized` and unhooks it in `Dispose`. Without that hook nothing redraws it when the arriving page announces: it keeps
 drawing the departed page's name until something unrelated re-renders the layout, which on a
