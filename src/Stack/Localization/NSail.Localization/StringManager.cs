@@ -108,6 +108,15 @@ public sealed partial class StringManager(StringCatalog catalog, LanguageProvide
             return scoped;
         }
 
+        // A refusal that carries both bounds reads its own row, so a generic sentence that
+        // names neither never stands in for one that can.
+        if (issue.Arguments is { } arguments
+            && arguments.ContainsKey("from") && arguments.ContainsKey("to")
+            && Entries.TryGetValue($"Problems.{issue.Code}Between", out var bounded))
+        {
+            return bounded;
+        }
+
         return Entries.TryGetValue($"Problems.{issue.Code}", out var generic) ? generic : null;
     }
 

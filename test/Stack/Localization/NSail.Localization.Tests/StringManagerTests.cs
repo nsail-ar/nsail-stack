@@ -116,6 +116,21 @@ public sealed class StringManagerTests
     }
 
     [Fact]
+    public void Translate_issue_with_both_bounds_reads_the_bounded_row_and_without_them_the_bare_one()
+    {
+        var manager = Build("en", new FakeSource("en", new Dictionary<string, string>
+        {
+            ["Problems.OutOfRange"] = "out of range",
+            ["Problems.OutOfRangeBetween"] = "between {from} and {to}"
+        }));
+
+        var bounded = new Issue("OutOfRange", "m", "Qty", new Dictionary<string, string> { ["from"] = "1", ["to"] = "7" });
+
+        Assert.Equal("between 1 and 7", manager.Translate(bounded));
+        Assert.Equal("out of range", manager.Translate(new Issue("OutOfRange", "m", "Qty")));
+    }
+
+    [Fact]
     public void Translate_issue_reads_an_ISO_instant_on_the_readers_clock()
     {
         var manager = Build("en", new FakeSource("en", new Dictionary<string, string>

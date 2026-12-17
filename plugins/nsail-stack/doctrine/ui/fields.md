@@ -256,12 +256,12 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   **Being a `Range` is what lets the bound be READ; only `ICodedValidation` is what makes the
   field SAY the rule** — `RefusalWords` words every attribute from the catalog, so a plain
   `[Range]` is refused with the generic "Fuera de rango" and a coded one says the rule itself.
-  The Issue carries the `{from}`/`{to}` the attribute declared, but the house's
-  `Problems.OutOfRange` names neither and cannot: the same row answers an `AddOutOfRange(field)`
-  minted with no bounds at all, and an unfilled token is left standing literal. **A bound a
-  person should READ is said by a row of the kit's own** — scoped
-  (`Problems.OutOfRange.{member}`) or under a code of its own — which is the same ladder
-  Directory's Característica takes. That is why the
+  The Issue carries the `{from}`/`{to}` the attribute declared, and a refusal that carries
+  both reads `Problems.OutOfRangeBetween` ("Tiene que estar entre {from} y {to}"); the bare
+  `Problems.OutOfRange` answers an `AddOutOfRange(field)` minted with no bounds. **A bound a
+  person should READ in the rule's own words is said by a row of the kit's own** — scoped
+  (`Problems.OutOfRange.{member}`, which wins over both) or under a code of its own — which is
+  the same ladder Directory's Característica takes. That is why the
   precedent above is a `Range` *and* coded: the floor is that no field ever draws a member's
   name or a pattern, and a specific sentence is what a code buys on top of it.
   The vendor's `Min`/`Max` are withheld on purpose:

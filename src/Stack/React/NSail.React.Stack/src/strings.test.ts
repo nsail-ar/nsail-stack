@@ -21,6 +21,8 @@ describe("Strings", () => {
 
   it("fills named tokens and resolves the entity argument as a key", () => {
     expect(strings.issue({ code: "MaxLength", message: "x", arguments: { max: "5" } })).toBe("No más de 5 caracteres");
+    expect(strings.issue({ code: "OutOfRange", message: "x", arguments: { from: "1", to: "7" } })).toBe("Tiene que estar entre 1 y 7");
+    expect(strings.issue({ code: "OutOfRange", message: "x", arguments: { field: "Qty" } })).toBe("Fuera de rango");
     expect(strings.issue({ code: "NotFound", message: "x", arguments: { entity: "Shop.Order" } })).toBe("No se encontró Pedido");
     expect(strings.issue({ code: "NotFound", message: "x", arguments: { entity: "Shop.Invoice" } })).toBe("No se encontró Invoice");
   });

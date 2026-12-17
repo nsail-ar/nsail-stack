@@ -79,13 +79,16 @@ export class Strings {
     return this.translate(`${type.key}.${value}`, value);
   }
 
-  /** "Problems.{Code}.{Source}", then "Problems.{Code}", then the message the sender wrote; the
+  /** "Problems.{Code}.{Source}", then "Problems.{Code}Between" when both bounds travel, then "Problems.{Code}", then the message the sender wrote; the
    * entity argument is a key and resolves to its label first, the at argument
    * (ISO 8601 UTC) to the reader's own date and time, the dates argument (ISO dates joined by
    * ", ") to the reader's short date, an invariant decimal to the reader's separator. */
   issue(issue: Issue): string {
     const scoped = issue.source ? this.#entries[`Problems.${issue.code}.${issue.source}`] : undefined;
-    const text = scoped ?? this.#entries[`Problems.${issue.code}`] ?? issue.message;
+    const bounded = issue.arguments?.from !== undefined && issue.arguments?.to !== undefined
+      ? this.#entries[`Problems.${issue.code}Between`]
+      : undefined;
+    const text = scoped ?? bounded ?? this.#entries[`Problems.${issue.code}`] ?? issue.message;
     const args = issue.arguments ? { ...issue.arguments } : null;
 
     if (args?.entity) {
