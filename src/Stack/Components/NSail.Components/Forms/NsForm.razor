@@ -5,6 +5,7 @@
 
 @using Microsoft.AspNetCore.Components.Forms
 @using NSail.Localization
+@using NSail.Metadata
 
 @typeparam TModel where TModel : class
 @inherits NsComponent
@@ -13,6 +14,7 @@
 @implements IFormRows
 
 @inject StringManager Strings
+@inject MetadataProvider Metadata
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
@@ -113,7 +115,8 @@ else if (HasDocument)
            the button that asked — a row that already exists, so nothing is reserved and
            nothing jumps. This fallback is only for a form no footer claimed (a bare card),
            and it draws only when there is something to say. The text is the sender's own,
-           already localized — the Stack invents no wording here. *@
+           already localized, preceded by the member's label when it has one — the Stack
+           invents no wording here. *@
         @if (_claims == 0 && Placement.Unplaced.Count > 0)
         {
             <div class="ns-form-problem ns-form-problem-shown" role="alert">
@@ -155,7 +158,7 @@ else if (HasDocument)
 
     // Built on first use rather than in a field initializer: the words a refusal is said with
     // come from an injected StringManager, which does not exist while a field does.
-    RefusalPlacement Placement => _placement ??= new RefusalPlacement(Strings);
+    RefusalPlacement Placement => _placement ??= new RefusalPlacement(Strings, Metadata);
 
     EditContext? _editContext;
     TModel? _model;

@@ -7,8 +7,10 @@
 @implements IFormRow
 @using Microsoft.AspNetCore.Components.Forms
 @using NSail.Localization
+@using NSail.Metadata
 
 @inject StringManager Strings
+@inject MetadataProvider Metadata
 @inject IServiceProvider Services
 
 @if (Title is not null)
@@ -222,7 +224,7 @@ else
 
     // Built on first use rather than in a field initializer: the words a refusal is said with
     // come from an injected StringManager, which does not exist while a field does.
-    RefusalPlacement Placement => _placement ??= new RefusalPlacement(Strings);
+    RefusalPlacement Placement => _placement ??= new RefusalPlacement(Strings, Metadata);
 
     // The context the open row's fields read their own refusal off. The form's own where the
     // list stands inside a form, which is the case every screen is: the row's fields announce

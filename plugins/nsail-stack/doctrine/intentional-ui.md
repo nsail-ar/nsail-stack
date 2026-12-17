@@ -633,6 +633,8 @@ over a popup:
   header**;
 - **at the foot** — everything else, as ONE strip, seated in the row the form's actions occupy
   where a panel footer claims it, after the content otherwise.
+  A member no field anchors carries its label there (`Prácticas a presentar: obligatorio`), so
+  the strip names what is missing (a one-word message is lowercased after the colon, a longer one keeps its capital); a member with no translated label keeps the sender's words.
 
 **Being where the user is looking means an anchored refusal out of view comes into view**: a
 refused submit brings the first field in error to the screen and hands it the cursor
@@ -684,7 +686,7 @@ type (cases).
 renders its members as fields needs no wiring for any of it ([ui/forms.md](ui/forms.md), cases).
 **A member edited through composed controls rather than a field is the one exception, and it
 costs one line**: the editor places an `NsFieldRefusal` and the page writes its expression
-against the model member, or the refusal falls to the foot as "Valor inválido" — the placement
+against the model member, or the refusal falls to the foot, naming the member only when its label is translated — the placement
 the kit's own manual promises it is not.
 
 **No screen draws one of the three itself — including a refusal it decided ITSELF.** A "no"
