@@ -5,14 +5,23 @@
 @typeparam TValue
 @inherits NsFieldBase<TValue>
 
-<MudTimePicker Time="MudTime"
+@using NSail.Localization
+@inject LanguageProvider Language
+
+@* Converter stands BEFORE Time for the reason it does on NsDateField: the vendor writes its
+   box from the converter the moment Time is assigned. *@
+<MudTimePicker Converter="_text"
+               Time="MudTime"
                TimeChanged="OnTimeChanged"
+               TextChanged="OnTextChanged"
                Label="@GetLabel()"
                Placeholder="@Placeholder"
                Required="IsRequired"
                Disabled="IsDisabled"
                ReadOnly="IsReadOnly"
                Adornment="@(IsReadOnly ? Adornment.None : Adornment.End)"
+               Editable="true"
+               Culture="@RegionCulture.For(Language)"
                Variant="Variant.Outlined"
                Margin="Margin.Dense"
                Error="@HasError()"
