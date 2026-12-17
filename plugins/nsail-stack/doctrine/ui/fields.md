@@ -255,7 +255,8 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   (`PrescriptionRangeAttribute`, Optical; *The required mark is derived, never written* below).
   **Being a `Range` is what lets the bound be READ; only `ICodedValidation` is what makes the
   field SAY the rule** — `RefusalWords` words every attribute from the catalog, so a plain
-  `[Range]` is refused with the generic "Fuera de rango" and a coded one says the rule itself.
+  `[Range]` is refused with its bounds ("Tiene que estar entre {from} y {to}") and a coded one
+  says the rule itself.
   The Issue carries the `{from}`/`{to}` the attribute declared, and a refusal that carries
   both reads `Problems.OutOfRangeBetween` ("Tiene que estar entre {from} y {to}"); the bare
   `Problems.OutOfRange` answers an `AddOutOfRange(field)` minted with no bounds. **A bound a

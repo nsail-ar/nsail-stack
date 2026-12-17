@@ -41,7 +41,7 @@ throw new BusinessException(BusinessProblem.NotFound(typeof(Prescription), id));
 ```
 
 **The entity a refusal is about is a `Type`, never a name.** `NotFound`, `Conflict`,
-`AlreadyExists` and `InUse` derive the concept's key through `MetadataProvider.KeyFor` and put
+`AlreadyExists` (the one naming no member) and `InUse` derive the concept's key through `MetadataProvider.KeyFor` and put
 that key in `Issue.Arguments["entity"]`; `StringManager` resolves it to the label when it fills
 `{entity}`, so a Spanish counter reads *Depósito* and not *Store*. The English `message` and
 `Issue.Source` keep the bare type name, for the untranslated fallback and `Problems.{Code}.{Source}`

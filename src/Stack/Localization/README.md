@@ -97,7 +97,7 @@ builds only from sources that complete synchronously, throwing on a pending one.
 register it as a singleton to add texts from somewhere other than embedded files.
 
 **Key shapes.** `StringManager` resolves, besides plain keys: enums as `{Area}.{Enum}.{Value}`;
-issues as `Problems.{Code}.{Source}`, then `Problems.{Code}`, then the issue's own message, with
+issues as `Problems.{Code}.{Source}`, then `Problems.{Code}Between` (when both `from` and `to` travel), then `Problems.{Code}`, then the issue's own message, with
 named tokens such as `{max}` filled from its arguments (an `entity` argument is a key and is
 translated first, an `at` instant is written on the reader's clock in
 `RegionCulture.ForMoments`' pattern, and `dates` ISO dates in the padded short date of the
