@@ -105,12 +105,12 @@ public static class BrandTone
     // value that did not parse, which Mix would hand back as the chrome itself.
     public static BrandInk Ink(string chrome)
     {
-        if (Luminance(chrome) is not { } luminance)
+        if (Luminance(chrome) is null)
         {
             return new BrandInk(White, Grey);
         }
 
-        if (luminance >= LightThreshold)
+        if (IsLight(chrome))
         {
             return new BrandInk(Mix(chrome, Black, InkLift), Mix(chrome, Black, SecondaryInkDrop));
         }
@@ -244,6 +244,14 @@ public static class BrandTone
         var blue = Blend(start[2], end[2], weight);
 
         return string.Create(CultureInfo.InvariantCulture, $"#{red:x2}{green:x2}{blue:x2}");
+    }
+
+    /// <summary>Whether a colour ranks light — the one threshold <see cref="Ink"/> inverts at, for
+    /// whatever else drawn on a free pick has to know which way its ground runs. A colour that
+    /// does not parse ranks dark, as <see cref="Ink"/> already treats it.</summary>
+    public static bool IsLight(string color)
+    {
+        return Luminance(color) >= LightThreshold;
     }
 
     // Null when the colour does not parse, so a caller can leave an unreadable value alone

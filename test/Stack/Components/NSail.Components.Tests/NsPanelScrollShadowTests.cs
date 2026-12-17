@@ -88,6 +88,23 @@ public sealed class NsPanelScrollShadowTests : BunitContext, IAsyncLifetime
         Assert.Contains("background-size: 100% 12px, 100% 12px, 100% 12px, 100% 12px;", rule, StringComparison.Ordinal);
     }
 
+    /// <summary>nsail#5782 AC4: the nav rail's panel scrolls on the chrome, so the rule there reads
+    /// the token NsTheme derives against the chrome, restated on the selector that binds the
+    /// rail's ground.</summary>
+    [Fact]
+    public void TheRailsScrollShadowAnswersTheChrome()
+    {
+        var css = File.ReadAllText(Path.Combine(
+            RepoRoot(),
+            "src/Stack/Components/NSail.Components.Mud/wwwroot/ns-mud.css"));
+
+        var rail = css[css.IndexOf("--ns-rail-ground: var(--mud-palette-drawer-background);", StringComparison.Ordinal)..];
+        rail = rail[..rail.IndexOf("\n}", StringComparison.Ordinal)];
+
+        Assert.Contains("--ns-panel-surface: var(--ns-rail-ground);", rail, StringComparison.Ordinal);
+        Assert.Contains("--ns-scroll-shadow: var(--ns-scroll-shadow-on-chrome);", rail, StringComparison.Ordinal);
+    }
+
     static string RepoRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

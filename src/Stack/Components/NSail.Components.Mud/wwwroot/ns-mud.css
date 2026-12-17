@@ -1661,6 +1661,11 @@
        rail. */
     --ns-panel-surface: var(--ns-rail-ground);
 
+    /* The scroll edge falls on that same ground, so its alpha answers the chrome's luminance
+       and not the scheme's: dark's band on a light chrome is a hard line. Unresolved, the
+       rule's own fallback. */
+    --ns-scroll-shadow: var(--ns-scroll-shadow-on-chrome);
+
     /* The house bar (:root below) mixes the content's ink; the rail's panel scrolls on the
        band, so its thumb mixes the band's. scrollbar-color is restated because the inherited
        value was resolved against :root's variables. */
@@ -5101,7 +5106,9 @@ div.mud-input-slot.mud-input-root::placeholder {
    a black alpha darkens in proportion to the ground under it, so light's faint .09 moves a
    dark drawer by a step nobody sees. This file has no lasting light/dark selector to branch
    on (the block comment at .ns-drawer.mud-drawer below), so NsTheme emits the value as
-   --ns-scroll-shadow for the scheme that is lit, and the rule falls back to light's. */
+   --ns-scroll-shadow for the scheme that is lit, and the rule falls back to light's. The nav
+   rail restates it from --ns-scroll-shadow-on-chrome: its ground is the chrome, a free pick a
+   dark scheme can wear light (.ns-nav-drawer.mud-drawer below). */
 :root {
     --ns-panel-surface: var(--mud-palette-background);
 }
@@ -5157,9 +5164,9 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* The scroll edge says "there is more" and no louder: a faint band of --ns-scroll-shadow, read
-   as depth rather than as a line. The covers ride the content (local) and hide the shadows (scroll) at rest, so the
-   four bands are one size — a cover shorter than its shadow leaves a stripe on a panel that is
-   not scrolled. */
+   as depth rather than as a line. The covers ride the content (local) and hide the shadows
+   (scroll) at rest, so the four bands are one size — a cover shorter than its shadow leaves a
+   stripe on a panel that is not scrolled. */
 .ns-scroll-shadow {
     background:
         linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) local,
