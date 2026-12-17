@@ -392,6 +392,7 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Equal("Control+Enter Control+S", Announced(host, "button.rowact"));
         Assert.Equal("Agregar (Ctrl+Enter)", Whispered(host, "button.rowact"));
         Assert.Equal("Agregar", AriaLabel(host, "button.rowact"));
+        Assert.Empty(host.FindAll("button.rowact kbd"));
 
         var css = ReadStylesheet().Replace("\r\n", "\n", StringComparison.Ordinal);
 

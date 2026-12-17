@@ -323,7 +323,7 @@ breakpoint anyway. There is no second knob.
   alone. **`NsSubmit` names itself with its CONTENT and must stay at `Always`** until it is
   given a name it can restate.
 - **A worded button that answers a chord shows it after its word only where the page asks**:
-  `KeyCap` on the control (`NsButton`, `NsSubmit`, the worded `NsClose`, `NsLink`'s chromed face),
+  `KeyCap` on the control (`NsButton`, `NsSubmit`, the worded `NsClose`, the chromed face of `NsLink` and `NsPageLink`),
   off by default and chosen control by control, because a shortcut shown everywhere is noise —
   the answer, the whisper and `aria-keyshortcuts` do not depend on it. The cap is a key cap in the
   button's own ink, drawn from the window's phone line up (styling.md, *The

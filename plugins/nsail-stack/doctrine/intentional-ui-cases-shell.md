@@ -223,7 +223,8 @@ and it is the product's own browser suite that answers it.
 
 A key somebody has to hover for is a key they do not remember, so **a worded button the page
 asks (`KeyCap`) draws the first chord it claims after its word**, as a small key cap (`NsKeyCap`:
-`NsButton`, `NsSubmit`'s hero, the worded `NsClose`'s Cancelar, `NsLink`'s chromed face). **The
+`NsButton`, `NsSubmit`'s hero, the worded `NsClose`'s Cancelar, `NsLink`'s and `NsPageLink`'s
+chromed face). **The
 page chooses, control by control, and the default is no cap**: every form's submit answers
 Ctrl+Enter, and a cap on every one is noise that buries the few acts (a till's Cobrar) where the
 shortcut is worth teaching; a control without the cap still answers, announces and whispers its
