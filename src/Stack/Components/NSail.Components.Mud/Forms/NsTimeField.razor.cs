@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.AspNetCore.Components;
+
 namespace NSail.Components;
 
 public partial class NsTimeField<TValue>
@@ -12,6 +14,17 @@ public partial class NsTimeField<TValue>
     // One instance for the field's whole life: it holds the text it refused, and the vendor
     // re-points the picker at a fresh converter as if the rules had changed.
     readonly TimeTextConverter _text = new();
+
+    // Bound with no receiver, so raising it re-renders nothing on its own: the vendor's Time
+    // setter raises TimeChanged(null) on EVERY render while its box holds text it could not
+    // read, and the render an ordinary callback adds after each one is the next render — a loop
+    // that never yields (NsDateTimeField). OnTimeChanged renders when it has something new.
+    readonly EventCallback<TimeSpan?> _timeChanged;
+
+    public NsTimeField()
+    {
+        _timeChanged = new EventCallback<TimeSpan?>(null, (Func<TimeSpan?, Task>)OnTimeChanged);
+    }
 
     // The optimistic value survives until OnParametersSet sees the round trip settle, so a
     // redraw between the typed text and the value coming back down does not put the old hour
@@ -59,23 +72,32 @@ public partial class NsTimeField<TValue>
     // nobody entered, so the refusal stands instead and blocks the submit (NsDateField).
     async Task OnTimeChanged(TimeSpan? value)
     {
-        var picked = ConvertFromTimeSpan(value);
-
-        if (_text.Refused is null && Echoes(picked))
+        if (_text.Refused is not null)
         {
-            NotifyOwnProblemChanged();
+            if (_hasPending && _pending is null)
+            {
+                return;
+            }
 
-            return;
+            TakePending(null);
         }
-
-        TakePending(value);
-
-        if (_text.Refused is null)
+        else
         {
+            var picked = ConvertFromTimeSpan(value);
+
+            if (Echoes(picked))
+            {
+                return;
+            }
+
+            TakePending(value);
+
             await SetPicked(picked);
         }
 
         NotifyOwnProblemChanged();
+
+        StateHasChanged();
     }
 
     void OnTextChanged(string? text)

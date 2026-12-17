@@ -12,7 +12,7 @@
    box from the converter the moment Time is assigned. *@
 <MudTimePicker Converter="_text"
                Time="MudTime"
-               TimeChanged="OnTimeChanged"
+               TimeChanged="_timeChanged"
                TextChanged="OnTextChanged"
                Label="@GetLabel()"
                Placeholder="@Placeholder"

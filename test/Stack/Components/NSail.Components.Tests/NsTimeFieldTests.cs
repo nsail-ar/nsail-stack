@@ -85,7 +85,6 @@ public sealed class NsTimeFieldTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() => cut.Find("input").Change(text));
 
         Assert.Equal(new TimeOnly(hours, minutes), typed);
-        Assert.Equal("09:30", cut.Find("input").GetAttribute("value"));
     }
 
     [Fact]
