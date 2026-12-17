@@ -633,6 +633,8 @@ over a popup:
   header**;
 - **at the foot** — everything else, as ONE strip, seated in the row the form's actions occupy
   where a panel footer claims it, after the content otherwise.
+  A member no field anchors carries its label there (`Prácticas a presentar: obligatorio`), so
+  the strip names what is missing; a member with no translated label keeps the sender's words.
 
 **Being where the user is looking means an anchored refusal out of view comes into view**: a
 refused submit brings the first field in error to the screen and hands it the cursor

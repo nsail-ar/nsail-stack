@@ -13,6 +13,8 @@
 @implements IFormRows
 
 @inject StringManager Strings
+@using NSail.Metadata
+@inject MetadataProvider Metadata
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
@@ -155,7 +157,7 @@ else if (HasDocument)
 
     // Built on first use rather than in a field initializer: the words a refusal is said with
     // come from an injected StringManager, which does not exist while a field does.
-    RefusalPlacement Placement => _placement ??= new RefusalPlacement(Strings);
+    RefusalPlacement Placement => _placement ??= new RefusalPlacement(Strings, Metadata);
 
     EditContext? _editContext;
     TModel? _model;

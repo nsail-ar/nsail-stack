@@ -3,6 +3,7 @@
 
 using Microsoft.AspNetCore.Components.Forms;
 using NSail.Localization;
+using NSail.Metadata;
 using NSail.Problems;
 
 namespace NSail.Components;
@@ -18,7 +19,7 @@ namespace NSail.Components;
 // The field tracker is the same object because it answers the same question: only a field that
 // announced itself may carry a message, so the set that decides that is the set the placement
 // reads.
-sealed class RefusalPlacement(StringManager strings) : IFieldTracker
+sealed class RefusalPlacement(StringManager strings, MetadataProvider metadata) : IFieldTracker
 {
     readonly HashSet<FieldIdentifier> _rendered = [];
     readonly HashSet<FieldIdentifier> _placed = [];
@@ -214,7 +215,7 @@ sealed class RefusalPlacement(StringManager strings) : IFieldTracker
             }
             else
             {
-                _unplaced.Add(message);
+                _unplaced.Add(identifier is { } member ? Named(member, message) : message);
             }
         }
 
@@ -231,6 +232,25 @@ sealed class RefusalPlacement(StringManager strings) : IFieldTracker
         var message = strings.Translate(issue);
 
         return string.IsNullOrWhiteSpace(message) ? strings.Translate(problem) : message;
+    }
+
+    // A member no field anchors reads at the foot with its label, so the strip names what is
+    // missing instead of a bare "Obligatorio". A member with no translated label keeps the
+    // sender's words alone: the Stack never shows a key.
+    string Named(FieldIdentifier member, string message)
+    {
+        var key = metadata.KeyFor(member.Model.GetType(), member.FieldName);
+
+        if (!strings.TryTranslate(key, out var label) || string.IsNullOrWhiteSpace(label))
+        {
+            return message;
+        }
+
+        var text = message.Any(char.IsWhiteSpace) || message.Length == 0
+            ? message
+            : char.ToLower(message[0], System.Globalization.CultureInfo.CurrentCulture) + message[1..];
+
+        return $"{label}: {text}";
     }
 
     static FieldIdentifier? TryCreateFieldIdentifier(object model, string path)
