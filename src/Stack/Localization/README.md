@@ -101,7 +101,8 @@ issues as `Problems.{Code}.{Source}`, then `Problems.{Code}`, then the issue's o
 named tokens such as `{max}` filled from its arguments (an `entity` argument is a key and is
 translated first, an `at` instant is written on the reader's clock in
 `RegionCulture.ForMoments`' pattern, and `dates` ISO dates in the padded short date of the
-language's region); problems' titles as `Problems.{Code}.Title`.
+language's region), and an invariant decimal (`-30.00`) in any argument but `value` and
+`id` takes the language's decimal separator; problems' titles as `Problems.{Code}.Title`.
 
 ## How it fits
 

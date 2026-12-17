@@ -206,6 +206,23 @@ public sealed class StringManagerTests
     }
 
     [Theory]
+    [InlineData("value", "1.1")]
+    [InlineData("id", "10.50")]
+    [InlineData("code", "1.1.0")]
+    [InlineData("code", "2026-12-25")]
+    [InlineData("code", "1,234.56")]
+    public void Translate_issue_fills_what_is_not_a_measure_as_sent(string name, string text)
+    {
+        var manager = Build("es", new FakeSource("es", new Dictionary<string, string>
+        {
+            ["Problems.Taken"] = "taken {" + name + "}."
+        }));
+        var issue = new Issue("Taken", "server text", null, new Dictionary<string, string> { [name] = text });
+
+        Assert.Equal($"taken {text}.", manager.Translate(issue));
+    }
+
+    [Theory]
     [InlineData("soon")]
     [InlineData("2026-12-25, soon")]
     [InlineData("2026-12-25,2027-01-01")]
@@ -224,6 +241,24 @@ public sealed class StringManagerTests
             new Dictionary<string, string> { ["dates"] = dates });
 
         Assert.Equal($"closed on {dates}.", manager.Translate(issue));
+    }
+
+    [Theory]
+    [InlineData("es", "The sphere runs from -30,00 to 30,00.")]
+    [InlineData("en", "The sphere runs from -30.00 to 30.00.")]
+    public void Translate_issue_writes_invariant_decimals_with_the_readers_separator(string language, string expected)
+    {
+        var manager = Build(language, new FakeSource(language, new Dictionary<string, string>
+        {
+            ["Problems.Range"] = "The sphere runs from {min} to {max}."
+        }));
+        var issue = new Issue(
+            "Range",
+            "server text",
+            null,
+            new Dictionary<string, string> { ["min"] = "-30.00", ["max"] = "30.00" });
+
+        Assert.Equal(expected, manager.Translate(issue));
     }
 
     [Fact]

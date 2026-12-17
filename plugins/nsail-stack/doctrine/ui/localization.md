@@ -49,8 +49,9 @@ the method name; buttons without content from `Common.{As}`.
   in `RegionCulture.ForMoments(Language)`'s pattern (the ambient culture's when it speaks the
   app's language and its short date or time pattern differs from that culture's stock one, else
   the region's), and `dates` (ISO dates joined by `", "`) to the padded short date the date
-  field writes (`DateFormatSegments`); the argument's name is what triggers it, and a value
-  that does not read that way fills as sent.
+  field writes (`DateFormatSegments`); the argument's name triggers those two, and a value
+  that does not read that way fills as sent. In any other argument but `value` and `id`, an
+  invariant decimal (`-30.00`) takes the language's decimal separator.
   An entity a problem can name owes its bare key in `en` and `es`, and
   `ProblemEntityStringTests` (enforced in the products' repository) fails the build without it.
 - **A Mud component's accessible names are keys too.** A `Mud.<Key>` the wrapped components request
