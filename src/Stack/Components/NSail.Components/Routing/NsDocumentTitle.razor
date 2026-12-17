@@ -11,7 +11,6 @@
 @inject StringManager Strings
 @inject MetadataProvider Metadata
 @inject IServiceProvider Services
-@inject Mediator Mediator
 
 @* The tab's name, composed once from what the page already declares and the brand's name.
    Mounted by NsRouter above the page's layout, so it registers before anything the page draws:
@@ -48,7 +47,7 @@
     {
         // The brand is unknown while the session is still being armed and changes with the
         // organization: asked once at start it would never reach the tab.
-        _brandSubscription = Mediator.Subscribe<BrandChanged>(
+        _brandSubscription = Services.GetService<Mediator>()?.Subscribe<BrandChanged>(
             (message, cancellationToken) => InvokeAsync(async () =>
             {
                 await LoadBrand();
