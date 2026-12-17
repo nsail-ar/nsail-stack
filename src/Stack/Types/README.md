@@ -39,8 +39,9 @@ Handlers throw `BusinessException`, usually by implicit conversion from a `Probl
 throw new BusinessException(BusinessProblem.NotFound(typeof(Contact), id));
 ```
 
-`NotFound`, `Conflict`, `AlreadyExists` and `InUse` take the entity as a `Type` and put its concept
-key in `Issue.Arguments["entity"]`, so a refusal reads in the caller's language. Everything the
+`NotFound`, `Conflict`, `InUse` and the member-less `AlreadyExists` take the entity as a `Type` and
+put its concept key in `Issue.Arguments["entity"]`, so a refusal reads in the caller's language.
+`AlreadyExists<TModel>(m => m.Sku, value)` names no entity: it anchors the refusal under that field. Everything the
 messaging layer refuses with is a `Problem`; do not add a parallel exception hierarchy.
 
 ## Configuration

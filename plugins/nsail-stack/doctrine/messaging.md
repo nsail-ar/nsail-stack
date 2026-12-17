@@ -670,7 +670,10 @@ HTTP layer serializes them as RFC 7807-style `Problem` responses ([types.md](typ
 **A Problem the user reads names what the user typed, never an internal id.** `AlreadyExists`
 gets the conflicting VALUE the caller supplied — the name, the code, the tax id — never the
 raw Guid. Some older call sites still pass the raw id: check the argument, not the
-surrounding style, when you touch one.
+surrounding style, when you touch one. A unique key a form binds is refused with
+`AlreadyExists<TMessage>(m => m.Sku, value)`: the issue anchors to that member, so the form
+draws it under the field the person typed (`Problems.AlreadyExistsAt`); the entity overloads
+are for a refusal no field carries.
 
 ---
 

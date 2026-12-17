@@ -51,7 +51,8 @@ public sealed partial class StringManager(StringCatalog catalog, LanguageProvide
     }
 
     /// <summary>Localized text for an issue, most specific first: "Problems.{Code}.{Source}"
-    /// (the rule or field it is about), then "Problems.{Code}", then the message the sender
+    /// (the rule or field it is about), then "Problems.{Code}Between" (when both "from" and "to"
+    /// travel), then "Problems.{Code}", then the message the sender
     /// already put in it. Named tokens ({max}, {to}) are filled from Arguments, so a
     /// translation may reorder them; the "entity" token is a KEY and resolves to the concept's
     /// label before it is filled, "at" (an ISO instant) to the reader's date and time on their
@@ -106,6 +107,15 @@ public sealed partial class StringManager(StringCatalog catalog, LanguageProvide
             && Entries.TryGetValue($"Problems.{issue.Code}.{issue.Source}", out var scoped))
         {
             return scoped;
+        }
+
+        // A refusal that carries both bounds reads its own row, so a generic sentence that
+        // names neither never stands in for one that can.
+        if (issue.Arguments is { } arguments
+            && arguments.ContainsKey("from") && arguments.ContainsKey("to")
+            && Entries.TryGetValue($"Problems.{issue.Code}Between", out var bounded))
+        {
+            return bounded;
         }
 
         return Entries.TryGetValue($"Problems.{issue.Code}", out var generic) ? generic : null;

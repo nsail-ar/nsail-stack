@@ -33,6 +33,7 @@ describe("validate", () => {
 
     expect(validateField(id, "9007199254740992").map((i) => i.code)).toEqual([]);
     expect(validateField(id, "9007199254740993").map((i) => i.code)).toEqual(["OutOfRange"]);
+    expect(validateField(id, "9007199254740993")[0].arguments).toEqual({ field: "Id", to: "9007199254740992" });
   });
 
   it("reads a .NET pattern with Unicode classes and leaves an uncompilable one to the server", () => {

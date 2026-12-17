@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Globalization;
+using System.Linq.Expressions;
 using NSail.Metadata;
 
 namespace NSail.Problems;
@@ -196,6 +197,33 @@ public static class BusinessProblem
             status: 409);
     }
 
+    /// <summary>A unique key refused, anchored to the member that clashed: the form draws it
+    /// under that field, in the field's own words, instead of at the foot naming the entity.
+    /// <typeparamref name="TModel"/> is the message or model the form binds.</summary>
+    public static Problem AlreadyExists<TModel>(Expression<Func<TModel, object?>> member, object value)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var field = MemberName(member);
+
+        return new(
+            code: "AlreadyExists",
+            title: "Resource already exists",
+            issues: new[]
+            {
+                new Issue(
+                    code: "AlreadyExistsAt",
+                    message: $"A record with this {field} already exists",
+                    source: field,
+                    arguments: new Dictionary<string, string>
+                    {
+                        ["field"] = field,
+                        ["value"] = Invariant(value)
+                    })
+            },
+            status: 409);
+    }
+
     // A delete refused because something still points at the row. 409 like AlreadyExists: both
     // are "the state of the resource is what stops you", not a malformed request.
     public static Problem InUse(Type entity)
@@ -286,6 +314,16 @@ public static class BusinessProblem
                     })
             },
             status: 422);
+    }
+
+    static string MemberName<TModel>(Expression<Func<TModel, object?>> expression)
+    {
+        return expression.Body switch
+        {
+            MemberExpression member => member.Member.Name,
+            UnaryExpression { Operand: MemberExpression member } => member.Member.Name,
+            _ => throw new ArgumentException("Expression must reference a property.", nameof(expression))
+        };
     }
 
     static string KeyOf(Type entity)

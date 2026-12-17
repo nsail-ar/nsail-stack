@@ -11,6 +11,7 @@ public sealed class BusinessProblemEntityTests
 {
     sealed class Store
     {
+        public string? Name { get; set; }
     }
 
     [Fact]
@@ -34,6 +35,19 @@ public sealed class BusinessProblemEntityTests
         Assert.Equal("Types.Store", issue.Arguments["entity"]);
         Assert.Equal("Store", issue.Source);
         Assert.Equal("Store with value Central already exists", issue.Message);
+    }
+
+    [Fact]
+    public void AlreadyExists_naming_a_member_anchors_to_it_and_keeps_the_problem_code()
+    {
+        var problem = BusinessProblem.AlreadyExists<Store>(s => s.Name, "Central");
+        var issue = Assert.Single(problem.Issues);
+
+        Assert.Equal("AlreadyExists", problem.Code);
+        Assert.Equal(409, problem.Status);
+        Assert.Equal("AlreadyExistsAt", issue.Code);
+        Assert.Equal("Name", issue.Source);
+        Assert.Equal("Central", issue.Arguments!["value"]);
     }
 
     [Fact]
