@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using NSail.Harness.Lanes;
 using NSail.Harness.Watching;
 using NSail.Telemetry;
 using OpenTelemetry;
