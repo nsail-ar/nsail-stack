@@ -20,6 +20,10 @@ public sealed record StorageTarget(
 {
     public static readonly StorageTarget None = new("", "", "", "", "", "");
 
+    // The install's own target (StorageOptions), which the install chose; a settings row's
+    // address was chosen by a tenant, and a provider that connects out guards it.
+    public bool IsInstall { get; init; }
+
     public bool IsConfigured
     {
         get { return Provider.Length > 0 && Container.Length > 0; }

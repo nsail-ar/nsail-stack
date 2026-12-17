@@ -560,18 +560,20 @@ public class GitStorageProvider : IStorageProvider
                 ("protocol.ext.allow", "never"),
                 ("core.autocrlf", "false"),
                 ("core.symlinks", "false"),
+
+                // git is a process of its own, so no connect-time guard sees its sockets: a
+                // redirect is never followed, credential or not, or it would carry the request
+                // (and a credential with it) to an address nobody saved.
+                ("http.followRedirects", "false"),
             };
 
             // The credential rides the environment of this one process, never its command line,
-            // and goes to the repository's origin only. git resolves the header once, for the
-            // address it started with, and would carry it on to wherever a redirect moved that
-            // address: so a redirect is refused, not followed.
+            // and goes to the repository's origin only.
             if (_target.SecretKey.Length > 0 && Origin(Address) is { } origin)
             {
                 var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_target.AccessKey}:{_target.SecretKey}"));
 
                 config.Add(($"http.{origin}.extraHeader", $"Authorization: Basic {basic}"));
-                config.Add(($"http.{origin}.followRedirects", "false"));
             }
 
             info.Environment["GIT_CONFIG_COUNT"] = config.Count.ToString();

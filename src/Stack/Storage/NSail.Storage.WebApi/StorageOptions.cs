@@ -50,7 +50,10 @@ public class StorageOptions : IValidatableObject
             AccessKey.Trim(),
             SecretKey.Trim(),
             Branch.Trim(),
-            LinkTemplate.Trim());
+            LinkTemplate.Trim())
+        {
+            IsInstall = true,
+        };
     }
 
     // A destination half typed would have every tenant with no settings row of its own refused
