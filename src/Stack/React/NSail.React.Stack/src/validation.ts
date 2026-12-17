@@ -58,7 +58,6 @@ function length(value: unknown): number | null {
   return null;
 }
 
-// A bigint compares as a BigInt, whole past 2^53; a decimal's text as the Number it rounds to.
 function bounds(field: Field): Record<string, string> {
   const args: Record<string, string> = {};
   if (field.min !== undefined) {
@@ -67,9 +66,11 @@ function bounds(field: Field): Record<string, string> {
   if (field.max !== undefined) {
     args.to = String(field.max);
   }
+
   return args;
 }
 
+// A bigint compares as a BigInt, whole past 2^53; a decimal's text as the Number it rounds to.
 function outside(field: Field, value: unknown): boolean {
   if (field.kind === "bigint" && typeof value === "string" && exact.bigint.test(value)) {
     const whole = BigInt(value.trim());
