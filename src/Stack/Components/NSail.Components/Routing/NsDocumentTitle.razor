@@ -4,12 +4,14 @@
 @namespace NSail.Components
 @using Microsoft.Extensions.DependencyInjection
 @using NSail.Localization
+@using NSail.Messaging.Runtime
 @using NSail.Metadata
 @implements IDisposable
 
 @inject StringManager Strings
 @inject MetadataProvider Metadata
 @inject IServiceProvider Services
+@inject Mediator Mediator
 
 @* The tab's name, composed once from what the page already declares and the brand's name.
    Mounted by NsRouter above the page's layout, so it registers before anything the page draws:
@@ -27,6 +29,7 @@
     string? _text;
     string? _brand;
     SurfaceContext? _subscribed;
+    IDisposable? _brandSubscription;
 
     [CascadingParameter]
     SurfaceContext? Surface { get; set; }
@@ -35,6 +38,32 @@
     /// outside any surface. Unset, the surface's announced title is read.</summary>
     [Parameter]
     public string? Title { get; set; }
+
+    /// <summary>The page the route resolved, read fresh on each navigation: the default
+    /// surface outlives navigation, so its own page type is the first page's.</summary>
+    [Parameter]
+    public Type? PageType { get; set; }
+
+    protected override void OnInitialized()
+    {
+        // The brand is unknown while the session is still being armed and changes with the
+        // organization: asked once at start it would never reach the tab.
+        _brandSubscription = Mediator.Subscribe<BrandChanged>(
+            (message, cancellationToken) => InvokeAsync(async () =>
+            {
+                await LoadBrand();
+                _text = Compose(GetName(), _brand);
+                StateHasChanged();
+            }));
+    }
+
+    async Task LoadBrand()
+    {
+        var provider = Services.GetService<IBrandProvider>();
+        var brand = provider is null ? null : await provider.GetBrand();
+
+        _brand = brand?.Name;
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -49,16 +78,13 @@
             }
         }
 
-        var provider = Services.GetService<IBrandProvider>();
-        var brand = provider is null ? null : await provider.GetBrand();
-
-        _brand = brand?.Name;
+        await LoadBrand();
         _text = Compose(GetName(), _brand);
     }
 
-    // The page's own key first, as NsSurfaceChrome reads it: known before anything renders, so
-    // the title never changes after the page's own PageTitle registered. The announced title
-    // is what a page with no key of its own is left with.
+    // What the page announced replaces the name its route derives, as NsSurfaceChrome reads
+    // it: the key's name stands until the page, which may refine it from what it read, says
+    // its own.
     string? GetName()
     {
         if (!string.IsNullOrWhiteSpace(Title))
@@ -66,12 +92,17 @@
             return Title;
         }
 
-        if (Surface?.PageType is { } page && Strings.TryTranslate(Metadata.KeyFor(page, "Title"), out var derived))
+        if (!string.IsNullOrWhiteSpace(Surface?.Title))
+        {
+            return Surface.Title;
+        }
+
+        if (PageType is { } page && Strings.TryTranslate(Metadata.KeyFor(page, "Title"), out var derived))
         {
             return derived;
         }
 
-        return string.IsNullOrWhiteSpace(Surface?.Title) ? null : Surface.Title;
+        return null;
     }
 
     static string? Compose(string? name, string? brand)
@@ -86,10 +117,13 @@
 
     void OnAnnouncementChanged()
     {
-        // Synchronous on the renderer, with the brand already in hand: an update that waited on
-        // anything would land after the page's own PageTitle and take the tab from it.
-        _ = InvokeAsync(() =>
+        _ = InvokeAsync(async () =>
         {
+            if (_brand is null)
+            {
+                await LoadBrand();
+            }
+
             _text = Compose(GetName(), _brand);
             StateHasChanged();
         });
@@ -106,5 +140,6 @@
     public void Dispose()
     {
         Unsubscribe();
+        _brandSubscription?.Dispose();
     }
 }
