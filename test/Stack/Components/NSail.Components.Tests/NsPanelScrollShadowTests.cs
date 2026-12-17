@@ -70,8 +70,9 @@ public sealed class NsPanelScrollShadowTests : BunitContext, IAsyncLifetime
         Assert.DoesNotContain("--mud-palette-text-primary-rgb", rule, StringComparison.Ordinal);
     }
 
-    /// <summary>nsail#5472 AC4, K2: the shadow is a faint band — black at .09 over 12px — and
-    /// its covers are the shadows' own size, so a panel at rest shows no stripe.</summary>
+    /// <summary>nsail#5472 AC4, K2: the shadow is a faint band — the scheme's --ns-scroll-shadow,
+    /// light's black .09 when no theme emits one, over 12px — and its covers are the shadows' own
+    /// size, so a panel at rest shows no stripe.</summary>
     [Fact]
     public void TheShadowIsAFaintBandItsCoversHideAtRest()
     {
@@ -82,7 +83,7 @@ public sealed class NsPanelScrollShadowTests : BunitContext, IAsyncLifetime
         var rule = css[css.IndexOf(".ns-scroll-shadow {", StringComparison.Ordinal)..];
         rule = rule[..rule.IndexOf("}", StringComparison.Ordinal)];
 
-        Assert.Equal(2, rule.Split("rgba(0, 0, 0, .09)").Length - 1);
+        Assert.Equal(2, rule.Split("var(--ns-scroll-shadow, rgba(0, 0, 0, .09))").Length - 1);
         Assert.DoesNotContain("rgba(0, 0, 0, .2", rule, StringComparison.Ordinal);
         Assert.Contains("background-size: 100% 12px, 100% 12px, 100% 12px, 100% 12px;", rule, StringComparison.Ordinal);
     }

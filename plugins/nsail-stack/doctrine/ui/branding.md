@@ -250,12 +250,15 @@ marking the row never reads worse than the band's plain ink.
 ## Scheme-only tokens
 
 Not every `--ns-*` variable is about an arbitrary hex's luminance — `--ns-elevation-ring` (a card's
-and a popover's edge) and `--ns-alert-info-bg`/`-border`/`-ink` (a filled info alert's face) are
+and a popover's edge), `--ns-scroll-shadow` (NsPanel's scroll edge) and
+`--ns-alert-info-bg`/`-border`/`-ink` (a filled info alert's face) are
 about which of the two FIXED schemes is lit, the one thing MudThemeProvider answers by swapping
 a palette's worth of `--mud-palette-*` variables in place with no lasting selector of its own a
 stylesheet rule could key off. `NsTheme` is still the one place both schemes are in hand to
 choose between, so it emits the pair for each: the elevation ring is a white top edge in dark and
-a black one in light (a white ring is invisible on a light card, nsail#2744), and the alert
+a black one in light (a white ring is invisible on a light card, nsail#2744); the scroll shadow
+is black in both, faint in light and stronger in dark, because a black alpha darkens in
+proportion to its ground and light's faint band moves a dark drawer by a step nobody sees; and the alert
 reads a light-only tint — dark's own pair restates the vendor's flat fill, so nothing moves
 there.
 
