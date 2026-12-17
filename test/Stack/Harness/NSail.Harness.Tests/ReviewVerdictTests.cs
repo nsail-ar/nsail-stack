@@ -22,13 +22,40 @@ public class ReviewVerdictTests : IDisposable
     public void TheVerdictIsDeletedAfterThePrCheckoutAndBeforeVigia()
     {
         var steps = Steps();
-        var head = steps.FindIndex(s => s.Contains("ref: ${{ steps.pr.outputs.sha }}"));
+        var head = steps.FindIndex(s => s.Contains("ref: ${{ needs.read.outputs.sha }}"));
         var clear = steps.FindIndex(s => s.Contains("id: clear"));
         var vigia = steps.FindIndex(s => s.Contains("name: Vigía"));
 
         Assert.True(head >= 0 && clear > head && vigia > clear, $"PR checkout {head}, clear {clear}, Vigía {vigia}");
-        Assert.Contains("run: rm -rf -- \"$FINDINGS\"", steps[clear]);
-        Assert.Contains("CLEARED: ${{ steps.clear.outcome }}", steps.Single(s => s.Contains("name: Post and decide")));
+        Assert.Contains("run: rm -rf -- \"$FINDINGS\" \"$CTX\"", steps[clear]);
+        Assert.Contains("CLEARED: ${{ needs.vigia.outputs.cleared }}", steps.Single(s => s.Contains("name: Post and decide")));
+    }
+
+    [Fact]
+    public void VigiaHoldsNoCrewTokenAndWritesOnlyItsFindings()
+    {
+        var job = Job("vigia");
+
+        Assert.DoesNotContain("secrets.NSAIL_CREW_PAT", job);
+        Assert.Contains("github_token: ${{ secrets.GITHUB_TOKEN }}", job);
+        Assert.Contains("--setting-sources user", job);
+        Assert.Contains("allowed_bots: ${{ env.CREW }}", job);
+        Assert.DoesNotContain("allowed_bots: \"*\"", job);
+        Assert.Contains("pull-requests: read", job);
+        Assert.DoesNotContain(": write", job);
+        var allowed = job.Split('\n').Single(l => l.StartsWith("--allowedTools", StringComparison.Ordinal));
+        var tools = allowed.Split('"')[1].Split(',');
+        Assert.Contains("Write(vigia-review.md)", tools);
+        Assert.DoesNotContain(tools, t => t is "Write" or "Edit" || t.StartsWith("Bash", StringComparison.Ordinal));
+        Assert.Contains("grep -qE", job);
+    }
+
+    [Fact]
+    public void TheCrewTokenIsOnlyInTheJobsThatReadAndDecide()
+    {
+        Assert.Contains("NSAIL_CREW_PAT", Job("read"));
+        Assert.Contains("NSAIL_CREW_PAT", Job("decide"));
+        Assert.Contains("trusted \"$CREW\"", Job("read"));
     }
 
     [TheoryOn("unix")]
@@ -40,7 +67,7 @@ public class ReviewVerdictTests : IDisposable
     public void TheDecisionReadsAVerdictOnlyWhenTheDeleteSucceeded(string cleared, string? written, string verdict)
     {
         Directory.CreateDirectory(_root);
-        if (written is not null) File.WriteAllText(Path.Combine(_root, ".vigia-review.md"), written + "\r\nSin hallazgos.\n");
+        if (written is not null) File.WriteAllText(Path.Combine(_root, "vigia-review.md"), written + "\r\nSin hallazgos.\n");
         var read = Workflow.Select(l => l.Trim()).Single(l => l.StartsWith("[ \"$CLEARED\" = success ]", StringComparison.Ordinal));
 
         var start = new ProcessStartInfo("bash") { WorkingDirectory = _root, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
@@ -49,7 +76,7 @@ public class ReviewVerdictTests : IDisposable
         start.ArgumentList.Add("-c");
         start.ArgumentList.Add($"VERDICT=\"\"\n{read}\nprintf '%s' \"$VERDICT\"");
         start.Environment["CLEARED"] = cleared;
-        start.Environment["FINDINGS"] = ".vigia-review.md";
+        start.Environment["FINDINGS"] = "vigia-review.md";
         using var p = Process.Start(start)!;
         var output = p.StandardOutput.ReadToEnd();
         var error = p.StandardError.ReadToEnd();
@@ -57,6 +84,13 @@ public class ReviewVerdictTests : IDisposable
 
         Assert.True(p.ExitCode == 0, error);
         Assert.Equal(verdict, output);
+    }
+
+    // One job's lines: from its `  name:` header to the next job's.
+    static string Job(string name)
+    {
+        var lines = Workflow.SkipWhile(l => l != $"  {name}:").Skip(1).TakeWhile(l => !(l.Length > 2 && l[0] == ' ' && l[1] == ' ' && l[2] != ' ' && l.EndsWith(':')));
+        return string.Join('\n', lines.Select(l => l.Trim()));
     }
 
     // The job's steps, each as its lines joined: a step opens at `      - ` under `steps:`.

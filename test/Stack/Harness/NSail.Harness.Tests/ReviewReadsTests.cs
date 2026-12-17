@@ -40,12 +40,38 @@ public class ReviewReadsTests
         Assert.Equal(story, output.Trim());
     }
 
-    static (int Code, string Output) Run(params string[] args)
+    [TheoryOn("unix")]
+    [InlineData("NONE", "stranger", false)]
+    [InlineData("FIRST_TIME_CONTRIBUTOR", "stranger", false)]
+    [InlineData("CONTRIBUTOR", "stranger", false)]
+    [InlineData("OWNER", "owner", true)]
+    [InlineData("MEMBER", "member", true)]
+    [InlineData("COLLABORATOR", "collab", true)]
+    [InlineData("NONE", "nsail-software", true)]
+    [InlineData("NONE", "github-actions[bot]", true)]
+    public void OnlyCollaboratorsAndTheCrewReachVigia(string association, string login, bool heard)
     {
-        var start = new ProcessStartInfo("bash") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var comment = $$"""{"user":{"login":"{{login}}"},"author_association":"{{association}}","created_at":"t","body":"BODY"}""";
+
+        var (code, output) = RunWithInput(comment, "trusted", "nsail-software");
+
+        Assert.Equal(0, code);
+        Assert.Equal(heard, output.Contains("BODY"));
+    }
+
+    static (int Code, string Output) Run(params string[] args) => RunWithInput(null, args);
+
+    static (int Code, string Output) RunWithInput(string? stdin, params string[] args)
+    {
+        var start = new ProcessStartInfo("bash") { RedirectStandardInput = stdin is not null, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "review-reads.sh"));
         foreach (var a in args) start.ArgumentList.Add(a);
         using var p = Process.Start(start)!;
+        if (stdin is not null)
+        {
+            p.StandardInput.Write(stdin);
+            p.StandardInput.Close();
+        }
         var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
         p.WaitForExit();
         return (p.ExitCode, output);
