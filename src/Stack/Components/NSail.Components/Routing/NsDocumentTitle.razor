@@ -1,0 +1,110 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components
+@using Microsoft.Extensions.DependencyInjection
+@using NSail.Localization
+@using NSail.Metadata
+@implements IDisposable
+
+@inject StringManager Strings
+@inject MetadataProvider Metadata
+@inject IServiceProvider Services
+
+@* The tab's name, composed once from what the page already declares and the brand's name.
+   Mounted by NsRouter above the page's layout, so it registers before anything the page draws:
+   a PageTitle the page writes itself registers later and wins. Only the main surface names the
+   document. *@
+@if (Surface is not { IsMain: false })
+{
+    @* Always drawn, empty until the name is known: a title first registered after the page's
+       own would take the tab from it. *@
+    <PageTitle>@_text</PageTitle>
+}
+
+@code {
+
+    string? _text;
+    string? _brand;
+    SurfaceContext? _subscribed;
+
+    [CascadingParameter]
+    SurfaceContext? Surface { get; set; }
+
+    /// <summary>The page's name where it is not announced by a header — a face that stands
+    /// outside any surface. Unset, the surface's announced title is read.</summary>
+    [Parameter]
+    public string? Title { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!ReferenceEquals(_subscribed, Surface))
+        {
+            Unsubscribe();
+            _subscribed = Surface;
+
+            if (_subscribed is not null)
+            {
+                _subscribed.AnnouncementChanged += OnAnnouncementChanged;
+            }
+        }
+
+        var provider = Services.GetService<IBrandProvider>();
+        var brand = provider is null ? null : await provider.GetBrand();
+
+        _brand = brand?.Name;
+        _text = Compose(GetName(), _brand);
+    }
+
+    // The page's own key first, as NsSurfaceChrome reads it: known before anything renders, so
+    // the title never changes after the page's own PageTitle registered. The announced title
+    // is what a page with no key of its own is left with.
+    string? GetName()
+    {
+        if (!string.IsNullOrWhiteSpace(Title))
+        {
+            return Title;
+        }
+
+        if (Surface?.PageType is { } page && Strings.TryTranslate(Metadata.KeyFor(page, "Title"), out var derived))
+        {
+            return derived;
+        }
+
+        return string.IsNullOrWhiteSpace(Surface?.Title) ? null : Surface.Title;
+    }
+
+    static string? Compose(string? name, string? brand)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return string.IsNullOrWhiteSpace(brand) ? null : brand;
+        }
+
+        return string.IsNullOrWhiteSpace(brand) ? name : $"{name} · {brand}";
+    }
+
+    void OnAnnouncementChanged()
+    {
+        // Synchronous on the renderer, with the brand already in hand: an update that waited on
+        // anything would land after the page's own PageTitle and take the tab from it.
+        _ = InvokeAsync(() =>
+        {
+            _text = Compose(GetName(), _brand);
+            StateHasChanged();
+        });
+    }
+
+    void Unsubscribe()
+    {
+        if (_subscribed is not null)
+        {
+            _subscribed.AnnouncementChanged -= OnAnnouncementChanged;
+        }
+    }
+
+    public void Dispose()
+    {
+        Unsubscribe();
+    }
+}

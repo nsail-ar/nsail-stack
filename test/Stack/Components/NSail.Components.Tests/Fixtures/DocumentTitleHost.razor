@@ -1,0 +1,29 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using Microsoft.AspNetCore.Components.Web
+@using NSail.Components
+
+@* The shell's order: the head outlet, then NsRouter's title, then the layout and the page inside it. *@
+<HeadOutlet />
+<NsSurfaceContext>
+    <NsDocumentTitle />
+    <NsFullLayout>
+        <NsPageHeader Title="@Title" />
+        @if (OwnTitle is not null)
+        {
+            <PageTitle>@OwnTitle</PageTitle>
+        }
+    </NsFullLayout>
+</NsSurfaceContext>
+
+@code {
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public string? OwnTitle { get; set; }
+}

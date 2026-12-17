@@ -81,6 +81,16 @@ cover:
   places a hand deliberately goes, none of them a control — are kept too. The heading the
   fallback itself landed on is not a move.
 
+## The tab names the screen the same way
+
+The document title is derived, never written: `NsRouter` mounts `NsDocumentTitle` above the
+page's layout, and it composes "{the page's `Title` key} · {the brand's name}" (WCAG 2.4.2).
+A face outside any page (`NsPageNotFound`, `NsPageError`) names itself by its message. Do not
+write a `<PageTitle>` that repeats the heading; one that says more than the heading (a
+document's number) is the page's own and wins, because it registers after the router's. The
+router's title is fixed once the page's `Title` key resolves, so a page's own title is never
+overwritten by a later announcement.
+
 ## An arrival is a change of path
 
 `NsArrivalFocus` fires on a new **path**, and on nothing else. Blazor's router hands down a
