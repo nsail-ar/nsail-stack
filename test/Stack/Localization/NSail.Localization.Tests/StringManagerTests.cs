@@ -226,6 +226,24 @@ public sealed class StringManagerTests
         Assert.Equal($"closed on {dates}.", manager.Translate(issue));
     }
 
+    [Theory]
+    [InlineData("es", "The sphere runs from -30,00 to 30,00.")]
+    [InlineData("en", "The sphere runs from -30.00 to 30.00.")]
+    public void Translate_issue_writes_invariant_decimals_with_the_readers_separator(string language, string expected)
+    {
+        var manager = Build(language, new FakeSource(language, new Dictionary<string, string>
+        {
+            ["Problems.Range"] = "The sphere runs from {min} to {max}."
+        }));
+        var issue = new Issue(
+            "Range",
+            "server text",
+            null,
+            new Dictionary<string, string> { ["min"] = "-30.00", ["max"] = "30.00" });
+
+        Assert.Equal(expected, manager.Translate(issue));
+    }
+
     [Fact]
     public void Translate_issue_leaves_unmatched_tokens_alone()
     {

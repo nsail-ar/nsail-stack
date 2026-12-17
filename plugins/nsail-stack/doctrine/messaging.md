@@ -753,9 +753,10 @@ business rules.
     8601 dates and instants). The client localizes three by name — `entity` (a concept key),
     `at` (an instant, on the reader's clock in `RegionCulture.ForMoments`' shape —
     [localization.md](ui/localization.md)) and `dates` (one ISO date or several joined by
-    `", "`, in the date field's padded short date); every other argument reaches the sentence
-    as the wire carries it, so name an instant `at`, calendar dates `dates`, and write the
-    catalog sentence for the rest knowing the number is invariant.
+    `", "`, in the date field's padded short date); an invariant decimal (`-30.00`, `0.25`) in
+    any other argument takes the reader's decimal separator, and every other argument
+    reaches the sentence as the wire carries it, so name an instant `at`, calendar dates
+    `dates`, and send integers and decimals as invariant numbers.
   - **Every declared code has its sentence in every language**: `CodedValidationStringTests`
     (`NSail.Architecture.Tests`, enforced in the products' repository) sweeps the tree's declarations, not its attribute types — a
     code may be derived from the attribute's argument. The Stack's own copy,

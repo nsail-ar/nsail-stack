@@ -44,6 +44,13 @@ describe("Strings", () => {
     expect(closed("es", "")).toBe("closed on .");
   });
 
+  it("writes an invariant decimal argument with the reader's separator", () => {
+    const range = (language: string) => new Strings(language, { "Problems.Range": "from {min} to {max}" }).issue({ code: "Range", message: "x", arguments: { min: "-30.00", max: "30.00" } });
+
+    expect(range("es")).toBe("from -30,00 to 30,00");
+    expect(range("en")).toBe("from -30.00 to 30.00");
+  });
+
   it("renders a missing key as itself and an enum value by its key", () => {
     expect(strings.translate("Shop.Nowhere")).toBe("Shop.Nowhere");
     expect(strings.enumValue(defineEnum("Shop.Status", ["Open", "Shipped"]), "Open")).toBe("Abierto");
