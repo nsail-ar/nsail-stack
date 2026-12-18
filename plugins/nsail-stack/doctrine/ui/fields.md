@@ -374,6 +374,15 @@ Nombre typed and Guardar pressed without leaving the box is refused as `Obligato
 field visibly holding the text, and the second press saves it (nsail#1937). There is no knob
 for the other answer — a field that commits late cannot be written.
 
+**What commits live is not what is judged live: a field shows its refusal only once the person
+has left it or the form has submitted.** Typing validates nothing out loud — reward early, punish
+late. Leaving a text-shaped box validates it (`LeftFields` on the `EditContext`, read by
+`NsDataAnnotationsValidator`), a submit validates every field, and from either moment the field
+re-validates per keystroke, so the refusal lifts the instant the value is right, with no second
+blur. A field that commits a whole value per act (a pick, a tick) has nothing to wait for and is
+judged at once. `Immediate` stays for what reads the value live — a strength bar, a filter, a
+total: only when the refusal is drawn changes.
+
 - **The parameter does not exist, so neither does the mistake.** It was dropped from
   `NsFieldBase` rather than flipped — a knob nobody may set to the wrong value is a rule
   enforced by a review ([principles.md](../principles.md), *Remove the possibility*). It was

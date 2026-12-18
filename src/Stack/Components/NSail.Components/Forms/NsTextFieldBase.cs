@@ -133,8 +133,12 @@ public abstract class NsTextFieldBase<TValue> : NsFieldBase<TValue>
         await Commit(byEnter: true);
     }
 
+    protected override bool TypesBeforeLeaving => true;
+
     protected Task Leaving(FocusEventArgs args)
     {
+        Left();
+
         return Commit(byEnter: false);
     }
 

@@ -255,4 +255,40 @@ public sealed class NsDeclaredRefusalMomentTests : BunitContext, IAsyncLifetime
 
         await Type(cut, "Cuit", "30123456789");
     }
+
+    /// <summary>Leaving a box is the other moment a field owes its refusal: it shows on blur, and
+    /// from then on the field tracks its own value, so correcting it lifts the refusal without a
+    /// second blur or a Save.</summary>
+    [Theory]
+    [InlineData("Cuit", "3012", "30123456789")]
+    [InlineData("MailAddress", "alguien@", "alguien@acme.example")]
+    [InlineData("PointOfSale", "0", "4")]
+    public async Task LeavingABox_ShowsItsRefusal_AndCorrectingItLiftsItWithoutASecondBlur(string label, string invalid, string valid)
+    {
+        var cut = Mount(new DeclaredRefusalModel { Name = "Ok", PointOfSale = 1 });
+
+        await cut.InvokeAsync(() => Box(cut, label).Input(invalid));
+
+        Assert.False(Refuses(cut, label));
+
+        await cut.InvokeAsync(() => Box(cut, label).Blur());
+
+        Assert.True(Refuses(cut, label));
+
+        await cut.InvokeAsync(() => Box(cut, label).Input(valid));
+
+        Assert.False(Refuses(cut, label));
+    }
+
+    /// <summary>Leaving an untouched required box refuses it too.</summary>
+    [Fact]
+    public async Task LeavingAnEmptyRequiredBox_ShowsItsRefusal()
+    {
+        var cut = Mount(new DeclaredRefusalModel { PointOfSale = 1 });
+
+        await cut.InvokeAsync(() => Box(cut, "Name").Blur());
+
+        Assert.True(Refuses(cut, "Name"));
+        Assert.False(Refuses(cut, "Cuit"));
+    }
 }

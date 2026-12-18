@@ -17,8 +17,9 @@ namespace NSail.Components;
 /// which any other store that posts a result reads too.
 ///
 /// It also differs in WHEN it speaks: a field change revalidates that field only after the
-/// form has requested validation once, so a box committing on every keystroke draws no refusal
-/// mid-word and the one a submit raised still lifts and returns per field.</summary>
+/// form has requested validation once or the person has left that field (<see cref="LeftFields"/>),
+/// so a box committing on every keystroke draws no refusal mid-word and the one a blur or a submit
+/// raised still lifts and returns per field.</summary>
 public sealed class NsDataAnnotationsValidator : ComponentBase, IDisposable
 {
     [Inject]
@@ -104,10 +105,11 @@ public sealed class NsDataAnnotationsValidator : ComponentBase, IDisposable
     // value on its way, not a refusal: that one belongs to Save (intentional-ui.md, Refusal
     // placement). Once the form HAS asked, the field tracks its own answer from here, which is
     // what lifts a refusal as the value is corrected and puts it back when the box is emptied —
-    // the same gate the field's own half keeps (NsFieldBase).
+    // the same gate the field's own half keeps (NsFieldBase). A field the person has left asks
+    // the same as a form that submitted: leaving is when it owes its answer.
     void HandleFieldChanged(object? sender, FieldChangedEventArgs e)
     {
-        if (!_asked)
+        if (!_asked && (CurrentEditContext is null || !LeftFields.Has(CurrentEditContext, e.FieldIdentifier)))
         {
             return;
         }
