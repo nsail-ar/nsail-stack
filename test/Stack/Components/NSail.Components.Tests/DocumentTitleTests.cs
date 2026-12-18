@@ -3,6 +3,8 @@
 
 using Bunit;
 using Bunit.TestDoubles;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using NSail.Components.Tests.Fixtures;
@@ -205,13 +207,20 @@ public sealed class DocumentTitleProductNameTests : BunitContext
     public void TheNotFoundFaceUnderTheRouter_NamesTheProduct()
     {
         Arrange(null);
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/probe/this-route-does-not-exist");
 
-        var head = Render<Microsoft.AspNetCore.Components.Web.HeadOutlet>();
-        Render<Microsoft.AspNetCore.Components.CascadingValue<string>>(p => p
-            .Add(x => x.Name, "NsProductName")
-            .Add(x => x.Value, "Optical")
-            .Add(x => x.IsFixed, true)
-            .AddChildContent<NsPageNotFound>());
+        var head = Render<HeadOutlet>();
+        Render<NsRouter>(p => p
+            .Add(x => x.AppAssembly, typeof(HomeTestPage).Assembly)
+            .Add(x => x.AdditionalAssemblies, [])
+            .Add(x => x.DefaultLayout, typeof(ProbeLayout))
+            .Add(x => x.ProductName, "Optical")
+            .Add(x => x.NotFound, builder =>
+            {
+                builder.OpenComponent<NsPageNotFound>(0);
+                builder.AddAttribute(1, nameof(NsPageNotFound.HomePage), typeof(HomeTestPage));
+                builder.CloseComponent();
+            }));
 
         head.WaitForAssertion(() => Assert.Equal("Esta página no existe. · Optical", head.Find("title").TextContent));
     }

@@ -127,14 +127,14 @@
         return string.IsNullOrWhiteSpace(_brand) ? ProductName : _brand;
     }
 
-    static string? Compose(string? name, string? brand)
+    static string? Compose(string? name, string? site)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
-            return string.IsNullOrWhiteSpace(brand) ? null : brand;
+            return string.IsNullOrWhiteSpace(site) ? null : site;
         }
 
-        return string.IsNullOrWhiteSpace(brand) ? name : $"{name} · {brand}";
+        return string.IsNullOrWhiteSpace(site) ? name : $"{name} · {site}";
     }
 
     void OnAnnouncementChanged()
