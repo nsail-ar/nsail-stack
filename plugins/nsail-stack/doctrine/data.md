@@ -850,8 +850,10 @@ machine that already refuses the illegal move) never carry it — their invarian
 - **The handler rides the version into the UPDATE**: load, `db.ExpectVersion(entity, version)`,
   mutate, `SaveChanges`. Setting `OriginalValue` **before** the mutation puts the check in the
   statement's own `WHERE`, so no read sits between check and write. **A zero version means the
-  caller holds no token** — a background job, a first save — and `ExpectVersion` states no
-  opinion about it.
+  caller holds no token** — a background job — and `ExpectVersion` states no opinion about it.
+  Any other version the row does not carry refuses the write, so a form that read no row sends
+  `StoredSettings.NoRow`, never 0: no loaded row carries it, and the save is refused once one
+  exists.
 - **`ExpectVersion(entity, 0)` does not make the write unconditional.** The row version is a
   concurrency token EF checks against whatever `OriginalValue` the load carried in, so a second
   writer between that load and this `SaveChanges` still earns a `DbUpdateConcurrencyException`.
