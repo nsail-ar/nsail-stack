@@ -3,8 +3,8 @@
 
 namespace NSail.Components;
 
-/// <summary>Where a wizard stands, cascaded to the step on screen. A step says at most two
-/// things to it — that it participates, and whether it is ready — and the chrome does the
+/// <summary>Where a wizard stands, cascaded to the step on screen. A step says at most three
+/// things to it — that it participates, whether it is ready, and whether it may be skipped — and the chrome does the
 /// rest: it owns Next and Back, so no step renders its own way forward.</summary>
 public sealed class WizardContext
 {
@@ -51,8 +51,9 @@ public sealed class WizardContext
     /// be able to go Back, and this is the one moment neither way is offered.</summary>
     public bool IsAdvancing => _advancing;
 
-    /// <summary>Whether the chrome offers Skip. False until a step says it may be skipped: a
-    /// step that cannot be left undone must not find a way past it in the footer.</summary>
+    /// <summary>Whether a step says it may be skipped: a step that cannot be left undone must
+    /// not find a way past it in the footer. The chrome offers Skip only where there is a step
+    /// to go on to.</summary>
     public bool CanSkip => _canSkip;
 
     public bool IsFirst => Index <= 0;

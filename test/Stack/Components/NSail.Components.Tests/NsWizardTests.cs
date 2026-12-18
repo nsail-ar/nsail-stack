@@ -267,11 +267,26 @@ public sealed class NsWizardTests : BunitContext, IAsyncLifetime
             Step("Work", typeof(WizardWorkingStepProbe), 10),
             Step("Welcome", typeof(WizardInformationalStepProbe), 20));
 
-        await cut.InvokeAsync(() => cut.Find("button.ns-wizard-skip").Click());
+        var skip = cut.Find("button.ns-wizard-skip");
+
+        Assert.Equal("Common.Skip", skip.TextContent.Trim());
+        Assert.Same(cut.Find("button.ns-wizard-next"), skip.NextElementSibling);
+
+        await cut.InvokeAsync(() => skip.Click());
 
         Assert.Equal(0, _probe.Submits);
         Assert.NotNull(cut.Find(".ns-probe-informational"));
         Assert.False(RailMarked(cut, 0));
+    }
+
+    [Fact]
+    public void TheLastStepOffersNoSkipForTheSequenceHasNoExitOfItsOwn()
+    {
+        _probe.Skippable = true;
+
+        var cut = Mount(Step("Work", typeof(WizardWorkingStepProbe), 10));
+
+        Assert.Empty(cut.FindAll("button.ns-wizard-skip"));
     }
 
     [Fact]

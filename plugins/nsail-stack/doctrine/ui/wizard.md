@@ -32,7 +32,10 @@ is the whole API**, cascaded to the step on screen, and a step says at most two 
 - **`SetCanSkip(true)`** — the step may be left undone, so the chrome draws **Skip** (a text
   button, `Common.Skip`) left of Next. `Skip()` moves on **without running the `Participate`
   hook**, so nothing the step holds is saved and the step is not marked done. A step that does
-  not say it gets no such button, and never draws one of its own.
+  not say it gets no such button, and never draws one of its own. **Never on the last step**:
+  the sequence has no exit of its own — the host's gate ends it once every step is done — so a
+  Skip there would do nothing. The footer wraps at a width that cannot hold Back, Skip and Next
+  on one line, as every footer does.
 
 **While a Next is in flight, neither Back, Skip nor Next is offered** (`WizardContext.IsAdvancing`).
 The hook is usually a form's `Submit()`, so a second Next re-enters that form's `Runner` for its
