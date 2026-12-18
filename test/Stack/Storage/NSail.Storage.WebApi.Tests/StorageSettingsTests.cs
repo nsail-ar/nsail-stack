@@ -389,6 +389,70 @@ public sealed class StorageSettingsTests
         Assert.Null((await _settings.Read<StorageSettings>()).Value.SecretKey);
     }
 
+    // Two administrators open a page nobody has saved: the first save creates the row, and the
+    // second, which read no row either, is refused rather than silently replacing it.
+    [Fact]
+    public async Task RefusesAFormThatReadNoRowOnceTheRowExists()
+    {
+        using var first = new Container();
+        using var second = new Container();
+
+        var handler = Settings();
+        var read = new GetStorageSettings { Name = StorageNames.Default };
+
+        var firstRead = await handler.Handle(read);
+        var secondRead = await handler.Handle(read);
+
+        Assert.Equal(StoredSettings.NoRow, firstRead.Version);
+
+        await handler.Handle(Save(first, firstRead.Version));
+
+        var error = await Assert.ThrowsAsync<BusinessException>(() => handler.Handle(Save(second, secondRead.Version)));
+
+        Assert.Equal(BusinessProblem.ConflictCode, error.Code);
+        Assert.Equal(first.Path, (await _settings.Read<StorageSettings>()).Value.Container);
+    }
+
+    [Fact]
+    public async Task RefusesAStaleVersionAndSavesTheCurrentOne()
+    {
+        using var first = new Container();
+        using var second = new Container();
+
+        var handler = Settings();
+        var read = new GetStorageSettings { Name = StorageNames.Default };
+
+        await handler.Handle(Save(first, StoredSettings.Unconditional));
+
+        var stale = await handler.Handle(read);
+
+        await handler.Handle(Save(first, stale.Version));
+
+        var error = await Assert.ThrowsAsync<BusinessException>(() => handler.Handle(Save(second, stale.Version)));
+
+        Assert.Equal(BusinessProblem.ConflictCode, error.Code);
+
+        var current = await handler.Handle(read);
+
+        await handler.Handle(Save(second, current.Version));
+
+        Assert.Equal(second.Path, (await _settings.Read<StorageSettings>()).Value.Container);
+    }
+
+    [Fact]
+    public async Task AWriterHoldingNoVersionWritesOverTheRow()
+    {
+        using var first = new Container();
+        using var second = new Container();
+
+        var handler = Settings();
+
+        await handler.Handle(Save(first, StoredSettings.Unconditional));
+        await handler.Handle(Save(second, StoredSettings.Unconditional));
+
+        Assert.Equal(second.Path, (await _settings.Read<StorageSettings>()).Value.Container);
+    }
+
     StorageSettingsHandler Settings()
     {
         return new StorageSettingsHandler(_settings, Credentials(), Stores(null), _providers, new StorageTargetPolicy(Guard()));
@@ -426,11 +490,12 @@ public sealed class StorageSettingsTests
         return new StorageStores([new StorageDeclaration(StorageNames.Default, install)]);
     }
 
-    static SaveStorageSettings Save(Container container)
+    static SaveStorageSettings Save(Container container, uint version = StoredSettings.Unconditional)
     {
         return new SaveStorageSettings
         {
             Name = StorageNames.Default,
+            Version = version,
             Provider = FileSystemStorageProvider.ProviderType,
             Container = container.Path,
             AccessKey = "an-access-key",

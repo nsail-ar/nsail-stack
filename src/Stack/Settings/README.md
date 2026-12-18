@@ -43,8 +43,9 @@ await settings.Save(stored.Value, stored.Version, cancellationToken);
 |---|---|
 | `[SystemSettings]` | One row for the install, readable with no user in context (jobs, notifications). Without it the type is per user and defaults to `new()`. `SettingsManager.IsSystem(type)` reads it. |
 | `SettingsManager.Get<T>()` | The stored value alone, for a reader that acts on settings. |
-| `SettingsManager.Read<T>()` | `StoredSettings<T>`: `Value` and an opaque `Version` (0 means no row yet). |
-| `SettingsManager.Save<T>(value, version)` | Refused if `version` names a row that moved since. Version 0 is an unconditional write: right for a background writer, never for a form. |
+| `SettingsManager.Read<T>()` | `StoredSettings<T>`: `Value` and an opaque `Version`; a read that found no row answers `StoredSettings.NoRow`. |
+| `SettingsManager.Save<T>(value, version)` | Refused as Conflict if `version` names a row that moved since, or is `StoredSettings.NoRow` and a row exists by now (without one, it creates it). `StoredSettings.Unconditional` (0) writes over whatever is there: right for a background writer, never for a form. |
+| `StoredSettings.Admits(version, stored)` | The rule above, for a store to apply: whether `version` may write over the row stored at `stored` (null when there is none). A store's own versions are never 0 or 1. |
 | `AddSettings()` | `TryAddScoped<SettingsManager, NullSettingsManager>`: a store registered earlier or later wins. |
 | `AddSettings<TContributor>()` | `AddSettings()` plus `ISettingsContributor` as a scoped service. |
 | `ISettingsContributor.GetItems()` | Returns `SettingsItem`s. |

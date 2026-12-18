@@ -24,8 +24,10 @@ route — **no dynamic form engine, no settings shell**. Abstraction in `NSail.S
 - **`SettingsManager`**: `Get<T>()` for a reader that acts on the value, `Read<T>()` and
   `Save<T>(value, version)` for a screen — resolves key and scope from the type. `Read` answers
   the value with the version of the row it came from and the save names that version, so a row
-  that moved since is refused; version 0 is the unconditional write of a background writer,
-  never a form's. The abstraction TryAdds a null implementation so apps without the kit still
+  that moved since is refused. A read that found no row answers `StoredSettings.NoRow`, and
+  that save is refused once a row exists, so two forms over a never-saved setting cannot
+  silently overwrite each other; `StoredSettings.Unconditional` (0) is the write of a
+  background writer, never a form's. A store applies `StoredSettings.Admits`. The abstraction TryAdds a null implementation so apps without the kit still
   run.
 - **Contribution**: each module implements `ISettingsContributor` returning nestable
   `SettingsItem`s (`Group`/`GroupIcon`/`Weight`) whose `PageType` names a concrete page.
