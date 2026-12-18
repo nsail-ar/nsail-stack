@@ -22,6 +22,13 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
     ValidationMessageStore? _ownMessages;
     string? _posted;
     bool _asked;
+
+    /// <summary>Whether the form has asked for validation yet: what is read off the value
+    /// rather than off a keystroke is held until then.</summary>
+    protected bool Asked
+    {
+        get => _asked;
+    }
     TValue? _handed;
     TValue? _said;
 
@@ -384,8 +391,9 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
         // Only once the form has asked: OwnProblem() answers for any empty required field, a
         // form nobody submitted included, and a refusal is drawn at Save, never at the keystroke
         // (intentional-ui.md, Refusal placement). NotifyOwnProblemChanged spends only the change,
-        // so the fields the pick did not touch post nothing.
-        if (_asked)
+        // so the fields the pick did not touch post nothing. A problem already posted is lifted or
+        // reworded whether or not the form has asked: it is drawn, so it must not outlive its cause.
+        if (_asked || _posted is not null)
         {
             NotifyOwnProblemChanged();
         }

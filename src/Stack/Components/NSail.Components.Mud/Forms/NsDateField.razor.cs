@@ -14,6 +14,7 @@ public partial class NsDateField<TValue>
     bool _hasPending;
     DateTime? _pending;
     DateTime? _displaced;
+    bool _touched;
 
     // One instance for the field's whole life, never rebuilt per render: the vendor compares
     // its Converter parameter by reference and re-points the picker at a fresh one as if the
@@ -74,8 +75,9 @@ public partial class NsDateField<TValue>
     }
 
     // The same words the form is handed, so the box and the submit refuse for one reason. The
-    // bound is read off the value, so it travels only here: the form holds it until it has
-    // asked, and a page opened on an inverted pair is not greeted in red.
+    // bound is read off the value, so it travels only here, and only once somebody has picked or
+    // typed a day here or the form has asked: a page opened on an inverted pair is not greeted
+    // in red, though the vendor reformats the box's text on that first render.
     protected override string? GetOwnProblem()
     {
         var culture = RegionCulture.For(Language);
@@ -87,7 +89,7 @@ public partial class NsDateField<TValue>
     // the refusal and the submit answer for what the box shows.
     string? BeforeBound(CultureInfo culture)
     {
-        if (MudMinDate is not { } bound || MudDate is not { } date || date >= bound)
+        if (!(_touched || Asked) || MudMinDate is not { } bound || MudDate is not { } date || date >= bound)
         {
             return null;
         }
@@ -148,6 +150,7 @@ public partial class NsDateField<TValue>
             return;
         }
 
+        _touched = true;
         TakePending(value);
 
         if (_text.Refused is null)
@@ -173,6 +176,8 @@ public partial class NsDateField<TValue>
     {
         if (DateText.TryParse(text, RegionCulture.For(Language), out var read))
         {
+            // The vendor's reformat of a value it was handed is an echo, not somebody's day.
+            _touched |= _hasPending || read != ConvertToDateTime(Value);
             TakePending(read);
         }
 

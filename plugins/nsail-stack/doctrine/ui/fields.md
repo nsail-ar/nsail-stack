@@ -185,7 +185,7 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   vendor's unbounded calendar, and a value **already past the bound still displays**:
   MudDatePicker reads the ceiling when a day is picked or typed, never when one is handed in
   (measured, `NsCodedRefusalTests`), so deriving it cannot quietly empty a row on file. There is
-  no `Min`/`Max` parameter here on purpose — the difference from `NsMoneyField` below is whose
+  no `Min`/`Max` parameter here on purpose (the one bound a parameter carries is another field's, below) — the difference from `NsMoneyField` below is whose
   rule it is: money's bound is the **caller's** (a range no annotation can express, said on the
   field), a date's is the **message's**, and a page that wrote it beside the declaration would be
   keeping a second copy of it.
@@ -193,8 +193,10 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   `NotBeforeLabel` for the words). Its calendar starts at that day and a day before it is refused
   under the later field — «No puede ser anterior a Desde», `Problems.NotBefore` — through the
   same own-problem seam as an unreadable date, so the submit holds too. Being read off the
-  value it posts through `GetOwnProblem` only (the rule above): a typed day is refused at once,
-  and a Desde that moves past a filled Hasta is held until the form asks, never drawn on open. This is
+  value it posts through `GetOwnProblem` only (the rule above): a day typed or picked in the
+  field is refused at once and lifted when the earlier field moves, while one nobody touched
+  (a Desde moved past a filled Hasta, a page opened on an inverted pair) is held until the form
+  asks, never drawn on open. This is
   the bound that is **another field's**, which is why it is a parameter where the message's own
   stays derived. An inverted range read as an empty report is a lie about the data.
 - **A `DateTimeOffset` binds as an instant read on the reader's clock.** Both date fields show the
