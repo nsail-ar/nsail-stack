@@ -3,15 +3,17 @@
 
 using NSail.Problems;
 using NSail.Settings;
+using System.Text.Json;
 
 namespace NSail.Storage.Tests;
 
 // The settings store, minus the database: Storage reads and writes one row through
 // SettingsManager, and what these tests are about is what Storage puts IN that row, and that a
-// save is checked against the row the way a real store checks it.
+// save is checked against the row the way a real store checks it. The row is kept as JSON, as a
+// store keeps it, so a value read and changed by a save that is then refused leaves no trace.
 sealed class MemorySettings : SettingsManager
 {
-    readonly Dictionary<Type, (object Value, uint Version)> _rows = [];
+    readonly Dictionary<Type, (string Json, uint Version)> _rows = [];
 
     // A real store mints neither version StoredSettings reserves.
     uint _minted = StoredSettings.NoRow;
@@ -19,7 +21,7 @@ sealed class MemorySettings : SettingsManager
     public override Task<StoredSettings<T>> Read<T>(CancellationToken cancellationToken = default)
     {
         return Task.FromResult(_rows.TryGetValue(typeof(T), out var row)
-            ? new StoredSettings<T> { Value = (T)row.Value, Version = row.Version }
+            ? new StoredSettings<T> { Value = JsonSerializer.Deserialize<T>(row.Json)!, Version = row.Version }
             : new StoredSettings<T>());
     }
 
@@ -32,7 +34,7 @@ sealed class MemorySettings : SettingsManager
             throw new BusinessException(BusinessProblem.Conflict(typeof(T)));
         }
 
-        _rows[typeof(T)] = (value, ++_minted);
+        _rows[typeof(T)] = (JsonSerializer.Serialize(value), ++_minted);
 
         return Task.CompletedTask;
     }
