@@ -55,7 +55,8 @@ interactive circuit, and on WebAssembly the browser console and, through the bro
 the server's telemetry ([baseservices.md](../baseservices.md#telemetry)). The person reads only the generic
 "Something went wrong", so the log is the one place the cause survives: a submit that reloads
 its own form earns `InvalidOperationException: Runner is already running.` there, and nowhere on
-screen. A `BusinessException` is drawn by name and logs nothing at Error, and neither does a run
+screen. A `BusinessException` is drawn by name and logs nothing at Error — a send no response
+answered included, which `HttpSender` fails as `RequestFailed` ([types.md](../types.md)) — and neither does a run
 cancelled by its own token or one asked after its component ended. A `Runner` built by hand
 takes an `ILogger<Runner>` as its second argument (the `RunLog` an `NsComponent` or an async
 field is injected with); one built without it logs nothing. A component that catches its own

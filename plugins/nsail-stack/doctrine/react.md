@@ -178,7 +178,8 @@ members as JSON, header members as headers), and refuses an invalid request **be
 anything leaves, with `MessageValidator`'s own codes, sources and arguments — so the
 sentence under a field is the same whether the browser or the server refused it. A failure
 is always a `BusinessError` carrying a `Problem`: the server's own when it sent one,
-`RequestFailed` with `NetworkProblem`'s issue codes when it did not. A request is abandoned after
+`RequestFailed` with `NetworkProblem`'s issue codes when it did not — the contract `HttpSender`
+keeps ([types.md](types.md)). A request is abandoned after
 `SendOptions.timeout` (30 s by default; `0` abandons at once, `Infinity` is no limit), combined with the
 caller's `signal`, whose abort stays an `AbortError`.
 
