@@ -8,6 +8,7 @@ using NSail.Data;
 using NSail.Data.Testing;
 using NSail.Problems;
 using NSail.Security;
+using NSail.Testing;
 
 namespace NSail.Messaging.Queue.Tests;
 
@@ -130,7 +131,7 @@ public sealed class QueueIdentityTests
     /// <c>MultiDb</c> it is in the tenant's own database — each tenant's queue its own either
     /// way, and the per-tenant sweep reads it through the very filter
     /// <c>IInstallScoped</c> would have exempted it from.</summary>
-    [Fact]
+    [SuperuserFact]
     public async Task Another_tenants_row_is_not_this_tenants_to_read_or_to_drain()
     {
         await using var host = await HandlerHost.Start("queue_tenanted", QueueHarness.Context, services => QueueHarness.Compose(services));

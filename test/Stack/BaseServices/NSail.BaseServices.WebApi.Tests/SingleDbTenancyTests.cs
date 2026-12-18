@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using NSail.Data;
+using NSail.Testing;
 
 namespace NSail.BaseServices.WebApi.Tests;
 
@@ -68,7 +69,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
     // The stamp is the resolved identity's, and the caller's word for it is discarded — even
     // when the caller reaches the tracker itself, which is closer than any payload can get.
-    [Fact]
+    [SuperuserFact]
     public async Task AWriteBelongsToTheResolvedTenantAndNeverToTheOneTheCallerNamed()
     {
         var forged = Tenant.For("vision").RowKey;
@@ -85,7 +86,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
     // A tenant column that never left Guid.Empty would pass every reading test above by hiding
     // nothing from nobody. The row carries the derived key, in the database, as a value.
-    [Fact]
+    [SuperuserFact]
     public async Task TheRowCarriesTheTenantsOwnKey()
     {
         await Write("lumina", "stamped");
@@ -130,7 +131,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
     // Under the other wall the connection refuses it; here nothing would, so the filter compares
     // against NULL and no row equals that — not another tenant's, and not the seed's unstamped
     // ones either. A background job that entered no tenant reads NOTHING.
-    [Fact]
+    [SuperuserFact]
     public async Task AScopeThatResolvedNoTenantReadsNothing()
     {
         await Write("lumina", "lumina's note");
@@ -212,7 +213,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
     // An UPDATE or DELETE carries no tenant filter, so with no tenant to judge it by it would
     // reach a row of any tenant by its id. Refused as the insert is, and the row stays.
-    [Fact]
+    [SuperuserFact]
     public async Task ATenantScopedUpdateWithNoTenantThrowsAndTheRowStays()
     {
         await Write("lumina", "stays");
@@ -231,7 +232,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
         Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("stays"));
     }
 
-    [Fact]
+    [SuperuserFact]
     public async Task ATenantScopedDeleteWithNoTenantThrowsAndTheRowStays()
     {
         await Write("lumina", "kept");
@@ -272,7 +273,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
     // An UPDATE carries no tenant filter, so an entity handed to Update detached would rewrite the
     // row's tenant to its default. The save refuses, naming the entity, and the row stays put.
-    [Fact]
+    [SuperuserFact]
     public async Task UpdatingADetachedEntityIsRefusedAndTheRowKeepsItsTenant()
     {
         await Write("lumina", "stays");
@@ -294,7 +295,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
     }
 
     // The refusal is not a blanket on updates: a row loaded under its tenant saves as always.
-    [Fact]
+    [SuperuserFact]
     public async Task ATenantsOwnTrackedEntityStillUpdates()
     {
         await Write("lumina", "before");
@@ -315,7 +316,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
     // The queue's retry and the mapper's concurrency carrier mark the column modified at the
     // resolved tenant's own value; the refusal judges the value, so that save passes.
-    [Fact]
+    [SuperuserFact]
     public async Task AMarkedTenantColumnAtTheResolvedTenantsValueSaves()
     {
         await Write("lumina", "kept");
@@ -335,7 +336,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
     }
 
     // The value half of the refusal: a tracked entry whose column was set to another tenant's key.
-    [Fact]
+    [SuperuserFact]
     public async Task AHandSetTenantOnATrackedModifiedEntryIsRefused()
     {
         await Write("lumina", "mine");
@@ -356,7 +357,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
     // A DELETE carries no tenant filter, so an entity that was never loaded — a stub with another
     // tenant's id, or an entry set to Deleted by hand — would remove the row by id alone.
-    [Fact]
+    [SuperuserFact]
     public async Task RemovingAnEntityNeverLoadedIsRefusedAndTheRowStays()
     {
         await Write("lumina", "kept");
@@ -377,7 +378,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
         Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("kept"));
     }
 
-    [Fact]
+    [SuperuserFact]
     public async Task AnEntrySetToDeletedByHandIsRefusedAndTheRowStays()
     {
         await Write("lumina", "kept");

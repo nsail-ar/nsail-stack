@@ -62,7 +62,7 @@ public sealed class TenantPolicyWallTests : IAsyncLifetime
     // The acceptance criterion, in one test. The query carries no filter at all — raw SQL, so
     // the predicate was never compiled in rather than merely skipped — and what comes back is
     // what Postgres decided to show this connection.
-    [Fact]
+    [SuperuserFact]
     public async Task AQueryThatBypassesTheFilterStillReadsOnlyItsOwnTenant()
     {
         await Write("lumina", "lumina's note");
@@ -91,7 +91,7 @@ public sealed class TenantPolicyWallTests : IAsyncLifetime
     // A scope that resolved no tenant writes no setting at all, so the policy compares against
     // NULL and no row equals it. The same sentence the filter already says, said by Postgres —
     // which is what makes it true of a query that forgot the filter.
-    [Fact]
+    [SuperuserFact]
     public async Task AnUnfilteredQueryUnderNoTenantReadsNothing()
     {
         await Write("lumina", "lumina's note");
@@ -107,7 +107,7 @@ public sealed class TenantPolicyWallTests : IAsyncLifetime
     // Migrations keep working, which under a forced policy is not free: the chain's own INSERTs
     // write rows that are nobody's tenant, from a startup scope that resolved none. The install's
     // own pass says so on its connection, and the row is in the table.
-    [Fact]
+    [SuperuserFact]
     public async Task TheChainsOwnRowsAreWritten()
     {
         Assert.Equal(1, await Rows("Journals"));
@@ -211,7 +211,8 @@ public sealed class TenantPolicyWallTests : IAsyncLifetime
         return await command.ExecuteNonQueryAsync();
     }
 
-    // Counted as postgres, which the policies do not apply to: what the assertions above are
+    // Counted as the suite's own role, which has to be a superuser the policies do not apply to
+    // (SuperuserFact): what the assertions above are
     // about is the difference between what is THERE and what a walled connection is shown.
     async Task<int> Rows(string table)
     {
