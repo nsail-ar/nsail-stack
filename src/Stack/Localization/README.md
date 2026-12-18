@@ -8,7 +8,7 @@ and a key with no text renders as itself, so a missing translation is visible in
 
 | Package | What it is | Referenced by |
 |---|---|---|
-| `NSail.Localization` | `StringManager`, `StringCatalog`, `IStringSource`, `LanguageProvider`, `LanguageOptions`, `Languages`, `AddLocalization()`, `AddStringsFromAssembly()` | Web, client; reached through `NSail.Components` and `NSail.BaseServices.WebApi` |
+| `NSail.Localization` | `StringManager`, `StringCatalog`, `IStringSource`, `LanguageProvider`, `LanguageOptions`, `Languages`, `HouseCulture`, `AddLocalization()`, `AddStringsFromAssembly()` | Web, client; reached through `NSail.Components` and `NSail.BaseServices.WebApi` |
 | `NSail.Localization.Testing` | `SpanishCopy`: the slang list and the sweep over every `strings.es.json` under a root (`Offenders(root)`, `Find(text)`); assistant-profile keys are skipped | test projects |
 
 It depends on `NSail.Metadata` and `NSail.Types` (for `Issue` and `Problem`). `NSail.Localization.Testing`
@@ -86,6 +86,13 @@ first and the language overlays it, so gaps fall back to the base text. Register
 | `Offered(options)` | `Offered`, else `[Default]`. The only set a browser is resolved against. |
 | `Negotiate(preference, served)` | The culture a client boots in: the saved choice, else the language the server served; `null` if neither. |
 | `Adopt(culture)` | Sets the default thread culture and UI culture; does nothing off the browser. |
+
+**House culture.** `HouseCulture.For(name)` is the culture a house prints in: the language's own,
+with its short date padded in its own order (`DateFormatSegments.Pattern`: `en` reads `MM/dd/yyyy`,
+`es` `dd/MM/yyyy`) and a 24-hour clock (`HH:mm`, `HH:mm:ss`). One read-only instance per name,
+whatever its case. A server puts it on each request with `UseHouseCulture()`
+([BaseServices](../BaseServices/README.md)); a Wasm client adopts it with
+`Languages.Adopt(HouseCulture.For(name))`.
 
 **Current language.** `LanguageProvider.Current` defaults to the ambient UI culture's two-letter
 code; set it to switch language without a reload. `StringCatalog` holds one merged dictionary per
