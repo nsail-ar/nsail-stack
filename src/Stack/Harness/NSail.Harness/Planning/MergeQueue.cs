@@ -9,7 +9,7 @@ namespace NSail.Harness.Planning;
 // green or not judged yet at their head, and not sent back by their read. A queued head is gated on top of
 // the ones before it, its first gate too, and its green records the tree it tested (Markers.GateStack); it lands after them,
 // when landing it makes that same tree, so one landing no longer lapses the greens behind it. Only a head
-// that can land holds a place: one red, waiting on main's red, conflicting, or whose story is held
+// that can land holds a place: one red, waiting on main's red, conflicting, or whose story is held or in a column no gate takes
 // leaves the queue, and what was stacked on it no longer makes its tree and is gated again. The fix of
 // a red, main's or a release suite's, queues behind nothing: the red holds the line behind it.
 public static class MergeQueue

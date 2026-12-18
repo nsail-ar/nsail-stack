@@ -67,7 +67,7 @@ the files it leaves.
     meet, and one that cannot be proven narrower than everything does), the green has lapsed — the PR says so
     (`harness:gate:lapsed:<sha>:<main>`), the clean read stands as an approval, and the head is gated again on today's main
     and lands with no second read. The heads for the default branch that can still land as they stand (gated green, or not judged yet at
-    their head, and not sent back by their read) are the merge queue, in PR order (`MergeQueue`), approved or not: a
+    their head, and not sent back by their read, their story in a column a gate takes and held by no hand) are the merge queue, in PR order (`MergeQueue`), approved or not: a
     head is gated on top of the queued heads before it, its first gate too, (`WorkItem.Ahead`: each that merges, in
     order, leaving out one that does not, then the head; the affected set is what the head changes over that stack), and
     its green names the tree it tested and the heads it stacked (`harness:gate:stack:<sha>:<tree>:<pr-sha,...>`). It lands

@@ -26,9 +26,7 @@ public sealed record WorkerType(
 
 public static class WorkerTypes
 {
-    // The columns a story with an open PR may stand in while the PR is worked: a Merged story's
-    // second PR (a pin, a follow-up) is still read and rounded.
-    const string PrStages = $"{Stages.Ready}|{Stages.InProgress}|{Stages.Review}|{Stages.Analyze}|{Stages.Merged}";
+    static readonly string PrStages = string.Join('|', Stages.Worked);
 
     // The holds a story waits under for someone's word; locks (a job's own labels) are the engine's.
     static readonly List<string> Holds = ["!ruling", "!stalled", "!blocked", "!hand", "!unwalkable"];

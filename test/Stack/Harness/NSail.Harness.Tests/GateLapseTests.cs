@@ -230,7 +230,7 @@ public sealed class GateLapseTests : IDisposable
     {
         var (job, repo, sha, board) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
         repo.Others[6] = new PullRequest(6, "queued", true, "story/app-6", "a6a6a6a6", false);
-        board.Add(6, title: "queued", stage: Stages.Backlog, labels: [Labels.Blocked]);
+        board.Add(6, title: "queued", stage: Stages.Review, labels: [Labels.Blocked]);
 
         var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
 
@@ -239,9 +239,9 @@ public sealed class GateLapseTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Backlog")]
-    [InlineData("Analyze")]
-    [InlineData("Ready")]
+    [InlineData(Stages.Backlog)]
+    [InlineData(Stages.Released)]
+    [InlineData(Stages.Qa)]
     public async Task AHeadBeforeItWhoseStoryNoGateTakesIsNoWait(string stage)
     {
         var (job, repo, sha, board) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));

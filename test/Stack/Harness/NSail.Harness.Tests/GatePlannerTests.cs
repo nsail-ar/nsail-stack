@@ -57,11 +57,11 @@ public class GatePlannerTests
         Assert.Contains("review PR #30 (story #3)", Lines(f));
     }
 
-    // A story no gate takes (Backlog, Analyze, Ready) is never judged: its head would hold the line forever.
+    // A story in a column no gate takes is never judged: its head would hold the line forever.
     [Theory]
-    [InlineData("Backlog")]
-    [InlineData("Analyze")]
-    [InlineData("Ready")]
+    [InlineData(Stages.Backlog)]
+    [InlineData(Stages.Released)]
+    [InlineData(Stages.Qa)]
     public void AHeadWhoseStoryNoGateTakesHoldsNoPlaceInTheQueue(string stage)
     {
         var f = new Fixture().Story(1, stage).Pr(1, 10, sha: "a10", queued: true)
