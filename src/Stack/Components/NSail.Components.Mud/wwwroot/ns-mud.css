@@ -4291,6 +4291,12 @@ div.mud-input-slot.mud-input-root::placeholder {
     margin-inline-end: auto;
 }
 
+/* Back, Skip and Next stay on one line at phone width: Back left, the pair right. */
+.ns-wizard-back ~ .ns-wizard-skip,
+.ns-wizard-back ~ .ns-wizard-next {
+    flex-shrink: 0;
+}
+
 /* A long document inside a step: the step's own height stays what the sequence agreed on and
    the reading scrolls inside its box, so the Next the user is walking towards never moves down
    the page as the text grows. */

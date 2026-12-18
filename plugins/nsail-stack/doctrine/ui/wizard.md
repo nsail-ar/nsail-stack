@@ -29,8 +29,12 @@ is the whole API**, cascaded to the step on screen, and a step says at most two 
   makes an **informational step born complete**.
 - **`SetCanAdvance(bool)`** — Next is disabled until the current step reports it may fire. **The
   default is permissive**: a step with nothing to gate must not ask for its own button.
+- **`SetCanSkip(true)`** — the step may be left undone, so the chrome draws **Skip** (a text
+  button, `Common.Skip`) left of Next. `Skip()` moves on **without running the `Participate`
+  hook**, so nothing the step holds is saved and the step is not marked done. A step that does
+  not say it gets no such button, and never draws one of its own.
 
-**While a Next is in flight, neither Back nor Next is offered** (`WizardContext.IsAdvancing`).
+**While a Next is in flight, neither Back, Skip nor Next is offered** (`WizardContext.IsAdvancing`).
 The hook is usually a form's `Submit()`, so a second Next re-enters that form's `Runner` for its
 refusal and a Back unmounts the step mid-save. The sequence owns those two buttons, so the
 sequence refuses — the footer stands outside the step's form and no cascade of it reaches here,

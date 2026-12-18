@@ -259,6 +259,32 @@ public sealed class NsWizardTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASkippableStepOffersSkipAndAdvancesWithoutItsHook()
+    {
+        _probe.Skippable = true;
+
+        var cut = Mount(
+            Step("Work", typeof(WizardWorkingStepProbe), 10),
+            Step("Welcome", typeof(WizardInformationalStepProbe), 20));
+
+        await cut.InvokeAsync(() => cut.Find("button.ns-wizard-skip").Click());
+
+        Assert.Equal(0, _probe.Submits);
+        Assert.NotNull(cut.Find(".ns-probe-informational"));
+        Assert.False(RailMarked(cut, 0));
+    }
+
+    [Fact]
+    public void AStepThatCannotBeSkippedShowsNoSkip()
+    {
+        var cut = Mount(
+            Step("Work", typeof(WizardWorkingStepProbe), 10),
+            Step("Welcome", typeof(WizardInformationalStepProbe), 20));
+
+        Assert.Empty(cut.FindAll("button.ns-wizard-skip"));
+    }
+
+    [Fact]
     public void BackIsDisabledOnTheFirstStep()
     {
         var cut = Mount(
