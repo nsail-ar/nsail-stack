@@ -115,17 +115,17 @@ public static class Setup
         }));
     }
 
-    /// <summary>Puts the house's date and time patterns (<c>dd/MM/yyyy</c>, <c>HH:mm</c>) on the
-    /// ambient culture of each request, over the language <see cref="UseBaseWebApp"/> negotiated,
-    /// so call it after that. The culture is built once per name and frozen, so a request costs a
-    /// lookup and a vendor component sees the same reference every render.</summary>
+    /// <summary>Puts <see cref="HouseCulture"/> on the ambient culture and UI culture of each
+    /// request, for the language <see cref="UseBaseWebApp"/> negotiated, so call it after that.
+    /// A request costs a lookup, and a vendor component sees the same reference every render.</summary>
     public static void UseHouseCulture(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
         app.Use(async (context, next) =>
         {
-            CultureInfo.CurrentCulture = HouseCulture.For(CultureInfo.CurrentCulture);
+            CultureInfo.CurrentCulture = HouseCulture.For(CultureInfo.CurrentCulture.Name);
+            CultureInfo.CurrentUICulture = HouseCulture.For(CultureInfo.CurrentUICulture.Name);
 
             await next(context);
         });
