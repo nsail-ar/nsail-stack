@@ -54,7 +54,7 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
         var text = await response.Content.ReadAsStringAsync(ct);
         if (!response.IsSuccessStatusCode)
         {
-            throw new GitHubException(response.StatusCode, $"{(int)response.StatusCode} GET {path}: {Truncate(text)}{Refused(response, resent: true)}", RateLimitRemaining(response));
+            throw new GitHubException(response.StatusCode, $"{(int)response.StatusCode} GET {path}: {Truncate(text)}{Refused(response, resent: true)}", RateLimitRemaining(response), Limit(response, text));
         }
         return text;
     }
@@ -136,7 +136,13 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
         }
         if (body.TryGetProperty("errors", out var errors) && errors.GetArrayLength() > 0)
         {
-            throw new GitHubException(HttpStatusCode.OK, $"GraphQL: {errors[0].GetProperty("message").GetString()}") { Answered = GraphQlFailures.Errors(errors[0]) };
+            var first = errors[0];
+            throw new GitHubException(HttpStatusCode.OK, $"GraphQL: {first.GetProperty("message").GetString()}", RateLimitRemaining(response),
+                GraphQlFailures.Limited(first) ? LimitWait(response) ?? TimeSpan.Zero : null)
+            {
+                Answered = GraphQlFailures.Errors(first),
+                Unavailable = GraphQlFailures.Unavailable(first),
+            };
         }
         return body.GetProperty("data");
     }
@@ -272,6 +278,16 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
         return null;
     }
 
+    // The wait a refusal carries when it is a limit: the one it asks, else none named (zero, which the
+    // caller holds for its floor) for a 429 or GitHub's secondary limit, which a 403 says only in its
+    // body. A bare 403 is no limit.
+    static TimeSpan? Limit(HttpResponseMessage response, string text)
+    {
+        if (response.StatusCode is not (HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)) return null;
+        if (LimitWait(response) is { } wait) return wait;
+        return response.StatusCode == HttpStatusCode.TooManyRequests || text.Contains("secondary rate limit", StringComparison.OrdinalIgnoreCase) ? TimeSpan.Zero : null;
+    }
+
     static TimeSpan Max(TimeSpan span)
     {
         return span < TimeSpan.Zero ? TimeSpan.Zero : span;
@@ -282,7 +298,7 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
         var text = await response.Content.ReadAsStringAsync(ct);
         if (!response.IsSuccessStatusCode)
         {
-            throw new GitHubException(response.StatusCode, $"{(int)response.StatusCode} {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.PathAndQuery}: {Truncate(text)}{Refused(response, resent)}", RateLimitRemaining(response), response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests ? LimitWait(response) : null);
+            throw new GitHubException(response.StatusCode, $"{(int)response.StatusCode} {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.PathAndQuery}: {Truncate(text)}{Refused(response, resent)}", RateLimitRemaining(response), Limit(response, text));
         }
         if (string.IsNullOrWhiteSpace(text))
         {
