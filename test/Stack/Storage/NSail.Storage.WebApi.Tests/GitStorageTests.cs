@@ -374,6 +374,22 @@ public sealed class GitStorageTests : IDisposable
         Assert.IsType<BusinessException>(failure);
     }
 
+    // No credential to leak, and still not followed: the address a redirect names was never
+    // saved, and git's sockets are its own.
+    [Fact]
+    public async Task FollowsNoRedirectWithoutACredential()
+    {
+        using var elsewhere = new Loopback(Loopback.EmptyRepository);
+        using var configured = new Loopback(request => Loopback.Redirect($"{elsewhere.Origin}{request.Path}"));
+
+        var failure = await Record.ExceptionAsync(
+            () => _provider.List(new StorageTarget("git", configured.Origin, "", "store.git", "", "", "", ""), null));
+
+        Assert.Empty(elsewhere.Requests);
+        Assert.NotEmpty(configured.Requests);
+        Assert.IsType<BusinessException>(failure);
+    }
+
     internal static StorageTarget Credentialed(Loopback server)
     {
         return new StorageTarget("git", server.Origin, "", "store.git", "user", "token", "", "");

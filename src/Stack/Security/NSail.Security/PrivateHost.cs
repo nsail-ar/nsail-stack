@@ -7,8 +7,9 @@ using System.Net.Sockets;
 namespace NSail.Security;
 
 /// <summary>Whether a host a tenant typed into a setting points the server at its own network:
-/// loopback, private, link-local, CGNAT, unspecified or multicast space, or a name only a local
-/// resolver answers. Whether a caller lets such a host through is the caller's own option.</summary>
+/// an address <see cref="Is(IPAddress)"/> calls non-public, or a name only a local resolver
+/// answers. Whether a caller lets such a host through is the caller's own option;
+/// <see cref="AddressGuard"/> asks the same of the address a connection actually opens to.</summary>
 public static class PrivateHost
 {
     /// <summary>True when the host is empty, <c>localhost</c>, <c>*.localhost</c>, <c>*.local</c>,
@@ -54,8 +55,10 @@ public static class PrivateHost
         return addresses.Any(Is);
     }
 
-    /// <summary>True when the address is loopback, private (10/8, 172.16/12, 192.168/16,
-    /// fc00::/7), link-local, CGNAT (100.64/10), unspecified or multicast, IPv4-mapped included.</summary>
+    /// <summary>True when the address is in a range the IANA IPv4 and IPv6 Special-Purpose Address
+    /// Registries mark as not globally reachable, in multicast, site-local, NAT64 (64:ff9b::/96,
+    /// 64:ff9b:1::/48) or 6to4 (2002::/16) space, or is an IPv4-mapped address of any of
+    /// them.</summary>
     public static bool Is(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6)
@@ -63,26 +66,91 @@ public static class PrivateHost
             address = address.MapToIPv4();
         }
 
-        if (IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
+        var bytes = address.GetAddressBytes();
+        var ranges = address.AddressFamily == AddressFamily.InterNetworkV6 ? V6 : V4;
+        var reachable = address.AddressFamily == AddressFamily.InterNetworkV6 ? V6Reachable : V4Reachable;
+
+        return ranges.Any(range => range.Contains(bytes)) && !reachable.Any(range => range.Contains(bytes));
+    }
+
+    // NAT64 and 6to4 embed an IPv4 address the gateway forwards to, so the registry's "globally
+    // reachable" says nothing about where the packet lands; they are non-public whole.
+    static readonly Range[] V4 =
+    [
+        new("0.0.0.0", 8),
+        new("10.0.0.0", 8),
+        new("100.64.0.0", 10),
+        new("127.0.0.0", 8),
+        new("169.254.0.0", 16),
+        new("172.16.0.0", 12),
+        new("192.0.0.0", 24),
+        new("192.0.2.0", 24),
+        new("192.168.0.0", 16),
+        new("198.18.0.0", 15),
+        new("198.51.100.0", 24),
+        new("203.0.113.0", 24),
+        new("224.0.0.0", 3),
+    ];
+
+    static readonly Range[] V4Reachable =
+    [
+        new("192.0.0.9", 32),
+        new("192.0.0.10", 32),
+    ];
+
+    static readonly Range[] V6 =
+    [
+        new("::", 128),
+        new("::1", 128),
+        new("64:ff9b::", 96),
+        new("64:ff9b:1::", 48),
+        new("100::", 64),
+        new("2001::", 23),
+        new("2001:db8::", 32),
+        new("2002::", 16),
+        new("3fff::", 20),
+        new("5f00::", 16),
+        new("fc00::", 7),
+        new("fe80::", 10),
+        new("fec0::", 10),
+        new("ff00::", 8),
+    ];
+
+    static readonly Range[] V6Reachable =
+    [
+        new("2001:1::1", 128),
+        new("2001:1::2", 128),
+        new("2001:1::3", 128),
+        new("2001:3::", 32),
+        new("2001:4:112::", 48),
+        new("2001:20::", 28),
+        new("2001:30::", 28),
+    ];
+
+    sealed class Range
+    {
+        readonly byte[] _prefix;
+        readonly int _length;
+
+        public Range(string prefix, int length)
         {
+            _prefix = IPAddress.Parse(prefix).GetAddressBytes();
+            _length = length;
+        }
+
+        public bool Contains(byte[] address)
+        {
+            for (var bit = 0; bit < _length; bit++)
+            {
+                var mask = 0x80 >> (bit % 8);
+
+                if ((address[bit / 8] & mask) != (_prefix[bit / 8] & mask))
+                {
+                    return false;
+                }
+            }
+
             return true;
         }
-
-        var bytes = address.GetAddressBytes();
-
-        if (address.AddressFamily == AddressFamily.InterNetworkV6)
-        {
-            return address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6Multicast
-                || (bytes[0] & 0xFE) == 0xFC;
-        }
-
-        return bytes[0] == 10
-            || bytes[0] == 127
-            || bytes[0] == 0
-            || bytes[0] >= 224
-            || bytes[0] == 169 && bytes[1] == 254
-            || bytes[0] == 172 && bytes[1] is >= 16 and <= 31
-            || bytes[0] == 192 && bytes[1] == 168
-            || bytes[0] == 100 && bytes[1] is >= 64 and <= 127;
     }
 }

@@ -87,7 +87,7 @@ anywhere stores nowhere.
 |---|---|
 | `Provider` | `file`, `s3` or `git`. Empty: the install stores nowhere until a row names a target. |
 | `Container` | The directory (`file`), the bucket (`s3`) or the repository under `Endpoint` (`git`). Required once `Provider` is named; refused at startup otherwise. |
-| `Endpoint` | The store's address (`s3`); the address the repository lives under (`git`), so the remote is `Endpoint/Container`; with a credential it must be the address that answers, since a redirect is refused. |
+| `Endpoint` | The store's address (`s3`); the address the repository lives under (`git`), so the remote is `Endpoint/Container`; it must be the address that answers, since a redirect is refused. |
 | `Region` | The signing region (`s3`); defaults to `auto`. |
 | `AccessKey`, `SecretKey` | The key pair (`s3`); the user and the token, sent as an HTTP basic header to the repository's origin only (`git`). |
 | `Branch` | The branch objects are committed to (`git`); defaults to `main`. |
@@ -95,14 +95,16 @@ anywhere stores nowhere.
 
 `StorageGuardOptions` is what the settings screen may point a store at; the install passes it as
 `AddStorageWebApi(install, guard)`, and save and test both refuse a target outside it with a coded
-issue. Install targets (`StorageOptions`) are trusted and not checked by it.
+issue, and an `s3` row's endpoint is judged again when each connection opens (`AddressGuard`,
+`NSail.Security`), refused with the same `StorageEndpointNotAllowed`. Install targets
+(`StorageOptions`) are trusted and not checked by it.
 
 | Member | Meaning |
 |---|---|
 | `FileRoots` | Directories a `file` container must be or sit under. Empty: settings cannot name a `file` container. |
 | `AllowedSchemes` | Endpoint schemes; default `https` only. |
 | `AllowedHosts` | When set, the endpoint's host is one of these or a subdomain. |
-| `AllowPrivateAddresses` | Default false: a host `PrivateHost.Is` (`NSail.Security`) answers for is refused — loopback, private, link-local, CGNAT and `.local`/`.internal` names, literal or resolved. |
+| `AllowPrivateAddresses` | Default false: a host `PrivateHost.Is` (`NSail.Security`) answers for is refused — a non-public address (loopback, private, link-local, CGNAT, NAT64, 6to4, documentation and benchmark space) and `.local`/`.internal` names, literal or resolved — on save, on test and, for `s3`, at connect. |
 
 Saving a changed `Provider`, `Endpoint` or `Container` with no new secret clears the stored one.
 `TestStorageTarget` answers a failed probe — a provider's refusal with the remote's text
