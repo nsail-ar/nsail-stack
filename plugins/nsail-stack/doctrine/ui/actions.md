@@ -82,7 +82,9 @@ complaint the rule answers: a phone's title row came out three different heights
   be the rectangle again.
 - **The flat worded anchor gets its own box.** A bare `<a>` has none to grow, so `NsLink`'s
   Inline face wears `ns-link` (`ns-mud.css`) for exactly that — `inline-flex`, nothing a plain
-  word needed to change — and the floor reaches it there instead of through `.mud-button`.
+  word needed to change — and the floor reaches it there instead of through `.mud-button`. It
+  also draws the affordance: accent ink plus an underline, because a link in a warning's
+  sentence that read as the words around it hides the only way forward (WCAG 1.4.1).
 - **A link inside a sentence is outside the floor.** It is not an `NsLink`: running text comes
   from a guide's markdown ([guide.md](guide.md)), which renders a raw `<a>` without `ns-link`,
   so the floor never reaches it. An `NsLink` set inside a sentence would wear the floor and

@@ -74,6 +74,21 @@ public sealed class NsLinkIconedAnchorTests : BunitContext
         Assert.Contains("ns-link", anchor.ClassList);
     }
 
+    // A link inside running text must be told from it by more than hue; bUnit computes no style,
+    // so the rule is read off the stylesheet.
+    [Fact]
+    public void TheStylesheetInksAndUnderlinesTheAnchor()
+    {
+        var css = HouseStylesheet.Read();
+        var start = css.IndexOf("\n.ns-link {", StringComparison.Ordinal);
+        Assert.True(start >= 0, "the .ns-link rule was not found in the stylesheet.");
+
+        var rule = css[start..css.IndexOf('}', start)];
+
+        Assert.Contains("color: var(--ns-accent-ink", rule);
+        Assert.Contains("text-decoration: underline", rule);
+    }
+
     // bUnit renders no media query, so the floor the class earns is read off the stylesheet
     // itself (HouseStylesheet) rather than measured.
     [Fact]

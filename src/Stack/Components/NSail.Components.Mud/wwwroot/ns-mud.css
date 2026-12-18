@@ -242,24 +242,18 @@
     flex: none;
 }
 
-/* A plain NsLink (As="Inline") renders a bare anchor with no color or underline of its own —
-   honest chrome for a link that reads as clickable text rather than a button pretending to be
-   one (the session dialog's profile link). The house has no primary+underlined link
-   mode yet; this is the minimal class until a second caller earns one. The accent AS INK and
-   not the accent, like every other text in the house that carries the brand's hue
-   (--ns-accent-ink below). */
-.ns-link-primary {
-    color: var(--ns-accent-ink, var(--mud-palette-text-primary));
-    text-decoration: underline;
-}
-
 /* Every worded Inline face (NsLink.razor) wears this, icon or not: a bare anchor is one text
    node with no box of its own, which is also why the coarse-pointer floor below has nothing to
    grow without it. inline-flex costs the plain word nothing it did not already have (a single
-   child centers on itself) and gives the iconed face its row for free. */
+   child centers on itself) and gives the iconed face its row for free.
+   The same anchor is what reads as a link in a sentence: ink alone would not tell it from the
+   words around it (WCAG 1.4.1), so it is the accent AS INK (--ns-accent-ink, like every text that
+   carries the brand's hue) plus an underline. */
 .ns-link {
     display: inline-flex;
     align-items: center;
+    color: var(--ns-accent-ink, var(--mud-palette-text-primary));
+    text-decoration: underline;
 }
 
 /* The same anchor, once its caller also hands it an Icon: MudIcon has no gap or shared baseline
