@@ -118,9 +118,10 @@ public sealed class ActionItem
     /// act that reports no state carries.</summary>
     public NsSeverity? Severity { get; init; }
 
-    /// <summary>The act's intention, drawn only by a presenter that draws its acts as buttons
-    /// (NsActionToolbar.Buttons); an icon row ignores it. Default is the ordinary button; Main
-    /// is named only by the act that is its surface's one accent.</summary>
+    /// <summary>The act's intention, drawn as a fill only by a presenter that draws its acts as
+    /// buttons (NsActionToolbar.Buttons). Danger is read everywhere else too: an icon row sets
+    /// the act apart and a menu row draws it in the error ink. Default is the ordinary button;
+    /// Main is named only by the act that is its surface's one accent.</summary>
     public NsAs As { get; init; }
 
     /// <summary>The action's label: "Actions.{Name}" when the action names its own, otherwise

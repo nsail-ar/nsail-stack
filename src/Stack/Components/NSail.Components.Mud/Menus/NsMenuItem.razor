@@ -23,7 +23,7 @@
     <MudMenuItem @ref="_row"
                  Icon="@(Action.Running ? NsIcons.Progress.Markup : Action.Icon?.Markup)"
                  Disabled="@(Action.Disabled || Action.Running)"
-                 Class="@(Selected == true ? "ns-menu-item ns-menu-item-selected" : "ns-menu-item")"
+                 Class="@Classes"
                  Href="@Address"
                  Target="@(Address is null ? null : Surfaces.Blank.Name)"
                  UserAttributes="@Choice"
@@ -93,6 +93,21 @@
     static Dictionary<string, object> Opening(Dictionary<string, object> attributes)
     {
         return new Dictionary<string, object>(attributes) { ["rel"] = "noopener" };
+    }
+
+    // A destructive row speaks through the status channel's error class, which sets the ink and
+    // nothing else (ns-mud.css). A refused or running row drops it: the disabled ink is the
+    // state's, and an act that cannot be chosen is not offered as a danger.
+    string Classes
+    {
+        get
+        {
+            var classes = Selected == true ? "ns-menu-item ns-menu-item-selected" : "ns-menu-item";
+
+            return Destructive.Is(Action) && !Action.Disabled && !Action.Running
+                ? $"{classes} ns-menu-item-destructive {NsSeverityMapper.ToStatusClass(NsSeverity.Error)}"
+                : classes;
+        }
     }
 
     // An address that arrives written is drawn only where WebAddress admits it: a "javascript:"

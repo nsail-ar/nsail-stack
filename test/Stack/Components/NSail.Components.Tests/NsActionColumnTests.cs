@@ -534,9 +534,9 @@ public sealed class NsActionColumnTests : BunitContext, IAsyncLifetime
     }
 
     // nsail#2696 — the verb that destroys never sits at the plain gap-1 from its neighbour
-    // (Catálogo, Users, Medidas measured at 4px). Read off NsIcons.Delete, not a flag a
-    // contributor sets, so a row that already calls GetAction(Delete, row, NsIcons.Delete)
-    // gets it with nothing changed at the call site.
+    // (Catálogo, Users, Medidas measured at 4px). Read off NsIcons.Delete, so a row that already
+    // calls GetAction(Delete, row, NsIcons.Delete) gets it with nothing changed at the call site,
+    // and off As = NsAs.Danger for an act no glyph names.
 
     [Fact]
     public void TheVerbThatDestroysStandsApartFromItsNeighbour()
@@ -580,14 +580,125 @@ public sealed class NsActionColumnTests : BunitContext, IAsyncLifetime
         Assert.True(destructive.ParentElement!.Children.Length > 1);
     }
 
-    // An ordinary verb — edit, the ficha, a contributed command — never earns the separation,
-    // whatever glyph it carries, so the rule stays Delete's alone.
+    // An ordinary verb — edit, the ficha, a contributed command — never earns the separation:
+    // only the Delete glyph or the Danger intention does.
     [Fact]
     public void AnOrdinaryVerbNeverCarriesTheSeparation()
     {
         var cut = Row(leading: 2);
 
         Assert.Empty(cut.FindAll(".ns-action-toolbar .ns-action-destructive"));
+    }
+
+    // An act no glyph names (cancelling an order) says it destroys by its intention, and the
+    // strip reads that word as it reads the Delete glyph.
+    [Fact]
+    public void AnActThatSaysDangerStandsApartLikeDelete()
+    {
+        var cut = Render<ActionColumnHost>();
+
+        cut.Render(p => p.Add(x => x.Leading, new List<ActionItem>
+        {
+            new() { Name = "Edit", Icon = NsIcons.Edit, OnClick = () => Task.CompletedTask },
+            new() { Name = "Cancel", Icon = NsIcons.Close, As = NsAs.Danger, OnClick = () => Task.CompletedTask },
+        }));
+
+        var destructive = Assert.Single(cut.FindAll(".ns-action-toolbar .ns-action-destructive"));
+
+        Assert.Equal("Cancel", destructive.QuerySelector("button")!.GetAttribute("aria-label"));
+    }
+
+    // Severity is the tone of the state an act reports and never makes it destructive.
+    [Fact]
+    public void ASeverityNeverMakesAnActDestructive()
+    {
+        var cut = Render<ActionColumnHost>();
+
+        cut.Render(p => p.Add(x => x.Leading, new List<ActionItem>
+        {
+            new() { Name = "Edit", Icon = NsIcons.Edit, OnClick = () => Task.CompletedTask },
+            new() { Name = "Refused", Icon = NsIcons.Close, Severity = NsSeverity.Error, OnClick = () => Task.CompletedTask },
+        }));
+
+        Assert.Empty(cut.FindAll(".ns-action-toolbar .ns-action-destructive"));
+        Assert.Single(cut.FindAll(".ns-action-toolbar .ns-status-error"));
+    }
+
+    // The kebab reads the rule the strip reads: an act the cap folds out of the row is still
+    // the act it was on it. One render per test (the kebab's note above).
+
+    async Task<IElement> KebabRow(ActionItem item)
+    {
+        var cut = Kebab([new() { Name = "Edit", Icon = NsIcons.Edit, OnClick = () => Task.CompletedTask }, item]);
+
+        await cut.Find(".ns-action-toolbar .mud-menu button").ClickAsync(new MouseEventArgs());
+
+        return cut
+            .Find(".ns-menu-list")
+            .QuerySelectorAll(".ns-menu-item")
+            .Single(row => row.TextContent.Contains(item.Name, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnActThatSaysDangerIsDrawnInTheErrorInkInTheKebab()
+    {
+        var row = await KebabRow(new() { Name = "Cancel", Icon = NsIcons.Close, As = NsAs.Danger, OnClick = () => Task.CompletedTask });
+
+        Assert.Contains("ns-menu-item-destructive", row.ClassList);
+        Assert.Contains("ns-status-error", row.ClassList);
+    }
+
+    [Fact]
+    public async Task TheDeleteGlyphIsDrawnInTheErrorInkInTheKebab()
+    {
+        var row = await KebabRow(new() { Name = "Delete", Icon = NsIcons.Delete, OnClick = () => Task.CompletedTask });
+
+        Assert.Contains("ns-menu-item-destructive", row.ClassList);
+    }
+
+    [Fact]
+    public async Task AnOrdinaryActKeepsTheMenuInkInTheKebab()
+    {
+        var row = await KebabRow(new() { Name = "Archive", Icon = NsIcons.Close, OnClick = () => Task.CompletedTask });
+
+        Assert.DoesNotContain("ns-menu-item-destructive", row.ClassList);
+        Assert.DoesNotContain("ns-status-error", row.ClassList);
+    }
+
+    [Fact]
+    public async Task ASeverityNeverMakesAKebabRowDestructive()
+    {
+        var row = await KebabRow(new() { Name = "Refused", Icon = NsIcons.Close, Severity = NsSeverity.Error, OnClick = () => Task.CompletedTask });
+
+        Assert.DoesNotContain("ns-menu-item-destructive", row.ClassList);
+    }
+
+    [Fact]
+    public async Task ARefusedDestructiveRowWearsTheDisabledInk()
+    {
+        var row = await KebabRow(new() { Name = "Delete", Icon = NsIcons.Delete, As = NsAs.Danger, Disabled = true, OnClick = () => Task.CompletedTask });
+
+        Assert.Contains("mud-disabled", row.ClassList);
+        Assert.DoesNotContain("ns-menu-item-destructive", row.ClassList);
+        Assert.DoesNotContain("ns-status-error", row.ClassList);
+    }
+
+    // The ink is read off the stylesheet: the row's word and its glyph, where the vendor paints
+    // every row's glyph the action ink, both at the status channel's graded error colour.
+    [Fact]
+    public void TheStylesheetDrawsADestructiveRowWordAndGlyphInTheErrorInk()
+    {
+        var css = HouseStylesheet.Read();
+
+        var rule = css.IndexOf(".mud-menu-item.ns-menu-item-destructive,", StringComparison.Ordinal);
+        Assert.True(rule >= 0, "the destructive row rule was not found in the stylesheet.");
+
+        var body = css[rule..css.IndexOf('}', rule)];
+        Assert.Contains(".mud-menu-item.ns-menu-item-destructive > .mud-icon-root {", body, StringComparison.Ordinal);
+        Assert.Contains("color: var(--ns-status-color);", body, StringComparison.Ordinal);
+
+        var tone = css.IndexOf(".ns-status-error {", StringComparison.Ordinal);
+        Assert.Contains("var(--mud-palette-error)", css[tone..css.IndexOf('}', tone)], StringComparison.Ordinal);
     }
 
     // bUnit renders no box model, so the margin the class earns is read off the stylesheet

@@ -397,10 +397,13 @@ reference or a refresh callback — "something changed" is an event (`PartySaved
   something and never because what it reports is bad news. It is what lets one contributed verb
   say which of several states a row is in where the cell has no room for a word. Unset is the
   ordinary ink, which is every act that reports no state.
-- **`As` is the act's intention, drawn only where the toolbar draws buttons** (`Buttons`,
-  below): `Default` unless named, and an icon row or a merely worded one ignores it, since a
-  glyph has no fill to carry it. **`Main` stays one per surface** (One button) and the toolbar
-  does not police it: a contributor names it only where its act is the surface's.
+- **`As` is the act's intention, drawn as a fill only where the toolbar draws buttons**
+  (`Buttons`, below): `Default` unless named, and an icon row or a merely worded one draws no
+  fill, since a glyph has none to carry it. **`Danger` is the exception that reaches every
+  presenter**, because destroying something is what the act IS and not a look: the icon row
+  sets it apart like Delete and the kebab's row wears the error ink (*The verb that destroys*,
+  below). **`Main` stays one per surface** (One button) and the toolbar does not police it: a
+  contributor names it only where its act is the surface's.
 - **`Running` is the act's work still going, by the page's own state** — a task still on the box
   long after the click returned. Beside `Disabled` because it is state the page sets on the
   item, and every presenter that draws it as an act honours it: `NsAction` draws the face of a
@@ -559,8 +562,12 @@ visible — are the core doc's. How the cell composes:
   glyph passed is drawn as passed: the lápiz of a row with no ficha stays. The magnifier is
   `NsAs.Filter`'s glyph; one glyph never means both "run the filter" and "open the row". A
   `Door` that carries its own `Content` (an avatar) keeps it.
-- **The verb that destroys never sits at the plain `gap-1` from its neighbour.** The toolbar
-  reads this off the glyph (`item.Icon == NsIcons.Delete`), not a flag a contributor sets: every
-  `GetAction(Delete, row, NsIcons.Delete)` already passes the house's one Delete icon, so the
-  separation reaches every row that calls it today, nothing to change at the call site. Skipped
-  when the act is the row's only visible one — there is nothing beside it to separate from.
+- **The verb that destroys never sits at the plain `gap-1` from its neighbour.** An act destroys
+  when its item says `As = NsAs.Danger` or carries the Delete glyph (`item.Icon ==
+  NsIcons.Delete`): every `GetAction(Delete, row, NsIcons.Delete)` already passes the house's one
+  Delete icon, so the separation reaches every row that calls it today, nothing to change at the
+  call site, and an act no glyph names (cancelling an order) says `Danger`. Skipped when the act
+  is the row's only visible one — there is nothing beside it to separate from. **The kebab reads
+  the same rule**: an act the cap folds out of the row is drawn in the error ink there
+  ([menus.md](menus.md), *Rows*), so the strip and its menu never disagree about one item.
+  `Severity` never makes an act destructive.
