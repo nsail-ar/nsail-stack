@@ -267,7 +267,8 @@ dotnet build NSail.sln
 dotnet test NSail.sln
 ```
 
-The data tests need PostgreSQL as above (`PGHOST` and `PGPORT` override the host and port).
+The data tests need PostgreSQL as above (`PGHOST` and `PGPORT` override the host and port;
+`PGUSER` names another user, which needs `CREATEDB` and `CREATEROLE`).
 Read the doctrine page for the area before you change it, and change the page in the same pull
 request as the code: [CLAUDE.md](CLAUDE.md) holds the rules every change keeps, including the
 license header each source file opens with. Pull requests build, test and pack, and publish

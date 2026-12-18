@@ -120,7 +120,11 @@ connection route goes through `ConnectionStrings.Complete` (`NSail.Data`), which
 password from the machine's `PGPASSWORD` (the variable psql already honors; Npgsql alone does
 not read it). `PGHOST` and `PGPORT` ride the same seam: set, they repoint the string's `Host=`
 and port (a containerized run, or one whose Postgres listens on another port, never
-edits the string); unset, nothing changes. An explicit `Password=` always
+edits the string); unset, nothing changes. A string that names no `Username=` connects as
+`PGUSER`, and as `postgres` when that is unset; one that names its user keeps it — libpq's rule,
+a variable is the default for what the string leaves out, never an override of what it says.
+That is how the suites and an app whose string names no user run as a role that is not a
+superuser on a machine shared with code it does not trust (testing.md). An explicit `Password=` always
 wins (a deployed install's full string passes through untouched), and no repo carries the dev
 password. The first `ApplyMigrations` creates the database the string names.
 

@@ -95,8 +95,9 @@ What is retried and what is not: [data.md](../../../plugins/nsail-stack/doctrine
 ## Configuration
 
 **Connection string.** Yours to bind (the Sample reads `Sample:ConnectionString`). Passed through
-`ConnectionStrings.Complete`, which fills a missing `Password` from `PGPASSWORD` and repoints
-`Host`/`Port` from `PGHOST`/`PGPORT`; an explicit `Password=` wins.
+`ConnectionStrings.Complete`, which fills a missing `Password` from `PGPASSWORD`, a missing
+`Username` from `PGUSER` (`postgres` when unset), and repoints `Host`/`Port` from
+`PGHOST`/`PGPORT`; an explicit `Password=` wins.
 
 **`Tenancy` section** (`TenancyOptions`, loaded with `configuration.Load<TenancyOptions>()`):
 
@@ -152,7 +153,7 @@ startup project.
 entitlements, the request a tenant is born with, suspension window; written from outside the
 app) and `DeclaredFeatures`, so a migration for them lands in your app's chain.
 
-**Tests** (`NSail.Data.Testing`). `TestDatabase` connects to `Host=localhost;Username=postgres` and
+**Tests** (`NSail.Data.Testing`). `TestDatabase` connects to `Host=localhost` as the user `PGUSER` names (`postgres` when unset) and
 caps live fixtures per server (default 4; override with `NSAIL_TESTDB_CONCURRENCY`).
 `HandlerHost.Start(prefix, context, compose)` migrates a throwaway database and sends through the
 real pipeline with the security gate on; `Sessions.User(partyId)` builds a session.

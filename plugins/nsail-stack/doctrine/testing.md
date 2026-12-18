@@ -261,9 +261,15 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
 - **One suite connects as a role the row policies apply to**, and it is the Stack's own tenancy
   suite: a superuser bypasses every forced policy, so the second wall's behaviour is measured
   there or nowhere (data-tenancy.md, The second wall). It mints its own role per cell and owns
-  its own databases with it; every other suite in the house keeps its `postgres` connection,
-  because re-pointing `TestDatabase` would change how every kit suite connects for no proof
-  gained.
+  its own databases with it.
+- **Every other suite connects as whoever `PGUSER` names** (`postgres` when unset):
+  `TestDatabase` and the suites' own strings name no user, so `ConnectionStrings.Complete` fills
+  it (data.md, Provider). A machine that runs code it does not trust — a shared runner, a PR's
+  tests — names a `NOSUPERUSER CREATEDB CREATEROLE` role and its password in `PGUSER` and
+  `PGPASSWORD`, because a superuser's session is a shell on the server (`COPY … TO PROGRAM`) and
+  every other slot's database. Each fixture owns the database it creates, so such a role runs
+  them all; the stale sweep skips a corpse another role owns. A case that can only be staged by
+  a superuser skips under such a role and says why.
 - **One form sweep needs a real database.** `Architecture.Tests` reads the tree and the
   composed models offline, except `MigrationScriptTests`: it applies each app's migration
   script (what `dotnet ef migrations script` writes) to an ephemeral empty database
