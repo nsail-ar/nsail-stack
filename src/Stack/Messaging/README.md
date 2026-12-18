@@ -144,6 +144,13 @@ declare the zero member or make the field nullable.
   `SendApart(message, [headers], token)` is the one send that does not join: an operation of its
   own, committed where it returns, for a batch whose items are independent operations
   ([messaging.md](../../../plugins/nsail-stack/doctrine/messaging.md#the-ambient-unit-of-work)).
+- `[OutsideUnitOfWork]` on a message (`NSail.Messaging.Annotations`) runs its outermost
+  in-process send with no transaction, for a handler that waits on another system: its
+  connection goes back to the pool between commands, and each send its handler makes is an
+  operation of its own, as `SendApart` gives. Its gate, DataAnnotations and `IValidator`s still
+  run first; its `AfterCommit` drains when the handler returns, never when it throws. It gives up
+  atomicity: its saves and sends each stand alone, and a later failure undoes none of them. Sent
+  from inside another operation, it joins it.
 - `Publish` is broadcast: `InProcessPublisher<T>` calls every registered `IHandler<T>` and every
   `Subscribe<T>(SubscriptionDelegate<T>)` subscription (dispose it to unsubscribe). `ISaved`
   marks a `*Saved` event that carries the saved row's `Id`.

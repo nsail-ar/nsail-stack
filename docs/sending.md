@@ -73,6 +73,10 @@ The boundaries are deliberate:
   undoes only itself and the batch carries on. Only for items that are each an operation on
   their own, never for steps that must stand or fall together
   ([messaging.md](../plugins/nsail-stack/doctrine/messaging.md#the-ambient-unit-of-work)).
+- **A handler that waits on another system runs outside the unit** (`[OutsideUnitOfWork]` on
+  its message): it holds no transaction and no connection while it waits, and each send it makes
+  is an operation of its own. It gives up atomicity, so only for a handler whose writes each
+  stand alone ([messaging.md](../plugins/nsail-stack/doctrine/messaging.md#the-ambient-unit-of-work)).
 - **Facts that are not the operation's** — a fee an external service charged, a ticket it issued —
   are written through a scope of their own, so a rollback cannot erase something that really
   happened outside.

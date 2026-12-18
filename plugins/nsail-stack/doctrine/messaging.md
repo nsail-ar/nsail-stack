@@ -160,7 +160,8 @@ handler never joins the steps into its transaction nor lets one failed step pois
 ## The ambient unit of work
 
 **One in-process operation is one transaction.** The outermost `Mediator.Send` that resolves
-to `InProcessSender` opens a service scope and a transaction; every send nested inside it —
+to `InProcessSender` opens a service scope and a transaction (save a message that waits outside
+the unit, below); every send nested inside it —
 at any depth, save one sent apart (below) — joins that scope, so the composing handler and
 everything it sends share one `DbContext`, one connection and one transaction. It commits when
 the outermost send's whole pipeline returns (including interceptor work after `next()`) and
@@ -189,7 +190,8 @@ The boundaries, each deliberate:
   `InProcessSender` implements `IAmbientSender`, `SendPipeline.Execute` calls its `Run`
   first, and the interceptors, the message's DataAnnotations and every `IValidator` are
   constructed from the scope handed back — same scope, `DbContext` and transaction as the
-  handler. So a rule's or interceptor's own writes are undone with everything else ("a
+  handler. (An `[OutsideUnitOfWork]` send's scope has no transaction to
+  share: below.) So a rule's or interceptor's own writes are undone with everything else ("a
   refused document enrols nobody"). A transport sender implements nothing, owns no scope,
   and its pipeline is built from the caller's. Accepted consequence: the gate is an
   interceptor, so a send refused by `SecurityInterceptor` spends a `BEGIN`/`ROLLBACK` on an
@@ -235,6 +237,27 @@ The boundaries, each deliberate:
   ends only at the database's lock or statement timeout, and never where none is set: the batch
   writes what is its own after its items, or not at all. Pinned by `AmbientUnitOfWorkTests`
   and `SendApartTests` (`NSail.Data.Tests`, Postgres).
+- **A handler that waits on another system runs outside the unit: its message is marked
+  `[OutsideUnitOfWork]`** (`NSail.Messaging.Annotations`) — a model's API answering over several
+  turns, reading the application through nested sends between them. A transaction held across
+  that wait pins a pooled connection "idle in transaction" for as long as the other system
+  takes, and enough of them drain the pool and stall every screen. Its outermost send opens a
+  scope and begins nothing, so its `DbContext` holds a connection only while a command runs; its
+  handler's flow carries no unit, so each send it makes is an operation of its own, as one sent
+  apart is — its own scope and transaction, committed where it returns, with the session, the
+  tenant, the gate and its headers reaching it; two of them started at once are two operations,
+  not a fork. Its own pipeline is unchanged: the gate, the DataAnnotations and every
+  `IValidator` run on its scope before the handler and refuse as always. Its `AfterCommit`
+  registrations run when the handler returns and never when it throws.
+  **What it gives up:** atomicity. Each save the handler makes, and each send, stands on its
+  own, and a failure later in the handler undoes none of them — so it is only for a handler
+  whose writes are each a fact on their own (a turn's usage recorded in a short send of its
+  own), never for steps that must stand or fall together. The mark is the message's, never the
+  caller's: whether a handler may hold a transaction across a wait is a property of the work.
+  Sent from inside another operation, it joins that operation as any send does — the caller
+  already holds the transaction, and running apart would tear the caller's operation. Not the
+  rejected "open at the first write" (above): every other send keeps its transaction. Pinned
+  by `AmbientUnitOfWorkTests` and `OutsideUnitOfWorkTests` (`NSail.Data.Tests`, Postgres).
 - **Only a failure before the handler starts runs the operation again.** When the unit fails
   to begin — the connection opens or the transaction starts — and a store claims the failure
   (`IUnitOfWork.RetryAfter` — the database's is a server restarting under it:

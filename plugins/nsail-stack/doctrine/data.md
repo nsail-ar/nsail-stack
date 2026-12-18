@@ -663,7 +663,8 @@ the send's transaction — and inside a send that instance already has it, so
 Work that needs a transaction of its own takes a context of its own: a scope of its own
 ([messaging.md](messaging.md#the-ambient-unit-of-work)) or `IDbContextFactory<T>`, as
 `TenantBootstrap` does. A send that is an operation of its own — an item of a batch — goes
-through `Mediator.SendApart` (same section).
+through `Mediator.SendApart`, and a handler that waits on another system runs with no
+transaction at all under `[OutsideUnitOfWork]` (same section).
 
 **`SaveChanges` is not a commit.** The outermost in-process `Send` owns a transaction every
 nested send joins (one sent apart excepted), so a handler's saves — its own and every nested handler's — are visible to

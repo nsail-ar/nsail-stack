@@ -20,7 +20,9 @@ namespace NSail.Messaging.Runtime.UnitOfWork;
 /// <para>It is the OPERATION's commit that drains it, so a flow that opens no operation drains
 /// nothing: a <c>Publish</c> (which opens no unit of its own — <c>PublishPipeline</c>) reaches
 /// this through whatever send it was published from, and a top-level publish made outside any
-/// send has no commit for a registration to wait on. Register from a handler.</para>
+/// send has no commit for a registration to wait on. Register from a handler. A message marked
+/// <c>[OutsideUnitOfWork]</c> commits nothing of its own, so its handler's return drains what it
+/// registered, and a handler that throws drains nothing.</para>
 ///
 /// <para>This is not an escape hatch from the unit of work: there is still no ambient to
 /// inspect and no way to suppress a commit, and what is registered here runs strictly after
