@@ -2925,10 +2925,11 @@ div.mud-input-slot.mud-input-root::placeholder {
    property, never direct inheritance — a color rule here would have to out-specificity Mud's
    own text color, a fight custom properties skip by cascading instead of competing. A status
    class sets the property and nothing else; ns-status-text, ns-status-dot, an NsInfoPanel's
-   edge and NsChip's tonal tint (ns-chip-tone, below) are its only consumers, so a status ink
-   moves every tinted chip with it. The property inherits into a toned panel's subtree, so every
-   consumer inside one wears its own status class and never reads the panel's. Theme severity
-   colors only. */
+   edge, NsChip's tonal tint (ns-chip-tone, below) and a destructive menu row's word and glyph
+   (ns-menu-item-destructive, on the popover's surface) are its only consumers, so a status ink
+   moves every tinted chip and every destructive row with it. The property inherits into a toned
+   panel's subtree, so every consumer inside one wears its own status class and never reads the
+   panel's. Theme severity colors only. */
 .ns-status-text {
     color: var(--ns-status-color, inherit);
 }

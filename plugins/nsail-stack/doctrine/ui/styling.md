@@ -482,7 +482,9 @@ never writes a per-status class**; a page that composes its own `"ns-status-text
 string is the palette-in-a-screen these exist to end. `NsStatusText` takes `NsText`'s own
 `Size`, so a state is worn at whatever scale the datum is set in — a card's figure and a grid
 cell's word alike. **On the glyph, null is the ordinary icon and not the neutral paint** the dot
-takes: an icon that reports no state is the ink of whatever it names.
+takes: an icon that reports no state is the ink of whatever it names. The error ink also lands on
+one place that reports no state: a destructive ⋮ row ([menus.md](menus.md), *Rows*), so a change
+to the channel's grading is read against the popover's ground too.
 
 **`NsChip Severity` is the soft tint; `Solid` is its filled face** — the severity's fill with the
 `TextOn*` ink picked to read on it ([branding.md](branding.md)) — for a state that has to read
