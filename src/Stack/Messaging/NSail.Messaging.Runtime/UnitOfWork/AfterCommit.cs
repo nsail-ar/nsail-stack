@@ -62,6 +62,8 @@ public sealed class AfterCommit
     /// <summary>Runs <paramref name="work"/> right after the operation commits when this scope
     /// belongs to one, and at once, with <paramref name="cancellationToken"/>, when it does not
     /// (a background job, a hosted service): no send's commit is there to drain a registration.
+    /// The scope of an <c>[OutsideUnitOfWork]</c> send counts as one: the work is deferred to its
+    /// handler's return, and dropped when the handler throws.
     /// Work deferred runs with <see cref="CancellationToken.None"/>, as every drained callback
     /// does. For work a producer cannot know the caller's shape for, such as a publisher.</summary>
     public Task RegisterOrRun(Func<CancellationToken, Task> work, CancellationToken cancellationToken)

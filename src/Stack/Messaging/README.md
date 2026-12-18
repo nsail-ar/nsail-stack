@@ -10,7 +10,7 @@ written twice. Events (`Publish`/`Subscribe`) and a durable queue (`[Queue]`) ri
 | Package | What it is | Referenced by |
 |---|---|---|
 | `NSail.Messaging` | The contract: `IMessage`, `IMessage<TResult>`, `IHandler<,>`, `ISaved` | everything |
-| `NSail.Messaging.Annotations` | Attributes read by the generators: `[Http]`, `[AsRoute]`, `[AsQuery]`, `[AsHeader]`, `[Pushed]`, `[Queue]`, `[Throttled]`, `[Unbounded]` | Sdk |
+| `NSail.Messaging.Annotations` | Attributes read by the generators: `[Http]`, `[AsRoute]`, `[AsQuery]`, `[AsHeader]`, `[Pushed]`, `[Queue]`, `[Throttled]`, `[Unbounded]`, `[OutsideUnitOfWork]` | Sdk |
 | `NSail.Messaging.Runtime` | `Mediator`, pipelines, in-process sender, publisher, unit of work, validators, headers, `MessageRegistry`, `PackReplayer`; `AddMessaging()` | Web, client, tests (reached through Http, Data, Security, Components) |
 | `NSail.Messaging.Http` | `HttpSender`, `AddHttpClients`, the `HttpClients` section | Sdk (target of the generated clients), client (through `NSail.BaseServices.Wasm`) |
 | `NSail.Messaging.WebApi` | `IEndpointEntry`, `MapEndpoints`, error middleware, the push hub and event-stream endpoints | Web (through `NSail.BaseServices.WebApi`) |

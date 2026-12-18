@@ -51,8 +51,8 @@ so a request a policy would refuse is turned away before ASP.NET binds its body.
 
 ## One operation, one transaction
 
-**The outermost in-process send opens a scope and a transaction; every send nested inside it
-joins them, save one sent apart.** A handler that sends `CreateInvoice` and then `RegisterPayment` writes both in one
+**The outermost in-process send opens a scope and a transaction (save a message that waits
+outside the unit, below); every send nested inside it joins them, save one sent apart.** A handler that sends `CreateInvoice` and then `RegisterPayment` writes both in one
 transaction with one `DbContext` — or neither, if anything fails. It commits when the outermost
 send returns and rolls back when anything escapes.
 

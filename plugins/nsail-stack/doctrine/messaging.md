@@ -161,9 +161,9 @@ handler never joins the steps into its transaction nor lets one failed step pois
 
 **One in-process operation is one transaction.** The outermost `Mediator.Send` that resolves
 to `InProcessSender` opens a service scope and a transaction (save a message that waits outside
-the unit, below); every send nested inside it —
-at any depth, save one sent apart (below) — joins that scope, so the composing handler and
-everything it sends share one `DbContext`, one connection and one transaction. It commits when
+the unit, below); every send nested inside it — at any depth, save one sent apart (below) —
+joins that scope, so the composing handler and everything it sends share one `DbContext`, one
+connection and one transaction. It commits when
 the outermost send's whole pipeline returns (including interceptor work after `next()`) and
 rolls back entirely when anything escapes it. The commit takes no token: a caller that leaves
 after the pipeline returned cancels nothing, because the work is done and a COMMIT cancelled in
@@ -190,9 +190,9 @@ The boundaries, each deliberate:
   `InProcessSender` implements `IAmbientSender`, `SendPipeline.Execute` calls its `Run`
   first, and the interceptors, the message's DataAnnotations and every `IValidator` are
   constructed from the scope handed back — same scope, `DbContext` and transaction as the
-  handler. (An `[OutsideUnitOfWork]` send's scope has no transaction to
-  share: below.) So a rule's or interceptor's own writes are undone with everything else ("a
-  refused document enrols nobody"). A transport sender implements nothing, owns no scope,
+  handler. (An `[OutsideUnitOfWork]` send's scope has no transaction to share: below.) So a
+  rule's or interceptor's own writes are undone with everything else ("a refused document
+  enrols nobody"). A transport sender implements nothing, owns no scope,
   and its pipeline is built from the caller's. Accepted consequence: the gate is an
   interceptor, so a send refused by `SecurityInterceptor` spends a `BEGIN`/`ROLLBACK` on an
   already-open connection — still before any handler, rule or query.
@@ -204,7 +204,8 @@ The boundaries, each deliberate:
 - **A fork inside one operation is refused by name.** Two parallel sends from one handler
   would share a `DbContext` that survives neither — `ConcurrentSend` says so. Two
   *top-level* sends (two pages prerendering in one request) are separate operations with
-  separate scopes, and so are two sends apart (below) started in parallel.
+  separate scopes, and so are two sends apart (below) started in parallel, and two sends an
+  `[OutsideUnitOfWork]` handler starts in parallel (below).
 - **Within its own operation, a handler says one thing about the unit: `AfterCommit`** (to start
   one of its own, it sends apart: below) — `Register(work)` on the scoped `AfterCommit`
   (`NSail.Messaging.Runtime.UnitOfWork`), drained once by the outermost send right after
@@ -246,13 +247,16 @@ The boundaries, each deliberate:
   handler's flow carries no unit, so each send it makes is an operation of its own, as one sent
   apart is — its own scope and transaction, committed where it returns, with the session, the
   tenant, the gate and its headers reaching it; two of them started at once are two operations,
-  not a fork. Its own pipeline is unchanged: the gate, the DataAnnotations and every
+  not a fork, and each takes a pooled connection of its own while it runs — a handler that
+  fans out N of them holds N at once. Its own pipeline is unchanged: the gate, the DataAnnotations and every
   `IValidator` run on its scope before the handler and refuse as always. Its `AfterCommit`
-  registrations run when the handler returns and never when it throws.
+  registrations run when the handler returns and never when it throws, and the span of its
+  send closes there too: it has no `COMMIT` to watch.
   **What it gives up:** atomicity. Each save the handler makes, and each send, stands on its
   own, and a failure later in the handler undoes none of them — so it is only for a handler
   whose writes are each a fact on their own (a turn's usage recorded in a short send of its
-  own), never for steps that must stand or fall together. The mark is the message's, never the
+  own); steps that must stand or fall together go in one send, or in a transaction the handler
+  opens on its own context and closes before it waits again ([data.md](data.md)). The mark is the message's, never the
   caller's: whether a handler may hold a transaction across a wait is a property of the work.
   Sent from inside another operation, it joins that operation as any send does — the caller
   already holds the transaction, and running apart would tear the caller's operation. Not the
