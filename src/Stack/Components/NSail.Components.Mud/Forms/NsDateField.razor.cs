@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
+using Microsoft.AspNetCore.Components;
 using NSail.Localization;
 using NSail.Dates;
 using NSail.Messaging.Runtime.Validation;
@@ -12,6 +14,7 @@ public partial class NsDateField<TValue>
     bool _hasPending;
     DateTime? _pending;
     DateTime? _displaced;
+    bool _touched;
 
     // One instance for the field's whole life, never rebuilt per render: the vendor compares
     // its Converter parameter by reference and re-points the picker at a fresh one as if the
@@ -19,6 +22,17 @@ public partial class NsDateField<TValue>
     // not a date — would go with it. The culture is read through the closure instead, so a
     // language change reaches the same instance.
     readonly DateTextConverter _text;
+
+    /// <summary>The earliest day this field accepts, when another field sets it — a Hasta
+    /// beside its Desde. The calendar starts there and an earlier day is refused under this
+    /// field, so a pair cannot silently invert. Unset is unbounded.</summary>
+    [Parameter]
+    public TValue? NotBefore { get; set; }
+
+    /// <summary>What the bounding field is called, for the refusal's words. Unset names the
+    /// bounding date itself.</summary>
+    [Parameter]
+    public string? NotBeforeLabel { get; set; }
 
     public NsDateField()
     {
@@ -41,6 +55,8 @@ public partial class NsDateField<TValue>
     // showing it instead of silently emptying itself.
     DateTime? MudMaxDate => Declared<NotFutureAttribute>() is null ? null : BusinessDate.Today.ToDateTime(TimeOnly.MinValue);
 
+    DateTime? MudMinDate => EqualityComparer<TValue?>.Default.Equals(NotBefore, default) ? null : ConvertToDateTime(NotBefore);
+
     // The field says what shape it takes before anything is typed — the active culture's own
     // field order and separators, the active language's own letters. A caller's own words
     // still win.
@@ -55,18 +71,32 @@ public partial class NsDateField<TValue>
     // that raised it rather than through the form, so a field standing outside one still says it.
     protected override string? GetErrorText()
     {
-        return Refusal() ?? base.GetErrorText();
+        return DateText.Refusal(_text.Refused, RegionCulture.For(Language), Strings) ?? base.GetErrorText();
     }
 
-    // The same words the form is handed, so the box and the submit refuse for one reason.
+    // The same words the form is handed, so the box and the submit refuse for one reason. The
+    // bound is read off the value, so it travels only here, and only once somebody has picked or
+    // typed a day here or the form has asked: a page opened on an inverted pair is not greeted
+    // in red, though the vendor reformats the box's text on that first render.
     protected override string? GetOwnProblem()
     {
-        return Refusal();
+        var culture = RegionCulture.For(Language);
+
+        return DateText.Refusal(_text.Refused, culture, Strings) ?? BeforeBound(culture);
     }
 
-    string? Refusal()
+    // Read off the optimistic value rather than Value, which a typed date has not reached yet:
+    // the refusal and the submit answer for what the box shows.
+    string? BeforeBound(CultureInfo culture)
     {
-        return DateText.Refusal(_text.Refused, RegionCulture.For(Language), Strings);
+        if (!(_touched || Asked) || MudMinDate is not { } bound || MudDate is not { } date || date >= bound)
+        {
+            return null;
+        }
+
+        var than = string.IsNullOrWhiteSpace(NotBeforeLabel) ? DateText.Format(bound, culture) : NotBeforeLabel;
+
+        return Strings.Translate("Problems.NotBefore", new Dictionary<string, string> { ["than"] = than });
     }
 
     // The optimistic value is a bet on the round trip, and it is dropped the moment the bet is
@@ -120,6 +150,7 @@ public partial class NsDateField<TValue>
             return;
         }
 
+        _touched = true;
         TakePending(value);
 
         if (_text.Refused is null)
@@ -145,6 +176,8 @@ public partial class NsDateField<TValue>
     {
         if (DateText.TryParse(text, RegionCulture.For(Language), out var read))
         {
+            // The vendor's reformat of a value it was handed is an echo, not somebody's day.
+            _touched |= _hasPending || read != ConvertToDateTime(Value);
             TakePending(read);
         }
 

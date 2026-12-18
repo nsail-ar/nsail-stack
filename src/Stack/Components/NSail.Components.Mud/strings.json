@@ -128,6 +128,7 @@
   "Problems.Required": "Required",
   "Problems.InvalidFormat": "Invalid format",
   "Problems.UnreadableDate": "This is not a date — write it as {shape}",
+  "Problems.NotBefore": "Cannot be earlier than {than}",
   "Problems.UnreadableTime": "This is not a time — write it as hh:mm",
   "Problems.UnreadableAddress": "This is not a web address — write it whole, like https://example.com",
   "Problems.UnreadableAddressDomain": "This is not a web address — check the domain",
