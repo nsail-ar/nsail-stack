@@ -1669,11 +1669,12 @@
     // reading on focus; a click that placed the caret since has undone that, so the box is
     // selected again before the key's default action. What the emptied box means is the field's
     // to decide when it is left. Only while the box still reads exactly the held value: a term
-    // being edited keeps the caret it has.
+    // being edited keeps the caret it has. A keydown that is a plain Event (autofill's, a password
+    // manager's) carries no key and passes.
     document.addEventListener("keydown", e => {
         const t = e.target;
 
-        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !(t instanceof HTMLInputElement))
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || typeof e.key !== "string" || !(t instanceof HTMLInputElement))
             return;
 
         if (e.key !== "Delete" && e.key !== "Backspace" && e.key.length !== 1)
