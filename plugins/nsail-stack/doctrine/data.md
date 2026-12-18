@@ -201,7 +201,8 @@ forget, and nobody may forget this one. Deliberate consequences:
     host without the alias files does not resolve raw, and `Zones` follows the `tzdata.zi` links
     and Windows ids, so every reader of a stored id agrees. A test in `test/Stack` refuses the raw
     call outside `Zones`. Resolvable Windows ids are **canonicalized to IANA at rest**
-    (`TryConvertWindowsIdToIanaId`): that preserves meaning (normalize-and-validate in one step,
+    (`Zones.Canonical`; the host's own zone is `Zones.LocalId`, never a raw
+    `TimeZoneInfo.Local.Id`): that preserves meaning (normalize-and-validate in one step,
     the `IChannelProvider.Normalize` precedent), and the real calendar providers (Google, Graph)
     demand IANA.
   - **Never branch on zone-id equality.** tzdata keeps its `backward` aliases:

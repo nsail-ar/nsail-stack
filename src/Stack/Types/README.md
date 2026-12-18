@@ -30,7 +30,7 @@ Namespaces are named for a capability, not for the project.
 | `NSail.Builds` | `BuildVersion.Current` (the entry assembly's informational version, `dev` if unstamped), `ServerBuild` (client side of the build handshake) |
 | `NSail.Tones` | `BrandTone`: derives an ink or a state from a picked colour |
 | `NSail.Icons` | `Glyph`, the SVG markup of one catalog icon, serialized as the markup string and sanitized on construction; `SvgSanitizer`, the one allowlist every inlined SVG passes (`Sanitize`; `IsClean` tests raw markup before a `Glyph` exists; `Name` stamps the root `<svg>` with an accessible name, or `aria-hidden` for `""`). A store that refuses instead of cleaning reads `Glyph.Altered`: `Markup` is always clean, so `IsClean` on it never fails |
-| `NSail.Dates` | `BusinessDate.Today`, the host's local date, never UTC; `Zones.TryFind`/`Find`/`Exists`, the one zone-id resolver (alias links, Windows ids), never a raw `FindSystemTimeZoneById` |
+| `NSail.Dates` | `BusinessDate.Today`, the host's local date, never UTC; `Zones.TryFind`/`Find`/`Exists`, the one zone-id resolver (alias links, Windows ids), never a raw `FindSystemTimeZoneById`; `Zones.Canonical`/`LocalId`, an id and the host's zone as stored (IANA) |
 | `NSail.References` | `IRef`, the key of every `*Ref` projection |
 
 Handlers throw `BusinessException`, usually by implicit conversion from a `Problem`:
