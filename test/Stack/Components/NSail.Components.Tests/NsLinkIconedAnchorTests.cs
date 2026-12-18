@@ -88,12 +88,16 @@ public sealed class NsLinkIconedAnchorTests : BunitContext
         Assert.Contains("text-decoration: underline", rule);
 
         var region = css.IndexOf(") .ns-link {", StringComparison.Ordinal);
+        Assert.StartsWith(":where(", css[css.LastIndexOf('\n', region)..].TrimStart());
         Assert.True(region >= 0, "the content-region .ns-link ink rule was not found.");
         Assert.Contains("color: var(--ns-accent-ink", css[region..css.IndexOf('}', region)]);
 
         var inherit = css.IndexOf(".mud-alert, .mud-table", StringComparison.Ordinal);
         Assert.True(inherit >= 0, "the inheriting-ground .ns-link rule was not found.");
         Assert.Contains("color: inherit", css[inherit..css.IndexOf('}', inherit)]);
+        Assert.True(inherit > region, "the inheriting rule must follow the inking one: they tie.");
+
+        Assert.Contains(".ns-markdown a,\n.ns-contract-text a {", css);
     }
 
     // bUnit renders no media query, so the floor the class earns is read off the stylesheet

@@ -250,7 +250,11 @@
    words around it (WCAG 1.4.1), so it is underlined, and in the content regions it is also the
    accent AS INK (--ns-accent-ink). Elsewhere it inherits the ink of where it stands: on the band
    --ns-accent-ink is an answer about a card, on a severity fill the ink is the channel's own
-   TextOn*, and in a grid row it is a ground the ink is not derived for. */
+   TextOn*, and in a grid row it is a ground the ink is not derived for.
+   The region rules sit in :where() so they weigh 0-1-0 like the class a caller hands the anchor
+   (.ns-guide-entry paints its own ladder of inks) and the later declaration wins, instead of a
+   0-2-0 descendant silently beating every caller. They tie with each other: the inheriting one
+   goes second. */
 .ns-link {
     display: inline-flex;
     align-items: center;
@@ -258,17 +262,22 @@
     text-decoration: underline;
 }
 
-:is(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer) .ns-link {
+:where(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer) .ns-link {
     color: var(--ns-accent-ink, var(--mud-palette-text-primary));
 }
 
-:is(.mud-alert, .mud-table, .mud-appbar, .ns-nav-drawer) .ns-link {
+:where(.mud-alert, .mud-table, .mud-appbar, .ns-nav-drawer) .ns-link {
     color: inherit;
 }
 
-.ns-markdown a {
+.ns-markdown a,
+.ns-contract-text a {
     color: var(--ns-accent-ink, var(--mud-palette-text-primary));
     text-decoration: underline;
+}
+
+:is(.mud-alert, .mud-table, .mud-appbar, .ns-nav-drawer) :is(.ns-markdown, .ns-contract-text) a {
+    color: inherit;
 }
 
 /* The same anchor, once its caller also hands it an Icon: MudIcon has no gap or shared baseline
