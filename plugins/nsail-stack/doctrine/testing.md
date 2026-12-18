@@ -268,8 +268,12 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   tests — names a `NOSUPERUSER CREATEDB CREATEROLE` role and its password in `PGUSER` and
   `PGPASSWORD`, because a superuser's session is a shell on the server (`COPY … TO PROGRAM`) and
   every other slot's database. Each fixture owns the database it creates, so such a role runs
-  them all; the stale sweep skips a corpse another role owns. A case that can only be staged by
-  a superuser skips under such a role and says why.
+  them all; the stale sweep skips a corpse another role owns. Such a role meets the row
+  policies a superuser walks past, so a `TestDatabase` session starts in the install's own
+  tenant, the one a fixture stands in for; a suite that mints a role to own a database grants
+  that role to itself, which `CREATE DATABASE … OWNER` needs. A case only a superuser can stage
+  is `[SuperuserFact]` (`test/Shared/SuperuserFactAttribute.cs`, linked by the projects that use
+  it): it skips under such a role and says why.
 - **One form sweep needs a real database.** `Architecture.Tests` reads the tree and the
   composed models offline, except `MigrationScriptTests`: it applies each app's migration
   script (what `dotnet ef migrations script` writes) to an ephemeral empty database
