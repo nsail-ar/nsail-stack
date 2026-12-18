@@ -468,7 +468,10 @@ which is the silence the placement exists to prevent (`RefusalPlacement.Forget`)
   brings the first field in error, in document order, into view and focuses it
   (`nsapp.focusRefused`, after the render that draws the marks, and only once a save in flight has
   ended — its frozen fields take no cursor). Without it a field below the fold refuses out of
-  sight and the press reads as doing nothing. Which field is the browser's to say: the input
+  sight and the press reads as doing nothing. **What is brought into view is the field together
+  with the words drawn under it**: a box in view whose refusal stands past its scroller's edge —
+  under a panel's footer — is a red field with no reason; where both are already in view nothing
+  scrolls, and where they do not fit together the box keeps its place in view. Which field is the browser's to say: the input
   marked `aria-invalid`, or the error mark of a field with no input of its own, which is scrolled
   to and not focused. A field on a tab not showing is skipped — its badged header is that
   refusal's answer. A refusal drawn only at the foot moves nothing, and neither does a submit that
