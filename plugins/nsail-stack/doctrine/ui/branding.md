@@ -193,7 +193,7 @@ with the scheme, so one declaration serves both and neither needs a constant of 
 the brand at full strength on a surface the brand had no say in: the active tab's label read
 2.33:1 and the Manual's open chapter 1.87:1, which put the one word on each screen that says
 where the reader is at the bottom of the legibility ladder. So **every place the accent has to be
-a word reads one token, `--ns-accent-ink`** — the soft rung's label, a primary link, the active
+a word reads one token, `--ns-accent-ink`** — the soft rung's label, an inline link in a content region, the active
 tab, the wizard's current step, the guide's open chapter — and a rule that sets `color` from
 `--mud-palette-primary` is a defect (`AccentInkTests` sweeps the stylesheet for one; the single
 exception is `.text-primary`, which tints an `NsImage`, and an image is a mark).

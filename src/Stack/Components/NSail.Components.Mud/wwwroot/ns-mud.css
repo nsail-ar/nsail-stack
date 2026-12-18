@@ -247,11 +247,26 @@
    grow without it. inline-flex costs the plain word nothing it did not already have (a single
    child centers on itself) and gives the iconed face its row for free.
    The same anchor is what reads as a link in a sentence: ink alone would not tell it from the
-   words around it (WCAG 1.4.1), so it is the accent AS INK (--ns-accent-ink, like every text that
-   carries the brand's hue) plus an underline. */
+   words around it (WCAG 1.4.1), so it is underlined, and in the content regions it is also the
+   accent AS INK (--ns-accent-ink). Elsewhere it inherits the ink of where it stands: on the band
+   --ns-accent-ink is an answer about a card, on a severity fill the ink is the channel's own
+   TextOn*, and in a grid row it is a ground the ink is not derived for. */
 .ns-link {
     display: inline-flex;
     align-items: center;
+    color: inherit;
+    text-decoration: underline;
+}
+
+:is(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer) .ns-link {
+    color: var(--ns-accent-ink, var(--mud-palette-text-primary));
+}
+
+:is(.mud-alert, .mud-table, .mud-appbar, .ns-nav-drawer) .ns-link {
+    color: inherit;
+}
+
+.ns-markdown a {
     color: var(--ns-accent-ink, var(--mud-palette-text-primary));
     text-decoration: underline;
 }

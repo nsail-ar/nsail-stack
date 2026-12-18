@@ -85,10 +85,12 @@ complaint the rule answers: a phone's title row came out three different heights
   word needed to change — and the floor reaches it there instead of through `.mud-button`. It
   also draws the affordance: accent ink plus an underline, because a link in a warning's
   sentence that read as the words around it hides the only way forward (WCAG 1.4.1).
-- **A link inside a sentence is outside the floor.** It is not an `NsLink`: running text comes
-  from a guide's markdown ([guide.md](guide.md)), which renders a raw `<a>` without `ns-link`,
-  so the floor never reaches it. An `NsLink` set inside a sentence would wear the floor and
-  open the line it sits in — a word in prose is written in markdown, never as a component.
+- **A link inside a sentence is an `NsLink`** when the sentence is the screen's own (a warning's
+  «cargala acá»): it wears the floor like any worded anchor. A guide's prose comes from markdown
+  ([guide.md](guide.md)) and renders a raw `<a>`, which `.ns-markdown a` inks and underlines the
+  same way but which has no floor. The ink is the accent only in the content regions; on the
+  band, inside an `NsAlert`'s fill and in a grid row the anchor inherits the ink it stands on and
+  the underline is the whole signal, as `.ns-whisper-tap a` does.
 
 ## The six components
 
