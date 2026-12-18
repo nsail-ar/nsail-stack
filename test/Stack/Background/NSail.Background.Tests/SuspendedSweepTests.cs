@@ -49,7 +49,7 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
         await Harness.Execute("postgres", $"CREATE DATABASE \"{_database}\"");
 
         _options = new DbContextOptionsBuilder<StateDbContext>()
-            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}"))
+            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Database={_database}"))
             .Options;
 
         await using var db = new StateDbContext(_options);

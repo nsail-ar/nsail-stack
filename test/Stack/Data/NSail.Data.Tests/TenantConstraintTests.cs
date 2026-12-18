@@ -25,7 +25,7 @@ public sealed class TenantConstraintTests : IAsyncLifetime
         await Execute("postgres", $"CREATE DATABASE \"{_database}\"");
 
         _options = new DbContextOptionsBuilder<ConstraintDbContext>()
-            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}"))
+            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Database={_database}"))
             .Options;
 
         await using var db = new ConstraintDbContext(_options, Lumina);
@@ -339,7 +339,7 @@ public sealed class TenantConstraintTests : IAsyncLifetime
 
     string Connection
     {
-        get { return ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}"); }
+        get { return ConnectionStrings.Complete($"Host=localhost;Database={_database}"); }
     }
 
     InstallDbContext Enter(AsyncServiceScope scope, TenancyMode mode)
@@ -382,7 +382,7 @@ public sealed class TenantConstraintTests : IAsyncLifetime
     static async Task Execute(string database, string sql)
     {
         await using var connection = new NpgsqlConnection(
-            ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={database}"));
+            ConnectionStrings.Complete($"Host=localhost;Database={database}"));
 
         await connection.OpenAsync();
 

@@ -49,7 +49,7 @@ public sealed class TenancyHost : IAsyncDisposable
     const string PartyClaimType = "party";
     const string MembershipStampClaimType = "ms";
 
-    static readonly string Server = ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres");
+    static readonly string Server = ConnectionStrings.Complete("Host=localhost;Database=postgres");
 
     readonly WebApplication _app;
     readonly Severance _severance;
@@ -451,7 +451,7 @@ public sealed class TenancyHost : IAsyncDisposable
     public async Task<IReadOnlyList<string>> AppliedMigrations(string? slug)
     {
         await using var tenant = new NpgsqlConnection(
-            ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={DatabaseOf(slug)}"));
+            ConnectionStrings.Complete($"Host=localhost;Database={DatabaseOf(slug)}"));
 
         await tenant.OpenAsync();
 

@@ -28,7 +28,7 @@ public sealed class OutsideUnitOfWorkTests : IAsyncLifetime
         var services = new ServiceCollection();
 
         services.AddDbContext<ItemDbContext>(options => options
-            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}")));
+            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Database={_database}")));
         services.AddScoped<DbContext>(provider => provider.GetRequiredService<ItemDbContext>());
         services.AddUnitOfWork();
         services.AddMessaging();
@@ -152,7 +152,7 @@ public sealed class OutsideUnitOfWorkTests : IAsyncLifetime
 
     async Task<long> IdleInTransaction()
     {
-        await using var admin = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+        await using var admin = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await admin.OpenAsync();
 
@@ -166,7 +166,7 @@ public sealed class OutsideUnitOfWorkTests : IAsyncLifetime
 
     static async Task Admin(string statement)
     {
-        await using var admin = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+        await using var admin = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await admin.OpenAsync();
 

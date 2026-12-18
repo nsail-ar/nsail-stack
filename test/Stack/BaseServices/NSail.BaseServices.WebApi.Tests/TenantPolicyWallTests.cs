@@ -215,7 +215,7 @@ public sealed class TenantPolicyWallTests : IAsyncLifetime
     async Task<int> Rows(string table)
     {
         await using var connection = new NpgsqlConnection(
-            ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_host.DatabaseOf(null)}"));
+            ConnectionStrings.Complete($"Host=localhost;Database={_host.DatabaseOf(null)}"));
 
         await connection.OpenAsync();
 

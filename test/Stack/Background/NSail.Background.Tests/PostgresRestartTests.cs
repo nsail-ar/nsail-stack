@@ -179,7 +179,7 @@ public sealed class PostgresRestartTests : IAsyncLifetime
 
     async Task<List<string>> Notes()
     {
-        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database};Pooling=false"));
+        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete($"Host=localhost;Database={_database};Pooling=false"));
 
         await connection.OpenAsync();
 

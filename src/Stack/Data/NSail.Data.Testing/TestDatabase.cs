@@ -20,7 +20,7 @@ public sealed class TestDatabase : IAsyncDisposable
     // (Maximum Pool Size=100), one runaway or leaked fixture could alone approach the
     // server's own connection ceiling; capped here, it cannot, and the gate below
     // is what keeps the sum across every concurrently-alive fixture well under it.
-    const string Server = "Host=localhost;Username=postgres;Maximum Pool Size=20";
+    const string Server = "Host=localhost;Maximum Pool Size=20";
 
     // A full solution run launches a dozen-plus WebApi.Tests assemblies as separate
     // processes, each building one or more collection fixtures — every fixture its own

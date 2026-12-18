@@ -169,7 +169,7 @@ public sealed class HostStopTests : IAsyncLifetime
         await Harness.Execute("postgres", $"CREATE DATABASE \"{_database}\"");
 
         _options = new DbContextOptionsBuilder<StateDbContext>()
-            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}"))
+            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Database={_database}"))
             .Options;
     }
 
@@ -308,7 +308,7 @@ public sealed class HostStopTests : IAsyncLifetime
     async Task Sleeping()
     {
         await using var admin = new NpgsqlConnection(
-            ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+            ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await admin.OpenAsync();
 

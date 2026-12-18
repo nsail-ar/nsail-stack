@@ -465,7 +465,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
     async Task<object?> Query(string sql, string? text = null)
     {
         await using var connection = new NpgsqlConnection(
-            ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_host.DatabaseOf(null)}"));
+            ConnectionStrings.Complete($"Host=localhost;Database={_host.DatabaseOf(null)}"));
 
         await connection.OpenAsync();
 

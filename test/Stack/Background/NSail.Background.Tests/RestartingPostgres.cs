@@ -34,7 +34,7 @@ sealed class RestartingPostgres : IAsyncDisposable
     {
         _database = database;
 
-        var target = new NpgsqlConnectionStringBuilder(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={database}"));
+        var target = new NpgsqlConnectionStringBuilder(ConnectionStrings.Complete($"Host=localhost;Database={database}"));
 
         _targetHost = target.Host!;
         _targetPort = target.Port;

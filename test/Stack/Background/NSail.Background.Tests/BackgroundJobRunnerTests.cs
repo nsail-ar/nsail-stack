@@ -281,7 +281,7 @@ public sealed class BackgroundJobRunnerTests
         var signal = new Signal();
         var logs = new LogRecorder();
         var options = new DbContextOptionsBuilder<StateDbContext>()
-            .UseNpgsql(ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=nsail4429_" + Guid.NewGuid().ToString("N")[..12]))
+            .UseNpgsql(ConnectionStrings.Complete("Host=localhost;Database=nsail4429_" + Guid.NewGuid().ToString("N")[..12]))
             .Options;
 
         await using var provider = Harness.Build(
@@ -420,7 +420,7 @@ public sealed class BackgroundJobRunnerTests
         Database(string name)
         {
             _name = name;
-            Capped = ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={name};Maximum Pool Size=5;Timeout=2");
+            Capped = ConnectionStrings.Complete($"Host=localhost;Database={name};Maximum Pool Size=5;Timeout=2");
         }
 
         public string Capped { get; }
