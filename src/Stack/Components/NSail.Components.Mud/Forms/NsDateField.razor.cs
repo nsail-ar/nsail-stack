@@ -54,7 +54,7 @@ public partial class NsDateField<TValue>
     // showing it instead of silently emptying itself.
     DateTime? MudMaxDate => Declared<NotFutureAttribute>() is null ? null : BusinessDate.Today.ToDateTime(TimeOnly.MinValue);
 
-    DateTime? MudMinDate => ConvertToDateTime(NotBefore);
+    DateTime? MudMinDate => EqualityComparer<TValue?>.Default.Equals(NotBefore, default) ? null : ConvertToDateTime(NotBefore);
 
     // The field says what shape it takes before anything is typed — the active culture's own
     // field order and separators, the active language's own letters. A caller's own words
@@ -70,16 +70,13 @@ public partial class NsDateField<TValue>
     // that raised it rather than through the form, so a field standing outside one still says it.
     protected override string? GetErrorText()
     {
-        return Refusal() ?? base.GetErrorText();
+        return DateText.Refusal(_text.Refused, RegionCulture.For(Language), Strings) ?? base.GetErrorText();
     }
 
-    // The same words the form is handed, so the box and the submit refuse for one reason.
+    // The same words the form is handed, so the box and the submit refuse for one reason. The
+    // bound is read off the value, so it travels only here: the form holds it until it has
+    // asked, and a page opened on an inverted pair is not greeted in red.
     protected override string? GetOwnProblem()
-    {
-        return Refusal();
-    }
-
-    string? Refusal()
     {
         var culture = RegionCulture.For(Language);
 
@@ -110,9 +107,6 @@ public partial class NsDateField<TValue>
     protected override void OnParametersSet()
     {
         base.OnParametersSet();
-
-        // The bounding field can move after this one was filled, which is when a pair inverts.
-        NotifyOwnProblemChanged();
 
         if (_hasPending && ConvertToDateTime(Value) != _displaced)
         {

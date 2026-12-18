@@ -61,38 +61,70 @@ public sealed class NsDateRangeTests : BunitContext, IAsyncLifetime
         return cut.InvokeAsync(() => cut.FindComponents<NsDateField<DateOnly?>>()[field].Find("input").Change(text));
     }
 
-    [Fact]
-    public async Task A_Hasta_before_Desde_reads_a_refusal_under_Hasta()
+    static string Hasta(IRenderedComponent<DateRangeHost> cut)
     {
-        var cut = Render<DateRangeHost>(p => p.Add(x => x.From, new DateOnly(2026, 12, 31)));
+        return cut.FindComponents<NsDateField<DateOnly?>>()[1].Markup;
+    }
 
-        await Type(cut, 1, "01/12/2026");
-
-        cut.WaitForAssertion(() => Assert.Contains("No puede ser anterior a Desde", cut.Markup));
+    static DateRangeHost.RangeModel Range(DateOnly? from, DateOnly? to)
+    {
+        return new DateRangeHost.RangeModel { From = from, To = to };
     }
 
     [Fact]
-    public async Task A_Hasta_on_or_after_Desde_reads_no_refusal()
+    public async Task A_Hasta_before_Desde_reads_a_refusal_under_Hasta_and_holds_the_submit()
     {
-        var cut = Render<DateRangeHost>(p => p.Add(x => x.From, new DateOnly(2026, 12, 1)));
+        var cut = Render<DateRangeHost>(p => p.Add(x => x.Range, Range(new DateOnly(2026, 12, 31), null)));
 
         await Type(cut, 1, "01/12/2026");
 
-        cut.WaitForAssertion(() => Assert.Equal(new DateOnly(2026, 12, 1), cut.Instance.To));
-        Assert.DoesNotContain("No puede ser anterior", cut.Markup);
+        cut.WaitForAssertion(() => Assert.Contains("No puede ser anterior a Desde", Hasta(cut)));
+        Assert.DoesNotContain("No puede ser anterior", cut.FindComponents<NsDateField<DateOnly?>>()[0].Markup);
+        Assert.Equal("01/12/2026", cut.FindComponents<NsDateField<DateOnly?>>()[1].Find("input").GetAttribute("value"));
+
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        Assert.Equal(0, cut.Instance.Submitted);
     }
 
     [Fact]
-    public async Task A_Desde_moved_past_Hasta_refuses_under_Hasta()
+    public async Task A_Hasta_on_or_after_Desde_reads_no_refusal_and_submits()
     {
-        var cut = Render<DateRangeHost>(p => p
-            .Add(x => x.From, new DateOnly(2026, 12, 1))
-            .Add(x => x.To, new DateOnly(2026, 12, 15)));
+        var model = Range(new DateOnly(2026, 12, 1), null);
+        var cut = Render<DateRangeHost>(p => p.Add(x => x.Range, model));
 
+        await Type(cut, 1, "01/12/2026");
+
+        cut.WaitForAssertion(() => Assert.Equal(new DateOnly(2026, 12, 1), model.To));
         Assert.DoesNotContain("No puede ser anterior", cut.Markup);
+
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        Assert.Equal(1, cut.Instance.Submitted);
+    }
+
+    [Fact]
+    public async Task A_Desde_moved_past_Hasta_is_held_until_the_form_asks()
+    {
+        var model = Range(new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 15));
+        var cut = Render<DateRangeHost>(p => p.Add(x => x.Range, model));
 
         await Type(cut, 0, "31/12/2026");
 
-        cut.WaitForAssertion(() => Assert.Contains("No puede ser anterior a Desde", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Equal(new DateOnly(2026, 12, 31), model.From));
+        Assert.DoesNotContain("No puede ser anterior", cut.Markup);
+
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        cut.WaitForAssertion(() => Assert.Contains("No puede ser anterior a Desde", Hasta(cut)));
+        Assert.Equal(0, cut.Instance.Submitted);
+    }
+
+    [Fact]
+    public void A_page_opened_on_an_inverted_pair_is_not_greeted_with_a_refusal()
+    {
+        var cut = Render<DateRangeHost>(p => p.Add(x => x.Range, Range(new DateOnly(2026, 12, 31), new DateOnly(2026, 12, 1))));
+
+        Assert.DoesNotContain("No puede ser anterior", cut.Markup);
     }
 }
