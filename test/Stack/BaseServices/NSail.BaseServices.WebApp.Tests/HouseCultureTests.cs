@@ -2,21 +2,59 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Globalization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using NSail.Localization;
 
 namespace NSail.BaseServices.WebApp.Tests;
 
-public class HouseCultureTests
+public sealed class HouseCultureTests
 {
-    [Fact]
-    public void ANameIsBuiltOnceFrozenWithTheHousePatterns()
+    [Theory]
+    [InlineData("es", "05/03/2027 18:30")]
+    [InlineData("en", "03/05/2027 18:30")]
+    public async Task A_request_runs_in_the_house_culture_of_its_negotiated_language(string language, string printed)
     {
-        var first = HouseCulture.For(new CultureInfo("es"));
-        var second = HouseCulture.For(new CultureInfo("es"));
+        // Production for ProblemDocumentHost's reason: Development validates a container this
+        // suite does not compose.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            EnvironmentName = Environments.Production,
+        });
 
-        Assert.Same(first, second);
-        Assert.True(first.IsReadOnly);
-        Assert.Equal("dd/MM/yyyy", first.DateTimeFormat.ShortDatePattern);
-        Assert.Equal("HH:mm", first.DateTimeFormat.ShortTimePattern);
-        Assert.Equal("es", first.Name);
+        builder.WebHost.UseTestServer();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Language:Base"] = "en",
+            ["Language:Default"] = language,
+        });
+        builder.AddBaseWebApp();
+
+        await using var app = builder.Build();
+
+        app.UseRequestLanguage();
+        app.UseHouseCulture();
+
+        app.MapGet("/culture", () =>
+        {
+            var house = HouseCulture.For(language);
+
+            return string.Join(
+                '|',
+                ReferenceEquals(house, CultureInfo.CurrentCulture),
+                ReferenceEquals(house, CultureInfo.CurrentUICulture),
+                new DateTime(2027, 3, 5, 18, 30, 0).ToString("g", CultureInfo.CurrentCulture));
+        });
+
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+
+        Assert.Equal($"True|True|{printed}", await client.GetStringAsync("/culture"));
+
+        await app.StopAsync();
     }
 }
