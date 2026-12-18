@@ -597,10 +597,13 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
             return;
         }
 
-        if (LeftFields.Add(EditContext, identifier))
-        {
-            EditContext.NotifyFieldChanged(identifier);
-        }
+        // Not NotifyFieldChanged: a blur is no edit, and that event lights the dirty flag and
+        // lifts an anchored refusal.
+        LeftFields.Leave(EditContext, identifier);
+
+        // The field's own half answers at the same moment, and tracks the value from here.
+        _asked = true;
+        PostOwnProblems();
     }
 
     protected bool HasError()

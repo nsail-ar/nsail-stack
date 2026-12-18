@@ -534,21 +534,24 @@ its required fields and leaves the fourth bare.
   field's own client-side required check — which is what keeps the mark and the refusal minted
   together on exactly the types the annotation cannot see; on the derived half the validator
   already refuses, and adding it there would only draw the same word twice.
-- **The first Save raises that own check; from then on it tracks the value.** A form nobody has
-  submitted draws nothing — a create form opens clean though every required field in it is empty,
-  because the refusal belongs to Save and not to the keystroke (intentional-ui.md, *Refusal
-  placement*). Once the form HAS asked, the field follows its own answer without being asked
-  again: a value landing in a refused field takes the message back on the spot, and emptying a
-  field that was answered puts it back, neither waiting for a second Save. The field re-asks its
-  store on the parameter set the binding's write triggers, which is the first moment the new
-  value is visible and the only one that also catches a value a SCREEN wrote into the model behind
-  the field; a seam hung off the pick alone would miss that one. **The declared half keeps the same
-  gate, and its moment is the form's own**: `NsDataAnnotationsValidator` hears every field change —
-  it must, since the dirty flag that lights Guardar rides that event — and revalidates the member
-  only once the form has requested validation once. A box commits on the keystroke (*What the box
-  holds is what the form submits*), so without that gate a CUIT was refused from its first digit,
-  a mailbox until its `@domain` closed and a figure box while it stood empty to be retyped
-  (`NsFieldRequiredLiftTests`, `NsDeclaredRefusalMomentTests`).
+- **The first Save, or leaving the box, raises that own check; from then on it tracks the value.**
+  A form nobody has submitted draws nothing from a field nobody has left — a create form opens
+  clean though every required field in it is empty, because the refusal belongs to Save or to
+  leaving the box and not to the keystroke (intentional-ui.md, *Refusal placement*). Once the
+  form HAS asked, or the field has been left, the field follows its own answer without being
+  asked again: a value landing in a refused field takes the message back on the spot, and
+  emptying a field that was answered puts it back, neither waiting for a second Save. The field
+  re-asks its store on the parameter set the binding's write triggers, which is the first moment
+  the new value is visible and the only one that also catches a value a SCREEN wrote into the
+  model behind the field; a seam hung off the pick alone would miss that one. **The declared half
+  keeps the same gate**: `NsDataAnnotationsValidator` hears every field change — it must, since
+  the dirty flag that lights Guardar rides that event — and revalidates the member only once the
+  form has requested validation once or the person has left that field. The blur reaches the
+  validator through `LeftFields`, never through a field-changed notification: leaving a box is no
+  edit, so it must not light the dirty flag nor lift an anchored refusal. A box commits on the
+  keystroke (*What the box holds is what the form submits*), so without that gate a CUIT was
+  refused from its first digit, a mailbox until its `@domain` closed and a figure box while it
+  stood empty to be retyped (`NsFieldRequiredLiftTests`, `NsDeclaredRefusalMomentTests`).
 - **`For` names the member for NSail and never reaches the vendor.** It is how a field bound by
   `Value` plus `ValueChanged` — a shared editor's, a row cell's — says what it is bound to, and the
   label, the mark and the refusal's field identifier are derived from it. Handed on to the vendor

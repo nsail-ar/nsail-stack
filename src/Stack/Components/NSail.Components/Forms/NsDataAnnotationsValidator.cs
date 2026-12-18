@@ -71,6 +71,7 @@ public sealed class NsDataAnnotationsValidator : ComponentBase, IDisposable
         _messages = new ValidationMessageStore(CurrentEditContext);
         CurrentEditContext.OnValidationRequested += HandleValidationRequested;
         CurrentEditContext.OnFieldChanged += HandleFieldChanged;
+        LeftFields.Listen(CurrentEditContext, ValidateField);
         _subscribed = CurrentEditContext;
     }
 
@@ -83,6 +84,7 @@ public sealed class NsDataAnnotationsValidator : ComponentBase, IDisposable
 
         _subscribed.OnValidationRequested -= HandleValidationRequested;
         _subscribed.OnFieldChanged -= HandleFieldChanged;
+        LeftFields.Forget(_subscribed, ValidateField);
         _messages = null;
         _subscribed = null;
 
