@@ -12,16 +12,18 @@ public enum NetworkFailureReason
 
 public static class NetworkProblem
 {
-    public static Problem RequestFailed(int? statusCode, NetworkFailureReason reason)
+    /// <summary>A send that failed with no Problem of the server's own. A null status and
+    /// reason is a send no response answered: it carries the NoResponse issue alone.</summary>
+    public static Problem RequestFailed(int? statusCode, NetworkFailureReason? reason = null)
     {
+        Issue[] issues = reason is { } known
+            ? [CreateStatusIssue(statusCode), CreateReasonIssue(known)]
+            : [CreateStatusIssue(statusCode)];
+
         return new(
             code: "RequestFailed",
             title: "Unable to contact the server",
-            issues: new[]
-            {
-                CreateStatusIssue(statusCode),
-                CreateReasonIssue(reason)
-            },
+            issues: issues,
             status: statusCode);
     }
 

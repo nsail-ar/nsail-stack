@@ -74,6 +74,30 @@ public abstract class HttpSender
         return request;
     }
 
+    /// <summary>Sends the request and fails as a <see cref="Problem"/> when no response came: the
+    /// transport's failure becomes RequestFailed with no status, retryable, unless the caller's
+    /// own token cancelled the send, which stays a cancellation.</summary>
+    protected static async Task<HttpResponseMessage> SendRequest(
+        HttpClient client,
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+
+        try
+        {
+            return await client.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken
+            ).ConfigureAwait(false);
+        }
+        catch (HttpRequestException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new BusinessException(NetworkProblem.RequestFailed(null));
+        }
+    }
+
     protected virtual async Task HandleError(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.Content is null)
@@ -136,11 +160,7 @@ public abstract class HttpSender<TMessage> : HttpSender, ISender<TMessage>
         var client = CreateClient(typeof(TMessage).Name);
         var requestMessage = WithContext(BuildMessage(message));
 
-        using var response = await client.SendAsync(
-            requestMessage,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken
-        ).ConfigureAwait(false);
+        using var response = await SendRequest(client, requestMessage, cancellationToken).ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
         {
@@ -164,11 +184,7 @@ public abstract class HttpSender<TMessage, TResult> : HttpSender, ISender<TMessa
         var client = CreateClient(typeof(TMessage).Name);
         var requestMessage = WithContext(BuildMessage(message));
 
-        using var response = await client.SendAsync(
-            requestMessage,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken
-        ).ConfigureAwait(false);
+        using var response = await SendRequest(client, requestMessage, cancellationToken).ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
         {
