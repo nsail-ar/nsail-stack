@@ -179,7 +179,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
     // The read half answers "nothing" by comparing against NULL; the write half cannot, because
     // every value it could stamp would be somebody's. So it is refused at the seam rather than
     // written where nobody will ever read it back.
-    [Fact]
+    [SuperuserFact]
     public async Task ATenantScopedWriteWithNoTenantThrows()
     {
         await using var scope = _host.Services.CreateAsyncScope();
@@ -414,7 +414,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
         await db.SaveChangesAsync();
 
-        Assert.Equal(0, await Rows());
+        Assert.Equal(0, await Rows(Tenant.For("lumina")));
     }
 
     async Task<Guid> IdOf(string tenant)
@@ -458,17 +458,14 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
         return (Guid)(await Query("SELECT \"TenantId\" FROM \"Notes\" WHERE \"Text\" = @text", text))!;
     }
 
-    async Task<int> Rows()
+    async Task<int> Rows(Tenant? seenAs = null)
     {
-        return (int)(long)(await Query("SELECT count(*) FROM \"Notes\""))!;
+        return (int)(long)(await Query("SELECT count(*) FROM \"Notes\"", seenAs: seenAs))!;
     }
 
-    async Task<object?> Query(string sql, string? text = null)
+    async Task<object?> Query(string sql, string? text = null, Tenant? seenAs = null)
     {
-        await using var connection = new NpgsqlConnection(
-            ConnectionStrings.Complete($"Host=localhost;Database={_host.DatabaseOf(null)}"));
-
-        await connection.OpenAsync();
+        await using var connection = await _host.OpenInstall(seenAs);
 
         await using var query = new NpgsqlCommand(sql, connection);
 

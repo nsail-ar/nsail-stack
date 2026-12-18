@@ -413,6 +413,41 @@ public sealed class TenancyHost : IAsyncDisposable
         return await query.ExecuteScalarAsync() is true;
     }
 
+    /// <summary>The install's database as the suite's own role, past EF. Seen as a tenant, the
+    /// policies show it that tenant's rows whatever the role is. Seen as nobody, it reads what is
+    /// THERE, which only a role the policies do not apply to can: any other is refused rather
+    /// than shown an empty table a "nothing was written" would pass on.</summary>
+    public async Task<NpgsqlConnection> OpenInstall(Tenant? seenAs = null)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(Server) { Database = DatabaseOf(null) };
+
+        if (seenAs is not null)
+        {
+            builder.Options = $"-c {TenantPolicies.Setting}={seenAs.RowKey:D}";
+        }
+
+        var connection = new NpgsqlConnection(builder.ConnectionString);
+
+        await connection.OpenAsync();
+
+        if (seenAs is null)
+        {
+            await using var query = new NpgsqlCommand(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user",
+                connection);
+
+            if (await query.ExecuteScalarAsync() is not true)
+            {
+                await connection.DisposeAsync();
+
+                throw new InvalidOperationException(
+                    $"{builder.Username} is subject to the row policies, so it cannot read past them: the case is a [SuperuserFact].");
+            }
+        }
+
+        return connection;
+    }
+
     static string Role(string cell)
     {
         return $"r_{cell}";

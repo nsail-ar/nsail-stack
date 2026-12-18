@@ -85,7 +85,8 @@ public sealed class TenantPolicyWallTests : IAsyncLifetime
             Post($"/notes/unfiltered?text=forged&tenant={Tenant.For("vision").RowKey}", "lumina"));
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.Equal(0, await Rows("Notes"));
+        Assert.Equal(0, await Rows("Notes", Tenant.For("vision")));
+        Assert.Equal(0, await Rows("Notes", Tenant.For("lumina")));
     }
 
     // A scope that resolved no tenant writes no setting at all, so the policy compares against
@@ -211,15 +212,12 @@ public sealed class TenantPolicyWallTests : IAsyncLifetime
         return await command.ExecuteNonQueryAsync();
     }
 
-    // Counted as the suite's own role, which has to be a superuser the policies do not apply to
-    // (SuperuserFact): what the assertions above are
-    // about is the difference between what is THERE and what a walled connection is shown.
-    async Task<int> Rows(string table)
+    // Seen as nobody, counted as a role the policies do not apply to (SuperuserFact): what the
+    // assertions above are about is the difference between what is THERE and what a walled
+    // connection is shown. Seen as a tenant, it is what the policies show that tenant.
+    async Task<int> Rows(string table, Tenant? seenAs = null)
     {
-        await using var connection = new NpgsqlConnection(
-            ConnectionStrings.Complete($"Host=localhost;Database={_host.DatabaseOf(null)}"));
-
-        await connection.OpenAsync();
+        await using var connection = await _host.OpenInstall(seenAs);
 
         await using var query = new NpgsqlCommand($"SELECT count(*) FROM \"{table}\"", connection);
 
