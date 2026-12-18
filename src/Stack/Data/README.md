@@ -153,8 +153,11 @@ startup project.
 entitlements, the request a tenant is born with, suspension window; written from outside the
 app) and `DeclaredFeatures`, so a migration for them lands in your app's chain.
 
-**Tests** (`NSail.Data.Testing`). `TestDatabase` connects to `Host=localhost` as the user `PGUSER` names (`postgres` when unset) and
-caps live fixtures per server (default 4; override with `NSAIL_TESTDB_CONCURRENCY`).
+**Tests** (`NSail.Data.Testing`). `TestDatabase` connects to `Host=localhost` as the user
+`PGUSER` names (`postgres` when unset), starts every session in the install's own tenant (a
+fixture that writes another tenant's row is refused by its policy under a role that is not a
+superuser), and caps live fixtures per server (default 4; override with
+`NSAIL_TESTDB_CONCURRENCY`).
 `HandlerHost.Start(prefix, context, compose)` migrates a throwaway database and sends through the
 real pipeline with the security gate on; `Sessions.User(partyId)` builds a session.
 `TenantPolicyAudit.Unwalled(db)` lists tenant-scoped tables a migration forgot to wall.
