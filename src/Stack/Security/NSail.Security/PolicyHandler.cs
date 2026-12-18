@@ -124,8 +124,8 @@ public abstract class PolicyHandler
     /// omission would refuse the only send those hundreds of by-id reads make while widening
     /// nothing.</para>
     /// <para>The other two org symbols are NOT that case, and the difference is the subtree.
-    /// @current permits the seat alone and @memberOf permits the seat's memberships without
-    /// descending; the filter's fallback is the seat PLUS everything below it, so an omission
+    /// @current permits the seat alone and @memberOf permits the memberships of the row's role
+    /// without descending; the filter's fallback is the seat PLUS everything below it, so an omission
     /// there would hand back branches that naming them would have refused — widening by
     /// omission, which is the thing this evaluator does not do. A LITERAL set rejects the
     /// omission for the same reason from the other end: the author named branches, and the seat
@@ -221,16 +221,22 @@ public abstract class PolicyHandler
             PolicyConstraintKind.MemberOf =>
                 kind == RestrictAs.Organization
                     && session.PartyId is { } member
-                    && await relations.IsMember(member, id, null, cancellationToken).ConfigureAwait(false),
+                    && await relations.IsMember(member, id, AudienceRole, cancellationToken).ConfigureAwait(false),
 
             PolicyConstraintKind.MemberOfOrDescendant =>
                 kind == RestrictAs.Organization
                     && session.PartyId is { } ancestor
-                    && await relations.IsMemberOrDescendant(ancestor, id, null, cancellationToken).ConfigureAwait(false),
+                    && await relations.IsMemberOrDescendant(ancestor, id, AudienceRole, cancellationToken).ConfigureAwait(false),
 
             _ => false
         };
     }
+
+    /// <summary>The role the row is for, which is the only role whose memberships answer its
+    /// membership pins: a membership of another role — a marker held at the root — opens no
+    /// branch the row's own role does not reach. Null when the audience names no role, and then
+    /// a membership of any role counts.</summary>
+    string? AudienceRole => Policy.Audience?.MemberOf?.Role ?? Policy.Audience?.HasRole;
 
     /// <summary>The share of Satisfies the Session decides alone, for one id in one field: the
     /// client's question before it sends (SecurityManager.Permits). Optimistic only where the
