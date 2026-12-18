@@ -90,10 +90,14 @@ is what the page's header announces, as the surface chrome reads it, and until i
 surface outlives navigation). The brand is asked after the authentication state settles (a
 per-organization provider answers null until the session is armed, and a face has no
 announcement to ask again on), again when the surface announces while it is still unknown, and
-when `BrandChanged` is published (a saved brand). A face outside any page (`NsPageNotFound`,
-`NsPageError`) names itself by its message. Do not write a `<PageTitle>` that repeats the
-heading; one that says more than the heading (a document's number) is the page's own and wins,
-because it registers after the router's.
+when `BrandChanged` is published (a saved brand). While the brand has no name (unknown, as for
+a visitor with no session, or blank) the product's name takes its slot: `NsRouter`'s
+`ProductName`, cascaded to every title under it. A title names the site, and the product's name
+reaches only the tab's text: `IBrandProvider` still answers null for "unknown", so the theme
+does not flash. A face outside any page (`NsPageNotFound`, `NsPageError`) names itself by its
+message. Do not write a `<PageTitle>` that repeats the heading; one that says more than the
+heading (a document's number) is the page's own and wins, because it registers after the
+router's.
 
 ## An arrival is a change of path
 
