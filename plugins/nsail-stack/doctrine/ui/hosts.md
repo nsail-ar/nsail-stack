@@ -127,7 +127,7 @@ quantity to compare at a glance, so `Format.Date` stays left, with everything el
 a word.
 
 **`Whole` on `NsTh`** keeps a column's values on one line — no break at a hyphen or a space, for a
-code such as `ARM-TEST-01` — also when an aside narrows the list. Declared once, on the header; the
+code such as `ARM-TEST-01` — also when an aside narrows the list, until the list stacks into cards (a card has no column to shed from, so its value wraps). Declared once, on the header; the
 cells follow through the column's key (`ns-col-whole`); the heading itself still wraps (a pressable
 one too, also as a stacked card's label), so a long heading buys no width. A computed column has no
 key to follow: its `NsTd` says `Whole` itself.

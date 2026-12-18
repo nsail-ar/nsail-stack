@@ -649,8 +649,10 @@ Which channel a screen is in — state versus condition — is the core doc's
   numeric, money or `Whole` cell is exempt — `anywhere` counts in min-content and would split a
   figure or defeat the `Whole` reserve (see [hosts.md](hosts.md)), and it weakens the
   `fitColumns` trigger a little, since every other column's min-content falls to one character. A
-  date is not numeric: a column that must keep it whole says `Whole`. The compact lead cell and
-  the stacked card get the same wrap; the card's `data-label` echo keeps normal wrapping.
+  date is not numeric: a column that must keep it whole says `Whole`. The compact lead cell gets
+  the same wrap. A stacked card (phone, or a container under 740px) has no column to shed from,
+  so there the exemption yields: every line, figure and `Whole` included, wraps anywhere rather
+  than widen the card; the card's `data-label` echo keeps normal wrapping.
 - **A handful of facts said as a list is a real `<ul class="ns-bullets">`**, so they are
   announced as a list and not as one sentence that wrapped — the browser's own marker kept, its
   indent and margin corrected to the one the house's markdown lists wear, and the gap between
