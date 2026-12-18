@@ -270,7 +270,7 @@ public sealed class NsWizardTests : BunitContext, IAsyncLifetime
         var skip = cut.Find("button.ns-wizard-skip");
 
         Assert.Equal("Common.Skip", skip.TextContent.Trim());
-        Assert.Same(cut.Find("button.ns-wizard-next"), skip.NextElementSibling);
+        Assert.Contains("ns-wizard-next", skip.NextElementSibling!.ClassName);
 
         await cut.InvokeAsync(() => skip.Click());
 
