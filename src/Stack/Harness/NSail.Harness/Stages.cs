@@ -26,6 +26,12 @@ public static class Stages
         return stage is InProgress or Review;
     }
 
+    // A story whose open PR some gate judges: before these, no gate takes it.
+    public static bool Judged(string stage)
+    {
+        return stage is not (Backlog or Analyze or Ready);
+    }
+
     // A story out of these has landed: its code rides main.
     public static readonly string[] Landed = [Merged, Released, Qa, Closed];
 }

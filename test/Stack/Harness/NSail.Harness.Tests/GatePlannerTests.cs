@@ -57,6 +57,19 @@ public class GatePlannerTests
         Assert.Contains("review PR #30 (story #3)", Lines(f));
     }
 
+    // A story no gate takes (Backlog, Analyze, Ready) is never judged: its head would hold the line forever.
+    [Theory]
+    [InlineData("Backlog")]
+    [InlineData("Analyze")]
+    [InlineData("Ready")]
+    public void AHeadWhoseStoryNoGateTakesHoldsNoPlaceInTheQueue(string stage)
+    {
+        var f = new Fixture().Story(1, stage).Pr(1, 10, sha: "a10", queued: true)
+            .Story(2, "Review").Pr(2, 20, sha: "a20", queued: true);
+
+        Assert.Null(Assert.Single(SampleWorkers.Plan(f.Build(), WithGate).Items, i => i.Pr == 20).Ahead);
+    }
+
     // A head its read sent back changes before it lands: it holds no place, and what stacked on it is gated again.
     [Fact]
     public void AHeadItsReadSentBackLeavesTheQueue()
