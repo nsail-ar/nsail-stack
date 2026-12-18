@@ -73,6 +73,7 @@
   "Common.Back": "Back",
   "Common.Next": "Next",
   "Common.Finish": "Finish",
+  "Common.Skip": "Skip for now",
   "Common.Home": "Home",
   "Common.PageNotFound": "This page does not exist.",
   "Common.NotAuthorized": "You do not have permission for this page. Try changing your organization in the user menu.",
