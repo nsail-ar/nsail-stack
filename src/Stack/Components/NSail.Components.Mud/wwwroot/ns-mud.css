@@ -908,6 +908,18 @@
         min-width: 0;
     }
 
+    /* A card line never sets the width of the card: one unbroken value (a surname, an email, a
+       tax id) wraps inside its line, so it cannot push every row's values off a phone. A figure
+       or a Whole value keeps its one line in a column, where fitColumns sheds what does not fit;
+       a card has no column to shed from, so there they wrap too; anywhere also lowers the
+       min-content a flex line reports, so the value side shrinks below its word. The cell's
+       normal white-space is also what the label pseudo inherits, so a Whole cell's label wraps
+       too and label and value never both refuse to shrink. */
+    .ns-table.mud-sm-table .mud-table-cell {
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
     /* The stacked label RECEDES so the value leads. In a stacked card every cell is drawn
        label-then-value, and the label is the column header echoed through data-label on the
        vendor's ::before. The vendor paints that pseudo at font-weight:500 (.mud-sm-table
@@ -921,13 +933,6 @@
         color: var(--mud-palette-text-secondary);
         font-weight: 400;
         overflow-wrap: normal;
-    }
-
-    /* The label is the column header, and white-space is inherited from the cell: a Whole cell
-       must not stop the label from wrapping, or label and value both refuse to shrink and the
-       card scrolls sideways. */
-    .ns-table.mud-sm-table .ns-col-whole::before {
-        white-space: normal;
     }
 
     /* THE FOOT SURVIVES THE STACK, which is the whole reason a totals row may live in the table
@@ -1171,6 +1176,8 @@
             border: none;
             padding: 6px 16px;
             text-align: start;
+            overflow-wrap: anywhere;
+            white-space: normal;
         }
 
         /* Five classes against the column-mode row floor's four: a line of a card is not a
@@ -1195,11 +1202,6 @@
             color: var(--mud-palette-text-secondary);
             font-weight: 400;
             padding-inline-end: 16px;
-        }
-
-        /* A Whole cell's label still wraps, as on the phone card above. */
-        .ns-table.mud-sm-table .ns-col-whole::before {
-            white-space: normal;
         }
 
         .ns-table.mud-sm-table .mud-table-cell.ns-cell-editing {
