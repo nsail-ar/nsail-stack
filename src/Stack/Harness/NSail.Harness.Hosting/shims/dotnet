@@ -42,15 +42,27 @@ ORIGINAL=("$@")
 
 lease=""
 take() {
-  local asked waited
+  local asked waited ticker
   asked=$(date +%s)
+  # The request answers only when the turn is granted, so a ticker says meanwhile that the run is
+  # queued, not hung: after HARNESS_QUEUE_FIRST seconds, then every HARNESS_QUEUE_EVERY.
+  (
+    sleep "${HARNESS_QUEUE_FIRST:-5}"
+    while :; do
+      echo "harness: waiting for a build turn ($(( $(date +%s) - asked ))s so far) — queued behind other builds, not hung; still waiting" >&2
+      sleep "${HARNESS_QUEUE_EVERY:-180}"
+    done
+  ) &
+  ticker=$!
   # The answer is the lease id as a JSON string.
   lease="$(curl -fsS --max-time 7200 -X POST -H "Content-Type: application/json" -H "X-Harness-Token: ${HARNESS_LEASE_TOKEN:-}" \
     -d"{\"holder\":\"${HARNESS_HOLDER:-lane}\",\"rank\":${HARNESS_RANK:-9},\"pid\":$$}" "$HARNESS_URL/api/harness/leases" 2>/dev/null)" || {
+    kill "$ticker" 2>/dev/null; wait "$ticker" 2>/dev/null
     echo "harness: the harness gave no build turn (${HARNESS_URL}) — running without one" >&2
     lease=""
     return 1
   }
+  kill "$ticker" 2>/dev/null; wait "$ticker" 2>/dev/null
   waited=$(( $(date +%s) - asked ))
   lease="${lease//\"/}"
   [ "$waited" -ge 10 ] && echo "harness: waited ${waited}s for a build turn (other builds held the machine's turns)" >&2

@@ -503,7 +503,9 @@ the files it leaves.
   `restore`, `pack`, `msbuild`, `ef`, `run`, `watch`): the `dotnet` shim first on its PATH asks for
   it at its round's rank (`HARNESS_RANK`, `Planner.Ranks`, every one a rank `POST leases` accepts), so the build turns alone bound the builds on a machine. A `run` or a `watch` builds under the turn and
   gives it back before its app starts; a `dotnet` that compiles nothing goes straight through, and
-  one started under a held turn (an E2E fixture publishing its host) rides it. `BuildNodes` (default
+  one started under a held turn (an E2E fixture publishing its host) rides it. A turn not granted in
+  `HARNESS_QUEUE_FIRST` seconds (default 5) is said on stderr as queued, not hung, and again every
+  `HARNESS_QUEUE_EVERY` (default 180); a turn granted at once prints nothing. `BuildNodes` (default
   4) is how wide each build runs.
   The turns are `Builds`, no more than the machine's memory holds: `/proc/meminfo`'s `MemTotal` less
   `Pressure:MemoryFloorMb` (default 4096), over `Pressure:NodeMb` (default 3072, what one node takes at
