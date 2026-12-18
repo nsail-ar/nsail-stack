@@ -251,7 +251,7 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   whatever the amount is really in.
 - **`NsNumericField` takes no bound and hands the vendor none.** A measure's range is the
   *message's* rule, like a date's, and the declaration already refuses it at both ends — the
-  validator draws the catalog's sentence under the field on the Save, never on the keystroke
+  validator draws the catalog's sentence under the field on the Save or when the box is left, never on the keystroke
   (`PrescriptionRangeAttribute`, Optical; *The required mark is derived, never written* below).
   **Being a `Range` is what lets the bound be READ; only `ICodedValidation` is what makes the
   field SAY the rule** — `RefusalWords` words every attribute from the catalog, so a plain
@@ -377,9 +377,9 @@ for the other answer — a field that commits late cannot be written.
 **What commits live is not what is judged live: a field shows its refusal only once the person
 has left it or the form has submitted.** Typing validates nothing out loud — reward early, punish
 late. Leaving a text-shaped box validates it (`LeftFields` on the `EditContext`, read by
-`NsDataAnnotationsValidator`), a submit validates every field, and from either moment the field
-re-validates per keystroke, so the refusal lifts the instant the value is right, with no second
-blur. A field that commits a whole value per act (a pick, a tick) has nothing to wait for and is
+`NsDataAnnotationsValidator`), a submit validates every field, and a field that was refused at
+either moment re-validates per keystroke, so the refusal lifts the instant the value is right,
+with no second blur. A box left clean stays quiet when retyped. A field that commits a whole value per act (a pick, a tick) has nothing to wait for and is
 judged at once. `Immediate` stays for what reads the value live — a strength bar, a filter, a
 total: only when the refusal is drawn changes.
 
@@ -567,7 +567,7 @@ its required fields and leaves the fourth bare.
   every store there, so a refusal left behind by a field "Soy yo" took away, or by the extension
   tab a type swap discarded, holds every later Save and the gate returns mute: a clean, complete
   form and a dead button, which is the worst failure there is (principles.md). The same clear is
-  what lets a field come BACK clean — it owes the form nothing until the next Save, so an orphan
+  what lets a field come BACK clean — it owes the form nothing until the next Save or blur, so an orphan
   message is all it would have had to draw (`NsFieldRefusalLifetimeTests`).
 - **A page that repeats what the model declares is dropping a line, not keeping a belt.** The
   requirement is declared where the refusal lives — on the message — and a rule the handler alone

@@ -601,9 +601,17 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
         // lifts an anchored refusal.
         LeftFields.Leave(EditContext, identifier);
 
-        // The field's own half answers at the same moment, and tracks the value from here.
-        _asked = true;
-        PostOwnProblems();
+        // The field's own half answers at the same moment, and tracks the value from here only
+        // when something was refused: a clean blur leaves the box as quiet as it was.
+        if (OwnProblem() is not null || LeftFields.Has(EditContext, identifier))
+        {
+            _asked = true;
+        }
+
+        if (_asked)
+        {
+            NotifyOwnProblemChanged();
+        }
     }
 
     protected bool HasError()

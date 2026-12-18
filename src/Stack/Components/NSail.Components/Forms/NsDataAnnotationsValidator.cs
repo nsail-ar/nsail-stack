@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.ComponentModel.DataAnnotations;
@@ -71,7 +71,7 @@ public sealed class NsDataAnnotationsValidator : ComponentBase, IDisposable
         _messages = new ValidationMessageStore(CurrentEditContext);
         CurrentEditContext.OnValidationRequested += HandleValidationRequested;
         CurrentEditContext.OnFieldChanged += HandleFieldChanged;
-        LeftFields.Listen(CurrentEditContext, ValidateField);
+        LeftFields.Listen(CurrentEditContext, ValidateLeft);
         _subscribed = CurrentEditContext;
     }
 
@@ -84,7 +84,7 @@ public sealed class NsDataAnnotationsValidator : ComponentBase, IDisposable
 
         _subscribed.OnValidationRequested -= HandleValidationRequested;
         _subscribed.OnFieldChanged -= HandleFieldChanged;
-        LeftFields.Forget(_subscribed, ValidateField);
+        LeftFields.Forget(_subscribed, ValidateLeft);
         _messages = null;
         _subscribed = null;
 
@@ -107,8 +107,8 @@ public sealed class NsDataAnnotationsValidator : ComponentBase, IDisposable
     // value on its way, not a refusal: that one belongs to Save (intentional-ui.md, Refusal
     // placement). Once the form HAS asked, the field tracks its own answer from here, which is
     // what lifts a refusal as the value is corrected and puts it back when the box is emptied —
-    // the same gate the field's own half keeps (NsFieldBase). A field the person has left asks
-    // the same as a form that submitted: leaving is when it owes its answer.
+    // the same gate the field's own half keeps (NsFieldBase). A field the person has left and
+    // that was refused tracks its answer the same way.
     void HandleFieldChanged(object? sender, FieldChangedEventArgs e)
     {
         if (!_asked && (CurrentEditContext is null || !LeftFields.Has(CurrentEditContext, e.FieldIdentifier)))
@@ -117,6 +117,22 @@ public sealed class NsDataAnnotationsValidator : ComponentBase, IDisposable
         }
 
         ValidateField(e.FieldIdentifier);
+    }
+
+    // Leaving judges the field once; only a refusal arms it to track the value from here.
+    void ValidateLeft(FieldIdentifier field)
+    {
+        if (CurrentEditContext is null)
+        {
+            return;
+        }
+
+        ValidateField(field);
+
+        if (_messages is not null && _messages[field].Any())
+        {
+            LeftFields.Add(CurrentEditContext, field);
+        }
     }
 
     void ValidateModel()

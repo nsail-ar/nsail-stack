@@ -66,11 +66,11 @@ public sealed class NsFormBaselineTests : BunitContext, IAsyncLifetime
     /// <summary>Leaving a box nobody typed in is no edit: the blur travels to the validator apart
     /// from the field-changed event the dirty flag rides.</summary>
     [Fact]
-    public void LeavingABoxWithoutTyping_LeavesTheFormClean()
+    public async Task LeavingABoxWithoutTyping_LeavesTheFormClean()
     {
         var host = RenderHost();
 
-        host.Find("input[type=text]").Blur();
+        await host.InvokeAsync(() => host.Find("input[type=text]").Blur());
 
         Assert.False(host.Instance.Surface!.HasChanges);
         Assert.True(SubmitIsDisabled(host));

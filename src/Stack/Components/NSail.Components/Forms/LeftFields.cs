@@ -5,9 +5,10 @@ using Microsoft.AspNetCore.Components.Forms;
 
 namespace NSail.Components;
 
-/// <summary>The fields of a form the person has left, which is the other moment besides a submit
-/// at which a field owes the form its refusal. Kept on the EditContext, which the fields and the
-/// validator share, so neither needs to know the other.</summary>
+// The fields of a form that track their own answer as the person types: one the form refused
+// (at a submit or when it was left), or a whole-value act. A clean blur arms nothing, so a
+// box left right and retyped stays quiet. Kept on the EditContext, which the fields and the
+// validator share, so neither needs to know the other.
 static class LeftFields
 {
     static readonly object Key = new();
@@ -23,24 +24,16 @@ static class LeftFields
         return context.Properties.TryGetValue(Key, out var held) && ((Held)held).Fields.Contains(field);
     }
 
-    /// <summary>Marks the field left and, the first time, tells whoever listens. It travels apart
-    /// from NotifyFieldChanged: a blur is no edit, so it must not light the dirty flag or lift an
-    /// anchored refusal, which both ride that event.</summary>
-    public static bool Add(EditContext context, FieldIdentifier field)
+    public static void Add(EditContext context, FieldIdentifier field)
     {
-        var held = Of(context);
-
-        return held.Fields.Add(field);
+        Of(context).Fields.Add(field);
     }
 
+    // A blur is no edit: it travels apart from NotifyFieldChanged, which lights the dirty flag
+    // and lifts an anchored refusal.
     public static void Leave(EditContext context, FieldIdentifier field)
     {
-        var held = Of(context);
-
-        if (held.Fields.Add(field))
-        {
-            held.Heard?.Invoke(field);
-        }
+        Of(context).Heard?.Invoke(field);
     }
 
     public static void Listen(EditContext context, Action<FieldIdentifier> heard)

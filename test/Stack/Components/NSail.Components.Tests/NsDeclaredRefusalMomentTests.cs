@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Bunit;
@@ -289,6 +289,21 @@ public sealed class NsDeclaredRefusalMomentTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() => Box(cut, "Name").Blur());
 
         Assert.True(Refuses(cut, "Name"));
+        Assert.False(Refuses(cut, "Cuit"));
+    }
+
+    /// <summary>A box left clean is not armed: retyping it draws nothing until it is left again.</summary>
+    [Fact]
+    public async Task ARetypedBoxThatWasLeftClean_DrawsNoRefusalWhileTyping()
+    {
+        var cut = Mount(new DeclaredRefusalModel { Name = "Ok", Cuit = "30123456789", PointOfSale = 1 });
+
+        await cut.InvokeAsync(() => Box(cut, "Cuit").Blur());
+
+        Assert.False(Refuses(cut, "Cuit"));
+
+        await cut.InvokeAsync(() => Box(cut, "Cuit").Input("3"));
+
         Assert.False(Refuses(cut, "Cuit"));
     }
 }
