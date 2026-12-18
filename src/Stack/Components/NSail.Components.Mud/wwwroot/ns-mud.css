@@ -911,10 +911,9 @@
     /* A card line never sets the width of the card: one unbroken value (a surname, an email, a
        tax id) wraps inside its line, so it cannot push every row's values off a phone. A figure
        or a Whole value keeps its one line in a column, where fitColumns sheds what does not fit;
-       a card has no column to shed from, so there they wrap too. min-width: 0 lets the value
-       side of the flex line shrink below its content. */
+       a card has no column to shed from, so there they wrap too; anywhere also lowers the
+       min-content a flex line reports, so the value side shrinks below its word. */
     .ns-table.mud-sm-table .mud-table-cell {
-        min-width: 0;
         overflow-wrap: anywhere;
         white-space: normal;
     }
@@ -1201,7 +1200,6 @@
         }
 
         .ns-table.mud-sm-table .mud-table-cell {
-            min-width: 0;
             overflow-wrap: anywhere;
             white-space: normal;
         }

@@ -63,7 +63,6 @@ public sealed class NsTextWrapTests : BunitContext, IAsyncLifetime
         Assert.Equal(2, rules.Count);
         Assert.All(rules, body =>
         {
-            Assert.Contains("min-width: 0;", body, StringComparison.Ordinal);
             Assert.Contains("white-space: normal;", body, StringComparison.Ordinal);
         });
     }
