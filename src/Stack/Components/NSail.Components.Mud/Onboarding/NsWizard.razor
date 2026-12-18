@@ -79,7 +79,7 @@
                                       Label="@Strings.Translate("Common.Back")"
                                       Disabled="@(wizard.IsFirst || wizard.IsAdvancing)"
                                       OnClick="Back" />
-                            @if (wizard.CanSkip && !wizard.IsLast)
+                            @if (wizard.CanSkip)
                             {
                                 @* Text beside the filled Next: the way past is there and
                                    quieter than the way on. No chord — Ctrl+Enter is Next's.
