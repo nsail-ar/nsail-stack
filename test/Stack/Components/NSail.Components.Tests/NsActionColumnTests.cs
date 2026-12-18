@@ -534,9 +534,9 @@ public sealed class NsActionColumnTests : BunitContext, IAsyncLifetime
     }
 
     // nsail#2696 — the verb that destroys never sits at the plain gap-1 from its neighbour
-    // (Catálogo, Users, Medidas measured at 4px). Read off NsIcons.Delete, not a flag a
-    // contributor sets, so a row that already calls GetAction(Delete, row, NsIcons.Delete)
-    // gets it with nothing changed at the call site.
+    // (Catálogo, Users, Medidas measured at 4px). Read off NsIcons.Delete, so a row that already
+    // calls GetAction(Delete, row, NsIcons.Delete) gets it with nothing changed at the call site,
+    // and off As = NsAs.Danger for an act no glyph names.
 
     [Fact]
     public void TheVerbThatDestroysStandsApartFromItsNeighbour()
@@ -580,8 +580,8 @@ public sealed class NsActionColumnTests : BunitContext, IAsyncLifetime
         Assert.True(destructive.ParentElement!.Children.Length > 1);
     }
 
-    // An ordinary verb — edit, the ficha, a contributed command — never earns the separation,
-    // whatever glyph it carries, so the rule stays Delete's alone.
+    // An ordinary verb — edit, the ficha, a contributed command — never earns the separation:
+    // only the Delete glyph or the Danger intention does.
     [Fact]
     public void AnOrdinaryVerbNeverCarriesTheSeparation()
     {

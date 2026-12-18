@@ -105,7 +105,7 @@
             var classes = Selected == true ? "ns-menu-item ns-menu-item-selected" : "ns-menu-item";
 
             return Destructive.Is(Action) && !Action.Disabled && !Action.Running
-                ? $"{classes} ns-menu-item-destructive ns-status-error"
+                ? $"{classes} ns-menu-item-destructive {NsSeverityMapper.ToStatusClass(NsSeverity.Error)}"
                 : classes;
         }
     }

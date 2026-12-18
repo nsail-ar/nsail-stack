@@ -993,7 +993,8 @@ the action column that names itself by silence: [ui/hosts.md](ui/hosts.md).
   (`NsStatusText`/`NsStatusDot`, [ui/styling.md](ui/styling.md)). **A row's VERB may carry the
   same tone** where the cell has no room for a word — `ActionItem.Severity`, the state the act
   is about — still that one vocabulary, never an `As`: an act is `Danger` because it destroys
-  something ([ui/actions.md](ui/actions.md)).
+  something, and that buys the strip its separation and the ⋮ row its error ink, never a state's
+  tone ([ui/actions.md](ui/actions.md), *The verb that destroys*).
 - **A cell holds one word, a figure or a chip.** Anything longer — a note, a result, a warning, a
   log — is a disclosure: a whisper (`NsTooltip`, `NsChip Tooltip`) for a short detail, and
   `NsHelp` for a paragraph, which opens on a tap as well as a hover. Of the whispers only

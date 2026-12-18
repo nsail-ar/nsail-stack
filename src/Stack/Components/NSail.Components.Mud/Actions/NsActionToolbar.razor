@@ -322,8 +322,9 @@
         };
     }
 
-    // The item's intention is read only where the host asked for buttons: on the icon row and
-    // on a worded flat row every act is the flat rung, whatever its contributor named.
+    // The item's intention picks the fill only where the host asked for buttons: on the icon row
+    // and on a worded flat row every act is the flat rung, whatever its contributor named. Danger
+    // still marks the act destructive everywhere (Destructive.Is).
     NsAs GetAs(ActionItem item)
     {
         return Buttons ? item.As : NsAs.Inline;
