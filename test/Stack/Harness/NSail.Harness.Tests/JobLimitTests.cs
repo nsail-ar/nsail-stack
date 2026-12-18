@@ -18,6 +18,8 @@ using NSail.Harness.Locks;
 using NSail.Harness.Planning;
 using NSail.Harness.Watching;
 using NSail.Harness.Workers;
+using NSail.Telemetry;
+using OpenTelemetry.Logs;
 
 namespace NSail.Harness.Tests;
 
@@ -38,6 +40,7 @@ public sealed class JobLimitTests : IDisposable
     readonly DevJobRunTests.Lines _logs = new();
     readonly Lifetime _lifetime = new();
     readonly HarnessLoop _loop;
+    readonly JobContext _context;
 
     public JobLimitTests()
     {
@@ -45,7 +48,7 @@ public sealed class JobLimitTests : IDisposable
         var options = new HarnessOptions { Machine = "box", Repositories = [new RepositoryOptions { Name = "acme/app" }, new RepositoryOptions { Name = "acme/framework", Label = "area:stack", Gated = true }] };
         var workspace = new Workspace(Path.Combine(_root, "ws"), "https://example.com/acme/app.git", null, 1, "Gru", "gru@example.com");
         var repo = new DevJobRunTests.FileRepository("unused");
-        var jobs = new JobContext(_board, new RepositorySet([(repo, options.Repositories[0]), (new Framework(), options.Repositories[1])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+        var jobs = _context = new JobContext(_board, new RepositorySet([(repo, options.Repositories[0]), (new Framework(), options.Repositories[1])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         _loop = new HarnessLoop(null!, _board, _locks, workspace,
             _history, new JobStats(null), jobs, new BuildLeases(1), null!, Options.Create(options), _lifetime, _metrics,
             new WatchState(null), new HarnessState(Path.Combine(_root, "state")), new Logger<HarnessLoop>(_logs));
@@ -351,6 +354,199 @@ public sealed class JobLimitTests : IDisposable
         await End(new InvalidOperationException("boom"), new WorkItem(WorkKind.Dev, 7, null, "rest", "rest", Worker: "dev"));
 
         Assert.Contains(Labels.Stalled, _board.Cards[7].Labels);
+    }
+
+    // GitHub's answers to a read, the same to every call; each call is counted.
+    sealed class GitHubAnswers(HttpStatusCode status, string body, params (string Name, string Value)[] headers) : HttpMessageHandler
+    {
+        public int Sent { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Sent++;
+            var response = new HttpResponseMessage(status) { RequestMessage = request, Content = new StringContent(body) };
+            foreach (var (name, value) in headers) response.Headers.Add(name, value);
+            return Task.FromResult(response);
+        }
+    }
+
+    // The story's stage read through GitHub's board, as a Develop job's first reads are.
+    GitHubAnswers StageAnswers(HttpStatusCode status, string body, params (string, string)[] headers)
+    {
+        var answers = new GitHubAnswers(status, body, headers);
+        var gh = new GitHubClient(new HttpClient(answers) { BaseAddress = new Uri("https://api.github.com/") }) { Delay = (_, _) => Task.CompletedTask };
+        var board = new GitHubBoard(gh, "acme/app", new GitHubBoardOptions { Repository = "acme/app", Project = 1 });
+        _board.StageRead = board.StageOf;
+        return answers;
+    }
+
+    Task<JobRecord> Develop()
+    {
+        return Sail(new DevJob(Dev(), _context, _history));
+    }
+
+    const string RateLimited = """{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded for user ID 1."}]}""";
+
+    const string SecondaryLimit = """{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}""";
+
+    // What four Develop jobs on one machine read in the same second: GitHub's limit on the token, in a 200.
+    [Fact]
+    public async Task ADevelopWhoseStageReadGitHubLimitsInA200EndsOnTheProvider()
+    {
+        using var jobs = new Jobs();
+        var answers = StageAnswers(HttpStatusCode.OK, RateLimited);
+        var before = DateTimeOffset.UtcNow;
+
+        var first = await Develop();
+        _board.Cards[Story].Labels.Add(Labels.Claimed);
+        await Develop();
+
+        Assert.Equal(HarnessLoop.ProviderResult, first.Result);
+        Assert.Equal("rate limited — GraphQL, retry in 1m", first.Outcome);
+        Assert.Empty(_board.Cards[Story].Comments);
+        Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
+        Assert.Equal(Stages.Ready, _board.Cards[Story].Stage);
+        Assert.True(_loop.BackedOff(Dev()));
+        Assert.InRange(HarnessLoop.HeldFor(_loop.LimitedUntil, before)!.Value, HarnessLoop.MinLimitBackoff, HarnessLoop.MinLimitBackoff + TimeSpan.FromSeconds(30));
+        Assert.Contains(_logs.Written, l => l.Level == LogLevel.Warning && l.Text.Contains("ended on the provider"));
+        Assert.DoesNotContain(_logs.Written, l => l.Level == LogLevel.Error);
+        Assert.Equal(new[] { "provider", "provider" }, jobs.Outcomes);
+        Assert.Equal(2, answers.Sent);
+    }
+
+    public static TheoryData<HttpStatusCode, string, string, bool> ProviderAnswers => new()
+    {
+        { HttpStatusCode.OK, RateLimited, "rate limited — GraphQL, retry in 1m", true },
+        { HttpStatusCode.OK, """{"data":null,"errors":[{"type":"INTERNAL","message":"Something went wrong."}]}""", "provider failed — GraphQL", false },
+        { HttpStatusCode.OK, """{"data":null,"errors":[{"type":"SERVICE_UNAVAILABLE","message":"Unavailable."}]}""", "provider failed — GraphQL", false },
+        { HttpStatusCode.OK, """{"data":null,"errors":[{"type":"TIMEOUT","message":"Took too long."}]}""", "provider failed — GraphQL", false },
+        { HttpStatusCode.Forbidden, SecondaryLimit, "rate limited — 403 POST /graphql, retry in 1m", true },
+        { HttpStatusCode.TooManyRequests, "{}", "rate limited — 429 POST /graphql, retry in 1m", true },
+    };
+
+    // GitHub's limit or its own failure, however it answers: nothing said, nothing counted, the story
+    // back to Ready; a limit holds the passes too.
+    [Theory]
+    [MemberData(nameof(ProviderAnswers))]
+    public async Task GitHubsLimitOrFailureEndsTheJobOnTheProvider(HttpStatusCode status, string body, string outcome, bool limited)
+    {
+        StageAnswers(status, body);
+
+        var ended = await Develop();
+
+        Assert.Equal(HarnessLoop.ProviderResult, ended.Result);
+        Assert.Equal(outcome, ended.Outcome);
+        Assert.Equal(0, Broke());
+        Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
+        Assert.Equal(Stages.Ready, _board.Cards[Story].Stage);
+        Assert.True(_loop.BackedOff(Dev()));
+        Assert.Equal(limited, _loop.LimitedUntil is not null);
+        Assert.DoesNotContain(_logs.Written, l => l.Level == LogLevel.Error);
+    }
+
+    // A limit with no calls left is held until GitHub's reset.
+    [Fact]
+    public async Task ALimitInA200WithNoCallsLeftHoldsUntilTheReset()
+    {
+        var reset = DateTimeOffset.UtcNow.AddMinutes(5);
+        StageAnswers(HttpStatusCode.OK, RateLimited, ("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", reset.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        var before = DateTimeOffset.UtcNow;
+
+        var ended = await Develop();
+
+        Assert.Equal("rate limited — GraphQL, retry in 5m", ended.Outcome);
+        Assert.InRange(HarnessLoop.HeldFor(_loop.LimitedUntil, before)!.Value, TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5.5));
+    }
+
+    public static TheoryData<HttpStatusCode, string> Answers403AndErrors => new()
+    {
+        { HttpStatusCode.OK, """{"errors":[{"type":"NOT_FOUND","message":"Could not resolve to an Issue."}]}""" },
+        { HttpStatusCode.OK, """{"errors":[{"type":"FORBIDDEN","message":"Resource not accessible."}]}""" },
+        { HttpStatusCode.OK, """{"errors":[{"type":"INSUFFICIENT_SCOPES","message":"Needs read:project."}]}""" },
+        { HttpStatusCode.OK, """{"errors":[{"type":"UNPROCESSABLE","message":"No."}]}""" },
+        { HttpStatusCode.OK, """{"errors":[{"message":"No type."}]}""" },
+        { HttpStatusCode.OK, """{"errors":[{"type":"SOMETHING_NEW","message":"Unread."}]}""" },
+        { HttpStatusCode.Forbidden, """{"message":"Resource not accessible by integration"}""" },
+    };
+
+    // Any other GraphQL errors answer, and a 403 that is no limit, is the story's: said, and the second stalls.
+    [Theory]
+    [MemberData(nameof(Answers403AndErrors))]
+    public async Task AnyOtherGitHubAnswerStillBreaksAndTheSecondInARowStalls(HttpStatusCode status, string body)
+    {
+        StageAnswers(status, body);
+
+        var first = await Develop();
+
+        Assert.Equal("broke", first.Result);
+        Assert.Equal(1, Broke());
+        Assert.Contains(_logs.Written, l => l.Level == LogLevel.Error && l.Text.EndsWith(" failed", StringComparison.Ordinal));
+
+        _board.Cards[Story].Labels.Add(Labels.Claimed);
+        await Develop();
+
+        Assert.Equal(2, Broke());
+        Assert.Contains(Labels.Stalled, _board.Cards[Story].Labels);
+    }
+
+    // A break the provider answered carries its status, the calls left and what a 2xx named beside the
+    // template, as a failed pass's record does; GitHub's text never reaches the store.
+    [Theory]
+    [InlineData(HttpStatusCode.OK, """{"errors":[{"type":"NOT_FOUND","message":"Could not resolve to an Issue with the number of 5."}]}""", null, "Could not resolve")]
+    [InlineData(HttpStatusCode.Forbidden, """{"message":"Resource not accessible by integration"}""", "4321", "Resource not accessible")]
+    public async Task ABreakTheProviderAnsweredCarriesItsAnswerBesideTheTemplate(HttpStatusCode status, string body, string? remaining, string githubs)
+    {
+        var answers = new GitHubAnswers(status, body, remaining is null ? [] : [("x-ratelimit-remaining", remaining)]);
+        var gh = new GitHubClient(new HttpClient(answers) { BaseAddress = new Uri("https://api.github.com/") }) { Delay = (_, _) => Task.CompletedTask };
+        var e = await Assert.ThrowsAsync<GitHubException>(() => new GitHubBoard(gh, "acme/app", new GitHubBoardOptions { Repository = "acme/app", Project = 1 }).StageOf(Story));
+        var records = new Records();
+        using (var factory = LoggerFactory.Create(logging => logging.AddOpenTelemetry(telemetry =>
+        {
+            telemetry.AddProcessor(new LogScrubber());
+            telemetry.AddProcessor(records);
+        })))
+        {
+            HarnessLoop.LogBreak(factory.CreateLogger<HarnessLoop>(), e, Dev());
+        }
+
+        var record = Assert.Single(records.Seen);
+        Assert.Equal(HarnessLoop.BrokeTemplate, record.Body);
+        Assert.Equal(LogLevel.Error, record.Level);
+        Assert.Equal((int)status, record.Tag("ProviderStatus"));
+        Assert.Equal(remaining is null ? null : long.Parse(remaining, System.Globalization.CultureInfo.InvariantCulture), record.Tag("RateLimitRemaining"));
+        Assert.Equal(typeof(GitHubException).FullName, record.Tag("exception.type"));
+        if (status == HttpStatusCode.OK)
+        {
+            Assert.Equal(GraphQlFailure.Errors, record.Tag(nameof(GraphQlFailure)));
+            Assert.Equal(GraphQlErrorType.NOT_FOUND, record.Tag(nameof(GraphQlErrorType)));
+            Assert.Equal(GraphQlMessage.Unrecognized, record.Tag(nameof(GraphQlMessage)));
+        }
+        else
+        {
+            Assert.Null(record.Tag(nameof(GraphQlFailure)));
+        }
+        Assert.DoesNotContain(githubs, record.Flattened, StringComparison.Ordinal);
+    }
+
+    // LogRecord instances are pooled: what a test keeps is what it read on the way out.
+    sealed record Seen(string? Body, LogLevel Level, IReadOnlyList<KeyValuePair<string, object?>> Attributes, string Flattened)
+    {
+        public object? Tag(string key)
+        {
+            return Attributes.FirstOrDefault(a => a.Key == key).Value;
+        }
+    }
+
+    sealed class Records : OpenTelemetry.BaseProcessor<OpenTelemetry.Logs.LogRecord>
+    {
+        public List<Seen> Seen { get; } = [];
+
+        public override void OnEnd(OpenTelemetry.Logs.LogRecord data)
+        {
+            var attributes = (data.Attributes ?? []).ToList();
+            var flattened = string.Join('|', attributes.Select(a => $"{a.Key}={a.Value}").Append(data.Body).Append(data.FormattedMessage));
+            Seen.Add(new Seen(data.Body, data.LogLevel, attributes, flattened));
+        }
     }
 
     static WorkspaceFault Fetch()

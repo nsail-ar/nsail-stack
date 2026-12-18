@@ -345,7 +345,8 @@ the files it leaves.
     else `Unrecognized`): enums, as none of GitHub's text reaches the store. A GitHub call refused for
     its rate limit (a 403 or 429 naming `Retry-After`, or `x-ratelimit-reset` with no calls left) waits
     that out once, when it is at most a minute away, and is sent again; the limit is shared by every job and lane on the token, so a second refusal, one that names
-    no wait or a farther one, throws. A call answered 401, a write or a mutation too, is sent once more after a
+    no wait or a farther one, throws. A 429, or a 403 whose body names GitHub's secondary rate limit, that names no
+    wait is thrown at once as a limit with none named. A call answered 401, a write or a mutation too, is sent once more after a
     second: GitHub answers "Bad credentials", now and then, to the token it serves the calls around it with,
     and refuses an unauthenticated request before acting on it. A second 401 throws, its message naming
     where the token was resolved from (`GitHub:Token`, `GitHub:TokenFile` and its path, `GH_TOKEN`, the `gh`
@@ -353,7 +354,9 @@ the files it leaves.
     query answered 2xx with a body that is not a GraphQL answer (empty, not a JSON object, or `errors` that
     are not a list of objects with a `message`) or with `errors` whose first message is one of GitHub's for a
     query it cut on time (its 502 in a 200), or a read whose connection is lost before its answer
-    arrives whole; one still failing throws with its status, any other `errors` answer throws at once. A read
+    arrives whole; one still failing throws with its status, any other `errors` answer throws at once: a first
+    `type` of `RATE_LIMITED` as a limit (the reset's wait with no calls left, else none named), `INTERNAL`,
+    `SERVICE_UNAVAILABLE` or `TIMEOUT` as the provider's own failure (`ProviderException.Unavailable`), as a 5xx. A read
     nothing answers within the client's timeout is sent once more, at once, as each send costs the whole
     timeout. A connection attempt that does not open within the handler's connect timeout (`GitHubClient.Handler`,
     well inside the client's) fails its call as such a timeout and is abandoned, so the resend opens a
@@ -378,15 +381,17 @@ the files it leaves.
     failed listing, or a failed read of any holder in it, skips that whole sweep for the pass with the same
     Warning naming the sweep instead of a lock. Unlike the chores and the start, which drop what failed with a
     Warning whatever the cause, a limit in the sweep still fails the pass, under `Locks`. A job that ends on
-    the provider's limit (a `ProviderException` with its `RetryAfter`), on a 5xx or on a timed-out or
-    lost call is not a break: nothing
+    the provider's limit (a `ProviderException` with its `RetryAfter`, one that named none held for
+    `MinLimitBackoff`), on a 5xx or its like in a 2xx (`Unavailable`), or on a timed-out or lost call is not a break: nothing
     is said on its story and nothing counts toward `stalled`; its lock label and lock come off and a Dev
     with no PR goes back to Ready, as a break's do. A limit holds the item for the same wait as the
     passes; a 5xx, a timeout or a lost connection backs the item off as a break. Its run's result is `provider` (`/jobs`,
     the pill, `harness.jobs{outcome=provider}`), its outcome `rate limited — <call>, retry in <wait>`,
     `provider failed — <status> <call>`, `provider failed — timed out <call>` or
     `provider failed — connection lost <call>`. A bare 403 or a 404 is
-    an answer, and breaks. A review or an analysis whose seat left no verdict, or a builder's round whose seat left
+    an answer, and breaks. A break logs `{Item} failed`; one a provider answered carries beside the template,
+    as a failed pass's record does, `ProviderStatus`, `RateLimitRemaining` and a failed 2xx's `GraphQlFailure`,
+    `GraphQlErrorType` and `GraphQlMessage`, never the provider's text. A review or an analysis whose seat left no verdict, or a builder's round whose seat left
     no ending file, because its agent's API
     failed it (a 5xx) or never answered it (the stream's result ended on `api_error` with no status) ends on the
     provider too (`AgentApiException`, outcome `provider failed — the agent's API answered <status>` or

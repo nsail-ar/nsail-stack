@@ -1270,15 +1270,15 @@ public sealed class HarnessLoop(
     }
 
     // How long an item whose job ended on the provider waits, or null when the ending is a break: a
-    // limit announced with its wait (GitHubClient.LimitWait), held as a limited pass is, or a 5xx, a
-    // call nothing answered in time or one whose connection was lost, or a seat its agent's API ended,
-    // the provider's own failure, as long as a break. A bare 403 or a 404 is an answer.
+    // limit, with its wait or none named (GitHubClient.Limit), held as a limited pass is, or a 5xx or its
+    // like in a 2xx, a call nothing answered in time or one whose connection was lost, or a seat its
+    // agent's API ended, the provider's own failure, as long as a break. A bare 403 or a 404 is an answer.
     internal static TimeSpan? ProviderWait(Exception e)
     {
         return e switch
         {
             ProviderException { RetryAfter: { } after } => LimitHold(after),
-            ProviderException { Status: >= 500 } or ProviderTimeoutException or ProviderTransportException or AgentApiException => Backoff,
+            ProviderException { Status: >= 500 } or ProviderException { Unavailable: true } or ProviderTimeoutException or ProviderTransportException or AgentApiException => Backoff,
             _ => null,
         };
     }
@@ -1287,9 +1287,10 @@ public sealed class HarnessLoop(
     internal static string ProviderOutcome(ProviderException e)
     {
         var call = e.Message.Split(": ", 2)[0];
-        return e.RetryAfter is { } after
-            ? $"rate limited — {call}, retry in {(after.TotalMinutes >= 1 ? $"{Math.Ceiling(after.TotalMinutes):F0}m" : $"{Math.Ceiling(after.TotalSeconds):F0}s")}"
-            : $"provider failed — {call}";
+        if (e.RetryAfter is not { } asked) return $"provider failed — {call}";
+        // A limit that named no wait is held for the floor, and says so.
+        var after = asked < MinLimitBackoff ? MinLimitBackoff : asked;
+        return $"rate limited — {call}, retry in {Math.Ceiling(after.TotalMinutes):F0}m";
     }
 
     // A failed read starts nothing: a half board reads as an empty queue. A failure with no status (a
@@ -1315,6 +1316,28 @@ public sealed class HarnessLoop(
             line = line.Replace($"{{{key}}}", string.IsNullOrEmpty(text) ? "(null)" : text, StringComparison.Ordinal);
         }
         return line;
+    }
+
+    internal const string BrokeTemplate = "{Item} failed";
+
+    // A job's break: what a provider answered rides its record as a failed pass's does, beside the
+    // template, which the watch groups by and which stays as it is.
+    internal static void LogBreak(ILogger log, Exception e, WorkItem item)
+    {
+        if (e is not ProviderException { Status: { } status } provider)
+        {
+            log.LogError(e, BrokeTemplate, item);
+            return;
+        }
+        KeyValuePair<string, object?>[] values =
+        [
+            new("Item", item),
+            new("ProviderStatus", status),
+            new("RateLimitRemaining", provider.RateLimitRemaining),
+            .. provider.Answered.Select(a => new KeyValuePair<string, object?>(a.Key, a.Value)),
+            new("{OriginalFormat}", BrokeTemplate),
+        ];
+        log.Log(LogLevel.Error, default, values, e, (_, _) => $"{item} failed");
     }
 
     internal static Pass Failed(ILogger log, HarnessMetrics metrics, Exception e, PassCall call, DateTimeOffset started)
@@ -1712,7 +1735,7 @@ public sealed class HarnessLoop(
             outcome = $"failed: {e.Message}";
             // A job that broke is not sent again on the next pass: it would break the same way, every pass.
             _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
-            log.LogError(e, "{Item} failed", running.Item);
+            LogBreak(log, e, running.Item);
             if (story is { } n)
             {
                 await LockLabelOff(running.Item, n);
