@@ -27,8 +27,9 @@ route — **no dynamic form engine, no settings shell**. Abstraction in `NSail.S
   that moved since is refused. A read that found no row answers `StoredSettings.NoRow`, and
   that save is refused once a row exists, so two forms over a never-saved setting cannot
   silently overwrite each other; `StoredSettings.Unconditional` (0) is the write of a
-  background writer, never a form's. A store applies `StoredSettings.Admits`. The abstraction TryAdds a null implementation so apps without the kit still
-  run.
+  background writer, never a form's. A store over a `DbContext` gets the rule from
+  `ExpectVersion`; any other store applies `StoredSettings.Admits`. The abstraction TryAdds a
+  null implementation so apps without the kit still run.
 - **Contribution**: each module implements `ISettingsContributor` returning nestable
   `SettingsItem`s (`Group`/`GroupIcon`/`Weight`) whose `PageType` names a concrete page.
   `SettingsMenu` — an `INavMenuContributor` — folds them into the nav's *Settings* group

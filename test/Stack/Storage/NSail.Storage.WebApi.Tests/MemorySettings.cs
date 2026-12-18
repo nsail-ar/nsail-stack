@@ -15,8 +15,9 @@ sealed class MemorySettings : SettingsManager
 {
     readonly Dictionary<Type, (string Json, uint Version)> _rows = [];
 
-    // A real store mints neither version StoredSettings reserves.
-    uint _minted = StoredSettings.NoRow;
+    // Postgres' first normal transaction id, so the fake mints what a real store does and never
+    // a version StoredSettings reserves.
+    uint _minted = 2;
 
     public override Task<StoredSettings<T>> Read<T>(CancellationToken cancellationToken = default)
     {
