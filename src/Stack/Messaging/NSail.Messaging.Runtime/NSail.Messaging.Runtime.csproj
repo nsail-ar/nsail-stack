@@ -25,6 +25,7 @@
 		<ProjectReference Include="..\..\Types\NSail.BclExtensions\NSail.BclExtensions.csproj" />
 		<ProjectReference Include="..\..\Types\NSail.Types\NSail.Types.csproj" />
 		<ProjectReference Include="..\NSail.Messaging\NSail.Messaging.csproj" />
+		<ProjectReference Include="..\NSail.Messaging.Annotations\NSail.Messaging.Annotations.csproj" />
 	</ItemGroup>
 
 </Project>

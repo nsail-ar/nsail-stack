@@ -22,7 +22,8 @@ namespace NSail.Messaging.Runtime.UnitOfWork;
 // Mediator.SendApart — a send that is an operation of its own, for a batch whose items are
 // independent operations: it starts with no ambient on its flow, so it opens a scope and a
 // transaction of its own and commits where it returns. Everything else on the flow (session,
-// tenant, grant) still reaches it.
+// tenant, grant) still reaches it. A message may say one thing: [OutsideUnitOfWork], which runs
+// its outermost send the way Outside below does.
 static class AmbientUnitOfWork
 {
     static readonly AsyncLocal<Unit?> Current = new();
@@ -127,6 +128,52 @@ static class AmbientUnitOfWork
 
             return result;
         }
+    }
+
+    // A send of an [OutsideUnitOfWork] message that no operation is carrying: a scope with no
+    // unit begun, so its DbContext opens a connection per command and gives it back, and a
+    // handler flow with no ambient, so each send it makes opens, and commits, an operation of its
+    // own. Nothing to retry: no store began. Its AfterCommit has no commit to wait on, so the
+    // handler's return stands in for one.
+    public static Task Outside(
+        IServiceScopeFactory scopeFactory,
+        string messageType,
+        Func<IServiceProvider, CancellationToken, Task> handle,
+        CancellationToken cancellationToken)
+    {
+        return Outside<object?>(
+            scopeFactory,
+            messageType,
+            async (services, token) =>
+            {
+                await handle(services, token).ConfigureAwait(false);
+                return null;
+            },
+            cancellationToken);
+    }
+
+    public static async Task<TResult> Outside<TResult>(
+        IServiceScopeFactory scopeFactory,
+        string messageType,
+        Func<IServiceProvider, CancellationToken, Task<TResult>> handle,
+        CancellationToken cancellationToken)
+    {
+        if (Current.Value is { } ambient)
+        {
+            return await Join(ambient, messageType, handle, cancellationToken).ConfigureAwait(false);
+        }
+
+        await using var scope = scopeFactory.CreateAsyncScope();
+
+        var afterCommit = scope.ServiceProvider.GetRequiredService<AfterCommit>();
+
+        afterCommit.Open();
+
+        var result = await Invoke(null, 0, () => handle(scope.ServiceProvider, cancellationToken)).ConfigureAwait(false);
+
+        await afterCommit.Drain().ConfigureAwait(false);
+
+        return result;
     }
 
     internal static bool TryWatchCommit(Action<Exception?> settle)

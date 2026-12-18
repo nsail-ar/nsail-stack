@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.ComponentModel.DataAnnotations;
 using Microsoft.Extensions.DependencyInjection;
+using NSail.Messaging.Annotations;
 using NSail.Messaging.Runtime.Context;
 using NSail.Messaging.Runtime.Pipelines;
 using NSail.Messaging.Runtime.Sending;
 using NSail.Messaging.Runtime.UnitOfWork;
+using NSail.Messaging.Runtime.Validation;
 using NSail.Problems;
 
 namespace NSail.Messaging.Runtime.Tests;
@@ -420,6 +423,136 @@ public sealed class AmbientUnitOfWorkTests
         Assert.Equal(log.Scopes[0], log.Scopes[3]);
     }
 
+    // A message that waits on another system opts out of the unit: it begins nothing, and each
+    // send its handler makes is an operation of its own that stands whatever the handler does
+    // afterwards.
+    [Fact]
+    public async Task An_outside_send_begins_no_unit_and_each_send_it_makes_commits_where_it_returns()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+        var ledger = services.GetRequiredService<Ledger>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await Assert.ThrowsAsync<BusinessException>(
+                () => scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Asking { Tool = new Watched(), FailAfter = true }));
+        }
+
+        Assert.Equal(["begin", "commit", "after the tool"], log.Steps);
+        Assert.Equal(["asked", "interceptor", "handler"], ledger.Entries);
+        Assert.Equal(2, log.Scopes.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task An_outside_sends_tool_reads_the_headers_it_was_sent_with()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Mediator>().Send(
+                new Asking { Tool = new Heard(), Headers = new Dictionary<string, string> { ["Correlation"] = "turn-2" } });
+        }
+
+        Assert.Contains("heard turn-2", log.Steps);
+    }
+
+    // No ambient to fork: two tools started at once are two operations, as two sends apart are.
+    [Fact]
+    public async Task Two_sends_started_in_parallel_from_an_outside_handler_are_two_operations()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Asking { Tool = new Inner(), Parallel = true });
+        }
+
+        Assert.Equal(["after the tool", "begin", "begin", "commit", "commit"], log.Steps.Order(StringComparer.Ordinal));
+        Assert.Equal(3, log.Scopes.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task An_outside_send_is_refused_by_its_interceptor_before_its_handler_runs()
+    {
+        var services = Build();
+
+        var ledger = services.GetRequiredService<Ledger>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await Assert.ThrowsAsync<BusinessException>(
+                () => scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Asking { Tool = new Inner(), Gate = "refuse" }));
+        }
+
+        Assert.Empty(ledger.Entries);
+    }
+
+    [Fact]
+    public async Task An_outside_send_is_refused_by_its_rules_before_its_handler_runs()
+    {
+        var services = Build();
+
+        var ledger = services.GetRequiredService<Ledger>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var mediator = scope.ServiceProvider.GetRequiredService<Mediator>();
+
+            await Assert.ThrowsAsync<BusinessException>(() => mediator.Send(new Asking { Tool = new Inner(), Rule = "refuse" }));
+            await Assert.ThrowsAsync<BusinessException>(() => mediator.Send(new Asking { Tool = new Inner(), Turns = 99 }));
+        }
+
+        Assert.Equal(["gate", "gate"], ledger.Entries);
+    }
+
+    // With no commit to wait on, the handler's return stands in for one, and a handler that
+    // throws drains nothing.
+    [Fact]
+    public async Task An_outside_handlers_registration_runs_when_it_returns_and_never_when_it_throws()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var mediator = scope.ServiceProvider.GetRequiredService<Mediator>();
+
+            await mediator.Send(new Asking { Tool = new Inner(), Notice = true });
+            await Assert.ThrowsAsync<BusinessException>(() => mediator.Send(new Asking { Tool = new Inner(), Notice = true, FailAfter = true }));
+        }
+
+        Assert.Equal(["begin", "commit", "after the tool", "asked noticed", "begin", "commit", "after the tool"], log.Steps);
+    }
+
+    // Its caller already holds a transaction, so running apart would only tear the caller's
+    // operation: sent from inside one, it joins.
+    [Fact]
+    public async Task An_outside_send_made_inside_an_operation_joins_it()
+    {
+        var services = Build();
+
+        var log = services.GetRequiredService<Log>();
+        var ledger = services.GetRequiredService<Ledger>();
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await Assert.ThrowsAsync<BusinessException>(
+                () => scope.ServiceProvider.GetRequiredService<Mediator>().Send(new Consulting()));
+        }
+
+        Assert.Equal(["begin", "after the tool", "rollback"], log.Steps);
+        Assert.Empty(ledger.Entries);
+        Assert.Single(log.Scopes.Distinct());
+    }
+
     // A store's transient failure while the unit begins (a session a restart ended) runs the
     // operation again on a fresh scope: nothing of the caller's had run, and only the attempt
     // that commits stands.
@@ -529,6 +662,8 @@ public sealed class AmbientUnitOfWorkTests
         services.AddScoped<ISender<Batch>, InProcessSender<Batch>>();
         services.AddScoped<ISender<Heard>, InProcessSender<Heard>>();
         services.AddScoped<ISender<Flaky>, InProcessSender<Flaky>>();
+        services.AddScoped<ISender<Asking>, InProcessSender<Asking>>();
+        services.AddScoped<ISender<Consulting>, InProcessSender<Consulting>>();
 
         services.AddScoped<IHandler<Outer>, OuterHandler>();
         services.AddScoped<IHandler<Inner>, InnerHandler>();
@@ -542,10 +677,14 @@ public sealed class AmbientUnitOfWorkTests
         services.AddScoped<IHandler<Batch>, BatchHandler>();
         services.AddScoped<IHandler<Heard>, HeardHandler>();
         services.AddScoped<IHandler<Flaky>, FlakyHandler>();
+        services.AddScoped<IHandler<Asking>, AskingHandler>();
+        services.AddScoped<IHandler<Consulting>, ConsultingHandler>();
 
         services.AddScoped<IInterceptor<Watched>, WatchingInterceptor>();
         services.AddScoped<IInterceptor<Counted, int>, CountingInterceptor>();
         services.AddScoped<IInterceptor<Remote>, RemoteInterceptor>();
+        services.AddScoped<IInterceptor<Asking>, AskingGate>();
+        services.AddScoped<IValidator<Asking>, AskingRule>();
 
         return services.BuildServiceProvider();
     }
@@ -586,6 +725,30 @@ public sealed class AmbientUnitOfWorkTests
     }
 
     sealed record Heard : IMessage;
+
+    // A question to another system, answered over turns that each read the application.
+    [OutsideUnitOfWork]
+    sealed record Asking : IMessage
+    {
+        public required IMessage Tool { get; init; }
+
+        public IReadOnlyDictionary<string, string>? Headers { get; init; }
+
+        public bool FailAfter { get; init; }
+
+        public bool Parallel { get; init; }
+
+        public bool Notice { get; init; }
+
+        public string? Gate { get; init; }
+
+        public string? Rule { get; init; }
+
+        [Range(0, 10)]
+        public int Turns { get; init; }
+    }
+
+    sealed record Consulting : IMessage;
 
     sealed record Flaky : IMessage
     {
@@ -974,6 +1137,110 @@ public sealed class AmbientUnitOfWorkTests
 
             if (message.FailAfter)
                 throw new BusinessException(BusinessProblem.RuleViolation("Refused", "The batch says no after its item committed."));
+        }
+    }
+
+    sealed class AskingHandler : IHandler<Asking>
+    {
+        readonly Mediator _mediator;
+        readonly ScopeMarker _marker;
+        readonly Book _book;
+        readonly Log _log;
+        readonly AfterCommit _afterCommit;
+
+        public AskingHandler(Mediator mediator, ScopeMarker marker, Book book, Log log, AfterCommit afterCommit)
+        {
+            _mediator = mediator;
+            _marker = marker;
+            _book = book;
+            _log = log;
+            _afterCommit = afterCommit;
+        }
+
+        public async Task Handle(Asking message, CancellationToken cancellationToken = default)
+        {
+            _log.Add(_marker.Id);
+
+            if (message.Notice)
+            {
+                _afterCommit.Register(() =>
+                {
+                    _log.Step("asked noticed");
+
+                    return Task.CompletedTask;
+                });
+            }
+            else
+            {
+                _book.Write("asked");
+            }
+
+            if (message.Parallel)
+            {
+                await Task.WhenAll(
+                    _mediator.Send(message.Tool, message.Headers, cancellationToken),
+                    _mediator.Send(message.Tool, message.Headers, cancellationToken));
+            }
+            else
+            {
+                await _mediator.Send(message.Tool, message.Headers, cancellationToken);
+            }
+
+            _log.Step("after the tool");
+
+            if (message.FailAfter)
+                throw new BusinessException(BusinessProblem.RuleViolation("Refused", "The question fails after its tool committed."));
+        }
+    }
+
+    sealed class ConsultingHandler : IHandler<Consulting>
+    {
+        readonly Mediator _mediator;
+        readonly ScopeMarker _marker;
+        readonly Log _log;
+
+        public ConsultingHandler(Mediator mediator, ScopeMarker marker, Log log)
+        {
+            _mediator = mediator;
+            _marker = marker;
+            _log = log;
+        }
+
+        public async Task Handle(Consulting message, CancellationToken cancellationToken = default)
+        {
+            _log.Add(_marker.Id);
+
+            await _mediator.Send(new Asking { Tool = new Watched(), FailAfter = true }, cancellationToken);
+        }
+    }
+
+    sealed class AskingGate : IInterceptor<Asking>
+    {
+        readonly Ledger _ledger;
+
+        public AskingGate(Ledger ledger)
+        {
+            _ledger = ledger;
+        }
+
+        public Task Invoke(Asking message, PipelineDelegate<Asking> next, CancellationToken cancellationToken)
+        {
+            if (message.Gate is not null)
+                throw new BusinessException(SecurityProblem.Forbidden(nameof(Asking)));
+
+            if (message.Rule is not null || message.Turns > 10)
+                _ledger.Add("gate");
+
+            return next(message, cancellationToken);
+        }
+    }
+
+    sealed class AskingRule : IValidator<Asking>
+    {
+        public Task<Problem?> Validate(Asking message, CancellationToken cancellationToken)
+        {
+            return Task.FromResult<Problem?>(
+                message.Rule is null ? null : BusinessProblem.RuleViolation("Refused", "The rule refuses the question."));
         }
     }
 

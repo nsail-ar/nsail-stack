@@ -208,7 +208,9 @@ inside the span. Its name is `{Area}.{Feature}.{Object}` — the permissions ren
 interceptors are built from the scope `IAmbientSender.Run` opens, so the span is not the
 transaction. The one exception is the outermost in-process send: its span claims the commit
 watch when it opens (the first span of a unit gets it, so an event the handler publishes never
-does) and stays open until the `COMMIT` settles, which tags a failed commit `failed`. A problem of
+does) and stays open until the `COMMIT` settles, which tags a failed commit `failed`. A message
+marked `[OutsideUnitOfWork]` begins no unit, so its span watches no commit and closes when its
+handler returns. A problem of
 status 500 or more is `failed`, not `refused`; a client abort is `cancelled` and sets no Error
 status. `PublishPipeline` reads the same interceptors, so a publish is a span for free.
 
