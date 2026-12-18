@@ -39,6 +39,8 @@ public sealed class OutsideUnitOfWorkTests : IAsyncLifetime
         services.AddScoped<IHandler<AskOutside>, AskOutsideHandler>();
         services.AddScoped<IHandler<AskInside>, AskInsideHandler>();
         services.AddScoped<IHandler<RecordTurn>, RecordTurnHandler>();
+        services.AddScoped<ISender<SaveOutside>, InProcessSender<SaveOutside>>();
+        services.AddScoped<IHandler<SaveOutside>, SaveOutsideHandler>();
 
         _provider = services.BuildServiceProvider();
 
@@ -121,6 +123,16 @@ public sealed class OutsideUnitOfWorkTests : IAsyncLifetime
         Assert.Equal(["lumina"], vendor.Tenants);
     }
 
+    // Its own save is a commit, and a transaction it opens on its injected context groups the
+    // writes that fall together: one that fails takes its writes with it and nothing before it.
+    [Fact]
+    public async Task An_outside_handlers_save_stands_and_a_transaction_it_opens_falls_whole()
+    {
+        await Assert.ThrowsAsync<BusinessException>(() => Send(new SaveOutside()));
+
+        Assert.Equal(["alone"], await Names());
+    }
+
     async Task Send(IMessage message)
     {
         await using var scope = _provider.CreateAsyncScope();
@@ -170,6 +182,9 @@ public sealed class OutsideUnitOfWorkTests : IAsyncLifetime
     }
 
     sealed record AskInside : IMessage;
+
+    [OutsideUnitOfWork]
+    sealed record SaveOutside : IMessage;
 
     sealed record RecordTurn : IMessage
     {
@@ -255,6 +270,32 @@ public sealed class OutsideUnitOfWorkTests : IAsyncLifetime
             await _db.SaveChangesAsync(cancellationToken);
 
             _vendor.Tenants.Add(AmbientTenant.Current.Slug);
+        }
+    }
+
+    sealed class SaveOutsideHandler : IHandler<SaveOutside>
+    {
+        readonly ItemDbContext _db;
+
+        public SaveOutsideHandler(ItemDbContext db)
+        {
+            _db = db;
+        }
+
+        public async Task Handle(SaveOutside message, CancellationToken cancellationToken = default)
+        {
+            _db.Items.Add(new Item { Id = Guid.NewGuid(), Name = "alone" });
+            await _db.SaveChangesAsync(cancellationToken);
+
+            await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+
+            _db.Items.Add(new Item { Id = Guid.NewGuid(), Name = "together 1" });
+            await _db.SaveChangesAsync(cancellationToken);
+
+            _db.Items.Add(new Item { Id = Guid.NewGuid(), Name = "together 2" });
+            await _db.SaveChangesAsync(cancellationToken);
+
+            throw new BusinessException(BusinessProblem.RuleViolation("Refused", "The pair fails before it commits."));
         }
     }
 
