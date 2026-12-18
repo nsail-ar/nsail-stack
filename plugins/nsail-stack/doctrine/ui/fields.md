@@ -261,7 +261,7 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   whatever the amount is really in.
 - **`NsNumericField` takes no bound and hands the vendor none.** A measure's range is the
   *message's* rule, like a date's, and the declaration already refuses it at both ends — the
-  validator draws the catalog's sentence under the field on the Save, never on the keystroke
+  validator draws the catalog's sentence under the field on the Save or when the box is left, never on the keystroke
   (`PrescriptionRangeAttribute`, Optical; *The required mark is derived, never written* below).
   **Being a `Range` is what lets the bound be READ; only `ICodedValidation` is what makes the
   field SAY the rule** — `RefusalWords` words every attribute from the catalog, so a plain
@@ -383,6 +383,16 @@ all** and the value reaches the model on `onchange`, which for a text input is t
 Nombre typed and Guardar pressed without leaving the box is refused as `Obligatorio` under a
 field visibly holding the text, and the second press saves it (nsail#1937). There is no knob
 for the other answer — a field that commits late cannot be written.
+
+**What commits live is not what is judged live: a field shows its refusal only once the person
+has left it or the form has submitted.** Typing validates nothing out loud — reward early, punish
+late. Leaving a text-shaped box validates it (`LeftFields` on the `EditContext`, read by
+`NsDataAnnotationsValidator`), and a submit validates every field. After a submit every
+field re-validates per keystroke; after a leave only the one it refused does, so the refusal
+lifts the instant the value is right, with no second blur. A box left clean stays quiet when
+retyped. A field that commits a whole value per act (a pick, a tick) has nothing to wait for
+and is judged at once. `Immediate` stays for what reads the value live — a strength bar, a filter, a
+total: only when the refusal is drawn changes.
 
 - **The parameter does not exist, so neither does the mistake.** It was dropped from
   `NsFieldBase` rather than flipped — a knob nobody may set to the wrong value is a rule
@@ -535,21 +545,24 @@ its required fields and leaves the fourth bare.
   field's own client-side required check — which is what keeps the mark and the refusal minted
   together on exactly the types the annotation cannot see; on the derived half the validator
   already refuses, and adding it there would only draw the same word twice.
-- **The first Save raises that own check; from then on it tracks the value.** A form nobody has
-  submitted draws nothing — a create form opens clean though every required field in it is empty,
-  because the refusal belongs to Save and not to the keystroke (intentional-ui.md, *Refusal
-  placement*). Once the form HAS asked, the field follows its own answer without being asked
-  again: a value landing in a refused field takes the message back on the spot, and emptying a
-  field that was answered puts it back, neither waiting for a second Save. The field re-asks its
-  store on the parameter set the binding's write triggers, which is the first moment the new
-  value is visible and the only one that also catches a value a SCREEN wrote into the model behind
-  the field; a seam hung off the pick alone would miss that one. **The declared half keeps the same
-  gate, and its moment is the form's own**: `NsDataAnnotationsValidator` hears every field change —
-  it must, since the dirty flag that lights Guardar rides that event — and revalidates the member
-  only once the form has requested validation once. A box commits on the keystroke (*What the box
-  holds is what the form submits*), so without that gate a CUIT was refused from its first digit,
-  a mailbox until its `@domain` closed and a figure box while it stood empty to be retyped
-  (`NsFieldRequiredLiftTests`, `NsDeclaredRefusalMomentTests`).
+- **The first Save, or a leave that refused, raises that own check; from then on it tracks the value.**
+  A form nobody has submitted draws nothing from a field nobody has left — a create form opens
+  clean though every required field in it is empty, because the refusal belongs to Save or to
+  leaving a box it refuses, and not to the keystroke (intentional-ui.md, *Refusal placement*). Once the
+  form HAS asked, or the field was left and refused, the field follows its own answer without being
+  asked again: a value landing in a refused field takes the message back on the spot, and
+  emptying a field that was answered puts it back, neither waiting for a second Save. The field
+  re-asks its store on the parameter set the binding's write triggers, which is the first moment
+  the new value is visible and the only one that also catches a value a SCREEN wrote into the
+  model behind the field; a seam hung off the pick alone would miss that one. **The declared half
+  keeps the same gate**: `NsDataAnnotationsValidator` hears every field change — it must, since
+  the dirty flag that lights Guardar rides that event — and revalidates the member only once the
+  form has requested validation once or the person has left that field and it was refused. The blur reaches the
+  validator through `LeftFields`, never through a field-changed notification: leaving a box is no
+  edit, so it must not light the dirty flag nor lift an anchored refusal. A box commits on the
+  keystroke (*What the box holds is what the form submits*), so without that gate a CUIT was
+  refused from its first digit, a mailbox until its `@domain` closed and a figure box while it
+  stood empty to be retyped (`NsFieldRequiredLiftTests`, `NsDeclaredRefusalMomentTests`).
 - **`For` names the member for NSail and never reaches the vendor.** It is how a field bound by
   `Value` plus `ValueChanged` — a shared editor's, a row cell's — says what it is bound to, and the
   label, the mark and the refusal's field identifier are derived from it. Handed on to the vendor
@@ -565,7 +578,7 @@ its required fields and leaves the fourth bare.
   every store there, so a refusal left behind by a field "Soy yo" took away, or by the extension
   tab a type swap discarded, holds every later Save and the gate returns mute: a clean, complete
   form and a dead button, which is the worst failure there is (principles.md). The same clear is
-  what lets a field come BACK clean — it owes the form nothing until the next Save, so an orphan
+  what lets a field come BACK clean — it owes the form nothing until the next Save or blur, so an orphan
   message is all it would have had to draw (`NsFieldRefusalLifetimeTests`).
 - **A page that repeats what the model declares is dropping a line, not keeping a belt.** The
   requirement is declared where the refusal lives — on the message — and a rule the handler alone

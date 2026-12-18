@@ -592,6 +592,36 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
         return EditContext.GetValidationMessages(_fieldIdentifier.Value).FirstOrDefault();
     }
 
+    /// <summary>Whether the person types into this field one character at a time, so its
+    /// problem waits for them to leave it. A field that commits a whole value per act (a pick, a
+    /// tick) has nothing to wait for and answers at once.</summary>
+    protected virtual bool TypesBeforeLeaving => false;
+
+    /// <summary>The person left the field: it validates now, and keeps validating as they type.</summary>
+    protected void Left()
+    {
+        if (EditContext is null || _fieldIdentifier is not { } identifier)
+        {
+            return;
+        }
+
+        // Not NotifyFieldChanged: a blur is no edit, and that event lights the dirty flag and
+        // lifts an anchored refusal.
+        LeftFields.Leave(EditContext, identifier);
+
+        // The field's own half answers at the same moment, and tracks the value from here only
+        // when something was refused: a clean blur leaves the box as quiet as it was.
+        if (OwnProblem() is not null || LeftFields.Has(EditContext, identifier))
+        {
+            _asked = true;
+        }
+
+        if (_asked)
+        {
+            NotifyOwnProblemChanged();
+        }
+    }
+
     protected bool HasError()
     {
         return !string.IsNullOrWhiteSpace(GetErrorText());
@@ -741,6 +771,12 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
     {
         if (EditContext is not null && _fieldIdentifier is not null)
         {
+            // The notification below is the validation: a whole-value act has nothing to wait for.
+            if (!TypesBeforeLeaving)
+            {
+                LeftFields.Add(EditContext, _fieldIdentifier.Value);
+            }
+
             EditContext.NotifyFieldChanged(_fieldIdentifier.Value);
         }
     }

@@ -63,6 +63,19 @@ public sealed class NsFormBaselineTests : BunitContext, IAsyncLifetime
         return host.Find("button.tracked-submit").HasAttribute("disabled");
     }
 
+    /// <summary>Leaving a box nobody typed in is no edit: the blur travels to the validator apart
+    /// from the field-changed event the dirty flag rides.</summary>
+    [Fact]
+    public async Task LeavingABoxWithoutTyping_LeavesTheFormClean()
+    {
+        var host = RenderHost();
+
+        await host.InvokeAsync(() => host.Find("input[type=text]").Blur());
+
+        Assert.False(host.Instance.Surface!.HasChanges);
+        Assert.True(SubmitIsDisabled(host));
+    }
+
     /// <summary>SmtpSettingsPage: `_edit = new()` at the field, then OnCreatedAsync awaits the
     /// read and replaces the instance the form already measured. Nobody typed, so nothing is
     /// unsaved.</summary>
