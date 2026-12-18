@@ -137,8 +137,8 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
         if (body.TryGetProperty("errors", out var errors) && errors.GetArrayLength() > 0)
         {
             var first = errors[0];
-            throw new GitHubException(HttpStatusCode.OK, $"GraphQL: {first.GetProperty("message").GetString()}", RateLimitRemaining(response),
-                GraphQlFailures.Limited(first) ? LimitWait(response) ?? TimeSpan.Zero : null)
+            throw new GitHubException(HttpStatusCode.OK, $"GraphQL: {first.GetProperty("message").GetString()}",
+                retryAfter: GraphQlFailures.Limited(first) ? LimitWait(response) ?? TimeSpan.Zero : null)
             {
                 Answered = GraphQlFailures.Errors(first),
                 Unavailable = GraphQlFailures.Unavailable(first),

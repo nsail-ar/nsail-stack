@@ -1322,7 +1322,7 @@ public sealed class HarnessLoop(
 
     // A job's break: what a provider answered rides its record as a failed pass's does, beside the
     // template, which the watch groups by and which stays as it is.
-    static void LogBreak(ILogger log, Exception e, WorkItem item)
+    internal static void LogBreak(ILogger log, Exception e, WorkItem item)
     {
         if (e is not ProviderException { Status: { } status } provider)
         {
