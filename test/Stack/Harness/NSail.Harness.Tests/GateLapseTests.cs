@@ -230,12 +230,39 @@ public sealed class GateLapseTests : IDisposable
     {
         var (job, repo, sha, board) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
         repo.Others[6] = new PullRequest(6, "queued", true, "story/app-6", "a6a6a6a6", false);
-        board.Add(6, title: "queued", stage: Stages.Backlog, labels: [Labels.Blocked]);
+        board.Add(6, title: "queued", stage: Stages.Review, labels: [Labels.Blocked]);
 
         var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
 
         Assert.DoesNotContain("waits for #6", outcome.Summary);
         Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(Stages.Backlog)]
+    [InlineData(Stages.Released)]
+    [InlineData(Stages.Qa)]
+    public async Task AHeadBeforeItWhoseStoryNoGateTakesIsNoWait(string stage)
+    {
+        var (job, repo, sha, board) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
+        repo.Others[6] = new PullRequest(6, "queued", true, "story/app-6", "a6a6a6a6", false);
+        board.Add(6, title: "queued", stage: stage);
+
+        var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.DoesNotContain("waits for #6", outcome.Summary);
+        Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AHeadBeforeItThatNamesNoStoryIsNoWait()
+    {
+        var (job, repo, _, _) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
+        repo.Others[6] = new PullRequest(6, "queued", true, "feature/none", "a6a6a6a6", false);
+
+        var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.DoesNotContain("waits for #6", outcome.Summary);
     }
 
     sealed class Repo(string remote, string sha) : DevJobRunTests.FileRepository(remote)
