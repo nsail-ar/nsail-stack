@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
+using Microsoft.AspNetCore.Components;
 using NSail.Localization;
 using NSail.Dates;
 using NSail.Messaging.Runtime.Validation;
@@ -19,6 +21,17 @@ public partial class NsDateField<TValue>
     // not a date — would go with it. The culture is read through the closure instead, so a
     // language change reaches the same instance.
     readonly DateTextConverter _text;
+
+    /// <summary>The earliest day this field accepts, when another field sets it — a Hasta
+    /// beside its Desde. The calendar starts there and an earlier day is refused under this
+    /// field, so a pair cannot silently invert. Unset is unbounded.</summary>
+    [Parameter]
+    public TValue? NotBefore { get; set; }
+
+    /// <summary>What the bounding field is called, for the refusal's words. Unset names the
+    /// bounding date itself.</summary>
+    [Parameter]
+    public string? NotBeforeLabel { get; set; }
 
     public NsDateField()
     {
@@ -40,6 +53,8 @@ public partial class NsDateField<TValue>
     // handed in (measured, NsCodedRefusalTests), so a row on file with a future date opens
     // showing it instead of silently emptying itself.
     DateTime? MudMaxDate => Declared<NotFutureAttribute>() is null ? null : BusinessDate.Today.ToDateTime(TimeOnly.MinValue);
+
+    DateTime? MudMinDate => ConvertToDateTime(NotBefore);
 
     // The field says what shape it takes before anything is typed — the active culture's own
     // field order and separators, the active language's own letters. A caller's own words
@@ -66,7 +81,23 @@ public partial class NsDateField<TValue>
 
     string? Refusal()
     {
-        return DateText.Refusal(_text.Refused, RegionCulture.For(Language), Strings);
+        var culture = RegionCulture.For(Language);
+
+        return DateText.Refusal(_text.Refused, culture, Strings) ?? BeforeBound(culture);
+    }
+
+    // Read off the optimistic value rather than Value, which a typed date has not reached yet:
+    // the refusal and the submit answer for what the box shows.
+    string? BeforeBound(CultureInfo culture)
+    {
+        if (MudMinDate is not { } bound || MudDate is not { } date || date >= bound)
+        {
+            return null;
+        }
+
+        var than = string.IsNullOrWhiteSpace(NotBeforeLabel) ? DateText.Format(bound, culture) : NotBeforeLabel;
+
+        return Strings.Translate("Problems.NotBefore", new Dictionary<string, string> { ["than"] = than });
     }
 
     // The optimistic value is a bet on the round trip, and it is dropped the moment the bet is
@@ -79,6 +110,9 @@ public partial class NsDateField<TValue>
     protected override void OnParametersSet()
     {
         base.OnParametersSet();
+
+        // The bounding field can move after this one was filled, which is when a pair inverts.
+        NotifyOwnProblemChanged();
 
         if (_hasPending && ConvertToDateTime(Value) != _displaced)
         {

@@ -189,6 +189,13 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   rule it is: money's bound is the **caller's** (a range no annotation can express, said on the
   field), a date's is the **message's**, and a page that wrote it beside the declaration would be
   keeping a second copy of it.
+- **A Desde/Hasta pair bounds itself: the later field takes `NotBefore="@_filter.From"`** (and
+  `NotBeforeLabel` for the words). Its calendar starts at that day and a day before it is refused
+  under the later field — «No puede ser anterior a Desde», `Problems.NotBefore` — through the
+  same own-problem seam as an unreadable date, so the submit holds too. The refusal is
+  re-derived when the earlier field moves, because that is the other way a pair inverts. This is
+  the bound that is **another field's**, which is why it is a parameter where the message's own
+  stays derived. An inverted range read as an empty report is a lie about the data.
 - **A `DateTimeOffset` binds as an instant read on the reader's clock.** Both date fields show the
   day and hour of that instant in the host's local zone (`TimeZoneInfo.Local`, the zone
   `BusinessDate.Today` and the `[NotFuture]` ceiling already use), never the wall clock of the
