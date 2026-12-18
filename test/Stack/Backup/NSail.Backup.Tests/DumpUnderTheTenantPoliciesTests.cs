@@ -20,9 +20,11 @@ public sealed class DumpUnderTheTenantPoliciesTests : IAsyncLifetime
     readonly string _name = "nsail_dump_" + Guid.NewGuid().ToString("N")[..12];
     readonly string _dumpFilePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".dump");
 
+    // The role is granted to its minter because CREATE DATABASE … OWNER needs it, and a minter
+    // that is not a superuser holds only ADMIN on what it creates.
     public async Task InitializeAsync()
     {
-        await AsPostgres($"CREATE ROLE \"{_name}\" LOGIN PASSWORD '{_name}' NOSUPERUSER NOBYPASSRLS NOCREATEDB");
+        await AsPostgres($"CREATE ROLE \"{_name}\" LOGIN PASSWORD '{_name}' NOSUPERUSER NOBYPASSRLS NOCREATEDB; GRANT \"{_name}\" TO CURRENT_USER");
         await AsPostgres($"CREATE DATABASE \"{_name}\" OWNER \"{_name}\"");
 
         await using var connection = new NpgsqlConnection(Install);
@@ -56,7 +58,7 @@ public sealed class DumpUnderTheTenantPoliciesTests : IAsyncLifetime
         Assert.False(File.Exists(_dumpFilePath));
     }
 
-    [Fact]
+    [SuperuserFact]
     public async Task ASuperuserCredentialOnTheSameDatabaseDumpsAWalledInstall()
     {
         var superuser = new NpgsqlConnectionStringBuilder(Server) { Database = _name }.ConnectionString;

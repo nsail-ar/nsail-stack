@@ -4,6 +4,7 @@
 using Npgsql;
 using NSail.Data.Testing;
 using NSail.Sample;
+using NSail.Testing;
 
 namespace NSail.Data.Tests;
 
@@ -55,7 +56,7 @@ public class SampleRoleTests
         Assert.Equal("42501", denied.SqlState);
     }
 
-    [Fact]
+    [SuperuserFact]
     public async Task ARoleThatAlreadyExistsWithPrivilegesIsStrippedOfThem()
     {
         await using var database = new TestDatabase("sample_role_strip", cs => new SampleDbContextFactory().CreateDbContext([$"--Sample:AdminConnectionString={cs}"]));

@@ -57,15 +57,21 @@ public static class SampleRole
 
         var database = new NpgsqlConnectionStringBuilder(admin).Database;
 
+        // Only a superuser may name SUPERUSER, BYPASSRLS or REPLICATION in an ALTER ROLE, even to
+        // clear them, so they are cleared only where set: an admin that is not a superuser runs
+        // this as long as the role carries none of them.
         await Execute(connection, $"""
             DO $$
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{Name}') THEN
                     CREATE ROLE {Name} LOGIN;
                 END IF;
+                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{Name}' AND (rolsuper OR rolbypassrls OR rolreplication)) THEN
+                    ALTER ROLE {Name} NOSUPERUSER NOBYPASSRLS NOREPLICATION;
+                END IF;
             END
             $$;
-            ALTER ROLE {Name} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+            ALTER ROLE {Name} LOGIN NOCREATEDB NOCREATEROLE;
             """, cancellationToken);
 
         await using (var format = new NpgsqlCommand($"SELECT format('ALTER ROLE {Name} PASSWORD %L', @password)", connection))

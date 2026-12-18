@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using NSail.Data;
 using NSail.Data.Testing;
+using NSail.Testing;
 
 namespace NSail.BaseServices.WebApi.Tests;
 
@@ -235,7 +236,7 @@ public sealed class TenantWallStartupTests
     // starts and serves. What that costs is the second assertion, stated as a test rather than
     // left as a sentence — the DDL is there and the wall is not, which is exactly what the suite
     // above is measuring the absence of.
-    [Fact]
+    [SuperuserFact]
     public async Task AnInstallWhoseRoleCanBypassStartsAnywayAndHasNoWall()
     {
         await using var host = await TenancyHost.Start(TenancyMode.SingleDb, bypassable: true);
@@ -272,7 +273,7 @@ public sealed class TenantWallStartupTests
     // is off: the warning, and the gauge beside it because the export seam drops a log record's
     // string attributes and an alert has to name what is off. A refactor that dropped either
     // would leave an install with no wall and nobody who could know.
-    [Fact]
+    [SuperuserFact]
     public async Task AnInstallWhoseRoleCanBypassWarnsAndReportsIt()
     {
         var trail = new WallTrail();
@@ -308,7 +309,7 @@ public sealed class TenantWallStartupTests
         Assert.False(await host.RoleCanBypass());
     }
 
-    [Fact]
+    [SuperuserFact]
     public async Task AnInstallThatRequiresTheWallRefusesToStartWithoutIt()
     {
         var refusal = await Assert.ThrowsAsync<InvalidOperationException>(

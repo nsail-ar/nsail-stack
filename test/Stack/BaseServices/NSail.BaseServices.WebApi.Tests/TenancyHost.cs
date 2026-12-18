@@ -177,18 +177,20 @@ public sealed class TenancyHost : IAsyncDisposable
         };
 
         // The app connects as a role that is NEITHER a superuser NOR BYPASSRLS, because a
-        // forced policy is no wall against either and every other suite in the house connects
-        // as postgres: the behaviour the row policies have is measured here or nowhere. The
+        // forced policy is no wall against either and every other suite in the house may connect
+        // as one: the behaviour the row policies have is measured here or nowhere. The
         // role OWNS its databases, which is what lets it run the chain — and FORCE ROW LEVEL
         // SECURITY is what subjects an owner to its own tables' policies. Derived from the
         // cell so a redeploy onto the same databases reaches the same role without carrying
-        // it, and dropped by whoever minted the cell.
+        // it, and dropped by whoever minted the cell. The minter grants itself the role because
+        // CREATE DATABASE … OWNER needs it, and a minter that is not a superuser holds only
+        // ADMIN on what it creates.
         var owner = bypassable ? null : Role(cell);
 
         if (owner is not null && owned)
         {
             await Execute(
-                $"CREATE ROLE \"{owner}\" LOGIN PASSWORD '{owner}' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE");
+                $"CREATE ROLE \"{owner}\" LOGIN PASSWORD '{owner}' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE; GRANT \"{owner}\" TO CURRENT_USER");
         }
 
         // Under None the install names a database of its own, exactly as a single-tenant

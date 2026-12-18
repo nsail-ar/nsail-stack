@@ -113,13 +113,17 @@ public sealed class TestDatabase : IAsyncDisposable
     public TestDatabase(string prefix, Func<string, DbContext> context)
     {
         Name = $"test_{DateTime.UtcNow.ToString(TimestampFormat)}_{Guid.NewGuid():N}_{prefix}";
-        ConnectionString = ConnectionStrings.Complete($"{Server};Database={Name}");
+        ConnectionString = ConnectionStrings.Complete($"{Server};Database={Name};Options=-c {TenantPolicies.Setting}={Tenant.None.RowKey:D}");
         _permitConnectionString = PermitConnectionString(Name);
         _context = context;
     }
 
     public string Name { get; }
 
+    // Every session starts in the install's own tenant, which is what a fixture stands in for
+    // (HandlerHost): the row policies read the setting, a host's TenantSession writes it on each
+    // open, and a fixture's context has no TenantSession. A superuser never meets the policies;
+    // the role PGUSER names may.
     public string ConnectionString { get; }
 
     public async Task Migrate()
