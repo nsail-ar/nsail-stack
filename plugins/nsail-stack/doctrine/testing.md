@@ -265,9 +265,11 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
 - **Every other suite connects as whoever `PGUSER` names** (`postgres` when unset):
   `TestDatabase` and the suites' own strings name no user, so `ConnectionStrings.Complete` fills
   it (data.md, Provider). A machine that runs code it does not trust — a shared runner, a PR's
-  tests — names a `NOSUPERUSER CREATEDB CREATEROLE` role and its password in `PGUSER` and
-  `PGPASSWORD`, because a superuser's session is a shell on the server (`COPY … TO PROGRAM`) and
-  every other slot's database. Each fixture owns the database it creates, so such a role runs
+  tests — names a `NOSUPERUSER CREATEDB CREATEROLE` role, a member of `pg_signal_backend`, and
+  its password in `PGUSER` and `PGPASSWORD` (a `DROP DATABASE … WITH (FORCE)` also ends the
+  autovacuum worker on the database, which no other grant lets such a role end), because a
+  superuser's session is a shell on the server (`COPY … TO PROGRAM`) and every other slot's
+  database. Each fixture owns the database it creates, so such a role runs
   them all; the stale sweep skips a corpse another role owns. Such a role meets the row
   policies a superuser walks past, so a `TestDatabase` session starts in the install's own
   tenant, the one a fixture stands in for; a suite that mints a role to own a database grants
