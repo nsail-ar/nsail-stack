@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Components.Forms;
 
 namespace NSail.Components;
 
-// The fields of a form that track their own answer as the person types: one the form refused
-// (at a submit or when it was left), or a whole-value act. A clean blur arms nothing, so a
+// The fields of a form that track their own answer as the person types: one refused when it was
+// left, or a whole-value act (a submit arms through the validator's and each field's own flag). A clean blur arms nothing, so a
 // box left right and retyped stays quiet. Kept on the EditContext, which the fields and the
 // validator share, so neither needs to know the other.
 static class LeftFields

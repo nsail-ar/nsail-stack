@@ -127,11 +127,27 @@ public sealed class NsDataAnnotationsValidator : ComponentBase, IDisposable
             return;
         }
 
-        ValidateField(field);
+        if (_messages is null)
+        {
+            return;
+        }
 
-        if (_messages is not null && _messages[field].Any())
+        // A validation-state notification re-renders every field and tab of the form, so a
+        // blur that changes no sentence posts none.
+        var before = _messages[field].ToList();
+
+        ValidateField(field, notify: false);
+
+        var after = _messages[field].ToList();
+
+        if (after.Count > 0)
         {
             LeftFields.Add(CurrentEditContext, field);
+        }
+
+        if (!before.SequenceEqual(after))
+        {
+            CurrentEditContext.NotifyValidationStateChanged();
         }
     }
 
@@ -166,7 +182,7 @@ public sealed class NsDataAnnotationsValidator : ComponentBase, IDisposable
         CurrentEditContext.NotifyValidationStateChanged();
     }
 
-    void ValidateField(FieldIdentifier fieldIdentifier)
+    void ValidateField(FieldIdentifier fieldIdentifier, bool notify = true)
     {
         if (_messages is null || CurrentEditContext is null)
         {
@@ -198,7 +214,10 @@ public sealed class NsDataAnnotationsValidator : ComponentBase, IDisposable
             _messages.Add(fieldIdentifier, Localize(fieldIdentifier.Model, fieldIdentifier.FieldName, results[0]));
         }
 
-        CurrentEditContext.NotifyValidationStateChanged();
+        if (notify)
+        {
+            CurrentEditContext.NotifyValidationStateChanged();
+        }
     }
 
     string Localize(object model, string memberName, ValidationResult result)

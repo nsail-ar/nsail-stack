@@ -15,9 +15,10 @@ namespace NSail.Components.Tests;
 /// field's own. Every text-shaped box commits on the keystroke, and NsDataAnnotationsValidator
 /// used to revalidate the changed field on that very event — so a CUIT was refused from its
 /// first digit, a mailbox until its @domain closed, and a figure box emptied to be retyped while
-/// it stood empty. A refusal belongs to Save, never to the keystroke (intentional-ui.md, Refusal
-/// placement); once the form HAS asked, the field tracks its own value again, lifting and
-/// returning without a second Save.</summary>
+/// it stood empty. A refusal belongs to Save or to leaving the box, never to the keystroke
+/// (intentional-ui.md, Refusal placement); once the form HAS asked, or a left box was refused,
+/// the field tracks its own value again, lifting and returning without a second act. A box left
+/// clean stays quiet when retyped.</summary>
 public sealed class NsDeclaredRefusalMomentTests : BunitContext, IAsyncLifetime
 {
     public NsDeclaredRefusalMomentTests()

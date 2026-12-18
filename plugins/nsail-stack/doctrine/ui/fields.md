@@ -377,10 +377,11 @@ for the other answer — a field that commits late cannot be written.
 **What commits live is not what is judged live: a field shows its refusal only once the person
 has left it or the form has submitted.** Typing validates nothing out loud — reward early, punish
 late. Leaving a text-shaped box validates it (`LeftFields` on the `EditContext`, read by
-`NsDataAnnotationsValidator`), a submit validates every field, and a field that was refused at
-either moment re-validates per keystroke, so the refusal lifts the instant the value is right,
-with no second blur. A box left clean stays quiet when retyped. A field that commits a whole value per act (a pick, a tick) has nothing to wait for and is
-judged at once. `Immediate` stays for what reads the value live — a strength bar, a filter, a
+`NsDataAnnotationsValidator`), and a submit validates every field. After a submit every
+field re-validates per keystroke; after a leave only the one it refused does, so the refusal
+lifts the instant the value is right, with no second blur. A box left clean stays quiet when
+retyped. A field that commits a whole value per act (a pick, a tick) has nothing to wait for
+and is judged at once. `Immediate` stays for what reads the value live — a strength bar, a filter, a
 total: only when the refusal is drawn changes.
 
 - **The parameter does not exist, so neither does the mistake.** It was dropped from
@@ -534,11 +535,11 @@ its required fields and leaves the fourth bare.
   field's own client-side required check — which is what keeps the mark and the refusal minted
   together on exactly the types the annotation cannot see; on the derived half the validator
   already refuses, and adding it there would only draw the same word twice.
-- **The first Save, or leaving the box, raises that own check; from then on it tracks the value.**
+- **The first Save, or a leave that refused, raises that own check; from then on it tracks the value.**
   A form nobody has submitted draws nothing from a field nobody has left — a create form opens
   clean though every required field in it is empty, because the refusal belongs to Save or to
-  leaving the box and not to the keystroke (intentional-ui.md, *Refusal placement*). Once the
-  form HAS asked, or the field has been left, the field follows its own answer without being
+  leaving a box it refuses, and not to the keystroke (intentional-ui.md, *Refusal placement*). Once the
+  form HAS asked, or the field was left and refused, the field follows its own answer without being
   asked again: a value landing in a refused field takes the message back on the spot, and
   emptying a field that was answered puts it back, neither waiting for a second Save. The field
   re-asks its store on the parameter set the binding's write triggers, which is the first moment
@@ -546,7 +547,7 @@ its required fields and leaves the fourth bare.
   model behind the field; a seam hung off the pick alone would miss that one. **The declared half
   keeps the same gate**: `NsDataAnnotationsValidator` hears every field change — it must, since
   the dirty flag that lights Guardar rides that event — and revalidates the member only once the
-  form has requested validation once or the person has left that field. The blur reaches the
+  form has requested validation once or the person has left that field and it was refused. The blur reaches the
   validator through `LeftFields`, never through a field-changed notification: leaving a box is no
   edit, so it must not light the dirty flag nor lift an anchored refusal. A box commits on the
   keystroke (*What the box holds is what the form submits*), so without that gate a CUIT was
