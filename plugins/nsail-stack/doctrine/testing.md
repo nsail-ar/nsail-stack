@@ -191,6 +191,9 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
 
 ### Every harness
 
+- **"waiting for a build turn" on stderr means queued, not hung.** The `dotnet` shim says it
+  after a few seconds without a turn and repeats it every few minutes; a `dotnet test` that
+  prints nothing else meanwhile is in line. Killing it loses the place in line — wait for the turn.
 - **A phone number is the one unique value a Guid cannot spell, so it is drawn —
   `Handsets.Draw()` (`test/Shared/Directory/Handsets.cs`), never an expression that writes
   the plan's admitted band itself.** Which digits a numbering plan admits is not derivable
