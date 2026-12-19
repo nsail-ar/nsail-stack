@@ -180,9 +180,9 @@ public sealed class NsDateFieldTests : BunitContext, IAsyncLifetime
 
         Assert.Equal(new DateOnly(2026, 8, 7), captured);
 
-        // And what the person typed is left exactly as they typed it: the box belongs to them
-        // until something other than their own keyboard puts a date in it.
-        Assert.Equal("07082026", cut.Find("input").GetAttribute("value"));
+        // And once left, the box says the date in the culture's shape: the digits were the
+        // person's while they typed, and the leave is what ends that.
+        Assert.Equal("07/08/2026", cut.Find("input").GetAttribute("value"));
     }
 
     /// <summary>A person who types the day and the month without their leading zero means the

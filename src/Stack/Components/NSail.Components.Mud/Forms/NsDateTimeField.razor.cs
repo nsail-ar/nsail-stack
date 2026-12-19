@@ -16,6 +16,7 @@ public partial class NsDateTimeField<TValue>
     TimeSpan? _pendingTime;
     TimeSpan? _displacedTime;
     bool _restoringTime;
+    DateBox? _box;
 
     // One instance for the field's whole life, for the reason NsDateField's own copy carries:
     // the vendor compares Converter by reference, and a fresh one per render throws away the
@@ -192,14 +193,22 @@ public partial class NsDateTimeField<TValue>
         NotifyOwnProblemChanged();
     }
 
-    // Observed one way out only, as NsDateField's own copy explains: read to redraw the refusal
-    // and hand it to the form, never written back in — and a readable text is the optimistic
-    // date meanwhile, or the redraw hands a day picked off the calendar back its old date.
-    void OnTextChanged(string? text)
+    // Raised when the box is left, as NsDateField's own copy explains: read to redraw the refusal
+    // and hand it to the form, and a readable text is the optimistic date meanwhile, or the
+    // redraw hands a day picked off the calendar back its old date. A readable text is written
+    // back in the culture's shape; unreadable text stays as typed.
+    async Task OnTextChanged(string? text)
     {
-        if (DateText.TryParse(text, RegionCulture.For(Language), out var read))
+        var culture = RegionCulture.For(Language);
+
+        if (DateText.TryParse(text, culture, out var read))
         {
             TakePending(read.Date);
+
+            if (DateText.Format(read, culture) is var shaped && shaped != text && _box is not null)
+            {
+                await _box.Shape(shaped);
+            }
         }
 
         NotifyOwnProblemChanged();

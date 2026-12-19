@@ -15,6 +15,7 @@ public partial class NsDateField<TValue>
     DateTime? _pending;
     DateTime? _displaced;
     bool _touched;
+    DateBox? _box;
 
     // One instance for the field's whole life, never rebuilt per render: the vendor compares
     // its Converter parameter by reference and re-points the picker at a fresh one as if the
@@ -161,9 +162,9 @@ public partial class NsDateField<TValue>
         NotifyOwnProblemChanged();
     }
 
-    // Observed ONE WAY OUT ONLY: Text is never written back in, because a write mid-typing
-    // overwrites what is being typed. The read is a redraw and a re-post of the refusal, nothing
-    // else — the refusal above is the seam's own state and no parameter carries it down, and the
+    // Raised when the box is left, never per keystroke: nothing is bound to the input event, so
+    // what the person types stays theirs until then. The read redraws and re-posts the refusal —
+    // the refusal above is the seam's own state and no parameter carries it down, and the
     // vendor debounces its date event for 100ms after the last one, so a box that holds nothing
     // and is left holding text nobody can read may raise no date event at all: without this the
     // form would never hear about that one.
@@ -172,13 +173,23 @@ public partial class NsDateField<TValue>
     // picked off the calendar writes the text at once and its date 100ms later, and the redraw
     // below would hand the picker the date the model still holds in between — which it takes as
     // set from outside, putting the old day back over the one just picked.
-    void OnTextChanged(string? text)
+    //
+    // A readable text is written back in the culture's shape, the one write this makes: the box
+    // was left, so there is no typing for it to overwrite. Unreadable text stays as typed.
+    async Task OnTextChanged(string? text)
     {
-        if (DateText.TryParse(text, RegionCulture.For(Language), out var read))
+        var culture = RegionCulture.For(Language);
+
+        if (DateText.TryParse(text, culture, out var read))
         {
             // The vendor's reformat of a value it was handed is an echo, not somebody's day.
             _touched |= _hasPending || read != ConvertToDateTime(Value);
             TakePending(read);
+
+            if (DateText.Format(read, culture) is var shaped && shaped != text && _box is not null)
+            {
+                await _box.Shape(shaped);
+            }
         }
 
         NotifyOwnProblemChanged();
