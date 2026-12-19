@@ -46,7 +46,9 @@ worth a failure surface of its own declares one — `NsLoad`, [hosts.md](hosts.m
 disposal cancels what it had in flight, and an act in flight routinely keeps going for a line
 past that — a save's refetch, after the refusal that tore the page out from under it. A `Run`
 asked for there gets the same answer a cancelled one gets: no act, no `Problem`, because there
-is no screen left to put either on. Thrown instead, it escapes the continuation into
+is no screen left to put either on. So does a run whose component ends while it starts: going
+running and entering the surface call back into the component synchronously, and either can end
+it before the act is called. Thrown instead, it escapes the continuation into
 `NsErrorBoundary` and the person reads an error page about a screen that is already gone.
 
 **A run that throws anything but a refusal is logged at Error with its exception**, under the

@@ -98,6 +98,30 @@ public sealed class RunnerFailureLogTests
     }
 
     [Fact]
+    public async Task A_replacing_run_cancels_the_one_in_flight_and_takes_its_place()
+    {
+        var host = new Host();
+        var log = new RunnerLog();
+        var runner = new Runner(host, log);
+        var replaced = false;
+
+        var first = runner.Run(cancellationToken => Task.Delay(Timeout.Infinite, cancellationToken));
+
+        await runner.Run(() =>
+        {
+            replaced = true;
+
+            return Task.CompletedTask;
+        }, RunOptions.Replace);
+
+        await first;
+
+        Assert.True(replaced);
+        Assert.Empty(log.Entries);
+        Assert.Empty(host.Reports);
+    }
+
+    [Fact]
     public async Task A_run_asked_after_the_component_ended_logs_nothing()
     {
         var log = new RunnerLog();

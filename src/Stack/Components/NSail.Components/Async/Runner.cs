@@ -81,6 +81,13 @@ public sealed class Runner : IDisposable
                 _host.Surface?.Enter();
             }
 
+            // Going running and entering the surface are synchronous callbacks into the component,
+            // and either can end it: the same answer as the guard above, one step later.
+            if (_disposed)
+            {
+                return;
+            }
+
             await action(cancellationTokenSource.Token);
         }
         catch (OperationCanceledException) when (cancellationTokenSource.IsCancellationRequested)
@@ -155,8 +162,9 @@ public sealed class Runner : IDisposable
 
         _disposed = true;
 
+        // Cancelled, never disposed: the run that made the source disposes it when it ends, and
+        // until then a run still starting or in flight reads its token.
         _cancellationTokenSource?.Cancel();
-        _cancellationTokenSource?.Dispose();
         _cancellationTokenSource = null;
     }
 
