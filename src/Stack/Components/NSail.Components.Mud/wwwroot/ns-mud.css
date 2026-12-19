@@ -2470,6 +2470,14 @@ div.mud-input-slot.mud-input-root::placeholder {
     transform: translate(12px, 7px) scale(0.75);
 }
 
+/* The notch is a hidden legend of zero height whose only job is its width. Its text still lays
+   out — word by word in the closed notch's zero width — and would hang below the outline, where
+   a dialog's last field makes the dialog scroll; clipped, the field ends where its outline ends.
+   The width it opens to for a floated label is the vendor's and stays so. */
+.mud-input-outlined-border legend {
+    overflow: hidden;
+}
+
 /* The outlined variant's notch is a fieldset legend that only opens for a shrunk label; left
    closed, the floated label above lands on the border line instead of in a gap. */
 .mud-input.mud-input-outlined:has(> input:-webkit-autofill) > .mud-input-outlined-border legend {
