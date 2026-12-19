@@ -628,6 +628,9 @@ Which channel a screen is in — state versus condition — is the core doc's
   inset there — one rule, in the Stack, rather than a margin every page that
   passes `<Actions>` would have to repeat and could disagree on. Its wrap under the tabs when
   both do not fit is the same kind of rule, scoped by `.ns-tabs-acted` on the strip's root.
+  `.ns-list-editor-reading` is the same box for a folded `NsListEditor` row's reading: its
+  basis is the reading itself, so the row's acts wrap under it before it folds
+  ([hosts.md](hosts.md)).
 - Structural rules reaching inside a vendor component are scoped under an `ns-*` class the
   component applies to itself (`.ns-table` + `NsTable.GetClasses()`). Compose class strings with
   `NsClassBuilder` (base classes + the user `Class` parameter).

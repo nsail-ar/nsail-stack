@@ -116,9 +116,9 @@
    The item is a flex row that WRAPS, which is the whole reason this is not a table: the
    fields an item carries differ from item to item, so a narrow container folds them onto a
    second line instead of strangling a column that half the items would leave empty. The list
-   reset, the separator and the OPEN row's cross-axis alignment live here — everything else of
-   the row's flex is utility classes in the markup, where the element and its layout are read
-   together. */
+   reset, the separator, the OPEN row's cross-axis alignment and a folded row's reading box and
+   trailing acts live here — everything else of the row's flex is utility classes in the markup,
+   where the element and its layout are read together. */
 .ns-list-editor {
     list-style: none;
     margin: 0;
@@ -150,8 +150,8 @@
    of it: the item becomes a column so Confirmar/Cancelar land after the last field instead of
    floating at the height of whichever field the wrap left them beside. The row's own actions
    read actions-last here, the way NsTable's row editor seats them in the last cell. Only the
-   OPEN row — a folded row's edit/delete are its trailing affordances at every width, and the
-   query is the house's own sm bound, the width where five fields have long since folded. */
+   OPEN row folds by width: a folded row's acts answer to its reading (below). The query is the
+   house's own sm bound, the width where five fields have long since folded. */
 @container (max-width: 599.98px) {
     .ns-list-editor-open {
         /* Stretch is what gives the fields block and the refusal strip the row's whole width
@@ -163,6 +163,21 @@
     .ns-list-editor-open .ns-list-editor-acts {
         align-self: flex-start;
     }
+}
+
+/* A folded row's reading takes the line before its Editar/Eliminar (WCAG 1.4.10, Reflow): its
+   basis is what it says, so when the reading and the acts do not fit one line the item's wrap
+   moves the acts under it instead of narrowing the reading — an address breaks only when the row
+   itself cannot hold it. Not the flex-1 utility: the vendor's is `1 1 0% !important`, a zero
+   basis that never wraps and always splits the line. The acts keep the trailing edge on either
+   line. */
+.ns-list-editor-reading {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ns-list-editor-row-acts {
+    margin-inline-start: auto;
 }
 
 /* The refused row's own strip: what the refusal named that the row renders no field for. A
