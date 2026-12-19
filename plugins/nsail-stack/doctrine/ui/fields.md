@@ -154,9 +154,10 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
       straight it greets the person refused over what the model brought, and refuses every
       letter of a scheme being typed. `NsFieldBase` already holds the moment for both halves.
   - The converter must reach the picker **before** the value does — Blazor assigns parameters
-    in source order and the vendor writes its box as `Date` lands — and its `TextChanged` is
-    observed **one way out only**, to redraw and to re-post the refusal. Never write `Text` back
-    in: that is the clobber.
+    in source order and the vendor writes its box as `Date` lands. **Never write `Text` back
+    while the person types**: that is the clobber. Its `TextChanged`, which the vendor raises
+    only when the box is left, redraws, re-posts the refusal and — for readable text alone —
+    sets the culture's shape through `DateBox`; that write is the one `Text` takes.
 - **`NsDateTimeField` is two boxes and ONE field, so a refusal marks both of them and says its
   sentence once.** A red date box beside a grey time box reads as the hour being fine when what
   was refused is the instant the pair spells together. The time half takes the vendor's own error

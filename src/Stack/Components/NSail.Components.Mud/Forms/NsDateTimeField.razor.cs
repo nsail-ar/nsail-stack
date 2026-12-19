@@ -101,9 +101,8 @@ public partial class NsDateTimeField<TValue>
     // built from a `For` expression bound to a real model member — nested inside this field
     // with no member of its own to bind (the date is one half of a combined value, not a
     // property a page can point at), it would show no error state at all, silently losing what
-    // the raw MudDatePicker below already gets from THIS field's HasError()/GetErrorText(). Fixing
-    // that means teaching NsDateField to accept an externally-supplied error state, which is a
-    // change to a component this row does not touch — so the wiring is replicated instead.
+    // the DateBox drawn by Picker already gets from THIS field's HasError()/GetErrorText(), so
+    // the wiring is replicated instead.
     string? GetPlaceholder()
     {
         return Placeholder ?? DatePlaceholder.For(RegionCulture.For(Language), Strings);
@@ -283,7 +282,8 @@ public partial class NsDateTimeField<TValue>
         StateHasChanged();
     }
 
-    // Observed one way out only, as OnTextChanged is: a second unreadable text after a first
+    // Observed one way out only — the hour is never written back, unlike the date's leave
+    // shape: a second unreadable text after a first
     // raises no TimeChanged, and the refusal must still follow it. A readable text is the
     // optimistic hour meanwhile, for OnTextChanged's reason: the clock writes its box BEFORE it
     // raises TimeChanged, and the redraw below would hand the vendor the held hour, which it
