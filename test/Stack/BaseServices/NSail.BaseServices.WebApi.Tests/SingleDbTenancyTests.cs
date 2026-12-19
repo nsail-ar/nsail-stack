@@ -69,7 +69,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
     // The stamp is the resolved identity's, and the caller's word for it is discarded — even
     // when the caller reaches the tracker itself, which is closer than any payload can get.
-    [SuperuserFact]
+    [Fact]
     public async Task AWriteBelongsToTheResolvedTenantAndNeverToTheOneTheCallerNamed()
     {
         var forged = Tenant.For("vision").RowKey;
@@ -81,18 +81,18 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
         Assert.Equal(["forged"], await Read("lumina"));
         Assert.Empty(await Read("vision"));
-        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("forged"));
+        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("forged", Tenant.For("lumina")));
     }
 
     // A tenant column that never left Guid.Empty would pass every reading test above by hiding
     // nothing from nobody. The row carries the derived key, in the database, as a value.
-    [SuperuserFact]
+    [Fact]
     public async Task TheRowCarriesTheTenantsOwnKey()
     {
         await Write("lumina", "stamped");
 
-        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("stamped"));
-        Assert.NotEqual(Guid.Empty, await StoredTenantOf("stamped"));
+        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("stamped", Tenant.For("lumina")));
+        Assert.NotEqual(Guid.Empty, await StoredTenantOf("stamped", Tenant.For("lumina")));
     }
 
     // The edge refuses before anything a tenant's rows could answer, exactly as it does under
@@ -213,7 +213,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
     // An UPDATE or DELETE carries no tenant filter, so with no tenant to judge it by it would
     // reach a row of any tenant by its id. Refused as the insert is, and the row stays.
-    [SuperuserFact]
+    [Fact]
     public async Task ATenantScopedUpdateWithNoTenantThrowsAndTheRowStays()
     {
         await Write("lumina", "stays");
@@ -229,10 +229,10 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
         var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => unscoped.SaveChangesAsync());
 
         Assert.Contains("resolved no tenant", refusal.Message, StringComparison.Ordinal);
-        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("stays"));
+        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("stays", Tenant.For("lumina")));
     }
 
-    [SuperuserFact]
+    [Fact]
     public async Task ATenantScopedDeleteWithNoTenantThrowsAndTheRowStays()
     {
         await Write("lumina", "kept");
@@ -248,7 +248,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
         var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => unscoped.SaveChangesAsync());
 
         Assert.Contains("resolved no tenant", refusal.Message, StringComparison.Ordinal);
-        Assert.Equal(1, await Rows());
+        Assert.Equal(1, await Rows(Tenant.For("lumina")));
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
     // An UPDATE carries no tenant filter, so an entity handed to Update detached would rewrite the
     // row's tenant to its default. The save refuses, naming the entity, and the row stays put.
-    [SuperuserFact]
+    [Fact]
     public async Task UpdatingADetachedEntityIsRefusedAndTheRowKeepsItsTenant()
     {
         await Write("lumina", "stays");
@@ -291,11 +291,11 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
         var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
 
         Assert.Contains(nameof(Note), refusal.Message, StringComparison.Ordinal);
-        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("stays"));
+        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("stays", Tenant.For("lumina")));
     }
 
     // The refusal is not a blanket on updates: a row loaded under its tenant saves as always.
-    [SuperuserFact]
+    [Fact]
     public async Task ATenantsOwnTrackedEntityStillUpdates()
     {
         await Write("lumina", "before");
@@ -311,12 +311,12 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
         await db.SaveChangesAsync();
 
-        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("after"));
+        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("after", Tenant.For("lumina")));
     }
 
     // The queue's retry and the mapper's concurrency carrier mark the column modified at the
     // resolved tenant's own value; the refusal judges the value, so that save passes.
-    [SuperuserFact]
+    [Fact]
     public async Task AMarkedTenantColumnAtTheResolvedTenantsValueSaves()
     {
         await Write("lumina", "kept");
@@ -332,11 +332,11 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
         await db.SaveChangesAsync();
 
-        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("kept"));
+        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("kept", Tenant.For("lumina")));
     }
 
     // The value half of the refusal: a tracked entry whose column was set to another tenant's key.
-    [SuperuserFact]
+    [Fact]
     public async Task AHandSetTenantOnATrackedModifiedEntryIsRefused()
     {
         await Write("lumina", "mine");
@@ -352,12 +352,12 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
 
-        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("mine"));
+        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("mine", Tenant.For("lumina")));
     }
 
     // A DELETE carries no tenant filter, so an entity that was never loaded — a stub with another
     // tenant's id, or an entry set to Deleted by hand — would remove the row by id alone.
-    [SuperuserFact]
+    [Fact]
     public async Task RemovingAnEntityNeverLoadedIsRefusedAndTheRowStays()
     {
         await Write("lumina", "kept");
@@ -375,10 +375,10 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
         var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
 
         Assert.Contains(nameof(Note), refusal.Message, StringComparison.Ordinal);
-        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("kept"));
+        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("kept", Tenant.For("lumina")));
     }
 
-    [SuperuserFact]
+    [Fact]
     public async Task AnEntrySetToDeletedByHandIsRefusedAndTheRowStays()
     {
         await Write("lumina", "kept");
@@ -396,7 +396,7 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
         var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
 
         Assert.Contains(nameof(Note), refusal.Message, StringComparison.Ordinal);
-        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("kept"));
+        Assert.Equal(Tenant.For("lumina").RowKey, await StoredTenantOf("kept", Tenant.For("lumina")));
     }
 
     [Fact]
@@ -452,10 +452,11 @@ public sealed class SingleDbTenancyTests : IAsyncLifetime
     }
 
     // Read past EF, because what the filter hides is exactly what an assertion through EF cannot
-    // see: the column is asked for by name, on the install's own database.
-    async Task<Guid> StoredTenantOf(string text)
+    // see: the column is asked for by name, on the install's own database. Seen as a tenant, a row
+    // stamped with any other key is hidden from a role the policies apply to and reads as null.
+    async Task<Guid?> StoredTenantOf(string text, Tenant seenAs)
     {
-        return (Guid)(await Query("SELECT \"TenantId\" FROM \"Notes\" WHERE \"Text\" = @text", text))!;
+        return (Guid?)await Query("SELECT \"TenantId\" FROM \"Notes\" WHERE \"Text\" = @text", text, seenAs);
     }
 
     async Task<int> Rows(Tenant? seenAs = null)
