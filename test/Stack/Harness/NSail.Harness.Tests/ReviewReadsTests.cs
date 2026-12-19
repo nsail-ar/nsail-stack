@@ -59,7 +59,10 @@ public class ReviewReadsTests
         Assert.Equal(heard, output.Contains("BODY"));
     }
 
-    static (int Code, string Output) Run(params string[] args) => RunWithInput(null, args);
+    static (int Code, string Output) Run(params string[] args)
+    {
+        return RunWithInput(null, args);
+    }
 
     static (int Code, string Output) RunWithInput(string? stdin, params string[] args)
     {

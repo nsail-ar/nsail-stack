@@ -51,7 +51,7 @@ public class ReviewVerdictTests : IDisposable
     }
 
     [Fact]
-    public void TheCrewTokenIsOnlyInTheJobsThatReadAndDecide()
+    public void TheCrewTokenReachesTheJobsThatReadAndDecide()
     {
         Assert.Contains("NSAIL_CREW_PAT", Job("read"));
         Assert.Contains("NSAIL_CREW_PAT", Job("decide"));
@@ -88,7 +88,7 @@ public class ReviewVerdictTests : IDisposable
         Assert.Equal(verdict, output);
     }
 
-    // One job's lines: from its `  name:` header to the next job's.
+    // One job's lines: from its key (`  read:`) to the next job's.
     static string Job(string name)
     {
         var lines = Workflow.SkipWhile(l => l != $"  {name}:").Skip(1).TakeWhile(l => !(l.Length > 2 && l[0] == ' ' && l[1] == ' ' && l[2] != ' ' && l.EndsWith(':')));

@@ -184,6 +184,7 @@ jobs:
           GIT_CONFIG_NOSYSTEM: "1"
           GIT_CONFIG_GLOBAL: /dev/null
         run: |
+          set -o pipefail
           TRUSTED="$RUNNER_TEMP/review-reads.sh"
           rm -rf -- "$CTX"
           mkdir -p "$CTX"
@@ -205,13 +206,26 @@ jobs:
             git -c core.pager=cat diff --no-ext-diff --no-textconv "$LAST" HEAD > "$CTX/since.diff"
           fi
 
-      - uses: actions/upload-artifact@v5
+      # The artifact service drops a finalize now and then: a second try overwrites what the
+      # first left, and only two failures stop the read.
+      - id: ctx_upload
+        uses: actions/upload-artifact@v5
         if: steps.pr.outputs.go == 'true'
+        continue-on-error: true
         with:
           name: vigia-ctx
           path: ${{ env.CTX }}
           include-hidden-files: true
           retention-days: 1
+
+      - uses: actions/upload-artifact@v5
+        if: steps.ctx_upload.outcome == 'failure'
+        with:
+          name: vigia-ctx
+          path: ${{ env.CTX }}
+          include-hidden-files: true
+          retention-days: 1
+          overwrite: true
 
   vigia:
     needs: read
@@ -288,13 +302,24 @@ jobs:
             --model claude-opus-5
             --max-turns 120
 
-      - uses: actions/upload-artifact@v5
+      - id: findings_upload
+        uses: actions/upload-artifact@v5
         if: always() && steps.clear.outcome == 'success'
+        continue-on-error: true
         with:
           name: vigia-findings
           path: ${{ env.FINDINGS }}
           if-no-files-found: ignore
           retention-days: 1
+
+      - uses: actions/upload-artifact@v5
+        if: always() && steps.findings_upload.outcome == 'failure'
+        with:
+          name: vigia-findings
+          path: ${{ env.FINDINGS }}
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
 
   decide:
     needs: [read, vigia]
