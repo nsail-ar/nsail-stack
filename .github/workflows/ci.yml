@@ -53,6 +53,7 @@ jobs:
   build:
     if: github.event_name != 'schedule' && !inputs.publish
     runs-on: ubuntu-latest
+    # The build and the publish take most of half an hour.
     timeout-minutes: 45
     outputs:
       released: ${{ steps.version.outputs.released }}
@@ -87,12 +88,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      # A tag can be moved under a job that holds a write token; a commit cannot.
-      - name: Actions are pinned by SHA
-        run: |
-          if grep -rnE '^\s*(-\s+)?uses:' .github/workflows | grep -vE 'uses:\s+\S+@[0-9a-f]{40}(\s|$)'; then
-            echo "::error::an action is not pinned to a 40-hex commit SHA"; exit 1
-          fi
+      # Every action pinned by commit SHA, every checkout without a persisted credential.
+      - name: Workflows are pinned
+        run: .github/workflows-lint.sh
 
       # The build is a required check, so it must report; a pull request that changes only
       # markdown reports without building. A push to main already skips markdown (paths-ignore).
@@ -242,6 +240,7 @@ jobs:
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Compiling the monorepo at the new version takes some twenty minutes.
     timeout-minutes: 45
     permissions:
       contents: read
