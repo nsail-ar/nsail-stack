@@ -58,6 +58,16 @@ HTTP layer: `NSail.Messaging.WebApi.ErrorMiddleware` catches `BusinessException`
 returns JSON `Problem` responses; `NSail.Messaging.Http.HttpSender` deserializes `Problem`
 from failed HTTP responses and throws `BusinessException`.
 
+**A failed send is always a `Problem`**, in C# as in React ([react.md](react.md)): the server's
+own when it sent one; `NetworkProblem.RequestFailed` carrying the status when a response came
+and its body is empty, cut off mid-read or not the JSON it should be (a proxy's HTML page on a
+200 included); and `NetworkProblem.NoResponse()` — `RequestFailed` with no status and the
+`NoResponse` issue alone — when none came (the fetch rejected, the connection dropped, the
+client's timeout ran out), retryable, with its own words. No transport, timeout or
+deserialization exception leaves `HttpSender`, so a screen's `Runner` draws the failure by name
+instead of logging it as a fault. A send cancelled by its caller's own token stays a
+cancellation.
+
 **Who is asking is read off `Accept`, and off nothing else.** A caller that ranks `text/html`
 above `application/json` — a document navigation, and only that — gets the error page instead
 of the payload, rendered by whatever registered `IProblemDocumentProvider`; every other caller
