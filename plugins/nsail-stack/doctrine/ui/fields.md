@@ -74,6 +74,15 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   same way.
   The button takes the end slot a `Suffix` would print in; `Copy` with a value keeps it. The
   surface is one component, `NsCamera`, which `NsAutocomplete.Camera` opens too (below).
+- **`NsTextField` prints its `Suffix` after the box behind `SuffixOutside`** — one boolean, for a
+  fixed half too long for the box's end (a mail domain), which inside the box covers what is
+  typed. The suffix is words after the box, seated on the input's baseline, in a row that wraps it
+  under the box where both do not fit (`.ns-suffix-row`, `ns-mud.css`): neither is squeezed or
+  cut. The typed text is right-aligned, so it reads against the half that follows it, and the
+  input is described by the suffix's node ahead of any refusal, so a screen reader hears the
+  fixed half with the field. The end slot stays the box's own: `Copy`, `Camera`, `KeyHint` and
+  the reading spinner keep it. Off by default — a short suffix (a currency, a unit) stays inside
+  the box, left-aligned text and all.
 - **`NsHelp` says its paragraph with `Key` or `Text`.** `Key` is a **global** localization key,
   because the component cannot see the page whose prefix would scope it; `Text` is already
   resolved — a per-row fact that changes with the data — and doubles as the button's name; a
@@ -670,11 +679,12 @@ words land under it and the label then travels off them.
   would otherwise rest at empty, unfocused rest, and no value is coming to lift it. Two shapes
   answer it, and the difference is who owns the suffix: `NsTextField.ShrinkLabel` is an **opt-in
   parameter** where the CALLER composes the suffix (`MailAddressField`, cases), and a caller
-  reaches for it only once widening the field or shortening the label is not an option, never to
-  fix a label a value's own derivation would already float; where the suffix is the COMPONENT's
-  own and therefore permanent on every instance, the component floats always and no caller is
-  asked — `NsDurationField` wears its unit on every instance, so it has no empty state a label
-  may rest in and nothing is left for a screen to get wrong.
+  reaches for it only once widening the field, shortening the label or printing the suffix
+  outside the box (`SuffixOutside`, which leaves the resting label nothing to print over) is not
+  an option, never to fix a label a value's own derivation would already float; where the suffix
+  is the COMPONENT's own and therefore permanent on every instance, the component floats always
+  and no caller is asked — `NsDurationField` wears its unit on every instance, so it has no empty
+  state a label may rest in and nothing is left for a screen to get wrong.
 
 ---
 
