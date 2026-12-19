@@ -194,11 +194,13 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         var day = TimeZoneInfo.ConvertTime(f.Now, zone);
         var building = f.Columns.Where(c => Stages.Building(c.Stage)).Sum(c => c.Count);
         var subject = $"Standup {day:yyyy-MM-dd}: {f.Closed} {Stages.Closed}, {building} {Stages.InProgress}/{Stages.Review}, {held} retenidas, {f.Released.Count} versiones";
-        var span = $"Desde {Stamp(f.Since)} hasta {Stamp(f.Now)} ({zone.Id}).";
+        var since = TimeZoneInfo.ConvertTime(f.Since, zone);
+        var from = since.Date == day.Date ? "hoy" : since.Date == day.Date.AddDays(-1) ? "ayer" : $"el {since.ToString("dd/MM", CultureInfo.InvariantCulture)}";
+        var span = $"desde {from} {since.ToString("HH:mm", CultureInfo.InvariantCulture)}";
         var andon = f.Andon.Count == 0
             ? "Andon vacío: ninguna release está frenada."
             : "Andon: " + string.Join("; ", f.Andon.Select(a => $"{a.Product} frenada por #{a.Story}, {a.Waits}"));
-        return new StandupMail(subject, Text(f, span, andon, machine, Stamp), Html(f, span, andon, machine, logo, Stamp, Day(day)));
+        return new StandupMail(subject, Text(f, $"{Day(day)} · {span}", andon, machine, Stamp), Html(f, span, andon, machine, logo, Stamp, Day(day)));
     }
 
     static readonly string[] Days = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
@@ -299,15 +301,16 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             return $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-top:12px\"><tr><td style=\"font-size:14px;font-weight:700;color:{titleColor};padding-bottom:4px\">{E(title)} <span style=\"font-weight:400;color:{Soft}\">· {stories.Count}</span></td></tr>{string.Concat(stories.Take(max).Select(s => Row(s, chipColor)))}{More(stories.Count, max)}</table>";
         }
 
-        // A board count: dimmed when nothing is there.
+        // A board count: dimmed when nothing is there. Inline blocks of a fixed width, never table
+        // cells: a row of nine cells cannot narrow below its labels on a phone, a block wraps.
         static string Kpi(int n, string label, string color)
         {
-            return $"<td align=\"center\" style=\"padding:10px 2px;background:#fff;border:1px solid {Line};border-radius:8px\"><div style=\"font-size:20px;font-weight:700;color:{(n == 0 ? Line : color)}\">{n}</div><div style=\"font-size:11px;color:{Soft};white-space:nowrap\">{E(label)}</div></td>";
+            return $"<div style=\"display:inline-block;vertical-align:top;box-sizing:border-box;width:62px;margin:2px;padding:8px 2px;background:#fff;border:1px solid {Line};border-radius:8px;text-align:center;line-height:1.3\"><div style=\"font-size:20px;font-weight:700;color:{(n == 0 ? Line : color)}\">{n}</div><div style=\"font-size:10px;color:{Soft};white-space:nowrap;overflow:hidden\">{E(label)}</div></div>";
         }
 
         static string Kpis(string title, IEnumerable<string> cells)
         {
-            return $"<div style=\"font-size:11px;color:{Soft};padding:0 4px 2px\">{E(title)}</div><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"4\" style=\"table-layout:fixed\"><tr>{string.Concat(cells)}</tr></table>";
+            return $"<div style=\"font-size:11px;color:{Soft};padding:0 4px 2px\">{E(title)}</div><div style=\"font-size:0;line-height:0\">{string.Concat(cells)}</div>";
         }
 
         var held = f.Holders.Sum(h => h.Stories.Count);
