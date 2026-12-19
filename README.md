@@ -268,7 +268,8 @@ dotnet test NSail.sln
 ```
 
 The data tests need PostgreSQL as above (`PGHOST` and `PGPORT` override the host and port;
-`PGUSER` names another user, which needs `CREATEDB` and `CREATEROLE`).
+`PGUSER` names another user, whose privileges the
+[Data README](src/Stack/Data/README.md#configuration) lists under Tests).
 Read the doctrine page for the area before you change it, and change the page in the same pull
 request as the code: [CLAUDE.md](CLAUDE.md) holds the rules every change keeps, including the
 license header each source file opens with. Pull requests build, test and pack, and publish

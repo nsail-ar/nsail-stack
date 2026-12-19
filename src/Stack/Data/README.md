@@ -157,7 +157,9 @@ app) and `DeclaredFeatures`, so a migration for them lands in your app's chain.
 `PGUSER` names (`postgres` when unset), starts every session in the install's own tenant (a
 fixture that writes another tenant's row is refused by its policy under a role that is not a
 superuser), and caps live fixtures per server (default 4; override with
-`NSAIL_TESTDB_CONCURRENCY`).
+`NSAIL_TESTDB_CONCURRENCY`). A `PGUSER` that is not a superuser is `CREATEDB CREATEROLE` and a
+member of `pg_signal_backend`, which a forced drop needs to end the autovacuum worker; why a
+shared machine names one: [testing.md](../../../plugins/nsail-stack/doctrine/testing.md).
 `HandlerHost.Start(prefix, context, compose)` migrates a throwaway database and sends through the
 real pipeline with the security gate on; `Sessions.User(partyId)` builds a session.
 `TenantPolicyAudit.Unwalled(db)` lists tenant-scoped tables a migration forgot to wall.
