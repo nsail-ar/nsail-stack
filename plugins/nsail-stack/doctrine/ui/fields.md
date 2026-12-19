@@ -84,6 +84,11 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
 
 ### Dates
 
+- **Times take typing too**: `NsTimeField` (and the hour of `NsDateTimeField`) read through
+  `TimeTextConverter`, `DateTextConverter`'s twin — `0930`, `930` and `9:30` are one time, text
+  it cannot read raises `Problems.UnreadableTime`, stays in the box and blocks the submit. The
+  clock dial stays as the mouse path.
+
 - **`NsDateField` hints its own shape**: the placeholder is the culture's field order in the
   language's letters, derived from both and hardcoded in neither.
 - **A date box belongs to the browser until the field is left.** A mask on a MudPicker drops the
