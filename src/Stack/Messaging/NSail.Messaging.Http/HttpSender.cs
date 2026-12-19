@@ -75,8 +75,9 @@ public abstract class HttpSender
     }
 
     /// <summary>Sends the request and fails as a <see cref="Problem"/> when no response came: the
-    /// transport's failure becomes RequestFailed with no status, retryable, unless the caller's
-    /// own token cancelled the send, which stays a cancellation.</summary>
+    /// transport's failure or the client's timeout becomes RequestFailed with no status,
+    /// retryable, unless the caller's own token cancelled the send, which stays a
+    /// cancellation.</summary>
     protected static async Task<HttpResponseMessage> SendRequest(
         HttpClient client,
         HttpRequestMessage request,
@@ -92,9 +93,9 @@ public abstract class HttpSender
                 cancellationToken
             ).ConfigureAwait(false);
         }
-        catch (HttpRequestException) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException) && !cancellationToken.IsCancellationRequested)
         {
-            throw new BusinessException(NetworkProblem.RequestFailed(null));
+            throw new BusinessException(NetworkProblem.NoResponse());
         }
     }
 
@@ -108,9 +109,21 @@ public abstract class HttpSender
             ));
         }
 
-        var bytes = await response.Content
-            .ReadAsByteArrayAsync(cancellationToken)
-            .ConfigureAwait(false);
+        byte[] bytes;
+
+        try
+        {
+            bytes = await response.Content
+                .ReadAsByteArrayAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsUnreadable(ex, cancellationToken))
+        {
+            throw new BusinessException(NetworkProblem.RequestFailed(
+                (int)response.StatusCode,
+                NetworkFailureReason.DeserializationFailed
+            ));
+        }
 
         if (bytes.Length == 0)
         {
@@ -143,6 +156,11 @@ public abstract class HttpSender
         }
     }
 
+    private protected static bool IsUnreadable(Exception exception, CancellationToken cancellationToken)
+    {
+        return (exception is HttpRequestException or IOException or JsonException or NotSupportedException or InvalidOperationException)
+            && !cancellationToken.IsCancellationRequested;
+    }
 }
 
 public abstract class HttpSender<TMessage> : HttpSender, ISender<TMessage>
@@ -191,10 +209,20 @@ public abstract class HttpSender<TMessage, TResult> : HttpSender, ISender<TMessa
             await HandleError(response, cancellationToken).ConfigureAwait(false);
         }
 
-        var result = await response.Content
-            .ReadFromJsonAsync<TResult>(SerializerOptions, cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            var result = await response.Content
+                .ReadFromJsonAsync<TResult>(SerializerOptions, cancellationToken)
+                .ConfigureAwait(false);
 
-        return result!;
+            return result!;
+        }
+        catch (Exception ex) when (IsUnreadable(ex, cancellationToken))
+        {
+            throw new BusinessException(NetworkProblem.RequestFailed(
+                (int)response.StatusCode,
+                NetworkFailureReason.DeserializationFailed
+            ));
+        }
     }
 }

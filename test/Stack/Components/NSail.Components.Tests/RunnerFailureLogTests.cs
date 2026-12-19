@@ -70,7 +70,7 @@ public sealed class RunnerFailureLogTests
         var log = new RunnerLog();
         var runner = new Runner(host, log);
 
-        await runner.Run(() => throw new BusinessException(NetworkProblem.RequestFailed(null)));
+        await runner.Run(() => throw new BusinessException(NetworkProblem.NoResponse()));
 
         Assert.Empty(log.Entries);
         var reported = Assert.Single(host.Reports).Problem;
