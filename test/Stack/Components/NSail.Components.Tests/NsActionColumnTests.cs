@@ -836,7 +836,7 @@ public sealed class NsActionColumnTests : BunitContext, IAsyncLifetime
         var reserve = css.IndexOf(".ns-table .ns-actions .ns-action-toolbar {", StringComparison.Ordinal);
         Assert.Contains("min-width: calc(var(--ns-action-slots, 4) * var(--ns-action-slot) - 0.25rem);", css[reserve..css.IndexOf('}', reserve)], StringComparison.Ordinal);
 
-        var fold = css.IndexOf(".d-c-none {", StringComparison.Ordinal);
+        var fold = css.IndexOf("\n.d-c-none {", StringComparison.Ordinal);
         Assert.Contains("display: none;", css[fold..css.IndexOf('}', fold)], StringComparison.Ordinal);
     }
 
