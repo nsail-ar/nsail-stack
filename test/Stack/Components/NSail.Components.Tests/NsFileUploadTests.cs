@@ -185,7 +185,7 @@ public sealed class NsFileUploadTests : UploadBunitContext
         Assert.Equal(
             [
                 "Accept", "AutoFocus", "Autocomplete", "Disabled", "For", "Grow", "Helper", "Label",
-                "MaxSize", "Placeholder", "Preview", "ReadOnly", "Required", "Store", "Value",
+                "MaxSize", "Placeholder", "Preview", "ReadOnly", "Required", "Rule", "Store", "Value",
                 "ValueChanged", "ValueExpression"
             ],
             GetParameterNames(typeof(NsFileUpload)));

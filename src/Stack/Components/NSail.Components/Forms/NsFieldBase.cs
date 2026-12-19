@@ -94,6 +94,15 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
     [Parameter]
     public bool Required { get; set; }
 
+    /// <summary>A rule the caller hands the field, for a refusal the bound member cannot declare
+    /// because its rule lives in a kit (a channel's address format): the value in, the key of
+    /// the problem it refuses out, or null when it passes. It is the caller's one copy of that
+    /// rule, so the browser refuses in the same submit as every other field and in the words the
+    /// server's Problem would carry. Drawn at the moments Required is: the submit, or a leave
+    /// that refused, and lifted as soon as a passing value lands.</summary>
+    [Parameter]
+    public Func<TValue?, string?>? Rule { get; set; }
+
     /// <summary>Whether the field draws as required. Derived from the bound member's own
     /// [Required], wherever that attribute is one that can refuse (RequiredMembers), and never
     /// from what a page repeated, so the mark cannot drift from the declaration it is
@@ -720,6 +729,11 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
         if (Required && IsValueEmpty())
         {
             return Strings.Translate("Problems.Required");
+        }
+
+        if (Rule?.Invoke(Value) is { Length: > 0 } key)
+        {
+            return Strings.Translate(key);
         }
 
         return null;
