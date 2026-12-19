@@ -97,6 +97,11 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
     the same day as `07/08/2026`, and so are `7/8/2026` and `07/08/26`. The **field order is the
     culture's and is never negotiable** — the same digits are a different day under `es-AR` than
     under `en-US` — but the separators are, since the order is what carries the meaning.
+  - **Once left, a readable box says its date in the culture's shape**: `07082026` becomes
+    `07/08/2026` under `es`. While the person types the box holds exactly what they typed; the
+    rewrite is the leave's, never a keystroke's. The vendor rewrites its text only when a date is
+    handed in, so both date fields draw an internal `DateBox` that sets the text without reading
+    it back. Unreadable text stays as typed, under its refusal.
   - Text the field cannot read raises **its own refusal** (`Problems.UnreadableDate`, naming
     the shape) and is **left standing in the box**, so the person can see what to fix. The
     vendor's alternative is its own English sentence over a box wiped blank.
@@ -545,6 +550,14 @@ its required fields and leaves the fourth bare.
   field's own client-side required check — which is what keeps the mark and the refusal minted
   together on exactly the types the annotation cannot see; on the derived half the validator
   already refuses, and adding it there would only draw the same word twice.
+- **A rule the member cannot declare is handed to the field by its caller (`Rule`)**: the value
+  in, the key of the problem it refuses out, or null. It exists for a rule that lives in a kit —
+  a channel's address format — on a member the Stack's annotations cannot carry, which
+  otherwise reaches the screen only as the server's Problem, one submit after the browser's own
+  refusals. The field holds no version of the rule: the caller hands its one copy, and the key
+  is the one the server's Problem carries, so both ends word it alike. It is posted to the
+  field's own store beside `Required`, so it is drawn and lifted at the same moments
+  (`NsOneRoundRefusalTests`).
 - **The first Save, or a leave that refused, raises that own check; from then on it tracks the value.**
   A form nobody has submitted draws nothing from a field nobody has left — a create form opens
   clean though every required field in it is empty, because the refusal belongs to Save or to
