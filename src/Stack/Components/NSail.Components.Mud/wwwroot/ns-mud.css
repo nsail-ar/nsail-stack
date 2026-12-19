@@ -5836,6 +5836,43 @@ div.mud-input-slot.mud-input-root::placeholder {
     padding-inline-end: 32px;
 }
 
+/* A SUFFIX PRINTED AFTER THE BOX (NsTextField.SuffixOutside): the box and its fixed half share a
+   row seated on the input's baseline (the label is the box's caption, never its baseline). The
+   box keeps a floor it never shrinks under, so a row too narrow for both wraps the suffix under
+   the box instead of squeezing either; wrapped, the suffix's auto margin carries it to the end,
+   under the typed text it completes. A suffix longer than the line breaks anywhere rather than
+   being cut. */
+.ns-suffix-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: .5rem;
+}
+
+.ns-suffix-row > .mud-input-control,
+.ns-suffix-row > .ns-search-box {
+    flex: 1 1 12rem;
+    min-width: min(12rem, 100%);
+    width: auto;
+}
+
+.ns-suffix-outside {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-inline-start: auto;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+}
+
+.ns-suffix-row.ns-suffix-disabled > .ns-suffix-outside {
+    color: var(--mud-palette-text-disabled);
+}
+
+/* The typed half reads against the suffix after it. */
+.mud-input-control.ns-suffix-typed input.mud-input-slot.mud-input-root {
+    text-align: end;
+}
+
 /* The camera of a text field stands on the vendor overlays' one tier (SurfaceContext.VendorZIndex),
    the toast's too, and never above it. */
 .ns-camera {
