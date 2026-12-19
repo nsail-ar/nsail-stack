@@ -23,7 +23,7 @@ public sealed class UniqueRaceTests : IAsyncLifetime
         await Execute("postgres", $"CREATE DATABASE \"{_database}\"");
 
         _options = new DbContextOptionsBuilder<ConstraintDbContext>()
-            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}"))
+            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Database={_database}"))
             .Options;
 
         await using var db = new ConstraintDbContext(_options, Lumina);
@@ -95,7 +95,7 @@ public sealed class UniqueRaceTests : IAsyncLifetime
     static async Task Execute(string database, string sql)
     {
         await using var connection = new NpgsqlConnection(
-            ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={database}"));
+            ConnectionStrings.Complete($"Host=localhost;Database={database}"));
 
         await connection.OpenAsync();
 

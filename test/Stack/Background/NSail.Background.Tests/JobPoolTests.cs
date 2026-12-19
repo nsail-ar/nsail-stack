@@ -67,7 +67,7 @@ public sealed class JobPoolTests : IAsyncLifetime
 
         // A short rental timeout, so a starved pool fails inside the harness's bound.
         _options = new DbContextOptionsBuilder<StateDbContext>()
-            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database};Maximum Pool Size={Cap};Timeout=3"))
+            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Database={_database};Maximum Pool Size={Cap};Timeout=3"))
             .Options;
     }
 
@@ -148,7 +148,7 @@ public sealed class JobPoolTests : IAsyncLifetime
     async Task<long> Peak(CancellationToken cancellationToken)
     {
         await using var admin = new NpgsqlConnection(
-            ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+            ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await admin.OpenAsync(CancellationToken.None);
 

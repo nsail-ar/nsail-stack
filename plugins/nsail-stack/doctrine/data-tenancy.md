@@ -186,9 +186,10 @@ refused rather than stored.
   not enabled or not forced — the database-side twin of `TenantAxisTests`, and what keeps each
   chain's hand-written list true when a later migration adds a table. The behaviour itself is
   measured by the Stack's own tenancy suite, which is the one suite in the house that connects
-  as a role the policies apply to; every other keeps its `postgres` connection, because
-  re-pointing the shared test database would change how every suite connects for no proof
-  gained.
+  as a role the policies apply to by design. Every other connects as whoever `PGUSER` names, a
+  superuser on a workstation and a role the policies meet on a shared machine (testing.md), so
+  a count past the wall either reads as the tenant it counts or is a case only a superuser can
+  stage.
 
 ## The install's own rows, and the one law that decides which they are
 

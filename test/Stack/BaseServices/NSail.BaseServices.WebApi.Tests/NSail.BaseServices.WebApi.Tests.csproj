@@ -39,4 +39,8 @@
         <Using Include="Xunit" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Include="..\..\..\Shared\SuperuserFactAttribute.cs" Link="Fixtures\SuperuserFactAttribute.cs" />
+    </ItemGroup>
+
 </Project>

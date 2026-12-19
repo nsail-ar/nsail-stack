@@ -27,7 +27,7 @@ public sealed class SearchKeyTests : IAsyncLifetime
         await Execute("postgres", $"CREATE DATABASE \"{_database}\"");
 
         _options = new DbContextOptionsBuilder<SearchDbContext>()
-            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}"))
+            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Database={_database}"))
             .Options;
 
         await using var db = Context(Lumina);
@@ -406,7 +406,7 @@ public sealed class SearchKeyTests : IAsyncLifetime
 
     static async Task Execute(string database, string sql)
     {
-        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={database}"));
+        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete($"Host=localhost;Database={database}"));
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync();

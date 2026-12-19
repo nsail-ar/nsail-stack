@@ -158,14 +158,12 @@ public sealed class SingleDbRosterTests : IAsyncLifetime
         return (await response.Content.ReadFromJsonAsync<List<string>>())!;
     }
 
-    // Past EF, because the filter would hide another tenant's rows from any scope that could ask.
-    // A touch writes the seed's rows and its history in one transaction: both are counted.
+    // Past EF and seen as the tenant itself, so the policies show its rows to whichever role the
+    // suite connects as. A touch writes the seed's rows and its history in one transaction: both
+    // are counted.
     async Task<int> RowsOf(string tenant)
     {
-        await using var connection = new NpgsqlConnection(
-            ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_host!.DatabaseOf(null)}"));
-
-        await connection.OpenAsync();
+        await using var connection = await _host!.OpenInstall(Tenant.For(tenant));
 
         await using var query = new NpgsqlCommand(
             "SELECT (SELECT count(*) FROM \"Notes\" WHERE \"TenantId\" = @tenant)"

@@ -51,7 +51,8 @@ dotnet build NSail.sln
 dotnet test NSail.sln
 ```
 
-The data tests need PostgreSQL on `localhost`, user `postgres`, password in `PGPASSWORD`.
+The data tests need PostgreSQL on `localhost`, user `postgres` or the one `PGUSER` names,
+password in `PGPASSWORD`.
 `src/Stack/Sample` is the example app ([sample.md](src/Stack/Sample/docs/sample.md)).
 
 Every merge to `main` publishes every Stack project to the organization's GitHub Packages feed
