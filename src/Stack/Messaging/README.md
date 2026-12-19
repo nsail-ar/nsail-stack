@@ -167,7 +167,9 @@ nothing has to be listed. An entry overrides one client; its key must equal the 
 
 `BaseUrl` is a template: `IUrlResolver` fills `{scheme}`, `{host}` and `{port}` (`UrlTokens`);
 `WasmUrlResolver` fills them from the page's own address. A client left with no base address
-throws `ClientNotConfigured` naming the client and the message.
+throws `ClientNotConfigured` naming the client and the message. A send that `TimeoutSeconds`
+runs out on fails as `RequestFailed` with no status, retryable
+([types.md](../../../plugins/nsail-stack/doctrine/types.md)).
 
 ### `Queue` section (`QueueOptions`)
 
