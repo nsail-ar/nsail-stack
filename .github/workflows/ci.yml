@@ -187,25 +187,37 @@ jobs:
           mkdir -p artifacts/npm
           npm pack --workspace=@nsail/stack --workspace=@nsail/ui --pack-destination artifacts/npm
 
-      # What the `publish` job puts on the public shelf: a release has this artifact's
-      # retention to be taken by a product's release. Only main's run is ever read, so a pull
-      # request uploads nothing. The artifact service drops a finalize now and then: a second
-      # try overwrites what the first left, and only two failures fail the build.
+      # What the `publish` job puts on the public shelf and the feed does not hold: the npm tarballs,
+      # the symbols, and the list of the packages it takes from the feed. A release has this
+      # artifact's retention to be taken by a product's release. Only main's run is ever read, so a
+      # pull request uploads nothing.
+      - name: Shelf list
+        if: steps.scope.outputs.docs != 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: ls artifacts/*.nupkg | xargs -n1 basename > artifacts/nupkgs.txt
+
+      # The artifact service drops a finalize now and then: a second try overwrites what the first
+      # left, and only two failures fail the build.
       - id: upload
         uses: actions/upload-artifact@v5
         if: steps.scope.outputs.docs != 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true
         with:
           name: packages
-          path: artifacts/*
-          retention-days: 14
+          path: |
+            artifacts/nupkgs.txt
+            artifacts/*.snupkg
+            artifacts/npm/
+          retention-days: 7
 
       - uses: actions/upload-artifact@v5
         if: steps.upload.outcome == 'failure'
         with:
           name: packages
-          path: artifacts/*
-          retention-days: 14
+          path: |
+            artifacts/nupkgs.txt
+            artifacts/*.snupkg
+            artifacts/npm/
+          retention-days: 7
           overwrite: true
 
       # The feed holds each package under this repository (the RepositoryUrl its nuspec
@@ -326,6 +338,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      packages: read
       id-token: write
 
     env:
@@ -369,6 +382,15 @@ jobs:
             -q ".workflow_runs[] | select(.run_number == ${VERSION##*.}) | .id")
           [ -n "$RUN" ] || { echo "::error::no run of this workflow built v$VERSION"; exit 1; }
           gh run download "$RUN" --name packages --dir artifacts
+          # The packages themselves are the feed's copies of what that build pushed, byte for byte
+          # (an artifact from before the list holds them itself).
+          if [ -f artifacts/nupkgs.txt ]; then
+            while read -r file; do
+              id=$(basename "$file" ".$VERSION.nupkg" | tr "[:upper:]" "[:lower:]")
+              curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o "artifacts/$file" \
+                "https://nuget.pkg.github.com/${{ github.repository_owner }}/download/$id/$VERSION/$id.$VERSION.nupkg"
+            done < artifacts/nupkgs.txt
+          fi
 
       - name: NuGet login
         if: steps.public.outputs.done != 'true'
