@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Globalization;
+using System.Text.RegularExpressions;
 using NSail.Metadata;
 using NSail.Problems;
 using NSail.Text;
@@ -11,9 +12,12 @@ namespace NSail.Localization;
 /// <summary>Resolves localized strings for the current language (see LanguageProvider) from
 /// the shared StringCatalog. A missing key renders as the key itself, so untranslated strings
 /// are visible instead of silently guessed.</summary>
-public sealed class StringManager(StringCatalog catalog, LanguageProvider language, MetadataProvider metadata)
+public sealed partial class StringManager(StringCatalog catalog, LanguageProvider language, MetadataProvider metadata)
 {
     const string EntityArgument = "entity";
+    // Identifiers, what the user typed: "1.1" is a code there, not a measure.
+    const string ValueArgument = "value";
+    const string IdArgument = "id";
     const string InstantArgument = "at";
     const string DatesArgument = "dates";
     const string DatesSeparator = ", ";
@@ -47,18 +51,20 @@ public sealed class StringManager(StringCatalog catalog, LanguageProvider langua
     }
 
     /// <summary>Localized text for an issue, most specific first: "Problems.{Code}.{Source}"
-    /// (the rule or field it is about), then "Problems.{Code}", then the message the sender
+    /// (the rule or field it is about), then "Problems.{Code}Between" (when both "from" and "to"
+    /// travel), then "Problems.{Code}", then the message the sender
     /// already put in it. Named tokens ({max}, {to}) are filled from Arguments, so a
     /// translation may reorder them; the "entity" token is a KEY and resolves to the concept's
     /// label before it is filled, "at" (an ISO instant) to the reader's date and time on their
-    /// clock, and "dates" (ISO dates) to the reader's short date.</summary>
+    /// clock, "dates" (ISO dates) to the reader's short date, and any invariant decimal
+    /// ("-30.00") to the reader's decimal separator.</summary>
     public string Translate(Issue issue)
     {
         ArgumentNullException.ThrowIfNull(issue);
 
         var text = Resolve(issue) ?? issue.Message;
 
-        return Fill(text, Concept(issue.Arguments));
+        return Fill(text, Numbers(Concept(issue.Arguments)));
     }
 
     /// <summary>Localized title for a problem ("Problems.{Code}.Title"), its own title as
@@ -101,6 +107,15 @@ public sealed class StringManager(StringCatalog catalog, LanguageProvider langua
             && Entries.TryGetValue($"Problems.{issue.Code}.{issue.Source}", out var scoped))
         {
             return scoped;
+        }
+
+        // A refusal that carries both bounds reads its own row, so a generic sentence that
+        // names neither never stands in for one that can.
+        if (issue.Arguments is { } arguments
+            && arguments.ContainsKey("from") && arguments.ContainsKey("to")
+            && Entries.TryGetValue($"Problems.{issue.Code}Between", out var bounded))
+        {
+            return bounded;
         }
 
         return Entries.TryGetValue($"Problems.{issue.Code}", out var generic) ? generic : null;
@@ -152,6 +167,35 @@ public sealed class StringManager(StringCatalog catalog, LanguageProvider langua
 
         return localized;
     }
+
+    // A decimal the wire carries invariant ("-30.00", "0.25") is written with the reader's
+    // decimal separator and otherwise as sent, so a bound reads like the fields beside it.
+    IReadOnlyDictionary<string, string>? Numbers(IReadOnlyDictionary<string, string>? arguments)
+    {
+        if (arguments is null)
+        {
+            return arguments;
+        }
+
+        var separator = RegionCulture.For(language).NumberFormat.NumberDecimalSeparator;
+        Dictionary<string, string>? localized = null;
+
+        foreach (var (name, value) in arguments)
+        {
+            if (name is EntityArgument or InstantArgument or DatesArgument or ValueArgument or IdArgument || !InvariantDecimal().IsMatch(value))
+            {
+                continue;
+            }
+
+            localized ??= new Dictionary<string, string>(arguments, StringComparer.Ordinal);
+            localized[name] = value.Replace(".", separator, StringComparison.Ordinal);
+        }
+
+        return localized ?? arguments;
+    }
+
+    [GeneratedRegex(@"^-?\d+\.\d+$")]
+    private static partial Regex InvariantDecimal();
 
     bool TryDates(string? value, out string? days)
     {

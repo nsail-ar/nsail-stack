@@ -1,0 +1,32 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using Microsoft.AspNetCore.Components.Forms
+@using MudBlazor
+@using NSail.Components
+
+<MudPopoverProvider />
+
+<EditForm Model="Range" OnValidSubmit="@(() => Submitted++)">
+    <NsDateField TValue="DateOnly?" Label="Desde" @bind-Value="Range.From" />
+    <NsDateField TValue="DateOnly?" Label="Hasta" @bind-Value="Range.To"
+                 NotBefore="Range.From" NotBeforeLabel="Desde" />
+    <button type="submit">Guardar</button>
+</EditForm>
+
+@code {
+
+    public sealed class RangeModel
+    {
+        public DateOnly? From { get; set; }
+
+        public DateOnly? To { get; set; }
+    }
+
+    [Parameter]
+    public RangeModel Range { get; set; } = new();
+
+    public int Submitted { get; private set; }
+}

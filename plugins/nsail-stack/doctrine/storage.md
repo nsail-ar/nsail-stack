@@ -60,8 +60,9 @@ settings screen's is `NSail.Storage.Shared.Tests` beside it.
   name, with `AddFileSystemStorage`'s `OnDisk`, and names the directory its deploy mounts a
   volume at. The install bounds what a row may name (`StorageGuardOptions`, passed to
   `AddStorageWebApi`): a `file` container under its roots, an endpoint on its scheme and host
-  allow-list and off private addresses; save and test both refuse with a coded issue, and the
-  install's own targets are trusted. A provider named with no container is refused at startup, where a person is
+  allow-list and off private addresses; save and test both refuse with a coded issue, an S3
+  row's connections are judged again as they open (`AddressGuard`), since a name can be
+  repointed after it was saved, and the install's own targets are trusted. A provider named with no container is refused at startup, where a person is
   looking, not at the first upload.
 - **A key is `<kind>/<tenant:N>/<leaf>`, and no kind is outside it.** The kind leads so one
   container holds every kind without a collision; the tenant leads inside it because an object
@@ -172,8 +173,9 @@ cannot seek is refused rather than retried.
 
 The credential travels in the environment of the one process, as an HTTP basic header scoped to
 the repository's origin, and never on a command line. git would carry that header on to wherever
-a redirect moved the address, so with a credential a redirect is refused, not followed: the call
-fails rather than hand the credential to an origin nobody configured. Its proof is
+a redirect moved the address, and no connect-time guard sees the sockets of a process of its own,
+so a redirect is refused, not followed, credential or not: the call fails rather than reach an
+address nobody saved or hand the credential to an origin nobody configured. Its proof is
 `GitStorageTests`, against a bare repository on the local disk and loopback HTTP servers.
 
 ## The settings screen

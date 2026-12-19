@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using NSail.Data;
 using NSail.Data.Testing;
+using NSail.Testing;
 
 namespace NSail.BaseServices.WebApi.Tests;
 
@@ -18,10 +19,11 @@ namespace NSail.BaseServices.WebApi.Tests;
 /// and a forgotten one is a leak; what is measured here is that the same forgotten filter is a
 /// query returning nothing instead.
 ///
-/// <para>So this suite — and only this suite — connects as a role that is neither a superuser
-/// nor <c>BYPASSRLS</c>: Postgres lets either of those through whatever a table says, and every
-/// other suite in the house connects as <c>postgres</c>. Re-pointing the shared test database
-/// would change how every suite connects for no proof gained.</para></summary>
+/// <para>So the app connects as a role it mints, neither a superuser nor <c>BYPASSRLS</c>:
+/// Postgres lets either of those through whatever a table says, and the suite's own role is
+/// whoever <c>PGUSER</c> names, a superuser on a workstation. A count past the wall reads seen as
+/// the tenant it counts; one of everything there needs a superuser and is a
+/// <c>[SuperuserFact]</c>.</para></summary>
 public sealed class TenantPolicyWallTests : IAsyncLifetime
 {
     TenancyHost _host = null!;
@@ -61,7 +63,7 @@ public sealed class TenantPolicyWallTests : IAsyncLifetime
     // The acceptance criterion, in one test. The query carries no filter at all — raw SQL, so
     // the predicate was never compiled in rather than merely skipped — and what comes back is
     // what Postgres decided to show this connection.
-    [Fact]
+    [SuperuserFact]
     public async Task AQueryThatBypassesTheFilterStillReadsOnlyItsOwnTenant()
     {
         await Write("lumina", "lumina's note");
@@ -84,13 +86,14 @@ public sealed class TenantPolicyWallTests : IAsyncLifetime
             Post($"/notes/unfiltered?text=forged&tenant={Tenant.For("vision").RowKey}", "lumina"));
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.Equal(0, await Rows("Notes"));
+        Assert.Equal(0, await Rows("Notes", Tenant.For("vision")));
+        Assert.Equal(0, await Rows("Notes", Tenant.For("lumina")));
     }
 
     // A scope that resolved no tenant writes no setting at all, so the policy compares against
     // NULL and no row equals it. The same sentence the filter already says, said by Postgres —
     // which is what makes it true of a query that forgot the filter.
-    [Fact]
+    [SuperuserFact]
     public async Task AnUnfilteredQueryUnderNoTenantReadsNothing()
     {
         await Write("lumina", "lumina's note");
@@ -106,7 +109,7 @@ public sealed class TenantPolicyWallTests : IAsyncLifetime
     // Migrations keep working, which under a forced policy is not free: the chain's own INSERTs
     // write rows that are nobody's tenant, from a startup scope that resolved none. The install's
     // own pass says so on its connection, and the row is in the table.
-    [Fact]
+    [SuperuserFact]
     public async Task TheChainsOwnRowsAreWritten()
     {
         Assert.Equal(1, await Rows("Journals"));
@@ -210,14 +213,12 @@ public sealed class TenantPolicyWallTests : IAsyncLifetime
         return await command.ExecuteNonQueryAsync();
     }
 
-    // Counted as postgres, which the policies do not apply to: what the assertions above are
-    // about is the difference between what is THERE and what a walled connection is shown.
-    async Task<int> Rows(string table)
+    // Seen as nobody, counted as a role the policies do not apply to (SuperuserFact): what the
+    // assertions above are about is the difference between what is THERE and what a walled
+    // connection is shown. Seen as a tenant, it is what the policies show that tenant.
+    async Task<int> Rows(string table, Tenant? seenAs = null)
     {
-        await using var connection = new NpgsqlConnection(
-            ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_host.DatabaseOf(null)}"));
-
-        await connection.OpenAsync();
+        await using var connection = await _host.OpenInstall(seenAs);
 
         await using var query = new NpgsqlCommand($"SELECT count(*) FROM \"{table}\"", connection);
 
@@ -235,7 +236,7 @@ public sealed class TenantWallStartupTests
     // starts and serves. What that costs is the second assertion, stated as a test rather than
     // left as a sentence — the DDL is there and the wall is not, which is exactly what the suite
     // above is measuring the absence of.
-    [Fact]
+    [SuperuserFact]
     public async Task AnInstallWhoseRoleCanBypassStartsAnywayAndHasNoWall()
     {
         await using var host = await TenancyHost.Start(TenancyMode.SingleDb, bypassable: true);
@@ -272,7 +273,7 @@ public sealed class TenantWallStartupTests
     // is off: the warning, and the gauge beside it because the export seam drops a log record's
     // string attributes and an alert has to name what is off. A refactor that dropped either
     // would leave an install with no wall and nobody who could know.
-    [Fact]
+    [SuperuserFact]
     public async Task AnInstallWhoseRoleCanBypassWarnsAndReportsIt()
     {
         var trail = new WallTrail();
@@ -308,7 +309,7 @@ public sealed class TenantWallStartupTests
         Assert.False(await host.RoleCanBypass());
     }
 
-    [Fact]
+    [SuperuserFact]
     public async Task AnInstallThatRequiresTheWallRefusesToStartWithoutIt()
     {
         var refusal = await Assert.ThrowsAsync<InvalidOperationException>(

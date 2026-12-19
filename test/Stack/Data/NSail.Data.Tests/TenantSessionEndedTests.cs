@@ -33,7 +33,7 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
     {
         await Admin($"CREATE DATABASE \"{_database}\"");
 
-        _connectionString = $"Host=localhost;Username=postgres;Database={_database}";
+        _connectionString = $"Host=localhost;Database={_database}";
 
         await using var provider = Host(_connectionString);
 
@@ -407,7 +407,7 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
 
     static async Task<bool> Terminated(int pid)
     {
-        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await connection.OpenAsync();
 
@@ -422,7 +422,7 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
     // the pool hands the next scope is dead.
     async Task TerminateAll()
     {
-        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await connection.OpenAsync();
 
@@ -437,7 +437,7 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
 
     static async Task Admin(string sql)
     {
-        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await connection.OpenAsync();
 

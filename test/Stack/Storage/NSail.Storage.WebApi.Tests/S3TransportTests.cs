@@ -252,6 +252,62 @@ public sealed class S3TransportTests
         Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
     }
 
+    // A tenant's endpoint is judged when the connection opens, not only when the row was saved:
+    // a name that resolves to the server's own network now is refused with the settings check's
+    // own rule, and nothing reaches it.
+    [Fact]
+    public async Task ARowsEndpointThatResolvesPrivateIsRefusedAtConnect()
+    {
+        using var store = new Loopback(_ => Stored);
+
+        var refusal = await Assert.ThrowsAsync<BusinessException>(
+            () => Registered(new StorageGuardOptions()).Put(Target($"http://localhost:{Port(store)}"), "backups/a.zip", new MemoryStream(Payload), null));
+
+        Assert.Contains(refusal.Issues, issue => issue.Code == "StorageEndpointNotAllowed" && issue.Source == nameof(StorageTarget.Endpoint));
+        Assert.Empty(store.Requests);
+    }
+
+    // The MinIO next door: an install that allows private addresses reaches it.
+    [Fact]
+    public async Task AnInstallThatAllowsPrivateAddressesReachesAPrivateEndpoint()
+    {
+        using var store = new Loopback(_ => Stored);
+
+        await Registered(new StorageGuardOptions { AllowPrivateAddresses = true })
+            .Put(Target($"http://localhost:{Port(store)}"), "backups/a.zip", new MemoryStream(Payload), null);
+
+        Assert.Single(store.Requests);
+    }
+
+    // The install chose its own target; the guard is for what a tenant chose.
+    [Fact]
+    public async Task TheInstallsOwnTargetIsNotGuarded()
+    {
+        using var store = new Loopback(_ => Stored);
+
+        await Registered(new StorageGuardOptions())
+            .Put(Target($"http://localhost:{Port(store)}") with { IsInstall = true }, "backups/a.zip", new MemoryStream(Payload), null);
+
+        Assert.Single(store.Requests);
+    }
+
+    const string Stored = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+    static S3StorageProvider Registered(StorageGuardOptions guard)
+    {
+        var services = new ServiceCollection();
+
+        services.AddSingleton(guard);
+        services.AddS3Storage();
+
+        return new S3StorageProvider(services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>());
+    }
+
+    static int Port(Loopback store)
+    {
+        return new Uri(store.Origin).Port;
+    }
+
     static S3StorageProvider Provider(Transport transport)
     {
         return new S3StorageProvider(transport);

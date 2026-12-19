@@ -32,4 +32,8 @@
         <Using Include="NSail.Testing" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Include="..\..\..\Shared\SuperuserFactAttribute.cs" Link="Fixtures\SuperuserFactAttribute.cs" />
+    </ItemGroup>
+
 </Project>

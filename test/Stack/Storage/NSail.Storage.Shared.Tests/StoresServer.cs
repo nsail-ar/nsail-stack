@@ -55,9 +55,15 @@ sealed class StoresServer :
     {
         var store = Stores.Single(row => row.Name == message.Name);
 
+        // A configured store was read from a row, so it answers a version a store mints; one on
+        // the default has none.
         StoredSettings<StorageSettingsModel> stored = store.UsesDefault
             ? new StorageSettingsModel()
-            : new StorageSettingsModel { Provider = store.Provider, Container = store.Container, HasSecretKey = HasSecretKey };
+            : new StoredSettings<StorageSettingsModel>
+            {
+                Value = new() { Provider = store.Provider, Container = store.Container, HasSecretKey = HasSecretKey },
+                Version = 3,
+            };
 
         return Task.FromResult(stored);
     }

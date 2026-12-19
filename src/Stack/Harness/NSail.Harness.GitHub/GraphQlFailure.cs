@@ -65,6 +65,18 @@ static class GraphQlFailures
         return answer.TryGetProperty("errors", out var errors) && errors.GetArrayLength() > 0 && MessageOf(errors[0]) == GraphQlMessage.Timeout;
     }
 
+    // GitHub's limit on the token, answered in a 200: the call ends on the provider as a 403 with a wait does.
+    public static bool Limited(JsonElement first)
+    {
+        return TypeOf(first) == GraphQlErrorType.RATE_LIMITED;
+    }
+
+    // GitHub's own failure, answered in a 200: the call ends on the provider as a 5xx does.
+    public static bool Unavailable(JsonElement first)
+    {
+        return TypeOf(first) is GraphQlErrorType.INTERNAL or GraphQlErrorType.SERVICE_UNAVAILABLE or GraphQlErrorType.TIMEOUT;
+    }
+
     static GraphQlMessage MessageOf(JsonElement error)
     {
         var message = error.GetProperty("message").GetString() ?? "";

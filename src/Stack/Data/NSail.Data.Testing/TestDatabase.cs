@@ -20,7 +20,7 @@ public sealed class TestDatabase : IAsyncDisposable
     // (Maximum Pool Size=100), one runaway or leaked fixture could alone approach the
     // server's own connection ceiling; capped here, it cannot, and the gate below
     // is what keeps the sum across every concurrently-alive fixture well under it.
-    const string Server = "Host=localhost;Username=postgres;Maximum Pool Size=20";
+    const string Server = "Host=localhost;Maximum Pool Size=20";
 
     // A full solution run launches a dozen-plus WebApi.Tests assemblies as separate
     // processes, each building one or more collection fixtures — every fixture its own
@@ -113,13 +113,17 @@ public sealed class TestDatabase : IAsyncDisposable
     public TestDatabase(string prefix, Func<string, DbContext> context)
     {
         Name = $"test_{DateTime.UtcNow.ToString(TimestampFormat)}_{Guid.NewGuid():N}_{prefix}";
-        ConnectionString = ConnectionStrings.Complete($"{Server};Database={Name}");
+        ConnectionString = ConnectionStrings.Complete($"{Server};Database={Name};Options=-c {TenantPolicies.Setting}={Tenant.None.RowKey:D}");
         _permitConnectionString = PermitConnectionString(Name);
         _context = context;
     }
 
     public string Name { get; }
 
+    // Every session starts in the install's own tenant, which is what a fixture stands in for
+    // (HandlerHost): the row policies read the setting, a host's TenantSession writes it on each
+    // open, and a fixture's context has no TenantSession. A superuser never meets the policies;
+    // the role PGUSER names may.
     public string ConnectionString { get; }
 
     public async Task Migrate()

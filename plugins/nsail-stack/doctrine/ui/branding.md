@@ -193,7 +193,7 @@ with the scheme, so one declaration serves both and neither needs a constant of 
 the brand at full strength on a surface the brand had no say in: the active tab's label read
 2.33:1 and the Manual's open chapter 1.87:1, which put the one word on each screen that says
 where the reader is at the bottom of the legibility ladder. So **every place the accent has to be
-a word reads one token, `--ns-accent-ink`** — the soft rung's label, a primary link, the active
+a word reads one token, `--ns-accent-ink`** — the soft rung's label, an inline link or markdown anchor in a content region, the active
 tab, the wizard's current step, the guide's open chapter — and a rule that sets `color` from
 `--mud-palette-primary` is a defect (`AccentInkTests` sweeps the stylesheet for one; the single
 exception is `.text-primary`, which tints an `NsImage`, and an image is a mark).
@@ -249,15 +249,22 @@ marking the row never reads worse than the band's plain ink.
 
 ## Scheme-only tokens
 
-Not every `--ns-*` variable is about an arbitrary hex's luminance — `--ns-elevation-ring` (a card's
-and a popover's edge) and `--ns-alert-info-bg`/`-border`/`-ink` (a filled info alert's face) are
-about which of the two FIXED schemes is lit, the one thing MudThemeProvider answers by swapping
-a palette's worth of `--mud-palette-*` variables in place with no lasting selector of its own a
-stylesheet rule could key off. `NsTheme` is still the one place both schemes are in hand to
-choose between, so it emits the pair for each: the elevation ring is a white top edge in dark and
-a black one in light (a white ring is invisible on a light card, nsail#2744), and the alert
-reads a light-only tint — dark's own pair restates the vendor's flat fill, so nothing moves
-there.
+Not every `--ns-*` variable is about an arbitrary hex's luminance — `--ns-elevation-ring` (a
+card's and a popover's edge), `--ns-scroll-shadow` (NsPanel's scroll edge) and
+`--ns-alert-info-bg`/`-border`/`-ink` (a filled info alert's face) are about which of the two
+FIXED schemes is lit, the one thing MudThemeProvider answers by swapping a palette's worth of
+`--mud-palette-*` variables in place with no lasting selector of its own a stylesheet rule could
+key off. `NsTheme` is still the one place both schemes are in hand to choose between, so it emits
+each token's value for the lit scheme: the elevation ring is a white top edge in dark and a black
+one in light (a white ring is invisible on a light card, nsail#2744); the scroll shadow is black
+in both, faint in light and stronger in dark, because a black alpha darkens in proportion to its
+ground and light's faint band moves a dark surface by a step nobody sees; and the alert reads a
+light-only tint — dark's own pair restates the vendor's flat fill, so nothing moves there.
+
+The nav rail's scroll edge falls on the chrome, a free pick a dark scheme can wear light, so the
+rail restates `--ns-scroll-shadow` from `--ns-scroll-shadow-on-chrome`: dark's band where the
+scheme and the chrome are both dark, the faint one otherwise. Dark's alpha on a light chrome is a
+hard line.
 
 ---
 

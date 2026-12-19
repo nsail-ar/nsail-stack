@@ -30,6 +30,24 @@ public class PrivateHostTests
     [InlineData("::ffff:127.0.0.1")]
     [InlineData("[::ffff:10.0.0.5]")]
     [InlineData("::ffff:169.254.169.254")]
+    [InlineData("64:ff9b::a00:1")]
+    [InlineData("64:ff9b:1::1")]
+    [InlineData("2002:7f00:1::")]
+    [InlineData("2002:808:808::1")]
+    [InlineData("198.18.0.1")]
+    [InlineData("198.19.255.255")]
+    [InlineData("192.0.0.1")]
+    [InlineData("192.0.2.1")]
+    [InlineData("198.51.100.1")]
+    [InlineData("203.0.113.1")]
+    [InlineData("240.0.0.1")]
+    [InlineData("255.255.255.255")]
+    [InlineData("100::1")]
+    [InlineData("2001::1")]
+    [InlineData("2001:db8::1")]
+    [InlineData("3fff::1")]
+    [InlineData("5f00::1")]
+    [InlineData("fec0::1")]
     public async Task RefusesAPrivateLiteral(string host)
     {
         Assert.True(await PrivateHost.Is(host));
@@ -42,6 +60,11 @@ public class PrivateHostTests
     [InlineData("192.169.0.1")]
     [InlineData("2001:4860:4860::8888")]
     [InlineData("::ffff:8.8.8.8")]
+    [InlineData("198.20.0.1")]
+    [InlineData("192.0.0.9")]
+    [InlineData("2001:20::1")]
+    [InlineData("2003::1")]
+    [InlineData("1.1.1.1")]
     public async Task AcceptsAPublicLiteral(string host)
     {
         Assert.False(await PrivateHost.Is(host));

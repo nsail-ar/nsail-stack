@@ -25,6 +25,17 @@ public static class NetworkProblem
             status: statusCode);
     }
 
+    /// <summary>A send no response answered: RequestFailed with no status and the NoResponse
+    /// issue alone.</summary>
+    public static Problem NoResponse()
+    {
+        return new(
+            code: "RequestFailed",
+            title: "Unable to contact the server",
+            issues: new[] { CreateStatusIssue(null) },
+            status: null);
+    }
+
     static Issue CreateStatusIssue(int? statusCode)
     {
         return statusCode switch

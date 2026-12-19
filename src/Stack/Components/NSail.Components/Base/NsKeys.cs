@@ -70,8 +70,8 @@ public static class NsKeys
     /// house's attribute the layer dispatches on, and <c>aria-keyshortcuts</c> — the platform's
     /// word for the same claim, and the only way somebody who cannot see the key is told it
     /// exists. One call writes both, so a control cannot publish one and forget the other, and
-    /// no spelling of the chord is written twice. What a person sees is a worded face's key cap
-    /// (NsKeyCap) or a glyph's whisper, both read off the claim this returns.
+    /// no spelling of the chord is written twice. What a person sees is the whisper, and a key
+    /// cap (NsKeyCap) on a worded face whose page asked for one, both read off the claim this returns.
     /// <para>Held by the control that calls this, never rebuilt per render: a fresh dictionary
     /// reads as a changed parameter and re-renders the vendor control for nothing
     /// (NsFieldBase's own note). Nulls are skipped, so a caller whose second chord is

@@ -127,7 +127,7 @@ quantity to compare at a glance, so `Format.Date` stays left, with everything el
 a word.
 
 **`Whole` on `NsTh`** keeps a column's values on one line — no break at a hyphen or a space, for a
-code such as `ARM-TEST-01` — also when an aside narrows the list. Declared once, on the header; the
+code such as `ARM-TEST-01` — also when an aside narrows the list, until the list stacks into cards (a card has no column to shed from, so its value wraps). Declared once, on the header; the
 cells follow through the column's key (`ns-col-whole`); the heading itself still wraps (a pressable
 one too, also as a stacked card's label), so a long heading buys no width. A computed column has no
 key to follow: its `NsTd` says `Whole` itself.
@@ -482,7 +482,9 @@ after the last of them**, the way `NsTable`'s row editor seats Confirmar/Cancela
 cell.
 **`OnRemove` is the delete control's** — it renders only where there is a handler to take the
 item out — and is raised on a cancelled new row as a notification (cases), with no question in
-front of it (Inline editing, above). An item is a flex row that **wraps**. Reference:
+front of it (Inline editing, above). An item is a flex row that **wraps**, and a folded item's
+**reading takes the line before its Editar/Eliminar**: they trail it, under it when it needs the
+row's whole width — the list's own layout, nothing a caller passes. Reference:
 `TendersEditor`.
 
 **A second way IN rides the bar, it does not replace the first.** `OnAdd` is exclusive with

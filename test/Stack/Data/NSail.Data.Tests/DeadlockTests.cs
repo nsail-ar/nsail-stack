@@ -30,7 +30,7 @@ public sealed class DeadlockTests : IAsyncLifetime
         var services = new ServiceCollection();
 
         services.AddDbContext<AccountsDbContext>(options => options
-            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}")));
+            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Database={_database}")));
         services.AddScoped<DbContext>(provider => provider.GetRequiredService<AccountsDbContext>());
         services.AddUnitOfWork();
         services.AddMessaging();
@@ -82,7 +82,7 @@ public sealed class DeadlockTests : IAsyncLifetime
 
     async Task<int> Balance()
     {
-        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database};Pooling=false"));
+        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete($"Host=localhost;Database={_database};Pooling=false"));
 
         await connection.OpenAsync();
 
@@ -93,7 +93,7 @@ public sealed class DeadlockTests : IAsyncLifetime
 
     static async Task Execute(string database, string statement)
     {
-        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={database};Pooling=false"));
+        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete($"Host=localhost;Database={database};Pooling=false"));
 
         await connection.OpenAsync();
 

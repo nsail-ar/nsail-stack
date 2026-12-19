@@ -58,6 +58,18 @@ function length(value: unknown): number | null {
   return null;
 }
 
+function bounds(field: Field): Record<string, string> {
+  const args: Record<string, string> = {};
+  if (field.min !== undefined) {
+    args.from = String(field.min);
+  }
+  if (field.max !== undefined) {
+    args.to = String(field.max);
+  }
+
+  return args;
+}
+
 // A bigint compares as a BigInt, whole past 2^53; a decimal's text as the Number it rounds to.
 function outside(field: Field, value: unknown): boolean {
   if (field.kind === "bigint" && typeof value === "string" && exact.bigint.test(value)) {
@@ -102,7 +114,7 @@ export function validateField(field: Field, value: unknown): Issue[] {
   }
 
   if ((field.min !== undefined || field.max !== undefined) && outside(field, value)) {
-    issues.push(issue("OutOfRange", `The field ${name} must be between ${field.min} and ${field.max}`, name, { from: String(field.min), to: String(field.max) }));
+    issues.push(issue("OutOfRange", `The field ${name} must be between ${field.min} and ${field.max}`, name, bounds(field)));
   }
 
   if (typeof value === "string" && value.length > 0) {

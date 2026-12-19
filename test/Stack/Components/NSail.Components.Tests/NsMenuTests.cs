@@ -612,6 +612,31 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
         Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open"));
     }
 
+    /// <summary>A row handed a destructive act directly, with no toolbar to decide it, wears the
+    /// error ink by the same rule; every ordinary row beside it keeps the menu's ink.</summary>
+    [Fact]
+    public async Task ARowHandedADestructiveActIsDrawnInTheErrorInk()
+    {
+        var cut = await Open(extra: new ActionItem { Name = "Cancel", As = NsAs.Danger, OnClick = () => Task.CompletedTask });
+
+        var row = Assert.Single(cut.FindAll(".mud-menu-item.ns-menu-item-destructive"));
+
+        Assert.Contains("ns-status-error", row.ClassList);
+        Assert.Contains("Cancel", row.TextContent, StringComparison.Ordinal);
+        Assert.DoesNotContain("ns-menu-item-destructive", Row(cut, "My Profile").ClassList);
+        Assert.DoesNotContain("ns-menu-item-destructive", Row(cut, "Monthly report").ClassList);
+    }
+
+    /// <summary>A refused row is the disabled state's, whatever its act would destroy.</summary>
+    [Fact]
+    public async Task ARefusedDestructiveRowIsNotDrawnInTheErrorInk()
+    {
+        var cut = await Open(extra: new ActionItem { Name = "Cancel", As = NsAs.Danger, Disabled = true, OnClick = () => Task.CompletedTask });
+
+        Assert.Empty(cut.FindAll(".ns-menu-item-destructive"));
+        Assert.Empty(cut.FindAll(".mud-menu-item.ns-status-error"));
+    }
+
     /// <summary>The address changes what the row does and nothing about its face: the label
     /// derives as Actions.{Name}, the glyph is drawn, a Disabled row is greyed and hands the
     /// browser no address, and a row among a choice still announces itself.</summary>

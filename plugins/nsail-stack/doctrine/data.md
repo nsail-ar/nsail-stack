@@ -120,8 +120,12 @@ connection route goes through `ConnectionStrings.Complete` (`NSail.Data`), which
 password from the machine's `PGPASSWORD` (the variable psql already honors; Npgsql alone does
 not read it). `PGHOST` and `PGPORT` ride the same seam: set, they repoint the string's `Host=`
 and port (a containerized run, or one whose Postgres listens on another port, never
-edits the string); unset, nothing changes. An explicit `Password=` always
-wins (a deployed install's full string passes through untouched), and no repo carries the dev
+edits the string); unset, nothing changes. A string that names no `Username=` connects as
+`PGUSER`, and as `postgres` when that is unset; one that names its user keeps it — libpq's rule,
+a variable is the default for what the string leaves out, never an override of what it says.
+That is how the suites and an app whose string names no user run as a role that is not a
+superuser on a machine shared with code it does not trust (testing.md). An explicit `Password=`
+always wins (a deployed install's full string passes through untouched), and no repo carries the dev
 password. The first `ApplyMigrations` creates the database the string names.
 
 **Every text column is case- and accent-insensitive.** Postgres compares text byte for byte, so
@@ -201,7 +205,8 @@ forget, and nobody may forget this one. Deliberate consequences:
     host without the alias files does not resolve raw, and `Zones` follows the `tzdata.zi` links
     and Windows ids, so every reader of a stored id agrees. A test in `test/Stack` refuses the raw
     call outside `Zones`. Resolvable Windows ids are **canonicalized to IANA at rest**
-    (`TryConvertWindowsIdToIanaId`): that preserves meaning (normalize-and-validate in one step,
+    (`Zones.Canonical`; the host's own zone is `Zones.LocalId`, never a raw
+    `TimeZoneInfo.Local.Id`): that preserves meaning (normalize-and-validate in one step,
     the `IChannelProvider.Normalize` precedent), and the real calendar providers (Google, Graph)
     demand IANA.
   - **Never branch on zone-id equality.** tzdata keeps its `backward` aliases:
@@ -659,18 +664,29 @@ public class AuthenticationHandler : IHandler<SignIn>
 Inject `DbContext` when kits should stay provider-agnostic; inject `OpticalDbContext` in app
 handlers when the concrete type is acceptable. Both are the scope's one instance, so both save in
 the send's transaction — and inside a send that instance already has it, so
-`Database.BeginTransactionAsync` on the injected context throws (`TransactionAlreadyStarted`).
+`Database.BeginTransactionAsync` on the injected context throws (`TransactionAlreadyStarted`) —
+save in a send marked `[OutsideUnitOfWork]`, which has none (below).
 Work that needs a transaction of its own takes a context of its own: a scope of its own
 ([messaging.md](messaging.md#the-ambient-unit-of-work)) or `IDbContextFactory<T>`, as
 `TenantBootstrap` does. A send that is an operation of its own — an item of a batch — goes
-through `Mediator.SendApart` (same section).
+through `Mediator.SendApart`, and a handler that waits on another system runs with no
+transaction at all under `[OutsideUnitOfWork]` (same section).
 
 **`SaveChanges` is not a commit.** The outermost in-process `Send` owns a transaction every
-nested send joins (one sent apart excepted), so a handler's saves — its own and every nested handler's — are visible to
-the rest of the operation at once and durable only when that outermost send returns. A handler
-writes and saves exactly where the work is, and never orders its steps to make a half-failure
-survivable. `SetDefaultDbContext<T>()` enlists the scope's context (`DbContextUnitOfWork` as
-`IUnitOfWork`); mechanism and boundaries: [messaging.md](messaging.md#the-ambient-unit-of-work).
+nested send joins (one sent apart excepted), so a handler's saves — its own and every nested
+handler's — are visible to the rest of the operation at once and durable only when that
+outermost send returns. A handler writes and saves exactly where the work is, and never orders
+its steps to make a half-failure survivable. `SetDefaultDbContext<T>()` enlists the scope's
+context (`DbContextUnitOfWork` as `IUnitOfWork`); mechanism and boundaries:
+[messaging.md](messaging.md#the-ambient-unit-of-work).
+
+**Under `[OutsideUnitOfWork]` it is.** That message's own send begins no transaction, so each
+`SaveChanges` of its handler stands the moment it returns, each send it makes commits where that
+send returns, and a later failure undoes none of them. Writes that must stand or fall together
+go in one send of their own (the usual way), or in a transaction the handler opens on its
+injected context with `Database.BeginTransactionAsync` — which, with none open, does not throw.
+Hold it only across the writes, never across the wait the mark is for; a send made inside it is
+an operation of its own on another connection, not part of it.
 
 ### A database restart
 
@@ -838,8 +854,10 @@ machine that already refuses the illegal move) never carry it — their invarian
 - **The handler rides the version into the UPDATE**: load, `db.ExpectVersion(entity, version)`,
   mutate, `SaveChanges`. Setting `OriginalValue` **before** the mutation puts the check in the
   statement's own `WHERE`, so no read sits between check and write. **A zero version means the
-  caller holds no token** — a background job, a first save — and `ExpectVersion` states no
-  opinion about it.
+  caller holds no token** — a background job — and `ExpectVersion` states no opinion about it.
+  Any other version the row does not carry refuses the write, so a form that read no row sends
+  `StoredSettings.NoRow`, never 0: no loaded row carries it, and the save is refused once one
+  exists.
 - **`ExpectVersion(entity, 0)` does not make the write unconditional.** The row version is a
   concurrency token EF checks against whatever `OriginalValue` the load carried in, so a second
   writer between that load and this `SaveChanges` still earns a `DbUpdateConcurrencyException`.

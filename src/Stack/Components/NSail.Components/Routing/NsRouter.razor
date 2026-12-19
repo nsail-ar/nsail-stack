@@ -11,33 +11,37 @@
 @inject IEnumerable<IRouteContributor> RouteContributors
 @inject IServiceProvider Services
 
-<Router AppAssembly="_appAssembly" AdditionalAssemblies="_additionalAssemblies" NotFoundPage="NotFoundPage">
-    <Found Context="routeData">
-        <CascadingValue Value="_routeTable" IsFixed="true">
-            <NsSurfaceContext PageType="routeData.PageType" Context="surface">
-                @* The gate wraps the view and not the other way round: a redirect must happen
-                   before AuthorizeRouteView constructs the destination's layout, which is what
-                   makes "no MainLayout renders" true rather than merely invisible. *@
-                <NsRouteGate PageType="routeData.PageType">
-                    <AuthorizeRouteView RouteData="routeData" DefaultLayout="DefaultLayout">
-                        <NotAuthorized>
-                            <NsNotAuthorized SignInPage="@SignInPage" />
-                        </NotAuthorized>
-                    </AuthorizeRouteView>
-                    <NsArrivalFocus RouteData="routeData" FallbackSelector="@FocusSelector" />
-                    <NsAppReady />
-                </NsRouteGate>
-            </NsSurfaceContext>
-        </CascadingValue>
-    </Found>
-    <NotFound>
-        @* This branch renders outside the gate — an address that matches no page is never
-           gated — so it carries its own arrival: a splash waiting on a signal that only the
-           gate's side sends would sit over the not-found face forever. *@
-        @NotFound
-        <NsAppReady />
-    </NotFound>
-</Router>
+@* The product's name reaches every title under the router, the NotFound face's included. *@
+<CascadingValue Name="@NsDocumentTitle.ProductNameKey" Value="ProductName" IsFixed="true">
+    <Router AppAssembly="_appAssembly" AdditionalAssemblies="_additionalAssemblies" NotFoundPage="NotFoundPage">
+        <Found Context="routeData">
+            <CascadingValue Value="_routeTable" IsFixed="true">
+                <NsSurfaceContext PageType="routeData.PageType" Context="surface">
+                    <NsDocumentTitle PageType="routeData.PageType" />
+                    @* The gate wraps the view and not the other way round: a redirect must happen
+                       before AuthorizeRouteView constructs the destination's layout, which is what
+                       makes "no MainLayout renders" true rather than merely invisible. *@
+                    <NsRouteGate PageType="routeData.PageType">
+                        <AuthorizeRouteView RouteData="routeData" DefaultLayout="DefaultLayout">
+                            <NotAuthorized>
+                                <NsNotAuthorized SignInPage="@SignInPage" />
+                            </NotAuthorized>
+                        </AuthorizeRouteView>
+                        <NsArrivalFocus RouteData="routeData" FallbackSelector="@FocusSelector" />
+                        <NsAppReady />
+                    </NsRouteGate>
+                </NsSurfaceContext>
+            </CascadingValue>
+        </Found>
+        <NotFound>
+            @* This branch renders outside the gate — an address that matches no page is never
+               gated — so it carries its own arrival: a splash waiting on a signal that only the
+               gate's side sends would sit over the not-found face forever. *@
+            @NotFound
+            <NsAppReady />
+        </NotFound>
+    </Router>
+</CascadingValue>
 
 @code {
 
@@ -64,6 +68,11 @@
     /// the URL is derived from the route table, and a Stack component names no app route.</summary>
     [Parameter]
     public Type? SignInPage { get; set; }
+
+    /// <summary>The product's own name: the tab names it in the brand's place while the brand
+    /// has none (a visitor with no session, an organization that named no brand).</summary>
+    [Parameter]
+    public string? ProductName { get; set; }
 
     /// <summary>Rendered when the address matches no page in the app — a Stack component
     /// names no app-specific look, so the app hands its own (Mud's NsPageNotFound, which

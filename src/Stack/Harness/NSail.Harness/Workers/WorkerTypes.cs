@@ -26,9 +26,7 @@ public sealed record WorkerType(
 
 public static class WorkerTypes
 {
-    // The columns a story with an open PR may stand in while the PR is worked: a Merged story's
-    // second PR (a pin, a follow-up) is still read and rounded.
-    const string PrStages = $"{Stages.Ready}|{Stages.InProgress}|{Stages.Review}|{Stages.Analyze}|{Stages.Merged}";
+    static readonly string PrStages = string.Join('|', Stages.Worked);
 
     // The holds a story waits under for someone's word; locks (a job's own labels) are the engine's.
     static readonly List<string> Holds = ["!ruling", "!stalled", "!blocked", "!hand", "!unwalkable"];
@@ -186,6 +184,8 @@ public static class WorkerTypes
         // Reads a log source for errors and files a story per new one (Watching): no agent, no story of its own.
         ["Watch"] = new("Watch", WorkKind.Watch, false, false, new FilterOptions(), WorkerType.BaseEvents, None, Minutes: 10),
         ["Standup"] = new("Standup", WorkKind.Standup, false, false, new FilterOptions(), WorkerType.BaseEvents, None, Minutes: 10),
+        // Prunes the organization's container packages once per firing (Pruning.PackagePrune): no agent, no story.
+        ["Packages"] = new("Packages", WorkKind.Packages, false, false, new FilterOptions(), WorkerType.BaseEvents, None, Minutes: 60),
         ["UpdateBoard"] = new("UpdateBoard", null, true, false, new FilterOptions(), ["Executed"], None, Minutes: 0),
     };
 

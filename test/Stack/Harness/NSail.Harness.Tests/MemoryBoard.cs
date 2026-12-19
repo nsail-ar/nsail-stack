@@ -49,9 +49,12 @@ sealed class MemoryBoard : IBoard
         return Task.FromResult(new StoryText(c.Title, c.Body, c.ClosedAt is null));
     }
 
+    // When set, a story's stage is read through it: another board's read, as GitHub answers it.
+    public Func<int, CancellationToken, Task<string>>? StageRead { get; set; }
+
     public Task<string> StageOf(int story, CancellationToken ct = default)
     {
-        return Task.FromResult(Cards[story].Stage);
+        return StageRead is { } read ? read(story, ct) : Task.FromResult(Cards[story].Stage);
     }
 
     // A provider's refusal thrown by the next SetStage or Close, once.

@@ -221,9 +221,14 @@ and it is the product's own browser suite that answers it.
 
 ## The chord on a button's face is a key cap that joins nothing
 
-A key somebody has to hover for is a key they do not remember, so **a worded button draws the
-first chord it claims after its word**, as a small key cap (`NsKeyCap`: `NsButton`, `NsSubmit`'s
-hero, the worded `NsClose`'s Cancelar, `NsLink`'s chromed face). What it must not do is what a
+A key somebody has to hover for is a key they do not remember, so **a worded button the page
+asks (`KeyCap`) draws the first chord it claims after its word**, as a small key cap (`NsKeyCap`:
+`NsButton`, `NsSubmit`'s hero, the worded `NsClose`'s Cancelar, `NsLink`'s and `NsPageLink`'s
+chromed face). **The
+page chooses, control by control, and the default is no cap**: every form's submit answers
+Ctrl+Enter, and a cap on every one is noise that buries the few acts (a till's Cobrar) where the
+shortcut is worth teaching; a control without the cap still answers, announces and whispers its
+chord. What the cap must not do is what a
 drawn badge once did (nsail#2272): **a decoration drawn on the control is in that control's
 accessible NAME** unless something outranks it — the name computation folds generated content in
 where `textContent` leaves it out — and a hero worded "Guardar" answered to "Guardar Ctrl+Enter",

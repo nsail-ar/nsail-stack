@@ -46,7 +46,9 @@ worth a failure surface of its own declares one — `NsLoad`, [hosts.md](hosts.m
 disposal cancels what it had in flight, and an act in flight routinely keeps going for a line
 past that — a save's refetch, after the refusal that tore the page out from under it. A `Run`
 asked for there gets the same answer a cancelled one gets: no act, no `Problem`, because there
-is no screen left to put either on. Thrown instead, it escapes the continuation into
+is no screen left to put either on. So does a run whose component ends while it starts: going
+running and entering the surface call back into the component synchronously, and either can end
+it before the act is called. Thrown instead, it escapes the continuation into
 `NsErrorBoundary` and the person reads an error page about a screen that is already gone.
 
 **A run that throws anything but a refusal is logged at Error with its exception**, under the
@@ -55,7 +57,8 @@ interactive circuit, and on WebAssembly the browser console and, through the bro
 the server's telemetry ([baseservices.md](../baseservices.md#telemetry)). The person reads only the generic
 "Something went wrong", so the log is the one place the cause survives: a submit that reloads
 its own form earns `InvalidOperationException: Runner is already running.` there, and nowhere on
-screen. A `BusinessException` is drawn by name and logs nothing at Error, and neither does a run
+screen. A `BusinessException` is drawn by name and logs nothing at Error — a send no response
+answered included, which `HttpSender` fails as `RequestFailed` ([types.md](../types.md)) — and neither does a run
 cancelled by its own token or one asked after its component ended. A `Runner` built by hand
 takes an `ILogger<Runner>` as its second argument (the `RunLog` an `NsComponent` or an async
 field is injected with); one built without it logs nothing. A component that catches its own
@@ -300,7 +303,7 @@ slot says so for the same reason. Both halves ride `ExportChanged`.
 **Chrome that reads the announcement must subscribe to it.** The surface cascade is `IsFixed`
 and `Announce` raises `AnnouncementChanged` alone — never `StateChanged`, which is a separate
 event for a reason (cases). So a component whose markup reads `Surface.Title` — an overlay's own
-row (`NsSurfaceChrome`), and `NsAppBar` for a host that mounts one, which no layout does; the
+row (`NsSurfaceChrome`), the tab (`NsDocumentTitle`, on the main surface), and `NsAppBar` for a host that mounts one, which no layout does; the
 drawer's header shows the brand unconditionally and reads no announcement at all — hooks
 `AnnouncementChanged` in `OnInitialized` and unhooks it in `Dispose`. Without that hook nothing redraws it when the arriving page announces: it keeps
 drawing the departed page's name until something unrelated re-renders the layout, which on a

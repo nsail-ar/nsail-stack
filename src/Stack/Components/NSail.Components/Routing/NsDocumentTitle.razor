@@ -1,0 +1,167 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using NSail.Localization
+@using NSail.Messaging.Runtime
+@using NSail.Metadata
+@implements IDisposable
+
+@inject StringManager Strings
+@inject MetadataProvider Metadata
+@inject IServiceProvider Services
+
+@* The tab's name, composed once from what the page already declares and the brand's name.
+   Mounted by NsRouter above the page's layout, so it registers before anything the page draws:
+   a PageTitle the page writes itself registers later and wins. Only the main surface names the
+   document. *@
+@if (Surface is not { IsMain: false })
+{
+    @* Always drawn, empty until the name is known: a title first registered after the page's
+       own would take the tab from it. *@
+    <PageTitle>@_text</PageTitle>
+}
+
+@code {
+
+    internal const string ProductNameKey = "NsProductName";
+
+    string? _text;
+    string? _brand;
+    SurfaceContext? _subscribed;
+    IDisposable? _brandSubscription;
+
+    [CascadingParameter]
+    SurfaceContext? Surface { get; set; }
+
+    [CascadingParameter]
+    Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [CascadingParameter(Name = ProductNameKey)]
+    string? ProductName { get; set; }
+
+    /// <summary>The page's name where it is not announced by a header — a face that stands
+    /// outside any surface. Unset, the surface's announced title is read.</summary>
+    [Parameter]
+    public string? Title { get; set; }
+
+    /// <summary>The page the route resolved, read fresh on each navigation: the default
+    /// surface outlives navigation, so its own page type is the first page's.</summary>
+    [Parameter]
+    public Type? PageType { get; set; }
+
+    protected override void OnInitialized()
+    {
+        // The brand is unknown while the session is still being armed and changes with the
+        // organization: asked once at start it would never reach the tab.
+        _brandSubscription = Services.GetService<Mediator>()?.Subscribe<BrandChanged>(
+            (message, cancellationToken) => InvokeAsync(async () =>
+            {
+                await LoadBrand();
+                _text = Compose(GetName(), GetSite());
+                StateHasChanged();
+            }));
+    }
+
+    // Awaiting the state is ordering, as NsSetup does: the client fills its session while it
+    // completes, and a provider per organization answers null until then. A face outside any
+    // surface has no announcement to ask again on, so this is the one moment it can.
+    async Task LoadBrand()
+    {
+        if (AuthenticationState is not null)
+        {
+            await AuthenticationState;
+        }
+
+        var provider = Services.GetService<IBrandProvider>();
+        var brand = provider is null ? null : await provider.GetBrand();
+
+        _brand = brand?.Name;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!ReferenceEquals(_subscribed, Surface))
+        {
+            Unsubscribe();
+            _subscribed = Surface;
+
+            if (_subscribed is not null)
+            {
+                _subscribed.AnnouncementChanged += OnAnnouncementChanged;
+            }
+        }
+
+        await LoadBrand();
+        _text = Compose(GetName(), GetSite());
+    }
+
+    // What the page announced replaces the name its route derives, as NsSurfaceChrome reads
+    // it: the key's name stands until the page, which may refine it from what it read, says
+    // its own.
+    string? GetName()
+    {
+        if (!string.IsNullOrWhiteSpace(Title))
+        {
+            return Title;
+        }
+
+        if (!string.IsNullOrWhiteSpace(Surface?.Title))
+        {
+            return Surface.Title;
+        }
+
+        if (PageType is { } page && Strings.TryTranslate(Metadata.KeyFor(page, "Title"), out var derived))
+        {
+            return derived;
+        }
+
+        return null;
+    }
+
+    // The brand's name, or the product's while the brand has none: a title names the site.
+    string? GetSite()
+    {
+        return string.IsNullOrWhiteSpace(_brand) ? ProductName : _brand;
+    }
+
+    static string? Compose(string? name, string? site)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return string.IsNullOrWhiteSpace(site) ? null : site;
+        }
+
+        return string.IsNullOrWhiteSpace(site) ? name : $"{name} · {site}";
+    }
+
+    void OnAnnouncementChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            if (_brand is null)
+            {
+                await LoadBrand();
+            }
+
+            _text = Compose(GetName(), GetSite());
+            StateHasChanged();
+        });
+    }
+
+    void Unsubscribe()
+    {
+        if (_subscribed is not null)
+        {
+            _subscribed.AnnouncementChanged -= OnAnnouncementChanged;
+        }
+    }
+
+    public void Dispose()
+    {
+        Unsubscribe();
+        _brandSubscription?.Dispose();
+    }
+}

@@ -15,6 +15,10 @@ public class ProviderException(string message, int? status = null, long? rateLim
 
     public long? RateLimitRemaining { get; } = rateLimitRemaining;
 
+    // The provider's own failure answered under a status that does not say so (GitHub's INTERNAL in a
+    // 200): held as a 5xx is.
+    public bool Unavailable { get; init; }
+
     // What a 2xx answer that failed the call named, by key: closed values, so they reach the log store
     // beside the status where the provider's body cannot.
     public IReadOnlyList<KeyValuePair<string, Enum>> Answered { get; init; } = [];

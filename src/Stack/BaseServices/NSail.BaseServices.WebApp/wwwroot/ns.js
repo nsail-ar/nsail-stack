@@ -1669,11 +1669,12 @@
     // reading on focus; a click that placed the caret since has undone that, so the box is
     // selected again before the key's default action. What the emptied box means is the field's
     // to decide when it is left. Only while the box still reads exactly the held value: a term
-    // being edited keeps the caret it has.
+    // being edited keeps the caret it has. A keydown that is a plain Event (autofill's, a password
+    // manager's) carries no key and passes.
     document.addEventListener("keydown", e => {
         const t = e.target;
 
-        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !(t instanceof HTMLInputElement))
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || typeof e.key !== "string" || !(t instanceof HTMLInputElement))
             return;
 
         if (e.key !== "Delete" && e.key !== "Backspace" && e.key.length !== 1)
@@ -1812,6 +1813,17 @@
     // match in document order is the field's outermost node, and the box inside it is the field.
     const REFUSED = '[aria-invalid="true"], .mud-input-error';
 
+    // The words that say what is wrong: the vendor draws them under the box, inside the field's
+    // own control, and a field with no input of its own (NsFieldRefusal) is those words itself.
+    const REFUSAL_WORDS = '.mud-input-helper-text';
+
+    function refusalWords(mark) {
+        if (mark.matches(REFUSAL_WORDS))
+            return mark;
+
+        return (mark.closest('.mud-input-control') || mark).querySelector(REFUSAL_WORDS);
+    }
+
     // A refused submit answers where the refusal stands: the first field in error is brought into
     // view and handed the cursor, or the press reads as doing nothing when the field sits below the
     // fold. The marks are drawn by the render the C# side calls this after, and a vendor input
@@ -1828,7 +1840,7 @@
 
             const box = mark.matches(TYPABLE) ? mark : mark.querySelector(TYPABLE);
 
-            reveal(box && box.offsetParent !== null ? box : mark);
+            reveal(box && box.offsetParent !== null ? box : mark, refusalWords(mark));
 
             if (box && box.offsetParent !== null)
                 place(box, { preventScroll: true });
@@ -1843,28 +1855,36 @@
     // Scrolls every box between the element and the first fixed-position ancestor, and the page
     // only where there is none. A dialog is that fixed ancestor: its own content scrolls to the
     // field and the page behind it never moves -- which scrollIntoView and a plain focus() do not
-    // promise, since both may scroll every ancestor up to the document.
-    function reveal(el) {
+    // promise, since both may scroll every ancestor up to the document. What is brought into view
+    // is the element together with the words drawn under it: a box in view whose refusal stands
+    // past the scroller's edge (under a panel's footer) is a red field with no reason.
+    function reveal(el, words) {
         const page = document.scrollingElement || document.documentElement;
 
         for (let box = el.parentElement; box && box !== page && box !== document.body; box = box.parentElement) {
             const style = getComputedStyle(box);
 
             if (/(auto|scroll|overlay)/.test(style.overflowY) && box.scrollHeight > box.clientHeight)
-                center(el, box.getBoundingClientRect(), function (by) { box.scrollTop += by; });
+                center(el, words, box.getBoundingClientRect(), function (by) { box.scrollTop += by; });
 
             if (style.position === "fixed")
                 return;
         }
 
-        center(el, { top: 0, bottom: window.innerHeight, height: window.innerHeight }, function (by) { window.scrollBy(0, by); });
+        center(el, words, { top: 0, bottom: window.innerHeight, height: window.innerHeight }, function (by) { window.scrollBy(0, by); });
     }
 
-    function center(el, frame, scroll) {
+    // Where the two do not fit the frame together, the box's top is kept in it: the cursor's
+    // place outranks the end of its sentence.
+    function center(el, words, frame, scroll) {
         const rect = el.getBoundingClientRect();
-        if (rect.top >= frame.top && rect.bottom <= frame.bottom)
+        const tail = words && words.offsetParent !== null ? words.getBoundingClientRect() : null;
+        const top = tail ? Math.min(rect.top, tail.top) : rect.top;
+        const bottom = tail ? Math.max(rect.bottom, tail.bottom) : rect.bottom;
+        if (top >= frame.top && bottom <= frame.bottom)
             return;
-        scroll(rect.top - frame.top - (frame.height - rect.height) / 2);
+        const height = bottom - top;
+        scroll(height > frame.height ? rect.top - frame.top : top - frame.top - (frame.height - height) / 2);
     }
 
     // What the router (NsArrivalFocus) hands the cursor to on a navigation's arrival: the first

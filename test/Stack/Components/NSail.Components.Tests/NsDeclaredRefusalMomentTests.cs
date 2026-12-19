@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Bunit;
@@ -15,9 +15,10 @@ namespace NSail.Components.Tests;
 /// field's own. Every text-shaped box commits on the keystroke, and NsDataAnnotationsValidator
 /// used to revalidate the changed field on that very event — so a CUIT was refused from its
 /// first digit, a mailbox until its @domain closed, and a figure box emptied to be retyped while
-/// it stood empty. A refusal belongs to Save, never to the keystroke (intentional-ui.md, Refusal
-/// placement); once the form HAS asked, the field tracks its own value again, lifting and
-/// returning without a second Save.</summary>
+/// it stood empty. A refusal belongs to Save or to leaving the box, never to the keystroke
+/// (intentional-ui.md, Refusal placement); once the form HAS asked, or a left box was refused,
+/// the field tracks its own value again, lifting and returning without a second act. A box left
+/// clean stays quiet when retyped.</summary>
 public sealed class NsDeclaredRefusalMomentTests : BunitContext, IAsyncLifetime
 {
     public NsDeclaredRefusalMomentTests()
@@ -254,5 +255,56 @@ public sealed class NsDeclaredRefusalMomentTests : BunitContext, IAsyncLifetime
         cut.Render(p => p.Add(x => x.Model, new DeclaredRefusalModel { PointOfSale = 1 }));
 
         await Type(cut, "Cuit", "30123456789");
+    }
+
+    /// <summary>Leaving a box is the other moment a field owes its refusal: it shows on blur, and
+    /// from then on the field tracks its own value, so correcting it lifts the refusal without a
+    /// second blur or a Save.</summary>
+    [Theory]
+    [InlineData("Cuit", "3012", "30123456789")]
+    [InlineData("MailAddress", "alguien@", "alguien@acme.example")]
+    [InlineData("PointOfSale", "0", "4")]
+    public async Task LeavingABox_ShowsItsRefusal_AndCorrectingItLiftsItWithoutASecondBlur(string label, string invalid, string valid)
+    {
+        var cut = Mount(new DeclaredRefusalModel { Name = "Ok", PointOfSale = 1 });
+
+        await cut.InvokeAsync(() => Box(cut, label).Input(invalid));
+
+        Assert.False(Refuses(cut, label));
+
+        await cut.InvokeAsync(() => Box(cut, label).Blur());
+
+        Assert.True(Refuses(cut, label));
+
+        await cut.InvokeAsync(() => Box(cut, label).Input(valid));
+
+        Assert.False(Refuses(cut, label));
+    }
+
+    /// <summary>Leaving an untouched required box refuses it too.</summary>
+    [Fact]
+    public async Task LeavingAnEmptyRequiredBox_ShowsItsRefusal()
+    {
+        var cut = Mount(new DeclaredRefusalModel { PointOfSale = 1 });
+
+        await cut.InvokeAsync(() => Box(cut, "Name").Blur());
+
+        Assert.True(Refuses(cut, "Name"));
+        Assert.False(Refuses(cut, "Cuit"));
+    }
+
+    /// <summary>A box left clean is not armed: retyping it draws nothing until it is left again.</summary>
+    [Fact]
+    public async Task ARetypedBoxThatWasLeftClean_DrawsNoRefusalWhileTyping()
+    {
+        var cut = Mount(new DeclaredRefusalModel { Name = "Ok", Cuit = "30123456789", PointOfSale = 1 });
+
+        await cut.InvokeAsync(() => Box(cut, "Cuit").Blur());
+
+        Assert.False(Refuses(cut, "Cuit"));
+
+        await cut.InvokeAsync(() => Box(cut, "Cuit").Input("3"));
+
+        Assert.False(Refuses(cut, "Cuit"));
     }
 }

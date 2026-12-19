@@ -482,7 +482,9 @@ never writes a per-status class**; a page that composes its own `"ns-status-text
 string is the palette-in-a-screen these exist to end. `NsStatusText` takes `NsText`'s own
 `Size`, so a state is worn at whatever scale the datum is set in — a card's figure and a grid
 cell's word alike. **On the glyph, null is the ordinary icon and not the neutral paint** the dot
-takes: an icon that reports no state is the ink of whatever it names.
+takes: an icon that reports no state is the ink of whatever it names. The error ink also lands on
+one place that reports no state: a destructive ⋮ row ([menus.md](menus.md), *Rows*), so a change
+to the channel's grading is read against the popover's ground too.
 
 **`NsChip Severity` is the soft tint; `Solid` is its filled face** — the severity's fill with the
 `TextOn*` ink picked to read on it ([branding.md](branding.md)) — for a state that has to read
@@ -626,6 +628,9 @@ Which channel a screen is in — state versus condition — is the core doc's
   inset there — one rule, in the Stack, rather than a margin every page that
   passes `<Actions>` would have to repeat and could disagree on. Its wrap under the tabs when
   both do not fit is the same kind of rule, scoped by `.ns-tabs-acted` on the strip's root.
+  `.ns-list-editor-reading` is the same box for a folded `NsListEditor` row's reading: its
+  basis is the reading itself, so the row's acts wrap under it before it folds
+  ([hosts.md](hosts.md)).
 - Structural rules reaching inside a vendor component are scoped under an `ns-*` class the
   component applies to itself (`.ns-table` + `NsTable.GetClasses()`). Compose class strings with
   `NsClassBuilder` (base classes + the user `Class` parameter).
@@ -649,8 +654,10 @@ Which channel a screen is in — state versus condition — is the core doc's
   numeric, money or `Whole` cell is exempt — `anywhere` counts in min-content and would split a
   figure or defeat the `Whole` reserve (see [hosts.md](hosts.md)), and it weakens the
   `fitColumns` trigger a little, since every other column's min-content falls to one character. A
-  date is not numeric: a column that must keep it whole says `Whole`. The compact lead cell and
-  the stacked card get the same wrap; the card's `data-label` echo keeps normal wrapping.
+  date is not numeric: a column that must keep it whole says `Whole`. The compact lead cell gets
+  the same wrap. A stacked card (phone, or a container under 740px) has no column to shed from,
+  so there the exemption yields: every line, figure and `Whole` included, wraps anywhere rather
+  than widen the card; the card's `data-label` echo keeps normal wrapping.
 - **A handful of facts said as a list is a real `<ul class="ns-bullets">`**, so they are
   announced as a list and not as one sentence that wrapped — the browser's own marker kept, its
   indent and margin corrected to the one the house's markdown lists wear, and the gap between

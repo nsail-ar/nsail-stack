@@ -1,0 +1,36 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using System.ComponentModel.DataAnnotations
+@using NSail.Components
+
+<NsForm TModel="OneRoundModel" Model="Model" OnSubmit="HandleSubmit">
+    <NsTextField @bind-Value="context.Document" Mask="00.000.000" Label="Documento" />
+    <NsTextField @bind-Value="context.Name" Required="true" Label="Nombre" />
+    <NsDateField @bind-Value="context.Birth" Label="Nacimiento" />
+    <NsTextField @bind-Value="context.Email" Rule="MailboxRule" Label="Email" />
+</NsForm>
+
+@code {
+
+    static readonly EmailAddressAttribute Mailbox = new();
+
+    [Parameter, EditorRequired]
+    public OneRoundModel Model { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback Submitted { get; set; }
+
+    // A kit's Sdk rule stands here: the caller's one copy, answering with the problem's key.
+    static string? MailboxRule(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value) || Mailbox.IsValid(value) ? null : "Problems.InvalidFormat";
+    }
+
+    Task HandleSubmit()
+    {
+        return Submitted.InvokeAsync();
+    }
+}

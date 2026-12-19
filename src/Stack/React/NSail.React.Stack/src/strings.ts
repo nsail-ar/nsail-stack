@@ -38,6 +38,11 @@ function shortDate(day: string, language: string): string {
   return new Date(`${day}T00:00:00Z`).toLocaleDateString(language, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
 }
 
+// An invariant decimal ("-30.00") written with the language's decimal separator.
+function decimalSeparator(language: string): string {
+  return new Intl.NumberFormat(language).formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
+}
+
 /** StringManager, for the browser: a missing key renders as the key itself (or the fallback
  * given), so an untranslated string is visible instead of guessed. */
 export class Strings {
@@ -74,13 +79,16 @@ export class Strings {
     return this.translate(`${type.key}.${value}`, value);
   }
 
-  /** "Problems.{Code}.{Source}", then "Problems.{Code}", then the message the sender wrote; the
+  /** "Problems.{Code}.{Source}", then "Problems.{Code}Between" when both bounds travel, then "Problems.{Code}", then the message the sender wrote; the
    * entity argument is a key and resolves to its label first, the at argument
    * (ISO 8601 UTC) to the reader's own date and time, the dates argument (ISO dates joined by
-   * ", ") to the reader's short date. */
+   * ", ") to the reader's short date, an invariant decimal to the reader's separator. */
   issue(issue: Issue): string {
     const scoped = issue.source ? this.#entries[`Problems.${issue.code}.${issue.source}`] : undefined;
-    const text = scoped ?? this.#entries[`Problems.${issue.code}`] ?? issue.message;
+    const bounded = issue.arguments?.from !== undefined && issue.arguments?.to !== undefined
+      ? this.#entries[`Problems.${issue.code}Between`]
+      : undefined;
+    const text = scoped ?? bounded ?? this.#entries[`Problems.${issue.code}`] ?? issue.message;
     const args = issue.arguments ? { ...issue.arguments } : null;
 
     if (args?.entity) {
@@ -95,6 +103,16 @@ export class Strings {
 
     if (args && days?.every(isDay)) {
       args.dates = days.map((day) => shortDate(day, this.language)).join(", ");
+    }
+
+    if (args) {
+      const separator = decimalSeparator(this.language);
+
+      for (const [name, value] of Object.entries(args)) {
+        if (!["entity", "at", "dates", "value", "id"].includes(name) && /^-?\d+\.\d+$/.test(value)) {
+          args[name] = value.replace(".", separator);
+        }
+      }
     }
 
     return fill(text, args);

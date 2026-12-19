@@ -18,7 +18,7 @@ Stack's.**
 
 **The chrome owns the way forward.** `NsWizard` renders Next and Back itself (`Next()` and
 `Back()` are what the chrome calls); **a step never draws its own** (cases). **`WizardContext`
-is the whole API**, cascaded to the step on screen, and a step says at most two things to it:
+is the whole API**, cascaded to the step on screen, and a step says at most three things to it:
 
 - **`Participate(onNext)`** — an async hook run on the way out. It may do work and it may
   refuse: `false` holds the step on screen with everything it had drawn. A **form step** submits
@@ -29,12 +29,19 @@ is the whole API**, cascaded to the step on screen, and a step says at most two 
   makes an **informational step born complete**.
 - **`SetCanAdvance(bool)`** — Next is disabled until the current step reports it may fire. **The
   default is permissive**: a step with nothing to gate must not ask for its own button.
+- **`SetCanSkip(true)`** — the step may be left undone, so the chrome draws **Skip** (a text
+  button, `Common.Skip`) left of Next. `Skip()` moves on **without running the `Participate`
+  hook**, so nothing the step holds is saved and the step is not marked done. A step that does
+  not say it gets no such button, and never draws one of its own. **Never on the last step**:
+  the sequence has no exit of its own — the host's gate ends it once every step is done — so a
+  Skip there would do nothing. The footer wraps at a width that cannot hold Back, Skip and Next
+  on one line, as every footer does.
 
-**While a Next is in flight, neither Back nor Next is offered** (`WizardContext.IsAdvancing`).
+**While a Next is in flight, neither Back, Skip nor Next is offered** (`WizardContext.IsAdvancing`).
 The hook is usually a form's `Submit()`, so a second Next re-enters that form's `Runner` for its
-refusal and a Back unmounts the step mid-save. The sequence owns those two buttons, so the
+refusal and a Back unmounts the step mid-save. The sequence owns those three buttons, so the
 sequence refuses — the footer stands outside the step's form and no cascade of it reaches here,
-which is why `NsButton Submits` is no use ([actions.md](actions.md)). Both come back when the
+which is why `NsButton Submits` is no use ([actions.md](actions.md)). All three come back when the
 hook lands, whichever way it ended.
 
 **Back reloads the step from the server** — only the active step renders, so arriving at one

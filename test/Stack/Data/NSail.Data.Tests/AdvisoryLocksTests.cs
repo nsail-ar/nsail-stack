@@ -23,8 +23,8 @@ public sealed class AdvisoryLocksTests : IAsyncLifetime
     {
         await Admin($"CREATE DATABASE \"{_database}\"");
 
-        _open = ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}");
-        _capped = ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database};Maximum Pool Size=1;Timeout=2");
+        _open = ConnectionStrings.Complete($"Host=localhost;Database={_database}");
+        _capped = ConnectionStrings.Complete($"Host=localhost;Database={_database};Maximum Pool Size=1;Timeout=2");
     }
 
     public async Task DisposeAsync()
@@ -136,7 +136,7 @@ public sealed class AdvisoryLocksTests : IAsyncLifetime
     {
         await Admin($"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{_database}'");
 
-        await using var admin = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+        await using var admin = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await admin.OpenAsync();
 
@@ -150,7 +150,7 @@ public sealed class AdvisoryLocksTests : IAsyncLifetime
 
     static async Task Admin(string statement)
     {
-        await using var admin = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+        await using var admin = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await admin.OpenAsync();
 

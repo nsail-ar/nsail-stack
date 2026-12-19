@@ -10,7 +10,7 @@ in a message's fields, never the rows a handler returns.
 | Package | What it is | Referenced by |
 |---|---|---|
 | `NSail.Security.Annotations` | `[PolicyField]` with `RestrictAs`, `[Requires]`, `[RequiresFeature]` | Sdk (through `NSail.Security`) |
-| `NSail.Security` | `Session`, `Policy` and `PolicyBuilder`, `SecurityManager`, the gate (`AddSecurityEnforcement`) and the delegated send past it (`DelegatedSend`), entitlements (`Entitlements`, `Features`), `PasswordHash`, `KeyProtector`, `PrivateHost` | Sdk, Web, client, test |
+| `NSail.Security` | `Session`, `Policy` and `PolicyBuilder`, `SecurityManager`, the gate (`AddSecurityEnforcement`) and the delegated send past it (`DelegatedSend`), entitlements (`Entitlements`, `Features`), `PasswordHash`, `KeyProtector`, `PrivateHost`, `AddressGuard` | Sdk, Web, client, test |
 
 ## Use it
 
@@ -87,7 +87,7 @@ var policy = PolicyBuilder.Named("Clinic.Prescriptions.Own")
 |---|---|
 | `Audience` | Who: `Is` (a party), `HasRole`, `MemberOf` (organization or `@current`, optional role, `Cascade`), `Authenticated`. All given conditions AND; none means anonymous |
 | `Messages` | Message keys or patterns (`Area.Feature.*`, `*`); one policy covers a use case's family |
-| `Fields` | `PolicyConstraint` per wire field name: `Any`, `Literal`, `Me`, `Current`, `RelatedAs(role)` (never the caller's own party), `MemberOf`, `MemberOfOrDescendant` |
+| `Fields` | `PolicyConstraint` per wire field name: `Any`, `Literal`, `Me`, `Current`, `RelatedAs(role)` (never the caller's own party), `MemberOf`, `MemberOfOrDescendant` (only the memberships of the audience's role, when it names one) |
 | validity | `PolicyBuilder.Between(from, to)` for temporary grants |
 | `EveryOrganization` | Reads the grant allows are not narrowed to the caller's branch (`AcrossEveryOrganization()`) |
 
@@ -106,10 +106,16 @@ earlier format still unseals; `Protect(value, purpose)` binds the value to the f
 `Unprotect(value, purpose)` opens it under that purpose only and a value moved to another field fails as a tampered one,
 while a value sealed with no purpose opens under any), `Jwt` (base64url and token splitting, not a JWT library),
 `SafeReturnTo` (guards a return address before a redirect), `PrivateHost.Is(host)` (whether a
-host a setting names points at loopback, private, link-local, CGNAT, unspecified or multicast
-space, literally or by what it resolves to, or is empty, `localhost`, `*.localhost`, `*.local`,
-`*.internal` or a single label; a name that does not resolve is not refused; it reads no options,
-so each caller keeps its own switch, as Storage's `AllowPrivateAddresses`), `SignInRoutes` (the
+host a setting names is a non-public address, literally or by what it resolves to, or is empty,
+`localhost`, `*.localhost`, `*.local`, `*.internal` or a single label; a name that does not resolve
+is not refused; it reads no options, so each caller keeps its own switch, as Storage's
+`AllowPrivateAddresses`), `PrivateHost.Is(address)` (the one range set: what the IANA IPv4 and
+IPv6 Special-Purpose Address Registries mark not globally reachable, plus multicast, site-local,
+NAT64 and 6to4), `AddressGuard` (the same judgment when a connection to a tenant's host opens:
+`Connect(host, port)` resolves, refuses with `PrivateAddressException` if any address is
+non-public, and dials the address it judged, for a client that takes a socket it did not open;
+`Handler()` is a `SocketsHttpHandler` whose every connection, a redirect's included, goes through
+it, and that uses no proxy, since through one it would judge the proxy), `SignInRoutes` (the
 sign-in address's query names).
 
 ## How it fits

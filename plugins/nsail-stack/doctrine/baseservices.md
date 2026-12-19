@@ -22,7 +22,7 @@ In app hosts:
 4. Kit setup (`AddIamWebApi`, etc.)
 5. App setup (`AddOpticalWebApi`, etc.)
 6. After `Build()`, the pipeline: `UseBaseWebApi`/`UseBaseWebApp`, then `UseHouseCulture()` in a host
-   that wants `dd/MM/yyyy` and `HH:mm` dates, and a Blazor host
+   that prints in the house culture (`HouseCulture`), and a Blazor host
    closes with `app.MapRazorApp<App>()` — skip it and the host serves no page.
 
 ---
@@ -208,7 +208,9 @@ inside the span. Its name is `{Area}.{Feature}.{Object}` — the permissions ren
 interceptors are built from the scope `IAmbientSender.Run` opens, so the span is not the
 transaction. The one exception is the outermost in-process send: its span claims the commit
 watch when it opens (the first span of a unit gets it, so an event the handler publishes never
-does) and stays open until the `COMMIT` settles, which tags a failed commit `failed`. A problem of
+does) and stays open until the `COMMIT` settles, which tags a failed commit `failed`. A message
+marked `[OutsideUnitOfWork]` begins no unit, so its span watches no commit and closes when its
+handler returns. A problem of
 status 500 or more is `failed`, not `refused`; a client abort is `cancelled` and sets no Error
 status. `PublishPipeline` reads the same interceptors, so a publish is a span for free.
 
@@ -529,11 +531,18 @@ the 404 fallback. The fallback is the non-obvious half: `MapRazorComponents` map
 ### Request localization
 
 `UseBaseWebApp` configures it. There is no `UseLocalization` to call and no culture list to
-keep (`UseHouseCulture()`, after it, only sets the date and time patterns on each request's culture, one frozen instance per name): a host that renders Blazor supports localization, and the supported set is **every
+keep: a host that renders Blazor supports localization, and the supported set is **every
 language some `IStringSource` carries** — embed `strings.pt.json` and Portuguese exists. A
 source whose languages are not known at startup (a database one) returns an empty
 `Languages`: `UseRequestLocalization` builds its middleware once, so a language added at
 runtime could never reach it.
+
+`UseHouseCulture()`, after it, puts `HouseCulture.For(name)` (`NSail.Localization`) on each
+request's culture and UI culture: the negotiated language with its short date padded in its own
+order (`DateFormatSegments.Pattern`, so English reads `MM/dd/yyyy` and Spanish `dd/MM/yyyy`) and a
+24-hour clock (`HH:mm`, `HH:mm:ss`). It is one frozen instance per name, so a request costs a lookup
+and a vendor component sees the same reference; a Wasm client adopts the same instance
+(`Languages.Adopt(HouseCulture.For(name))`), so server and client print a date alike.
 
 Three things are not in any source's `Languages` and are declared instead:
 

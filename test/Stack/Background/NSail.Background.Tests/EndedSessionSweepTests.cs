@@ -48,7 +48,7 @@ public sealed class EndedSessionSweepTests : IAsyncLifetime
     {
         await Harness.Execute("postgres", $"CREATE DATABASE \"{_database}\"");
 
-        _connection = ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}");
+        _connection = ConnectionStrings.Complete($"Host=localhost;Database={_database}");
 
         await using var db = new StateDbContext(new DbContextOptionsBuilder<StateDbContext>().UseNpgsql(_connection).Options);
 

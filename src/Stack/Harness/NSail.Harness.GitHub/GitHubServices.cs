@@ -12,7 +12,8 @@ namespace NSail.Harness.GitHub;
 public static class GitHubServices
 {
     // GitHub as the provider named "GitHub": the board (Harness:Board), repositories and their story
-    // locks (Harness:Repositories), and the lanes' credentials, with the token from the `GitHub` section.
+    // locks (Harness:Repositories), and the lanes' credentials, with the token from the `GitHub` section; and the
+    // organization's container packages a Packages worker prunes, with Harness:Packages' own token.
     public static IServiceCollection AddGitHub(this IServiceCollection services, IConfiguration configuration)
     {
         var options = configuration.GetSection(GitHubOptions.Section).Get<GitHubOptions>() ?? new GitHubOptions();
@@ -29,6 +30,8 @@ public static class GitHubServices
         services.AddTransient<IBoardProvider>(sp => sp.GetRequiredService<GitHubProviders>());
         services.AddTransient<IRepositoryProvider>(sp => sp.GetRequiredService<GitHubProviders>());
         services.AddSingleton<ILaneEnvironment>(sp => new GitHubLaneEnvironment(sp.GetRequiredService<HarnessOptions>(), token.Value));
+        services.AddHttpClient(nameof(GitHubContainerPackages)).ConfigurePrimaryHttpMessageHandler(GitHubClient.Handler);
+        services.AddSingleton<Pruning.IContainerPackages, GitHubContainerPackages>();
         return services;
     }
 }

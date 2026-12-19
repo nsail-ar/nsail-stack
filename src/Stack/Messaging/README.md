@@ -10,7 +10,7 @@ written twice. Events (`Publish`/`Subscribe`) and a durable queue (`[Queue]`) ri
 | Package | What it is | Referenced by |
 |---|---|---|
 | `NSail.Messaging` | The contract: `IMessage`, `IMessage<TResult>`, `IHandler<,>`, `ISaved` | everything |
-| `NSail.Messaging.Annotations` | Attributes read by the generators: `[Http]`, `[AsRoute]`, `[AsQuery]`, `[AsHeader]`, `[Pushed]`, `[Queue]`, `[Throttled]`, `[Unbounded]` | Sdk |
+| `NSail.Messaging.Annotations` | Attributes read by the generators: `[Http]`, `[AsRoute]`, `[AsQuery]`, `[AsHeader]`, `[Pushed]`, `[Queue]`, `[Throttled]`, `[Unbounded]`, `[OutsideUnitOfWork]` | Sdk |
 | `NSail.Messaging.Runtime` | `Mediator`, pipelines, in-process sender, publisher, unit of work, validators, headers, `MessageRegistry`, `PackReplayer`; `AddMessaging()` | Web, client, tests (reached through Http, Data, Security, Components) |
 | `NSail.Messaging.Http` | `HttpSender`, `AddHttpClients`, the `HttpClients` section | Sdk (target of the generated clients), client (through `NSail.BaseServices.Wasm`) |
 | `NSail.Messaging.WebApi` | `IEndpointEntry`, `MapEndpoints`, error middleware, the push hub and event-stream endpoints | Web (through `NSail.BaseServices.WebApi`) |
@@ -144,6 +144,13 @@ declare the zero member or make the field nullable.
   `SendApart(message, [headers], token)` is the one send that does not join: an operation of its
   own, committed where it returns, for a batch whose items are independent operations
   ([messaging.md](../../../plugins/nsail-stack/doctrine/messaging.md#the-ambient-unit-of-work)).
+- `[OutsideUnitOfWork]` on a message (`NSail.Messaging.Annotations`) runs its outermost
+  in-process send with no transaction, for a handler that waits on another system: its
+  connection goes back to the pool between commands, and each send its handler makes is an
+  operation of its own, as `SendApart` gives. Its gate, DataAnnotations and `IValidator`s still
+  run first; its `AfterCommit` drains when the handler returns, never when it throws. It gives up
+  atomicity: its saves and sends each stand alone, and a later failure undoes none of them. Sent
+  from inside another operation, it joins it.
 - `Publish` is broadcast: `InProcessPublisher<T>` calls every registered `IHandler<T>` and every
   `Subscribe<T>(SubscriptionDelegate<T>)` subscription (dispose it to unsubscribe). `ISaved`
   marks a `*Saved` event that carries the saved row's `Id`.
@@ -160,7 +167,9 @@ nothing has to be listed. An entry overrides one client; its key must equal the 
 
 `BaseUrl` is a template: `IUrlResolver` fills `{scheme}`, `{host}` and `{port}` (`UrlTokens`);
 `WasmUrlResolver` fills them from the page's own address. A client left with no base address
-throws `ClientNotConfigured` naming the client and the message.
+throws `ClientNotConfigured` naming the client and the message. A send that `TimeoutSeconds`
+runs out on fails as `RequestFailed` with no status, retryable
+([types.md](../../../plugins/nsail-stack/doctrine/types.md)).
 
 ### `Queue` section (`QueueOptions`)
 

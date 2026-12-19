@@ -25,9 +25,12 @@ public abstract class SettingsManager
     public abstract Task<StoredSettings<T>> Read<T>(CancellationToken cancellationToken = default)
         where T : class, new();
 
-    /// <summary>Writes the value, refusing when <paramref name="version"/> names a row that has
-    /// moved since. Zero means the caller holds no version and the write is unconditional —
-    /// which is the honest answer for a background writer, and never for a form.</summary>
+    /// <summary>Writes the value when <see cref="StoredSettings.Admits"/> lets
+    /// <paramref name="version"/> over the stored row, and refuses as Conflict otherwise: a row
+    /// that moved since the read, or a row that appeared since a read that found none
+    /// (<see cref="StoredSettings.NoRow"/>). <see cref="StoredSettings.Unconditional"/> writes
+    /// over whatever is there — the honest answer for a background writer, never for a
+    /// form.</summary>
     public abstract Task Save<T>(T value, uint version, CancellationToken cancellationToken = default)
         where T : class;
 

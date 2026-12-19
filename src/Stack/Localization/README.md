@@ -8,7 +8,7 @@ and a key with no text renders as itself, so a missing translation is visible in
 
 | Package | What it is | Referenced by |
 |---|---|---|
-| `NSail.Localization` | `StringManager`, `StringCatalog`, `IStringSource`, `LanguageProvider`, `LanguageOptions`, `Languages`, `AddLocalization()`, `AddStringsFromAssembly()` | Web, client; reached through `NSail.Components` and `NSail.BaseServices.WebApi` |
+| `NSail.Localization` | `StringManager`, `StringCatalog`, `IStringSource`, `LanguageProvider`, `LanguageOptions`, `Languages`, `HouseCulture`, `AddLocalization()`, `AddStringsFromAssembly()` | Web, client; reached through `NSail.Components` and `NSail.BaseServices.WebApi` |
 | `NSail.Localization.Testing` | `SpanishCopy`: the slang list and the sweep over every `strings.es.json` under a root (`Offenders(root)`, `Find(text)`); assistant-profile keys are skipped | test projects |
 
 It depends on `NSail.Metadata` and `NSail.Types` (for `Issue` and `Problem`). `NSail.Localization.Testing`
@@ -87,6 +87,13 @@ first and the language overlays it, so gaps fall back to the base text. Register
 | `Negotiate(preference, served)` | The culture a client boots in: the saved choice, else the language the server served; `null` if neither. |
 | `Adopt(culture)` | Sets the default thread culture and UI culture; does nothing off the browser. |
 
+**House culture.** `HouseCulture.For(name)` is the culture a house prints in: the language's own,
+with its short date padded in its own order (`DateFormatSegments.Pattern`: `en` reads `MM/dd/yyyy`,
+`es` `dd/MM/yyyy`) and a 24-hour clock (`HH:mm`, `HH:mm:ss`). One read-only instance per name,
+whatever its case. A server puts it on each request with `UseHouseCulture()`
+([BaseServices](../BaseServices/README.md)); a Wasm client adopts it with
+`Languages.Adopt(HouseCulture.For(name))`.
+
 **Current language.** `LanguageProvider.Current` defaults to the ambient UI culture's two-letter
 code; set it to switch language without a reload. `StringCatalog` holds one merged dictionary per
 supported language, built on first use; an unsupported language answers the `Default`'s without
@@ -97,11 +104,12 @@ builds only from sources that complete synchronously, throwing on a pending one.
 register it as a singleton to add texts from somewhere other than embedded files.
 
 **Key shapes.** `StringManager` resolves, besides plain keys: enums as `{Area}.{Enum}.{Value}`;
-issues as `Problems.{Code}.{Source}`, then `Problems.{Code}`, then the issue's own message, with
+issues as `Problems.{Code}.{Source}`, then `Problems.{Code}Between` (when both `from` and `to` travel), then `Problems.{Code}`, then the issue's own message, with
 named tokens such as `{max}` filled from its arguments (an `entity` argument is a key and is
 translated first, an `at` instant is written on the reader's clock in
 `RegionCulture.ForMoments`' pattern, and `dates` ISO dates in the padded short date of the
-language's region); problems' titles as `Problems.{Code}.Title`.
+language's region), and an invariant decimal (`-30.00`) in any argument but `value` and
+`id` takes the language's decimal separator; problems' titles as `Problems.{Code}.Title`.
 
 ## How it fits
 

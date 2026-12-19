@@ -46,6 +46,13 @@ rows is drawn by position in `ns-mud.css`, so neither end needs a divider a call
   and choosing it closes the menu like any other. An address `WebAddress.IsNavigable` refuses
   (a `javascript:` one) is not offered at all, and none is asked of the page gate, which has no
   page to ask.
+- **A row whose act destroys is drawn in the error ink, word and glyph** — the status channel's
+  graded error ink (`ns-status-error`), never a palette value of the menu's. It is the act's own
+  word, read by the rule the toolbar's strip reads ([actions.md](actions.md), *The verb that
+  destroys*): `As = NsAs.Danger` or the Delete glyph, handed to the row through the toolbar's
+  kebab or directly. `Severity` never makes a row destructive. A refused or running row wears
+  the disabled ink like any other, since an act that cannot be chosen is not offered as a
+  danger.
 - **`NsMenuItem.Label` overrides the derived label for a row whose text is DATA** — an
   organization's name — rather than a verb the string catalog names. Everything else about the
   row (`Actions.{Name}`, the destination page's title, the icon, `Disabled`) is `ActionItem`'s
