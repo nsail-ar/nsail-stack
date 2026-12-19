@@ -26,6 +26,8 @@
 
 @code {
 
+    internal const string ProductNameKey = "NsProductName";
+
     string? _text;
     string? _brand;
     SurfaceContext? _subscribed;
@@ -36,6 +38,9 @@
 
     [CascadingParameter]
     Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [CascadingParameter(Name = ProductNameKey)]
+    string? ProductName { get; set; }
 
     /// <summary>The page's name where it is not announced by a header — a face that stands
     /// outside any surface. Unset, the surface's announced title is read.</summary>
@@ -55,7 +60,7 @@
             (message, cancellationToken) => InvokeAsync(async () =>
             {
                 await LoadBrand();
-                _text = Compose(GetName(), _brand);
+                _text = Compose(GetName(), GetSite());
                 StateHasChanged();
             }));
     }
@@ -90,7 +95,7 @@
         }
 
         await LoadBrand();
-        _text = Compose(GetName(), _brand);
+        _text = Compose(GetName(), GetSite());
     }
 
     // What the page announced replaces the name its route derives, as NsSurfaceChrome reads
@@ -116,14 +121,20 @@
         return null;
     }
 
-    static string? Compose(string? name, string? brand)
+    // The brand's name, or the product's while the brand has none: a title names the site.
+    string? GetSite()
+    {
+        return string.IsNullOrWhiteSpace(_brand) ? ProductName : _brand;
+    }
+
+    static string? Compose(string? name, string? site)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
-            return string.IsNullOrWhiteSpace(brand) ? null : brand;
+            return string.IsNullOrWhiteSpace(site) ? null : site;
         }
 
-        return string.IsNullOrWhiteSpace(brand) ? name : $"{name} · {brand}";
+        return string.IsNullOrWhiteSpace(site) ? name : $"{name} · {site}";
     }
 
     void OnAnnouncementChanged()
@@ -135,7 +146,7 @@
                 await LoadBrand();
             }
 
-            _text = Compose(GetName(), _brand);
+            _text = Compose(GetName(), GetSite());
             StateHasChanged();
         });
     }

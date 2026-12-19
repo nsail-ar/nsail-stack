@@ -31,10 +31,11 @@ services.AddMessagePolicies();             // so [Authorize<TMessage>] can be an
 ```
 
 The host document is `NsApp` (from `NSail.BaseServices.WebApp`) with `NsAssets`, `NsSplash`,
-`NsSetup` and the client's `Routes`; `Routes.razor` is `<NsRouter DefaultLayout="...">` with a
-`NsPageNotFound`; the layout composes `NsMainLayout` (`Header`, `Drawer`, `Content`, `Aside`,
-`Companion` slots) with `NsNavMenu`, `NsContainer` and `NsSurface` regions. The Sample's
-`App.razor`, `Routes.razor` and `Layouts/MainLayout.razor` are the shape to copy.
+`NsSetup` and the client's `Routes`; `Routes.razor` is
+`<NsRouter DefaultLayout="..." ProductName="...">` with a `NsPageNotFound` (`ProductName` names
+the tab while the brand has none); the layout composes `NsMainLayout` (`Header`, `Drawer`,
+`Content`, `Aside`, `Companion` slots) with `NsNavMenu`, `NsContainer` and `NsSurface` regions.
+The Sample's `App.razor`, `Routes.razor` and `Layouts/MainLayout.razor` are the shape to copy.
 
 A page inherits `NsPage` (deny-by-default: it requires a signed-in user unless `[AllowAnonymous]`),
 is guarded by the message it sends, and binds messages:

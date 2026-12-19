@@ -6,18 +6,21 @@
 @using Microsoft.AspNetCore.Components.Web
 @using NSail.Components
 
-@* The shell's order: the head outlet, then NsRouter's title, then the layout and the page inside it. *@
+@* The shell's order: the head outlet, then NsRouter's product name and title, then the layout
+   and the page inside it. *@
 <HeadOutlet />
-<NsSurfaceContext>
-    <NsDocumentTitle />
-    <NsFullLayout>
-        <NsPageHeader Title="@Title" />
-        @if (OwnTitle is not null)
-        {
-            <PageTitle>@OwnTitle</PageTitle>
-        }
-    </NsFullLayout>
-</NsSurfaceContext>
+<CascadingValue Name="NsProductName" Value="ProductName" IsFixed="true">
+    <NsSurfaceContext>
+        <NsDocumentTitle />
+        <NsFullLayout>
+            <NsPageHeader Title="@Title" />
+            @if (OwnTitle is not null)
+            {
+                <PageTitle>@OwnTitle</PageTitle>
+            }
+        </NsFullLayout>
+    </NsSurfaceContext>
+</CascadingValue>
 
 @code {
 
@@ -26,4 +29,7 @@
 
     [Parameter]
     public string? OwnTitle { get; set; }
+
+    [Parameter]
+    public string? ProductName { get; set; }
 }

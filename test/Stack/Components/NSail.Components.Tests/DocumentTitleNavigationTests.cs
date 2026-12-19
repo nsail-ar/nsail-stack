@@ -57,4 +57,29 @@ public sealed class DocumentTitleNavigationTests : BunitContext
 
         head.WaitForAssertion(() => Assert.Equal("Trabajos · Óptica NSail", head.Find("title").TextContent));
     }
+
+    sealed class UnknownBrandProvider : IBrandProvider
+    {
+        public Task<Brand?> GetBrand(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<Brand?>(null);
+        }
+    }
+
+    [Fact]
+    public void AnUnknownBrand_TheRoutersProductNameTakesItsSlot()
+    {
+        Services.AddSingleton<IBrandProvider, UnknownBrandProvider>();
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("/probe");
+
+        var head = Render<HeadOutlet>();
+        Render<NsRouter>(p => p
+            .Add(x => x.AppAssembly, typeof(ProbePage).Assembly)
+            .Add(x => x.AdditionalAssemblies, [])
+            .Add(x => x.DefaultLayout, typeof(ProbeLayout))
+            .Add(x => x.ProductName, "Optical"));
+
+        head.WaitForAssertion(() => Assert.Equal("Clientes · Optical", head.Find("title").TextContent));
+    }
 }
