@@ -105,7 +105,14 @@ public sealed class RunnerFailureLogTests
         var runner = new Runner(host, log);
         var replaced = false;
 
-        var first = runner.Run(cancellationToken => Task.Delay(Timeout.Infinite, cancellationToken));
+        var first = runner.Run(cancellationToken =>
+        {
+            var held = new TaskCompletionSource();
+
+            cancellationToken.Register(() => held.TrySetCanceled(cancellationToken));
+
+            return held.Task;
+        });
 
         await runner.Run(() =>
         {
