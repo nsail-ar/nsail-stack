@@ -106,8 +106,8 @@ public sealed class NsListEditorTests : BunitContext, IAsyncLifetime
         Assert.Contains("d-flex", item.ClassList);
         Assert.Contains("flex-wrap", item.ClassList);
 
-        // The item's own content is a wrapping row too, so the fields fold rather than the
-        // affordances being pushed off the line.
+        // The item's own content is a wrapping row too: it folds the reading once the reading
+        // has the row's whole width.
         Assert.Contains("flex-wrap", item.QuerySelector("div")!.ClassList);
     }
 

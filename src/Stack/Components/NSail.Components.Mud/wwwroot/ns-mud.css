@@ -150,8 +150,8 @@
    of it: the item becomes a column so Confirmar/Cancelar land after the last field instead of
    floating at the height of whichever field the wrap left them beside. The row's own actions
    read actions-last here, the way NsTable's row editor seats them in the last cell. Only the
-   OPEN row — a folded row's acts answer to its reading, not to a width (below) — and the
-   query is the house's own sm bound, the width where five fields have long since folded. */
+   OPEN row folds by width: a folded row's acts answer to its reading (below). The query is the
+   house's own sm bound, the width where five fields have long since folded. */
 @container (max-width: 599.98px) {
     .ns-list-editor-open {
         /* Stretch is what gives the fields block and the refusal strip the row's whole width
