@@ -56,6 +56,8 @@ public class ReviewVerdictTests : IDisposable
         Assert.Contains("NSAIL_CREW_PAT", Job("read"));
         Assert.Contains("NSAIL_CREW_PAT", Job("decide"));
         Assert.Contains("trusted \"$CREW\"", Job("read"));
+        Assert.Contains("TRUSTED=\"$RUNNER_TEMP/review-reads.sh\"", Job("read"));
+        Assert.Contains("rm -rf -- \"$CTX\"", Job("read"));
     }
 
     [TheoryOn("unix")]

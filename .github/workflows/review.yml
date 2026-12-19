@@ -51,7 +51,6 @@ concurrency:
   group: vigia-${{ inputs.pr || github.event.workflow_run.pull_requests[0].number || github.run_id }}
   cancel-in-progress: true
 
-
 env:
   R: ${{ github.repository }}
   Q: nsail-ar/nsail
@@ -89,6 +88,10 @@ jobs:
           sparse-checkout: .github/review-reads.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
+
+      # The PR's checkout below empties the workspace root, .trusted included.
+      - name: Keep the trusted filter outside the workspace
+        run: cp .trusted/.github/review-reads.sh "$RUNNER_TEMP/review-reads.sh"
 
       - name: Read the PR
         id: pr
@@ -181,7 +184,8 @@ jobs:
           GIT_CONFIG_NOSYSTEM: "1"
           GIT_CONFIG_GLOBAL: /dev/null
         run: |
-          TRUSTED=".trusted/.github/review-reads.sh"
+          TRUSTED="$RUNNER_TEMP/review-reads.sh"
+          rm -rf -- "$CTX"
           mkdir -p "$CTX"
           {
             gh pr view "$PR" -R "$R" --json title,body --jq '"# \(.title)\n\n\(.body)\n"'
