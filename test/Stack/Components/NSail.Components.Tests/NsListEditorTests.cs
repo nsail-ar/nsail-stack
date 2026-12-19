@@ -400,8 +400,9 @@ public sealed class NsListEditorTests : BunitContext, IAsyncLifetime
     }
 
     /// <summary>The open row is the only one that reads actions-last once its fields have
-    /// stacked, so it is the only one that says so in its class: a folded row keeps its trailing
-    /// affordances at every width (ns-mud.css, .ns-list-editor-open).</summary>
+    /// stacked, so it is the only one that says so in its class: a folded row's acts trail its
+    /// reading, on its line or under it when the reading needs the row's width (ns-mud.css,
+    /// .ns-list-editor-open, .ns-list-editor-reading).</summary>
     [Fact]
     public async Task OnlyTheOpenRowCarriesTheStackedEditorClass()
     {
@@ -448,7 +449,8 @@ public sealed class NsListEditorTests : BunitContext, IAsyncLifetime
 
         Assert.DoesNotContain("flex-1", reading.ClassList);
         Assert.Contains("Ana", reading.TextContent);
-        Assert.NotNull(cut.Find("li.ns-list-editor-item > .ns-list-editor-row-acts button[aria-label='Editar']"));
+        Assert.NotNull(reading.ParentElement!.QuerySelector(
+            "li.ns-list-editor-item > .ns-list-editor-row-acts button[aria-label='Editar']"));
 
         var css = HouseStylesheet.Read();
 

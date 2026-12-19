@@ -116,9 +116,9 @@
    The item is a flex row that WRAPS, which is the whole reason this is not a table: the
    fields an item carries differ from item to item, so a narrow container folds them onto a
    second line instead of strangling a column that half the items would leave empty. The list
-   reset, the separator and the OPEN row's cross-axis alignment live here — everything else of
-   the row's flex is utility classes in the markup, where the element and its layout are read
-   together. */
+   reset, the separator, the OPEN row's cross-axis alignment and a folded row's reading box and
+   trailing acts live here — everything else of the row's flex is utility classes in the markup,
+   where the element and its layout are read together. */
 .ns-list-editor {
     list-style: none;
     margin: 0;
