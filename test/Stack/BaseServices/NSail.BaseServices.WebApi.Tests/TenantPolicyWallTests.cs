@@ -19,10 +19,11 @@ namespace NSail.BaseServices.WebApi.Tests;
 /// and a forgotten one is a leak; what is measured here is that the same forgotten filter is a
 /// query returning nothing instead.
 ///
-/// <para>So this suite — and only this suite — connects as a role that is neither a superuser
-/// nor <c>BYPASSRLS</c>: Postgres lets either of those through whatever a table says, and every
-/// other suite in the house connects as <c>postgres</c>. Re-pointing the shared test database
-/// would change how every suite connects for no proof gained.</para></summary>
+/// <para>So the app connects as a role it mints, neither a superuser nor <c>BYPASSRLS</c>:
+/// Postgres lets either of those through whatever a table says, and the suite's own role is
+/// whoever <c>PGUSER</c> names, a superuser on a workstation. A count past the wall reads seen as
+/// the tenant it counts; one of everything there needs a superuser and is a
+/// <c>[SuperuserFact]</c>.</para></summary>
 public sealed class TenantPolicyWallTests : IAsyncLifetime
 {
     TenancyHost _host = null!;

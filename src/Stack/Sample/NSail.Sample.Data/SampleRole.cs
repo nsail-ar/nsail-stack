@@ -57,9 +57,9 @@ public static class SampleRole
 
         var database = new NpgsqlConnectionStringBuilder(admin).Database;
 
-        // Only a superuser may name SUPERUSER, BYPASSRLS or REPLICATION in an ALTER ROLE, even to
-        // clear them, so they are cleared only where set: an admin that is not a superuser runs
-        // this as long as the role carries none of them.
+        // Naming SUPERUSER in an ALTER ROLE takes a superuser, and BYPASSRLS or REPLICATION an
+        // admin that holds that attribute, even to clear them, so they are cleared only where set:
+        // an admin that is not a superuser runs this as long as the role carries none of them.
         await Execute(connection, $"""
             DO $$
             BEGIN

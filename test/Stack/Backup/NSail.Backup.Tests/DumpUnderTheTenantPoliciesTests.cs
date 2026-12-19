@@ -24,8 +24,8 @@ public sealed class DumpUnderTheTenantPoliciesTests : IAsyncLifetime
     // that is not a superuser holds only ADMIN on what it creates.
     public async Task InitializeAsync()
     {
-        await AsPostgres($"CREATE ROLE \"{_name}\" LOGIN PASSWORD '{_name}' NOSUPERUSER NOBYPASSRLS NOCREATEDB; GRANT \"{_name}\" TO CURRENT_USER");
-        await AsPostgres($"CREATE DATABASE \"{_name}\" OWNER \"{_name}\"");
+        await AsSuiteRole($"CREATE ROLE \"{_name}\" LOGIN PASSWORD '{_name}' NOSUPERUSER NOBYPASSRLS NOCREATEDB; GRANT \"{_name}\" TO CURRENT_USER");
+        await AsSuiteRole($"CREATE DATABASE \"{_name}\" OWNER \"{_name}\"");
 
         await using var connection = new NpgsqlConnection(Install);
 
@@ -42,8 +42,8 @@ public sealed class DumpUnderTheTenantPoliciesTests : IAsyncLifetime
     {
         NpgsqlConnection.ClearAllPools();
 
-        await AsPostgres($"DROP DATABASE IF EXISTS \"{_name}\" WITH (FORCE)");
-        await AsPostgres($"DROP ROLE IF EXISTS \"{_name}\"");
+        await AsSuiteRole($"DROP DATABASE IF EXISTS \"{_name}\" WITH (FORCE)");
+        await AsSuiteRole($"DROP ROLE IF EXISTS \"{_name}\"");
     }
 
     // The refusal, and it is not pg_dump's own: without it the verb reaches the process and comes
@@ -112,7 +112,7 @@ public sealed class DumpUnderTheTenantPoliciesTests : IAsyncLifetime
         }
     }
 
-    static async Task AsPostgres(string statement)
+    static async Task AsSuiteRole(string statement)
     {
         await using var admin = new NpgsqlConnection(Server);
 
