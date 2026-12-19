@@ -5,7 +5,8 @@ using System.Collections.Concurrent;
 
 namespace NSail.Data;
 
-/// <summary>Work a tenant pays for exactly once, on the first request that needs it: applying
+/// <summary>Work a tenant pays for exactly once per process, on the first request that needs it
+/// or the first background pass over a tenant a request already reached: applying
 /// the chain to a database provisioning only created, planting the rows a shared database's
 /// tenant is born with. Shared by both walls because the discipline is the same one — a lock
 /// that crosses processes, and a memo that keeps the cost off every later request.</summary>

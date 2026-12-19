@@ -88,7 +88,15 @@ public sealed class HousekeepingTests : IDisposable
         Assert.Equal("Read,Glob,Grep,Write,Skill,Bash", ClaudeAgent.Loaded(AgentAccess.Walker, ["Bash(.github/qa-mail.sh:*)", "mcp__playwright__browser_click"]));
     }
 
-    // A repository's allow list widens a seat's: the denies are what no repository lifts.
+    [Fact]
+    public void OnlyTheBuilderReadsItsRepositorysSettings()
+    {
+        Assert.Empty(ClaudeAgent.SettingSources(AgentAccess.Builder));
+        Assert.Equal(["--setting-sources", "user"], ClaudeAgent.SettingSources(AgentAccess.Reader));
+        Assert.Equal(["--setting-sources", "user"], ClaudeAgent.SettingSources(AgentAccess.Walker));
+    }
+
+    // The denies are what no repository's allow list lifts.
     [Theory]
     [InlineData(AgentAccess.Builder)]
     [InlineData(AgentAccess.Reader)]

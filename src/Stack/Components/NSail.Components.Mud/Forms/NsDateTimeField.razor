@@ -18,25 +18,7 @@
    nuisance. The text half of that answer is the converter's (DateText), which is handed the
    same culture rather than reading one of its own. *@
 <div class="d-flex flex-column gap-2">
-    @* Converter before Date, for the reason NsDateField's own copy of this picker carries: the
-       vendor writes its box from the converter as Date is assigned, and Blazor assigns in the
-       order written here. *@
-    <MudDatePicker Converter="_text"
-                   Date="MudDate"
-                   DateChanged="OnDateChanged"
-                   TextChanged="OnTextChanged"
-                   Label="@GetLabel()"
-                   Placeholder="@GetPlaceholder()"
-                   Required="IsRequired"
-                   Disabled="IsDisabled"
-                   ReadOnly="IsReadOnly"
-                   Editable="true"
-                   Culture="@RegionCulture.For(Language)"
-                   Variant="Variant.Outlined"
-                   Margin="Margin.Dense"
-                   Error="@HasError()"
-                   ErrorText="@GetErrorText()"
-                   UserAttributes="InputAttributes" />
+    @Picker
     @* The two boxes are ONE field, so a refusal marks both of them, for the eye and for the
        tree: a red date box beside a grey time box reads as the hour being fine when what was
        refused is the instant they spell together. The sentence stays the date box's — one field
@@ -50,6 +32,7 @@
                    TextChanged="OnTimeTextChanged"
                    Disabled="IsDisabled"
                    ReadOnly="IsReadOnly"
+                   Adornment="@(IsReadOnly ? Adornment.None : Adornment.End)"
                    Editable="true"
                    Culture="@RegionCulture.For(Language)"
                    Variant="Variant.Outlined"

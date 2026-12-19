@@ -24,7 +24,7 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   issue**: a member a composed editor edits without rendering a field for it (an attendee list
   whose rows are `PartyRef` while the refused member is a `List<Guid>`, so the list cannot share
   its `TValue`) has nothing to announce it, and its refusal falls to the form's foot as the
-  generic "Valor inválido". The editor places it; the **PAGE** writes its `For` against the model
+  generic "Valor inválido", prefixed by the member's label when that is translated. The editor places it; the **PAGE** writes its `For` against the model
   member, because `FieldIdentifier` resolves the object the member hangs off and an expression
   written inside the editor would name the editor. Clean it renders nothing, so the member costs
   the surface no height until something refuses it, and the words it does draw announce
@@ -97,6 +97,11 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
     the same day as `07/08/2026`, and so are `7/8/2026` and `07/08/26`. The **field order is the
     culture's and is never negotiable** — the same digits are a different day under `es-AR` than
     under `en-US` — but the separators are, since the order is what carries the meaning.
+  - **Once left, a readable box says its date in the culture's shape**: `07082026` becomes
+    `07/08/2026` under `es`. While the person types the box holds exactly what they typed; the
+    rewrite is the leave's, never a keystroke's. The vendor rewrites its text only when a date is
+    handed in, so both date fields draw an internal `DateBox` that sets the text without reading
+    it back. Unreadable text stays as typed, under its refusal.
   - Text the field cannot read raises **its own refusal** (`Problems.UnreadableDate`, naming
     the shape) and is **left standing in the box**, so the person can see what to fix. The
     vendor's alternative is its own English sentence over a box wiped blank.
@@ -143,15 +148,16 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
       third (`Problems.UnreadableAddressScheme`): a field owning a gate owes as many sentences as
       the gate has reasons to refuse.
     - **A refusal read off `Value` rather than off a keystroke posts through `GetOwnProblem`
-      ONLY**, never through a `GetErrorText` of the field's own: the date boxes and
+      ONLY**, never through a `GetErrorText` of the field's own: the date boxes' unreadable text and
       `MailCopyAddressesField` can draw theirs straight because it is empty until somebody
       types, while one computed from the value is true on the render the form opens on — drawn
       straight it greets the person refused over what the model brought, and refuses every
       letter of a scheme being typed. `NsFieldBase` already holds the moment for both halves.
   - The converter must reach the picker **before** the value does — Blazor assigns parameters
-    in source order and the vendor writes its box as `Date` lands — and its `TextChanged` is
-    observed **one way out only**, to redraw and to re-post the refusal. Never write `Text` back
-    in: that is the clobber.
+    in source order and the vendor writes its box as `Date` lands. **Never write `Text` back
+    while the person types**: that is the clobber. Its `TextChanged`, which the vendor raises
+    only when the box is left, redraws, re-posts the refusal and — for readable text alone —
+    sets the culture's shape through `DateBox`; that write is the one `Text` takes.
 - **`NsDateTimeField` is two boxes and ONE field, so a refusal marks both of them and says its
   sentence once.** A red date box beside a grey time box reads as the hour being fine when what
   was refused is the instant the pair spells together. The time half takes the vendor's own error
@@ -185,10 +191,20 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   vendor's unbounded calendar, and a value **already past the bound still displays**:
   MudDatePicker reads the ceiling when a day is picked or typed, never when one is handed in
   (measured, `NsCodedRefusalTests`), so deriving it cannot quietly empty a row on file. There is
-  no `Min`/`Max` parameter here on purpose — the difference from `NsMoneyField` below is whose
+  no `Min`/`Max` parameter here on purpose (the one bound a parameter carries is another field's, below) — the difference from `NsMoneyField` below is whose
   rule it is: money's bound is the **caller's** (a range no annotation can express, said on the
   field), a date's is the **message's**, and a page that wrote it beside the declaration would be
   keeping a second copy of it.
+- **A Desde/Hasta pair bounds itself: the later field takes `NotBefore="@_filter.From"`** (and
+  `NotBeforeLabel` for the words). Its calendar starts at that day and a day before it is refused
+  under the later field — «No puede ser anterior a Desde», `Problems.NotBefore` — through the
+  same own-problem seam as an unreadable date, so the submit holds too. Being read off the
+  value it posts through `GetOwnProblem` only (the rule above): a day typed or picked in the
+  field is refused at once and lifted when the earlier field moves, while one nobody touched
+  (a Desde moved past a filled Hasta, a page opened on an inverted pair) is held until the form
+  asks, never drawn on open. This is
+  the bound that is **another field's**, which is why it is a parameter where the message's own
+  stays derived. An inverted range read as an empty report is a lie about the data.
 - **A `DateTimeOffset` binds as an instant read on the reader's clock.** Both date fields show the
   day and hour of that instant in the host's local zone (`TimeZoneInfo.Local`, the zone
   `BusinessDate.Today` and the `[NotFuture]` ceiling already use), never the wall clock of the
@@ -251,17 +267,18 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   whatever the amount is really in.
 - **`NsNumericField` takes no bound and hands the vendor none.** A measure's range is the
   *message's* rule, like a date's, and the declaration already refuses it at both ends — the
-  validator draws the catalog's sentence under the field on the Save, never on the keystroke
+  validator draws the catalog's sentence under the field on the Save or when the box is left, never on the keystroke
   (`PrescriptionRangeAttribute`, Optical; *The required mark is derived, never written* below).
   **Being a `Range` is what lets the bound be READ; only `ICodedValidation` is what makes the
   field SAY the rule** — `RefusalWords` words every attribute from the catalog, so a plain
-  `[Range]` is refused with the generic "Fuera de rango" and a coded one says the rule itself.
-  The Issue carries the `{from}`/`{to}` the attribute declared, but the house's
-  `Problems.OutOfRange` names neither and cannot: the same row answers an `AddOutOfRange(field)`
-  minted with no bounds at all, and an unfilled token is left standing literal. **A bound a
-  person should READ is said by a row of the kit's own** — scoped
-  (`Problems.OutOfRange.{member}`) or under a code of its own — which is the same ladder
-  Directory's Característica takes. That is why the
+  `[Range]` is refused with its bounds ("Tiene que estar entre {from} y {to}") and a coded one
+  says the rule itself.
+  The Issue carries the `{from}`/`{to}` the attribute declared, and a refusal that carries
+  both reads `Problems.OutOfRangeBetween` ("Tiene que estar entre {from} y {to}"); the bare
+  `Problems.OutOfRange` answers an `AddOutOfRange(field)` minted with no bounds. **A bound a
+  person should READ in the rule's own words is said by a row of the kit's own** — scoped
+  (`Problems.OutOfRange.{member}`, which wins over both) or under a code of its own — which is
+  the same ladder Directory's Característica takes. That is why the
   precedent above is a `Range` *and* coded: the floor is that no field ever draws a member's
   name or a pattern, and a specific sentence is what a code buys on top of it.
   The vendor's `Min`/`Max` are withheld on purpose:
@@ -327,6 +344,14 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   sentence by hand; the server side of the same contract is a derived `HasXxx` on the settings
   type ([settings.md](settings.md), *A secret is write-only*) and a save that reads a blank field
   as "unchanged" (Storage: unless the target moved).
+- **A read-only picker reads as read-only.** `NsSelect`, `NsMultiSelect`, `NsDateField`, `NsTimeField`,
+  `NsDateTimeField`, `NsColorField` and `NsAutocomplete` draw no vendor end adornment (arrow, calendar,
+  clock, palette) when the field is `ReadOnly` or under an `NsForm ReadOnly`, and focus does not light the border or the label
+  (`ns-mud.css`, off the field's `aria-readonly`): a mark that opens nothing invites a click that does nothing.
+  A `Lazy` lookup's passive glyph is not the vendor's adornment and stays (see the glyph rule below), and a browsed
+  lookup keeps its end while it reads (the spinner has no other home). The focus rule is wider than the pickers:
+  it hangs off `aria-readonly`, which every read-only field carries, so a text, money or duration field at rest
+  does not light on focus either.
 - **`NsPasswordField` draws an eye that reveals what is typed.** A pasted secret is long and a box of
   dots cannot be checked before it is saved, so every password box carries an end button that
   flips it between password and text (`Components.NsPasswordField.Show` / `.Hide` as its label).
@@ -355,7 +380,8 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
 
 ## What the box holds is what the form submits
 
-**A text-shaped box commits every keystroke, and there is no knob that says otherwise.**
+**A text-shaped box commits every keystroke, and there is no knob that says otherwise — except
+`NsSearchField`, whose `Debounce` defaults to 300 ms.**
 `NsTextField`, `NsTextArea`, `NsEmailField`, `NsPhoneField`, `NsUrlField`, `NsPasswordField`,
 `NsSearchField`, `NsNumericField`, `NsMoneyField`, `NsPercentField` and `NsDurationField` each
 hardcode the vendor's `Immediate` on. With it off the input carries **no `oninput` handler at
@@ -363,6 +389,16 @@ all** and the value reaches the model on `onchange`, which for a text input is t
 Nombre typed and Guardar pressed without leaving the box is refused as `Obligatorio` under a
 field visibly holding the text, and the second press saves it (nsail#1937). There is no knob
 for the other answer — a field that commits late cannot be written.
+
+**What commits live is not what is judged live: a field shows its refusal only once the person
+has left it or the form has submitted.** Typing validates nothing out loud — reward early, punish
+late. Leaving a text-shaped box validates it (`LeftFields` on the `EditContext`, read by
+`NsDataAnnotationsValidator`), and a submit validates every field. After a submit every
+field re-validates per keystroke; after a leave only the one it refused does, so the refusal
+lifts the instant the value is right, with no second blur. A box left clean stays quiet when
+retyped. A field that commits a whole value per act (a pick, a tick) has nothing to wait for
+and is judged at once. `Immediate` stays for what reads the value live — a strength bar, a filter, a
+total: only when the refusal is drawn changes.
 
 - **The parameter does not exist, so neither does the mistake.** It was dropped from
   `NsFieldBase` rather than flipped — a knob nobody may set to the wrong value is a rule
@@ -384,6 +420,13 @@ for the other answer — a field that commits late cannot be written.
   *Dates* section above measures in full). `NsColorField` is on the leave for the same reason: a
   half-typed hex parses as a real other colour. Those — `NsDateField`, `NsDateTimeField`,
   `NsTimeField`, `NsColorField` — are the whole exception, and they are the pickers.
+  A key chord that presses a control (`ns.js` `activate`) leaves the focused box first, as a
+  mouse press does, so a typed date is committed before Ctrl+Enter submits; the cursor then
+  returns to the box, never the document body.
+- **`NsSearchField` waits for the typing to settle.** Its `Debounce` is 300 ms so a reactive
+  filter queries once per burst; `Debounce="0"` is the opt-in for instant. Bound inside a form,
+  a value typed and submitted inside that span has not reached the model yet, so a search box
+  that is a form member sets `Debounce="0"`; one that filters a list keeps the default.
 
 ### `ValueChanged` answers what the value IS; `OnCommit` answers that the person is DONE
 
@@ -407,8 +450,8 @@ when the entry ENDS — Enter pressed, or the box left — carrying what the box
   Enter opens the record its term names, where a box merely losing the cursor must open nothing.
   A debounced box cannot answer that through `ValueChanged`, which is still carrying the
   keystroke BEFORE the one Enter ends — a span the Enter lands inside — so `NsSearchField` tracks
-  its text undebounced for this seam alone (`HoldTyped`) and leaves every other caller on the
-  vendor's untouched path. A list reaches it as `NsPageHeader.SearchCommitted`
+  its text undebounced for any box answering `OnCommit` or `OnEnterCommit` (`HoldTyped`) and
+  leaves every other caller on the vendor's untouched path. A list reaches it as `NsPageHeader.SearchCommitted`
   ([surfaces.md](surfaces.md)).
 - **A field that TAKES the text takes it at the end of the entry, and the submit is not that
   end.** The heading above is about a box whose value IS the form's — a chip list's entry box is
@@ -508,21 +551,32 @@ its required fields and leaves the fourth bare.
   field's own client-side required check — which is what keeps the mark and the refusal minted
   together on exactly the types the annotation cannot see; on the derived half the validator
   already refuses, and adding it there would only draw the same word twice.
-- **The first Save raises that own check; from then on it tracks the value.** A form nobody has
-  submitted draws nothing — a create form opens clean though every required field in it is empty,
-  because the refusal belongs to Save and not to the keystroke (intentional-ui.md, *Refusal
-  placement*). Once the form HAS asked, the field follows its own answer without being asked
-  again: a value landing in a refused field takes the message back on the spot, and emptying a
-  field that was answered puts it back, neither waiting for a second Save. The field re-asks its
-  store on the parameter set the binding's write triggers, which is the first moment the new
-  value is visible and the only one that also catches a value a SCREEN wrote into the model behind
-  the field; a seam hung off the pick alone would miss that one. **The declared half keeps the same
-  gate, and its moment is the form's own**: `NsDataAnnotationsValidator` hears every field change —
-  it must, since the dirty flag that lights Guardar rides that event — and revalidates the member
-  only once the form has requested validation once. A box commits on the keystroke (*What the box
-  holds is what the form submits*), so without that gate a CUIT was refused from its first digit,
-  a mailbox until its `@domain` closed and a figure box while it stood empty to be retyped
-  (`NsFieldRequiredLiftTests`, `NsDeclaredRefusalMomentTests`).
+- **A rule the member cannot declare is handed to the field by its caller (`Rule`)**: the value
+  in, the key of the problem it refuses out, or null. It exists for a rule that lives in a kit —
+  a channel's address format — on a member the Stack's annotations cannot carry, which
+  otherwise reaches the screen only as the server's Problem, one submit after the browser's own
+  refusals. The field holds no version of the rule: the caller hands its one copy, and the key
+  is the one the server's Problem carries, so both ends word it alike. It is posted to the
+  field's own store beside `Required`, so it is drawn and lifted at the same moments
+  (`NsOneRoundRefusalTests`).
+- **The first Save, or a leave that refused, raises that own check; from then on it tracks the value.**
+  A form nobody has submitted draws nothing from a field nobody has left — a create form opens
+  clean though every required field in it is empty, because the refusal belongs to Save or to
+  leaving a box it refuses, and not to the keystroke (intentional-ui.md, *Refusal placement*). Once the
+  form HAS asked, or the field was left and refused, the field follows its own answer without being
+  asked again: a value landing in a refused field takes the message back on the spot, and
+  emptying a field that was answered puts it back, neither waiting for a second Save. The field
+  re-asks its store on the parameter set the binding's write triggers, which is the first moment
+  the new value is visible and the only one that also catches a value a SCREEN wrote into the
+  model behind the field; a seam hung off the pick alone would miss that one. **The declared half
+  keeps the same gate**: `NsDataAnnotationsValidator` hears every field change — it must, since
+  the dirty flag that lights Guardar rides that event — and revalidates the member only once the
+  form has requested validation once or the person has left that field and it was refused. The blur reaches the
+  validator through `LeftFields`, never through a field-changed notification: leaving a box is no
+  edit, so it must not light the dirty flag nor lift an anchored refusal. A box commits on the
+  keystroke (*What the box holds is what the form submits*), so without that gate a CUIT was
+  refused from its first digit, a mailbox until its `@domain` closed and a figure box while it
+  stood empty to be retyped (`NsFieldRequiredLiftTests`, `NsDeclaredRefusalMomentTests`).
 - **`For` names the member for NSail and never reaches the vendor.** It is how a field bound by
   `Value` plus `ValueChanged` — a shared editor's, a row cell's — says what it is bound to, and the
   label, the mark and the refusal's field identifier are derived from it. Handed on to the vendor
@@ -538,7 +592,7 @@ its required fields and leaves the fourth bare.
   every store there, so a refusal left behind by a field "Soy yo" took away, or by the extension
   tab a type swap discarded, holds every later Save and the gate returns mute: a clean, complete
   form and a dead button, which is the worst failure there is (principles.md). The same clear is
-  what lets a field come BACK clean — it owes the form nothing until the next Save, so an orphan
+  what lets a field come BACK clean — it owes the form nothing until the next Save or blur, so an orphan
   message is all it would have had to draw (`NsFieldRefusalLifetimeTests`).
 - **A page that repeats what the model declares is dropping a line, not keeping a belt.** The
   requirement is declared where the refusal lives — on the message — and a rule the handler alone

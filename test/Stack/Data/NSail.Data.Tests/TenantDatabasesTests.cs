@@ -75,7 +75,7 @@ public class TenantDatabasesTests
     public async Task AnUnknownSlugIsLookedUpOnceForAHundredRequests()
     {
         var cell = "m" + Guid.NewGuid().ToString("N")[..10];
-        var install = ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres");
+        var install = ConnectionStrings.Complete("Host=localhost;Database=postgres");
         var databases = new TenantDatabases(
             new TenancyOptions { Mode = TenancyMode.MultiDb, Product = "memo", Cell = cell, DatabaseMissSeconds = 60 },
             install,
@@ -114,7 +114,7 @@ public class TenantDatabasesTests
     public async Task AMissLapsesBeforeAHitAndTheNewDatabaseIsSeen()
     {
         var cell = "m" + Guid.NewGuid().ToString("N")[..10];
-        var install = ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres");
+        var install = ConnectionStrings.Complete("Host=localhost;Database=postgres");
         var clock = new WoundClock();
         var databases = new TenantDatabases(
             new TenancyOptions { Mode = TenancyMode.MultiDb, Product = "memo", Cell = cell, DatabaseHitSeconds = 30, DatabaseMissSeconds = 5 },

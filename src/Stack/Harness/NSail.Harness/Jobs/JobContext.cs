@@ -53,6 +53,9 @@ public sealed class JobContext(
     // How a Standup worker sends its mail (Harness:Mail).
     public Mailing.IMailSender? Mail { get; init; }
 
+    // The registry a Packages worker prunes: the code host's provider (AddGitHub).
+    public Pruning.IContainerPackages? Packages { get; init; }
+
     // The machine's pressure as the kernel reports it, read where a decision needs it.
     public IPressure Pressure { get; init; } = new ProcPressure();
 
@@ -177,7 +180,7 @@ public sealed class JobContext(
     // The name a job's build turns are held under, so they all come back when the job ends.
     public static string HolderOf(WorkItem item)
     {
-        return $"{item.Kind.ToString().ToLowerInvariant()}-{item.Story?.ToString(CultureInfo.InvariantCulture) ?? item.Product ?? (item.Kind == WorkKind.Main ? "head" : item.Kind is WorkKind.Watch or WorkKind.Standup ? item.Worker ?? "watch" : "drain")}";
+        return $"{item.Kind.ToString().ToLowerInvariant()}-{item.Story?.ToString(CultureInfo.InvariantCulture) ?? item.Product ?? (item.Kind == WorkKind.Main ? "head" : item.Kind is WorkKind.Watch or WorkKind.Standup or WorkKind.Packages ? item.Worker ?? "watch" : "drain")}";
     }
 
     public string LogPath(WorkItem item, DateTimeOffset at)
@@ -292,12 +295,19 @@ public sealed class JobContext(
 
     // The project's preparation commands, run in a fresh checkout before a seat starts there. One that
     // fails is the machine's fault: the seat would start without what it prepares, on every story.
-    public async Task Prepare(string dir, IDictionary<string, string> env, TextWriter log, CancellationToken ct = default)
+    // A seat writes the branch, so a relative `.sh`/`.ps1` command is read from `scriptsFrom` (main's checkout)
+    // when given (any other program runs as it is and reads the branch), and none runs with the harness's
+    // credential or as the harness user: a branch's files must not steer what holds more than the seat does.
+    public async Task Prepare(string dir, IDictionary<string, string> env, TextWriter log, CancellationToken ct = default, string? scriptsFrom = null)
     {
         var here = CommandEnv(dir, env);
-        foreach (var command in Options.Prepare)
+        here.Remove("GH_TOKEN");
+        foreach (var configured in Options.Prepare)
         {
-            var prepared = await Commands.Run(command, [], Options, dir, here, TimeSpan.FromMinutes(10), log, ct);
+            var command = scriptsFrom is null || Path.IsPathRooted(configured.Run) || Path.GetExtension(configured.Run).ToLowerInvariant() is not (".sh" or ".ps1")
+                ? configured
+                : new CommandOptions { Run = Path.Combine(scriptsFrom, configured.Run), Args = configured.Args };
+            var prepared = await Commands.Run(command, [], Options, dir, here, TimeSpan.FromMinutes(10), log, ct, runAs: Options.RunCodeAs);
             if (prepared.Failure() is { } failure)
             {
                 await log.WriteLineAsync($"prepare {command} failed ({failure})");
@@ -317,6 +327,13 @@ public sealed class JobContext(
         var prefix = driver + ":";
         var label = labels.FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
         return label is null ? fallback : label[prefix.Length..];
+    }
+
+    // A seat's words stamped with its signature by the harness when the text lacks it: the dossier
+    // fences a reading seat's post by that signature, so it cannot hang on what the seat typed.
+    public static string Stamped(string text, AgentOptions seat)
+    {
+        return seat.Signature.Length == 0 || text.Contains(seat.Signature, StringComparison.Ordinal) ? text : Signed(text, seat);
     }
 
     // A seat's words, signed as it.

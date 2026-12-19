@@ -102,7 +102,7 @@ writes.
 
 One call on the builder and one on the app give a host the runtime, error handling, telemetry,
 tenant walls, throttling and Swagger.
-`NSail.BaseServices.WebApi` · `.WebApp` · `.Wasm` · `NSail.Configuration` · `NSail.Telemetry`
+`NSail.BaseServices.WebApi` · `.WebApp` · `.Wasm` · `NSail.Configuration` · `NSail.Telemetry` (+ `.Sdk`)
 → [BaseServices](src/Stack/BaseServices/README.md) · [Configuration](src/Stack/Configuration/README.md) · [Telemetry](src/Stack/Telemetry/README.md)
 
 ### Harness
@@ -267,7 +267,9 @@ dotnet build NSail.sln
 dotnet test NSail.sln
 ```
 
-The data tests need PostgreSQL as above (`PGHOST` and `PGPORT` override the host and port).
+The data tests need PostgreSQL as above (`PGHOST` and `PGPORT` override the host and port;
+`PGUSER` names another user, whose privileges the
+[Data README](src/Stack/Data/README.md#configuration) lists under Tests).
 Read the doctrine page for the area before you change it, and change the page in the same pull
 request as the code: [CLAUDE.md](CLAUDE.md) holds the rules every change keeps, including the
 license header each source file opens with. Pull requests build, test and pack, and publish

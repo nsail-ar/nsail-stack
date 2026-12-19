@@ -29,7 +29,7 @@ public class TenancyOptions
     /// <summary>The word the proxy writes beside the tenant header (<c>X-Proxy-Secret</c>). When
     /// set, a request whose tenant header does not arrive with it is refused 403 before any
     /// tenant is resolved or created, so a caller that reaches the app port directly cannot pick
-    /// a tenant. Empty means the listener itself must be bound to the proxy only.</summary>
+    /// a tenant. Empty outside Development, a host that resolves tenants refuses to start.</summary>
     public string? ProxySecret { get; set; }
 
     /// <summary>How long a database that exists is remembered, in seconds.</summary>

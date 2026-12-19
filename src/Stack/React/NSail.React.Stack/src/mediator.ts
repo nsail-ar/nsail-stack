@@ -20,7 +20,11 @@ export interface MediatorOptions {
 
 export interface SendOptions {
   signal?: AbortSignal;
+  /** Milliseconds before a send that has not answered is abandoned; the default when unset. */
+  timeout?: number;
 }
+
+export const defaultSendTimeout = 30_000;
 
 // SignInRoutes.ReturnUrlParameter and StaleParameter: the spellings Iam's sign-in page reads and
 // NsNotAuthorized writes.
@@ -58,6 +62,11 @@ export class Mediator {
     }
 
     let response: Response;
+    const limit = new AbortController();
+    const wait = options.timeout ?? defaultSendTimeout;
+    // A non-finite timeout is no limit: setTimeout would truncate it to zero.
+    const timer = Number.isFinite(wait) ? setTimeout(() => limit.abort(), wait) : undefined;
+    const [signal, release] = options.signal ? any([options.signal, limit.signal]) : [limit.signal, () => {}];
 
     try {
       response = await this.#fetch(this.url(message, request), {
@@ -67,10 +76,13 @@ export class Mediator {
         // The session is the host's HttpOnly cookie: it travels to the page's own host and no
         // script reads it or holds a token in its place.
         credentials: "same-origin",
-        signal: options.signal,
+        signal,
       });
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
+      clearTimeout(timer);
+      release();
+
+      if (options.signal?.aborted && error instanceof DOMException && error.name === "AbortError") {
         throw error;
       }
 
@@ -82,11 +94,14 @@ export class Mediator {
     try {
       text = await response.text();
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
+      if (options.signal?.aborted && error instanceof DOMException && error.name === "AbortError") {
         throw error;
       }
 
       throw new BusinessError(requestFailed(response.status, "DeserializationFailed"));
+    } finally {
+      clearTimeout(timer);
+      release();
     }
 
     if (!response.ok) {
@@ -224,4 +239,25 @@ export class Mediator {
       return requestFailed(status, "DeserializationFailed");
     }
   }
+}
+
+// AbortSignal.any is not in every browser the clients run on. `release` drops the listeners left
+// on the caller's signal, which a reused controller would otherwise accumulate one per send.
+function any(signals: AbortSignal[]): [AbortSignal, () => void] {
+  const combined = new AbortController();
+  const listeners: [AbortSignal, () => void][] = [];
+
+  for (const signal of signals) {
+    if (signal.aborted) {
+      combined.abort(signal.reason);
+      break;
+    }
+
+    const listener = () => combined.abort(signal.reason);
+
+    signal.addEventListener("abort", listener, { once: true });
+    listeners.push([signal, listener]);
+  }
+
+  return [combined.signal, () => listeners.forEach(([signal, listener]) => signal.removeEventListener("abort", listener))];
 }

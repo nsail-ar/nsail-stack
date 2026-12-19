@@ -6,8 +6,10 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using NSail.Data;
 using NSail.Messaging.Annotations;
 using NSail.Messaging.WebApi;
 using NSail.Problems;
@@ -27,7 +29,7 @@ namespace NSail.BaseServices.WebApi;
 ///
 /// <para>The limiter is .NET's own (<c>System.Threading.RateLimiting</c>), partitioned per
 /// caller and per message, and — where the message names an identity — a second fixed window per
-/// message and submitted identity over every address together; what is not .NET's is the refusal, which speaks
+/// message, tenant and submitted identity over every address together; what is not .NET's is the refusal, which speaks
 /// <see cref="Problem"/> like every other door in this pipeline rather than a bare 429 the
 /// client would have to recognise by its status alone.</para></summary>
 public sealed class ThrottleMiddleware : IMiddleware, IDisposable
@@ -47,12 +49,12 @@ public sealed class ThrottleMiddleware : IMiddleware, IDisposable
 
     readonly PartitionedRateLimiter<HttpContext> _addressLimiter;
 
-    readonly PartitionedRateLimiter<(Type Message, string Identity)> _identityLimiter;
+    readonly PartitionedRateLimiter<(Type Message, string Tenant, string Identity)> _identityLimiter;
 
     public ThrottleMiddleware()
     {
         _addressLimiter = PartitionedRateLimiter.Create<HttpContext, string>(Partition);
-        _identityLimiter = PartitionedRateLimiter.Create<(Type Message, string Identity), string>(IdentityPartition);
+        _identityLimiter = PartitionedRateLimiter.Create<(Type Message, string Tenant, string Identity), string>(IdentityPartition);
     }
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
@@ -75,7 +77,7 @@ public sealed class ThrottleMiddleware : IMiddleware, IDisposable
             {
                 var identity = await Identity(context, property) ?? Unread;
 
-                using var lease = await _identityLimiter.AcquireAsync((message, identity), 1, context.RequestAborted);
+                using var lease = await _identityLimiter.AcquireAsync((message, Tenant(context), identity), 1, context.RequestAborted);
 
                 if (!lease.IsAcquired)
                 {
@@ -113,13 +115,15 @@ public sealed class ThrottleMiddleware : IMiddleware, IDisposable
             });
     }
 
-    // Per message AND per submitted identity, from every address together.
-    static RateLimitPartition<string> IdentityPartition((Type Message, string Identity) send)
+    // Per message, per tenant AND per submitted identity, from every address together: an
+    // account name is a tenant's own, so a common one (qa, helpdesk) spent on one tenant leaves
+    // the same name on another untouched. A slug holds no '|', so the key cannot be forged.
+    static RateLimitPartition<string> IdentityPartition((Type Message, string Tenant, string Identity) send)
     {
         var throttle = Declaration(send.Message)!;
 
         return RateLimitPartition.GetFixedWindowLimiter(
-            $"{send.Message.FullName}|identity|{send.Identity}",
+            $"{send.Message.FullName}|{send.Tenant}|identity|{send.Identity}",
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = throttle.IdentityPerMinute > 0 ? throttle.IdentityPerMinute : throttle.PerMinute,
@@ -199,7 +203,10 @@ public sealed class ThrottleMiddleware : IMiddleware, IDisposable
 
             return found;
         }
-        catch (Exception exception) when (exception is JsonException or IOException or InvalidDataException)
+        // A string that is not UTF-8 fails only when it is read, and as InvalidOperationException:
+        // the body is the caller's, so the binder answers it.
+        catch (Exception exception) when (exception is JsonException or IOException or InvalidDataException
+            or InvalidOperationException { InnerException: DecoderFallbackException })
         {
             return null;
         }
@@ -243,6 +250,14 @@ public sealed class ThrottleMiddleware : IMiddleware, IDisposable
         bytes[8..].Clear();
 
         return new IPAddress(bytes) + "/64";
+    }
+
+    // Tenancy has run by now; a host that resolves none has one set of accounts.
+    static string Tenant(HttpContext context)
+    {
+        return context.RequestServices.GetService<TenancyProvider>()?.Current is { IsResolved: true, Slug: { } slug }
+            ? slug
+            : string.Empty;
     }
 
     static Type? Declared(HttpContext context)

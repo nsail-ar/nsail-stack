@@ -12,13 +12,18 @@ using NSail.Messaging;
 using NSail.Messaging.Annotations;
 using NSail.Messaging.Runtime;
 using NSail.Messaging.WebApi;
+using NSail.Metadata;
 using NSail.Security;
+using NSail.Telemetry;
 
 namespace NSail.BaseServices.WebApi.Tests;
 
 /// <summary>The Sample's generated endpoints, probed anonymously with no body and no content type
-/// against a host with no policy registered at all: every one must answer the gate's denial before
-/// binding, so the sweep is total and keeps no anonymous-exception list.</summary>
+/// against a host that registers no policy of its own: every one must answer the gate's denial before
+/// binding, so the sweep is total and keeps no anonymous-exception list. The one thing it cannot
+/// refuse is a message a built-in policy of the Stack itself names for nobody in particular (the
+/// browser's error report): that list is read off the registered policies, never written here, and
+/// such a door must let the probe through to binding.</summary>
 public sealed class EndpointGateTests
 {
     [Fact]
@@ -27,6 +32,10 @@ public sealed class EndpointGateTests
         var builder = WebApplication.CreateBuilder();
 
         builder.WebHost.UseTestServer();
+
+        // A Production host refuses to start with no proxy named; nothing here sends through one.
+        builder.Configuration["Security:TrustedProxies:0"] = "10.0.0.1";
+
         builder.AddBaseWebApi();
         builder.Services.AddAuthentication();
         builder.Services.AddSecurityEnforcement();
@@ -54,6 +63,7 @@ public sealed class EndpointGateTests
 
         await app.StartAsync();
 
+        var open = OpenDoors(app);
         var probed = 0;
         var wrong = new List<string>();
         using var client = app.GetTestClient();
@@ -72,13 +82,24 @@ public sealed class EndpointGateTests
             using var response = await client.SendAsync(request);
             probed++;
 
-            if (response.StatusCode is not (HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized))
+            var door = endpoint.Metadata.GetMetadata<MessageEndpointMetadata>()!.MessageType;
+            var denied = response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized;
+
+            if (denied == open.Contains(MessageSpan.NameFor(app.Services.GetRequiredService<MetadataProvider>(), door)) || (int)response.StatusCode >= 500)
             {
                 wrong.Add($"{method} {path} answered {(int)response.StatusCode}");
             }
         }
 
         Assert.True(probed > 0, "The sweep found no generated endpoint to probe.");
-        Assert.True(wrong.Count == 0, "Every endpoint denies before binding: " + string.Join("; ", wrong));
+        Assert.True(wrong.Count == 0, "Every endpoint denies before binding, but the built-in anonymous ones: " + string.Join("; ", wrong));
+    }
+
+    static HashSet<string> OpenDoors(WebApplication app)
+    {
+        return app.Services.GetServices<Policy>()
+            .Where(policy => policy.Audience is null)
+            .SelectMany(policy => policy.Messages)
+            .ToHashSet(StringComparer.Ordinal);
     }
 }

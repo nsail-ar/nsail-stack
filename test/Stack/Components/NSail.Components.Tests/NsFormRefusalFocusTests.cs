@@ -13,7 +13,8 @@ namespace NSail.Components.Tests;
 
 /// <summary>nsail#4199: a refused submit hands the cursor to the first field in error, so a
 /// refusal below the fold is not a press that seems to do nothing. The form asks the browser to
-/// move once the marks are drawn (nsapp.focusRefused); a refusal with no field marked, and a
+/// bring the field and the words under it into view once the marks are drawn
+/// (nsapp.focusRefused); a refusal with no field marked, and a
 /// submit that took, ask nothing.</summary>
 public sealed class NsFormRefusalFocusTests : BunitContext, IAsyncLifetime
 {

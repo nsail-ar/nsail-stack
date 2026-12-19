@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Problems;
+using NSail.Security;
 using NSail.Storage.Providers;
 using System.Globalization;
 using System.Net;
@@ -19,6 +20,8 @@ public class S3StorageProvider : IStorageProvider
     public const string ProviderType = "s3";
 
     public const string ClientName = "NSail.Storage.S3";
+
+    internal const string InstallClientName = "NSail.Storage.S3.Install";
 
     // R2 and MinIO have no regions but the signature has a region slot, and "auto" is what R2
     // documents for it. An install that names its own region overrides this.
@@ -216,7 +219,7 @@ public class S3StorageProvider : IStorageProvider
         return target.Endpoint.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
     }
 
-    Task<HttpResponseMessage> Send(
+    async Task<HttpResponseMessage> Send(
         HttpRequestMessage request,
         StorageTarget target,
         string payloadHash,
@@ -231,7 +234,19 @@ public class S3StorageProvider : IStorageProvider
             payloadHash,
             DateTimeOffset.UtcNow);
 
-        return _clients.CreateClient(ClientName).SendAsync(request, completion, cancelToken);
+        try
+        {
+            return await _clients.CreateClient(target.IsInstall ? InstallClientName : ClientName).SendAsync(request, completion, cancelToken);
+        }
+        catch (HttpRequestException exception) when (exception.InnerException is PrivateAddressException)
+        {
+            // The settings check's own refusal, on the same field: the name passed it when it
+            // was saved and resolves elsewhere now.
+            throw new BusinessException(BusinessProblem.RuleViolation(
+                "StorageEndpointNotAllowed",
+                nameof(StorageTarget.Endpoint),
+                "The endpoint's scheme or host is not allowed by this install."));
+        }
     }
 
     static async Task Ensure(HttpResponseMessage response, CancellationToken cancelToken)
@@ -239,6 +254,14 @@ public class S3StorageProvider : IStorageProvider
         if (response.IsSuccessStatusCode)
         {
             return;
+        }
+
+        // The store's own failure (500, 503 SlowDown) is an outage and not the caller's rule.
+        if ((int)response.StatusCode >= 500)
+        {
+            throw new BusinessException(response.StatusCode is HttpStatusCode.GatewayTimeout
+                ? ExternalProblem.Timeout("storage")
+                : ExternalProblem.ServiceUnavailable("storage"));
         }
 
         // The store's own XML refusal says which of the dozen ways a target can be wrong this

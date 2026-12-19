@@ -33,7 +33,7 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
     {
         await Admin($"CREATE DATABASE \"{_database}\"");
 
-        _connectionString = $"Host=localhost;Username=postgres;Database={_database}";
+        _connectionString = $"Host=localhost;Database={_database}";
 
         await using var provider = Host(_connectionString);
 
@@ -195,14 +195,14 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
     }
 
     // A session that ends inside an open unit of work is not the tenant write's to recover: the
-    // handler has run, so the send rolls back and runs again whole, on a fresh scope and session,
-    // and what the first attempt wrote is not left behind beside what the second one commits.
+    // handler has run, and may have called another system no rollback undoes, so the send rolls
+    // back and the failure reaches its caller, with nothing the handler wrote left behind.
     // Through either type a handler may inject, since both are the one context the unit of work
     // enlists.
     [Theory]
     [InlineData(typeof(DbContext))]
     [InlineData(typeof(SessionDbContext))]
-    public async Task A_session_that_ends_inside_a_send_runs_it_again_whole_and_commits_once(Type injected)
+    public async Task A_session_that_ends_inside_a_send_fails_it_to_the_caller_with_its_writes_undone(Type injected)
     {
         await using var provider = Host(_connectionString);
         await using var caller = provider.CreateAsyncScope();
@@ -213,7 +213,7 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
         var runs = 0;
         var terminated = false;
 
-        await sender.Run(
+        var failure = await Record.ExceptionAsync(() => sender.Run(
             async (services, cancellationToken) =>
             {
                 runs++;
@@ -231,16 +231,18 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
 
                 await db.Database.SqlQueryRaw<int>("SELECT 1 AS \"Value\"").SingleAsync(cancellationToken);
             },
-            CancellationToken.None);
+            CancellationToken.None));
 
         Assert.True(terminated);
-        Assert.Equal(2, runs);
+        Assert.NotNull(failure);
+        Assert.True(Transient.Is(failure), $"the send failed with {failure}, not the ended session.");
+        Assert.Equal(1, runs);
 
         await using var check = provider.CreateAsyncScope();
 
         Enter(check, Lumina);
 
-        Assert.Equal(["lumina's", "run 2"], await check.ServiceProvider.GetRequiredService<SessionDbContext>().Notes.Select(note => note.Text).OrderBy(text => text).ToListAsync());
+        Assert.Equal(["lumina's"], await check.ServiceProvider.GetRequiredService<SessionDbContext>().Notes.Select(note => note.Text).OrderBy(text => text).ToListAsync());
     }
 
     // The injected context is the one the send's transaction is open on, so a handler that needs
@@ -405,7 +407,7 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
 
     static async Task<bool> Terminated(int pid)
     {
-        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await connection.OpenAsync();
 
@@ -420,7 +422,7 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
     // the pool hands the next scope is dead.
     async Task TerminateAll()
     {
-        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await connection.OpenAsync();
 
@@ -435,7 +437,7 @@ public sealed class TenantSessionEndedTests : IAsyncLifetime
 
     static async Task Admin(string sql)
     {
-        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await connection.OpenAsync();
 

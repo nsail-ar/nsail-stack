@@ -15,18 +15,19 @@
         <NsForm TModel="SubmitTrackingModel" Model="Model" OnSubmit="HandleSubmit" Untracked="Untracked">
             <NsTextField @bind-Value="context.Name" />
             <NsSearchField Value="@_search" ValueChanged="SetSearch" />
-            <NsSubmit Class="hero" />
-            <NsSubmit As="NsAs.Filter" Class="filter" />
+            <NsSubmit Class="hero" KeyCap />
+            <NsSubmit As="NsAs.Filter" Class="filter" KeyCap />
             <NsSubmit Class="ns-row-submit rowact" Label="Agregar">Agregar</NsSubmit>
             <NsClose As="NsAs.Inline" Class="exit" />
-            <NsClose Class="cancel" />
-            <NsButton Label="Shortcuts" Chord="@NsKeys.Help" Class="sheet" />
+            <NsClose Class="cancel" KeyCap />
+            <NsButton Label="Shortcuts" Chord="@NsKeys.Help" KeyCap Class="sheet" />
+            <NsButton Label="Quiet" Chord="@NsKeys.Find" Class="quiet" />
             <NsButton Icon="@NsIcons.Close" Breakpoint="NsBreakpoint.Never" Label="Dismiss" Chord="@NsKeys.Close" Class="square" />
             <NsLink Href="/chords/edit" Label="Editar" Icon="@NsIcons.Edit" Chord="@NsKeys.Edit" Class="door" />
             <NsLink Href="/chords/edit" Label="Editar" Icon="@NsIcons.Edit" Breakpoint="NsBreakpoint.Never" Chord="@NsKeys.Edit" Class="glyphdoor" />
-            <NsLink Href="/chords/edit" As="NsAs.Default" Label="Editar" Chord="@NsKeys.Edit" Class="boxdoor" />
+            <NsLink Href="/chords/edit" As="NsAs.Default" Label="Editar" Chord="@NsKeys.Edit" KeyCap Class="boxdoor" />
             <NsLink Href="/chords/elsewhere" Label="Ir" Class="plain" />
-            <NsLink Href="/chords/elsewhere" As="NsAs.Default" Label="Ir" Class="boxplain" />
+            <NsLink Href="/chords/elsewhere" As="NsAs.Default" Label="Ir" KeyCap Class="boxplain" />
         </NsForm>
         @* The app's own map, which stands in the drawer and not in the page's form: its box is
            the one Ctrl+K lands in. *@

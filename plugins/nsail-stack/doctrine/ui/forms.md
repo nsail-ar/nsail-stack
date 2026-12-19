@@ -418,7 +418,7 @@ which is the silence the placement exists to prevent (`RefusalPlacement.Forget`)
   one thing a screen hands over.** A member no field binds — an attendee list drawn as a panel of
   rows, whose rows are `PartyRef` while the refused member is a `List<Guid>` — has nothing to
   announce it, so its refusal falls to the foot wearing the Stack's generic "Valor inválido",
-  naming neither the reason nor the place. The editor places an `NsFieldRefusal` (a field with no
+  naming the reason nowhere and the place only when the member's label is translated. The editor places an `NsFieldRefusal` (a field with no
   input: [fields.md](fields.md)) and the PAGE writes its expression against the model member
   (`For="() => _model.AttendeePartyIds"`) — `FieldIdentifier` resolves the object the member hangs
   off, so an expression written inside the editor would name the editor and match nothing. An
@@ -468,7 +468,10 @@ which is the silence the placement exists to prevent (`RefusalPlacement.Forget`)
   brings the first field in error, in document order, into view and focuses it
   (`nsapp.focusRefused`, after the render that draws the marks, and only once a save in flight has
   ended — its frozen fields take no cursor). Without it a field below the fold refuses out of
-  sight and the press reads as doing nothing. Which field is the browser's to say: the input
+  sight and the press reads as doing nothing. **What is brought into view is the field together
+  with the words drawn under it**: a box in view whose refusal stands past its scroller's edge —
+  under a panel's footer — is a red field with no reason; where both are already in view nothing
+  scrolls, and where they do not fit together the box keeps its place in view. Which field is the browser's to say: the input
   marked `aria-invalid`, or the error mark of a field with no input of its own, which is scrolled
   to and not focused. A field on a tab not showing is skipped — its badged header is that
   refusal's answer. A refusal drawn only at the foot moves nothing, and neither does a submit that

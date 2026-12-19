@@ -70,6 +70,7 @@ order are the browser walk's, in each product.
 | `NsTextField` with `Copy` | the copy button is outside the tab order | the same vendor adornment as the eye; the box selects its whole value on focus, so Tab then Ctrl+C copies it; a test pins the vendor's `tabindex="-1"` |
 | `NsTextField` with `Camera` | the camera button is outside the tab order, and no key opens the camera | the same vendor adornment as the eye; the keyboard's way to a code is the box itself, typed or a reader's burst, which the camera only stands in for; a test pins the vendor's `tabindex="-1"` |
 | `NsTable` | a clickable row is a bare `tr` with a click handler: Tab does not reach it, Enter does not open it | the row click is the vendor's; a test pins the row without a tab stop; the `p1` story's number goes here |
+| Grid cell Enter | a date typed in a cell and followed straight by Enter commits the previous value: `advanceCells` presses `.ns-row-commit` with the box still focused | the chord's blur-then-press in `activate` does not cover it; the `p1` story's number goes here |
 
 ## Owed
 
@@ -79,5 +80,6 @@ instead of the vendor, and measuring the pause from the moment the field finishe
 last letter (in a closed box the first letter renders the whole list before it is answered), the
 date-and-time and time boxes' structure, the vendor's own answer to a menu's keys (bUnit pins
 the house's: the face's Enter and a block's Esc and Tab, in `NsMenuTests`), dialogs and wizards,
-tabs. Each is the browser walk's or a bUnit case still to write; none is claimed by the tests
+tabs, and a picker typed into and followed straight by a chord (the blur-then-press in
+`activate`). Each is the browser walk's or a bUnit case still to write; none is claimed by the tests
 above.

@@ -111,9 +111,8 @@ public sealed class NamedStoresTests : IDisposable
         Assert.Equal("reports-secret", (await scope.ServiceProvider.GetRequiredService<StorageCredentialProvider>().Get(Reports)).SecretKey);
     }
 
-    // MemorySettings never serializes, so the row's stored shape is read here: the default's
-    // fields stay flat beside Stores, and that is what lets a row saved before stores had names
-    // read as the default.
+    // The row's stored shape, read as JSON directly: the default's fields stay flat beside
+    // Stores, and that is what lets a row saved before stores had names read as the default.
     [Fact]
     public void ARowSavedBeforeStoresHadNamesReadsAsTheDefault()
     {

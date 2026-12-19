@@ -49,7 +49,7 @@ the files it leaves.
     issues (the list API, never the search index), so labels stay free to edit.
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository
     says its `DefaultBranch`, and its `Build` (`Kind` DotNet: the solution, the `Roots` whose changes
-    seed projects (a non-Markdown change outside them builds it all), the `Everything` that builds it all (file names or patterns, matched anywhere, by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`; paths, folders or globs, such as `.claude-plugin` or `src/Web/client/**`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over these, `Owners` and Markdown), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run, and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests, because they judge what the whole build writes; so what a script judges — the workspaces' sources, its manifests — goes in `Everything`, or a change to it alone builds narrower and the script does not run): the
+    seed projects (a non-Markdown change outside them builds it all), the `Everything` that builds it all (file names or patterns, matched anywhere, by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`; paths, folders or globs, such as `.claude-plugin` or `src/Web/client/**`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over these, `Owners` and Markdown), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run unless `GateIntegration` (then a PR's gate runs, a project its filter leaves no test in failing nothing, — main's leaves them, as it leaves the browser suites, to the cut, which is its net — the affected ones, the integration suite's last reds left out, and none when the whole solution is affected), `Parts`: folder patterns, as `src/Kits/*`, each naming a part by the folder it matches — with them, the integration projects and browser classes a gate runs are those of the parts the change's own projects sit in (a test project of a touched part, a class that opened a page of one), not of everything built on them, `GateSuiteMinutes`: past its own tests the gate runs the classes of each browser suite a change can reach (`SuiteRecords.Select`: a class that opened a page of a project the change reaches, a class whose file changed, every class when a file of the suite that declares no test class changed, Markdown aside), the suite's last reds left out, in its release worker's environment, while the cut took no more than these minutes for them and the gate's clock has them left (zero, the default: none; past them, or with the whole solution affected, the cut runs them; a filter that matches no test left, the map being older than the tree, runs nothing and fails nothing), and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests, because they judge what the whole build writes; so what a script judges — the workspaces' sources, its manifests — goes in `Everything`, or a change to it alone builds narrower and the script does not run): the
     gate builds and tests what a change affects through the solution's ProjectReference graph (the
     `Solution` itself, when its change only adds projects — their entries, configurations, nesting and new solution
     folders, `DotNetBuilder.AddedOnly` — seeds those projects instead of building it all, so a new kit builds itself and
@@ -67,7 +67,7 @@ the files it leaves.
     meet, and one that cannot be proven narrower than everything does), the green has lapsed — the PR says so
     (`harness:gate:lapsed:<sha>:<main>`), the clean read stands as an approval, and the head is gated again on today's main
     and lands with no second read. The heads for the default branch that can still land as they stand (gated green, or not judged yet at
-    their head, and not sent back by their read) are the merge queue, in PR order (`MergeQueue`), approved or not: a
+    their head, and not sent back by their read, their story in a column a gate takes and held by no hand) are the merge queue, in PR order (`MergeQueue`), approved or not: a
     head is gated on top of the queued heads before it, its first gate too, (`WorkItem.Ahead`: each that merges, in
     order, leaving out one that does not, then the head; the affected set is what the head changes over that stack), and
     its green names the tree it tested and the heads it stacked (`harness:gate:stack:<sha>:<tree>:<pr-sha,...>`). It lands
@@ -81,7 +81,7 @@ the files it leaves.
     nothing failed is red by time alone: its verdict names what was green (the build, each test project that passed)
     and fires the Verify event `OutOfTime`, whose default adds `hand` instead of sending a round no builder can do; a malformed project or a
     missing solution in the PR is its red), and a
-    Release's `Suite` (a test project, `{Product}` its name) runs there — no script; so does a Release with `Integration`, whose suite is every integration test project and takes a build turn and no browser's. Another repository
+    Release's `Suite` (a test project, `{Product}` its name) runs there — no script; so does a Release with `Integration`, whose suite is every integration test project and takes a build turn and no browser's. A whole run of either leaves the gates its record (`SuiteRecord`, `suites/<repository>/<worker>.json` under the work root): its red tests, and for a suite that writes one, its map — the suite is given a file in `HARNESS_SUITE_MAP` and writes `{ "classes": { "<class>": { "seconds": n, "projects": ["<project file name>"] } } }`, each test class, the seconds it took and the projects whose pages it opened; a run that wrote none keeps the last map. Another repository
     says its `Pin` when the default one builds against a version of it (a file, a pattern, the ref):
     a release holds that repository's merges when the version its tag pins does, and a story merged
     there has landed on the default branch at the oldest commit whose pin names a version holding
@@ -170,7 +170,7 @@ the files it leaves.
     `unwalkable` where it stands (the `Unwalkable` event) and waits for a hand, as a walk that found the same
     does. Never on a release red.
   - `Workers` (by name, ordered by `Priority`): everything the harness takes.
-    Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, Standup, UpdateBoard) whose defaults
+    Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, Standup, Packages, UpdateBoard) whose defaults
     (`Workers/WorkerTypes.cs`: filter, events, what each event does on the board, minutes) it changes only
     where it says: `Filter` (status, labels `x`/`!x`/`a|b`, PR and its checks, sub-issues,
     blockers, title, an epic started or with every child closed), `When` (schedule, CPU, memory, quota, reachable endpoints, named
@@ -296,7 +296,20 @@ the files it leaves.
     its times in the schedule's `TimeZone`; as text and as HTML,
     each story linked to the board. It sends through `Mail` (`Host`, `Port`, `From`, a sign-in as
     `User`/`Password`, each also as a `...File`, and a `Logo`, a PNG the HTML shows inside the mail); a host that registers its own `IMailSender`
-    before the harness's services keeps it. A
+    before the harness's services keeps it. A Packages worker prunes the default repository owner's container
+    packages (on GitHub, ghcr.io; never its NuGet or npm ones) once per firing of its `When` schedule, which it
+    needs, by whichever harness takes it first (the lock `packages-{name}`, then the mark `harness/packages/{name}`
+    on main's head, set whatever the run found: what failed waits for the next firing). Per package
+    (`Pruning/PackagePrune.cs`): one with no tagged version is not touched; the `Keep` (default 5) newest tagged
+    versions stay, and every version wearing a tag `Pinned` lists for that package (package name to tags,
+    `"ops": ["0.36.0"]`); each kept tagged version keeps the untagged versions created in the 15 minutes before it,
+    its own instant included, since a multi-arch list points at untagged platform manifests and deleting them breaks
+    its pulls; every untagged version newer than the newest tagged one stays, a push in flight; the rest is deleted.
+    A package whose versions were not read whole (a page that failed) loses nothing. `DryRun` (default `true`)
+    deletes nothing and says what it would. Each version kept and deleted goes to the job's log; the log store
+    gets one line per run with its counts (packages, versions kept, deleted or that would be, packages failed).
+    Its token is `Harness:Packages` (`Token` or `TokenFile`, a token that may read and delete the organization's
+    packages, apart from the harness's own); without one the run warns and prunes nothing. A
     seat's `PromptFile` beside the harness's configuration (`prompts/`) is the harness's, for every
     repository; any other is the repository's. A pass: the UpdateBoard keepers, every story worker over
     the `bug` stories (broken where a customer runs: before a release too, and past the WIP limit), the
@@ -332,7 +345,8 @@ the files it leaves.
     else `Unrecognized`): enums, as none of GitHub's text reaches the store. A GitHub call refused for
     its rate limit (a 403 or 429 naming `Retry-After`, or `x-ratelimit-reset` with no calls left) waits
     that out once, when it is at most a minute away, and is sent again; the limit is shared by every job and lane on the token, so a second refusal, one that names
-    no wait or a farther one, throws. A call answered 401, a write or a mutation too, is sent once more after a
+    no wait or a farther one, throws. A 429, or a 403 whose body names GitHub's secondary rate limit, that names no
+    wait is thrown at once as a limit with none named. A call answered 401, a write or a mutation too, is sent once more after a
     second: GitHub answers "Bad credentials", now and then, to the token it serves the calls around it with,
     and refuses an unauthenticated request before acting on it. A second 401 throws, its message naming
     where the token was resolved from (`GitHub:Token`, `GitHub:TokenFile` and its path, `GH_TOKEN`, the `gh`
@@ -340,7 +354,9 @@ the files it leaves.
     query answered 2xx with a body that is not a GraphQL answer (empty, not a JSON object, or `errors` that
     are not a list of objects with a `message`) or with `errors` whose first message is one of GitHub's for a
     query it cut on time (its 502 in a 200), or a read whose connection is lost before its answer
-    arrives whole; one still failing throws with its status, any other `errors` answer throws at once. A read
+    arrives whole; one still failing throws with its status, any other `errors` answer throws at once: a first
+    `type` of `RATE_LIMITED` as a limit (the reset's wait with no calls left, else none named), `INTERNAL`,
+    `SERVICE_UNAVAILABLE` or `TIMEOUT` as the provider's own failure (`ProviderException.Unavailable`), as a 5xx. A read
     nothing answers within the client's timeout is sent once more, at once, as each send costs the whole
     timeout. A connection attempt that does not open within the handler's connect timeout (`GitHubClient.Handler`,
     well inside the client's) fails its call as such a timeout and is abandoned, so the resend opens a
@@ -365,15 +381,17 @@ the files it leaves.
     failed listing, or a failed read of any holder in it, skips that whole sweep for the pass with the same
     Warning naming the sweep instead of a lock. Unlike the chores and the start, which drop what failed with a
     Warning whatever the cause, a limit in the sweep still fails the pass, under `Locks`. A job that ends on
-    the provider's limit (a `ProviderException` with its `RetryAfter`), on a 5xx or on a timed-out or
-    lost call is not a break: nothing
+    the provider's limit (a `ProviderException` with its `RetryAfter`, one that named none held for
+    `MinLimitBackoff`), on a 5xx or its like in a 2xx (`Unavailable`), or on a timed-out or lost call is not a break: nothing
     is said on its story and nothing counts toward `stalled`; its lock label and lock come off and a Dev
     with no PR goes back to Ready, as a break's do. A limit holds the item for the same wait as the
     passes; a 5xx, a timeout or a lost connection backs the item off as a break. Its run's result is `provider` (`/jobs`,
     the pill, `harness.jobs{outcome=provider}`), its outcome `rate limited — <call>, retry in <wait>`,
     `provider failed — <status> <call>`, `provider failed — timed out <call>` or
     `provider failed — connection lost <call>`. A bare 403 or a 404 is
-    an answer, and breaks. A review or an analysis whose seat left no verdict, or a builder's round whose seat left
+    an answer, and breaks. A break logs `{Item} failed`; one a provider answered carries beside the template,
+    as a failed pass's record does, `ProviderStatus`, `RateLimitRemaining` and a failed 2xx's `GraphQlFailure`,
+    `GraphQlErrorType` and `GraphQlMessage`, never the provider's text. A review or an analysis whose seat left no verdict, or a builder's round whose seat left
     no ending file, because its agent's API
     failed it (a 5xx) or never answered it (the stream's result ended on `api_error` with no status) ends on the
     provider too (`AgentApiException`, outcome `provider failed — the agent's API answered <status>` or
@@ -384,7 +402,7 @@ the files it leaves.
     (`harness.jobs{outcome=stopped}`), nothing is said on its story, and the story goes back as a
     break's does. Nor is a job whose workspace this machine cannot prepare (`Workspace.Prepare`: the
     shared clone's branch sweep or `worktree add`, the slot's checkout, reset or clean, and the reset of
-    a job's dossier, out folder or run folder, `reset <folder>`; a `Harness:Prepare` command that exits
+    a job's dossier, out folder or run folder, `reset <folder>`; a `Harness:Prepare` command, which runs without `GH_TOKEN`, as `RunCodeAs`, and for a story's branch from main's copy of its script when `Run` is a relative `.sh`/`.ps1` (any other program runs as it is, and reads the branch), that exits
     non-zero or times out, `prepare <command>`, before any seat or plugin install; the mirror's
     clone, config and fetch pause the harness instead, below), as the fault is the machine's and breaks every story its worker takes: nothing is said on
     any story or PR, the story goes back as a break's does, and that worker starts no job on this
@@ -444,7 +462,8 @@ the files it leaves.
   - How a story is named (`{key}#{n}`, `{prefix}/{key}-{n}`) and the words the harness posts (`HarnessTexts`).
   - A provider's own settings sit in its section (`GitHub`, `Claude`: the seats' plugins live there, and
     `SettingsFile`, the Claude Code settings every seat runs with, whatever the repository, beside the repository's own
-    `.claude/settings.json`: the harness marks the seat's workspace trusted in the seat's config (`configRoot/<slot>/.claude.json`, and a worker's
+    `.claude/settings.json` for the builder alone (every other seat runs `--setting-sources user`: a branch's hooks and allow list
+    never undo a reader's or a walker's limits): the harness marks the seat's workspace trusted in the seat's config (`configRoot/<slot>/.claude.json`, and a worker's
     `Command` in its own, `configRoot/qa-<slot>`),
     and the seat's access (`--tools`, `--disallowedTools`) stays the ceiling whatever a repository allows; `RunAs`, a Linux
     account the seats run as through `sudo -n -H -u`, so a seat reads none of the harness user's `~/.ssh`, secrets file or docker
@@ -501,7 +520,7 @@ the files it leaves.
   clone's exclude list). Line 1 is the path to build, the solution itself when nothing narrower can
   be proven; line 2 the path to test as the gate does, without the integration projects; line 3,
   when any is affected, the integration test projects, which the builder runs before it pushes
-  since no gate runs them (the integration suite runs them after). Line 2 is empty when only line 3
+  (the gate runs them only under `GateIntegration`; the integration suite runs them all after). Line 2 is empty when only line 3
   has anything. With nothing a project builds changed, it prints nothing and exits zero. A
   repository whose `Build` is unset has no answer.
   While the kernel reports the machine saturated (`/proc/pressure` over the last minute: memory
@@ -607,7 +626,8 @@ the files it leaves.
   (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:dead-stalled`) before they are posted, and the builder's `pr.md` any gate or review marker too.
   The dossier a seat reads lays a comment or PR note by any other login fenced and labelled untrusted; the
   logins whose words reach it as the crew's are the harness's own, `Harness:MarkerAuthors` and `Harness:TrustedAuthors`
-  (the owners and the crew, empty by default). It leaves out a packed failure set (`harness:main-red`,
+  (the owners and the crew, empty by default). A crew post signed by a seat that reads such text (a reviewer, a walker, an analyst) is
+  fenced under its own line, `SEAT TEXT`, as a claim to check against the tree. It leaves out a packed failure set (`harness:main-red`,
   `harness:gate:failed`): the words beside it name the failures. Under an open PR it says why its head is not green where no
   gate verdict does: the head does not merge with the default branch, or the CI that runs outside the harness is
   red there — its failed jobs and steps and failed tests (else build errors), the first 30 of each, and the last 40
@@ -707,7 +727,7 @@ It listens on `127.0.0.1:6190`. Loopback is no boundary (a seat's process reache
 `Harness:Control:Hosts` is refused (421; the port is not looked at). The routes that drive the harness (`restart`, `pause`, `resume`,
 `wake`, `take-new`, `runs`) and a job's transcript (`/jobs/{id}`, `/jobs/{id}/log`) need
 `Harness:Control:Token` or `TokenFile` (as `Authorization: Bearer` or `X-Harness-Token`; a browser signs in once at `/login`,
-which keeps it in a cookie; the token never travels in a URL, which the log would record); with none configured they answer 401. A message route
+which keeps it in a cookie, and refuses an address 429 for the rest of a minute once it has failed five times in it — on loopback every caller is one address, so that minute is everyone's; the token never travels in a URL, which the log would record); with none configured they answer 401. A message route
 needs it unless its message carries `[HarnessAccess]` (the Sdk marks the build-turn routes `Lease` and the
 reads `Open`), and a page needs it only if it is mapped `ControlOnly`. The token and the lease token must
 differ (the start fails otherwise). Like `GH_TOKEN`, a token passed as an environment variable is readable
@@ -753,13 +773,20 @@ read of each story's comments; a board that cannot be read costs the report its 
 `IBoard` must fill `StoryComment.Id`, or the stale check below has nothing to compare. The outcomes
 and the rulings each have a budget of a quarter of `MaxBytes` of their own, whatever the status
 weighs, so they never crowd the owed jobs out; a ruling that does not fit goes behind the ones
-that did the next time, so every one is carried in turn. The posted body loses any story marker
+that did the next time, so every one is carried in turn. The posted body loses every `harness:` marker
 (`Markers.StripStory`), like every outsider's word the Harness repeats. The reply may carry `answers` (`HarnessReply`:
-`RulingAnswer` id, `repository`, story, `commentId`, and the `comment` Ops composed and signed); an
+`RulingAnswer` id, `repository`, story, `commentId`, the `comment` Ops composed, `by` (who answered there) and a `signature`
+by `signer`); an
 empty reply carries none and is still a success. An answer for another repository than this
 Harness's (`HarnessStatus.Repository`) is `failed` and posts nothing. For each other, the Harness
 re-reads the story: still on `ruling` and its newest comment still `commentId`, or the answer is
-`stale`; otherwise it posts the comment and lifts `ruling`. Its outcome (`AnswerOutcome`:
+`stale`; otherwise it posts the comment and lifts `ruling`. The comment reads as the crew's only
+when `signature` is a valid base64 ECDSA P-256 signature (IEEE P1363 `r||s`, not DER) of the UTF-8
+`RulingAnswer.SignedText` by a `Harness:Ops:Signers` key (key id to base64 public key): it is then
+posted under "Answered in Ops by <by> (signed <signer>):". Any other answer is posted under
+"Answered in Ops (not signed by an allowed signer):" with `By <by>` and the comment both inside the
+untrusted fence, since the Harness's own login is trusted and an Ops login is not. `by` is never
+shown outside the fence unless the signature covers it. Its outcome (`AnswerOutcome`:
 id, `posted`, `stale` or `failed`, and the reason) goes in the next reports' `answered` until Ops
 accepts one, and an answer whose outcome is still waiting is not handled again. Ops reaches no
 GitHub and no Harness; the token never leaves the machine.

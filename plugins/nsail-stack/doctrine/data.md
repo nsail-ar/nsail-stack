@@ -45,7 +45,7 @@ Infrastructure only. No domain entities, no shared DbContext type.
 | `[Personal]` / `[NotPersonal]` / `PersonalDataComment` | What a column holds about a person, declared on the property and carried to the column's comment — see Provider |
 | `PagedQueryExtensions.ToDataPageAsync` | The seam every paged list reads through: counts on the first page or without a `KnownTotal`, see Paged lists count once |
 | `SearchKeys` (`HasSearchKey`, `Search`) | The indexed search seam: a folded key the database computes, its trigram index, and the term helper — see Indexes |
-| `Transient` (`Is`, `RetryAfter`, `Open`) | Which failures a database restart produces, the bounded wait before the unit they cut runs again, and an open that waits it out — see A database restart |
+| `Transient` (`Is`, `RetryAfter`, `Open`) | Which failures a database restart produces, the bounded wait before the unit they cut runs again — an open, an operation whose handler had not started, a pass — and an open that waits it out — see A database restart |
 
 Connection string: app `{App}Options` with `[Required] ConnectionString`, loaded via
 `configuration.Load<OpticalOptions>()` from `NSail.Configuration`. See
@@ -120,8 +120,12 @@ connection route goes through `ConnectionStrings.Complete` (`NSail.Data`), which
 password from the machine's `PGPASSWORD` (the variable psql already honors; Npgsql alone does
 not read it). `PGHOST` and `PGPORT` ride the same seam: set, they repoint the string's `Host=`
 and port (a containerized run, or one whose Postgres listens on another port, never
-edits the string); unset, nothing changes. An explicit `Password=` always
-wins (a deployed install's full string passes through untouched), and no repo carries the dev
+edits the string); unset, nothing changes. A string that names no `Username=` connects as
+`PGUSER`, and as `postgres` when that is unset; one that names its user keeps it — libpq's rule,
+a variable is the default for what the string leaves out, never an override of what it says.
+That is how the suites and an app whose string names no user run as a role that is not a
+superuser on a machine shared with code it does not trust (testing.md). An explicit `Password=`
+always wins (a deployed install's full string passes through untouched), and no repo carries the dev
 password. The first `ApplyMigrations` creates the database the string names.
 
 **Every text column is case- and accent-insensitive.** Postgres compares text byte for byte, so
@@ -201,7 +205,8 @@ forget, and nobody may forget this one. Deliberate consequences:
     host without the alias files does not resolve raw, and `Zones` follows the `tzdata.zi` links
     and Windows ids, so every reader of a stored id agrees. A test in `test/Stack` refuses the raw
     call outside `Zones`. Resolvable Windows ids are **canonicalized to IANA at rest**
-    (`TryConvertWindowsIdToIanaId`): that preserves meaning (normalize-and-validate in one step,
+    (`Zones.Canonical`; the host's own zone is `Zones.LocalId`, never a raw
+    `TimeZoneInfo.Local.Id`): that preserves meaning (normalize-and-validate in one step,
     the `IChannelProvider.Normalize` precedent), and the real calendar providers (Google, Graph)
     demand IANA.
   - **Never branch on zone-id equality.** tzdata keeps its `backward` aliases:
@@ -659,24 +664,36 @@ public class AuthenticationHandler : IHandler<SignIn>
 Inject `DbContext` when kits should stay provider-agnostic; inject `OpticalDbContext` in app
 handlers when the concrete type is acceptable. Both are the scope's one instance, so both save in
 the send's transaction — and inside a send that instance already has it, so
-`Database.BeginTransactionAsync` on the injected context throws (`TransactionAlreadyStarted`).
+`Database.BeginTransactionAsync` on the injected context throws (`TransactionAlreadyStarted`) —
+save in a send marked `[OutsideUnitOfWork]`, which has none (below).
 Work that needs a transaction of its own takes a context of its own: a scope of its own
 ([messaging.md](messaging.md#the-ambient-unit-of-work)) or `IDbContextFactory<T>`, as
 `TenantBootstrap` does. A send that is an operation of its own — an item of a batch — goes
-through `Mediator.SendApart` (same section).
+through `Mediator.SendApart`, and a handler that waits on another system runs with no
+transaction at all under `[OutsideUnitOfWork]` (same section).
 
 **`SaveChanges` is not a commit.** The outermost in-process `Send` owns a transaction every
-nested send joins (one sent apart excepted), so a handler's saves — its own and every nested handler's — are visible to
-the rest of the operation at once and durable only when that outermost send returns. A handler
-writes and saves exactly where the work is, and never orders its steps to make a half-failure
-survivable. `SetDefaultDbContext<T>()` enlists the scope's context (`DbContextUnitOfWork` as
-`IUnitOfWork`); mechanism and boundaries: [messaging.md](messaging.md#the-ambient-unit-of-work).
+nested send joins (one sent apart excepted), so a handler's saves — its own and every nested
+handler's — are visible to the rest of the operation at once and durable only when that
+outermost send returns. A handler writes and saves exactly where the work is, and never orders
+its steps to make a half-failure survivable. `SetDefaultDbContext<T>()` enlists the scope's
+context (`DbContextUnitOfWork` as `IUnitOfWork`); mechanism and boundaries:
+[messaging.md](messaging.md#the-ambient-unit-of-work).
+
+**Under `[OutsideUnitOfWork]` it is.** That message's own send begins no transaction, so each
+`SaveChanges` of its handler stands the moment it returns, each send it makes commits where that
+send returns, and a later failure undoes none of them. Writes that must stand or fall together
+go in one send of their own (the usual way), or in a transaction the handler opens on its
+injected context with `Database.BeginTransactionAsync` — which, with none open, does not throw.
+Hold it only across the writes, never across the wait the mark is for; a send made inside it is
+an operation of its own on another connection, not part of it.
 
 ### A database restart
 
 A restart under the cell (a patched library, a failover, a cell move) ends every session for a
 few seconds: the ones in use fail with `57P01`, new ones are refused, then refused at
-authentication with `57P03`. The data layer rides it; nothing in a handler or a job does.
+authentication with `57P03`. The data layer rides it up to where a handler starts; nothing in a
+handler or a job does, and a handler the restart cut fails to its caller.
 
 - **What is transient** is `Transient.Is` (`NSail.Data`): `57P01`, `57P02`, `57P03`, a refused
   or reset socket, and what Npgsql calls transient. **A timeout is not**: it is a slow server,
@@ -685,11 +702,15 @@ authentication with `57P03`. The data layer rides it; nothing in a handler or a 
 - **Opening a connection is always retried** — nothing of the caller's has run on it:
   every EF open (`TransientOpen`), the tenant write's reopen of a session that ended in the pool
   (data-tenancy.md), the advisory locks and the tenant registry go through `Transient.Open`.
-- **Work already sent is retried only whole.** The outermost send runs its whole operation
-  again on a fresh scope and transaction ([messaging.md](messaging.md#the-ambient-unit-of-work));
-  a background pass runs again on a fresh scope and lock. Never a statement inside a
-  transaction on its own, and never a commit, whose outcome a failure leaves in doubt. EF's
-  retrying execution strategy stays off: it refuses the transaction the unit of work opens.
+- **An operation is retried only before its handler starts.** A transient failure while the
+  outermost send's unit begins (the open, the tenant write, the transaction) runs the operation
+  again on a fresh scope and transaction: nothing of the caller's has run. One inside the handler
+  rolls the operation back and reaches the caller, because the handler may have called another
+  system, which no rollback undoes ([messaging.md](messaging.md#the-ambient-unit-of-work)); a
+  `[Queue]` delivery's retry is the queue's next attempt. A background pass runs again whole on a
+  fresh scope and lock. Never a statement inside a transaction on its own, and never a commit,
+  whose outcome a failure leaves in doubt. EF's retrying execution strategy stays off: it
+  refuses the transaction the unit of work opens.
 - **The wait is seconds, then the failure is loud.** `Transient.RetryAfter` holds the
   schedule — a few waits growing to a few seconds, in code, not configuration. A server still
   gone past the last is down, and the caller is told.
@@ -700,7 +721,7 @@ authentication with `57P03`. The data layer rides it; nothing in a handler or a 
   logs its Error once.
 
 Pinned by `PostgresRestartTests` (`NSail.Background.Tests`), which restarts the Data tests'
-Postgres under a running host through a relay, and `TransientTests` (`NSail.Data.Tests`).
+Postgres under a running host through a relay, and `TransientTests` and `DeadlockTests` (`NSail.Data.Tests`).
 
 ---
 
@@ -833,8 +854,10 @@ machine that already refuses the illegal move) never carry it — their invarian
 - **The handler rides the version into the UPDATE**: load, `db.ExpectVersion(entity, version)`,
   mutate, `SaveChanges`. Setting `OriginalValue` **before** the mutation puts the check in the
   statement's own `WHERE`, so no read sits between check and write. **A zero version means the
-  caller holds no token** — a background job, a first save — and `ExpectVersion` states no
-  opinion about it.
+  caller holds no token** — a background job — and `ExpectVersion` states no opinion about it.
+  Any other version the row does not carry refuses the write, so a form that read no row sends
+  `StoredSettings.NoRow`, never 0: no loaded row carries it, and the save is refused once one
+  exists.
 - **`ExpectVersion(entity, 0)` does not make the write unconditional.** The row version is a
   concurrency token EF checks against whatever `OriginalValue` the load carried in, so a second
   writer between that load and this `SaveChanges` still earns a `DbUpdateConcurrencyException`.
@@ -848,6 +871,13 @@ machine that already refuses the illegal move) never carry it — their invarian
   The row's `UpdatedAt` narrates it when the entity has one (issue code `ConflictAt`, `{at}`
   argument, ISO 8601 UTC, localized by the client); the token decides, the audit field only
   says when. Nothing records a **who** yet.
+- **A lost race on a unique index is a Problem too.** The same interceptor maps SQLSTATE `23505`
+  to `BusinessProblem.AlreadyExists` — 409, the failing entry's entity and the value the user
+  typed (the scalar columns of the index or alternate key, read off the entry — never the
+  tenant, organization or foreign-key columns, never the driver's text) — so the loser of two
+  saves of one natural key meets what the handler's own existence check would have thrown, not a
+  500. A handler that catches the violation itself (`ConcurrentNumbering`'s retry,
+  `AlreadyBilled`) keeps its own answer: it catches first. A primary-key collision is not a natural key and stays the raw failure.
 - **The screen keeps the user's values** and draws the Problem where every refusal draws
   (intentional-ui.md). A conflict — only a conflict — adds one act: `NsForm`'s `OnReload`, the
   screen's first read run again. Re-applying the edit is the user's; a merge is never attempted
@@ -857,7 +887,8 @@ Proof: `NSail.Google.WebApi.Tests` (current version saves, stale version answers
 changes nothing, the refusal narrates `at`), `NSail.Components.Tests/NsFormConflictReloadTests`
 (values kept, refusal inline, the act offered only for a conflict and only while it stands), and
 `NSail.Settings.WebApi.Tests/SettingsUnconditionalWriteConcurrencyTests` (a version-zero save
-wins over a row another writer moved under it, instead of throwing).
+wins over a row another writer moved under it, instead of throwing). `NSail.Data.Tests/UniqueRaceTests`
+covers the unique race: two concurrent saves of one key, one wins, the other answers `AlreadyExists`.
 
 ---
 

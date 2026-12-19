@@ -146,7 +146,7 @@ else
                data-ns-probe="@Probe"
                data-ns-keys="@ClaimedKeys"
                aria-keyshortcuts="@AnnouncedKeys">
-        <span class="@LabelClasses">@(Wordless ? null : Label)@(Wordless ? null : NsKeyCap.Draw(Chord))</span>
+        <span class="@LabelClasses">@(Wordless ? null : Label)@(Wordless ? null : NsKeyCap.Draw(KeyCap ? Chord : null))</span>
     </MudButton>
 }
     </text>;
@@ -244,6 +244,12 @@ else
     [Parameter]
     public NsBreakpoint Breakpoint { get; set; } = NsBreakpoint.Sm;
 
+    /// <summary>Draws the chord as a key cap after the word. Off by default: the page chooses
+    /// the few acts where a shortcut is worth teaching. The chord is answered either way. Inert on the
+    /// inline anchor and the wordless face.</summary>
+    [Parameter]
+    public bool KeyCap { get; set; }
+
     [Parameter]
     public string? Class { get; set; }
 
@@ -278,7 +284,15 @@ else
 
     void OnLocationChanged(object? sender, LocationChangedEventArgs args)
     {
+        var href = _href;
+        var intercepts = _intercepts;
         UpdateHref();
+
+        if (href == _href && intercepts == _intercepts)
+        {
+            return;
+        }
+
         _ = InvokeAsync(StateHasChanged);
     }
 

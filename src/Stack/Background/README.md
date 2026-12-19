@@ -69,7 +69,9 @@ The runners read three things from the host:
   loop.
 - Each job has its own loop and runs once at startup, then every `Interval`. A failing pass is
   logged and counted; the loop continues. A suspended tenant is skipped, neither a pass nor a
-  failure.
+  failure. Before a tenant's pass the runner brings it up to the chain (`TenantMigrator`) and the
+  seed (`TenantBootstrap`) when a request already touched it; one never touched is not
+  provisioned, and a catch-up that throws fails that tenant's pass.
 - A pass past its budget has its token cancelled and, after a short grace, is abandoned: counted
   failed, logged with job and tenant, and the sweep goes on to the next tenant. A job that ignores
   its token keeps running, with its scope held open until it ends, so honour it. Its fault after

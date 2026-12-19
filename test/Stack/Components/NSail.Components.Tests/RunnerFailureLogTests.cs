@@ -62,6 +62,22 @@ public sealed class RunnerFailureLogTests
         Assert.Equal("Refused", Assert.Single(host.Reports).Problem.Code);
     }
 
+    // A send no response answered is HttpSender's RequestFailed, not a fault of the screen.
+    [Fact]
+    public async Task A_send_no_response_answered_is_reported_by_name_and_logs_nothing()
+    {
+        var host = new Host();
+        var log = new RunnerLog();
+        var runner = new Runner(host, log);
+
+        await runner.Run(() => throw new BusinessException(NetworkProblem.NoResponse()));
+
+        Assert.Empty(log.Entries);
+        var reported = Assert.Single(host.Reports).Problem;
+        Assert.Equal("RequestFailed", reported.Code);
+        Assert.Null(reported.Status);
+    }
+
     [Fact]
     public async Task A_run_cancelled_by_its_own_token_logs_nothing()
     {
@@ -77,6 +93,37 @@ public sealed class RunnerFailureLogTests
             return Task.CompletedTask;
         });
 
+        Assert.Empty(log.Entries);
+        Assert.Empty(host.Reports);
+    }
+
+    [Fact]
+    public async Task A_replacing_run_cancels_the_one_in_flight_and_takes_its_place()
+    {
+        var host = new Host();
+        var log = new RunnerLog();
+        var runner = new Runner(host, log);
+        var replaced = false;
+
+        var first = runner.Run(cancellationToken =>
+        {
+            var held = new TaskCompletionSource();
+
+            cancellationToken.Register(() => held.TrySetCanceled(cancellationToken));
+
+            return held.Task;
+        });
+
+        await runner.Run(() =>
+        {
+            replaced = true;
+
+            return Task.CompletedTask;
+        }, RunOptions.Replace);
+
+        await first;
+
+        Assert.True(replaced);
         Assert.Empty(log.Entries);
         Assert.Empty(host.Reports);
     }

@@ -52,10 +52,11 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"harness/cut/{product}/held";
     }
 
-    // A Standup worker's mail sent, on main's head: the day's is not sent twice, whichever harness sent it.
-    public static string StandupContext(string worker)
+    // A scheduled worker's run done (a Standup's mail, a Packages' prune), on main's head: a firing is not
+    // run twice, whichever harness ran it.
+    public static string ScheduledContext(Planning.WorkKind kind, string worker)
     {
-        return $"harness/standup/{worker}";
+        return $"harness/{kind.ToString().ToLowerInvariant()}/{worker}";
     }
 
     // What a dead voyage's comment on the story carries, so the next one can count them.
@@ -101,8 +102,8 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     static readonly Regex FixLine = new(@"^<!-- harness:fix ([0-9a-f]{40}(?:\|[0-9a-f]{40})*) -->[ \t]*\r?$", RegexOptions.Multiline);
 
-    // The markers the harness writes on a story's thread, which a seat's words never carry.
-    static readonly Regex AnyStoryMarker = new(@"<!--\s*harness:(fix|main-red|voyage-from|dead-stalled)[^>]*-->");
+    // Every marker the harness writes on a story's thread, which a seat's or an outsider's words never carry.
+    static readonly Regex AnyStoryMarker = new(@"<!--\s*harness:[^>]*-->");
 
     public static string Fix(IEnumerable<string> shas)
     {
@@ -125,8 +126,8 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return null;
     }
 
-    // A seat's words with no story marker of their own in them (a fix, main's red): the harness writes
-    // those itself, after it checked the commits or ran the gate.
+    // A seat's words with no harness marker of their own in them (a fix, main's red, a voyage): the
+    // harness writes those itself, after it checked the commits or ran the gate.
     public static string StripStory(string text)
     {
         string shorter;

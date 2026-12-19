@@ -120,7 +120,9 @@ the fast lane reaches for `DeferredWork` itself; the shared sender does not grow
 type.** The key is the permissions rendering of the metadata — `{Area}.{Feature}.{Object}` —
 and the set comes from the **generator, never a DI scan**: the `Policies.Handlers` target
 emits a `MessageRegistration` beside each `PolicyHandlerFactory`, so the server and the
-WebAssembly client (which registers no handler) hold the identical registry. A scan would
+WebAssembly client (which registers no handler) hold the identical registry, save the one door the Stack opens
+for the browser's own error report (its holder lives in the server project, so the Sdk the client
+downloads stays free of `NSail.Security`; [permissions.md](permissions.md) says why). A scan would
 hand the client an empty one exactly where the policy editor needs the keys.
 `AddMessageRegistry()` composes it; `AddMessaging` and `AddSecurity` both call it.
 
@@ -158,9 +160,10 @@ handler never joins the steps into its transaction nor lets one failed step pois
 ## The ambient unit of work
 
 **One in-process operation is one transaction.** The outermost `Mediator.Send` that resolves
-to `InProcessSender` opens a service scope and a transaction; every send nested inside it —
-at any depth, save one sent apart (below) — joins that scope, so the composing handler and
-everything it sends share one `DbContext`, one connection and one transaction. It commits when
+to `InProcessSender` opens a service scope and a transaction (save a message that waits outside
+the unit, below); every send nested inside it — at any depth, save one sent apart (below) —
+joins that scope, so the composing handler and everything it sends share one `DbContext`, one
+connection and one transaction. It commits when
 the outermost send's whole pipeline returns (including interceptor work after `next()`) and
 rolls back entirely when anything escapes it. The commit takes no token: a caller that leaves
 after the pipeline returned cancels nothing, because the work is done and a COMMIT cancelled in
@@ -187,8 +190,9 @@ The boundaries, each deliberate:
   `InProcessSender` implements `IAmbientSender`, `SendPipeline.Execute` calls its `Run`
   first, and the interceptors, the message's DataAnnotations and every `IValidator` are
   constructed from the scope handed back — same scope, `DbContext` and transaction as the
-  handler. So a rule's or interceptor's own writes are undone with everything else ("a
-  refused document enrols nobody"). A transport sender implements nothing, owns no scope,
+  handler. (An `[OutsideUnitOfWork]` send's scope has no transaction to share: below.) So a
+  rule's or interceptor's own writes are undone with everything else ("a refused document
+  enrols nobody"). A transport sender implements nothing, owns no scope,
   and its pipeline is built from the caller's. Accepted consequence: the gate is an
   interceptor, so a send refused by `SecurityInterceptor` spends a `BEGIN`/`ROLLBACK` on an
   already-open connection — still before any handler, rule or query.
@@ -200,7 +204,8 @@ The boundaries, each deliberate:
 - **A fork inside one operation is refused by name.** Two parallel sends from one handler
   would share a `DbContext` that survives neither — `ConcurrentSend` says so. Two
   *top-level* sends (two pages prerendering in one request) are separate operations with
-  separate scopes, and so are two sends apart (below) started in parallel.
+  separate scopes, and so are two sends apart (below) started in parallel, and two sends an
+  `[OutsideUnitOfWork]` handler starts in parallel (below).
 - **Within its own operation, a handler says one thing about the unit: `AfterCommit`** (to start
   one of its own, it sends apart: below) — `Register(work)` on the scoped `AfterCommit`
   (`NSail.Messaging.Runtime.UnitOfWork`), drained once by the outermost send right after
@@ -233,19 +238,45 @@ The boundaries, each deliberate:
   ends only at the database's lock or statement timeout, and never where none is set: the batch
   writes what is its own after its items, or not at all. Pinned by `AmbientUnitOfWorkTests`
   and `SendApartTests` (`NSail.Data.Tests`, Postgres).
-- **A store's transient failure runs the whole operation again.** When an attempt fails before
-  its commit and a store claims the failure (`IUnitOfWork.RetryAfter` — the database's is a
-  server restarting under it: [data.md](data.md#a-database-restart)), the outermost send rolls
-  back, waits what the store says, and runs again from the top: a fresh scope, `DbContext` and
-  transaction, every interceptor, rule and nested send, so the rollback undid everything the
-  failed attempt did and nothing of it is kept. Never half of an operation, and **never past a
-  commit**: a commit that fails has its outcome in doubt and reaches the caller. What a handler
-  does outside its operation is done again on the re-run — a call to another system, an item it
-  sent apart — which is one more reason work that must happen once after the save is an
-  `AfterCommit` registration, drained only by the attempt that commits. A failure no store
-  claims reaches the caller at once. Pinned by `AmbientUnitOfWorkTests` and
-  `PostgresRestartTests` (`NSail.Background.Tests`, Postgres).
-- **There is otherwise no escape hatch** — no ambient to inspect, no way to suppress it. A
+- **A handler that waits on another system runs outside the unit: its message is marked
+  `[OutsideUnitOfWork]`** (`NSail.Messaging.Annotations`) — a model's API answering over several
+  turns, reading the application through nested sends between them. A transaction held across
+  that wait pins a pooled connection "idle in transaction" for as long as the other system
+  takes, and enough of them drain the pool and stall every screen. Its outermost send opens a
+  scope and begins nothing, so its `DbContext` holds a connection only while a command runs; its
+  handler's flow carries no unit, so each send it makes is an operation of its own, as one sent
+  apart is — its own scope and transaction, committed where it returns, with the session, the
+  tenant, the gate and its headers reaching it; two of them started at once are two operations,
+  not a fork, and each takes a pooled connection of its own while it runs — a handler that
+  fans out N of them holds N at once. Its own pipeline is unchanged: the gate, the DataAnnotations and every
+  `IValidator` run on its scope before the handler and refuse as always. Its `AfterCommit`
+  registrations run when the handler returns and never when it throws, and the span of its
+  send closes there too: it has no `COMMIT` to watch.
+  **What it gives up:** atomicity. Each save the handler makes, and each send, stands on its
+  own, and a failure later in the handler undoes none of them — so it is only for a handler
+  whose writes are each a fact on their own (a turn's usage recorded in a short send of its
+  own); steps that must stand or fall together go in one send, or in a transaction the handler
+  opens on its own context and closes before it waits again ([data.md](data.md)). The mark is the message's, never the
+  caller's: whether a handler may hold a transaction across a wait is a property of the work.
+  Sent from inside another operation, it joins that operation as any send does — the caller
+  already holds the transaction, and running apart would tear the caller's operation. Not the
+  rejected "open at the first write" (above): every other send keeps its transaction. Pinned
+  by `AmbientUnitOfWorkTests` and `OutsideUnitOfWorkTests` (`NSail.Data.Tests`, Postgres).
+- **Only a failure before the handler starts runs the operation again.** When the unit fails
+  to begin — the connection opens or the transaction starts — and a store claims the failure
+  (`IUnitOfWork.RetryAfter` — the database's is a server restarting under it:
+  [data.md](data.md#a-database-restart)), the outermost send rolls back, waits what the store
+  says, and runs again from the top on a fresh scope, `DbContext` and transaction: nothing of the
+  caller's has run yet. **Once the handler has started, a failure reaches the caller**, a
+  transient one included (a deadlock, a serialization failure, a session a restart ended): the
+  rollback undoes the rows, but not a call to another system or an item sent apart, and running
+  the handler again would make that call twice. The operation rolls back and the caller, or the
+  queue's next attempt, decides whether to run it again. **Never past a commit** either: a commit
+  that fails has its outcome in doubt and reaches the caller. A failure no store claims reaches
+  the caller at once. Pinned by `AmbientUnitOfWorkTests`, `DeadlockTests` (`NSail.Data.Tests`,
+  Postgres) and `PostgresRestartTests` (`NSail.Background.Tests`, Postgres).
+- **There is otherwise no escape hatch** — no ambient to inspect, no way to suppress it (`CommitWatch`, the span's own view of the
+  commit, is internal). A
   fact that does not belong to the operation, and is not a send, is written through a **scope of
   its own** (`CreateAsyncScope` — own `DbContext` used directly, own connection, committed where
   written). The bar: the write is about something the operation did not do and cannot undo.
@@ -297,6 +328,10 @@ process over that database delivers it.
   `Postgres`, `RabbitMq`, `AmazonSqs`, `AzureServiceBus` — and refuses each by name at startup
   until the brokers' own story lands, so an install that reads as configured for one is told
   rather than quietly served the in-process queue.
+- **The row keeps the sender's trace.** The `traceparent` of the sending `Activity` is stored in
+  the headers column and the delivery span is its child; it is the sender's own and never a
+  header a caller passed, and it is taken out before delivery, so a send with no headers still
+  delivers `MessageContext` null.
 - **Tenant-scoped like any other entity.** The row takes its column, its filter and its
   tenant-leading index from the model pass, so each tenant's queue is its own: under
   `SingleDb` the cell's database with the tenant in the column, under `MultiDb` the tenant's
@@ -348,6 +383,10 @@ process over that database delivers it.
 - **Delivery is at least once.** A process that dies between a handler's commit and the pass
   that deletes its row delivers that row again. The alternative — delete first — loses the
   work, which is the one thing a durable queue may not do.
+- **A delivery's retry is the queue's own attempt.** A delivery is an outermost send, so a
+  failure inside its handler — a transient one included — is one failed attempt, backed off and
+  dead-lettered after the last; no retry runs inside it, so `Queue:MaxAttempts` is how many times
+  the handler runs. Pinned by `QueueDeliveryLoopTests` (Postgres).
 
 An opt-in like the interceptor, and the generated holder is the opt-in: it composes the queue
 whether or not the kit has reached its first `[Queue]` message yet, and a kit declares that
@@ -658,7 +697,10 @@ HTTP layer serializes them as RFC 7807-style `Problem` responses ([types.md](typ
 **A Problem the user reads names what the user typed, never an internal id.** `AlreadyExists`
 gets the conflicting VALUE the caller supplied — the name, the code, the tax id — never the
 raw Guid. Some older call sites still pass the raw id: check the argument, not the
-surrounding style, when you touch one.
+surrounding style, when you touch one. A unique key a form binds is refused with
+`AlreadyExists<TMessage>(m => m.Sku, value)`: the issue anchors to that member, so the form
+draws it under the field the person typed (`Problems.AlreadyExistsAt`); the entity overloads
+are for a refusal no field carries.
 
 ---
 
@@ -741,9 +783,10 @@ business rules.
     8601 dates and instants). The client localizes three by name — `entity` (a concept key),
     `at` (an instant, on the reader's clock in `RegionCulture.ForMoments`' shape —
     [localization.md](ui/localization.md)) and `dates` (one ISO date or several joined by
-    `", "`, in the date field's padded short date); every other argument reaches the sentence
-    as the wire carries it, so name an instant `at`, calendar dates `dates`, and write the
-    catalog sentence for the rest knowing the number is invariant.
+    `", "`, in the date field's padded short date); an invariant decimal (`-30.00`, `0.25`) in
+    any argument but `value` and `id` (identifiers keep what was typed) takes the reader's decimal separator, and every other argument
+    reaches the sentence as the wire carries it, so name an instant `at`, calendar dates
+    `dates`, and send integers and decimals as invariant numbers.
   - **Every declared code has its sentence in every language**: `CodedValidationStringTests`
     (`NSail.Architecture.Tests`, enforced in the products' repository) sweeps the tree's declarations, not its attribute types — a
     code may be derived from the attribute's argument. The Stack's own copy,
@@ -752,7 +795,7 @@ business rules.
 - **A rule a HANDLER owns names a code the same way.** `InputProblemBuilder.AddInvalid(code,
   field, message, arguments)` is the shape; the two-argument sibling puts every rule on one
   field under the shared `Invalid` code, so none of them can be worded or placed apart (the
-  screen draws "Valor inválido" and names nothing). The same sweep counts these sites, so a
+  screen draws "Valor inválido" and names the reason nowhere). The same sweep counts these sites, so a
   minted code with no row fails the build, and a file half converted is the thing to avoid —
   the claim worth being able to make is that no bare `AddInvalid(field, message)` is left in it.
 - **A rule may be about two members, and it reads the second off the model.**
@@ -851,8 +894,9 @@ and answers every caller identically.
 `EndpointGateTests` (the products' `NSail.Architecture.Tests`, enforced in the products' repository;
 the Sample's endpoints in `test/Stack/BaseServices/NSail.BaseServices.WebApi.Tests/EndpointGateTests.cs`) pins the contract: every generated endpoint,
 probed anonymously with no body and no content type, must answer the gate's denial. It runs
-against a host with **no policy registered at all**, so the sweep is total, with no
-anonymous-exception list to maintain.
+against a host whose only policies are the Stack's own audience-less built-ins (`AddTelemetry`'s):
+the test derives from those policies which doors must pass the gate and every other endpoint must
+deny, so the sweep is total, with no anonymous-exception list to maintain.
 
 ### A public door declares its ceiling, and the message is where
 
@@ -870,8 +914,10 @@ recognise a refusal by status number alone.
   names the property that identifies the account (sign-in's login, a code request's address);
   `nameof` because NSG016 refuses a name that matches no readable property, and a bare literal would
   silence the cap after a rename. After the per-address window admits the send, the middleware
-  reads the identity before binding and chains a second fixed window per message and identity,
-  from every address together (case and spaces folded, length bounded). The per-address ceiling
+  reads the identity before binding and chains a second fixed window per message, tenant and
+  identity, from every address together (case and spaces folded, length bounded). The tenant is
+  part of the key because an account name is a tenant's own: a common one (`qa`, `helpdesk`)
+  spent on one tenant must not lock the same name out of every tenant on the cell. The per-address ceiling
   stays, so a shared address is not penalized beyond it; a per-address ceiling alone is never met
   by a botnet or an IPv6 /64 rotating against one known account.
 - **The identity is a member of the JSON body.** The generated endpoint binds a body message's
@@ -881,8 +927,9 @@ recognise a refusal by status number alone.
   so a number or a renamed wire name would leave every send in the shared partition. Where a name repeats in the body the last occurrence wins, as it
   does when the binder assigns the members, so the sender cannot pick a partition apart from
   the value the handler sees. A send whose identity cannot be read — a body past 16 KB, not
-  JSON, or without the property — is counted in one shared partition rather than exempted, so
-  padding or omitting the field is no way out of the cap. The body is buffered in memory only,
+  JSON, not UTF-8, or without the property — is counted in one shared partition rather than
+  exempted, so padding or omitting the field is no way out of the cap; the binder then answers
+  a broken body 400 `InvalidModel`. The body is buffered in memory only,
   within that bound.
 - **The cap has a price**: a stranger can spend a known account's budget and leave its owner on
   429 from their own address for the rest of the minute. That is the trade for bounding guesses

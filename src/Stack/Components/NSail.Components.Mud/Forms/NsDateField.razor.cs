@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
+using Microsoft.AspNetCore.Components;
+using MudBlazor;
 using NSail.Localization;
 using NSail.Dates;
 using NSail.Messaging.Runtime.Validation;
@@ -12,6 +15,8 @@ public partial class NsDateField<TValue>
     bool _hasPending;
     DateTime? _pending;
     DateTime? _displaced;
+    bool _touched;
+    DateBox? _box;
 
     // One instance for the field's whole life, never rebuilt per render: the vendor compares
     // its Converter parameter by reference and re-points the picker at a fresh one as if the
@@ -20,10 +25,53 @@ public partial class NsDateField<TValue>
     // language change reaches the same instance.
     readonly DateTextConverter _text;
 
+    /// <summary>The earliest day this field accepts, when another field sets it — a Hasta
+    /// beside its Desde. The calendar starts there and an earlier day is refused under this
+    /// field, so a pair cannot silently invert. Unset is unbounded.</summary>
+    [Parameter]
+    public TValue? NotBefore { get; set; }
+
+    /// <summary>What the bounding field is called, for the refusal's words. Unset names the
+    /// bounding date itself.</summary>
+    [Parameter]
+    public string? NotBeforeLabel { get; set; }
+
     public NsDateField()
     {
         _text = new DateTextConverter(() => RegionCulture.For(Language));
     }
+
+    // Drawn from here rather than from markup because DateBox is internal, which a markup tag
+    // cannot name. Converter is handed BEFORE Date on purpose: the vendor writes its box from the
+    // converter the moment Date is assigned, and Blazor assigns parameters in the order they are
+    // added, so a converter added after the value it is meant to format arrives one render too
+    // late and the first date a page hands in is drawn by the vendor's own (measured: an es-AR
+    // value rendered "7/8/2026" against the "07/08/2026" the shape promises).
+    RenderFragment Picker => builder =>
+    {
+        builder.OpenComponent<DateBox>(0);
+        builder.AddComponentParameter(1, nameof(MudDatePicker.Converter), _text);
+        builder.AddComponentParameter(2, nameof(MudDatePicker.Date), MudDate);
+        builder.AddComponentParameter(3, nameof(MudDatePicker.DateChanged), EventCallback.Factory.Create<DateTime?>(this, OnDateChanged));
+        builder.AddComponentParameter(4, nameof(MudDatePicker.TextChanged), EventCallback.Factory.Create<string?>(this, OnTextChanged));
+        builder.AddComponentParameter(5, nameof(MudDatePicker.MinDate), MudMinDate);
+        builder.AddComponentParameter(6, nameof(MudDatePicker.MaxDate), MudMaxDate);
+        builder.AddComponentParameter(7, nameof(MudDatePicker.Label), GetLabel());
+        builder.AddComponentParameter(8, nameof(MudDatePicker.Placeholder), GetPlaceholder());
+        builder.AddComponentParameter(9, nameof(MudDatePicker.Required), IsRequired);
+        builder.AddComponentParameter(10, nameof(MudDatePicker.Disabled), IsDisabled);
+        builder.AddComponentParameter(11, nameof(MudDatePicker.ReadOnly), IsReadOnly);
+        builder.AddComponentParameter(12, nameof(MudDatePicker.Adornment), IsReadOnly ? Adornment.None : Adornment.End);
+        builder.AddComponentParameter(13, nameof(MudDatePicker.Editable), true);
+        builder.AddComponentParameter(14, nameof(MudDatePicker.Culture), RegionCulture.For(Language));
+        builder.AddComponentParameter(15, nameof(MudDatePicker.Variant), Variant.Outlined);
+        builder.AddComponentParameter(16, nameof(MudDatePicker.Margin), Margin.Dense);
+        builder.AddComponentParameter(17, nameof(MudDatePicker.Error), HasError());
+        builder.AddComponentParameter(18, nameof(MudDatePicker.ErrorText), GetErrorText());
+        builder.AddComponentParameter(19, nameof(MudDatePicker.UserAttributes), InputAttributes);
+        builder.AddComponentReferenceCapture(20, box => _box = (DateBox)box);
+        builder.CloseComponent();
+    };
 
     // The vendor picker re-renders itself off the EditContext validation event (NsFieldBase's
     // own subscription) before the Value round-trips back down as a parameter from the page —
@@ -41,6 +89,8 @@ public partial class NsDateField<TValue>
     // showing it instead of silently emptying itself.
     DateTime? MudMaxDate => Declared<NotFutureAttribute>() is null ? null : BusinessDate.Today.ToDateTime(TimeOnly.MinValue);
 
+    DateTime? MudMinDate => EqualityComparer<TValue?>.Default.Equals(NotBefore, default) ? null : ConvertToDateTime(NotBefore);
+
     // The field says what shape it takes before anything is typed — the active culture's own
     // field order and separators, the active language's own letters. A caller's own words
     // still win.
@@ -55,18 +105,32 @@ public partial class NsDateField<TValue>
     // that raised it rather than through the form, so a field standing outside one still says it.
     protected override string? GetErrorText()
     {
-        return Refusal() ?? base.GetErrorText();
+        return DateText.Refusal(_text.Refused, RegionCulture.For(Language), Strings) ?? base.GetErrorText();
     }
 
-    // The same words the form is handed, so the box and the submit refuse for one reason.
+    // The same words the form is handed, so the box and the submit refuse for one reason. The
+    // bound is read off the value, so it travels only here, and only once somebody has picked or
+    // typed a day here or the form has asked: a page opened on an inverted pair is not greeted
+    // in red, though the vendor reformats the box's text on that first render.
     protected override string? GetOwnProblem()
     {
-        return Refusal();
+        var culture = RegionCulture.For(Language);
+
+        return DateText.Refusal(_text.Refused, culture, Strings) ?? BeforeBound(culture);
     }
 
-    string? Refusal()
+    // Read off the optimistic value rather than Value, which a typed date has not reached yet:
+    // the refusal and the submit answer for what the box shows.
+    string? BeforeBound(CultureInfo culture)
     {
-        return DateText.Refusal(_text.Refused, RegionCulture.For(Language), Strings);
+        if (!(_touched || Asked) || MudMinDate is not { } bound || MudDate is not { } date || date >= bound)
+        {
+            return null;
+        }
+
+        var than = string.IsNullOrWhiteSpace(NotBeforeLabel) ? DateText.Format(bound, culture) : NotBeforeLabel;
+
+        return Strings.Translate("Problems.NotBefore", new Dictionary<string, string> { ["than"] = than });
     }
 
     // The optimistic value is a bet on the round trip, and it is dropped the moment the bet is
@@ -120,6 +184,7 @@ public partial class NsDateField<TValue>
             return;
         }
 
+        _touched = true;
         TakePending(value);
 
         if (_text.Refused is null)
@@ -130,9 +195,9 @@ public partial class NsDateField<TValue>
         NotifyOwnProblemChanged();
     }
 
-    // Observed ONE WAY OUT ONLY: Text is never written back in, because a write mid-typing
-    // overwrites what is being typed. The read is a redraw and a re-post of the refusal, nothing
-    // else — the refusal above is the seam's own state and no parameter carries it down, and the
+    // Raised when the box is left, never per keystroke: nothing is bound to the input event, so
+    // what the person types stays theirs until then. The read redraws and re-posts the refusal —
+    // the refusal above is the seam's own state and no parameter carries it down, and the
     // vendor debounces its date event for 100ms after the last one, so a box that holds nothing
     // and is left holding text nobody can read may raise no date event at all: without this the
     // form would never hear about that one.
@@ -141,11 +206,23 @@ public partial class NsDateField<TValue>
     // picked off the calendar writes the text at once and its date 100ms later, and the redraw
     // below would hand the picker the date the model still holds in between — which it takes as
     // set from outside, putting the old day back over the one just picked.
-    void OnTextChanged(string? text)
+    //
+    // A readable text is written back in the culture's shape, the one write this makes: the box
+    // was left, so there is no typing for it to overwrite. Unreadable text stays as typed.
+    async Task OnTextChanged(string? text)
     {
-        if (DateText.TryParse(text, RegionCulture.For(Language), out var read))
+        var culture = RegionCulture.For(Language);
+
+        if (DateText.TryParse(text, culture, out var read))
         {
+            // The vendor's reformat of a value it was handed is an echo, not somebody's day.
+            _touched |= _hasPending || read != ConvertToDateTime(Value);
             TakePending(read);
+
+            if (DateText.Format(read, culture) is var shaped && shaped != text && _box is not null)
+            {
+                await _box.Shape(shaped);
+            }
         }
 
         NotifyOwnProblemChanged();

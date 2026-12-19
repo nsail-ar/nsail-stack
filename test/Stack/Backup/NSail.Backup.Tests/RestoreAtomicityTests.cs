@@ -10,7 +10,7 @@ namespace NSail.Backup.Tests;
 public sealed class RestoreAtomicityTests : IAsyncLifetime
 {
     static readonly string Server =
-        ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres");
+        ConnectionStrings.Complete("Host=localhost;Database=postgres");
 
     readonly string _name = "nsail_rest_" + Guid.NewGuid().ToString("N")[..12];
     readonly string _dumpFilePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".dump");

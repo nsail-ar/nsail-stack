@@ -88,7 +88,7 @@ public class MappersSourceGenerator : IIncrementalGenerator
             });
 
         var sets = context.SyntaxProvider.CreateSyntaxProvider(
-            static (node, _) => node is ClassDeclarationSyntax,
+            static (node, _) => GeneratedSyntaxExtensions.IsContextCandidate(node),
             static (ctx, ct) =>
             {
                 var names = new EquatableList<string>();
@@ -107,11 +107,14 @@ public class MappersSourceGenerator : IIncrementalGenerator
                 }
 
                 return names;
-            });
+            })
+            .Collect()
+            .Select(static (lists, _) => new EquatableList<EquatableList<string>>(lists))
+            .WithTrackingName("ContextSets");
 
         return calls.Where(static name => name is not null).Select(static (name, _) => new EquatableList<string> { name! })
             .Collect()
-            .Combine(sets.Collect())
+            .Combine(sets)
             .Select(static (pair, _) =>
             {
                 var names = new SortedSet<string>(StringComparer.Ordinal);

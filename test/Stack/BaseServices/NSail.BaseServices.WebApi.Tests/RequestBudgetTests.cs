@@ -251,6 +251,9 @@ sealed class BudgetHost : IAsyncDisposable
 
         builder.WebHost.UseTestServer();
 
+        // A Production host refuses to start with no proxy named; nothing here sends through one.
+        builder.Configuration["Security:TrustedProxies:0"] = "10.0.0.1";
+
         builder.AddBaseWebApi();
 
         builder.Services.AddSingleton<TimeProvider>(clock);

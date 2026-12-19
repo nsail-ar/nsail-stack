@@ -59,4 +59,25 @@ public class PrepareTests : IDisposable
 
         Assert.Equal(["first", "second"], File.ReadAllLines(ran));
     }
+
+    [FactOn("linux")]
+    public async Task APrepareCommandHoldsNoCredentialAndReadsItsScriptFromMainsCopy()
+    {
+        Directory.CreateDirectory(_root);
+        var main = Path.Combine(_root, "main");
+        var branch = Path.Combine(_root, "branch");
+        Directory.CreateDirectory(Path.Combine(main, ".github"));
+        Directory.CreateDirectory(Path.Combine(branch, ".github"));
+        var seen = Path.Combine(_root, "seen.txt");
+        Executable.Write(Path.Combine(main, ".github", "stack-plugin.sh"), $"#!/bin/sh\necho \"main token=${{GH_TOKEN:-none}} in $(basename \"$PWD\")\" >> '{seen}'\n");
+        Executable.Write(Path.Combine(branch, ".github", "stack-plugin.sh"), $"#!/bin/sh\necho \"branch token=$GH_TOKEN\" >> '{seen}'\n");
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Prepare.Add(new CommandOptions { Run = ".github/stack-plugin.sh" });
+        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(new DevJobRunTests.FileRepository("unused"), options.Repositories[0])]),
+            new Dictionary<string, Workspace>(), new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+
+        await ctx.Prepare(branch, new Dictionary<string, string> { ["GH_TOKEN"] = "crew-secret" }, new StringWriter(), scriptsFrom: main);
+
+        Assert.Equal(["main token=none in branch"], File.ReadAllLines(seen));
+    }
 }

@@ -26,6 +26,16 @@ public static class Stages
         return stage is InProgress or Review;
     }
 
+    // The columns a story with an open PR may stand in while the PR is worked: a Merged story's
+    // second PR (a pin, a follow-up) is still read and rounded.
+    public static readonly string[] Worked = [Ready, InProgress, Review, Analyze, Merged];
+
+    // A story whose open PR some gate judges: out of the worked columns, no gate takes it.
+    public static bool Judged(string stage)
+    {
+        return Worked.Contains(stage);
+    }
+
     // A story out of these has landed: its code rides main.
     public static readonly string[] Landed = [Merged, Released, Qa, Closed];
 }

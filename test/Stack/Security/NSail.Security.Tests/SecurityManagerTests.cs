@@ -113,10 +113,11 @@ internal sealed class FakeRelations : RelationProvider
 {
     public bool Related { get; set; }
 
-    /// <summary>The organizations the actor is a member of, or under one. The base answers every
-    /// question true, which is right for the client and useless for a test about the org axis:
-    /// a constraint that always passes proves nothing about the branch it names.</summary>
-    public List<Guid> Branches { get; } = [];
+    /// <summary>The organizations the actor is a member of, or under one, each with the role of
+    /// the membership that reaches it. The base answers every question true, which is right for
+    /// the client and useless for a test about the org axis: a constraint that always passes
+    /// proves nothing about the branch it names.</summary>
+    public List<(Guid Organization, string Role)> Branches { get; } = [];
 
     public override Task<bool> IsRelated(Guid partyId, Guid relatedPartyId, string role, CancellationToken cancellationToken = default)
     {
@@ -125,12 +126,17 @@ internal sealed class FakeRelations : RelationProvider
 
     public override Task<bool> IsMember(Guid partyId, Guid organizationId, string? role, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(Branches.Contains(organizationId));
+        return Task.FromResult(Reaches(organizationId, role));
     }
 
     public override Task<bool> IsMemberOrDescendant(Guid partyId, Guid organizationId, string? role, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(Branches.Contains(organizationId));
+        return Task.FromResult(Reaches(organizationId, role));
+    }
+
+    bool Reaches(Guid organizationId, string? role)
+    {
+        return Branches.Any(b => b.Organization == organizationId && (role is null || b.Role == role));
     }
 }
 
@@ -824,7 +830,7 @@ public sealed class SecurityManagerTests
     {
         var relations = new FakeRelations();
 
-        relations.Branches.Add(Hospital);
+        relations.Branches.Add((Hospital, "medico"));
 
         var manager = Manager(relations, new Policy
         {
@@ -842,6 +848,124 @@ public sealed class SecurityManagerTests
         Assert.True((await manager.Authorize(new TestMessage(), Doctor())).Allowed);
     }
 
+    // A marker role at the root reaches every branch, and the row is for another role: the pin
+    // counts only the memberships of the role the audience names, so the marker opens nothing.
+    static readonly Guid Root = Guid.NewGuid();
+    static readonly Guid Branch = Guid.NewGuid();
+    static readonly Guid UnderBranch = Guid.NewGuid();
+    static readonly Guid Sibling = Guid.NewGuid();
+
+    // Encargado at Branch, Personal at Root, standing at Branch.
+    static Session Encargado()
+    {
+        var session = MemberOf(Branch, Root, "encargado");
+
+        session.Roles = ["encargado", "Personal"];
+        session.Memberships =
+        [
+            .. session.Memberships,
+            new SessionMembership { OrganizationId = Root, Role = "Personal" },
+        ];
+
+        return session;
+    }
+
+    static Policy Pinned(PolicyConstraint constraint, string? role = "encargado")
+    {
+        return new Policy
+        {
+            Name = "sales of the role's branches",
+            Messages = [Key],
+            Audience = new() { MemberOf = new() { Role = role } },
+            Fields = new Dictionary<string, PolicyConstraint> { ["OrganizationId"] = constraint },
+        };
+    }
+
+    [Fact]
+    public async Task A_descendant_pin_counts_only_the_audience_roles_memberships()
+    {
+        var relations = new FakeRelations();
+
+        relations.Branches.AddRange([(Branch, "encargado"), (UnderBranch, "encargado")]);
+        relations.Branches.AddRange([(Root, "Personal"), (Branch, "Personal"), (UnderBranch, "Personal"), (Sibling, "Personal")]);
+
+        var manager = Manager(relations, Pinned(PolicyConstraint.MemberOfOrDescendant));
+
+        Assert.True((await manager.Authorize(new TestMessage { OrganizationId = Branch }, Encargado())).Allowed);
+        Assert.True((await manager.Authorize(new TestMessage { OrganizationId = UnderBranch }, Encargado())).Allowed);
+        Assert.False((await manager.Authorize(new TestMessage { OrganizationId = Root }, Encargado())).Allowed);
+        Assert.False((await manager.Authorize(new TestMessage { OrganizationId = Sibling }, Encargado())).Allowed);
+        Assert.True((await manager.Authorize(new TestMessage(), Encargado())).Allowed);
+    }
+
+    [Fact]
+    public async Task A_membership_pin_counts_only_the_audience_roles_membership_at_the_branch()
+    {
+        var relations = new FakeRelations();
+
+        relations.Branches.AddRange([(Branch, "encargado"), (Root, "Personal")]);
+
+        var manager = Manager(relations, Pinned(PolicyConstraint.MemberOf));
+
+        Assert.True((await manager.Authorize(new TestMessage { OrganizationId = Branch }, Encargado())).Allowed);
+        Assert.False((await manager.Authorize(new TestMessage { OrganizationId = Root }, Encargado())).Allowed);
+    }
+
+    [Fact]
+    public async Task A_role_named_by_hasRole_narrows_the_pin_too()
+    {
+        var relations = new FakeRelations();
+
+        relations.Branches.AddRange([(Branch, "encargado"), (Root, "Personal"), (Sibling, "Personal")]);
+
+        var manager = Manager(relations, new Policy
+        {
+            Name = "sales of the role's branches",
+            Messages = [Key],
+            Audience = new() { HasRole = "encargado" },
+            Fields = new Dictionary<string, PolicyConstraint> { ["OrganizationId"] = PolicyConstraint.MemberOfOrDescendant },
+        });
+
+        Assert.True((await manager.Authorize(new TestMessage { OrganizationId = Branch }, Encargado())).Allowed);
+        Assert.False((await manager.Authorize(new TestMessage { OrganizationId = Sibling }, Encargado())).Allowed);
+    }
+
+    // An audience that names no role is for every membership, so any of them answers the pin.
+    [Fact]
+    public async Task An_audience_with_no_role_counts_a_membership_of_any_role()
+    {
+        var relations = new FakeRelations();
+
+        relations.Branches.AddRange([(Branch, "encargado"), (Root, "Personal"), (Sibling, "Personal")]);
+
+        var policies = new[]
+        {
+            Pinned(PolicyConstraint.MemberOfOrDescendant, role: null),
+            new Policy
+            {
+                Name = "any session",
+                Messages = [Key],
+                Audience = new() { Authenticated = true },
+                Fields = new Dictionary<string, PolicyConstraint> { ["OrganizationId"] = PolicyConstraint.MemberOfOrDescendant },
+            },
+            new Policy
+            {
+                Name = "one party",
+                Messages = [Key],
+                Audience = new() { Is = Me },
+                Fields = new Dictionary<string, PolicyConstraint> { ["OrganizationId"] = PolicyConstraint.MemberOf },
+            },
+        };
+
+        foreach (var policy in policies)
+        {
+            var manager = Manager(relations, policy);
+
+            Assert.True((await manager.Authorize(new TestMessage { OrganizationId = Root }, Encargado())).Allowed, policy.Name);
+            Assert.True((await manager.Authorize(new TestMessage { OrganizationId = Branch }, Encargado())).Allowed, policy.Name);
+        }
+    }
+
     // The two org symbols the tolerance does NOT reach. What makes the omission safe above is
     // that the filter's fallback — the seat PLUS everything under it — is inside
     // @memberOfOrDescendant's own set. @current permits the seat alone and @memberOf the seat's
@@ -853,7 +977,7 @@ public sealed class SecurityManagerTests
     {
         var relations = new FakeRelations();
 
-        relations.Branches.Add(Hospital);
+        relations.Branches.Add((Hospital, "medico"));
 
         foreach (var constraint in new[] { PolicyConstraint.Current, PolicyConstraint.MemberOf })
         {

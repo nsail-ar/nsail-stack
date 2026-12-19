@@ -18,6 +18,7 @@ using NSail.SourceGenerator.Generation.Mappers;
 using NSail.SourceGenerator.Generation.Policies;
 using NSail.SourceGenerator.Generation.Push;
 using NSail.SourceGenerator.Generation.Queue;
+using NSail.SourceGenerator.Generation;
 using NSail.SourceGenerator.Generation.Services;
 
 namespace NSail.SourceGenerator.Tests.Incremental;
@@ -94,9 +95,29 @@ public class IncrementalityTests
     const string Unrelated = """
         namespace Acme.Unrelated;
 
+        using Microsoft.EntityFrameworkCore;
+        using Microsoft.EntityFrameworkCore.Infrastructure;
+        using Microsoft.EntityFrameworkCore.Migrations;
+
         public class Calendar
         {
             public int Today() { return 1; }
+        }
+
+        // The shape of a migration, as EF splits it: the base in one file, the attributes in its
+        // designer, and the model snapshot — only the store's own, which no generator reads.
+        public partial class Init : Migration
+        {
+        }
+
+        [DbContext(typeof(Calendar))]
+        [Migration("20260101000000_Init")]
+        public partial class Init
+        {
+        }
+
+        public class CalendarModelSnapshot : ModelSnapshot
+        {
         }
         """;
 
@@ -148,6 +169,38 @@ public class IncrementalityTests
         driver = driver.RunGenerators(Edit(compilation, "Unrelated.cs", Unrelated + "\n// a comment\n"));
 
         AssertNothingRan(driver);
+    }
+
+    // An unmarked type and a migration must not reach an inspection at all: what the scan hands
+    // to `inspect` is observed, since the step that holds it cannot report Cached.
+    [Fact]
+    public void Unmarked_types_and_a_migration_never_reach_an_inspection()
+    {
+        var seen = new List<string>();
+        var driver = CSharpGeneratorDriver.Create(new ScanProbe(seen));
+
+        driver.RunGenerators(Compile(Holder("Services.Registration", scoped: false), Unrelated));
+
+        Assert.Contains("InboxService", seen);
+        Assert.DoesNotContain("Calendar", seen);
+        Assert.DoesNotContain("Init", seen);
+        Assert.DoesNotContain("CalendarModelSnapshot", seen);
+    }
+
+    sealed class ScanProbe(List<string> seen) : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var targets = context.FindGeneratedTargets(0);
+            var scoped = context.GatherInScope(targets, type =>
+            {
+                seen.Add(type.Name);
+
+                return (object?)null;
+            });
+
+            context.RegisterSourceOutput(scoped, static (_, _) => { });
+        }
     }
 
     [Fact]
@@ -297,15 +350,21 @@ public class IncrementalityTests
             .ToArray();
 
         Assert.Contains(steps, p => p.Key == "Targets");
+
+        // A scan that is renamed or lost must not switch the guarantee off.
+        Assert.Contains(steps, p => p.Key is "LocalTypes" or "ContextSets");
         Assert.NotEmpty(result.TrackedOutputSteps);
 
         foreach (var (name, runs) in steps)
         {
             foreach (var output in runs.SelectMany(r => r.Outputs))
             {
-                Assert.True(
-                    output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
-                    $"{name}: {output.Reason}");
+                // The scan of the assembly's own types is the step an unrelated edit must not touch.
+                var allowed = name is "LocalTypes" or "ContextSets"
+                    ? output.Reason is IncrementalStepRunReason.Cached
+                    : output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged;
+
+                Assert.True(allowed, $"{name}: {output.Reason}");
             }
         }
     }

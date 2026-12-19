@@ -355,6 +355,32 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
     [Fact]
     public void TheBrowserSelectsTheHeldReadingBeforeTheKeyLands()
     {
+        var script = Script();
+
+        Assert.Contains(".ns-lookup-keys[data-ns-held]", script, StringComparison.Ordinal);
+        Assert.Contains("t.value === held.getAttribute(\"data-ns-held\")", script, StringComparison.Ordinal);
+        Assert.Contains(".ns-lookup-keys[data-ns-held], .mud-dialog", script, StringComparison.Ordinal);
+    }
+
+    // A keydown that is a plain Event (autofill's, a password manager's) has no key: the listener
+    // lets it pass before it reads the key's length, and a modified, composing or handled key
+    // still leaves the box alone.
+    [Fact]
+    public void AKeydownWithNoKeyPassesTheHeldLookupListener()
+    {
+        var script = Script();
+
+        var guard = script.IndexOf(
+            "if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || typeof e.key !== \"string\" || !(t instanceof HTMLInputElement))",
+            StringComparison.Ordinal);
+        var read = script.IndexOf("e.key !== \"Delete\" && e.key !== \"Backspace\" && e.key.length !== 1", StringComparison.Ordinal);
+
+        Assert.True(guard >= 0);
+        Assert.True(read > guard);
+    }
+
+    static string Script()
+    {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
 
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "NSail.sln")))
@@ -364,10 +390,6 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
         Assert.NotNull(directory);
 
-        var script = File.ReadAllText(Path.Combine(directory.FullName, "src/Stack/BaseServices/NSail.BaseServices.WebApp/wwwroot/ns.js"));
-
-        Assert.Contains(".ns-lookup-keys[data-ns-held]", script, StringComparison.Ordinal);
-        Assert.Contains("t.value === held.getAttribute(\"data-ns-held\")", script, StringComparison.Ordinal);
-        Assert.Contains(".ns-lookup-keys[data-ns-held], .mud-dialog", script, StringComparison.Ordinal);
+        return File.ReadAllText(Path.Combine(directory.FullName, "src/Stack/BaseServices/NSail.BaseServices.WebApp/wwwroot/ns.js"));
     }
 }

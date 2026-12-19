@@ -85,20 +85,52 @@ public sealed class ScrubberTests
     }
 
     [Fact]
-    public void The_sql_and_its_parameters_are_dropped()
+    public void The_sql_template_travels_and_its_parameters_are_dropped()
     {
         var span = Ended(activity =>
         {
             activity.SetTag("db.system.name", "postgresql");
-            activity.SetTag("db.statement", "SELECT * FROM \"Parties\" WHERE \"Name\" = 'Juan Perez'");
             activity.SetTag("db.query.text", "SELECT * FROM \"Parties\" WHERE \"Name\" = @p0");
             activity.SetTag("db.query.parameter.p0", "Juan Perez");
         });
 
-        Assert.Null(span.GetTagItem("db.statement"));
-        Assert.Null(span.GetTagItem("db.query.text"));
+        Assert.Equal("SELECT * FROM \"Parties\" WHERE \"Name\" = @p0", span.GetTagItem("db.query.text"));
         Assert.Null(span.GetTagItem("db.query.parameter.p0"));
         Assert.Equal("postgresql", span.GetTagItem("db.system.name"));
+    }
+
+    [Theory]
+    [InlineData("db.statement", "WHERE \"Name\" = 'Juan Perez'", "WHERE \"Name\" = ?")]
+    [InlineData("db.query.text", "WHERE \"Name\" = 'Juan Perez'", "WHERE \"Name\" = ?")]
+    [InlineData("db.statement", "WHERE \"Name\" = 'O''Brien' AND \"Kind\" = 'person'", "WHERE \"Name\" = ? AND \"Kind\" = ?")]
+    [InlineData("db.statement", "WHERE \"Name\" = E'O\\'Brien'", "WHERE \"Name\" = ?")]
+    [InlineData("db.statement", "WHERE \"Name\" = $$Juan Perez$$", "WHERE \"Name\" = ?")]
+    [InlineData("db.statement", "WHERE \"Name\" = $n$Juan $$ Perez$n$", "WHERE \"Name\" = ?")]
+    [InlineData("db.statement", "WHERE \"Name\" = 'Juan Perez", "WHERE \"Name\" = ?")]
+    public void A_quoted_literal_travels_masked(string tag, string sql, string masked)
+    {
+        var span = Ended(activity =>
+        {
+            activity.SetTag(tag, sql);
+        });
+
+        Assert.Equal(masked, span.GetTagItem(tag));
+    }
+
+    // A quote inside an identifier or a comment (TagWith writes one) opens no literal, so the
+    // text after it is not swallowed; a positional parameter is not a dollar-quoted string.
+    [Theory]
+    [InlineData("-- don't wait\nSELECT \"Id\" FROM \"Parties\" WHERE \"Kind\" = 'person'", "-- don't wait\nSELECT \"Id\" FROM \"Parties\" WHERE \"Kind\" = ?")]
+    [InlineData("/* it's */ SELECT \"O'Name\" FROM \"Parties\" WHERE \"Kind\" = 'person'", "/* it's */ SELECT \"O'Name\" FROM \"Parties\" WHERE \"Kind\" = ?")]
+    [InlineData("SELECT * FROM \"Parties\" WHERE \"Id\" = $1 AND \"Kind\" = $2", "SELECT * FROM \"Parties\" WHERE \"Id\" = $1 AND \"Kind\" = $2")]
+    public void Identifiers_comments_and_positional_parameters_travel_as_written(string sql, string masked)
+    {
+        var span = Ended(activity =>
+        {
+            activity.SetTag("db.query.text", sql);
+        });
+
+        Assert.Equal(masked, span.GetTagItem("db.query.text"));
     }
 
     // A token in a path is the same leak as one in a query: the literal path never travels, so a

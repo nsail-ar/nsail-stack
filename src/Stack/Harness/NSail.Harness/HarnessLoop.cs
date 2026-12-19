@@ -203,7 +203,7 @@ public sealed class HarnessLoop(
             _sharedPause = false;
             Persist();
         }
-        log.LogWarning("paused: {Why}", why);
+        log.LogWarning("paused ({Kind}): {Why}", PauseKind.Hand, why);
     }
 
     // A step every job shares failed: the harness stops starting work and names the step, and the
@@ -221,7 +221,7 @@ public sealed class HarnessLoop(
                 Persist();
             }
         }
-        log.LogWarning(e, "paused: {Why}", e.Message);
+        log.LogWarning(e, "paused ({Kind}): {Why}", PauseKind.SharedStep, e.Message);
     }
 
     // Run again at the head of every pass while a shared step holds the pause; the first success lifts it, unless a restart is draining.
@@ -236,7 +236,7 @@ public sealed class HarnessLoop(
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            log.LogWarning("still paused: {Why}", e.Message);
+            log.LogWarning("still paused ({Kind}): {Why}", PauseKind.SharedStep, e.Message);
             return;
         }
         lock (_gate)
@@ -279,10 +279,12 @@ public sealed class HarnessLoop(
     {
         var now = DateTimeOffset.UtcNow;
         var by = DrainEnd(_running.Values.Select(r => (r.Started, LimitOf(r.Item))), now);
+        DateTimeOffset until;
         _restarting = true;
         lock (_gate)
         {
-            _drainBy = _drainBy is { } known && known > by ? known : by;
+            until = _drainBy is { } known && known > by ? known : by;
+            _drainBy = until;
             if (within is { } bound) _cutAt = _cutAt is { } cut && cut < now + bound ? cut : now + bound;
             _restartReason = $"restart: {why} — draining until {_drainBy:HH:mm} UTC{(_cutAt is { } at ? $", cut at {at:HH:mm}" : "")}; only what ends before starts";
             if (_paused is null)
@@ -292,7 +294,7 @@ public sealed class HarnessLoop(
                 _restartPause = true;
             }
         }
-        log.LogWarning("paused: restart: {Why}", why);
+        log.LogWarning("paused ({Kind}) until {DrainBy:HH:mm} UTC: {Why}", PauseKind.Restart, until, why);
         StopIfDrained();
     }
 
@@ -359,8 +361,10 @@ public sealed class HarnessLoop(
     // A hand's pause, the shared step's and the quota wall lift; a pending restart stays and keeps draining.
     public void Resume()
     {
+        PauseKind? lifted;
         lock (_gate)
         {
+            lifted = _paused is null || _restartPause ? null : _sharedPause ? PauseKind.SharedStep : PauseKind.Hand;
             if (!_restarting)
             {
                 _pausedSince = null;
@@ -376,6 +380,7 @@ public sealed class HarnessLoop(
             _sharedProbe = null;
             Persist();
         }
+        if (lifted is { } kind) log.LogInformation("resumed by a hand: the {Kind} pause lifted", kind);
         Wake();
     }
 
@@ -399,6 +404,9 @@ public sealed class HarnessLoop(
         log.LogInformation("harness on {Machine}, mode {Mode}, limits {Agents} agents / {Builds} builds / {Browsers} browsers, gate {Gate}, work in {Root}",
             o.Machine, o.Mode, o.Agents, o.Builds, o.Browsers, o.Gate ? "on" : "off", o.WorkRoot);
         log.LogInformation("workers: {Workers}", string.Join(", ", _workers.Select(w => w.Name)));
+        string? kept;
+        lock (_gate) kept = _paused;
+        if (kept is not null) log.LogWarning("paused ({Kind}), kept from before this start; it holds until a resume: {Why}", PauseKind.Hand, kept);
         stats.Begun(Version(), DateTimeOffset.UtcNow);
         // The host's stopping signal comes before this service's stop token.
         using (var starting = CancellationTokenSource.CreateLinkedTokenSource(stop, lifetime.ApplicationStopping))
@@ -645,7 +653,7 @@ public sealed class HarnessLoop(
     internal static string? CutOf(WorkItem item)
     {
         return item.Kind == WorkKind.Release && item.Product is { } product ? $"release-{product}"
-            : item.Kind == WorkKind.Standup && item.Worker is { } worker ? $"standup-{worker}" : null;
+            : IsScheduled(item.Kind) && item.Worker is { } worker ? $"{item.Kind.ToString().ToLowerInvariant()}-{worker}" : null;
     }
 
     internal static string? SweepReason(LockHolder h, string machine, string instance, bool owned, DateTimeOffset now)
@@ -777,19 +785,25 @@ public sealed class HarnessLoop(
         return claim is { Ok: false } && now - claim.At < Markers.ClaimLapse;
     }
 
-    // A Standup worker's mail is due from its schedule's last firing until one is sent after it, by any
-    // harness (its mark on main), and never twice at once.
-    IReadOnlyList<string> DueStandups(IReadOnlyList<StatusMark> marks, DateTimeOffset now)
+    // The workers that run once per firing of their schedule, fleet-wide: a Standup's mail, a Packages' prune.
+    internal static bool IsScheduled(WorkKind kind)
     {
-        var running = _running.Values.Where(r => r.Item.Kind == WorkKind.Standup).Select(r => r.Item.Worker).ToHashSet();
-        return _workers.Where(w => w.Kind == WorkKind.Standup && !running.Contains(w.Name) && w.Options.When.Schedule is { } schedule
-                && StandupDue(marks, w.Name, Conditions.LastFiring(schedule, now)))
+        return kind is WorkKind.Standup or WorkKind.Packages;
+    }
+
+    // A scheduled worker's run is due from its schedule's last firing until one is done after it, by any
+    // harness (its mark on main), and never twice at once.
+    IReadOnlyList<string> DueScheduled(IReadOnlyList<StatusMark> marks, DateTimeOffset now)
+    {
+        var running = _running.Values.Where(r => IsScheduled(r.Item.Kind)).Select(r => r.Item.Worker).ToHashSet();
+        return _workers.Where(w => w.Kind is { } kind && IsScheduled(kind) && !running.Contains(w.Name) && w.Options.When.Schedule is { } schedule
+                && ScheduledDue(marks, Markers.ScheduledContext(kind, w.Name), Conditions.LastFiring(schedule, now)))
             .Select(w => w.Name).ToList();
     }
 
-    internal static bool StandupDue(IReadOnlyList<StatusMark> marks, string worker, DateTimeOffset? fired)
+    internal static bool ScheduledDue(IReadOnlyList<StatusMark> marks, string context, DateTimeOffset? fired)
     {
-        return fired is { } at && (StatusMark.LastAt(marks, Markers.StandupContext(worker)) is not { } sent || sent < at);
+        return fired is { } at && (StatusMark.LastAt(marks, context) is not { } done || done < at);
     }
 
     // A Watch worker's pass is due its period after the last one read, and never twice at once.
@@ -1111,7 +1125,7 @@ public sealed class HarnessLoop(
                 AwaitedChecks = awaited,
                 DueReleases = DueReleases(marks, await ForeignMarks(stop), DateTimeOffset.UtcNow),
                 DueWatches = DueWatches(DateTimeOffset.UtcNow),
-                DueStandups = DueStandups(marks, DateTimeOffset.UtcNow),
+                DueScheduled = DueScheduled(marks, DateTimeOffset.UtcNow),
                 MainGated = MainGatedOf(marks, DateTimeOffset.UtcNow, MainPendingFor(_workers)),
                 LastQaAt = StatusMark.LastAt(marks, Markers.QaContext),
                 UnjudgedFixes = unjudged,
@@ -1256,15 +1270,15 @@ public sealed class HarnessLoop(
     }
 
     // How long an item whose job ended on the provider waits, or null when the ending is a break: a
-    // limit announced with its wait (GitHubClient.LimitWait), held as a limited pass is, or a 5xx, a
-    // call nothing answered in time or one whose connection was lost, or a seat its agent's API ended,
-    // the provider's own failure, as long as a break. A bare 403 or a 404 is an answer.
+    // limit, with its wait or none named (GitHubClient.Limit), held as a limited pass is, or a 5xx or its
+    // like in a 2xx, a call nothing answered in time or one whose connection was lost, or a seat its
+    // agent's API ended, the provider's own failure, as long as a break. A bare 403 or a 404 is an answer.
     internal static TimeSpan? ProviderWait(Exception e)
     {
         return e switch
         {
             ProviderException { RetryAfter: { } after } => LimitHold(after),
-            ProviderException { Status: >= 500 } or ProviderTimeoutException or ProviderTransportException or AgentApiException => Backoff,
+            ProviderException { Status: >= 500 } or ProviderException { Unavailable: true } or ProviderTimeoutException or ProviderTransportException or AgentApiException => Backoff,
             _ => null,
         };
     }
@@ -1273,9 +1287,10 @@ public sealed class HarnessLoop(
     internal static string ProviderOutcome(ProviderException e)
     {
         var call = e.Message.Split(": ", 2)[0];
-        return e.RetryAfter is { } after
-            ? $"rate limited — {call}, retry in {(after.TotalMinutes >= 1 ? $"{Math.Ceiling(after.TotalMinutes):F0}m" : $"{Math.Ceiling(after.TotalSeconds):F0}s")}"
-            : $"provider failed — {call}";
+        if (e.RetryAfter is not { } asked) return $"provider failed — {call}";
+        // A limit that named no wait is held for the floor, and says so.
+        var after = asked < MinLimitBackoff ? MinLimitBackoff : asked;
+        return $"rate limited — {call}, retry in {Math.Ceiling(after.TotalMinutes):F0}m";
     }
 
     // A failed read starts nothing: a half board reads as an empty queue. A failure with no status (a
@@ -1301,6 +1316,28 @@ public sealed class HarnessLoop(
             line = line.Replace($"{{{key}}}", string.IsNullOrEmpty(text) ? "(null)" : text, StringComparison.Ordinal);
         }
         return line;
+    }
+
+    internal const string BrokeTemplate = "{Item} failed";
+
+    // A job's break: what a provider answered rides its record as a failed pass's does, beside the
+    // template, which the watch groups by and which stays as it is.
+    internal static void LogBreak(ILogger log, Exception e, WorkItem item)
+    {
+        if (e is not ProviderException { Status: { } status } provider)
+        {
+            log.LogError(e, BrokeTemplate, item);
+            return;
+        }
+        KeyValuePair<string, object?>[] values =
+        [
+            new("Item", item),
+            new("ProviderStatus", status),
+            new("RateLimitRemaining", provider.RateLimitRemaining),
+            .. provider.Answered.Select(a => new KeyValuePair<string, object?>(a.Key, a.Value)),
+            new("{OriginalFormat}", BrokeTemplate),
+        ];
+        log.Log(LogLevel.Error, default, values, e, (_, _) => $"{item} failed");
     }
 
     internal static Pass Failed(ILogger log, HarnessMetrics metrics, Exception e, PassCall call, DateTimeOffset started)
@@ -1534,6 +1571,7 @@ public sealed class HarnessLoop(
             WorkKind.Ship => new ShipJob(item, jobs),
             WorkKind.Watch => new WatchJob(item, jobs, watches),
             WorkKind.Standup => new StandupJob(item, jobs, () => _lit),
+            WorkKind.Packages => new PackagesJob(item, jobs),
             _ => new AnalyzeJob(item, jobs, history),
         };
         try
@@ -1697,7 +1735,7 @@ public sealed class HarnessLoop(
             outcome = $"failed: {e.Message}";
             // A job that broke is not sent again on the next pass: it would break the same way, every pass.
             _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
-            log.LogError(e, "{Item} failed", running.Item);
+            LogBreak(log, e, running.Item);
             if (story is { } n)
             {
                 await LockLabelOff(running.Item, n);

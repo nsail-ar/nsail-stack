@@ -63,10 +63,12 @@ describe("NsSignedIn", () => {
     expect(host.querySelector("#anonymous")).not.toBeNull();
   });
 
-  it("draws nothing of its content from a read that failed", async () => {
+  it("draws the failure with a retry, and none of its content, from a read that failed", async () => {
     const host = await region(Promise.resolve(new Response("", { status: 500 })));
 
     expect(host.querySelector("#content")).toBeNull();
+    expect(host.querySelector("[role=alert]")).not.toBeNull();
+    expect(host.querySelector("[role=alert] button")).not.toBeNull();
   });
 
   it("draws its content once someone is signed in", async () => {

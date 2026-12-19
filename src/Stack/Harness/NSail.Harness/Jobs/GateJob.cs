@@ -170,13 +170,40 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             // A worker's Command is the default repository's gate; a gated one's is its own Build.
             result = Step.Command is { } command && ctx.Repos.IsDefault(Repo.Name)
                 ? await ctx.Run(command, [onStack ?? main], dir, env, Timeout(Step), w, ct, keep: IsKeptLine, runsCode: true)
-                : await Builder!.Gate(dir, onStack ?? main, env, Timeout(Step), w, ct, ctx.Options.RunCodeAs);
+                : await Builder!.Gate(dir, onStack ?? main, env, Timeout(Step), w, ct, ctx.Options.RunCodeAs, await Suites(env, ct));
         }
         finally
         {
             ctx.Leases.Release(lease.Id);
         }
         return await Judge(prNumber, sha, main, dir, result, log, ct, Markers.GateStack(sha, tree, stacked));
+    }
+
+    // What the release workers' last whole runs left for this repository (SuiteRecord): the integration
+    // suite's, and each browser suite's with the environment its worker runs it in — the gate's own,
+    // the worker's variables over it. A record whose worker is gone or off is not read. None when the
+    // repository's Build asks the gate for neither.
+    async Task<GateSuites?> Suites(IDictionary<string, string> env, CancellationToken ct)
+    {
+        if (ctx.Repos.OptionsOf(Repo).Build is not { } build || (!build.GateIntegration && build.GateSuiteMinutes <= 0)) return null;
+        SuiteRecord? integration = null;
+        var browser = new List<GateSuite>();
+        foreach (var record in SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name))
+        {
+            if (!ctx.Options.Workers.TryGetValue(record.Worker, out var worker) || !worker.Enabled) continue;
+            if (record.Suite is null)
+            {
+                integration = record;
+                continue;
+            }
+            if (build.GateSuiteMinutes <= 0) continue;
+            var variables = new Dictionary<string, string>(Step.Variables);
+            foreach (var (name, value) in worker.Variables) variables[name] = value;
+            var own = await ctx.LaneEnv(DateTimeOffset.UtcNow + Timeout(Step), Item, Step with { Variables = variables }, ct, runsCode: true);
+            foreach (var name in new[] { "HARNESS_LEASE_HELD", "GATE_WORK", "TEST_OUTPUT" }) own[name] = env[name];
+            browser.Add(new GateSuite(record, own));
+        }
+        return new GateSuites(integration, browser);
     }
 
     // The queued heads before this one (WorkItem.Ahead) merged onto main in their order, each one that

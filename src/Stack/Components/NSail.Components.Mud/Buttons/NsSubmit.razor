@@ -29,7 +29,7 @@
         {
             @DefaultWord()
         }
-        @NsKeyCap.Draw(_hint)
+        @NsKeyCap.Draw(KeyCap ? _hint : null)
     </span>
 </MudButton>
 
@@ -96,6 +96,12 @@
     /// it stays enabled from arrival even inside a form that otherwise tracks changes.</summary>
     [Parameter]
     public bool Untracked { get; set; }
+
+    /// <summary>Draws the chord as a key cap after the word. Off by default: a shortcut shown on
+    /// every button is noise, so the page chooses the few acts where it is worth teaching. The
+    /// chord is answered, whispered and declared either way.</summary>
+    [Parameter]
+    public bool KeyCap { get; set; }
 
     [Parameter]
     public string? Class { get; set; }

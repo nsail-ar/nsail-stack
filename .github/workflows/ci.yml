@@ -63,10 +63,13 @@ jobs:
       packages: write
 
     # The data harnesses create throwaway databases on a real Postgres. TestDatabase connects
-    # as postgres@localhost and takes the password from PGPASSWORD (ConnectionStrings.Complete).
+    # to localhost as the role PGUSER names, postgres here where it is unset, and takes the
+    # password from PGPASSWORD (ConnectionStrings.Complete).
+    # The official image from AWS's public mirror: Docker Hub's anonymous pulls are rate-limited
+    # per runner address, and a refused pull fails the build before it starts.
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_PASSWORD: ci
         ports:

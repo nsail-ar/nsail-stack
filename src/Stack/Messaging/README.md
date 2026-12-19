@@ -10,7 +10,7 @@ written twice. Events (`Publish`/`Subscribe`) and a durable queue (`[Queue]`) ri
 | Package | What it is | Referenced by |
 |---|---|---|
 | `NSail.Messaging` | The contract: `IMessage`, `IMessage<TResult>`, `IHandler<,>`, `ISaved` | everything |
-| `NSail.Messaging.Annotations` | Attributes read by the generators: `[Http]`, `[AsRoute]`, `[AsQuery]`, `[AsHeader]`, `[Pushed]`, `[Queue]`, `[Throttled]`, `[Unbounded]` | Sdk |
+| `NSail.Messaging.Annotations` | Attributes read by the generators: `[Http]`, `[AsRoute]`, `[AsQuery]`, `[AsHeader]`, `[Pushed]`, `[Queue]`, `[Throttled]`, `[Unbounded]`, `[OutsideUnitOfWork]` | Sdk |
 | `NSail.Messaging.Runtime` | `Mediator`, pipelines, in-process sender, publisher, unit of work, validators, headers, `MessageRegistry`, `PackReplayer`; `AddMessaging()` | Web, client, tests (reached through Http, Data, Security, Components) |
 | `NSail.Messaging.Http` | `HttpSender`, `AddHttpClients`, the `HttpClients` section | Sdk (target of the generated clients), client (through `NSail.BaseServices.Wasm`) |
 | `NSail.Messaging.WebApi` | `IEndpointEntry`, `MapEndpoints`, error middleware, the push hub and event-stream endpoints | Web (through `NSail.BaseServices.WebApi`) |
@@ -108,7 +108,7 @@ public class ProductRule : IValidator<UpdateProduct>   // a Problem refuses, nul
 | `[AsRoute]` `[AsQuery]` `[AsHeader]` | property | Override where a member binds. A non-`required` query/header/body member is optional: absent leaves the message's own default |
 | `[Pushed]` | event | A server publish also reaches every open client of the tenant. The event may carry no public property |
 | `[Queue]` | command | The send is durable. Only `IMessage`, never `IMessage<T>`; never beside `[Http]` |
-| `[Throttled(perMinute)]` | class | Fixed-window cap per caller over HTTP, for a door reachable by someone never authenticated; `Identity`/`IdentityPerMinute` add a cap per submitted account across all addresses; `Identity` must be a public `string` body property without `[JsonPropertyName]` (NSG016) |
+| `[Throttled(perMinute)]` | class | Fixed-window cap per caller over HTTP, for a door reachable by someone never authenticated; `Identity`/`IdentityPerMinute` add a cap per tenant and submitted account across all addresses; `Identity` must be a public `string` body property without `[JsonPropertyName]` (NSG016) |
 | `[Unbounded(reason)]` | property | Records why a number or code declares no bound; read by a test, no runtime effect |
 
 Validation attributes in `NSail.Messaging.Runtime.Validation`: `[NotFuture]`, `[NotNegative]`,
@@ -136,12 +136,21 @@ declare the zero member or make the field nullable.
 - The outermost in-process send opens one scope and one transaction; every nested send joins
   it. `IUnitOfWork` is the store's side, and its `Commit()` takes no token, so a caller that left
   after the handler returned still commits; its `RetryAfter(failure, attempt)` (default: null)
-  claims a transient failure of the store's, and the operation then runs again whole on a fresh
-  scope, never past a failed commit. `AfterCommit.Register(Func<Task>)` runs work right after the
+  claims a transient failure of the store's: one while the unit begins runs the operation again
+  on a fresh scope, since nothing of the caller's has run; one inside the handler, or a failed
+  commit, reaches the caller, since a call the handler made to another system is not undone by
+  the rollback. A `[Queue]` delivery's retry is the queue's own next attempt. `AfterCommit.Register(Func<Task>)` runs work right after the
   commit and never after a rollback; `RegisterOrRun(work, token)` registers inside an operation and runs at once outside one. Parallel sends inside one operation are refused.
   `SendApart(message, [headers], token)` is the one send that does not join: an operation of its
   own, committed where it returns, for a batch whose items are independent operations
   ([messaging.md](../../../plugins/nsail-stack/doctrine/messaging.md#the-ambient-unit-of-work)).
+- `[OutsideUnitOfWork]` on a message (`NSail.Messaging.Annotations`) runs its outermost
+  in-process send with no transaction, for a handler that waits on another system: its
+  connection goes back to the pool between commands, and each send its handler makes is an
+  operation of its own, as `SendApart` gives. Its gate, DataAnnotations and `IValidator`s still
+  run first; its `AfterCommit` drains when the handler returns, never when it throws. It gives up
+  atomicity: its saves and sends each stand alone, and a later failure undoes none of them. Sent
+  from inside another operation, it joins it.
 - `Publish` is broadcast: `InProcessPublisher<T>` calls every registered `IHandler<T>` and every
   `Subscribe<T>(SubscriptionDelegate<T>)` subscription (dispose it to unsubscribe). `ISaved`
   marks a `*Saved` event that carries the saved row's `Id`.
@@ -158,7 +167,9 @@ nothing has to be listed. An entry overrides one client; its key must equal the 
 
 `BaseUrl` is a template: `IUrlResolver` fills `{scheme}`, `{host}` and `{port}` (`UrlTokens`);
 `WasmUrlResolver` fills them from the page's own address. A client left with no base address
-throws `ClientNotConfigured` naming the client and the message.
+throws `ClientNotConfigured` naming the client and the message. A send that `TimeoutSeconds`
+runs out on fails as `RequestFailed` with no status, retryable
+([types.md](../../../plugins/nsail-stack/doctrine/types.md)).
 
 ### `Queue` section (`QueueOptions`)
 

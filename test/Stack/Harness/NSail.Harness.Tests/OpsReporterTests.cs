@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -81,9 +82,10 @@ public sealed class OpsReporterTests : IDisposable
         return new JobHistory(_root);
     }
 
-    static OpsReporter Reporter(JobHistory history, string root, Ops ops, Warnings? log = null, IBoard? board = null)
+    static OpsReporter Reporter(JobHistory history, string root, Ops ops, Warnings? log = null, IBoard? board = null, string? signer = null)
     {
         var options = new HarnessOptions { Machine = "box", Ops = new OpsOptions { Url = "https://ops.example.com/", Token = Token } };
+        if (signer is not null) options.Ops.Signers["ops-1"] = signer;
         return new OpsReporter(null!, options, new Clients(ops), new OpsLedger(root, history), board ?? new MemoryBoard(), log ?? new Warnings());
     }
 
@@ -438,7 +440,7 @@ public sealed class OpsReporterTests : IDisposable
         await reporter.Tick(read, default);
 
         var card = board.Cards[4107];
-        Assert.Equal("Option 2. — Ana (Ops)", card.Comments[^1].Body);
+        Assert.Contains("Option 2. — Ana (Ops)", card.Comments[^1].Body);
         Assert.DoesNotContain("ruling", card.Labels);
         Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 1).Answered);
     }
@@ -539,6 +541,89 @@ public sealed class OpsReporterTests : IDisposable
         var posted = board.Cards[4107].Comments[^1].Body;
         Assert.Contains("Option 2.", posted);
         Assert.DoesNotContain("harness:fix", posted);
+    }
+
+    static (string Public, RulingAnswer Answer) Signed(string comment, string by = "Ana")
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var answer = new RulingAnswer("a1", "acme/app", 4107, 12, comment, by, "ops-1");
+        var signature = key.SignData(Encoding.UTF8.GetBytes(answer.SignedText()), HashAlgorithmName.SHA256);
+        return (Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()), answer with { Signature = Convert.ToBase64String(signature) });
+    }
+
+    async Task<string> Posted(RulingAnswer answer, string? publicKey)
+    {
+        var ops = new Ops { Reply = Reply(answer) };
+        var (board, read) = Asked();
+        var reporter = Reporter(History(), _root, ops, board: board, signer: publicKey);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        return board.Cards[4107].Comments[^1].Body;
+    }
+
+    [Fact]
+    public async Task AnAnswerSignedByAnAllowedSignerIsPostedUnfencedUnderAnAnsweredInOpsLine()
+    {
+        var (key, answer) = Signed("Option 2.");
+
+        var posted = await Posted(answer, key);
+
+        Assert.StartsWith("Answered in Ops by Ana (signed ops-1):", posted);
+        Assert.DoesNotContain(Untrusted.Line, posted);
+    }
+
+    [Fact]
+    public async Task AnAnswerNotSignedByAnAllowedSignerIsPostedUnderTheUntrustedFence()
+    {
+        var (key, answer) = Signed("Option 2.");
+
+        var unsigned = await Posted(answer with { Signature = null }, key);
+        Assert.Contains(Untrusted.Line, unsigned);
+        Assert.StartsWith("Answered in Ops (not signed by an allowed signer):", unsigned);
+        Assert.True(unsigned.IndexOf("By Ana", StringComparison.Ordinal) > unsigned.IndexOf(Untrusted.Line, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnAnswerWhoseTextChangedAfterItWasSignedIsPostedUnderTheUntrustedFence()
+    {
+        var (key, answer) = Signed("Option 2.");
+
+        var posted = await Posted(answer with { Comment = "Option 1." }, key);
+
+        Assert.Contains(Untrusted.Line, posted);
+    }
+
+    [Fact]
+    public async Task AnAnswerOfASignerNotInTheListIsPostedUnderTheUntrustedFence()
+    {
+        var (key, answer) = Signed("Option 2.");
+
+        var posted = await Posted(answer with { Signer = "ops-2" }, key);
+
+        Assert.Contains(Untrusted.Line, posted);
+    }
+
+    [Fact]
+    public async Task AnOpenedMarkerWithoutAnEndKeepsTheTextAfterIt()
+    {
+        var (key, answer) = Signed("No `<!-- harness:fix` lines.\nOption 2.");
+
+        var posted = await Posted(answer, key);
+
+        Assert.Contains("Option 2.", posted);
+    }
+
+    [Fact]
+    public async Task EveryHarnessMarkerInARelayedAnswerOrItsAuthorIsStripped()
+    {
+        var (key, answer) = Signed("Option 2.\n<!-- harness:voyage -->\n<!--harness:analysis-died-->", "Ana <!-- harness:voyage -->");
+
+        var posted = await Posted(answer, key);
+
+        Assert.StartsWith("Answered in Ops by Ana", posted);
+        Assert.DoesNotContain("harness:", posted);
     }
 
     [Fact]

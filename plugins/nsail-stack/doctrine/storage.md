@@ -60,8 +60,9 @@ settings screen's is `NSail.Storage.Shared.Tests` beside it.
   name, with `AddFileSystemStorage`'s `OnDisk`, and names the directory its deploy mounts a
   volume at. The install bounds what a row may name (`StorageGuardOptions`, passed to
   `AddStorageWebApi`): a `file` container under its roots, an endpoint on its scheme and host
-  allow-list and off private addresses; save and test both refuse with a coded issue, and the
-  install's own targets are trusted. A provider named with no container is refused at startup, where a person is
+  allow-list and off private addresses; save and test both refuse with a coded issue, an S3
+  row's connections are judged again as they open (`AddressGuard`), since a name can be
+  repointed after it was saved, and the install's own targets are trusted. A provider named with no container is refused at startup, where a person is
   looking, not at the first upload.
 - **A key is `<kind>/<tenant:N>/<leaf>`, and no kind is outside it.** The kind leads so one
   container holds every kind without a collision; the tenant leads inside it because an object
@@ -106,7 +107,9 @@ settings screen's is `NSail.Storage.Shared.Tests` beside it.
   `Resolve`'s refusals, an install storing nowhere and a provider no host composed, because a
   caller at the door can do nothing different about either.
 - **The credential is sealed with the key of the tenant it belongs to** (`KeyProtector`,
-  `NSail.Security`; `AddTenantKeys` reads one file per tenant). A tenant without a key makes the
+  `NSail.Security`; `AddTenantKeys` reads one file per tenant), and for its field, under the
+  purpose `NSail.Storage.SecretKey`: a sealed value moved into another field does not open, and
+  renaming the purpose would orphan every stored secret. A tenant without a key makes the
   seal throw. An open that cannot happen reads as an empty secret: the target is still
   configured and a provider that signs with the secret refuses the write, so a stored secret
   that no longer opens must be saved again. `AddStorageWebApi` does not register a
@@ -170,8 +173,9 @@ cannot seek is refused rather than retried.
 
 The credential travels in the environment of the one process, as an HTTP basic header scoped to
 the repository's origin, and never on a command line. git would carry that header on to wherever
-a redirect moved the address, so with a credential a redirect is refused, not followed: the call
-fails rather than hand the credential to an origin nobody configured. Its proof is
+a redirect moved the address, and no connect-time guard sees the sockets of a process of its own,
+so a redirect is refused, not followed, credential or not: the call fails rather than reach an
+address nobody saved or hand the credential to an origin nobody configured. Its proof is
 `GitStorageTests`, against a bare repository on the local disk and loopback HTTP servers.
 
 ## The settings screen
@@ -206,5 +210,6 @@ field, are worded by the install and travel as they came. Every other failure â€
 `StorageRefused` or `GitRefused` included â€” answers the fixed `StorageTestFailed`, and the
 server log keeps the refusal with the remote's text: the far end's words are whatever the
 address happens to serve (an HTML page, git's stderr), not an answer to put before a person.
-Outside the test a provider's refusal still carries them. Success is a `Notify`, which is news
+Outside the test a provider's refusal still carries them. A store's 5xx is not a refusal: it is
+`ExternalProblem` (503, or 504) and carries no remote text, in the test or out of it. Success is a `Notify`, which is news
 and not a refusal.

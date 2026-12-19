@@ -24,8 +24,10 @@ public interface IBuilder
     // the builder runs before it pushes. A lane's builder asks it through the `affected` shim.
     Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default);
 
-    // Restore, build what the change affects, test the affected test projects; as runAs when it is set.
-    Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);
+    // Restore, build what the change affects, test the affected test projects, and as the repository's
+    // Build asks, its affected integration projects and the browser suites' classes the change can
+    // break (BuildOptions.GateIntegration, GateSuiteMinutes); as runAs when it is set.
+    Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null, GateSuites? suites = null);
 
     // Every integration test project of the repository (BuildOptions.Integration) built and run, its
     // tests narrowed by the filter: the suite a gate leaves out.

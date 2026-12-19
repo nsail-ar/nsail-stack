@@ -89,11 +89,11 @@ without it only when the pattern has no `\p{}`, `\P{}` or `\u{}`.
 | `signIn` | none | Sign-in address on the page's host (from your route table). A send answered 401 turns the page there once, carrying where the visitor was on `returnUrl`, and `staleCredential=1` when the 401 met a signed-in session (`reportSession`, which `NsApp` calls from its `session`); not read through the router's `basename`; absent, a 401 is a refusal like any other. A 403 never turns. |
 | `location` | the page's `location` | Where the visitor is and how the turn is made; replaceable for tests. |
 
-`send(message, request, { signal? })` builds the URL (route tokens, query members, repeated
+`send(message, request, { signal?, timeout? })` builds the URL (route tokens, query members, repeated
 collections), body and headers as the C# `HttpSender` does, refuses an invalid request before it
 leaves, and throws a `BusinessError` carrying a `Problem` on any failure. Every send leaves
 `credentials` at `same-origin`: the session is the host's HttpOnly cookie, never a token the client
-holds.
+holds. A send that has not answered in `timeout` ms (30 s unset) fails as a request that failed (`0` abandons at once; `Infinity` is no limit); the caller's `signal` still aborts it as an `AbortError`.
 
 **`NsApp`** props: `mediator`, `language`, `strings?` (loader of the app's catalog, merged over
 the Stack's own sentences; the app's keys win), `session?` (the Sdk message that answers
@@ -109,7 +109,7 @@ palette.
 | Component | Props worth knowing |
 |---|---|
 | `NsLoad` | `load` (from `useLoad`) and a render function over the data; spinner the first time, dimmed while re-reading, failure in place, with retry where a second try can pass |
-| `NsSignedIn` | `anonymous?` (drawn when nobody is signed in); the content is drawn only once the session is read and signed in, and nothing from a failed read (wrap `useSession()` in `NsLoad` to draw the failure) |
+| `NsSignedIn` | `anonymous?` (drawn when nobody is signed in); the content is drawn only once the session is read and signed in, and a failed read draws its failure alert, with a retry where a second try can pass |
 | `NsForm` + `useForm` | `form`, `onSubmit`, `onReload?` (offered only for a `Conflict`); `NsSaved` shows the saved state, which `form.reset(value, { keepSaved: true })` keeps over the re-read of what was just sent |
 | `NsField` | `name`, `multiline?`, `autoFocus?`, `label?` (a string key); input, label and bounds come from the descriptor |
 | `NsSelect` | `name`, `options` (`{ value, text }`, the text data in hand, never a sentence), `label?` (a string key); a form member drawn in `NsField`'s box, with an empty first option while the member is nullable or unset |
@@ -119,7 +119,7 @@ palette.
 | `NsSearch` | `field`, `value`, `onSearch`, `delay?` (300 ms) |
 | `NsEnumSelect` | `field`, `value`, `onChange`, `none?` (a key, default `Common.All`) |
 | `NsPage` | `title` (a key), `actions?` |
-| `NsButton` | `text` (a key, never a sentence), `variant?` (`default`, `primary`, `danger`, `quiet`), `busy?`, `icon?` (a node drawn before the word; the progress takes its place while busy) |
+| `NsButton` | `text` (a key, never a sentence), `variant?` (`default`, `primary`, `danger`, `quiet`), `busy?`, `icon?` (a node drawn before the word; the progress takes its place while busy), `onPress?` (an async act: busy until it settles, a second press ignored, a throw drawn under the button as its refusal with a retry where one can pass — use it for any act that sends) |
 | `useConfirm` | `confirm(text, danger?)` resolves to a boolean; one native `<dialog>` hosted by `NsApp` |
 | `NsNavMenu` | `label` (a key naming the navigation), `entries` (`text` key, `href` from your route table, `icon?`), `current?` (the href the reader is on), `onNavigate?` (your router's navigate; a plain click is handed to it) |
 | `NsLink` | `href` (empty, a scheme other than `http`, `https`, `mailto`, `tel`, `otpauth`, or another host in disguise draws it disabled), `text` (a key), `icon?` (an `IconDrawing`), `variant?` (`inline`, `default`, `primary`), `onNavigate?` (your router's navigate; a plain click is handed to it) |

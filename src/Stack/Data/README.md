@@ -88,15 +88,16 @@ scope's `TenancyProvider`), enlists the context in the ambient unit of work and 
 
 It also rides a Postgres restart with nothing to configure: every connection it opens waits out a
 server that refuses it for a few seconds (`Transient.Open`), an outermost send a restart cut
-before its commit runs again whole, and EF's own report of a failed command, query, save or
+while its unit began runs again whole (one cut inside its handler reaches its caller), and EF's own report of a failed command, query, save or
 transaction is logged at Warning — the exception it copies is logged as an error where it ends.
 What is retried and what is not: [data.md](../../../plugins/nsail-stack/doctrine/data.md#a-database-restart).
 
 ## Configuration
 
 **Connection string.** Yours to bind (the Sample reads `Sample:ConnectionString`). Passed through
-`ConnectionStrings.Complete`, which fills a missing `Password` from `PGPASSWORD` and repoints
-`Host`/`Port` from `PGHOST`/`PGPORT`; an explicit `Password=` wins.
+`ConnectionStrings.Complete`, which fills a missing `Password` from `PGPASSWORD`, a missing
+`Username` from `PGUSER` (`postgres` when unset), and repoints `Host`/`Port` from
+`PGHOST`/`PGPORT`; an explicit `Password=` wins.
 
 **`Tenancy` section** (`TenancyOptions`, loaded with `configuration.Load<TenancyOptions>()`):
 
@@ -108,7 +109,7 @@ What is retried and what is not: [data.md](../../../plugins/nsail-stack/doctrine
 | `TenantsFile` | none | A file with one slug per line, unioned with `Tenants` and read again when its last-write time or length changes; replace it atomically. Named but unreadable fails the request |
 | `StateCacheSeconds` | `120` | How long this process holds a tenant's state; range 1 to 3600 |
 | `SupportContact` | none | Shown as a line on the suspended page |
-| `ProxySecret` | none | When set, a request must carry it in `X-Proxy-Secret` (the proxy writes it) or is refused 403 before any tenant is resolved; unset, outside Development, logs a warning at startup that the listener must be bound to the proxy only |
+| `ProxySecret` | none | When set, a request must carry it in `X-Proxy-Secret` (the proxy writes it) or is refused 403 before any tenant is resolved; unset outside Development, a host that resolves tenants refuses to start, naming the key |
 | `DatabaseHitSeconds` / `DatabaseMissSeconds` | `30` / `5` | How long MultiDb remembers that a tenant database exists / does not; a tenant provisioned meanwhile is served once the miss window lapses, and a database dropped or moved still resolves until the hit window lapses (the request then fails on connect, not 404) |
 | `RequireRowSecurity` | `false` | Refuse to start if the Postgres role can bypass the tenant row policies. Valid only under `SingleDb` |
 
@@ -152,8 +153,13 @@ startup project.
 entitlements, the request a tenant is born with, suspension window; written from outside the
 app) and `DeclaredFeatures`, so a migration for them lands in your app's chain.
 
-**Tests** (`NSail.Data.Testing`). `TestDatabase` connects to `Host=localhost;Username=postgres` and
-caps live fixtures per server (default 4; override with `NSAIL_TESTDB_CONCURRENCY`).
+**Tests** (`NSail.Data.Testing`). `TestDatabase` connects to `Host=localhost` as the user
+`PGUSER` names (`postgres` when unset), starts every session in the install's own tenant (a
+fixture that writes another tenant's row is refused by its policy under a role that is not a
+superuser), and caps live fixtures per server (default 4; override with
+`NSAIL_TESTDB_CONCURRENCY`). A `PGUSER` that is not a superuser is `CREATEDB CREATEROLE` and a
+member of `pg_signal_backend`, which a forced drop needs to end the autovacuum worker; why a
+shared machine names one: [testing.md](../../../plugins/nsail-stack/doctrine/testing.md).
 `HandlerHost.Start(prefix, context, compose)` migrates a throwaway database and sends through the
 real pipeline with the security gate on; `Sessions.User(partyId)` builds a session.
 `TenantPolicyAudit.Unwalled(db)` lists tenant-scoped tables a migration forgot to wall.

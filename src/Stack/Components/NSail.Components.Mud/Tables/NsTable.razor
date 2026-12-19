@@ -11,9 +11,11 @@
 @using NSail.Exporting
 @using NSail.Paging
 @using NSail.Localization
+@using NSail.Metadata
 @using Microsoft.JSInterop
 
 @inject StringManager Strings
+@inject MetadataProvider Metadata
 @inject LanguageProvider Language
 @inject IJSRuntime JS
 @inject IScrollListenerFactory ScrollListeners
@@ -763,7 +765,7 @@ else
 
     // Built on first use rather than in a field initializer: the words a refusal is said with
     // come from an injected StringManager, which does not exist while a field does.
-    RefusalPlacement Placement => _placement ??= new RefusalPlacement(Strings);
+    RefusalPlacement Placement => _placement ??= new RefusalPlacement(Strings, Metadata);
 
     // The context the open row's fields read their own refusal off — the form's where the table
     // stands inside one, which is the case every editable grid in the house is, and one of the

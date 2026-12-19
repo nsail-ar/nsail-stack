@@ -29,8 +29,11 @@
     </ItemGroup>
 
     <ItemGroup>
-        <Compile Include="..\..\..\Shared\FactOnAttribute.cs" Link="FactOnAttribute.cs" />
         <Using Include="NSail.Testing" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Compile Include="..\..\..\Shared\SuperuserFactAttribute.cs" Link="Fixtures\SuperuserFactAttribute.cs" />
     </ItemGroup>
 
 </Project>

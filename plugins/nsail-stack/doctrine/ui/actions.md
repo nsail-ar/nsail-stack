@@ -82,11 +82,15 @@ complaint the rule answers: a phone's title row came out three different heights
   be the rectangle again.
 - **The flat worded anchor gets its own box.** A bare `<a>` has none to grow, so `NsLink`'s
   Inline face wears `ns-link` (`ns-mud.css`) for exactly that — `inline-flex`, nothing a plain
-  word needed to change — and the floor reaches it there instead of through `.mud-button`.
-- **A link inside a sentence is outside the floor.** It is not an `NsLink`: running text comes
-  from a guide's markdown ([guide.md](guide.md)), which renders a raw `<a>` without `ns-link`,
-  so the floor never reaches it. An `NsLink` set inside a sentence would wear the floor and
-  open the line it sits in — a word in prose is written in markdown, never as a component.
+  word needed to change — and the floor reaches it there instead of through `.mud-button`. It
+  also draws the affordance: accent ink plus an underline, because a link in a warning's
+  sentence that read as the words around it hides the only way forward (WCAG 1.4.1).
+- **A link inside a sentence is an `NsLink`** when the sentence is the screen's own (a warning's
+  «cargala acá»): it wears the floor like any worded anchor, and the line it stands in grows to 44px on a coarse pointer, as any row of an action does. A guide's prose comes from markdown
+  ([guide.md](guide.md)) and renders a raw `<a>`, which `.ns-markdown a` and `.ns-contract-text a` ink and underlines the
+  same way but which has no floor. The ink is the accent only in the content regions; on the
+  band, inside an `NsAlert`'s fill and in a grid row the anchor inherits the ink it stands on and
+  the underline is the whole signal, as `.ns-whisper-tap a` does.
 
 ## The six components
 
@@ -322,9 +326,11 @@ breakpoint anyway. There is no second knob.
   whispers that span's words once they are cut or hidden, which still names it to the pointer
   alone. **`NsSubmit` names itself with its CONTENT and must stay at `Always`** until it is
   given a name it can restate.
-- **A worded button that answers a chord shows it after its word**, as a key cap in the
-  button's own ink (`NsButton`, `NsSubmit`, the worded `NsClose`, `NsLink`'s chromed face; no
-  page's markup asks for it), drawn from the window's phone line up (styling.md, *The
+- **A worded button that answers a chord shows it after its word only where the page asks**:
+  `KeyCap` on the control (`NsButton`, `NsSubmit`, the worded `NsClose`, the chromed face of `NsLink` and `NsPageLink`),
+  off by default and chosen control by control, because a shortcut shown everywhere is noise —
+  the answer, the whisper and `aria-keyshortcuts` do not depend on it. The cap is a key cap in the
+  button's own ink, drawn from the window's phone line up (styling.md, *The
   window*), never for a finger, and in the platform's spelling (⌘ for a Ctrl chord on a Mac). It is `aria-hidden` and holds no text, so
   the name and the button's words stay the word; a glyph-only face, a worded anchor and a row's
   act (`.ns-row-submit`, whose cell is sized to its word) keep the chord in the whisper and
@@ -395,10 +401,13 @@ reference or a refresh callback — "something changed" is an event (`PartySaved
   something and never because what it reports is bad news. It is what lets one contributed verb
   say which of several states a row is in where the cell has no room for a word. Unset is the
   ordinary ink, which is every act that reports no state.
-- **`As` is the act's intention, drawn only where the toolbar draws buttons** (`Buttons`,
-  below): `Default` unless named, and an icon row or a merely worded one ignores it, since a
-  glyph has no fill to carry it. **`Main` stays one per surface** (One button) and the toolbar
-  does not police it: a contributor names it only where its act is the surface's.
+- **`As` is the act's intention, drawn as a fill only where the toolbar draws buttons**
+  (`Buttons`, below): `Default` unless named, and an icon row or a merely worded one draws no
+  fill, since a glyph has none to carry it. **`Danger` is the exception that reaches every
+  presenter**, because destroying something is what the act IS and not a look: the icon row
+  sets it apart like Delete and the kebab's row wears the error ink (*The verb that destroys*,
+  below). **`Main` stays one per surface** (One button) and the toolbar does not police it: a
+  contributor names it only where its act is the surface's.
 - **`Running` is the act's work still going, by the page's own state** — a task still on the box
   long after the click returned. Beside `Disabled` because it is state the page sets on the
   item, and every presenter that draws it as an act honours it: `NsAction` draws the face of a
@@ -557,8 +566,12 @@ visible — are the core doc's. How the cell composes:
   glyph passed is drawn as passed: the lápiz of a row with no ficha stays. The magnifier is
   `NsAs.Filter`'s glyph; one glyph never means both "run the filter" and "open the row". A
   `Door` that carries its own `Content` (an avatar) keeps it.
-- **The verb that destroys never sits at the plain `gap-1` from its neighbour.** The toolbar
-  reads this off the glyph (`item.Icon == NsIcons.Delete`), not a flag a contributor sets: every
-  `GetAction(Delete, row, NsIcons.Delete)` already passes the house's one Delete icon, so the
-  separation reaches every row that calls it today, nothing to change at the call site. Skipped
-  when the act is the row's only visible one — there is nothing beside it to separate from.
+- **The verb that destroys never sits at the plain `gap-1` from its neighbour.** An act destroys
+  when its item says `As = NsAs.Danger` or carries the Delete glyph (`item.Icon ==
+  NsIcons.Delete`): every `GetAction(Delete, row, NsIcons.Delete)` already passes the house's one
+  Delete icon, so the separation reaches every row that calls it today, nothing to change at the
+  call site, and an act no glyph names (cancelling an order) says `Danger`. Skipped when the act
+  is the row's only visible one — there is nothing beside it to separate from. **The kebab reads
+  the same rule**: an act the cap folds out of the row is drawn in the error ink there
+  ([menus.md](menus.md), *Rows*), so the strip and its menu never disagree about one item.
+  `Severity` never makes an act destructive.

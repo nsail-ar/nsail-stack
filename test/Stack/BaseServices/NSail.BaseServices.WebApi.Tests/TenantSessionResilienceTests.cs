@@ -111,7 +111,7 @@ public sealed class TenantSessionResilienceTests : IAsyncLifetime
     async Task<int> TerminateThePool()
     {
         await using var admin = new NpgsqlConnection(
-            ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+            ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await admin.OpenAsync();
 

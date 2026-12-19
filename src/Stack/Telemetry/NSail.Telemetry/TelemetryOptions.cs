@@ -69,6 +69,17 @@ public sealed class TelemetryOptions
         }
     }
 
+    /// <summary>Exactly one of the write pair is set: a cell that means to export and cannot,
+    /// which looks healthy and sends nothing. Neither set is the deliberate silence of a dev
+    /// machine and CI.</summary>
+    public bool IsHalf
+    {
+        get
+        {
+            return string.IsNullOrWhiteSpace(Endpoint) != string.IsNullOrWhiteSpace(Authorization);
+        }
+    }
+
     /// <summary>Whether the spans can be read back. Independent of <see cref="IsInForce"/>:
     /// a cell that exports to a store it may not query registers no reader, and the door
     /// that would have used one says it cannot answer instead of answering wrongly.</summary>

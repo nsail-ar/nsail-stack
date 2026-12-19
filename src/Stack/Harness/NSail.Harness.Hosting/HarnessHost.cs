@@ -4,6 +4,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.FileProviders;
+using NSail.Harness.Api;
 using NSail.Harness.Lanes;
 using NSail.Telemetry;
 using OpenTelemetry.Metrics;
@@ -35,7 +36,7 @@ public static class HarnessHost
         builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         builder.Services.AddHarness(builder.Configuration);
         // Logs, traces and metrics to the configured collector once a credential exists
-        // (Telemetry:Authorization); with none, nothing is sent. The harness's own instruments ride along.
+        // (Telemetry:Authorization); with neither it nor an endpoint nothing is sent, with only one the host refuses to start. The harness's own instruments ride along.
         builder.AddTelemetry();
         builder.Services.ConfigureOpenTelemetryMeterProvider(m => m.AddMeter(HarnessMetrics.MeterName));
         builder.Services.AddOpenApi();

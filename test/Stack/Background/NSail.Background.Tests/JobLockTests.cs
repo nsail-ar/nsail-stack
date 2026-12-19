@@ -79,7 +79,7 @@ public sealed class JobLockTests : IAsyncLifetime
         await Harness.Execute("postgres", $"CREATE DATABASE \"{_database}\"");
 
         _options = new DbContextOptionsBuilder<StateDbContext>()
-            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}"))
+            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Database={_database}"))
             .Options;
     }
 
@@ -317,7 +317,7 @@ public sealed class JobLockTests : IAsyncLifetime
         return Harness.Build(services =>
         {
             services.AddSingleton(tenancy);
-            services.AddSingleton(new TenantDatabases(tenancy, "Host=localhost;Username=postgres;Database=postgres", TimeProvider.System));
+            services.AddSingleton(new TenantDatabases(tenancy, "Host=localhost;Database=postgres", TimeProvider.System));
             services.AddScoped<DbContext>(_ => throw new InvalidOperationException("nothing resolves a tenant"));
             services.AddSingleton(gate);
             services.AddSingleton(signal);

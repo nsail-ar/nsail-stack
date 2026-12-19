@@ -49,7 +49,7 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
         await Harness.Execute("postgres", $"CREATE DATABASE \"{_database}\"");
 
         _options = new DbContextOptionsBuilder<StateDbContext>()
-            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database}"))
+            .UseNpgsql(ConnectionStrings.Complete($"Host=localhost;Database={_database}"))
             .Options;
 
         await using var db = new StateDbContext(_options);
@@ -131,10 +131,35 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
         Assert.Equal(["alfa", "beta"], swept.Slugs);
     }
 
-    ServiceProvider Build(Swept swept, Signal signal)
+    // The runner's catch-up is the first touch's twin, and a suspended customer gets neither:
+    // its schema is left exactly as the install's record found it.
+    [Fact]
+    public async Task A_suspended_tenant_is_not_caught_up()
+    {
+        await State("alfa", TenantState.Suspended);
+
+        var reached = new Reached();
+        var signal = new Signal();
+
+        await using var provider = Build(new Swept(), signal, reached);
+
+        await Harness.Run(provider, signal.Reached);
+
+        Assert.Equal(["migrate beta", "seed beta"], reached.Events);
+    }
+
+    ServiceProvider Build(Swept swept, Signal signal, Reached? reached = null)
     {
         return Harness.Build(services =>
         {
+            if (reached is not null)
+            {
+                services.AddSingleton(reached);
+                services.AddSingleton(new Fails());
+                services.AddScoped<TenantMigrator, RecordingMigrator>();
+                services.AddScoped<TenantBootstrap, RecordingBootstrap>();
+            }
+
             // Exactly what AddDataAccess registers for the wall that scopes rows, plus the one
             // thing this suite is about: the reader of the install's record, its memo and the
             // clock the pause window is judged by.

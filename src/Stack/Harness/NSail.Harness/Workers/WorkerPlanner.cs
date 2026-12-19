@@ -208,10 +208,10 @@ public static class WorkerPlanner
     }
 
     // The red-main story: its PR is the one that moves main, so main's red is never a wait of its own.
-    // A story no hold keeps from landing: its queued head holds a place in the merge queue.
+    // A story no hold keeps from landing and a gate takes: its queued head holds a place in the merge queue.
     static Func<int, bool> Free(BoardSnapshot board, PlannerOptions options)
     {
-        return story => board.Issues.FirstOrDefault(i => i.Number == story) is { } i && Planner.HoldOf(i, options) is null;
+        return story => board.Issues.FirstOrDefault(i => i.Number == story) is { } i && Stages.Judged(i.Stage) && Planner.HoldOf(i, options) is null;
     }
 
     static bool FixesMain(Issue i, PlannerOptions options)
@@ -323,8 +323,8 @@ public static class WorkerPlanner
             case WorkKind.Watch when board.DueWatches.Contains(w.Name):
                 yield return new WorkItem(WorkKind.Watch, null, null, "watch", "due", Worker: w.Name);
                 break;
-            case WorkKind.Standup when board.DueStandups.Contains(w.Name):
-                yield return new WorkItem(WorkKind.Standup, null, null, "standup", "due", Worker: w.Name);
+            case WorkKind.Standup or WorkKind.Packages when board.DueScheduled.Contains(w.Name):
+                yield return new WorkItem(w.Kind.Value, null, null, w.Kind.Value.ToString().ToLowerInvariant(), "due", Worker: w.Name);
                 break;
             // main moved past what the gate last judged: it is judged before anything is built on it.
             case WorkKind.Main when options.Gate && board.MainSha is { } head && head != board.MainGated && !flight.MainGating:

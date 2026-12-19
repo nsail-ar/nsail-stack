@@ -10,7 +10,7 @@ namespace NSail.Harness.Planning;
 // A Release names its product's button (Workflow, `release-web.yml`) and, when a red fix sent it, the fix's story.
 // Sha is the head a round's PR was planned on, or the head of main a Main gate judges.
 // Worker names the worker (Harness:Workers) that planned it, when workers plan.
-// A Ship names the release (Tag, `web/v1.2.0`) whose stories it moves to Released. A Watch is its worker.
+// A Ship names the release (Tag, `web/v1.2.0`) whose stories it moves to Released. A Watch, a Standup or a Packages is its worker.
 // Browserless: a Release whose suite opens no browser (the integration tests), so it takes no browser turn.
 // Ahead: for a Gate of a head in the merge queue, the queued heads before it (`pr-sha,pr-sha`), which
 // its gate merges first, so the head's green stands once they land.
@@ -30,6 +30,7 @@ public sealed record WorkItem(WorkKind Kind, int? Story, int? Pr, string Tier, s
             WorkKind.Ship => $"ship {Tag}",
             WorkKind.Watch => $"watch {Worker}",
             WorkKind.Standup => $"standup {Worker}",
+            WorkKind.Packages => $"packages {Worker}",
             WorkKind.Review => $"review {Elsewhere}PR #{Pr} (story #{Story})",
             WorkKind.Gate => Story is null ? $"gate PR #{Pr} ({Why})" : $"gate {Elsewhere}PR #{Pr} (story #{Story})",
             WorkKind.Main => $"gate main at {Sha?[..Math.Min(8, Sha.Length)]}",

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Text;
@@ -23,8 +23,8 @@ public partial class NsUrlField
     // until one. This one is read off Value on every render, so drawn straight it would refuse a
     // form the instant it opens over an address the model brought, and again on the first letter
     // of a scheme being typed. The moment belongs to NsFieldBase: the validation request Save
-    // raises, and from then on the parameter set the binding's write triggers
-    // (intentional-ui.md — Save, never the keystroke).
+    // raises or the box being left, and from then on the parameter set the binding's write
+    // triggers (intentional-ui.md — never the keystroke).
     protected override string? GetOwnProblem()
     {
         var typed = Value?.Trim();

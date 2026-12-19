@@ -246,7 +246,9 @@ public static class DbContextExtensions
     /// <summary>Rides the version the caller loaded with into the UPDATE's own WHERE, so the
     /// check and the write are one statement and no read can sit between them. Called after
     /// loading the row and before mutating it; a zero version means the caller holds no token
-    /// (a background job, a first save) and states no OPINION about one.
+    /// (a background job) and states no OPINION about one. Any other version the row does not
+    /// carry refuses the write — among them a form's "read no row" (StoredSettings.NoRow),
+    /// which no loaded row carries.
     ///
     /// It does not make the write unconditional: the entity's OWN xmin is a concurrency token
     /// on every model (ApplyRowVersion), tracked from the load that produced <paramref

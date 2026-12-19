@@ -58,6 +58,7 @@ public class PackedPackagesTests
         "NSail.Storage.Shared",
         "NSail.Storage.WebApi",
         "NSail.Telemetry",
+        "NSail.Telemetry.Sdk",
         "NSail.TypeScriptGenerator",
         "NSail.Types"
     ];

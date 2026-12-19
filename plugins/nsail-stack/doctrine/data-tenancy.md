@@ -106,8 +106,11 @@ tenant's key where it is — and **`null` where the wall IS the column and nothi
 Null is the answer: the filter's comparison is lifted, SQL's `= NULL` is unknown, and no row
 equals it — not another tenant's, not the seed's unstamped ones. So a background job that
 entered no tenant reads NOTHING, where a constant-true fallback would hand it every tenant's
-rows. The write cannot answer that way (every value it could stamp is somebody's), so
-`TenantStamp` refuses the save. Work that must touch a tenant's rows enters one
+rows. The write cannot answer that way: every value an insert could stamp is somebody's, and
+an update or a delete carries no tenant filter, so with no tenant to judge it by it would reach
+any tenant's row by its id, with only the policy below — warn-only unless
+`RequireRowSecurity` — behind it. So `TenantStamp` refuses the save, an insert, an update and a
+delete alike, naming the entity; an `IInstallScoped` entity saves under any scope. Work that must touch a tenant's rows enters one
 (`ResolvedTenancyProvider.Enter`), and **which** tenants it enters is the runner's answer, not
 each job's (Background jobs, below).
 
@@ -154,8 +157,8 @@ refused rather than stored.
   written there, since nothing of the caller's has run. Once is enough: Npgsql empties the pool
   when a session breaks, so a restart that ended every pooled session still hands the second
   open a fresh one, and that open waits out a server still coming back. A second failure of the
-  write is the caller's; what runs again after it is the whole unit
-  ([data.md](data.md#a-database-restart)), never the statement alone.
+  write is the caller's; what runs again after it is the whole unit, which has not started its
+  handler yet ([data.md](data.md#a-database-restart)), never the statement alone.
 - **The chain is the install's own work and its connection says so.** `ApplyMigrations` writes
   the install's key onto the connection it opens and runs the whole chain on it: a startup scope
   resolves no tenant, and a data migration's INSERT into a tenant-scoped table would otherwise
@@ -183,9 +186,10 @@ refused rather than stored.
   not enabled or not forced — the database-side twin of `TenantAxisTests`, and what keeps each
   chain's hand-written list true when a later migration adds a table. The behaviour itself is
   measured by the Stack's own tenancy suite, which is the one suite in the house that connects
-  as a role the policies apply to; every other keeps its `postgres` connection, because
-  re-pointing the shared test database would change how every suite connects for no proof
-  gained.
+  as a role the policies apply to by design. Every other connects as whoever `PGUSER` names, a
+  superuser on a workstation and a role the policies meet on a shared machine (testing.md), so
+  a count past the wall either reads as the tenant it counts or is a case only a superuser can
+  stage.
 
 ## The install's own rows, and the one law that decides which they are
 
@@ -367,7 +371,7 @@ installation's, set once.
   recorded and is tried again. It has rows only where rows are a tenant's; under `None` and
   `MultiDb` the install's EF chain is the truth and the table stays empty. **The memo is per
   process on purpose**: a deploy restarts the process, so a step that deploy added runs on the
-  first touch after it.
+  first touch after it — a request's, or a per-tenant job's pass for a slug already planted.
 - **The touch is the tenant's, not its caller's.** It runs on the host's stopping token, never
   the request's abort: a caller that leaves mid-touch (a reload, a closed tab, a proxy that gives
   up) would otherwise cancel a step's transaction in flight and end the request 500. A host that
@@ -426,8 +430,8 @@ id lands on the row the tenant was born with.
 A starter pack is a list of message invocations shipped as data, so it writes rows like any
 handler — but it also CREATES them, with ids fixed in the file, and the primary key carries no
 tenant. A pack id written verbatim is one row in the whole install, so the second tenant of a
-cell replaying the same document collides on it: a unique violation at onboarding's Finish, not
-an `AlreadyExists` the replayer could skip.
+cell replaying the same document collides on it: a unique violation at onboarding's Finish, which stays
+a failure (a primary-key collision is not mapped to `AlreadyExists`), not one the replayer could skip.
 
 **`TenancyProvider.Owned(id)` answers a document's guid** the way `Row` answers a handler's
 constant, and tells only one class apart: an id the install SHARES — the seeded rows of an
@@ -464,7 +468,8 @@ a third runtime dependency buys nothing Caddy and Postgres are not already telli
 - **The installation's proxy secret.** The proxy also writes `X-Proxy-Secret`
   (`Tenancy:ProxySecret`), one value for the whole installation, not per block: when configured, a
   request without it is **403** before any tenant is resolved or created; unconfigured outside
-  Development, startup warns that the listener must be bound to the proxy only.
+  Development, the host refuses to start, naming the key, since the tenant header would be
+  believed from whoever sends it.
 - **Postgres is the registry — under `MultiDb`.** `TenantDatabases` derives the name as
   `{product}_{cell}_{tenant}` — `Tenancy:Product` and `Tenancy:Cell` from the cell's own
   configuration, the tenant from the header — and the row in `pg_database` **is** the truth that
@@ -750,7 +755,9 @@ the first request reaches it, and that request applies the chain. The lock is a 
 **advisory lock on the tenant's own database**, so it crosses processes and replicas with nothing
 to install; two concurrent first touches produce one migration and one wait. A per-process memo
 keeps the cost off every later request. Like the bootstrap's, it runs on the host's stopping
-token, so a caller that leaves mid-chain leaves the chain applying.
+token, so a caller that leaves mid-chain leaves the chain applying. A per-tenant job's pass runs
+the same touch for a database a request already migrated, and only for one (A job provisions
+nothing, below).
 
 For a host: `ApplyMigrations<T>` and any other startup pass over "the install's database" **do
 nothing** under a per-tenant connection — ask `host.ConnectsPerTenant()` — because there is no
@@ -881,9 +888,16 @@ reads nothing and cannot write at all.
   distinct label value is a series on the backend.
 - **Under `None` nothing is registered and the tick is the single pass it always was** — the
   invariant the contract must not break, held by the runner's suite.
-- **A job provisions nothing.** The runner does not run the first touch beside `Enter` the way
-  the middleware does, so under `MultiDb` a tenant whose database no request has reached fails
-  its pass, loudly, rather than having a migration applied by a clock.
+- **A job provisions nothing, and brings a tenant already touched up to the chain before its
+  pass.** After `Enter` and the suspension check the runner asks `TenantMigrator.CatchUpCurrent`
+  and `TenantBootstrap.CatchUpCurrent`: a database with a migration history (`MultiDb`) or a slug
+  with applied seed steps (`SingleDb`) gets what the deploy added, under the first touch's lock
+  and memo, on the host's stopping token — so a quiet tenant never runs release N's jobs on
+  N-1's schema, and its queued rows are not dead-lettered before anyone visits. A tenant no
+  request has touched gets nothing: under `MultiDb` its pass fails, loudly, rather than having a
+  database provisioned by a clock; under `SingleDb` its first touch reads the birth request, so a
+  clock that ran it would plant before the birth landed. A catch-up that throws fails that
+  tenant's pass, and the sweep goes on.
 
 `BnaRateJob`, `HolidayFeedJob`, `HorizonJob`, `ScheduledMessageJob` and
 `WhatsAppTemplateSyncJob` all declare `Tenant`. The question is asked rather than left to the job

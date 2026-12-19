@@ -3,9 +3,10 @@
 
 namespace NSail.Components;
 
-/// <summary>Where a wizard stands, cascaded to the step on screen. A step says at most two
-/// things to it — that it participates, and whether it is ready — and the chrome does the
-/// rest: it owns Next and Back, so no step renders its own way forward.</summary>
+/// <summary>Where a wizard stands, cascaded to the step on screen. A step says at most three
+/// things to it — that it participates, whether it is ready, and whether it may be skipped —
+/// and the chrome does the rest: it owns Next and Back, so no step renders its own way
+/// forward.</summary>
 public sealed class WizardContext
 {
     readonly HashSet<int> _completed = [];
@@ -13,6 +14,8 @@ public sealed class WizardContext
     Func<Task<bool>>? _onNext;
 
     bool _canAdvance = true;
+
+    bool _canSkip;
 
     bool _advancing;
 
@@ -49,6 +52,11 @@ public sealed class WizardContext
     /// be able to go Back, and this is the one moment neither way is offered.</summary>
     public bool IsAdvancing => _advancing;
 
+    /// <summary>Whether a step says it may be skipped: a step that cannot be left undone must
+    /// not find a way past it in the footer. The chrome offers Skip only where there is a step
+    /// to go on to.</summary>
+    public bool CanSkip => _canSkip && !IsLast;
+
     public bool IsFirst => Index <= 0;
 
     public bool IsLast => Index >= Steps.Count - 1;
@@ -82,9 +90,36 @@ public sealed class WizardContext
         Changed?.Invoke();
     }
 
-    public async Task Next()
+    /// <summary>The step may be left undone: the chrome offers Skip beside Next. Reset with
+    /// the step, so each one says it for itself.</summary>
+    public void SetCanSkip(bool canSkip)
     {
-        if (!_canAdvance || _advancing)
+        if (_canSkip == canSkip)
+        {
+            return;
+        }
+
+        _canSkip = canSkip;
+
+        Changed?.Invoke();
+    }
+
+    public Task Next()
+    {
+        return Advance(skip: false);
+    }
+
+    /// <summary>On to the next step without running the step's hook — nothing it holds is
+    /// saved, so a typed secret never rides a save nobody asked for. The step stays
+    /// incomplete: a later visit finds it pending.</summary>
+    public Task Skip()
+    {
+        return Advance(skip: true);
+    }
+
+    async Task Advance(bool skip)
+    {
+        if (_advancing || skip && !CanSkip || !skip && !_canAdvance)
         {
             return;
         }
@@ -98,12 +133,15 @@ public sealed class WizardContext
 
         try
         {
-            if (_onNext is { } onNext && !await onNext())
+            if (!skip && _onNext is { } onNext && !await onNext())
             {
                 return;
             }
 
-            _completed.Add(Index);
+            if (!skip)
+            {
+                _completed.Add(Index);
+            }
 
             // The last step has nowhere to go and its participation must survive: resetting
             // here would drop the hook of a step that is still mounted and will never
@@ -148,5 +186,6 @@ public sealed class WizardContext
     {
         _onNext = null;
         _canAdvance = true;
+        _canSkip = false;
     }
 }

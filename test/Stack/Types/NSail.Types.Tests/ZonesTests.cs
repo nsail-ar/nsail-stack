@@ -56,6 +56,33 @@ public class ZonesTests
         Assert.Throws<TimeZoneNotFoundException>(() => Zones.Find("Not/AZone"));
     }
 
+    [FactWhen(nameof(HasWindowsIds), "the runtime has no Windows to IANA conversion")]
+    public void Canonical_converts_a_windows_id()
+    {
+        Assert.Equal("America/Buenos_Aires", Zones.Canonical("Argentina Standard Time"));
+    }
+
+    [Fact]
+    public void Canonical_keeps_an_iana_id()
+    {
+        Assert.Equal("America/Argentina/Buenos_Aires", Zones.Canonical("America/Argentina/Buenos_Aires"));
+    }
+
+    [Theory]
+    [InlineData("Mid-Atlantic Standard Time")]
+    [InlineData("Nowhere Standard Time")]
+    public void Canonical_keeps_a_windows_id_with_no_iana_equivalent(string id)
+    {
+        Assert.Equal(id, Zones.Canonical(id));
+    }
+
+    [Fact]
+    public void LocalId_is_the_host_zone_canonicalized()
+    {
+        Assert.Equal(Zones.Canonical(TimeZoneInfo.Local.Id), Zones.LocalId);
+        Assert.True(Zones.Exists(Zones.LocalId));
+    }
+
     [FactWhen(nameof(HasZoneinfo), "the host has no /usr/share/zoneinfo with tzdata.zi")]
     public void Resolves_an_alias_on_a_host_without_the_alias_files()
     {

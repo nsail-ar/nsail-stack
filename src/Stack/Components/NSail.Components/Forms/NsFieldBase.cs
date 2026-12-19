@@ -22,6 +22,13 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
     ValidationMessageStore? _ownMessages;
     string? _posted;
     bool _asked;
+
+    /// <summary>Whether the form has asked for validation yet: what is read off the value
+    /// rather than off a keystroke is held until then.</summary>
+    protected bool Asked
+    {
+        get => _asked;
+    }
     TValue? _handed;
     TValue? _said;
 
@@ -86,6 +93,15 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
     /// needs none of it.</summary>
     [Parameter]
     public bool Required { get; set; }
+
+    /// <summary>A rule the caller hands the field, for a refusal the bound member cannot declare
+    /// because its rule lives in a kit (a channel's address format): the value in, the key of
+    /// the problem it refuses out, or null when it passes. It is the caller's one copy of that
+    /// rule, so the browser refuses in the same submit as every other field and in the words the
+    /// server's Problem would carry. Drawn at the moments Required is: the submit, or a leave
+    /// that refused, and lifted as soon as a passing value lands.</summary>
+    [Parameter]
+    public Func<TValue?, string?>? Rule { get; set; }
 
     /// <summary>Whether the field draws as required. Derived from the bound member's own
     /// [Required], wherever that attribute is one that can refuse (RequiredMembers), and never
@@ -384,8 +400,9 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
         // Only once the form has asked: OwnProblem() answers for any empty required field, a
         // form nobody submitted included, and a refusal is drawn at Save, never at the keystroke
         // (intentional-ui.md, Refusal placement). NotifyOwnProblemChanged spends only the change,
-        // so the fields the pick did not touch post nothing.
-        if (_asked)
+        // so the fields the pick did not touch post nothing. A problem already posted is lifted or
+        // reworded whether or not the form has asked: it is drawn, so it must not outlive its cause.
+        if (_asked || _posted is not null)
         {
             NotifyOwnProblemChanged();
         }
@@ -584,6 +601,36 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
         return EditContext.GetValidationMessages(_fieldIdentifier.Value).FirstOrDefault();
     }
 
+    /// <summary>Whether the person types into this field one character at a time, so its
+    /// problem waits for them to leave it. A field that commits a whole value per act (a pick, a
+    /// tick) has nothing to wait for and answers at once.</summary>
+    protected virtual bool TypesBeforeLeaving => false;
+
+    /// <summary>The person left the field: it validates now, and keeps validating as they type.</summary>
+    protected void Left()
+    {
+        if (EditContext is null || _fieldIdentifier is not { } identifier)
+        {
+            return;
+        }
+
+        // Not NotifyFieldChanged: a blur is no edit, and that event lights the dirty flag and
+        // lifts an anchored refusal.
+        LeftFields.Leave(EditContext, identifier);
+
+        // The field's own half answers at the same moment, and tracks the value from here only
+        // when something was refused: a clean blur leaves the box as quiet as it was.
+        if (OwnProblem() is not null || LeftFields.Has(EditContext, identifier))
+        {
+            _asked = true;
+        }
+
+        if (_asked)
+        {
+            NotifyOwnProblemChanged();
+        }
+    }
+
     protected bool HasError()
     {
         return !string.IsNullOrWhiteSpace(GetErrorText());
@@ -684,6 +731,11 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
             return Strings.Translate("Problems.Required");
         }
 
+        if (Rule?.Invoke(Value) is { Length: > 0 } key)
+        {
+            return Strings.Translate(key);
+        }
+
         return null;
     }
 
@@ -733,6 +785,12 @@ public abstract class NsFieldBase<TValue> : ComponentBase, IDisposable
     {
         if (EditContext is not null && _fieldIdentifier is not null)
         {
+            // The notification below is the validation: a whole-value act has nothing to wait for.
+            if (!TypesBeforeLeaving)
+            {
+                LeftFields.Add(EditContext, _fieldIdentifier.Value);
+            }
+
             EditContext.NotifyFieldChanged(_fieldIdentifier.Value);
         }
     }

@@ -374,6 +374,92 @@ public class GitHubRateLimitTests
         Assert.Single(mutation.Sent);
     }
 
+    static HttpResponseMessage Errors(string type, params (string Name, string Value)[] headers)
+    {
+        var response = Ok($$"""{"data":null,"errors":[{"type":"{{type}}","message":"GitHub's words."}]}""");
+        foreach (var (name, value) in headers) response.Headers.Add(name, value);
+        return response;
+    }
+
+    // GitHub's limit in a 200 is thrown with a wait, its reset's when no calls are left, else none
+    // named; its own failure as a failure of the provider; any other errors answer as neither. None is sent again.
+    [Fact]
+    public async Task AGraphQlLimitOrFailureInA200IsThrownWithWhatTheLoopReads()
+    {
+        var reset = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        async Task<(GitHubException E, int Sent)> Thrown(HttpResponseMessage answer)
+        {
+            var script = new Script(_ => answer, _ => Ok("""{"data":{}}"""));
+            var e = await Assert.ThrowsAsync<GitHubException>(() => Client(script).Client.GraphQl("query{a}"));
+            return (e, script.Sent.Count);
+        }
+
+        var limited = await Thrown(Errors("RATE_LIMITED"));
+        Assert.Equal(TimeSpan.Zero, limited.E.RetryAfter);
+        Assert.False(limited.E.Unavailable);
+        Assert.Equal(1, limited.Sent);
+
+        var exhausted = await Thrown(Errors("RATE_LIMITED", ("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", reset)));
+        Assert.InRange(exhausted.E.RetryAfter!.Value, TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5));
+        Assert.Equal(1, exhausted.Sent);
+
+        foreach (var type in new[] { "INTERNAL", "SERVICE_UNAVAILABLE", "TIMEOUT" })
+        {
+            var failed = await Thrown(Errors(type));
+            Assert.True(failed.E.Unavailable);
+            Assert.Null(failed.E.RetryAfter);
+            Assert.Equal(1, failed.Sent);
+        }
+
+        foreach (var type in new[] { "NOT_FOUND", "FORBIDDEN", "INSUFFICIENT_SCOPES", "UNPROCESSABLE", "SOMETHING_NEW" })
+        {
+            var answer = await Thrown(Errors(type));
+            Assert.False(answer.E.Unavailable);
+            Assert.Null(answer.E.RetryAfter);
+            Assert.Equal(1, answer.Sent);
+        }
+    }
+
+    const string SecondaryLimit = """{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}""";
+
+    // GitHub's secondary limit names no wait at times: it is thrown as a limit all the same, and sent
+    // once; a bare 403 is an answer.
+    [Fact]
+    public async Task ASecondaryLimitNamingNoWaitIsThrownAsALimitAndABare403IsNot()
+    {
+        var get = new Script(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(SecondaryLimit) }, _ => Ok());
+        var e = await Assert.ThrowsAsync<GitHubException>(() => Client(get).Client.Get("x"));
+        Assert.Equal(TimeSpan.Zero, e.RetryAfter);
+        Assert.Single(get.Sent);
+
+        var many = new Script(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("{}") }, _ => Ok());
+        Assert.Equal(TimeSpan.Zero, (await Assert.ThrowsAsync<GitHubException>(() => Client(many).Client.Get("x"))).RetryAfter);
+
+        var bare = new Script(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("""{"message":"Resource not accessible by integration"}""") }, _ => Ok());
+        Assert.Null((await Assert.ThrowsAsync<GitHubException>(() => Client(bare).Client.Get("x"))).RetryAfter);
+        Assert.Single(bare.Sent);
+    }
+
+    // A write GitHub limited or failed may have acted: whatever it answered, it is sent once.
+    [Fact]
+    public async Task AMutationOrWriteLimitedOrFailedIsSentOnce()
+    {
+        foreach (var type in new[] { "RATE_LIMITED", "INTERNAL", "SERVICE_UNAVAILABLE", "TIMEOUT" })
+        {
+            var mutation = new Script(_ => Errors(type), _ => Ok("""{"data":{}}"""));
+            await Assert.ThrowsAsync<GitHubException>(() => Client(mutation).Client.GraphQl("mutation{a}"));
+            Assert.Single(mutation.Sent);
+        }
+
+        var limited = new Script(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(SecondaryLimit) }, _ => Ok("""{"data":{}}"""));
+        await Assert.ThrowsAsync<GitHubException>(() => Client(limited).Client.GraphQl("mutation{a}"));
+        Assert.Single(limited.Sent);
+
+        var post = new Script(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(SecondaryLimit) }, _ => Ok());
+        await Assert.ThrowsAsync<GitHubException>(() => Client(post).Client.Send(HttpMethod.Post, "x", new { }));
+        Assert.Single(post.Sent);
+    }
+
     static GitHubRepository Repo(GitHubClient gh)
     {
         return new GitHubRepository(gh, new RepositoryOptions { Name = "o/r" }, new StoryNames("app", ["story"]), "t");

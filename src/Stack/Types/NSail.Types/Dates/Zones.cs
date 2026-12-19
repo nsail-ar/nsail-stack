@@ -62,6 +62,17 @@ public static class Zones
         return TryFind(id, out _);
     }
 
+    /// <summary>The host's local zone id in the form a stored zone id takes: see <see cref="Canonical"/>.</summary>
+    public static string LocalId => Canonical(TimeZoneInfo.Local.Id);
+
+    /// <summary>The id as IANA: a Windows id that converts comes back converted, any other id as
+    /// given. Stops at the conversion: tzdata <c>backward</c> aliases stay aliases, since .NET
+    /// has no alias resolution.</summary>
+    public static string Canonical(string id)
+    {
+        return TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) ? iana : id;
+    }
+
     static bool TryDirect(string id, [NotNullWhen(true)] out TimeZoneInfo? zone)
     {
         try

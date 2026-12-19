@@ -16,6 +16,8 @@ public sealed class WizardProbe
 
     public bool CanAdvance { get; set; } = true;
 
+    public bool Skippable { get; set; }
+
     /// <summary>What the step's own hook waits on, so a test can look at the chrome while a
     /// Next is still in flight — a step's hook is its form's Submit(), which is a round trip.</summary>
     public TaskCompletionSource<bool>? Held { get; set; }

@@ -190,7 +190,7 @@ static class Harness
     public static async Task Execute(string database, string statement)
     {
         await using var admin = new NpgsqlConnection(
-            ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={database}"));
+            ConnectionStrings.Complete($"Host=localhost;Database={database}"));
 
         await admin.OpenAsync();
 
@@ -205,7 +205,7 @@ static class Harness
     public static async Task Terminate(string database)
     {
         await using var admin = new NpgsqlConnection(
-            ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres;Pooling=false"));
+            ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
 
         await admin.OpenAsync();
 

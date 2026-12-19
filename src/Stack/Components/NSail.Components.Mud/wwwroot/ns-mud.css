@@ -116,9 +116,9 @@
    The item is a flex row that WRAPS, which is the whole reason this is not a table: the
    fields an item carries differ from item to item, so a narrow container folds them onto a
    second line instead of strangling a column that half the items would leave empty. The list
-   reset, the separator and the OPEN row's cross-axis alignment live here — everything else of
-   the row's flex is utility classes in the markup, where the element and its layout are read
-   together. */
+   reset, the separator, the OPEN row's cross-axis alignment and a folded row's reading box and
+   trailing acts live here — everything else of the row's flex is utility classes in the markup,
+   where the element and its layout are read together. */
 .ns-list-editor {
     list-style: none;
     margin: 0;
@@ -150,8 +150,8 @@
    of it: the item becomes a column so Confirmar/Cancelar land after the last field instead of
    floating at the height of whichever field the wrap left them beside. The row's own actions
    read actions-last here, the way NsTable's row editor seats them in the last cell. Only the
-   OPEN row — a folded row's edit/delete are its trailing affordances at every width, and the
-   query is the house's own sm bound, the width where five fields have long since folded. */
+   OPEN row folds by width: a folded row's acts answer to its reading (below). The query is the
+   house's own sm bound, the width where five fields have long since folded. */
 @container (max-width: 599.98px) {
     .ns-list-editor-open {
         /* Stretch is what gives the fields block and the refusal strip the row's whole width
@@ -163,6 +163,21 @@
     .ns-list-editor-open .ns-list-editor-acts {
         align-self: flex-start;
     }
+}
+
+/* A folded row's reading takes the line before its Editar/Eliminar (WCAG 1.4.10, Reflow): its
+   basis is what it says, so when the reading and the acts do not fit one line the item's wrap
+   moves the acts under it instead of narrowing the reading — an address breaks only when the row
+   itself cannot hold it. Not the flex-1 utility: the vendor's is `1 1 0% !important`, a zero
+   basis that never wraps and always splits the line. The acts keep the trailing edge on either
+   line. */
+.ns-list-editor-reading {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ns-list-editor-row-acts {
+    margin-inline-start: auto;
 }
 
 /* The refused row's own strip: what the refusal named that the row renders no field for. A
@@ -242,24 +257,42 @@
     flex: none;
 }
 
-/* A plain NsLink (As="Inline") renders a bare anchor with no color or underline of its own —
-   honest chrome for a link that reads as clickable text rather than a button pretending to be
-   one (the session dialog's profile link). The house has no primary+underlined link
-   mode yet; this is the minimal class until a second caller earns one. The accent AS INK and
-   not the accent, like every other text in the house that carries the brand's hue
-   (--ns-accent-ink below). */
-.ns-link-primary {
+/* Every worded Inline face (NsLink.razor) wears this, icon or not: a bare anchor is one text
+   node with no box of its own, which is also why the coarse-pointer floor below has nothing to
+   grow without it. inline-flex costs the plain word nothing it did not already have (a single
+   child centers on itself) and gives the iconed face its row for free.
+   The same anchor is what reads as a link in a sentence: ink alone would not tell it from the
+   words around it (WCAG 1.4.1), so it is underlined, and in the content regions it is also the
+   accent AS INK (--ns-accent-ink). Elsewhere it inherits the ink of where it stands: on the band
+   --ns-accent-ink is an answer about a card, on a severity fill the ink is the channel's own
+   TextOn*, and in a grid row it is a ground the ink is not derived for.
+   The region rules sit in :where() so they weigh 0-1-0 like the class a caller hands the anchor
+   (.ns-guide-entry paints its own ladder of inks) and the later declaration wins, instead of a
+   0-2-0 descendant silently beating every caller. They tie with each other: the inheriting one
+   goes second. */
+.ns-link {
+    display: inline-flex;
+    align-items: center;
+    color: inherit;
+    text-decoration: underline;
+}
+
+:where(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer) .ns-link {
+    color: var(--ns-accent-ink, var(--mud-palette-text-primary));
+}
+
+:where(.mud-alert, .mud-table, .mud-appbar, .ns-nav-drawer) .ns-link {
+    color: inherit;
+}
+
+.ns-markdown a,
+.ns-contract-text a {
     color: var(--ns-accent-ink, var(--mud-palette-text-primary));
     text-decoration: underline;
 }
 
-/* Every worded Inline face (NsLink.razor) wears this, icon or not: a bare anchor is one text
-   node with no box of its own, which is also why the coarse-pointer floor below has nothing to
-   grow without it. inline-flex costs the plain word nothing it did not already have (a single
-   child centers on itself) and gives the iconed face its row for free. */
-.ns-link {
-    display: inline-flex;
-    align-items: center;
+:is(.mud-alert, .mud-table, .mud-appbar, .ns-nav-drawer) :is(.ns-markdown, .ns-contract-text) a {
+    color: inherit;
 }
 
 /* The same anchor, once its caller also hands it an Icon: MudIcon has no gap or shared baseline
@@ -718,8 +751,8 @@
 /* The one verb that destroys never sits at the toolbar's own gap from its neighbour — a
    mis-tap there deletes instead of editing. only-child is excluded on purpose: a row whose
    only visible act is Delete has nothing beside it to separate from, and the extra room would
-   only widen that row's slot past the others' (NsActionToolbar.razor, IsDestructive — read off
-   NsIcons.Delete, so every existing call site gets this without declaring anything).
+   only widen that row's slot past the others' (Destructive.cs — NsAs.Danger, or the
+   NsIcons.Delete glyph every existing call site already passes without declaring anything).
 
    Both sides, not just the leading one: the toolbar draws Visible() before Door
    (NsActionToolbar.razor), so a row whose Door is its edit and whose only contributed verb
@@ -908,6 +941,18 @@
         min-width: 0;
     }
 
+    /* A card line never sets the width of the card: one unbroken value (a surname, an email, a
+       tax id) wraps inside its line, so it cannot push every row's values off a phone. A figure
+       or a Whole value keeps its one line in a column, where fitColumns sheds what does not fit;
+       a card has no column to shed from, so there they wrap too; anywhere also lowers the
+       min-content a flex line reports, so the value side shrinks below its word. The cell's
+       normal white-space is also what the label pseudo inherits, so a Whole cell's label wraps
+       too and label and value never both refuse to shrink. */
+    .ns-table.mud-sm-table .mud-table-cell {
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
     /* The stacked label RECEDES so the value leads. In a stacked card every cell is drawn
        label-then-value, and the label is the column header echoed through data-label on the
        vendor's ::before. The vendor paints that pseudo at font-weight:500 (.mud-sm-table
@@ -920,13 +965,7 @@
     .ns-table.mud-sm-table .mud-table-cell::before {
         color: var(--mud-palette-text-secondary);
         font-weight: 400;
-    }
-
-    /* The label is the column header, and white-space is inherited from the cell: a Whole cell
-       must not stop the label from wrapping, or label and value both refuse to shrink and the
-       card scrolls sideways. */
-    .ns-table.mud-sm-table .ns-col-whole::before {
-        white-space: normal;
+        overflow-wrap: normal;
     }
 
     /* THE FOOT SURVIVES THE STACK, which is the whole reason a totals row may live in the table
@@ -1106,7 +1145,7 @@
     .ns-table.ns-table-compact.mud-sm-table:not(.ns-table-editing) .mud-table-body .mud-table-cell.ns-compact-lead {
         order: 0;
         flex: 1 1 0;
-        overflow-wrap: break-word;
+        overflow-wrap: anywhere;
         color: var(--mud-palette-text-primary);
     }
 
@@ -1170,6 +1209,8 @@
             border: none;
             padding: 6px 16px;
             text-align: start;
+            overflow-wrap: anywhere;
+            white-space: normal;
         }
 
         /* Five classes against the column-mode row floor's four: a line of a card is not a
@@ -1190,14 +1231,10 @@
 
         .ns-table.mud-sm-table .mud-table-cell::before {
             content: attr(data-label);
+            overflow-wrap: normal;
             color: var(--mud-palette-text-secondary);
             font-weight: 400;
             padding-inline-end: 16px;
-        }
-
-        /* A Whole cell's label still wraps, as on the phone card above. */
-        .ns-table.mud-sm-table .ns-col-whole::before {
-            white-space: normal;
         }
 
         .ns-table.mud-sm-table .mud-table-cell.ns-cell-editing {
@@ -1658,6 +1695,11 @@
        body reading a different slot than the two blocks around it is a stripe down the
        rail. */
     --ns-panel-surface: var(--ns-rail-ground);
+
+    /* The scroll edge falls on that same ground, so its alpha answers the chrome's luminance
+       and not the scheme's: dark's band on a light chrome is a hard line. Unresolved, the
+       rule's own fallback. */
+    --ns-scroll-shadow: var(--ns-scroll-shadow-on-chrome);
 
     /* The house bar (:root below) mixes the content's ink; the rail's panel scrolls on the
        band, so its thumb mixes the band's. scrollbar-color is restated because the inherited
@@ -2337,6 +2379,23 @@
     border-color: var(--ns-accent-ink, var(--mud-palette-text-primary));
 }
 
+/* A read-only field takes no typing, so focus does not light it: the border and the label stay
+   at rest (the field's own aria-readonly mark, which the vendor's `readonly` attribute cannot
+   stand for on a select). */
+.mud-input.mud-input-outlined:has(:is(input, textarea)[aria-readonly="true"]):focus-within > .mud-input-outlined-border,
+.mud-input.mud-input-outlined:has(:is(input, textarea)[aria-readonly="true"]):focus-within .mud-shrink > .mud-input-outlined-border {
+    border-color: var(--mud-palette-lines-inputs);
+    border-width: 1px;
+}
+
+.mud-input:has(:is(input, textarea)[aria-readonly="true"]):focus-within ~ label.mud-input-label.mud-input-label-inputcontrol {
+    color: var(--mud-palette-text-secondary);
+}
+
+.mud-input:has(:is(input, textarea)[aria-readonly="true"]) {
+    cursor: default;
+}
+
 /* Every place MudBlazor paints Color.Primary as TEXT rather than a fill — a text button
    (the confirm dialog's destructive answer among them), and the Color.Primary icon/label
    utility class kits and apps reach for directly. Both are the vendor's own classes, read
@@ -2615,6 +2674,15 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-card-header .mud-card-header-actions {
     align-self: center;
     margin: 0;
+}
+
+/* Text wraps anywhere it has to: one unbroken string (a pasted link) in a text or a body cell
+   must never widen the column that holds it. A figure or a Whole value is not free text and
+   keeps its one line: anywhere counts in min-content, so it would split them and spare
+   fitColumns nothing to shed. */
+.ns-text,
+.ns-table td.mud-table-cell:not(.ns-col-numeric, .ns-col-money, .ns-col-whole) {
+    overflow-wrap: anywhere;
 }
 
 /* NsText Secondary: the muted rank of body text. Not Color.Secondary — that is the
@@ -2897,10 +2965,11 @@ div.mud-input-slot.mud-input-root::placeholder {
    property, never direct inheritance — a color rule here would have to out-specificity Mud's
    own text color, a fight custom properties skip by cascading instead of competing. A status
    class sets the property and nothing else; ns-status-text, ns-status-dot, an NsInfoPanel's
-   edge and NsChip's tonal tint (ns-chip-tone, below) are its only consumers, so a status ink
-   moves every tinted chip with it. The property inherits into a toned panel's subtree, so every
-   consumer inside one wears its own status class and never reads the panel's. Theme severity
-   colors only. */
+   edge, NsChip's tonal tint (ns-chip-tone, below) and a destructive menu row's word and glyph
+   (ns-menu-item-destructive, on the popover's surface) are its only consumers, so a status ink
+   moves every tinted chip and every destructive row with it. The property inherits into a toned
+   panel's subtree, so every consumer inside one wears its own status class and never reads the
+   panel's. Theme severity colors only. */
 .ns-status-text {
     color: var(--ns-status-color, inherit);
 }
@@ -4306,6 +4375,22 @@ div.mud-input-slot.mud-input-root::placeholder {
     padding-inline-start: 1.5em;
 }
 
+/* A list nested in an item, and an item's last block, are part of that item: the gap that parts
+   blocks would split it from the sibling under it. */
+.ns-contract-text li > :is(ul, ol),
+.ns-contract-text li > :last-child,
+.ns-markdown li > :is(ul, ol),
+.ns-markdown li > :last-child {
+    margin-bottom: 0;
+}
+
+/* A loose list's items wear paragraphs; the blank line that parted them in the source parts them
+   on the page. */
+.ns-contract-text li:has(> p) + li,
+.ns-markdown li:has(> p) + li {
+    margin-top: 0.75em;
+}
+
 .ns-contract-text blockquote,
 .ns-markdown blockquote {
     margin: 0 0 0.75em;
@@ -5053,11 +5138,13 @@ div.mud-input-slot.mud-input-root::placeholder {
    The shadow itself has no dedicated palette slot. It is a plain black at a low alpha, the
    same idiom .ns-drawer/.ns-nav-drawer already cast their own edge with (rgba(0, 0, 0, ...)
    below) rather than text-primary's -rgb companion: text-primary flips near-white in dark
-   mode, which painted the "shadow" as a glow instead of an edge. Black
-   reads as a shadow against either theme's surface, so one shared value serves both — this
-   file has no lasting light/dark selector to branch on anyway (the block comment at
-   .ns-drawer.mud-drawer below). The alpha sits well under the drawer casts' 0.16-0.18 and
-   the band is short: an edge that only says "there is more" is depth, not a line. */
+   mode, which painted the "shadow" as a glow instead of an edge. Its alpha is per scheme:
+   a black alpha darkens in proportion to the ground under it, so light's faint .09 moves a
+   dark drawer by a step nobody sees. This file has no lasting light/dark selector to branch
+   on (the block comment at .ns-drawer.mud-drawer below), so NsTheme emits the value as
+   --ns-scroll-shadow for the scheme that is lit, and the rule falls back to light's. The nav
+   rail restates it from --ns-scroll-shadow-on-chrome: its ground is the chrome, a free pick a
+   dark scheme can wear light (.ns-nav-drawer.mud-drawer below). */
 :root {
     --ns-panel-surface: var(--mud-palette-background);
 }
@@ -5112,16 +5199,16 @@ div.mud-input-slot.mud-input-root::placeholder {
     display: none;
 }
 
-/* The scroll edge says "there is more" and no louder: a faint band, read as depth rather than
-   as a line. The covers ride the content (local) and hide the shadows (scroll) at rest, so the
-   four bands are one size — a cover shorter than its shadow leaves a stripe on a panel that is
-   not scrolled. */
+/* The scroll edge says "there is more" and no louder: a faint band of --ns-scroll-shadow, read
+   as depth rather than as a line. The covers ride the content (local) and hide the shadows
+   (scroll) at rest, so the four bands are one size — a cover shorter than its shadow leaves a
+   stripe on a panel that is not scrolled. */
 .ns-scroll-shadow {
     background:
         linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) local,
         linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) 0 100% local,
-        linear-gradient(rgba(0, 0, 0, .09), transparent) scroll,
-        linear-gradient(transparent, rgba(0, 0, 0, .09)) 0 100% scroll;
+        linear-gradient(var(--ns-scroll-shadow, rgba(0, 0, 0, .09)), transparent) scroll,
+        linear-gradient(transparent, var(--ns-scroll-shadow, rgba(0, 0, 0, .09))) 0 100% scroll;
     background-repeat: no-repeat;
     background-color: var(--ns-panel-surface);
     background-size: 100% 12px, 100% 12px, 100% 12px, 100% 12px;
@@ -5235,6 +5322,16 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-menu-item-check {
     margin-left: 1rem;
     flex: none;
+}
+
+/* A row whose act destroys (Destructive.cs, the rule the toolbar's strip reads too) wears the
+   error status ink on its word and its glyph — the graded one NsStatusText reads, never a raw
+   palette value. Restated past the vendor's own glyph rule (.mud-menu-item > .mud-icon-root),
+   which paints every row's icon the action ink. A refused row never carries the class, so the
+   vendor's disabled ink stands. */
+.mud-menu-item.ns-menu-item-destructive,
+.mud-menu-item.ns-menu-item-destructive > .mud-icon-root {
+    color: var(--ns-status-color);
 }
 
 /* THE TAB THE READER IS ON. The vendor paints its label with the accent at full strength

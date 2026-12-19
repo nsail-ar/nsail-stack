@@ -43,7 +43,7 @@ public sealed class StorageSettingsTests
         var stored = (await _settings.Read<StorageSettings>()).Value;
 
         Assert.NotEqual(Secret, stored.SecretKey);
-        Assert.Equal(Secret, _keys.Unprotect(stored.SecretKey!));
+        Assert.Equal(Secret, _keys.Unprotect(stored.SecretKey!, "NSail.Storage.SecretKey"));
 
         var model = (await handler.Handle(new GetStorageSettings { Name = StorageNames.Default })).Value;
 
@@ -267,6 +267,32 @@ public sealed class StorageSettingsTests
         Assert.Contains(_log.Entries, entry => entry.Contains("405", StringComparison.Ordinal) && entry.Contains(Body, StringComparison.Ordinal));
     }
 
+    // A store's 5xx is an outage and carries no remote words, but the probe still answers the
+    // fixed message and the log keeps what the problem says.
+    [Fact]
+    public async Task AnswersAStoresOutageWithTheFixedMessage()
+    {
+        await _settings.Save(new StorageSettings
+        {
+            Provider = S3StorageProvider.ProviderType,
+            Endpoint = "https://example.com",
+            Container = "bucket",
+            AccessKey = "an-access-key",
+            SecretKey = _keys.Protect(Secret),
+        }, 1);
+
+        var down = new S3StorageProvider(new Refusing(HttpStatusCode.ServiceUnavailable, "<Error><Code>SlowDown</Code></Error>"));
+
+        var error = await Assert.ThrowsAsync<BusinessException>(
+            () => Test(services => services.AddSingleton<IStorageProvider>(down)).Handle(new TestStorageTarget { Name = StorageNames.Default }));
+
+        var issue = Assert.Single(error.Issues);
+
+        Assert.Equal("StorageTestFailed", issue.Source);
+        Assert.Equal(Failed, issue.Message);
+        Assert.Contains(_log.Entries, entry => entry.Contains("not available", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AnswersGitsRefusalWithTheFixedMessageAndLogsGitsText()
     {
@@ -363,6 +389,70 @@ public sealed class StorageSettingsTests
         Assert.Null((await _settings.Read<StorageSettings>()).Value.SecretKey);
     }
 
+    // Two administrators open a page nobody has saved: the first save creates the row, and the
+    // second, which read no row either, is refused rather than silently replacing it.
+    [Fact]
+    public async Task RefusesAFormThatReadNoRowOnceTheRowExists()
+    {
+        using var first = new Container();
+        using var second = new Container();
+
+        var handler = Settings();
+        var read = new GetStorageSettings { Name = StorageNames.Default };
+
+        var firstRead = await handler.Handle(read);
+        var secondRead = await handler.Handle(read);
+
+        Assert.Equal(StoredSettings.NoRow, firstRead.Version);
+
+        await handler.Handle(Save(first, firstRead.Version));
+
+        var error = await Assert.ThrowsAsync<BusinessException>(() => handler.Handle(Save(second, secondRead.Version)));
+
+        Assert.Equal(BusinessProblem.ConflictCode, error.Code);
+        Assert.Equal(first.Path, (await _settings.Read<StorageSettings>()).Value.Container);
+    }
+
+    [Fact]
+    public async Task RefusesAStaleVersionAndSavesTheCurrentOne()
+    {
+        using var first = new Container();
+        using var second = new Container();
+
+        var handler = Settings();
+        var read = new GetStorageSettings { Name = StorageNames.Default };
+
+        await handler.Handle(Save(first, StoredSettings.Unconditional));
+
+        var stale = await handler.Handle(read);
+
+        await handler.Handle(Save(first, stale.Version));
+
+        var error = await Assert.ThrowsAsync<BusinessException>(() => handler.Handle(Save(second, stale.Version)));
+
+        Assert.Equal(BusinessProblem.ConflictCode, error.Code);
+
+        var current = await handler.Handle(read);
+
+        await handler.Handle(Save(second, current.Version));
+
+        Assert.Equal(second.Path, (await _settings.Read<StorageSettings>()).Value.Container);
+    }
+
+    [Fact]
+    public async Task AWriterHoldingNoVersionWritesOverTheRow()
+    {
+        using var first = new Container();
+        using var second = new Container();
+
+        var handler = Settings();
+
+        await handler.Handle(Save(first, StoredSettings.Unconditional));
+        await handler.Handle(Save(second, StoredSettings.Unconditional));
+
+        Assert.Equal(second.Path, (await _settings.Read<StorageSettings>()).Value.Container);
+    }
+
     StorageSettingsHandler Settings()
     {
         return new StorageSettingsHandler(_settings, Credentials(), Stores(null), _providers, new StorageTargetPolicy(Guard()));
@@ -400,11 +490,12 @@ public sealed class StorageSettingsTests
         return new StorageStores([new StorageDeclaration(StorageNames.Default, install)]);
     }
 
-    static SaveStorageSettings Save(Container container)
+    static SaveStorageSettings Save(Container container, uint version = StoredSettings.Unconditional)
     {
         return new SaveStorageSettings
         {
             Name = StorageNames.Default,
+            Version = version,
             Provider = FileSystemStorageProvider.ProviderType,
             Container = container.Path,
             AccessKey = "an-access-key",

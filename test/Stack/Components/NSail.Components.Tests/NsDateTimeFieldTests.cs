@@ -280,6 +280,7 @@ public sealed class NsDateTimeFieldTests : BunitContext, IAsyncLifetime
         await LeaveDate(cut, "07082026");
 
         Assert.Equal(new DateTime(2026, 8, 7), captured);
+        Assert.Equal("07/08/2026", cut.FindComponent<MudDatePicker>().Find("input").GetAttribute("value"));
     }
 
     /// <summary>A value the page already holds — never typed by this user — still displays

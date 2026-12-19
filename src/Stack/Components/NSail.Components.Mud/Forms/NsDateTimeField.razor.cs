@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Microsoft.AspNetCore.Components;
+using MudBlazor;
 using NSail.Localization;
 
 namespace NSail.Components;
@@ -16,6 +17,7 @@ public partial class NsDateTimeField<TValue>
     TimeSpan? _pendingTime;
     TimeSpan? _displacedTime;
     bool _restoringTime;
+    DateBox? _box;
 
     // One instance for the field's whole life, for the reason NsDateField's own copy carries:
     // the vendor compares Converter by reference, and a fresh one per render throws away the
@@ -52,6 +54,32 @@ public partial class NsDateTimeField<TValue>
 
     Dictionary<string, object> TimeAttributes => HasError() ? Marked : Unmarked;
 
+    // Drawn from here for the reasons NsDateField's own Picker carries: DateBox is internal, and
+    // Converter is handed before Date.
+    RenderFragment Picker => builder =>
+    {
+        builder.OpenComponent<DateBox>(0);
+        builder.AddComponentParameter(1, nameof(MudDatePicker.Converter), _text);
+        builder.AddComponentParameter(2, nameof(MudDatePicker.Date), MudDate);
+        builder.AddComponentParameter(3, nameof(MudDatePicker.DateChanged), EventCallback.Factory.Create<DateTime?>(this, OnDateChanged));
+        builder.AddComponentParameter(4, nameof(MudDatePicker.TextChanged), EventCallback.Factory.Create<string?>(this, OnTextChanged));
+        builder.AddComponentParameter(5, nameof(MudDatePicker.Label), GetLabel());
+        builder.AddComponentParameter(6, nameof(MudDatePicker.Placeholder), GetPlaceholder());
+        builder.AddComponentParameter(7, nameof(MudDatePicker.Required), IsRequired);
+        builder.AddComponentParameter(8, nameof(MudDatePicker.Disabled), IsDisabled);
+        builder.AddComponentParameter(9, nameof(MudDatePicker.ReadOnly), IsReadOnly);
+        builder.AddComponentParameter(10, nameof(MudDatePicker.Adornment), IsReadOnly ? Adornment.None : Adornment.End);
+        builder.AddComponentParameter(11, nameof(MudDatePicker.Editable), true);
+        builder.AddComponentParameter(12, nameof(MudDatePicker.Culture), RegionCulture.For(Language));
+        builder.AddComponentParameter(13, nameof(MudDatePicker.Variant), Variant.Outlined);
+        builder.AddComponentParameter(14, nameof(MudDatePicker.Margin), Margin.Dense);
+        builder.AddComponentParameter(15, nameof(MudDatePicker.Error), HasError());
+        builder.AddComponentParameter(16, nameof(MudDatePicker.ErrorText), GetErrorText());
+        builder.AddComponentParameter(17, nameof(MudDatePicker.UserAttributes), InputAttributes);
+        builder.AddComponentReferenceCapture(18, box => _box = (DateBox)box);
+        builder.CloseComponent();
+    };
+
     // Same trap NsDateField documents, and this control embeds the same vendor picker: it
     // re-renders itself off the EditContext validation event (NsFieldBase's own subscription)
     // before the Value round-trips back down as a parameter from the page, and a bare read of
@@ -73,9 +101,8 @@ public partial class NsDateTimeField<TValue>
     // built from a `For` expression bound to a real model member — nested inside this field
     // with no member of its own to bind (the date is one half of a combined value, not a
     // property a page can point at), it would show no error state at all, silently losing what
-    // the raw MudDatePicker below already gets from THIS field's HasError()/GetErrorText(). Fixing
-    // that means teaching NsDateField to accept an externally-supplied error state, which is a
-    // change to a component this row does not touch — so the wiring is replicated instead.
+    // the DateBox drawn by Picker already gets from THIS field's HasError()/GetErrorText(), so
+    // the wiring is replicated instead.
     string? GetPlaceholder()
     {
         return Placeholder ?? DatePlaceholder.For(RegionCulture.For(Language), Strings);
@@ -192,14 +219,22 @@ public partial class NsDateTimeField<TValue>
         NotifyOwnProblemChanged();
     }
 
-    // Observed one way out only, as NsDateField's own copy explains: read to redraw the refusal
-    // and hand it to the form, never written back in — and a readable text is the optimistic
-    // date meanwhile, or the redraw hands a day picked off the calendar back its old date.
-    void OnTextChanged(string? text)
+    // Raised when the box is left, as NsDateField's own copy explains: read to redraw the refusal
+    // and hand it to the form, and a readable text is the optimistic date meanwhile, or the
+    // redraw hands a day picked off the calendar back its old date. A readable text is written
+    // back in the culture's shape; unreadable text stays as typed.
+    async Task OnTextChanged(string? text)
     {
-        if (DateText.TryParse(text, RegionCulture.For(Language), out var read))
+        var culture = RegionCulture.For(Language);
+
+        if (DateText.TryParse(text, culture, out var read))
         {
             TakePending(read.Date);
+
+            if (DateText.Format(read, culture) is var shaped && shaped != text && _box is not null)
+            {
+                await _box.Shape(shaped);
+            }
         }
 
         NotifyOwnProblemChanged();
@@ -247,7 +282,8 @@ public partial class NsDateTimeField<TValue>
         StateHasChanged();
     }
 
-    // Observed one way out only, as OnTextChanged is: a second unreadable text after a first
+    // Observed one way out only — the hour is never written back, unlike the date's leave
+    // shape: a second unreadable text after a first
     // raises no TimeChanged, and the refusal must still follow it. A readable text is the
     // optimistic hour meanwhile, for OnTextChanged's reason: the clock writes its box BEFORE it
     // raises TimeChanged, and the redraw below would hand the vendor the held hour, which it

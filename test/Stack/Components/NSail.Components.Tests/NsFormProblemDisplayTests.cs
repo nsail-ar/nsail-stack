@@ -86,6 +86,21 @@ public sealed class NsFormProblemDisplayTests : BunitContext, IAsyncLifetime
         Assert.Equal(string.Empty, FootAlert(cut));
     }
 
+    [Fact]
+    public async Task AlreadyExistsNamingAMember_DrawsUnderThatField_AndNotAtTheFoot()
+    {
+        var problem = BusinessProblem.AlreadyExists<FormProblemModel>(m => m.Name, "X-1");
+
+        var cut = Render<FormProblemHost>(p => p
+            .Add(x => x.Model, new FormProblemModel())
+            .Add(x => x.Problem, problem));
+
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        Assert.Equal(["A record with this Name already exists", null], FieldErrors(cut));
+        Assert.Equal(string.Empty, FootAlert(cut));
+    }
+
     /// <summary>6062c3fb's lesson, now binding: the source was a real property of the model, so
     /// the old ApplyProblem called it handled and attached the message to an input that never
     /// rendered — the refusal vanished entirely and the screen just sat there.</summary>

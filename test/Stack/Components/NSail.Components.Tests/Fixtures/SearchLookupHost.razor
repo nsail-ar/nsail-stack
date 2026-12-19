@@ -64,6 +64,11 @@
     [Parameter]
     public EventCallback<Guid> ValueChanged { get; set; }
 
+    /// <summary>Held open until the caller releases it, so the resolve of the held value can be
+    /// left in flight.</summary>
+    [Parameter]
+    public Task? LoadGate { get; set; }
+
     /// <summary>The escape hatch, for the tests that ask when it may be offered; unset, the
     /// field offers none, as every lookup without a quick add does.</summary>
     [Parameter]
@@ -94,11 +99,14 @@
 
     // The edit form's own arrival: the field is born holding an id and resolves the row for it
     // before anybody types (AccountSelect.Load).
-    Task Load(LoadEventArgs<SelectRef, Guid> args)
+    async Task Load(LoadEventArgs<SelectRef, Guid> args)
     {
-        args.Item = Rows.FirstOrDefault(row => row.Id == args.Value);
+        if (LoadGate is not null)
+        {
+            await LoadGate;
+        }
 
-        return Task.CompletedTask;
+        args.Item = Rows.FirstOrDefault(row => row.Id == args.Value);
     }
 
     // The handler's own filter (AccountHandler.LookupAccounts): a blank term answers the

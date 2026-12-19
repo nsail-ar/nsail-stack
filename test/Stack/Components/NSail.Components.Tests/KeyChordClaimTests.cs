@@ -191,11 +191,15 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
 
         await host.InvokeAsync(() => host.Find(PageBox).Input("lentes"));
 
-        var wrapper = host.Find("form .ns-search-box");
+        // The value settles after the field's debounce.
+        host.WaitForAssertion(() =>
+        {
+            var wrapper = host.Find("form .ns-search-box");
 
-        Assert.Empty(host.FindAll("form .ns-search-box .ns-search-key"));
-        Assert.DoesNotContain("ns-search-keyed", wrapper.ClassList);
-        Assert.Null(wrapper.GetAttribute("style"));
+            Assert.Empty(host.FindAll("form .ns-search-box .ns-search-key"));
+            Assert.DoesNotContain("ns-search-keyed", wrapper.ClassList);
+            Assert.Null(wrapper.GetAttribute("style"));
+        });
     }
 
     // The door a screen offers onto a record takes the edit key the desktop spends on it, on
@@ -301,6 +305,19 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Empty(cap.TextContent);
     }
 
+    // The cap is chosen per control: a button answers its chord and whispers it, and draws the
+    // cap only where the page asks (KeyCap).
+    [Fact]
+    public void AChordedButtonNotAskingForTheCap_AnswersAndWhispersButDrawsNone()
+    {
+        var host = Mount();
+
+        Assert.Equal("F3", Claim(host, "button.quiet"));
+        Assert.Equal("Quiet (F3)", Whispered(host, "button.quiet"));
+        Assert.Equal("Quiet", AriaLabel(host, "button.quiet"));
+        Assert.Empty(host.FindAll("button.quiet kbd"));
+    }
+
     [Fact]
     public void AControlClaimingNothing_DrawsNoKeyCap()
     {
@@ -375,6 +392,7 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
         Assert.Equal("Control+Enter Control+S", Announced(host, "button.rowact"));
         Assert.Equal("Agregar (Ctrl+Enter)", Whispered(host, "button.rowact"));
         Assert.Equal("Agregar", AriaLabel(host, "button.rowact"));
+        Assert.Empty(host.FindAll("button.rowact kbd"));
 
         var css = ReadStylesheet().Replace("\r\n", "\n", StringComparison.Ordinal);
 

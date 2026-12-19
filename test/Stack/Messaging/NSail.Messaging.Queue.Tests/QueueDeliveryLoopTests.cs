@@ -104,6 +104,34 @@ public sealed class QueueDeliveryLoopTests
         Assert.Equal(0, meters.Finished(typeof(AlwaysFails).FullName!, QueueMetrics.Succeeded));
     }
 
+    /// <summary>A transient database failure inside the handler is one failed attempt of the
+    /// queue's: the unit of work does not run the handler again inside it, so the vendor it
+    /// called hears from it once per attempt, and the row is dead-lettered after the last.</summary>
+    [Fact]
+    public async Task A_handler_that_deadlocks_after_calling_a_vendor_runs_once_per_attempt_and_is_then_dead_lettered()
+    {
+        var options = Options();
+        var clock = new TestClock();
+
+        await using var host = await HandlerHost.Start(
+            "queue_deadlock", QueueHarness.Context, services => QueueHarness.Compose(services, options, clock));
+
+        await host.Send(new CallsVendorThenDeadlocks(), Clerk());
+
+        for (var attempt = 1; attempt <= options.MaxAttempts; attempt++)
+        {
+            Assert.Equal(1, await host.Use<QueueDrain, int>(drain => drain.Run(CancellationToken.None)));
+
+            var row = Assert.Single(await host.Read(db => db.Set<QueuedMessage>().ToListAsync()));
+
+            Assert.Equal(attempt, row.Attempts);
+            Assert.Equal(attempt, await host.Use<VendorCalls, int>(vendor => Task.FromResult(vendor.Count)));
+            Assert.Equal(attempt == options.MaxAttempts, row.DeadLetteredAt is not null);
+
+            clock.Advance(options.Backoff * Math.Pow(2, attempt - 1) + TimeSpan.FromSeconds(1));
+        }
+    }
+
     /// <summary><c>Queue:Backoff</c> is the install's, so no fixed count of doublings is "the
     /// one that would overflow" — a wait of millennia reaches the end of the calendar on its
     /// first retry. It saturates at the furthest date there is instead of throwing out of the

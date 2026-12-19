@@ -21,6 +21,9 @@ describe("Strings", () => {
 
   it("fills named tokens and resolves the entity argument as a key", () => {
     expect(strings.issue({ code: "MaxLength", message: "x", arguments: { max: "5" } })).toBe("No más de 5 caracteres");
+    expect(strings.issue({ code: "OutOfRange", message: "x", arguments: { from: "1", to: "7" } })).toBe("Tiene que estar entre 1 y 7");
+    expect(new Strings("en", stackStrings("en")).issue({ code: "OutOfRange", message: "x", arguments: { from: "1", to: "7" } })).toBe("Must be between 1 and 7");
+    expect(strings.issue({ code: "OutOfRange", message: "x", arguments: { field: "Qty" } })).toBe("Fuera de rango");
     expect(strings.issue({ code: "NotFound", message: "x", arguments: { entity: "Shop.Order" } })).toBe("No se encontró Pedido");
     expect(strings.issue({ code: "NotFound", message: "x", arguments: { entity: "Shop.Invoice" } })).toBe("No se encontró Invoice");
   });
@@ -42,6 +45,22 @@ describe("Strings", () => {
     expect(closed("es", "2026-12-25, soon")).toBe("closed on 2026-12-25, soon.");
     expect(closed("es", "2026-02-30")).toBe("closed on 2026-02-30.");
     expect(closed("es", "")).toBe("closed on .");
+  });
+
+  it("writes an invariant decimal argument with the reader's separator", () => {
+    const range = (language: string) => new Strings(language, { "Problems.Range": "from {min} to {max}" }).issue({ code: "Range", message: "x", arguments: { min: "-30.00", max: "30.00" } });
+
+    expect(range("es")).toBe("from -30,00 to 30,00");
+    expect(range("en")).toBe("from -30.00 to 30.00");
+  });
+
+  it("leaves identifiers and non-decimal text as sent", () => {
+    const taken = (name: string, value: string) => new Strings("es", { "Problems.Taken": `taken {${name}}` }).issue({ code: "Taken", message: "x", arguments: { [name]: value } });
+
+    expect(taken("value", "1.1")).toBe("taken 1.1");
+    expect(taken("id", "10.50")).toBe("taken 10.50");
+    expect(taken("code", "1.1.0")).toBe("taken 1.1.0");
+    expect(taken("code", "1,234.56")).toBe("taken 1,234.56");
   });
 
   it("renders a missing key as itself and an enum value by its key", () => {

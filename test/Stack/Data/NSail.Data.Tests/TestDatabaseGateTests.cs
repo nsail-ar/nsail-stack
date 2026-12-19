@@ -73,7 +73,7 @@ public sealed class TestDatabaseGateTests
     static async Task<long> PermitsHeldFor(string database)
     {
         await using var probe = new NpgsqlConnection(
-            ConnectionStrings.Complete("Host=localhost;Username=postgres;Database=postgres"));
+            ConnectionStrings.Complete("Host=localhost;Database=postgres"));
 
         await probe.OpenAsync();
 

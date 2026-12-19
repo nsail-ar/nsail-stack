@@ -171,7 +171,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var moved = behind is null && kind == "clean" && Step.Worker.Merge && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
         moved ??= behind is { } b ? $"#{b}" : null;
         // The marker counts rounds; the body is what people read.
-        var body = ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd() + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || moved is not null) ? "approved" : kind, sha);
+        var body = JobContext.Stamped(ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd(), Seat) + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || moved is not null) ? "approved" : kind, sha);
         await Repo.Comment(prNumber, body);
 
         // What a narrow read saw out of its scope stays in that comment, on the record: it is not
@@ -284,11 +284,14 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             var ahead = await Repo.Pr(number, ct);
             if (!ahead.Open || ahead.HeadSha != head || ahead.Conflicting) continue;
             // Only one that can land as it stands is a wait, as the planner's queue reckons it: gated
-            // green or not judged yet, not sent back by its read, and its story held by no hand or job.
+            // green or not judged yet, not sent back by its read, and its story one a gate takes (a PR naming
+            // none, or one in a stage no gate judges, is never judged) held by no hand or job.
             var thread = ctx.Markers.Bodies(await Repo.Thread(number, ct), await Repo.Login(ct));
             if (Markers.GateAt(thread, head) is not (null or CiState.Green)) continue;
             if (ctx.Markers.ReviewAt(thread, head) == "findings") continue;
-            if (ctx.Names.StoryOf(ahead.Title, ahead.HeadRef) is { } story && (await ctx.Board.Labels(story, ct)).Overlaps(Planner.Holds)) continue;
+            if (ctx.Names.StoryOf(ahead.Title, ahead.HeadRef) is not { } story) continue;
+            if (!Stages.Judged(await ctx.Board.StageOf(story, ct))) continue;
+            if ((await ctx.Board.Labels(story, ct)).Overlaps(Planner.Holds)) continue;
             return number;
         }
         return null;

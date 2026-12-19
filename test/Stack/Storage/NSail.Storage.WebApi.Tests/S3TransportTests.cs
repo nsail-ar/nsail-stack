@@ -215,6 +215,25 @@ public sealed class S3TransportTests
         Assert.Contains(refusal.Issues, issue => issue.Message.Contains("NoSuchBucket", StringComparison.Ordinal));
     }
 
+    // A store that is down is an outage, not a rule the caller broke: it must not read as a 422.
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, 503)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, 503)]
+    [InlineData(HttpStatusCode.GatewayTimeout, 504)]
+    public async Task AServerErrorIsAnOutageAndNotARefusal(HttpStatusCode answer, int status)
+    {
+        var transport = new Transport(_ => new HttpResponseMessage(answer)
+        {
+            Content = new StringContent("<Error><Code>SlowDown</Code><Message>Reduce your request rate</Message></Error>"),
+        });
+
+        var failure = await Assert.ThrowsAsync<BusinessException>(
+            () => Provider(transport).List(Target("https://store.example.com"), null));
+
+        Assert.Equal(status, failure.Status);
+        Assert.DoesNotContain(failure.Issues, issue => issue.Code == "StorageRefused");
+    }
+
     // The registration, not the wire, but the same failure it prevents: HttpClient's 100-second
     // default covers the whole body, so it decides how large an object may be just as surely as
     // the 5 GiB cap does. Held only by a comment, it walks back on the next edit with the suite
@@ -231,6 +250,62 @@ public sealed class S3TransportTests
             .CreateClient(S3StorageProvider.ClientName);
 
         Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
+    }
+
+    // A tenant's endpoint is judged when the connection opens, not only when the row was saved:
+    // a name that resolves to the server's own network now is refused with the settings check's
+    // own rule, and nothing reaches it.
+    [Fact]
+    public async Task ARowsEndpointThatResolvesPrivateIsRefusedAtConnect()
+    {
+        using var store = new Loopback(_ => Stored);
+
+        var refusal = await Assert.ThrowsAsync<BusinessException>(
+            () => Registered(new StorageGuardOptions()).Put(Target($"http://localhost:{Port(store)}"), "backups/a.zip", new MemoryStream(Payload), null));
+
+        Assert.Contains(refusal.Issues, issue => issue.Code == "StorageEndpointNotAllowed" && issue.Source == nameof(StorageTarget.Endpoint));
+        Assert.Empty(store.Requests);
+    }
+
+    // The MinIO next door: an install that allows private addresses reaches it.
+    [Fact]
+    public async Task AnInstallThatAllowsPrivateAddressesReachesAPrivateEndpoint()
+    {
+        using var store = new Loopback(_ => Stored);
+
+        await Registered(new StorageGuardOptions { AllowPrivateAddresses = true })
+            .Put(Target($"http://localhost:{Port(store)}"), "backups/a.zip", new MemoryStream(Payload), null);
+
+        Assert.Single(store.Requests);
+    }
+
+    // The install chose its own target; the guard is for what a tenant chose.
+    [Fact]
+    public async Task TheInstallsOwnTargetIsNotGuarded()
+    {
+        using var store = new Loopback(_ => Stored);
+
+        await Registered(new StorageGuardOptions())
+            .Put(Target($"http://localhost:{Port(store)}") with { IsInstall = true }, "backups/a.zip", new MemoryStream(Payload), null);
+
+        Assert.Single(store.Requests);
+    }
+
+    const string Stored = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+    static S3StorageProvider Registered(StorageGuardOptions guard)
+    {
+        var services = new ServiceCollection();
+
+        services.AddSingleton(guard);
+        services.AddS3Storage();
+
+        return new S3StorageProvider(services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>());
+    }
+
+    static int Port(Loopback store)
+    {
+        return new Uri(store.Origin).Port;
     }
 
     static S3StorageProvider Provider(Transport transport)

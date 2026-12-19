@@ -50,11 +50,11 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         if (ctx.Mail is not { } sender) return new JobOutcome("the host registers no mail sender", Failed: true);
 
         var now = DateTimeOffset.UtcNow;
-        var context = Markers.StandupContext(name);
+        var context = Markers.ScheduledContext(WorkKind.Standup, name);
         var marks = await ctx.Repo.Statuses(ct: ct);
         var fired = w.When.Schedule is { } schedule ? Conditions.LastFiring(schedule, now) : null;
         // The plan may be older than another harness's mail of this firing, sent since: read again under the lock.
-        if (fired is not null && !HarnessLoop.StandupDue(marks, name, fired))
+        if (fired is not null && !HarnessLoop.ScheduledDue(marks, context, fired))
         {
             return new JobOutcome("this firing's standup was already sent", Idle: true);
         }

@@ -155,6 +155,14 @@ public sealed class AwaitedCheckTests : IDisposable
         {
             return Task.FromResult<IReadOnlyList<Release>>([]);
         }
+
+        public List<string> Dispatched { get; } = [];
+
+        public new Task Dispatch(string workflow, object inputs, CancellationToken ct = default)
+        {
+            Dispatched.Add(workflow);
+            return Task.CompletedTask;
+        }
     }
 
     async Task<string> Commit(string seed, string message)
@@ -206,6 +214,67 @@ public sealed class AwaitedCheckTests : IDisposable
 
         Assert.Contains("asked for its verdict on main's head", outcome.Summary);
         Assert.Contains((head, Markers.AskedContext("integration")), repo.Written);
+    }
+
+    // A red fix's cut on the release branch opened where the check stood green, with the check red on
+    // main's head since. The fix merged on the branch by PR #9 when fixOnBranch; the suite's command passes.
+    async Task<(JobOutcome Outcome, Marked Repo, string Log)> BranchCut(bool fixOnBranch)
+    {
+        Directory.CreateDirectory(_root);
+        await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(_root, "clone", "-q", Remote, seed);
+        await Commit(seed, "first");
+        var green = await Commit(seed, "where the check stood green");
+        await Shell.Git(seed, "push", "-q", "origin", $"{green}:refs/heads/release/shop/20261215");
+        var red = await Commit(seed, "main's red, not on the branch");
+        if (fixOnBranch)
+        {
+            await Shell.Git(seed, "checkout", "-q", "--detach", green);
+            await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "fix the shop's red (#9)");
+            await Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/shop/20261215");
+        }
+        var command = Path.Combine(_root, "suite.sh");
+        Executable.Write(command, "#!/bin/sh\nexit 0\n");
+        var options = new HarnessOptions
+        {
+            Machine = "box",
+            WorkRoot = Path.Combine(_root, "work"),
+            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Workers = { ["release"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths", Needs = "Integration", Command = command } },
+        };
+        var repo = new Marked(Remote, [Mark(Markers.SuiteContext("integration"), red, 10, ok: false), Mark(Markers.SuiteContext("integration"), green, 5)]);
+        repo.Merged.Add(new PrRef(9, "fix the shop's red", "story/nsail-7", DateTimeOffset.UnixEpoch, "acme/app"));
+        var board = new MemoryBoard();
+        board.Add(7, ShopRed, "Failed Acme.Shop.Tests.PriceRuleTests.KeepsItsRow");
+        var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
+        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+            new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+        var job = new ReleaseJob(new WorkItem(WorkKind.Release, 7, null, "release", "the red fix #7 merged", "release-shop.yml", null, Worker: "release", ProductName: "Shop"), ctx);
+        var log = Path.Combine(_root, "job.log");
+        return (await job.Run(1, log, CancellationToken.None), repo, log);
+    }
+
+    [FactOn("linux")]
+    public async Task ARedFixOnItsReleaseBranchIsCutThereWhileTheCheckIsRedOnMain()
+    {
+        var (outcome, repo, _) = await BranchCut(fixOnBranch: true);
+
+        Assert.False(outcome.Idle, outcome.Summary);
+        Assert.Contains("green on release/shop/20261215", outcome.Summary);
+        Assert.Contains(repo.Written, m => m.Context == Markers.SuiteContext("shop"));
+        Assert.Equal(["release-shop.yml"], repo.Dispatched);
+    }
+
+    [FactOn("linux")]
+    public async Task ARedFixThatCannotGoOnItsBranchStillWaitsForTheChecksGreenAndLeavesTheRoundDue()
+    {
+        var (outcome, repo, log) = await BranchCut(fixOnBranch: false);
+
+        Assert.True(outcome.Idle);
+        Assert.Contains("cut waits for its green", outcome.Summary);
+        Assert.DoesNotContain(repo.Written, m => m.Context == Markers.CutContext("shop"));
+        Assert.Contains("the whole suite on main's head", await File.ReadAllTextAsync(log));
     }
 
     [Fact]

@@ -57,9 +57,10 @@ sealed class RestartedJob : IBackgroundJob
     }
 }
 
-/// <summary>A Postgres restart under a running host: a send and a background pass that were on
-/// the database when it went down succeed once it is back, each run again whole, and nothing is
-/// logged as an error.</summary>
+/// <summary>A Postgres restart under a running host: a send the restart cut inside its handler
+/// fails to its caller with its writes undone, a send started while the server comes back
+/// succeeds once it is back, a background pass that was on the database runs again whole, and
+/// nothing is logged as an error.</summary>
 public sealed class PostgresRestartTests : IAsyncLifetime
 {
     static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
@@ -86,7 +87,7 @@ public sealed class PostgresRestartTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_send_and_a_job_cut_by_a_restart_succeed_once_the_server_is_back()
+    public async Task A_send_cut_inside_its_handler_fails_and_a_send_and_a_job_started_around_the_restart_succeed_once_the_server_is_back()
     {
         var logs = new LogRecorder();
         var restart = new Restart();
@@ -111,20 +112,21 @@ public sealed class PostgresRestartTests : IAsyncLifetime
             CancellationToken.None);
 
         var runner = Harness.Runner(provider);
-        var sends = 0;
+        var cutRuns = 0;
+        Exception? cutFailure = null;
 
         await runner.StartAsync(CancellationToken.None);
 
         try
         {
-            var send = sender.Run(
+            var cut = sender.Run(
                 async (services, cancellationToken) =>
                 {
-                    Interlocked.Increment(ref sends);
+                    Interlocked.Increment(ref cutRuns);
 
                     var db = services.GetRequiredService<DbContext>();
 
-                    await db.Database.ExecuteSqlRawAsync("INSERT INTO notes (text) VALUES ('sent')", cancellationToken);
+                    await db.Database.ExecuteSqlRawAsync("INSERT INTO notes (text) VALUES ('cut')", cancellationToken);
 
                     restart.SendReady.TrySetResult();
 
@@ -142,7 +144,16 @@ public sealed class PostgresRestartTests : IAsyncLifetime
 
             await Task.Delay(TimeSpan.FromSeconds(1));
 
+            cutFailure = await Record.ExceptionAsync(() => cut.WaitAsync(Bound));
+
             _postgres.StartingUp();
+
+            var send = sender.Run(
+                async (services, cancellationToken) =>
+                {
+                    await services.GetRequiredService<DbContext>().Database.ExecuteSqlRawAsync("INSERT INTO notes (text) VALUES ('sent')", cancellationToken);
+                },
+                CancellationToken.None);
 
             await Task.Delay(TimeSpan.FromSeconds(1.5));
 
@@ -156,7 +167,9 @@ public sealed class PostgresRestartTests : IAsyncLifetime
             await runner.StopAsync(CancellationToken.None);
         }
 
-        Assert.True(sends >= 2, $"the send ran {sends} time(s); the restart did not cut it.");
+        Assert.NotNull(cutFailure);
+        Assert.True(Transient.Is(cutFailure), $"the cut send failed with {cutFailure}, not the restart.");
+        Assert.Equal(1, cutRuns);
         Assert.True(restart.JobRuns >= 2, $"the pass ran {restart.JobRuns} time(s); the restart did not cut it.");
         Assert.True(_postgres.RefusedStartingUp > 0, "nothing met the server starting up.");
 
@@ -166,7 +179,7 @@ public sealed class PostgresRestartTests : IAsyncLifetime
 
     async Task<List<string>> Notes()
     {
-        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete($"Host=localhost;Username=postgres;Database={_database};Pooling=false"));
+        await using var connection = new NpgsqlConnection(ConnectionStrings.Complete($"Host=localhost;Database={_database};Pooling=false"));
 
         await connection.OpenAsync();
 

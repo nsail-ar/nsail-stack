@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Microsoft.Extensions.DependencyInjection;
+using NSail.Messaging.Annotations;
 using NSail.Messaging.Runtime.UnitOfWork;
 using NSail.Problems;
 
@@ -21,9 +22,14 @@ namespace NSail.Messaging.Runtime.Sending;
 // back to SendPipeline, which builds everything above the handler from it; Send then resolves
 // the handler from the scope that built it. One order of operations, so an interceptor, a
 // validator and the handler all read the same DbContext and are undone together.
+//
+// A message marked [OutsideUnitOfWork] is the one exception: its outermost send takes a scope
+// and begins nothing (AmbientUnitOfWork.Outside).
 public class InProcessSender<TMessage> : ISender<TMessage>, IAmbientSender
     where TMessage : IMessage
 {
+    static readonly bool Outside = typeof(TMessage).IsDefined(typeof(OutsideUnitOfWorkAttribute), false);
+
     readonly IServiceProvider _services;
     readonly IServiceScopeFactory _scopeFactory;
 
@@ -37,14 +43,18 @@ public class InProcessSender<TMessage> : ISender<TMessage>, IAmbientSender
         Func<IServiceProvider, CancellationToken, Task> operation,
         CancellationToken cancellationToken)
     {
-        return AmbientUnitOfWork.Run(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken);
+        return Outside
+            ? AmbientUnitOfWork.Outside(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken)
+            : AmbientUnitOfWork.Run(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken);
     }
 
     public Task<TResult> Run<TResult>(
         Func<IServiceProvider, CancellationToken, Task<TResult>> operation,
         CancellationToken cancellationToken)
     {
-        return AmbientUnitOfWork.Run(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken);
+        return Outside
+            ? AmbientUnitOfWork.Outside(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken)
+            : AmbientUnitOfWork.Run(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken);
     }
 
     public Task Send(TMessage message, CancellationToken cancellationToken)
@@ -71,6 +81,8 @@ public class InProcessSender<TMessage> : ISender<TMessage>, IAmbientSender
 public class InProcessSender<TMessage, TResult> : ISender<TMessage, TResult>, IAmbientSender
     where TMessage : IMessage<TResult>
 {
+    static readonly bool Outside = typeof(TMessage).IsDefined(typeof(OutsideUnitOfWorkAttribute), false);
+
     readonly IServiceProvider _services;
     readonly IServiceScopeFactory _scopeFactory;
 
@@ -84,14 +96,18 @@ public class InProcessSender<TMessage, TResult> : ISender<TMessage, TResult>, IA
         Func<IServiceProvider, CancellationToken, Task> operation,
         CancellationToken cancellationToken)
     {
-        return AmbientUnitOfWork.Run(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken);
+        return Outside
+            ? AmbientUnitOfWork.Outside(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken)
+            : AmbientUnitOfWork.Run(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken);
     }
 
     public Task<TOperationResult> Run<TOperationResult>(
         Func<IServiceProvider, CancellationToken, Task<TOperationResult>> operation,
         CancellationToken cancellationToken)
     {
-        return AmbientUnitOfWork.Run(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken);
+        return Outside
+            ? AmbientUnitOfWork.Outside(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken)
+            : AmbientUnitOfWork.Run(_scopeFactory, typeof(TMessage).Name, operation, cancellationToken);
     }
 
     public Task<TResult> Send(TMessage message, CancellationToken cancellationToken)
