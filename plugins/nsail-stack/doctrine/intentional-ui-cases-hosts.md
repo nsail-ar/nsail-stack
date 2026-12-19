@@ -193,11 +193,14 @@ phone's width the five fields fold onto lines of their own while the actions sta
 child among two — stays on the first line, vertically centred against them: Confirmar's top
 landed inside Base's box with Habilitado further down. CSS cannot ask "did my sibling wrap", so
 the fold is declared instead, at the house's own `sm` bound and on the OPEN row alone
-(`.ns-list-editor-open`): a folded row's edit/delete are its trailing affordances at every width.
-The measuring reference is `.ns-list-editor` itself rather than the panel around it — the width
-that decides this is the list's own, and that way the fold holds wherever a kit mounts the list
-(the `NsTimeGrid` precedent). bUnit lays out no box model, so the reading is pinned in a
-phone-shaped browser (`ListEditorRowRefusalTests`).
+(`.ns-list-editor-open`). The measuring reference is `.ns-list-editor` itself rather than the
+panel around it — the width that decides this is the list's own, and that way the fold holds
+wherever a kit mounts the list (the `NsTimeGrid` precedent). bUnit lays out no box model, so the
+reading is pinned in a phone-shaped browser (`ListEditorRowRefusalTests`). A folded row's edit/delete answer to its
+reading instead of a width: they trail it on its line, and give way to the line below when the
+reading needs the whole row (`.ns-list-editor-reading`, WCAG 1.4.10). The reading's box takes
+`1 1 auto`, never the vendor's `flex-1` (`1 1 0% !important`): a zero basis never wraps, so the
+reading would always share its line with the acts and break an address the row could hold.
 
 And the open row is the one row that wears no `align-center`: MudBlazor's utility is
 `align-items: center !important`, which no query can outrank, so a row keeping it would fold to a

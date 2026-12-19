@@ -96,12 +96,15 @@ else
                 }
                 else
                 {
-                    <div class="d-flex flex-wrap align-center gap-2 flex-1 min-w-0">
+                    @* The reading takes the line first: its own box sizes from what it says, so the
+                       row's acts give way to the line below when both do not fit (ns-mud.css,
+                       .ns-list-editor-reading). *@
+                    <div class="ns-list-editor-reading d-flex flex-wrap align-center gap-2">
                         @ItemTemplate?.Invoke(item)
                     </div>
                     @if (Editable)
                     {
-                        <NsStack Horizontal Gap="NsSize.Sm" Align="NsAlign.Center">
+                        <NsStack Horizontal Gap="NsSize.Sm" Align="NsAlign.Center" Class="ns-list-editor-row-acts">
                             @* The row's two controls carry the hooks the grid's keys press (ns.js): F2 opens
                                the row the cursor is on, Delete removes it through whatever confirmation
                                that button already asks for. The chord is declared on every row, and
@@ -279,9 +282,9 @@ else
     }
 
     // The open row says so in its class, and only the open one: the actions of a FOLDED row
-    // read as its own trailing affordances at every width, while an editor's commit pair is
-    // the end of a form and goes after the last field once the fields have stacked
-    // (ns-mud.css, .ns-list-editor-open). The open row carries no align-center either — the
+    // trail its reading, on its line or under it when the reading needs the line, while an
+    // editor's commit pair is the end of a form and goes after the last field once the fields
+    // have stacked (ns-mud.css, .ns-list-editor-open). The open row carries no align-center either — the
     // vendor's utility is !important and would outrank the width the stacking answers to, so
     // the open row's cross-axis alignment is the house's, in that same rule.
     static string ItemClasses(bool editing)

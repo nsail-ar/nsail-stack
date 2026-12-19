@@ -433,6 +433,29 @@ public sealed class NsListEditorTests : BunitContext, IAsyncLifetime
         Assert.Empty(cut.FindAll("li.ns-list-editor-open.align-center"));
     }
 
+    /// <summary>A folded row's reading takes the line before its Editar/Eliminar: its box sizes
+    /// from what it says, so when both do not fit the item's wrap moves the acts under it rather
+    /// than narrowing it. bUnit lays out no box, so what is pinned is what the cascade turns on:
+    /// the reading wears the house's own box and not the vendor's `flex-1` (`1 1 0% !important`,
+    /// a zero basis that never wraps), that box's rule sizes from the content, and the acts keep
+    /// the trailing edge on whichever line they land.</summary>
+    [Fact]
+    public void AFoldedRowsReadingTakesTheLineBeforeItsActs()
+    {
+        var cut = Render<ListEditorHost>();
+
+        var reading = cut.Find("li.ns-list-editor-item > div.ns-list-editor-reading");
+
+        Assert.DoesNotContain("flex-1", reading.ClassList);
+        Assert.Contains("Ana", reading.TextContent);
+        Assert.NotNull(cut.Find("li.ns-list-editor-item > .ns-list-editor-row-acts button[aria-label='Editar']"));
+
+        var css = HouseStylesheet.Read();
+
+        Assert.Contains(".ns-list-editor-reading {\n    flex: 1 1 auto;\n    min-width: 0;\n}", css);
+        Assert.Contains(".ns-list-editor-row-acts {\n    margin-inline-start: auto;\n}", css);
+    }
+
     /// <summary>A refusal, a Helper or chips grow one field of the open row downward; the fields
     /// beside it keep their tops only if the box holding them aligns to the start and not the
     /// centre. The folded row's content box keeps centring.</summary>
@@ -442,7 +465,7 @@ public sealed class NsListEditorTests : BunitContext, IAsyncLifetime
         var cut = Render<ListEditorHost>();
 
         Assert.Empty(cut.FindAll(".ns-list-editor-fields"));
-        Assert.Single(cut.FindAll("li.ns-list-editor-item > div.flex-1.align-center"));
+        Assert.Single(cut.FindAll("li.ns-list-editor-item > div.ns-list-editor-reading.align-center"));
 
         await Click(cut, "Editar");
 

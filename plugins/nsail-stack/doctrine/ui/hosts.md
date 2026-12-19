@@ -482,7 +482,9 @@ after the last of them**, the way `NsTable`'s row editor seats Confirmar/Cancela
 cell.
 **`OnRemove` is the delete control's** — it renders only where there is a handler to take the
 item out — and is raised on a cancelled new row as a notification (cases), with no question in
-front of it (Inline editing, above). An item is a flex row that **wraps**. Reference:
+front of it (Inline editing, above). An item is a flex row that **wraps**, and a folded item's
+**reading takes the line before its Editar/Eliminar**: they trail it, under it when it needs the
+row's whole width — the list's own layout, nothing a caller passes. Reference:
 `TendersEditor`.
 
 **A second way IN rides the bar, it does not replace the first.** `OnAdd` is exclusive with
