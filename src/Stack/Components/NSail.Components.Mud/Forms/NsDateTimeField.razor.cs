@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Microsoft.AspNetCore.Components;
+using MudBlazor;
 using NSail.Localization;
 
 namespace NSail.Components;
@@ -52,6 +53,32 @@ public partial class NsDateTimeField<TValue>
     string? TimeMark => HasError() ? "mud-input-error" : null;
 
     Dictionary<string, object> TimeAttributes => HasError() ? Marked : Unmarked;
+
+    // Drawn from here for the reasons NsDateField's own Picker carries: DateBox is internal, and
+    // Converter is handed before Date.
+    RenderFragment Picker => builder =>
+    {
+        builder.OpenComponent<DateBox>(0);
+        builder.AddComponentParameter(1, nameof(MudDatePicker.Converter), _text);
+        builder.AddComponentParameter(2, nameof(MudDatePicker.Date), MudDate);
+        builder.AddComponentParameter(3, nameof(MudDatePicker.DateChanged), EventCallback.Factory.Create<DateTime?>(this, OnDateChanged));
+        builder.AddComponentParameter(4, nameof(MudDatePicker.TextChanged), EventCallback.Factory.Create<string?>(this, OnTextChanged));
+        builder.AddComponentParameter(5, nameof(MudDatePicker.Label), GetLabel());
+        builder.AddComponentParameter(6, nameof(MudDatePicker.Placeholder), GetPlaceholder());
+        builder.AddComponentParameter(7, nameof(MudDatePicker.Required), IsRequired);
+        builder.AddComponentParameter(8, nameof(MudDatePicker.Disabled), IsDisabled);
+        builder.AddComponentParameter(9, nameof(MudDatePicker.ReadOnly), IsReadOnly);
+        builder.AddComponentParameter(10, nameof(MudDatePicker.Adornment), IsReadOnly ? Adornment.None : Adornment.End);
+        builder.AddComponentParameter(11, nameof(MudDatePicker.Editable), true);
+        builder.AddComponentParameter(12, nameof(MudDatePicker.Culture), RegionCulture.For(Language));
+        builder.AddComponentParameter(13, nameof(MudDatePicker.Variant), Variant.Outlined);
+        builder.AddComponentParameter(14, nameof(MudDatePicker.Margin), Margin.Dense);
+        builder.AddComponentParameter(15, nameof(MudDatePicker.Error), HasError());
+        builder.AddComponentParameter(16, nameof(MudDatePicker.ErrorText), GetErrorText());
+        builder.AddComponentParameter(17, nameof(MudDatePicker.UserAttributes), InputAttributes);
+        builder.AddComponentReferenceCapture(18, box => _box = (DateBox)box);
+        builder.CloseComponent();
+    };
 
     // Same trap NsDateField documents, and this control embeds the same vendor picker: it
     // re-renders itself off the EditContext validation event (NsFieldBase's own subscription)
