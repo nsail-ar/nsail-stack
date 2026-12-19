@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+using NSail.Components.Tests.Fixtures;
 using Xunit;
 
 namespace NSail.Components.Tests;
@@ -63,11 +66,77 @@ public sealed class RunnerAfterDisposeTests
         }
     }
 
+    // A run starts with synchronous callbacks into its component — IsRunningChanged, the host's
+    // StateChanged, the surface's first unit of work — and any of them can end the component
+    // before the act is called.
+    [Theory]
+    [InlineData(Window.IsRunningChanged)]
+    [InlineData(Window.HostStateChanged)]
+    [InlineData(Window.SurfaceEnter)]
+    public async Task A_component_that_ends_while_its_run_starts_ends_the_run_quietly(Window window)
+    {
+        var surface = Surface();
+        var host = new Host(surface);
+        var log = new RunnerLog();
+        var runner = new Runner(host, log);
+        var ran = false;
+
+        switch (window)
+        {
+            case Window.IsRunningChanged:
+                runner.IsRunningChanged += _ => runner.Dispose();
+                break;
+            case Window.HostStateChanged:
+                host.Changed = runner.Dispose;
+                break;
+            case Window.SurfaceEnter:
+                surface.StateChanged += runner.Dispose;
+                break;
+        }
+
+        await runner.Run(_ =>
+        {
+            ran = true;
+
+            return Task.CompletedTask;
+        });
+
+        Assert.False(ran);
+        Assert.Empty(log.Entries);
+        Assert.Empty(host.Reports);
+        Assert.False(surface.HasWork);
+    }
+
+    public enum Window
+    {
+        IsRunningChanged,
+        HostStateChanged,
+        SurfaceEnter,
+    }
+
+    static SurfaceContext Surface()
+    {
+        var routes = new RouteTable(typeof(RunnerAfterDisposeTests).Assembly, []);
+
+        return new SurfaceContext(null, new Navigation(), routes, new Js(), new SurfaceHistory());
+    }
+
     sealed class Host : IRunHost
     {
+        readonly SurfaceContext? _surface;
+
+        public Host(SurfaceContext? surface = null)
+        {
+            _surface = surface;
+        }
+
+        public List<ProblemEventArgs> Reports { get; } = [];
+
+        public Action? Changed { get; set; }
+
         public SurfaceContext? Surface
         {
-            get { return null; }
+            get { return _surface; }
         }
 
         public object Source
@@ -77,11 +146,35 @@ public sealed class RunnerAfterDisposeTests
 
         public Task Report(ProblemEventArgs args)
         {
+            Reports.Add(args);
+
             return Task.CompletedTask;
         }
 
         public void StateChanged()
         {
+            Changed?.Invoke();
+        }
+    }
+
+    sealed class Navigation : NavigationManager
+    {
+        public Navigation()
+        {
+            Initialize("https://app.test/", "https://app.test/");
+        }
+    }
+
+    sealed class Js : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        {
+            return default;
+        }
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            return default;
         }
     }
 }
