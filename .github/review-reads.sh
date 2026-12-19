@@ -9,6 +9,10 @@
 #       prints the story a branch belongs to (`stack/nsail-N` or `story/nsail-N`), or nothing.
 #   review-reads.sh go <event> <cross-repository> <branch> <story labels, comma-separated>
 #       prints why, and exits 0 when the PR is read, 1 when it is not.
+#   review-reads.sh trusted <crew login>
+#       reads a stream of GitHub comment/review objects on stdin and prints, as text for Vigía,
+#       only those a collaborator (OWNER, MEMBER, COLLABORATOR), the crew or the Actions bot wrote:
+#       on a public repository anyone can comment, and the reader holds tokens.
 #
 # The repository and the story branch are trusted, not the author: a same-repository head took
 # write access to push, a fork's never did.
@@ -42,8 +46,16 @@ go() {
   return 0
 }
 
+trusted() {
+  jq -r --arg crew "$1" '
+    select(((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR"))
+           or .user.login == $crew or .user.login == "github-actions[bot]")
+    | "--- \(.user.login) \(.created_at // .submitted_at // "")\n\(.body // "")\n"'
+}
+
 case "${1:-}" in
+  trusted) trusted "${2:-}" ;;
   story) story "${2:-}" ;;
   go) go "${2:-}" "${3:-}" "${4:-}" "${5:-}" ;;
-  *) echo "usage: review-reads.sh story <branch> | go <event> <cross> <branch> <labels>" >&2; exit 2 ;;
+  *) echo "usage: review-reads.sh story <branch> | trusted <crew> | go <event> <cross> <branch> <labels>" >&2; exit 2 ;;
 esac
