@@ -299,6 +299,64 @@ public sealed class NsActionColumnTests : BunitContext, IAsyncLifetime
         Assert.DoesNotContain(GlyphPath.Of(NsIcons.ChevronRight), door.InnerHtml);
     }
 
+    // nsail#6180 — a row that words its acts keeps its door as the glyph every row holds on one
+    // x: worded, the chevron turned into its name and wrapped in a column sized to words.
+    IRenderedComponent<ActionColumnHost> WordedRow(ActionItem door)
+    {
+        var cut = Render<ActionColumnHost>();
+
+        cut.Render(p => p
+            .Add(x => x.Actions, [Glyphed()])
+            .Add(x => x.Door, door)
+            .Add(x => x.Breakpoint, NsBreakpoint.Always));
+
+        return cut;
+    }
+
+    [Fact]
+    public void AWordedRowDrawsItsDoorAsTheChevron()
+    {
+        var cut = WordedRow(new ActionItem { Name = "Ficha", PageType = typeof(ProbeOtherPage) });
+
+        var door = cut.Find(".ns-action-toolbar a");
+
+        Assert.Empty(door.QuerySelectorAll(".ns-button-label"));
+        Assert.DoesNotContain("Ficha", door.TextContent, StringComparison.Ordinal);
+        Assert.Contains(GlyphPath.Of(NsIcons.ChevronRight), door.InnerHtml);
+        Assert.Equal("Ficha", door.GetAttribute("aria-label"));
+        Assert.Contains("Act1", cut.Find(".ns-action-toolbar .ns-button-label").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWordedRowDrawsAPassedDoorGlyphAsPassed()
+    {
+        var cut = WordedRow(new ActionItem { Name = "Editar", PageType = typeof(ProbeOtherPage), Icon = NsIcons.Edit });
+
+        var door = cut.Find(".ns-action-toolbar a");
+
+        Assert.DoesNotContain("Editar", door.TextContent, StringComparison.Ordinal);
+        Assert.Contains(GlyphPath.Of(NsIcons.Edit), door.InnerHtml);
+        Assert.Equal("Editar", door.GetAttribute("aria-label"));
+    }
+
+    // The hook the stylesheet's worded rule selects: a row whose acts may carry their word, and
+    // never an icon-only one, whose column keeps the reserve and nothing else.
+    [Fact]
+    public void AWordedRowCarriesTheWordedHook()
+    {
+        var cut = WordedRow(Door());
+
+        Assert.Contains("ns-action-worded", cut.Find(".ns-actions .ns-action-toolbar").ClassList);
+    }
+
+    [Fact]
+    public void AnIconRowCarriesNoWordedHook()
+    {
+        var cut = Grid(1);
+
+        Assert.DoesNotContain("ns-action-worded", cut.Find(".ns-actions .ns-action-toolbar").ClassList);
+    }
+
     [Fact]
     public void ThreeActionsShowThreeIconsAndNoKebab()
     {
@@ -726,6 +784,60 @@ public sealed class NsActionColumnTests : BunitContext, IAsyncLifetime
         // own exclusion, which costs the side sitting on the grid's own fixed edge when
         // Delete itself closes the row.
         Assert.DoesNotContain(".ns-action-toolbar .ns-action-destructive:not(:only-child) {", css, StringComparison.Ordinal);
+    }
+
+    // nsail#6180 — a worded act in a width:1% cell was cut to «PREP…»: the house label gives way
+    // to an ellipsis wherever its box is narrower than the word, so it never asked the column
+    // for its room. In a worded row the label and the boxes around it ask for the whole word.
+    [Fact]
+    public void TheStylesheetLetsAWordedRowAskForItsWholeWord()
+    {
+        var css = HouseStylesheet.Read();
+
+        var label = css.IndexOf(".ns-table .ns-actions .ns-action-worded .mud-button-label,\n.ns-table .ns-actions .ns-action-worded .ns-button-label {", StringComparison.Ordinal);
+        Assert.True(label >= 0, "the worded row's label rule was not found in the stylesheet.");
+        var body = css[label..css.IndexOf('}', label)];
+        Assert.Contains("min-width: auto;", body, StringComparison.Ordinal);
+        Assert.Contains("max-width: none;", body, StringComparison.Ordinal);
+        Assert.Contains("overflow: visible;", body, StringComparison.Ordinal);
+
+        var root = css.IndexOf(".ns-table .ns-actions .ns-action-worded .mud-button-root {", StringComparison.Ordinal);
+        Assert.True(root >= 0, "the worded row's button rule was not found in the stylesheet.");
+        body = css[root..css.IndexOf('}', root)];
+        Assert.Contains("max-width: none;", body, StringComparison.Ordinal);
+        Assert.Contains("flex-shrink: 0;", body, StringComparison.Ordinal);
+
+        var strip = css.IndexOf(".ns-table .ns-actions .ns-action-worded {", StringComparison.Ordinal);
+        Assert.True(strip >= 0, "the worded row's strip rule was not found in the stylesheet.");
+        Assert.Contains("white-space: nowrap;", css[strip..css.IndexOf('}', strip)], StringComparison.Ordinal);
+    }
+
+    // A word the container folds is its glyph again and the column goes back to the reserve: the
+    // worded rules size only what is drawn, so none of them may draw the label (display) or
+    // touch the toolbar's own reserve, and the fold stays the label's display:none.
+    [Fact]
+    public void TheStylesheetSizesAWordedRowOnlyWhileItsWordShows()
+    {
+        var css = HouseStylesheet.Read();
+
+        var at = 0;
+        var rules = 0;
+        while ((at = css.IndexOf(".ns-action-worded", at, StringComparison.Ordinal)) >= 0)
+        {
+            var body = css[css.IndexOf('{', at)..css.IndexOf('}', at)];
+            Assert.DoesNotContain("display", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("--ns-action-slots", body, StringComparison.Ordinal);
+            at = css.IndexOf('}', at);
+            rules++;
+        }
+
+        Assert.True(rules >= 3, "the worded row's rules were not found in the stylesheet.");
+
+        var reserve = css.IndexOf(".ns-table .ns-actions .ns-action-toolbar {", StringComparison.Ordinal);
+        Assert.Contains("min-width: calc(var(--ns-action-slots, 4) * var(--ns-action-slot) - 0.25rem);", css[reserve..css.IndexOf('}', reserve)], StringComparison.Ordinal);
+
+        var fold = css.IndexOf(".d-c-none {", StringComparison.Ordinal);
+        Assert.Contains("display: none;", css[fold..css.IndexOf('}', fold)], StringComparison.Ordinal);
     }
 
     // nsail#2696 — a system row with no actions measured 33px against 45px for a row beside it
