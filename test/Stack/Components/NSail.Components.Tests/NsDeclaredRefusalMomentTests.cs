@@ -281,16 +281,58 @@ public sealed class NsDeclaredRefusalMomentTests : BunitContext, IAsyncLifetime
         Assert.False(Refuses(cut, label));
     }
 
-    /// <summary>Leaving an untouched required box refuses it too.</summary>
+    /// <summary>A box left with no keystroke since it took the cursor judges nothing: an
+    /// autofocused, empty, required Nombre the first click leaves would otherwise draw its line
+    /// and move that click's target. Its refusal waits for the Save.</summary>
     [Fact]
-    public async Task LeavingAnEmptyRequiredBox_ShowsItsRefusal()
+    public async Task LeavingAnUntypedRequiredBox_DrawsNoRefusal_AndTheSaveStillDoes()
     {
         var cut = Mount(new DeclaredRefusalModel { PointOfSale = 1 });
 
         await cut.InvokeAsync(() => Box(cut, "Name").Blur());
 
+        Assert.False(Refuses(cut, "Name"));
+
+        await Save(cut);
+
+        Assert.True(Refuses(cut, "Name"));
+    }
+
+    /// <summary>A box typed into, emptied and left is refused on the leave: the keystroke is
+    /// what makes the leave an answer.</summary>
+    [Fact]
+    public async Task LeavingARequiredBoxTypedAndEmptied_ShowsItsRefusal()
+    {
+        var cut = Mount(new DeclaredRefusalModel { PointOfSale = 1 });
+
+        await cut.InvokeAsync(() => Box(cut, "Name").Input("A"));
+        await cut.InvokeAsync(() => Box(cut, "Name").Input(string.Empty));
+
+        Assert.False(Refuses(cut, "Name"));
+
+        await cut.InvokeAsync(() => Box(cut, "Name").Blur());
+
         Assert.True(Refuses(cut, "Name"));
         Assert.False(Refuses(cut, "Cuit"));
+
+        await cut.InvokeAsync(() => Box(cut, "Name").Input("Lista QA"));
+
+        Assert.False(Refuses(cut, "Name"));
+    }
+
+    /// <summary>Enter ends an entry but not the visit: a box typed into, emptied, committed by
+    /// Enter and then left is still a box the person typed into, and is refused on the leave.</summary>
+    [Fact]
+    public async Task ABoxEmptiedAndEnteredBeforeItIsLeft_IsStillRefusedOnTheLeave()
+    {
+        var cut = Mount(new DeclaredRefusalModel { PointOfSale = 1 });
+
+        await cut.InvokeAsync(() => Box(cut, "Name").Input("A"));
+        await cut.InvokeAsync(() => Box(cut, "Name").Input(string.Empty));
+        await cut.InvokeAsync(() => Box(cut, "Name").KeyDown(Key.Enter));
+        await cut.InvokeAsync(() => Box(cut, "Name").Blur());
+
+        Assert.True(Refuses(cut, "Name"));
     }
 
     /// <summary>A box left clean is not armed: retyping it draws nothing until it is left again.</summary>

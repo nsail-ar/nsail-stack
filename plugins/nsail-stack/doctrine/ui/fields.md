@@ -392,8 +392,11 @@ for the other answer — a field that commits late cannot be written.
 
 **What commits live is not what is judged live: a field shows its refusal only once the person
 has left it or the form has submitted.** Typing validates nothing out loud — reward early, punish
-late. Leaving a text-shaped box validates it (`LeftFields` on the `EditContext`, read by
-`NsDataAnnotationsValidator`), and a submit validates every field. After a submit every
+late. Leaving a text-shaped box the person typed into since it took the cursor validates it
+(`LeftFields` on the `EditContext`, read by `NsDataAnnotationsValidator`), and a submit validates
+every field. A focus and a blur alone judge nothing: an autofocused, empty, required Nombre left by
+the first click would draw its line and move that click's target down before its mouseup, so its
+`Obligatorio` waits for the Save (`NsDeclaredRefusalMomentTests`). After a submit every
 field re-validates per keystroke; after a leave only the one it refused does, so the refusal
 lifts the instant the value is right, with no second blur. A box left clean stays quiet when
 retyped. A field that commits a whole value per act (a pick, a tick) has nothing to wait for
@@ -560,9 +563,9 @@ its required fields and leaves the fourth bare.
   field's own store beside `Required`, so it is drawn and lifted at the same moments
   (`NsOneRoundRefusalTests`).
 - **The first Save, or a leave that refused, raises that own check; from then on it tracks the value.**
-  A form nobody has submitted draws nothing from a field nobody has left — a create form opens
+  A form nobody has submitted draws nothing from a field nobody has typed into and left — a create form opens
   clean though every required field in it is empty, because the refusal belongs to Save or to
-  leaving a box it refuses, and not to the keystroke (intentional-ui.md, *Refusal placement*). Once the
+  leaving a typed-into box it refuses, and not to the keystroke (intentional-ui.md, *Refusal placement*). Once the
   form HAS asked, or the field was left and refused, the field follows its own answer without being
   asked again: a value landing in a refused field takes the message back on the spot, and
   emptying a field that was answered puts it back, neither waiting for a second Save. The field

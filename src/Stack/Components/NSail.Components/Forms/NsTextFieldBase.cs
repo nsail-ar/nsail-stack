@@ -23,6 +23,7 @@ namespace NSail.Components;
 public abstract class NsTextFieldBase<TValue> : NsFieldBase<TValue>
 {
     bool _typed;
+    bool _typedSinceEntered;
     TValue? _held;
 
     /// <summary>The person finished entering — Enter pressed, or the box left — carrying what
@@ -67,6 +68,7 @@ public abstract class NsTextFieldBase<TValue> : NsFieldBase<TValue>
     protected void HoldTyped(TValue? value)
     {
         _typed = true;
+        _typedSinceEntered = true;
         _held = value;
     }
 
@@ -119,6 +121,7 @@ public abstract class NsTextFieldBase<TValue> : NsFieldBase<TValue>
     protected override async Task SetValue(TValue? value)
     {
         _typed = true;
+        _typedSinceEntered = true;
         _held = value;
 
         await base.SetValue(value);
@@ -137,7 +140,14 @@ public abstract class NsTextFieldBase<TValue> : NsFieldBase<TValue>
 
     protected Task Leaving(FocusEventArgs args)
     {
-        Left();
+        // Only a box typed into since it took the cursor is judged: an autofocused box the first
+        // click leaves would draw a refusal that moves the click's target before its mouseup. A
+        // box refused before is already tracking its value.
+        if (_typedSinceEntered)
+        {
+            _typedSinceEntered = false;
+            Left();
+        }
 
         return Commit(byEnter: false);
     }
