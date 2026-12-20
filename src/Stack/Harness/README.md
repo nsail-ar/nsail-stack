@@ -644,7 +644,8 @@ the files it leaves.
   the provider set (`state.json`: the pause, take-new when a hand moved it, an unexpired quota wall),
   which a restart keeps. A state file that is zero-length or torn is
   moved aside as `<name>.bad-<time>` with a log line and the state starts empty; every write goes to a
-  temp file moved over the original. At the first board read the log names each In-Progress story no job holds.
+  temp file moved over the original, and a write the disk refuses deletes its temp file and leaves the
+  original and what the harness holds in memory as they were. At the first board read the log names each In-Progress story no job holds.
 - **main's red** files, or comments on, the one open red-main story of its own, its report carrying every failure the
   gate found (`harness:main-red:<sha>:<set>`, packed; none when the set is empty (a run that timed out, or a red
   no failure line names) or too long for a comment, and then a PR's red is its own): titled
@@ -695,7 +696,10 @@ the files it leaves.
 - **What pauses the harness and what stalls a story**: a step every job shares (the mirror's clone, config and
   fetch, `Workspace.PrepareAt`) fails the same for every job, so its failure is the harness's: the job ends
   as a `SharedStepException`, the harness pauses itself with `<step> failed: <error>` as the status's
-  reason, and nothing is said on any story and the stats do not count the job. Its run's result is `shared` (`/jobs`, the pill, `harness.jobs{outcome=shared}`);
+  reason, and nothing is said on any story and the stats do not count the job. A work root that refuses the write of
+  a job's start (`jobs.json` on a full disk) is such a step too (`HarnessLoop.WorkRootWrite`): the job never sails, its
+  locks and slot are given back, the story stays where it was, the pass starts nothing more, and rewriting `jobs.json` is
+  the step every pass runs again. Its run's result is `shared` (`/jobs`, the pill, `harness.jobs{outcome=shared}`);
   its lock label and lock come off and a Dev with no PR goes back to Ready. A job that meets it while the host
   stops ends as `stopped`, and pauses nothing. The pause is no hand's: every pass starts by running the step again and the first
   that succeeds lifts it, with nothing to clean; a hand's pause (`POST pause`) is never lifted that way,
