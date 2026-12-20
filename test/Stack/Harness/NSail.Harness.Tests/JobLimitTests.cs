@@ -690,8 +690,11 @@ public sealed class JobLimitTests : IDisposable
     }
 
     // jobs.json's write lands on /dev/full, which refuses every write as a full disk does (ENOSPC).
+    // The story waits in Ready, as a pass finds one it would start.
     string FullDisk()
     {
+        _board.Cards[Story].Stage = Stages.Ready;
+        _board.Cards[Story].Labels.Clear();
         var tmp = Path.Combine(_root, "history", "jobs.json.tmp");
         File.Delete(tmp);
         File.CreateSymbolicLink(tmp, "/dev/full");
@@ -711,8 +714,8 @@ public sealed class JobLimitTests : IDisposable
         Assert.Equal(free, _workspace.Free().Free.Count);
         Assert.Empty(_history.Jobs());
         Assert.Empty(_board.Cards[Story].Comments);
-        Assert.Equal(Stages.InProgress, _board.Cards[Story].Stage);
-        Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
+        Assert.Equal(Stages.Ready, _board.Cards[Story].Stage);
+        Assert.Empty(_board.Cards[Story].Labels);
 
         FullDisk();
         await _loop.LiftSharedPause();
