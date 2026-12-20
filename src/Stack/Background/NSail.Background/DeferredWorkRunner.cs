@@ -58,9 +58,16 @@ sealed class DeferredWorkRunner : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var item in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+        try
         {
-            await Run(item, stoppingToken).ConfigureAwait(false);
+            await foreach (var item in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+            {
+                await Run(item, stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (HostDisposedException)
+        {
+            // Ends as a completed loop: a host that never called stop reads a cancelled one as faulted.
         }
     }
 
@@ -92,7 +99,7 @@ sealed class DeferredWorkRunner : BackgroundService
 
         try
         {
-            scope = _scopes.CreateAsyncScope();
+            scope = HostScopes.Create(_scopes);
 
             item.Enter(scope.Value.ServiceProvider);
 
@@ -120,7 +127,7 @@ sealed class DeferredWorkRunner : BackgroundService
 
             outcome = DeferredWorkMetrics.Succeeded;
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (stoppingToken.IsCancellationRequested || exception is HostDisposedException)
         {
             throw;
         }

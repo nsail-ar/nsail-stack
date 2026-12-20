@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.Extensions.Hosting;
 using NSail.Data;
 
 namespace NSail.Background.Tests;
@@ -108,6 +109,55 @@ sealed class InstallWideJob : IBackgroundJob
     }
 }
 
+// What a host does when it is disposed with a sweep in flight: the root provider is marked
+// disposed first and its singletons go after it, this one before the runner it was resolved
+// after. While it is held the runner's token is not yet cancelled, so a pass that ends then is
+// followed by whatever the runner does next with the provider gone.
+sealed class Teardown : IAsyncDisposable
+{
+    readonly TaskCompletionSource _disposing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task? Runner { get; set; }
+
+    public Task Disposing => _disposing.Task;
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposing.TrySetResult();
+
+        await Task.WhenAny(Runner ?? Task.CompletedTask, Task.Delay(TimeSpan.FromSeconds(10)));
+    }
+}
+
+// The first tenant's pass is in flight when the host goes: it ends once the provider is disposed.
+sealed class TornDownJob : IBackgroundJob
+{
+    readonly TenancyProvider _tenancy;
+    readonly Teardown _teardown;
+    readonly Swept _swept;
+    readonly Signal _signal;
+
+    public TornDownJob(TenancyProvider tenancy, Teardown teardown, Swept swept, Signal signal)
+    {
+        _tenancy = tenancy;
+        _teardown = teardown;
+        _swept = swept;
+        _signal = signal;
+    }
+
+    public TimeSpan Interval => TimeSpan.FromHours(1);
+
+    public TenancyScope Tenancy => TenancyScope.Tenant;
+
+    public async Task Run(CancellationToken cancellationToken)
+    {
+        _swept.Add(_tenancy.Current.Slug);
+        _signal.Record();
+
+        await _teardown.Disposing.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+    }
+}
+
 /// <summary>What one tick is worth once a job says whose work it is: a pass per tenant on the
 /// roster for the job that touches a tenant's rows, one pass for the job that does not, and the
 /// same single pass either way on an install that resolves no tenant at all.</summary>
@@ -156,6 +206,45 @@ public sealed class TenantSweepTests
         Assert.Contains(nameof(SweepingJob), error.Message);
         Assert.Contains("alfa", error.Message);
         Assert.Equal("tenant alfa cannot be swept", Assert.IsType<InvalidOperationException>(error.Exception).Message);
+    }
+
+    // A runner that outlives its host has no tenant left to fail for: the passes it did not run
+    // are neither logged nor counted as failures, and its loop ends as a stop does.
+    [Fact]
+    public async Task A_host_disposed_mid_sweep_fails_no_pass_for_the_tenants_after_it()
+    {
+        using var meters = new Meters();
+        var swept = new Swept();
+        var signal = new Signal();
+        var logs = new LogRecorder();
+        var teardown = new Teardown();
+
+        var provider = Harness.Build(
+            services =>
+            {
+                Tenants(services, "acme,beta,gamma");
+                services.AddSingleton(_ => teardown);
+                Job<TornDownJob>(services, swept, signal);
+            },
+            logs);
+
+        var runner = (BackgroundService)Harness.Runner(provider);
+
+        await runner.StartAsync(CancellationToken.None);
+
+        teardown.Runner = runner.ExecuteTask;
+
+        provider.GetRequiredService<Teardown>();
+
+        await signal.Reached.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await provider.DisposeAsync();
+
+        Assert.Equal(["acme"], swept.Slugs);
+        Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
+        Assert.Equal(0, meters.Passes(nameof(TornDownJob), BackgroundJobMetrics.Failed));
+        Assert.Equal(1, meters.Passes(nameof(TornDownJob), BackgroundJobMetrics.Succeeded));
+        Assert.True(runner.ExecuteTask!.IsCompletedSuccessfully);
     }
 
     // The invariant the contract must not break: an install with no tenants runs exactly what it
