@@ -53,6 +53,9 @@ public sealed class HarnessLoop(
     // A job's result when a step every job shares failed: the harness's fault, neither the story's nor the crew's.
     public const string SharedResult = "shared";
 
+    // The shared step a refused write of the work root's own files names (jobs.json at a job's start).
+    public const string WorkRootWrite = "the work root's write";
+
     // A job's result when the host's stop cancelled it: neither its break nor the provider's.
     public const string StoppedResult = "stopped";
 
@@ -143,6 +146,17 @@ public sealed class HarnessLoop(
             _takeNew = value;
             lock (_gate) Persist();
             Wake();
+        }
+    }
+
+    bool SharedPaused
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _sharedPause;
+            }
         }
     }
 
@@ -1195,6 +1209,7 @@ public sealed class HarnessLoop(
                     foreach (var item in take)
                     {
                         if (await Start(item, stop) is { } id) startedNow.Add($"{item} [{id}]");
+                        if (SharedPaused) break;
                     }
                 }
             }
@@ -1586,6 +1601,8 @@ public sealed class HarnessLoop(
             if (story is { } sl) await Quietly(() => locks.Release(sl, new LockHolder(o.Machine, id, item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"#{sl} lock release");
             if (CutOf(item) is { } cl) await Quietly(() => locks.Release(cl, new LockHolder(o.Machine, id, item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"{cl} lock release");
             workspace.Give(slot);
+            // A work root that refuses a write (a full disk) refuses every job's start alike: the harness pauses until it takes one again.
+            if (e is IOException or UnauthorizedAccessException) PauseShared(new SharedStepException(WorkRootWrite, e.Message, () => { history.Save(); return Task.CompletedTask; }, e));
             return null;
         }
         if (_planned.TryRemove(PlannedKey(item), out var planned)) _waited[id] = running.Started - planned;

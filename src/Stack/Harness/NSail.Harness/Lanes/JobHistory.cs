@@ -30,10 +30,20 @@ public sealed class JobHistory
     {
         lock (_gate)
         {
-            _jobs.RemoveAll(j => j.Id == job.Id);
-            _jobs.Add(job);
             var oldest = job.Started - Keep;
-            _jobs.RemoveAll(j => j.Started < oldest);
+            var next = _jobs.Where(j => j.Id != job.Id && j.Started >= oldest).Append(job).ToList();
+            // Kept only once it is on disk: a write refused leaves the list as the file holds it.
+            StateFile.Write(_path, next);
+            _jobs.Clear();
+            _jobs.AddRange(next);
+        }
+    }
+
+    // Writes the list as it stands: whether the work root takes this file's write again.
+    public void Save()
+    {
+        lock (_gate)
+        {
             StateFile.Write(_path, _jobs);
         }
     }
