@@ -84,8 +84,8 @@ public sealed class DeferredWorkStopTests
         await Ended(runner.ExecuteTask!);
         await Task.WhenAny(failed, Task.Delay(TimeSpan.FromSeconds(1)));
 
-        Assert.Equal(TaskStatus.RanToCompletion, runner.ExecuteTask!.Status);
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error && entry.Message.Contains("BackgroundService"));
+        Assert.Equal(TaskStatus.RanToCompletion, runner.ExecuteTask!.Status);
     }
 
     static async Task Ended(Task task)
