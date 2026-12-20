@@ -372,6 +372,11 @@ installation's, set once.
   `MultiDb` the install's EF chain is the truth and the table stays empty. **The memo is per
   process on purpose**: a deploy restarts the process, so a step that deploy added runs on the
   first touch after it — a request's, or a per-tenant job's pass for a slug already planted.
+- **One caller per tenant in a process goes to the lock; the rest wait in memory.** A restart
+  lines up every job's first pass, and the requests, on the same slug at once. A waiter inside
+  `pg_advisory_lock` would hold a pooled connection, and as many waiters as the pool holds would
+  leave the holder none for its steps. So `FirstTouch` queues a process's callers per key ahead
+  of the lock, and they hold no connection while they wait. The lock still orders processes.
 - **The touch is the tenant's, not its caller's.** It runs on the host's stopping token, never
   the request's abort: a caller that leaves mid-touch (a reload, a closed tab, a proxy that gives
   up) would otherwise cancel a step's transaction in flight and end the request 500. A host that

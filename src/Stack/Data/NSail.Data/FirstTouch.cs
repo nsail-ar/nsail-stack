@@ -16,6 +16,11 @@ sealed class FirstTouch
     // processes; this only keeps the cost off every later request.
     readonly ConcurrentDictionary<string, bool> _done = new(StringComparer.Ordinal);
 
+    // One caller per key in this process goes to the lock; the rest wait here, holding no
+    // connection. A waiter inside pg_advisory_lock holds one of the pool's, and enough of them
+    // leave the lock's holder none for its work.
+    readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.Ordinal);
+
     /// <summary>Whether this process has already run <paramref name="key"/>, so a caller can skip
     /// what it would build only to ask.</summary>
     public bool Has(string key)
@@ -26,7 +31,8 @@ sealed class FirstTouch
     /// <summary>Runs <paramref name="work"/> at most once per <paramref name="key"/>, and never
     /// twice at the same moment anywhere: the lock is a Postgres advisory lock, so it crosses
     /// processes and machines with no infrastructure behind it. Two first touches produce one
-    /// run and one wait.</summary>
+    /// run and one wait. The callers in one process wait their turn ahead of the lock and hold no
+    /// connection while they wait, however many line up.</summary>
     public async Task Once(
         string connectionString,
         string key,
@@ -42,11 +48,27 @@ sealed class FirstTouch
             return;
         }
 
-        await using (await AdvisoryLock.Take(connectionString, key, cancellationToken))
-        {
-            await work(cancellationToken);
-        }
+        var turn = _turns.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
 
-        _done[key] = true;
+        await turn.WaitAsync(cancellationToken);
+
+        try
+        {
+            if (_done.ContainsKey(key))
+            {
+                return;
+            }
+
+            await using (await AdvisoryLock.Take(connectionString, key, cancellationToken))
+            {
+                await work(cancellationToken);
+            }
+
+            _done[key] = true;
+        }
+        finally
+        {
+            turn.Release();
+        }
     }
 }
