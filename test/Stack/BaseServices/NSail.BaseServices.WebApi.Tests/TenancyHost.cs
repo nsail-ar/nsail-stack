@@ -49,6 +49,9 @@ public sealed class TenancyHost : IAsyncDisposable
     const string PartyClaimType = "party";
     const string MembershipStampClaimType = "ms";
 
+    /// <summary>The most connections one host's pool holds.</summary>
+    public const int PoolSize = 10;
+
     static readonly string Server = ConnectionStrings.Complete("Host=localhost;Database=postgres");
 
     readonly WebApplication _app;
@@ -158,7 +161,8 @@ public sealed class TenancyHost : IAsyncDisposable
         string? tenants = null,
         string? tenantsFile = null,
         string? proxySecret = null,
-        Action<IServiceCollection>? compose = null)
+        Action<IServiceCollection>? compose = null,
+        int? rental = null)
     {
         var owned = cell is null;
 
@@ -196,7 +200,7 @@ public sealed class TenancyHost : IAsyncDisposable
         // Under None the install names a database of its own, exactly as a single-tenant
         // install does today; under MultiDb only the server, user and password are read from
         // it, and the database it names is never opened.
-        var install = Connection($"{Product}_{cell}", owner);
+        var install = Connection($"{Product}_{cell}", owner, rental);
 
         // Development, because that is what turns on the container's own build-time validation
         // — WebApplicationBuilder keys ValidateOnBuild to the environment and exposes no other
@@ -456,12 +460,19 @@ public sealed class TenancyHost : IAsyncDisposable
     // Built off the admin string rather than written out, so the host and port a containerized
     // run repoints (PGHOST, PGPORT) reach the app's own connection too: ConnectionStrings.Complete
     // leaves a string that already carries a password untouched, and the role's does.
-    static string Connection(string database, string? role)
+    static string Connection(string database, string? role, int? rental = null)
     {
         // Capped for the reason TestDatabase caps its own: every host here keys a pool of its
         // own, and a suite that raises several of them at once would otherwise be able to reach
         // the one shared server's connection ceiling by itself.
-        var builder = new NpgsqlConnectionStringBuilder(Server) { Database = database, MaxPoolSize = 10 };
+        var builder = new NpgsqlConnectionStringBuilder(Server) { Database = database, MaxPoolSize = PoolSize };
+
+        // Seconds a caller waits for one of those connections: a suite about a starved pool
+        // shortens it, so the starvation fails inside its bound.
+        if (rental is { } seconds)
+        {
+            builder.Timeout = seconds;
+        }
 
         if (role is not null)
         {
