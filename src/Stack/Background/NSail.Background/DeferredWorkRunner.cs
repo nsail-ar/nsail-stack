@@ -58,9 +58,18 @@ sealed class DeferredWorkRunner : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var item in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+        try
         {
-            await Run(item, stoppingToken).ConfigureAwait(false);
+            await foreach (var item in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+            {
+                await Run(item, stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // The stop is the queue's end: a task that ends cancelled is reported by the host as
+            // a crashed service whenever the stop did not come through its own StopAsync, as a
+            // provider disposed with no stop does.
         }
     }
 
