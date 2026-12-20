@@ -753,8 +753,12 @@ so `TenancyCircuit` also enters that tenant on the flow of every inbound activit
 **First touch migrates**, under `TenantMigrator`: a provisioned database carries no schema until
 the first request reaches it, and that request applies the chain. The lock is a Postgres
 **advisory lock on the tenant's own database**, so it crosses processes and replicas with nothing
-to install; two concurrent first touches produce one migration and one wait. A per-process memo
-keeps the cost off every later request. Like the bootstrap's, it runs on the host's stopping
+to install; two concurrent first touches produce one migration and one wait. **A wait holds no
+connection**: a touch waits on the one ahead of it in its process at an in-process gate, and on
+another process's by asking the lock again, and the locks share one session per connection
+string. A new process's every job taking its first pass at once is more waiters than a capped
+pool holds, and a waiter on a connection would leave the holder none for its work. A per-process
+memo keeps the cost off every later request. Like the bootstrap's, it runs on the host's stopping
 token, so a caller that leaves mid-chain leaves the chain applying. A per-tenant job's pass runs
 the same touch for a database a request already migrated, and only for one (A job provisions
 nothing, below).
@@ -801,8 +805,8 @@ reads nothing and cannot write at all.
   feed (A suspended tenant's requests, above). It is not a failed pass and not a pass: a
   failure is the job's problem, a suspension is the install's answer about the customer.
 - **A pass holds a lock, so two replicas never run one together.** The runner takes a Postgres
-  advisory lock per job and tenant (`AdvisoryLocks`, under the keys `FirstTouch`'s `AdvisoryLock`
-  uses) on a session apart from the job's, inside the pass's budget and held until the pass ends.
+  advisory lock per job and tenant (`AdvisoryLocks`, under the keys `FirstTouch` and
+  `AdvisoryLock` use) on a session apart from the job's, inside the pass's budget and held until the pass ends.
   The runner's locks share that session, one per connection string, because a connection held per
   pass lets the runner alone exhaust a capped pool: every lock holds a connection its own job
   waits for. An abandoned pass keeps its scope **and** its lock until it does. The key names the
