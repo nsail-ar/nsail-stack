@@ -786,6 +786,11 @@ reads nothing and cannot write at all.
   never runs again in the life of the process.
 - **A tenant that fails costs its own pass.** The catch is per pass, not per tick; the log line
   names the tenant and the sweep continues with the next one.
+- **A host that is gone fails no tenant.** A host disposed before its stop completed marks its
+  provider disposed before it cancels the runner's token, so the next pass's scope is refused:
+  the runner reads that as the stop and ends the loop, and the tenants left on the roster are
+  not logged or counted failed — a teardown is not a job failure, and one error per tenant would
+  bury the real ones the `failed` count alerts on.
 - **A pass has a budget and a hung one is abandoned.** Sequential means one pass that never
   returns (a dead socket, a lock) would stop every later tenant, so each pass gets
   `BackgroundOptions.JobTimeout`, overridable per job in `JobTimeouts`: the token is cancelled at
