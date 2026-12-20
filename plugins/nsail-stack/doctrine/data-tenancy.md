@@ -874,9 +874,9 @@ reads nothing and cannot write at all.
     per-tenant job (the roster less whoever is suspended), **one** for install-wide work and for
     an install that resolves no tenant, **zero** for the job that runs for nobody — so the two
     never look alike; nothing is reported before the first tick. Written twice per tick, the
-    roster as the sweep starts and the correction when it ends, because a pass cancelled by
-    shutdown takes its loop with it and a gauge that goes silent on a deploy is the one reading
-    an alert cannot interpret;
+    roster as the sweep starts and the correction when it ends, because shutdown ends the loop at
+    the pass in flight or before the next tenant, and a gauge that goes silent on a deploy is the
+    one reading an alert cannot interpret;
   - `nsail.background.job.overdue`, time since the last completed pass **divided by the job's
     declared `Interval`** — dimensionless, so one alert rule at `> 3` covers an hourly job and a
     six-hourly one. It counts from boot until the first pass completes, so a job running for
