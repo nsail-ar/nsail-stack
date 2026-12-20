@@ -85,7 +85,9 @@ public static class Setup
         // the configuration is in hand: AddSecurity's TryAdd leaves this one standing, and a
         // composition that calls AddSecurity first leaves it last, so either order resolves the
         // install's value and not the default.
-        builder.Services.AddSingleton(builder.Configuration.Load<SecurityOptions>());
+        var security = builder.Configuration.Load<SecurityOptions>();
+
+        builder.Services.AddSingleton(security);
 
         // Post-configured, so it lands after the framework's own setup, which — when
         // ASPNETCORE_FORWARDEDHEADERS_ENABLED is on — empties both known lists, and two empty
@@ -136,10 +138,22 @@ public static class Setup
         // would come back with every sealed secret unreadable. Under the content root it travels
         // in the backup archive (KeyRing). The application name is set because the default
         // isolates by content-root path, so a restore to another path could not unprotect it.
-        builder.Services
+        var dataProtection = builder.Services
             .AddDataProtection()
             .SetApplicationName(builder.Environment.ApplicationName)
             .PersistKeysToFileSystem(KeyRing.Home(builder.Environment.ContentRootPath));
+
+        // Handed to both calls: on Linux the decryptor otherwise looks the certificate up by
+        // thumbprint in a store a file-loaded one is not in, and the host could not read the keys
+        // it writes.
+        if (KeyRing.CertificatePath(builder.Environment.ContentRootPath, security.KeyRingCertificate) is { } certificatePath)
+        {
+            var certificate = KeyRing.LoadCertificate(certificatePath);
+
+            dataProtection
+                .ProtectKeysWithCertificate(certificate)
+                .UnprotectKeysWithAnyCertificate(certificate);
+        }
 
         builder.Services.AddAuthorization();
 
@@ -177,11 +191,12 @@ public static class Setup
     {
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("NSail.BaseServices.WebApi");
 
-        var trusted = app.Services.GetRequiredService<SecurityOptions>().TrustedProxies;
+        var security = app.Services.GetRequiredService<SecurityOptions>();
+        var trusted = security.TrustedProxies;
         var resolves = app.ResolvesTenants();
 
-        // Development runs on the machine itself, with no proxy in front and nobody else on the
-        // port, so neither key is asked there.
+        // Development runs on the machine itself, with no proxy in front, nobody else on the
+        // port and nothing sealed worth forging, so none of these keys is asked there.
         if (!app.Environment.IsDevelopment())
         {
             if (trusted.Length == 0)
@@ -192,6 +207,11 @@ public static class Setup
             if (resolves && string.IsNullOrWhiteSpace(app.Services.GetRequiredService<TenancyOptions>().ProxySecret))
             {
                 throw new InvalidOperationException("Tenancy:ProxySecret is empty: X-NSail-Tenant would be believed from whoever sends it. Set the word the proxy writes beside it.");
+            }
+
+            if (string.IsNullOrWhiteSpace(security.KeyRingCertificate))
+            {
+                throw new InvalidOperationException($"{KeyRing.CertificateKey} is empty: the DataProtection keys would sit on disk in clear, and a copy of them opens and forges everything this host seals. Name the certificate they are encrypted with.");
             }
         }
 

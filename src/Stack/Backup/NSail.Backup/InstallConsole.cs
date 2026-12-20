@@ -137,7 +137,7 @@ public static class InstallConsole
             await BackupAudit.Record(dbContext, BackupAudit.Backed, manifest, Path.GetFileName(archivePath), Actor(), cancelToken);
 
             Console.WriteLine($"Backed up {manifest.Product} to {archivePath}");
-            Console.WriteLine($"  schema {manifest.SchemaVersion}, PostgreSQL {manifest.PostgresVersion}, key ring {(manifest.HasKeyRing ? "carried" : "empty")}");
+            Console.WriteLine($"  schema {manifest.SchemaVersion}, PostgreSQL {manifest.PostgresVersion}, key ring {(manifest.HasKeyRing ? "carried" : "empty")}, certificate {(manifest.HasKeyRingCertificate ? "carried" : "none")}");
 
             if (!manifest.Encrypted)
             {

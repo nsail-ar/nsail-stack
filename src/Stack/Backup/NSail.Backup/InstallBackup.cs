@@ -32,6 +32,7 @@ public static class InstallBackup
             ConnectionString = connectionString,
             SchemaVersion = applied.LastOrDefault() ?? "",
             KeyRingPath = KeyRing.Home(environment.ContentRootPath).FullName,
+            KeyRingCertificatePath = KeyRing.CertificatePath(environment.ContentRootPath, configuration?[KeyRing.CertificateKey]),
             DumpConnectionString = DumpConnection(configuration)
         };
     }

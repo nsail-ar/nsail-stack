@@ -49,6 +49,7 @@ public sealed class ProxySecretRefusalTests
         if (trustedProxy is not null)
         {
             builder.Configuration["Security:TrustedProxies:0"] = trustedProxy;
+            builder.Configuration["Security:KeyRingCertificate"] = KeyRingCertificates.Shared;
         }
 
         builder.AddBaseWebApi();
