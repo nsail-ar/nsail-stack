@@ -66,7 +66,7 @@ the middleware below, the `MembershipStampMemo`, the permissive `RequestBudgetPr
 `SecurityOptions` (from `Security`), the tenant feature provider and a hosted service that publishes the declared
 features, the push server end with the tenant as its audience, authorization, metadata, Swagger
 with schema ids derived from `MetadataProvider`, and a DataProtection key ring persisted under
-`<content root>/data/keyring` (so a backup carries it) under the host's `ApplicationName` as its DataProtection application name (the first link of the purpose chain: renaming the application leaves what was sealed under the old name unreadable). It sets `RouteHandlerOptions.ThrowOnBadRequest` in every environment so a binding failure takes
+`<content root>/data/keyring` (so a backup carries it) under the host's `ApplicationName` as its DataProtection application name (the first link of the purpose chain: renaming the application leaves what was sealed under the old name unreadable), its keys encrypted at rest with the certificate `Security:KeyRingCertificate` names. A missing file, or one with no private key, fails the call. It sets `RouteHandlerOptions.ThrowOnBadRequest` in every environment so a binding failure takes
 the same exception path everywhere.
 
 `AddTenantKeys` registers the `KeyProtector` that seals with the current tenant's key, one
@@ -76,8 +76,9 @@ directory refuses to compose; Development without it seals under a fixed key.
 
 `UseBaseWebApi` builds the pipeline in this order:
 
-1. Outside Development, the host refuses to start when `Security:TrustedProxies` is empty or,
-   where it resolves tenants, `Tenancy:ProxySecret` is empty; the error names the key.
+1. Outside Development, the host refuses to start when `Security:TrustedProxies` is empty,
+   where it resolves tenants `Tenancy:ProxySecret` is empty, or `Security:KeyRingCertificate`
+   is empty; the error names the key.
    Forwarded headers, only when `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is true (`X-Forwarded-For`
    and `X-Forwarded-Proto`), are believed only from the peers in `Security:TrustedProxies`
    (addresses or CIDR networks), whether the framework's own middleware (which the variable

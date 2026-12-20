@@ -10,8 +10,8 @@ public sealed record BackupManifest
 {
     public const int PlainArchiveVersion = 1;
 
-    /// <summary>Written only by an encrypted archive, so a build that cannot unseal one refuses
-    /// it by version instead of restoring ciphertext.</summary>
+    /// <summary>Written by an encrypted archive that carries no certificate, so a build that
+    /// cannot unseal one refuses it by version instead of restoring ciphertext.</summary>
     public const int EncryptedArchiveVersion = 2;
 
     /// <summary>Written only by an archive that carries the key ring's certificate, so a build

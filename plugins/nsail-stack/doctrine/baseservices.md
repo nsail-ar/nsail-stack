@@ -52,10 +52,12 @@ the app (the suspended page, below).
 
 `UseBaseWebApi(app)` configures, in order:
 
-- Outside Development, a refusal to start: `Security:TrustedProxies` empty, or, where a tenant
-  is resolved, `Tenancy:ProxySecret` empty, throws naming the key. A host with nobody named
-  behind a proxy would read every caller as the proxy and every request as `http`; one with no
-  secret would believe the tenant header from whoever reached the port.
+- Outside Development, a refusal to start: `Security:TrustedProxies` empty, where a tenant
+  is resolved `Tenancy:ProxySecret` empty, or `Security:KeyRingCertificate` empty, throws
+  naming the key. A host with nobody named behind a proxy would read every caller as the proxy
+  and every request as `http`; one with no secret would believe the tenant header from whoever
+  reached the port; one with no certificate would keep its key ring in clear, and a copy of the
+  ring opens and forges everything the host seals.
 - Forwarded headers, when `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is on: believed only from the
   proxies in `Security:TrustedProxies`. The variable also turns on the framework's own
   middleware, whose defaults believe every peer; `AddBaseWebApi` post-configures the
@@ -439,8 +441,8 @@ The product is read from the context type (`OpticalDbContext` is Optical), so no
 its own name.
 
 - **One archive is the install.** `manifest.json` (product, database, Postgres version, last
-  applied migration id, whether keys travel), `database.dump` (`pg_dump --format=custom`) and
-  `keyring/*.xml`. The key ring lives in `<content root>/data/keyring`
+  applied migration id, whether keys and their certificate travel), `database.dump`
+  (`pg_dump --format=custom`), `keyring/*.xml` and, where one is configured, `keyring.pfx`. The key ring lives in `<content root>/data/keyring`
   (`PersistKeysToFileSystem`, wired in `AddBaseWebApi`) rather than the framework default,
   which is machine-dependent and could not travel — without it every sealed secret in a
   restored install is unreadable. That folder is git-ignored. The application name is the
@@ -449,6 +451,17 @@ its own name.
   purpose chain, so changing it — an assembly rename included — leaves everything sealed under
   the previous one unreadable, archives and their dumps with it. Each install keeps its own
   keys; what installs of a product share on a box is the name, not the ring.
+- **The ring is encrypted at rest with the environment's certificate.** `Security:KeyRingCertificate`
+  names a password-less PKCS#12 file, kept outside the content root, and `AddBaseWebApi` hands
+  it to both `ProtectKeysWithCertificate` and `UnprotectKeysWithAnyCertificate` — on Linux the
+  decryptor otherwise looks the certificate up in a store a file-loaded one is not in, and the
+  host could not read its own keys. A ring copied to another environment, which holds another
+  certificate, opens nothing. A key written before the certificate sits in clear and keeps
+  opening what it sealed: nothing re-encrypts or revokes it. The archive carries the
+  certificate as `keyring.pfx`, sealed whenever the keys are, so losing the environment's copy
+  does not lose the ring; restore writes it to the target's own `Security:KeyRingCertificate`
+  and refuses an install that names none. Such an archive is format 3, so a build that would
+  leave the certificate behind refuses it.
 - **The archive is created `0600` and can be sealed.** `--encrypt` encrypts the dump and keys
   under an operator passphrase (`NSAIL_BACKUP_PASSPHRASE` or a prompt, never an argument); the
   manifest records `Encrypted`, and an unencrypted archive says so. Archives from before this

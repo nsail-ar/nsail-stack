@@ -63,6 +63,10 @@ string. What the verbs use:
 - **Key ring:** `<content root>/data/keyring` (`KeyRing.Home`). `AddBaseWebApi` persists the
   DataProtection keys there, so they travel in the archive; without them every sealed secret in a
   restored install is unreadable.
+- **Key-ring certificate:** the file `Security:KeyRingCertificate` names (absolute or relative to
+  the content root). `backup` carries it as `keyring.pfx`, sealed with the keys under `--encrypt`,
+  and refuses when the setting names no file. `restore` writes the archive's to the target's own
+  setting, left alone when it holds the same bytes, and refuses an install that names none.
 - **Role:** the dump needs a role that is a superuser or has `BYPASSRLS` when tenant tables force
   row-level security; `backup` checks first and refuses by name. A cell with `RequireRowSecurity` sets
   `Backup:ConnectionString` to one. Restore always uses the `DbContext`'s connection.
@@ -80,12 +84,12 @@ string. What the verbs use:
 | `130` | Cancelled; the child tool was killed |
 
 The archive holds `manifest.json` (`BackupManifest`: archive version, product, database, PostgreSQL
-version, last applied migration, time, whether keys travel, whether and how it is encrypted), `database.dump` and `keyring/*.xml`.
+version, last applied migration, time, whether keys and their certificate travel, whether and how it is encrypted), `database.dump`, `keyring/*.xml` and, where the install has one, `keyring.pfx`. An archive carrying the certificate is format 3, so a build that would leave it behind refuses it.
 
 - **Restore refuses before it writes**, via `RestorePlan.For`: an archive format newer than this
-  build, a different product, a schema this build has no migration for, or a different PostgreSQL
-  major version.
-- **It then prints what it will overwrite** (database and key ring) and stops unless
+  build, a different product, a schema this build has no migration for, a different PostgreSQL
+  major version, or a certificate carried into an install that names no `Security:KeyRingCertificate`.
+- **It then prints what it will overwrite** (database, key ring and certificate) and stops unless
   `--confirm RESTORE` is passed; at a terminal the word is typed a second time.
 - **Restore is replace, not merge:** the `public` schema is dropped and rebuilt from the dump in one
   transaction (a dump that fails leaves the database as it was), and the key ring's keys are
