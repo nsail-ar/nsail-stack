@@ -41,12 +41,13 @@ public sealed class JobLimitTests : IDisposable
     readonly Lifetime _lifetime = new();
     readonly HarnessLoop _loop;
     readonly JobContext _context;
+    readonly Workspace _workspace;
 
     public JobLimitTests()
     {
         _history = new JobHistory(Path.Combine(_root, "history"));
-        var options = new HarnessOptions { Machine = "box", Repositories = [new RepositoryOptions { Name = "acme/app" }, new RepositoryOptions { Name = "acme/framework", Label = "area:stack", Gated = true }] };
-        var workspace = new Workspace(Path.Combine(_root, "ws"), "https://example.com/acme/app.git", null, 1, "Gru", "gru@example.com");
+        var options = new HarnessOptions { Machine = "box", WorkRoot = Path.Combine(_root, "work"), Repositories = [new RepositoryOptions { Name = "acme/app" }, new RepositoryOptions { Name = "acme/framework", Label = "area:stack", Gated = true }] };
+        var workspace = _workspace = new Workspace(Path.Combine(_root, "ws"), "https://example.com/acme/app.git", null, 1, "Gru", "gru@example.com");
         var repo = new DevJobRunTests.FileRepository("unused");
         var jobs = _context = new JobContext(_board, new RepositorySet([(repo, options.Repositories[0]), (new Framework(), options.Repositories[1])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         _loop = new HarnessLoop(null!, _board, _locks, workspace,
@@ -686,6 +687,52 @@ public sealed class JobLimitTests : IDisposable
         Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
         Assert.DoesNotContain(Labels.Claimed, _board.Cards[Story].Labels);
         Assert.Equal(Stages.Ready, _board.Cards[Story].Stage);
+    }
+
+    // jobs.json's write lands on /dev/full, which refuses every write as a full disk does (ENOSPC).
+    string FullDisk()
+    {
+        var tmp = Path.Combine(_root, "history", "jobs.json.tmp");
+        File.Delete(tmp);
+        File.CreateSymbolicLink(tmp, "/dev/full");
+        return tmp;
+    }
+
+    [FactWithDevFull]
+    public async Task AWorkRootThatRefusesTheStartsWritePausesTheHarnessOnceAndSaysNothingOnTheStory()
+    {
+        FullDisk();
+        var free = _workspace.Free().Free.Count;
+
+        Assert.Null(await _loop.Start(Dev(), CancellationToken.None));
+
+        Assert.StartsWith($"{HarnessLoop.WorkRootWrite} failed: No space left on device", _loop.Paused, StringComparison.Ordinal);
+        Assert.Equal(new[] { Story }, _locks.Released);
+        Assert.Equal(free, _workspace.Free().Free.Count);
+        Assert.Empty(_history.Jobs());
+        Assert.Empty(_board.Cards[Story].Comments);
+        Assert.Equal(Stages.InProgress, _board.Cards[Story].Stage);
+        Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
+
+        FullDisk();
+        await _loop.LiftSharedPause();
+        Assert.NotNull(_loop.Paused);
+
+        File.Delete(Path.Combine(_root, "history", "jobs.json.tmp"));
+        await _loop.LiftSharedPause();
+        Assert.Null(_loop.Paused);
+    }
+
+    [FactWithDevFull]
+    public async Task AHandsPauseIsNotLiftedByTheWorkRootTakingWritesAgain()
+    {
+        _loop.Pause("a hand");
+        FullDisk();
+        await _loop.Start(Dev(), CancellationToken.None);
+        File.Delete(Path.Combine(_root, "history", "jobs.json.tmp"));
+        await _loop.LiftSharedPause();
+
+        Assert.Equal("a hand", _loop.Paused);
     }
 
     [Fact]
