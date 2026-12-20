@@ -88,7 +88,8 @@ complaint the rule answers: a phone's title row came out three different heights
 - **A link inside a sentence is an `NsLink`** when the sentence is the screen's own (a warning's
   «cargala acá»): it wears the floor like any worded anchor, and the line it stands in grows to 44px on a coarse pointer, as any row of an action does. A guide's prose comes from markdown
   ([guide.md](guide.md)) and renders a raw `<a>`, which `.ns-markdown a` and `.ns-contract-text a` ink and underlines the
-  same way but which has no floor. The ink is the accent only in the content regions; on the
+  same way but which has no floor. The ink is the accent only in the content regions (the bare frame
+  `NsFullLayout` draws with no `Menu` among them: it holds a card on the background); on the
   band, inside an `NsAlert`'s fill and in a grid row the anchor inherits the ink it stands on and
   the underline is the whole signal, as `.ns-whisper-tap a` does.
 
