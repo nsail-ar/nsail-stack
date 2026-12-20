@@ -37,7 +37,7 @@ public class SecurityOptions
     public string? KeysDirectory { get; set; }
 
     /// <summary>The certificate the DataProtection key ring's keys are encrypted with at rest: a
-    /// PKCS#12 file with its private key and no password, absolute or relative to the content
+    /// .pfx file with its private key and no password, absolute or relative to the content
     /// root. A copy of the ring opens nothing without it, and keys written before it was set
     /// keep opening what they sealed. Outside Development a host that names none refuses to
     /// start.</summary>

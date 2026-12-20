@@ -16,7 +16,7 @@ public static class KeyRing
     public const string ArchiveFolder = "keyring/";
 
     /// <summary>The setting naming the certificate the ring's keys are encrypted with at rest: a
-    /// PKCS#12 file with its private key and no password, absolute or relative to the content
+    /// .pfx file with its private key and no password, absolute or relative to the content
     /// root.</summary>
     public const string CertificateKey = "Security:KeyRingCertificate";
 
