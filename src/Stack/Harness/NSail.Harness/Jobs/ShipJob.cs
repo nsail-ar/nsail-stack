@@ -13,7 +13,7 @@ namespace NSail.Harness.Jobs;
 // held when each of its merged PRs is: one in the default repository is in the tag's history (or
 // carried onto the release branch by a cherry-pick naming it), one in a pinned repository is in the
 // version the tag pins (RepositoryOptions.Pin), one in a repository with no pin rides any release.
-// A story with no merged PR whose analysis named the commits that already hold its work is held when
+// A story with no merged PR and no named commits is said in the log and on its thread, once. A story with no merged PR whose analysis named the commits that already hold its work is held when
 // the tag holds each of them, the same way.
 // This product's red-suite story is held when the tag holds its newest fix (RedProductOf).
 // A story wearing only another product's area waits for that product's release, and so does another
@@ -65,8 +65,18 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
             else
             {
                 var prs = await ctx.Repos.PrsOf(story.Number, "merged", ct);
-                IReadOnlyList<string> named = prs.Count > 0 ? [] : ctx.Markers.FixOf(await ctx.Board.Comments(story.Number, ct), await ctx.Repo.Login(ct))?.Shas ?? [];
-                if (prs.Count == 0 && named.Count == 0) continue;
+                IReadOnlyList<Board.StoryComment> comments = prs.Count > 0 ? [] : await ctx.Board.Comments(story.Number, ct);
+                var login = await ctx.Repo.Login(ct);
+                IReadOnlyList<string> named = prs.Count > 0 ? [] : ctx.Markers.FixOf(comments, login)?.Shas ?? [];
+                if (prs.Count == 0 && named.Count == 0)
+                {
+                    await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: no linked merged PR and no named commits, so {tag} cannot hold it");
+                    if (!comments.Any(c => ctx.Markers.Says(c, Markers.Unlinked, login)))
+                    {
+                        await ctx.Board.Comment(story.Number, $"{HarnessTexts.Fill(ctx.Texts.Unlinked, ("key", ctx.Names.Key))} {ctx.Texts.Signature}\n{Markers.Unlinked}");
+                    }
+                    continue;
+                }
                 held = true;
                 foreach (var pr in prs) held &= await Holds(pr, tag, log, dir, ct);
                 foreach (var sha in named) held &= await Holds(sha, tag, log, dir);

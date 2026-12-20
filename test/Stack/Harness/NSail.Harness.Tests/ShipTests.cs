@@ -52,7 +52,7 @@ public sealed class ShipTests : IDisposable
     // shipped in shop/v1.0.0 and went back to main inside the branch's squashed merge-back, so its
     // merge is in no later tag; the second merged on today's branch, cut from main after that, and
     // shop/v1.1.0 is cut from it. `cutBeforeFix` tags today's branch before the second fix merged.
-    async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false)
+    async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false, bool unlinked = false)
     {
         Directory.CreateDirectory(_root);
         var remote = Path.Combine(_root, "remote.git");
@@ -87,6 +87,7 @@ public sealed class ShipTests : IDisposable
         var repo = new DevJobRunTests.FileRepository(remote) { Landed = new Merge(second, at.AddHours(2)) };
         repo.Merged.Add(new PrRef(11, "app#7: fix the first red", "story/app-7", at, "acme/app", first));
         repo.Merged.Add(new PrRef(13, "app#7: fix the second red", "story/app-7", at.AddHours(2), "acme/app", second));
+        if (unlinked) repo.Merged.Clear();
         var board = new MemoryBoard();
         board.Add(7, title, stage: "Merged");
         var workspace = new Workspace(Path.Combine(_root, "ws"), remote, null, 1, "Gru", "gru@example.com");
@@ -138,5 +139,17 @@ public sealed class ShipTests : IDisposable
 
         Assert.Equal("Merged", board.Cards[7].Stage);
         Assert.DoesNotContain("app#7:", log);
+    }
+
+    [Fact]
+    public async Task AMergedStoryWithNoLinkedPrIsSaidInTheLogAndOnItsThreadOnce()
+    {
+        var (board, log) = await Walk("a story", unlinked: true);
+
+        Assert.Equal("Merged", board.Cards[7].Stage);
+        Assert.Contains("app#7: no linked merged PR and no named commits", log);
+        var said = Assert.Single(board.Cards[7].Comments);
+        Assert.Contains("`story/app-N`", said.Body);
+        Assert.Contains(Markers.Unlinked, said.Body);
     }
 }
