@@ -146,7 +146,7 @@ public sealed class StateFileTests : IDisposable
 
         Assert.Contains("No space left on device", e.Message, StringComparison.Ordinal);
         Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
-        Assert.Equal(["1"], history.Jobs().Select(j => j.Id));
+        Assert.Equal(["1", "2"], history.Jobs().Select(j => j.Id));
         Assert.Equal(["1"], new JobHistory(_root).Jobs().Select(j => j.Id));
     }
 

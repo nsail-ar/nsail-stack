@@ -645,7 +645,8 @@ the files it leaves.
   which a restart keeps. A state file that is zero-length or torn is
   moved aside as `<name>.bad-<time>` with a log line and the state starts empty; every write goes to a
   temp file moved over the original, and a write the disk refuses deletes its temp file and leaves the
-  original and what the harness holds in memory as they were. At the first board read the log names each In-Progress story no job holds.
+  original as it was, while the harness keeps in memory what it meant to write (a job's end still ends) and
+  drops a start it released. At the first board read the log names each In-Progress story no job holds.
 - **main's red** files, or comments on, the one open red-main story of its own, its report carrying every failure the
   gate found (`harness:main-red:<sha>:<set>`, packed; none when the set is empty (a run that timed out, or a red
   no failure line names) or too long for a comment, and then a PR's red is its own): titled

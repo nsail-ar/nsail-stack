@@ -1598,6 +1598,7 @@ public sealed class HarnessLoop(
         {
             log.LogError(e, "#{Story}: bookkeeping failed at the start of {Item} — released", story, item);
             _running.TryRemove(id, out _);
+            history.Forget(id);
             if (story is { } sl) await Quietly(() => locks.Release(sl, new LockHolder(o.Machine, id, item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"#{sl} lock release");
             if (CutOf(item) is { } cl) await Quietly(() => locks.Release(cl, new LockHolder(o.Machine, id, item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"{cl} lock release");
             workspace.Give(slot);
