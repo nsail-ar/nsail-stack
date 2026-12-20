@@ -281,7 +281,7 @@ public sealed class HostStopTests : IAsyncLifetime
         await ledger.Released.WaitAsync(_bound);
 
         Assert.Equal(["ended", "released"], ledger.Events);
-        Assert.False(runner.ExecuteTask!.IsFaulted);
+        Assert.Equal(TaskStatus.RanToCompletion, runner.ExecuteTask!.Status);
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
     }
 
