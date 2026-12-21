@@ -16,11 +16,16 @@ namespace NSail.Components.Tests;
 /// the read before's rows under a filter that refused them (nsail#5754).</summary>
 public sealed class NsTableSynchronousAnswerTests : BunitContext, IAsyncLifetime
 {
+    const string NoRecords = "No hay registros para mostrar";
+
     public NsTableSynchronousAnswerTests()
     {
         Services.AddMudServices(config => config.PopoverOptions.CheckForPopoverProvider = false);
         Services.AddScoped<MudBlazor.IKeyInterceptorService, NoopKeyInterceptorService>();
-        Services.AddSingleton(new StringCatalog([new FixedStrings(new Dictionary<string, string>())]));
+        Services.AddSingleton(new StringCatalog([new FixedStrings(new Dictionary<string, string>
+        {
+            ["Common.NoRecords"] = NoRecords
+        })]));
         Services.AddSingleton<LanguageProvider>();
         Services.AddSingleton<MetadataProvider>();
         Services.AddSingleton<StringManager>();
@@ -47,6 +52,7 @@ public sealed class NsTableSynchronousAnswerTests : BunitContext, IAsyncLifetime
         cut.Find("input.filter").Change("2027-02-01");
 
         cut.WaitForAssertion(() => Assert.Equal("0-0 of 0", Counter(cut)));
+        Assert.Contains(NoRecords, cut.Markup);
         Assert.DoesNotContain("December", cut.Markup);
         Assert.Equal(2, cut.Instance.Queries);
     }

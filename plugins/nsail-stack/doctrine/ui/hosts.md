@@ -744,8 +744,9 @@ are the two shapes that earn it first.
   lowers it has to be exactly the refusal that took the grid away — the rule above, that a
   replaced read's refusal reaches nobody, is what this recipe stands on
   (`NsLoadPagedListTests`).
-  **Whether the rows arrived is a browser's word**: bUnit never flushes the page's render inside
-  the grid's own query, so a converted grid looks rowless there either way
+  **Whether the rows arrived is a browser's word**: the grid lets the page's queued render land
+  before it reads `Rows`, but whether the region's read has written them by then turns on how
+  that read completes, and a unit test's mediator answers it the way no server does
   (`FittingMeasuresListReadingTests`). What a unit test can measure is the read and the question
   — one read on arrival, one on the Retry, and a re-read dispatched into the window that still
   ends holding its rows.
