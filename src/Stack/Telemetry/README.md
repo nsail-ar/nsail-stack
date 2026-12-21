@@ -96,9 +96,10 @@ session exists; `AddHttpClients` on the Wasm builder registers the sender.
   `Boundary`); `ns.js` forwards `error` and `unhandledrejection` (`Window`, `Promise`), so a
   script failure reaches the same door from a circuit host too. A `Window` or `Promise` error
   whose frames name no http(s) script URL is a script injected into the page (an automation's
-  `evaluate`), so neither `ns.js` nor the handler passes it on; one with no frames still is. A batch leaves after two seconds
-  (ten at most), is kept once on a failure and then dropped; the export's own HTTP failures are
-  never reported again.
+  `evaluate`, an extension's), so neither `ns.js` nor the handler passes it on, and `ns.js` spends
+  none of the page's allowance on it; one with no frames still is. A batch leaves after two
+  seconds (ten at most), is kept once on a failure and then dropped; the export's own HTTP
+  failures are never reported again.
 - **What travels.** The logger's category, the exception's type and its frames, the source and a
   per-page-load session id. Never the message or the template, which are free to quote what was
   typed: `LogScrubber` would cut them again at the exporter, and the browser does not send them.

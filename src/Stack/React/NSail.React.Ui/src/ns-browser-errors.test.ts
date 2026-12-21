@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+// @vitest-environment happy-dom
+/// <reference types="node" />
+
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// ns.js is the Blazor host's script (NSail.BaseServices.WebApp); this workspace is the Stack's one
+// DOM test runner, so its error reporter is proven here by loading the file into a page.
+const script = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../../../BaseServices/NSail.BaseServices.WebApp/wwwroot/ns.js"),
+  "utf8",
+);
+
+interface Posted {
+  source: string;
+  category: string;
+  type: string;
+  stack: string;
+}
+
+const driver = "TypeError: Cannot read properties of null\n"
+  + "    at eval (eval at <anonymous> (eval at evaluate (:370:30)), <anonymous>:1:35)";
+const extension = "TypeError: x is undefined\n"
+  + "    at run (chrome-extension://abcdef/content.js:10:5)\n"
+  + "    at moz-extension://1234/inject.js:2:1";
+const own = "TypeError: the typed text, never sent\n"
+  + "    at render (http://localhost:3000/_content/app.js?v=7#top:12:9)\n"
+  + "    at chrome-extension://abcdef/content.js:10:5";
+
+let added: [EventTarget, string, EventListenerOrEventListenerObject, any][] = [];
+let posts: Posted[][] = [];
+
+function load() {
+  const spies = [window, document].map((target) => {
+    const add = target.addEventListener.bind(target);
+
+    return vi.spyOn(target, "addEventListener").mockImplementation((type: string, listener: any, options?: any) => {
+      added.push([target, type, listener, options]);
+      add(type, listener, options);
+    });
+  });
+
+  new Function(script).call(window);
+  spies.forEach((spy) => spy.mockRestore());
+}
+
+function thrown(stack: string, type = "TypeError") {
+  const error = new Error("the typed text, never sent");
+
+  error.name = type;
+  error.stack = stack;
+  window.dispatchEvent(new ErrorEvent("error", { error, message: error.message }));
+}
+
+function rejected(reason: unknown) {
+  const event = new Event("unhandledrejection");
+
+  Object.assign(event, { reason });
+  window.dispatchEvent(event);
+}
+
+function sent(): Posted[] {
+  vi.advanceTimersByTime(60_000);
+  return posts.flat();
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  posts = [];
+  vi.stubGlobal("fetch", vi.fn((_: string, init: { body: string }) => {
+    posts.push(JSON.parse(init.body).errors);
+    return Promise.resolve(new Response(null, { status: 204 }));
+  }));
+  load();
+});
+
+afterEach(() => {
+  added.forEach(([target, type, listener, options]) => target.removeEventListener(type, listener, options));
+  added = [];
+  delete (window as any).nsapp;
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("ns.js's error reporter", () => {
+  it("posts nothing for an error whose every frame is a driver's or an extension's", () => {
+    thrown(driver);
+    thrown(extension);
+    rejected(Object.assign(new Error("x"), { stack: driver }));
+
+    expect(sent()).toEqual([]);
+  });
+
+  it("spends none of the page's allowance on a foreign error", () => {
+    for (let i = 0; i < 30; i++) {
+      thrown(driver);
+    }
+
+    for (let i = 0; i < 25; i++) {
+      thrown(own);
+    }
+
+    const posted = sent();
+
+    expect(posted).toHaveLength(20);
+    expect(posted.every((error) => error.stack.includes("http://localhost:3000/"))).toBe(true);
+  });
+
+  it("posts an error with one frame of the page's own, type and frames without query or message", () => {
+    thrown(own);
+
+    const posted = sent();
+
+    expect(posted).toEqual([{
+      source: "Window",
+      category: "Script",
+      type: "TypeError",
+      stack: "    at render (http://localhost:3000/_content/app.js:12:9)\n"
+        + "    at chrome-extension://abcdef/content.js:10:5",
+    }]);
+    expect(JSON.stringify(posted)).not.toContain("typed text");
+  });
+
+  it("posts a rejection with no frames at all as UnhandledRejection", () => {
+    rejected("a plain string");
+
+    expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "UnhandledRejection", stack: "" }]);
+  });
+});

@@ -300,9 +300,10 @@ second log:
   `EndpointGateTests` derives its open doors from the registered built-in policies and keeps no list.
 - **It reports the code the page loaded, not code injected into it.** A `Window` or `Promise`
   error whose frames name no http(s) script URL came from an automation's `evaluate` or an
-  extension, so `ns.js` does not send it and the handler does not log it. The rule is the
-  frames', not the tool's; the WebAssembly sources (`Log`, `Boundary`) carry .NET frames and are
-  exempt, and an error with no frames at all is still reported.
+  extension, so `ns.js` does not send it, nor spend the page's allowance on it, and the handler
+  does not log it. The rule is the frames', not the tool's; the WebAssembly sources (`Log`,
+  `Boundary`) carry .NET frames and are exempt, and an error with no frames at all is still
+  reported.
 - **Its own failure is not reported again.** The sender's HTTP categories are not exported by the
   provider, and a batch that fails is kept once and then dropped; a client that cannot reach the
   server has nowhere to say so.
