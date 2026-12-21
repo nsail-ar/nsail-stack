@@ -620,7 +620,9 @@ its required fields and leaves the fourth bare.
 A label wider than its field, floated or resting, wraps onto as many lines as it needs and never
 ends in «…» (`ns-mud.css`, the field-label rules): each line past the first pushes the input down by
 one line, a textarea included, so the value never sits under the label; the outline's border still
-spans the whole box. A label that fits keeps one line and the field its height. A wider nature
+spans the whole box. Nothing of a field reaches below its outline: the notch's hidden legend
+clips the label it lays out (`ns-mud.css`, the notch rule), so a long label at rest costs no
+height under the box and never needs `ShrinkLabel` to hide it. A label that fits keeps one line and the field its height. A wider nature
 (`NsItem Wide`) stays the first answer wherever one exists. **The field's baseline stays its
 value's line, however many lines its label takes**: the outlined label is the box's caption,
 which a table never takes its baseline from, so a row aligned on the baseline
