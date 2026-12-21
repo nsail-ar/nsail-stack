@@ -567,6 +567,19 @@ visible — are the core doc's. How the cell composes:
   glyph passed is drawn as passed: the lápiz of a row with no ficha stays. The magnifier is
   `NsAs.Filter`'s glyph; one glyph never means both "run the filter" and "open the row". A
   `Door` that carries its own `Content` (an avatar) keeps it.
+- **A row that words its acts keeps its door a glyph.** The toolbar's `Breakpoint` words the
+  verbs and never the door of a grid's action cell (`NsTd` tells the toolbar it is in one) —
+  the door as above, a page or address that wears the chevron or the glyph passed: the door is
+  the target every row holds on one x, and a word there wraps. Its name stays its accessible
+  name and its whisper. Outside that cell a worded toolbar words its door too (a header's
+  labelled outlet).
+- **The reserve is a floor; a worded row's words are the column's width.** While an act's word
+  shows, the column is as wide as the widest row's words, door and kebab, and each word reads
+  whole with no `…`; the data columns are what give way. Below the act's `Breakpoint` the word
+  folds to its glyph (a command's: a page act's bare anchor reads no `Breakpoint`, *The label,
+  and the enum that owns it*) and the column is back at the slot reserve, so a grid that words
+  its acts from `Lg` up adds no width under that. An icon-only row (`Breakpoint` unset)
+  reserves exactly what it always did. Stacked under 960px the card takes the cell whole, with no reserve.
 - **The verb that destroys never sits at the plain `gap-1` from its neighbour.** An act destroys
   when its item says `As = NsAs.Danger` or carries the Delete glyph (`item.Icon ==
   NsIcons.Delete`): every `GetAction(Delete, row, NsIcons.Delete)` already passes the house's one
