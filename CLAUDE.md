@@ -56,7 +56,8 @@ password in `PGPASSWORD`.
 `src/Stack/Sample` is the example app ([sample.md](src/Stack/Sample/docs/sample.md)).
 
 No GitHub workflow builds or reads a pull request: the Harness gates it (`harness/gate`, the build
-and tests of what it affects, the npm typecheck and tests, and the plugin's validation), Vigía
+and tests of what it affects, the npm typecheck and tests, the plugin's validation, and the
+workflow lint), Vigía
 reads it, and the Harness lands it. A pull request that changes only `.md` files builds nothing.
 The Harness also cuts the releases: every Stack project to the organization's GitHub Packages
 feed, the commit tagged `v<version>`, and the release page with every package attached

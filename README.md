@@ -272,7 +272,7 @@ The data tests need PostgreSQL as above (`PGHOST` and `PGPORT` override the host
 Read the doctrine page for the area before you change it, and change the page in the same pull
 request as the code: [CLAUDE.md](CLAUDE.md) holds the rules every change keeps, including the
 license header each source file opens with. A pull request is gated by the Harness (build,
-tests, npm typecheck and tests, the plugin's validation) and read by Vigía, and publishes
+tests, npm typecheck and tests, the plugin's validation, the workflow lint) and read by Vigía, and publishes
 nothing; a release puts every package on the organization's GitHub Packages feed as the next
 `0.1.<n>` and tags the commit, and nuget.org and npm take that version once a product has
 released on it ([publish.yml](.github/workflows/publish.yml)).
