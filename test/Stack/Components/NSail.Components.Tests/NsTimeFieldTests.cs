@@ -102,4 +102,19 @@ public sealed class NsTimeFieldTests : BunitContext, IAsyncLifetime
         Assert.Equal("mañana", cut.Find("input").GetAttribute("value"));
         Assert.Contains("Problems.UnreadableTime", cut.Markup);
     }
+
+    [Fact]
+    public async Task AnEmptiedBoxOnAValueThatCannotBeNullKeepsTheHourHeld()
+    {
+        var written = false;
+
+        var cut = Render<NsTimeField<TimeOnly>>(ps => ps
+            .Add(p => p.Value, new TimeOnly(9, 30))
+            .Add(p => p.ValueChanged, (TimeOnly _) => written = true));
+
+        await cut.InvokeAsync(() => cut.FindComponent<MudTimePicker>().Instance.TimeChanged.InvokeAsync(null));
+
+        Assert.False(written);
+        Assert.Equal(new TimeSpan(9, 30, 0), cut.FindComponent<MudTimePicker>().Instance.Time);
+    }
 }

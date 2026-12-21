@@ -10,6 +10,7 @@ public partial class NsTimeField<TValue>
     bool _hasPending;
     TimeSpan? _pending;
     TimeSpan? _displaced;
+    bool _restoring;
 
     // One instance for the field's whole life: it holds the text it refused, and the vendor
     // re-points the picker at a fresh converter as if the rules had changed.
@@ -29,7 +30,9 @@ public partial class NsTimeField<TValue>
     // The optimistic value survives until OnParametersSet sees the round trip settle, so a
     // redraw between the typed text and the value coming back down does not put the old hour
     // over what was just typed (NsDateField.MudDate).
-    TimeSpan? MudTime => _hasPending ? _pending : ConvertToTimeSpan(Value);
+    TimeSpan? MudTime => _restoring ? null
+        : _hasPending ? _pending
+        : ConvertToTimeSpan(Value);
 
     protected override string? GetErrorText()
     {
@@ -44,6 +47,18 @@ public partial class NsTimeField<TValue>
     string? Refusal()
     {
         return TimeText.Refusal(_text.Refused, Strings);
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        base.OnAfterRender(firstRender);
+
+        if (_restoring)
+        {
+            _restoring = false;
+
+            StateHasChanged();
+        }
     }
 
     protected override void OnParametersSet()
@@ -80,6 +95,15 @@ public partial class NsTimeField<TValue>
             }
 
             TakePending(null);
+        }
+        else if (value is null && default(TValue) is not null)
+        {
+            // A value that cannot be null holds an hour always: the one held stands and the box
+            // takes it back, since midnight would be an hour nobody entered. The vendor repaints
+            // only when Time changes, so it is handed null for one render and the held hour on
+            // the next.
+            _hasPending = false;
+            _restoring = true;
         }
         else
         {
