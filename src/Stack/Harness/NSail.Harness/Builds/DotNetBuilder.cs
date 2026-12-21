@@ -19,6 +19,9 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 {
     const string DotnetCli = "dotnet";
     const string NpmCli = "npm";
+    // One test longer than this is hung or starved: the slowest whole unit-test project on a loaded
+    // machine runs about twelve minutes, and the gate's clock is longer than its build plus this.
+    internal const int HangMinutes = 20;
 
     public Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, CancellationToken ct = default)
     {
@@ -346,8 +349,9 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             var testFilter = Filter(dir, TestFilterName, tests);
             string[] filter = options.TestFilter is { } f ? ["--filter", f] : [];
             // Minimal still writes every failed test and each assembly's count; a line per passed test is
-            // megabytes nobody reads.
-            result = await run.Dotnet(["test", testFilter, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. filter]);
+            // megabytes nobody reads. A test that runs past HangMinutes is cut and named (blame), so a hung
+            // or starved test is a red that says which, not the gate's whole clock spent in silence.
+            result = await run.Dotnet(["test", testFilter, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--blame-hang-timeout", $"{HangMinutes}m", "--blame-hang-dump-type", "none", .. filter]);
             if (result.ExitCode != 0) return result;
         }
 
