@@ -65,7 +65,7 @@ public sealed class HarnessTexts
     public string ElsewhereInto { get; set; } = "Built first in its other repositories: {parts}. The story waits `blocked` for them and is analyzed again against the tree that holds them.";
     public string ElsewhereTwice { get; set; } = "This story already sent its parts to other repositories: an analysis of it ends `ready`, `ruling` or `done` against the tree that holds them. Sent again.";
 
-    public string Unlinked { get; set; } = "A release walked this Merged story and found no merged PR of it to link: a PR links by a title that opens with `{key}#N:` or by a branch named `story/{key}-N`. Until one does, no release moves it to Released; a hand can move it.";
+    public string Unlinked { get; set; } = "A release walked this Merged story and found no merged PR of it to link: a PR links by a title that opens with `{key}#N:` or by a branch named {branches}. Until one does, no release moves it to Released; a hand can move it.";
 
     public string NoWalk { get; set; } = "Not walked: the analysis marked it `no-walk` (nothing of it shows on a screen), so the gate and its tests are its proof. Closed with its release.";
 

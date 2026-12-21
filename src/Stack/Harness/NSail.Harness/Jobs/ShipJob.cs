@@ -13,8 +13,9 @@ namespace NSail.Harness.Jobs;
 // held when each of its merged PRs is: one in the default repository is in the tag's history (or
 // carried onto the release branch by a cherry-pick naming it), one in a pinned repository is in the
 // version the tag pins (RepositoryOptions.Pin), one in a repository with no pin rides any release.
-// A story with no merged PR and no named commits is said in the log and on its thread, once. A story with no merged PR whose analysis named the commits that already hold its work is held when
-// the tag holds each of them, the same way.
+// A story with no merged PR whose analysis named the commits that already hold its work is held when
+// the tag holds each of them, the same way. One with neither is said in the log and on its thread,
+// once: what links a PR, and that a hand can move it.
 // This product's red-suite story is held when the tag holds its newest fix (RedProductOf).
 // A story wearing only another product's area waits for that product's release, and so does another
 // product's red-suite story, which holds that product's andon until its own cut ships. The version is
@@ -73,7 +74,8 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
                     await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: no linked merged PR and no named commits, so {tag} cannot hold it");
                     if (!comments.Any(c => ctx.Markers.Says(c, Markers.Unlinked, login)))
                     {
-                        await ctx.Board.Comment(story.Number, $"{HarnessTexts.Fill(ctx.Texts.Unlinked, ("key", ctx.Names.Key))} {ctx.Texts.Signature}\n{Markers.Unlinked}");
+                        var branches = string.Join(" or ", ctx.Options.Repositories.Select(r => r.BranchPrefix).Distinct().Select(b => $"`{b}/{ctx.Names.Key}-N`"));
+                        await ctx.Board.Comment(story.Number, $"{HarnessTexts.Fill(ctx.Texts.Unlinked, ("key", ctx.Names.Key), ("branches", branches))} {ctx.Texts.Signature}\n{Markers.Unlinked}");
                     }
                     continue;
                 }
