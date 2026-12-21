@@ -31,18 +31,21 @@ const own = "TypeError: the typed text, never sent\n"
   + "    at render (http://localhost:3000/_content/app.js?v=7#top:12:9)\n"
   + "    at chrome-extension://abcdef/content.js:10:5";
 
-let added: [string, EventListenerOrEventListenerObject][] = [];
+let added: [EventTarget, string, EventListenerOrEventListenerObject, any][] = [];
 let posts: Posted[][] = [];
 
 function load() {
-  const add = window.addEventListener.bind(window);
+  const spies = [window, document].map((target) => {
+    const add = target.addEventListener.bind(target);
 
-  vi.spyOn(window, "addEventListener").mockImplementation((type: string, listener: any, options?: any) => {
-    added.push([type, listener]);
-    add(type, listener, options);
+    return vi.spyOn(target, "addEventListener").mockImplementation((type: string, listener: any, options?: any) => {
+      added.push([target, type, listener, options]);
+      add(type, listener, options);
+    });
   });
+
   new Function(script).call(window);
-  vi.mocked(window.addEventListener).mockRestore();
+  spies.forEach((spy) => spy.mockRestore());
 }
 
 function thrown(stack: string, type = "TypeError") {
@@ -76,7 +79,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  added.forEach(([type, listener]) => window.removeEventListener(type, listener));
+  added.forEach(([target, type, listener, options]) => target.removeEventListener(type, listener, options));
   added = [];
   delete (window as any).nsapp;
   vi.unstubAllGlobals();

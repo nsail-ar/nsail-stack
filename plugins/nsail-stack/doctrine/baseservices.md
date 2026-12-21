@@ -287,8 +287,13 @@ re-logs each error under category `Browser.{category}`, so it leaves through `Lo
 line. The WebAssembly side is wired by `AddHttpClients` with no line of the product's: an
 `ILoggerProvider` at Error and above, an `IErrorBoundaryLogger`, and one batching queue, in
 `NSail.BaseServices.Wasm`; the circuit host's pages report through `ns.js`'s `error` and
-`unhandledrejection` listeners to the same door. Three rules keep it a telemetry door and not a
+`unhandledrejection` listeners to the same door. Four rules keep it a telemetry door and not a
 second log:
+
+- **The page files only its own errors.** `ns.js` drops, before it spends the page's allowance,
+  an error whose every frame has no source address or names a browser extension — a script a
+  browser driver evaluated into the page, or an extension's — because nobody in the product can
+  fix it. One frame of the page's own keeps it, and an error with no frames at all is still sent.
 
 - **The browser sends the type and the frames, never the message or the template.** A message
   quotes what the person typed; the exception's type is carried through `IRemoteException` so the
