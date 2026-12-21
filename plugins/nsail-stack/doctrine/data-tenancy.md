@@ -790,6 +790,9 @@ reads nothing and cannot write at all.
   never runs again in the life of the process.
 - **A tenant that fails costs its own pass.** The catch is per pass, not per tick; the log line
   names the tenant and the sweep continues with the next one.
+- **A stopped host enters no tenant left.** The token is asked before each pass, because a pass
+  that ends as the host stops returns normally and the sweep would otherwise enter the next
+  tenant and run it on a token already cancelled.
 - **A host that is gone fails no tenant.** A host disposed before its stop completed marks its
   provider disposed before it cancels the runner's token, so the next pass's scope is refused:
   the runner reads that as the stop and ends the loop, and the tenants left on the roster are

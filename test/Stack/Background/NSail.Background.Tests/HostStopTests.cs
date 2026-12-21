@@ -323,8 +323,12 @@ public sealed class HostStopTests : IAsyncLifetime
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
     }
 
-    [Fact]
-    public async Task A_host_that_stops_and_disposes_its_services_mid_sweep_enters_no_tenant_left()
+    // Stopped alone, the tenants left would run on a cancelled token; stopped and disposed, their
+    // scope would be refused.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_host_that_stops_mid_sweep_enters_no_tenant_left(bool disposes)
     {
         var logs = new LogRecorder();
         var swept = new Swept();
@@ -350,7 +354,11 @@ public sealed class HostStopTests : IAsyncLifetime
         shutdown.Now = () =>
         {
             stopped.SetResult(runner.StopAsync(CancellationToken.None));
-            provider.Dispose();
+
+            if (disposes)
+            {
+                provider.Dispose();
+            }
         };
 
         await runner.StartAsync(CancellationToken.None);
@@ -361,8 +369,10 @@ public sealed class HostStopTests : IAsyncLifetime
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
     }
 
-    [Fact]
-    public async Task Deferred_work_queued_behind_a_host_that_stops_and_disposes_its_services_does_not_run()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deferred_work_queued_behind_a_host_that_stops_does_not_run(bool disposes)
     {
         var logs = new LogRecorder();
         var ran = new Swept();
@@ -377,7 +387,11 @@ public sealed class HostStopTests : IAsyncLifetime
         shutdown.Now = () =>
         {
             stopped.SetResult(runner.StopAsync(CancellationToken.None));
-            provider.Dispose();
+
+            if (disposes)
+            {
+                provider.Dispose();
+            }
         };
 
         foreach (var name in new[] { "first", "second", "third" })

@@ -216,8 +216,8 @@ sealed class BackgroundJobRunner : BackgroundService
     // the pass it would have run next tick is the one it runs now. Counted and logged once, by
     // the attempt that ends it.
     //
-    // A stopped host gets no further pass: the host disposes its services under a sweep that
-    // outlives the stop, and a scope asked of them throws.
+    // A stopped host gets no further pass: a pass that ends as the host stops returns normally,
+    // and the next tenant would be entered and run on a token already cancelled.
     async Task<bool> Run(Type jobType, Tenant? tenant, CancellationToken stoppingToken)
     {
         for (var attempt = 1; ; attempt++)

@@ -62,9 +62,8 @@ sealed class DeferredWorkRunner : BackgroundService
         {
             await foreach (var item in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
-                // The reader hands out what is already queued without asking the token, and the
-                // host disposes its services under a queue that outlives the stop: a scope asked
-                // of them throws.
+                // The reader hands out what is already queued without asking the token: an item
+                // behind a stopped host would run on a budget already cancelled.
                 stoppingToken.ThrowIfCancellationRequested();
 
                 await Run(item, stoppingToken).ConfigureAwait(false);
