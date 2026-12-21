@@ -36,4 +36,18 @@ public class GitHubStageTests
         Assert.Equal("-", GitHubBoard.StageIn(Node(InProject1NoStatus), 1));
         Assert.Equal("-", GitHubBoard.StageIn(Node(""), 1));
     }
+
+    // An item the token cannot read comes back null, or with no project: it is not the board's.
+    const string Unreadable = """null""";
+    const string NoProject = """{"id":"i9","project":null,"fieldValueByName":null}""";
+    const string InProject1Ready = """{"id":"i1","project":{"number":1},"fieldValueByName":{"name":"Ready"}}""";
+
+    [Fact]
+    public void AnItemNobodyCanReadIsNotTheBoards()
+    {
+        Assert.Equal("Ready", GitHubBoard.StageIn(Node(Unreadable + "," + NoProject + "," + InProject1Ready), 1));
+        Assert.Equal("-", GitHubBoard.StageIn(Node(Unreadable + "," + NoProject), 1));
+        Assert.Equal("-", GitHubBoard.StageIn(JsonDocument.Parse("""{"projectItems":null}""").RootElement, 1));
+        Assert.Equal("-", GitHubBoard.StageIn(JsonDocument.Parse("""{"projectItems":{"nodes":null}}""").RootElement, 1));
+    }
 }
