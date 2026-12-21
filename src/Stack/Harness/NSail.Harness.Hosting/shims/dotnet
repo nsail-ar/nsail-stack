@@ -45,12 +45,19 @@ take() {
   local asked waited ticker
   asked=$(date +%s)
   # The request answers only when the turn is granted, so a ticker says meanwhile that the run is
-  # queued, not hung: after HARNESS_QUEUE_FIRST seconds, then every HARNESS_QUEUE_EVERY.
+  # queued, not hung: after HARNESS_QUEUE_FIRST seconds, then every HARNESS_QUEUE_EVERY. It ends with
+  # the shim, however the shim ends. The jobs read is open, so it can say how many wait for a turn.
   (
-    sleep "${HARNESS_QUEUE_FIRST:-5}"
-    while :; do
-      echo "harness: waiting for a build turn ($(( $(date +%s) - asked ))s so far) — queued behind other builds, not hung; still waiting" >&2
-      sleep "${HARNESS_QUEUE_EVERY:-180}"
+    parent=$$
+    nap=""
+    trap '[ -z "$nap" ] || kill "$nap" 2>/dev/null; exit 0' TERM
+    sleep "${HARNESS_QUEUE_FIRST:-5}" & nap=$!; wait "$nap"
+    while kill -0 "$parent" 2>/dev/null; do
+      line="harness: waiting for a build turn ($(( $(date +%s) - asked ))s so far) — queued, not hung"
+      count="$(curl -fsS --max-time 5 "$HARNESS_URL/api/harness/jobs?recent=0" 2>/dev/null | grep -o '"[Ww]aiting":[0-9]*}' | head -1 | tr -dc '0-9')"
+      [ -z "$count" ] || line="$line; $count waiting for a turn"
+      echo "$line; still waiting" >&2
+      sleep "${HARNESS_QUEUE_EVERY:-180}" & nap=$!; wait "$nap"
     done
   ) &
   ticker=$!

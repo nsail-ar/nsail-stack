@@ -154,14 +154,7 @@ public sealed class ShimTests : IDisposable
         Leases.Release(held[0].Id);
         Assert.Equal(0, await run);
         Assert.Contains("not hung", _stderr.ToString());
-    }
-
-    int Count(string text)
-    {
-        lock (_gate)
-        {
-            return _stderr.ToString().Split(text).Length - 1;
-        }
+        Assert.Matches(@"\d+ waiting for a turn", _stderr.ToString());
     }
 
     [FactOn("unix")]
@@ -201,6 +194,14 @@ public sealed class ShimTests : IDisposable
         return p.ExitCode;
     }
 
+    int Count(string text)
+    {
+        lock (_gate)
+        {
+            return _stderr.ToString().Split(text).Length - 1;
+        }
+    }
+
     // The shim's calls and the fake dotnet's lines, in the order they happened.
     List<string> Said()
     {
@@ -235,7 +236,13 @@ public sealed class ShimTests : IDisposable
             }
             _ = Task.Run(async () =>
             {
-                if (c.Request.HttpMethod == "POST")
+                if (c.Request.Url!.AbsolutePath.EndsWith("/jobs", StringComparison.Ordinal))
+                {
+                    var body = System.Text.Encoding.UTF8.GetBytes($"{{\"running\":[],\"builds\":{{\"limit\":3,\"held\":[{{\"id\":\"x\"}}],\"waiting\":{Leases.Waiting}}},\"recent\":[]}}");
+                    c.Response.ContentType = "application/json";
+                    await c.Response.OutputStream.WriteAsync(body);
+                }
+                else if (c.Request.HttpMethod == "POST")
                 {
                     var lease = await Leases.Acquire("dev-1", 9, _stop.Token);
                     Say("take");
