@@ -48,19 +48,36 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
 
     internal static string? StatusIn(JsonElement n, int project)
     {
-        if (n.TryGetProperty("projectItems", out var items))
+        foreach (var item in ItemsOn(n, project))
         {
-            foreach (var item in items.GetProperty("nodes").EnumerateArray())
+            if (item.TryGetProperty("fieldValueByName", out var value) && value.ValueKind == JsonValueKind.Object
+                && value.TryGetProperty("name", out var name) && name.GetString() is { Length: > 0 } status)
             {
-                if (item.GetProperty("project").GetProperty("number").GetInt32() != project) continue;
-                if (item.GetProperty("fieldValueByName") is { ValueKind: JsonValueKind.Object } value
-                    && value.TryGetProperty("name", out var name) && name.GetString() is { Length: > 0 } status)
-                {
-                    return status;
-                }
+                return status;
             }
         }
         return null;
+    }
+
+    // The issue's items on the project. One the token cannot read comes back null or with no project:
+    // it is not the board's, whose project the harness always reads.
+    static IEnumerable<JsonElement> ItemsOn(JsonElement n, int project)
+    {
+        if (!n.TryGetProperty("projectItems", out var items) || items.ValueKind != JsonValueKind.Object
+            || !items.TryGetProperty("nodes", out var nodes) || nodes.ValueKind != JsonValueKind.Array)
+        {
+            yield break;
+        }
+        foreach (var item in nodes.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Object
+                && item.TryGetProperty("project", out var p) && p.ValueKind == JsonValueKind.Object
+                && p.TryGetProperty("number", out var number) && number.ValueKind == JsonValueKind.Number
+                && number.GetInt32() == project)
+            {
+                yield return item;
+            }
+        }
     }
 
     string Owner => repo.Split('/')[0];
@@ -124,13 +141,9 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
     internal static DateTimeOffset? TouchedIn(JsonElement n, int project)
     {
         var at = Time(n);
-        if (n.TryGetProperty("projectItems", out var items))
+        foreach (var item in ItemsOn(n, project))
         {
-            foreach (var item in items.GetProperty("nodes").EnumerateArray())
-            {
-                if (item.GetProperty("project").GetProperty("number").GetInt32() != project) continue;
-                if (Time(item) is { } moved && (at is null || moved > at)) at = moved;
-            }
+            if (Time(item) is { } moved && (at is null || moved > at)) at = moved;
         }
         return at;
 
@@ -186,8 +199,7 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
     async Task<(JsonElement Issue, string? Item)> ItemOf(int story, int project, CancellationToken ct)
     {
         var issue = (await gh.GraphQl(IssueStageQuery, new { o = Owner, n = RepoName, i = story, sf = options.StatusField }, ct)).GetProperty("repository").GetProperty("issue");
-        var item = issue.GetProperty("projectItems").GetProperty("nodes").EnumerateArray()
-            .Where(i => i.GetProperty("project").GetProperty("number").GetInt32() == project)
+        var item = ItemsOn(issue, project)
             .Select(i => i.GetProperty("id").GetString())
             .FirstOrDefault();
         return (issue, item);

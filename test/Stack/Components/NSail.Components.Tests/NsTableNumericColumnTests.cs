@@ -95,6 +95,8 @@ public sealed class NsTableNumericColumnTests : BunitContext, IAsyncLifetime
     {
         var cut = Render<FooterRowTableHost>();
 
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
+
         var row = cut.FindAll("tbody tr")[0].QuerySelectorAll("td");
 
         Assert.DoesNotContain("ns-col-numeric", row[0].ClassList); // Name: text
@@ -107,6 +109,8 @@ public sealed class NsTableNumericColumnTests : BunitContext, IAsyncLifetime
     public void TheActionCellIsNeverNumeric()
     {
         var cut = Render<FooterRowTableHost>(parameters => parameters.Add(p => p.Editable, true));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
 
         var action = cut.FindAll("tbody tr")[0].QuerySelectorAll("td")[^1];
 

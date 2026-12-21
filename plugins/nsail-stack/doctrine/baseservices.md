@@ -287,7 +287,7 @@ re-logs each error under category `Browser.{category}`, so it leaves through `Lo
 line. The WebAssembly side is wired by `AddHttpClients` with no line of the product's: an
 `ILoggerProvider` at Error and above, an `IErrorBoundaryLogger`, and one batching queue, in
 `NSail.BaseServices.Wasm`; the circuit host's pages report through `ns.js`'s `error` and
-`unhandledrejection` listeners to the same door. Three rules keep it a telemetry door and not a
+`unhandledrejection` listeners to the same door. Four rules keep it a telemetry door and not a
 second log:
 
 - **The browser sends the type and the frames, never the message or the template.** A message
@@ -298,6 +298,11 @@ second log:
   message is admitted by an audience-less built-in policy registered by `AddTelemetry`, and is
   `[Throttled]` per address plus a per-session budget in the handler (`BrowserErrorBudget`).
   `EndpointGateTests` derives its open doors from the registered built-in policies and keeps no list.
+- **It reports the code the page loaded, not code injected into it.** A `Window` or `Promise`
+  error whose frames name no http(s) script URL came from an automation's `evaluate` or an
+  extension, so `ns.js` does not send it and the handler does not log it. The rule is the
+  frames', not the tool's; the WebAssembly sources (`Log`, `Boundary`) carry .NET frames and are
+  exempt, and an error with no frames at all is still reported.
 - **Its own failure is not reported again.** The sender's HTTP categories are not exported by the
   provider, and a batch that fails is kept once and then dropped; a client that cannot reach the
   server has nowhere to say so.

@@ -167,6 +167,8 @@ public sealed class NsTableScrollTests : BunitContext, IAsyncLifetime
 
         var cut = Render<ScrollTableHost>(parameters => parameters.Add(p => p.Mode, NsTableMode.Auto));
 
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
+
         // Auto's branch is the device seam's answer, never the window's: off a phone the pager
         // is drawn with its rows, and nothing was measured to get there.
         Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-pagination"));

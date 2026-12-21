@@ -325,6 +325,8 @@ public sealed class TableExportHeaderTests : BunitContext, IAsyncLifetime
 
         var cut = Render<ExportHeaderHost>(p => p.Add(x => x.Surface, surface));
 
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
+
         var table = cut.FindComponent<NsTable<ExportRowModel>>();
         var drawn = table.RenderCount;
 

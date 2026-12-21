@@ -15,7 +15,7 @@ namespace NSail.Components.Tests;
 /// accent — what this file pins is that these four vendor rules actually read it).
 ///
 /// Each of the four reads one of two tokens, by region: --ns-accent-ink inside the content
-/// regions (.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer), where AccentInk is
+/// regions (.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer, .ns-bare-frame), where AccentInk is
 /// leaned against the content's fixed surfaces, and --ns-accent-on-chrome instead inside
 /// .mud-appbar/.ns-nav-drawer, where the band is a free pick of its own luminance and a dark
 /// accent on a dark chrome can read under 2:1 against AccentInk there (ui/branding.md, "On the
@@ -108,7 +108,7 @@ public sealed class LightInkRoutingTests
     public void TheRingsContentBucketNamesTheAsideAndNeitherChromeClass()
     {
         Assert.Contains(
-            ":is(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer)\n"
+            ":is(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer, .ns-bare-frame)\n"
                 + ":is(a, button, [role=\"button\"], [role=\"tab\"], [role=\"menuitem\"], [role=\"option\"], summary, "
                 + "[tabindex]:not([tabindex=\"-1\"])):focus-visible {\n"
                 + "    outline: 2px solid var(--ns-accent-ink",

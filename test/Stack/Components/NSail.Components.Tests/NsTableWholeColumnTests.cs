@@ -42,6 +42,8 @@ public sealed class NsTableWholeColumnTests : BunitContext, IAsyncLifetime
     {
         var cut = Render<WholeColumnTableHost>();
 
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
+
         Assert.DoesNotContain("ns-col-whole", cut.FindAll("thead tr th")[0].ClassList);
         Assert.Contains("ns-col-whole", cut.FindAll("tbody tr")[0].QuerySelectorAll("td")[0].ClassList);
     }
@@ -51,6 +53,8 @@ public sealed class NsTableWholeColumnTests : BunitContext, IAsyncLifetime
     {
         var cut = Render<WholeColumnTableHost>();
 
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
+
         Assert.Contains("ns-col-whole", cut.FindAll("tbody tr")[0].QuerySelectorAll("td")[2].ClassList);
     }
 
@@ -58,6 +62,8 @@ public sealed class NsTableWholeColumnTests : BunitContext, IAsyncLifetime
     public void AnotherColumnIsLeftToWrap()
     {
         var cut = Render<WholeColumnTableHost>();
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
 
         Assert.DoesNotContain("ns-col-whole", cut.FindAll("tbody tr")[0].QuerySelectorAll("td")[1].ClassList);
     }
