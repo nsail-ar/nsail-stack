@@ -57,6 +57,30 @@ public sealed class RestorePlanTests
     }
 
     [Fact]
+    public void AnArchiveCarryingTheRingsCertificateIsRefusedByAnInstallThatNamesNoneToWriteItTo()
+    {
+        var failure = Assert.Throws<BackupFailure>(() => RestorePlan.For(
+            Install(),
+            Manifest() with { HasKeyRingCertificate = true },
+            "16.10",
+            KnownSchemas));
+
+        Assert.Contains(KeyRing.CertificateKey, failure.Message);
+    }
+
+    [Fact]
+    public void TheStatementNamesTheCertificateItWillOverwrite()
+    {
+        var statement = RestorePlan.For(
+            Install() with { KeyRingCertificatePath = "/srv/optical/vault/keyring.pfx" },
+            Manifest() with { HasKeyRingCertificate = true },
+            "16.10",
+            KnownSchemas).Statement();
+
+        Assert.Contains("/srv/optical/vault/keyring.pfx", statement);
+    }
+
+    [Fact]
     public void AnArchiveInAFormatThisBuildDoesNotReadIsRefused()
     {
         var failure = Assert.Throws<BackupFailure>(() => RestorePlan.For(

@@ -40,6 +40,11 @@ public sealed record RestorePlan
                 $"This archive was taken at schema '{manifest.SchemaVersion}', which this build does not know. It is a newer schema than the code being restored into. Restore with the version that wrote it.");
         }
 
+        if (manifest.HasKeyRingCertificate && target.KeyRingCertificatePath is null)
+        {
+            throw new BackupFailure(InstallArchive.CertificateNowhere);
+        }
+
         var archiveMajor = Postgres.MajorVersion(manifest.PostgresVersion);
         var targetMajor = Postgres.MajorVersion(targetPostgresVersion);
 
@@ -74,14 +79,24 @@ public sealed record RestorePlan
             $"  PostgreSQL   {Manifest.PostgresVersion} (this install: {TargetPostgresVersion})",
             $"  Encryption   {(Manifest.Encrypted ? "sealed with a passphrase" : "NONE — this archive is not encrypted")}",
             $"  Key ring     {(Manifest.HasKeyRing ? "carried by the archive" : "NOT in this archive — sealed secrets will stay unreadable")}",
+            $"  Certificate  {(Manifest.HasKeyRingCertificate ? "carried by the archive" : "none — the keys are not encrypted at rest")}",
             "",
             "WILL BE OVERWRITTEN:",
             $"  Database     {target.Database} on {target.Host}:{target.Port}",
-            $"  Key ring     {Target.KeyRingPath}",
+            $"  Key ring     {Target.KeyRingPath}"
+        };
+
+        if (Manifest.HasKeyRingCertificate)
+        {
+            lines.Add($"  Certificate  {Target.KeyRingCertificatePath}");
+        }
+
+        lines.AddRange(
+        [
             "",
             "Every row and every key currently in the target is dropped and rebuilt from the archive.",
             "A restore that fails changes nothing: the database rolls back, and the key ring is swapped only once it restored."
-        };
+        ]);
 
         return string.Join(Environment.NewLine, lines);
     }

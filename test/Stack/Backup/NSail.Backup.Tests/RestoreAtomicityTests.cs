@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using NSail.Data;
 
@@ -312,6 +316,139 @@ public sealed class RestoreAtomicityTests : IAsyncLifetime
         {
             ring.Delete(recursive: true);
         }
+    }
+
+    // The other machine holds neither the keys nor the certificate: both come from the archive,
+    // and what the first install sealed opens there.
+    [Fact]
+    public async Task AnArchiveCarriesTheRingsCertificateSealedAndARestoreElsewhereOpensWhatItSealed()
+    {
+        var source = Directory.CreateTempSubdirectory("nsail-install");
+        var target = Directory.CreateTempSubdirectory("nsail-install");
+
+        try
+        {
+            var ring = source.CreateSubdirectory("keyring");
+            var certificate = Path.Combine(source.FullName, "keyring.pfx");
+
+            WriteCertificate(certificate);
+
+            var sealedSecret = Protector(ring, certificate).Protect("storage credential");
+
+            await using var archive = new MemoryStream();
+
+            var manifest = await InstallArchive.Create(Descriptor(ring) with { KeyRingCertificatePath = certificate }, archive, "right passphrase");
+
+            Assert.True(manifest.HasKeyRingCertificate);
+            Assert.Equal(BackupManifest.CertificateArchiveVersion, manifest.ArchiveVersion);
+
+            using (var zip = new System.IO.Compression.ZipArchive(archive, System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true))
+            {
+                await using var carried = zip.GetEntry(KeyRing.CertificateEntry)!.Open();
+                await using var bytes = new MemoryStream();
+
+                await carried.CopyToAsync(bytes);
+
+                var clear = await File.ReadAllBytesAsync(certificate);
+
+                Assert.True(bytes.ToArray().AsSpan().IndexOf(clear.AsSpan(0, 64)) < 0);
+            }
+
+            var restoredRing = target.CreateSubdirectory("keyring");
+            var restoredCertificate = Path.Combine(target.FullName, "vault", "keyring.pfx");
+
+            archive.Position = 0;
+
+            await InstallArchive.Restore(Descriptor(restoredRing) with { KeyRingCertificatePath = restoredCertificate }, archive, "right passphrase");
+
+            Assert.Equal("storage credential", Protector(restoredRing, restoredCertificate).Unprotect(sealedSecret));
+        }
+        finally
+        {
+            source.Delete(recursive: true);
+            target.Delete(recursive: true);
+        }
+    }
+
+    // A file where the setting's folder should be blocks the write even for root and on any OS;
+    // a setting that names a folder is a secret mounted as a directory.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACertificateTheRestoreCannotWriteRefusesBeforeTheDatabaseIsTouched(bool namesAFolder)
+    {
+        var install = Directory.CreateTempSubdirectory("nsail-install");
+
+        try
+        {
+            var ring = install.CreateSubdirectory("keyring");
+            var certificate = Path.Combine(install.FullName, "keyring.pfx");
+
+            WriteCertificate(certificate);
+
+            Protector(ring, certificate).Protect("storage credential");
+
+            await using var archive = new MemoryStream();
+
+            await InstallArchive.Create(Descriptor(ring) with { KeyRingCertificatePath = certificate }, archive);
+
+            var keys = ring.GetFiles("*.xml").Select(key => key.Name).Order().ToArray();
+
+            await Sql(Install, "UPDATE notes SET body = 'changed'");
+
+            var vault = Path.Combine(install.FullName, "vault");
+
+            if (namesAFolder)
+            {
+                Directory.CreateDirectory(vault);
+            }
+            else
+            {
+                await File.WriteAllTextAsync(vault, "a file where the setting expects a folder");
+            }
+
+            var target = namesAFolder ? vault : Path.Combine(vault, "keyring.pfx");
+
+            archive.Position = 0;
+
+            var refusal = await Assert.ThrowsAsync<BackupFailure>(() => InstallArchive.Restore(Descriptor(ring) with { KeyRingCertificatePath = target }, archive));
+
+            Assert.Contains(KeyRing.CertificateKey, refusal.Message, StringComparison.Ordinal);
+            Assert.Equal("changed", await Scalar("SELECT body FROM notes WHERE id = 1"));
+            Assert.Equal(keys, ring.GetFileSystemInfos().Select(entry => entry.Name).Order().ToArray());
+        }
+        finally
+        {
+            install.Delete(recursive: true);
+        }
+    }
+
+    static void WriteCertificate(string path)
+    {
+        using var key = RSA.Create(2048);
+
+        var request = new CertificateRequest("CN=nsail-tests", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+
+        File.WriteAllBytes(path, certificate.Export(X509ContentType.Pkcs12));
+    }
+
+    // Wired as AddBaseWebApi wires it, on a service collection of its own.
+    static IDataProtector Protector(DirectoryInfo ring, string certificatePath)
+    {
+        var certificate = KeyRing.LoadCertificate(certificatePath);
+
+        var services = new ServiceCollection();
+
+        services
+            .AddDataProtection()
+            .SetApplicationName("NSail.Tests")
+            .PersistKeysToFileSystem(ring)
+            .ProtectKeysWithCertificate(certificate)
+            .UnprotectKeysWithAnyCertificate(certificate);
+
+        return services.BuildServiceProvider().GetRequiredService<IDataProtectionProvider>().CreateProtector("NSail.Tests.Secret");
     }
 
     InstallDescriptor Descriptor(DirectoryInfo ring)
