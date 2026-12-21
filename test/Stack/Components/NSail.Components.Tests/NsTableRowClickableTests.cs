@@ -52,6 +52,8 @@ public sealed class NsTableRowClickableTests : BunitContext, IAsyncLifetime
     {
         var cut = Render<RowClickTableHost>(parameters => parameters.Add(p => p.Mode, mode));
 
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
+
         Assert.Equal(2, Rows(cut).Count);
         Assert.Empty(cut.FindAll(".mud-table-row-clickable"));
         Assert.Empty(cut.FindAll(".ns-table .mud-table-body tr.cursor-pointer"));
@@ -78,6 +80,8 @@ public sealed class NsTableRowClickableTests : BunitContext, IAsyncLifetime
         var cut = Render<RowClickTableHost>(parameters => parameters
             .Add(p => p.Mode, mode)
             .Add(p => p.RowClicked, EventCallback.Factory.Create<TestModel>(this, row => clicked = row)));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
 
         var rows = Rows(cut);
 
@@ -148,6 +152,8 @@ public sealed class NsTableRowClickableTests : BunitContext, IAsyncLifetime
     {
         var cut = Render<RowClickTableHost>(parameters => parameters
             .Add(p => p.RowClicked, EventCallback.Factory.Create<TestModel>(this, _ => { })));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
 
         var rows = Rows(cut);
         Assert.Equal(2, rows.Count);

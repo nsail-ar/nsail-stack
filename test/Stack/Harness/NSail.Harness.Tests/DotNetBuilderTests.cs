@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Builds;
+using NSail.Harness.Workers;
 
 namespace NSail.Harness.Tests;
 
@@ -250,6 +251,26 @@ public class DotNetBuilderTests
 
         Assert.Equal(["publish", "src/App/App.csproj", "--configuration", "Release", "--output", "/work/publish/app", "--no-restore", "-p:Version=1.4.0", "-p:InformationalVersion=1.4.0", "-maxcpucount:4"],
             builder.PublishArgs("src/App/App.csproj", "1.4.0", "/work/publish/app"));
+    }
+
+    // A hung or starved unit test is cut and named inside the gate's default clock, the repository's
+    // filter still applied.
+    [Fact]
+    public void TheGateCutsAHungUnitTestInsideItsClock()
+    {
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.sln", TestFilter = "Category!=Slow" }, 4);
+
+        Assert.Equal(["test", "S.tests.slnf", "--configuration", "Release", "--no-build", "--verbosity", "minimal", "--blame-hang-timeout", "20m", "--blame-hang-dump-type", "none", "--filter", "Category!=Slow"],
+            builder.UnitTestArgs("S.tests.slnf"));
+        Assert.True(DotNetBuilder.HangMinutes < WorkerTypes.All["Verify"].Minutes);
+    }
+
+    [Fact]
+    public void AGateWithNoTestFilterRunsEveryUnitTest()
+    {
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.sln" }, 4);
+
+        Assert.DoesNotContain("--filter", builder.UnitTestArgs("S.tests.slnf"));
     }
 
     [Fact]

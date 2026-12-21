@@ -228,9 +228,11 @@ parameter, which is also why **one export runs at a time** and the menu says so 
 **A read that does not land leaves NO file.** Half a list downloaded as a whole one is worse than
 the refusal already on screen, so `TableExport` throws `ExportInterrupted` rather than ending the
 rows quietly. The answer travels as the `Rows` parameter, which moves when the page that owns it
-renders — handling an event callback is what re-renders it. **A reader cannot wait for that**, so
-`TableExport` takes a reader delegate and the grid's own half is one line: where the list ends and
-what a page that does not answer means are settled with no renderer in the way.
+renders; a handler's return leaves that render queued, and the grid's read lets it land before it
+takes `Rows` — the same wait its page and scroll reads make ([hosts.md](ui/hosts.md)). **The
+renderer is the grid's to wait for, not `TableExport`'s**, so `TableExport` takes a reader
+delegate and the grid's own half is one line: where the list ends and what a page that does not
+answer means are settled with no renderer in the way.
 
 **The FILE is held in memory, never the rows.** A browser is handed a download as one blob
 (`nsapp.download`, a `DotNetStreamReference` so the bytes cross once and never as base64), so the

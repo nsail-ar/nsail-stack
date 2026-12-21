@@ -82,8 +82,11 @@ The runners read three things from the host:
   abandoned drain pass leaves rows another drain claims again. A job
   that stops on its own cancellation or timeout is logged as the failure it threw. A pass still
   running when the host stops keeps its scope and lock until it ends too, and the loop ends
-  quietly. A pass whose scope or lock faults on release is counted failed and logged at Error with
-  the exception; the loop goes on to its next tick.
+  quietly. A host disposed before it stopped (a failed start, a timed-out shutdown) ends the
+  loop the same way at the next pass: a scope its disposed provider refuses is the host's end,
+  not a failure, so the tenants after it are neither run nor logged nor counted. A pass whose
+  scope or lock faults on release is counted failed and logged at Error with the exception; the
+  loop goes on to its next tick.
 - A job must be constructible with no tenant entered: anything that needs one (a `DbContext`) is
   resolved inside `Run`. A job that is not logs "could not be started" and never runs again in that
   process.
@@ -118,9 +121,11 @@ The runners read three things from the host:
   short grace and logged; if it faults later, that is logged at Error with its tenant. Its scope stays open until it ends and the queue moves on at once, so
   an item that ignores its token holds a scope (and what it resolved, a connection included) for
   as long as it hangs, one per such item and with no ceiling: honour the token. An item still
-  running when the host stops keeps its scope until it ends the same way, and the queue ends
-  quietly on any stop, one that comes while the host still starts included. An item whose scope
-  faults on release is counted failed and logged at Error.
+  running when the host stops keeps its scope until it ends the same way, and the queue ends on
+  its stop without a failure, one that comes while the host still starts and a host disposed
+  without its `StopAsync` included: one disposed before it stopped ends the queue at the next
+  item, which is neither logged nor counted. An item whose scope faults on release is counted
+  failed and logged at Error.
 - The queue is in memory: an item queued when the process dies is lost. Work that must survive
   goes through a `[Queue]` message instead ([Messaging](../Messaging/README.md)).
 - `DrainAll(scopes, ct)` runs everything queued inline, for test hosts that start no runner;

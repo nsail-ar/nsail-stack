@@ -62,8 +62,12 @@
                             {
                                 @* NsStack, not a bare DynamicComponent: the container above stacks
                                    a step's top-level blocks but leaves no gap between them, and
-                                   this is what puts room between a lead line and its form. *@
-                                <NsStack>
+                                   this is what puts room between a lead line and its form. It
+                                   grows and may shrink to the height left above the footer, so a
+                                   box in the step that owns a scroll (NsStack Scroll, growing
+                                   NsTabs) is bounded by it; ns-wizard-step (ns-mud.css) keeps
+                                   every other block at its own height. *@
+                                <NsStack Grow Class="ns-wizard-step min-h-0">
                                     <DynamicComponent @key="step.StepType" Type="step.StepType" />
                                 </NsStack>
                             }

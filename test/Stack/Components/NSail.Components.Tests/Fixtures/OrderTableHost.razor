@@ -62,7 +62,7 @@
         _rows = DataPage<ExportRowModel>.From([.. Arrived.Select(Make)]);
     }
 
-    async Task Answer(QueryEventArgs args)
+    void Answer(QueryEventArgs args)
     {
         _rows = new DataPage<ExportRowModel>
         {
@@ -71,12 +71,6 @@
             PageSize = args.PageSize,
             TotalCount = Arrived.Length
         };
-
-        // The render the grid's own Rows parameter travels on, and then the yield that lets it
-        // land: a real page gets both for free, bUnit's renderer processes its batch on a
-        // continuation instead (ExportTableHost's note).
-        await InvokeAsync(StateHasChanged);
-        await Task.Yield();
     }
 
     static ExportRowModel Make(int index)

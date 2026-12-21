@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using NSail.Injection.Annotations;
 using NSail.Messaging;
@@ -13,9 +14,11 @@ namespace NSail.Telemetry.Browser;
 // The browser's errors re-enter the server's own pipeline as log records, so they leave through
 // the exporter and the scrubber like every other line: the type and the frames, the source and
 // the session, and nothing the person could have typed. The page and the tenant are span tags,
-// joined to the records by the traceId.
+// joined to the records by the traceId. A page's error whose frames name no script URL came from
+// a script injected into the page (an automation's evaluate, an extension's), not one the page
+// loaded, and is not the product's to log.
 [Injectable]
-public sealed class ReportBrowserErrorsHandler : IHandler<ReportBrowserErrors>
+public sealed partial class ReportBrowserErrorsHandler : IHandler<ReportBrowserErrors>
 {
     public const string PageTag = "nsail.browser.page";
 
@@ -42,12 +45,14 @@ public sealed class ReportBrowserErrorsHandler : IHandler<ReportBrowserErrors>
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        if (message.Errors.Count == 0)
+        var errors = message.Errors.Where(error => !Injected(error)).ToList();
+
+        if (errors.Count == 0)
         {
             return Task.CompletedTask;
         }
 
-        if (!_budget.TrySpend(message.Session, message.Errors.Count))
+        if (!_budget.TrySpend(message.Session, errors.Count))
         {
             throw new BusinessException(SecurityProblem.TooManyRequests(nameof(ReportBrowserErrors)));
         }
@@ -62,7 +67,7 @@ public sealed class ReportBrowserErrorsHandler : IHandler<ReportBrowserErrors>
             span?.SetTag(TenantTag, tenant);
         }
 
-        foreach (var error in message.Errors)
+        foreach (var error in errors)
         {
             var logger = _loggers.CreateLogger(CategoryPrefix + _budget.Category(error.Category.Length == 0 ? "Unknown" : error.Category));
             var exception = new BrowserException(error.Type.Length == 0 ? "Unknown" : error.Type, BrowserPage.Frames(error.Stack));
@@ -72,4 +77,16 @@ public sealed class ReportBrowserErrorsHandler : IHandler<ReportBrowserErrors>
 
         return Task.CompletedTask;
     }
+
+    // Only the page's own sources: the WebAssembly reporter's frames are .NET frames, which name
+    // no script URL either. An error with no frames at all says nothing of where it came from.
+    static bool Injected(BrowserErrorModel error)
+    {
+        return error.Source is BrowserErrorSource.Window or BrowserErrorSource.Promise
+            && !string.IsNullOrWhiteSpace(error.Stack)
+            && !ScriptUrl().IsMatch(error.Stack);
+    }
+
+    [GeneratedRegex(@"https?://", RegexOptions.IgnoreCase)]
+    private static partial Regex ScriptUrl();
 }

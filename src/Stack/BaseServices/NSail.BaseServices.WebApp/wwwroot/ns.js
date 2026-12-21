@@ -52,8 +52,10 @@
                 timer = setTimeout(flush, 5000);
         }
 
+        // Frames that name no script URL are a script injected into the page (an automation's
+        // evaluate, an extension's), not one it loaded; the server drops them too.
         function report(source, type, stack) {
-            if (sent >= perPage)
+            if (sent >= perPage || (stack && !/https?:\/\//i.test(stack)))
                 return;
 
             sent++;
