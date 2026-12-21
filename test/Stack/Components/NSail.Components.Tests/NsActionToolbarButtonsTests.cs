@@ -159,6 +159,18 @@ public sealed class NsActionToolbarButtonsTests : BunitContext, IAsyncLifetime
         Assert.Contains("gap-1", cut.Find(".ns-action-toolbar").ClassList);
     }
 
+    // Outside a grid's action cell the door is worded with the rest: a header's labelled outlet
+    // asks for the word on every act it draws, its door among them.
+    [Fact]
+    public void AWordedToolbarOutsideAGridWordsItsDoor()
+    {
+        var cut = Render<NsActionToolbar>(p => p
+            .Add(x => x.Door, new ActionItem { Name = "Ficha", PageType = typeof(ProbeOtherPage) })
+            .Add(x => x.Breakpoint, NsBreakpoint.Always));
+
+        Assert.Contains("Ficha", cut.Find(".ns-action-toolbar a").TextContent, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnIntentionNeverChangesAnIconOnlyGlyph()
     {

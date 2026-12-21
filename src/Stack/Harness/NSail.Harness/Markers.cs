@@ -88,6 +88,8 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     public const string Elsewhere = "<!-- harness:elsewhere -->";
     // On a builder's `elsewhere` said on a story with a PR open, which marks it `stalled` only so the analysis reads it: no death.
     public const string ElsewhereAsked = "<!-- harness:elsewhere-asked -->";
+    // On the comment that says a Merged story has no PR the harness can link: said once, not on every release.
+    public const string Unlinked = "<!-- harness:unlinked -->";
     public const string Broke = "<!-- harness:broke -->";
 
     // On the comment that says a lit andon stands still with nothing of the release to start.
