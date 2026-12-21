@@ -40,11 +40,16 @@ public static class KeyRing
         return Path.GetFullPath(configured, contentRootPath);
     }
 
+    public static string NoCertificateAt(string path)
+    {
+        return $"{CertificateKey} names '{path}', and there is no file there.";
+    }
+
     public static X509Certificate2 LoadCertificate(string path)
     {
         if (!File.Exists(path))
         {
-            throw new InvalidOperationException($"{CertificateKey} names '{path}', and there is no file there.");
+            throw new InvalidOperationException(NoCertificateAt(path));
         }
 
         var certificate = X509CertificateLoader.LoadPkcs12FromFile(path, null);

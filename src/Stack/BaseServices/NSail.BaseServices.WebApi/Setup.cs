@@ -3,6 +3,7 @@
 
 using System.Net;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.OpenApi;
@@ -145,14 +146,25 @@ public static class Setup
 
         // Handed to both calls: on Linux the decryptor otherwise looks the certificate up by
         // thumbprint in a store a file-loaded one is not in, and the host could not read the keys
-        // it writes.
+        // it writes. A file not there yet is refused by UseBaseWebApi, not here: the restore verb
+        // runs between the two and is what brings it back.
         if (KeyRing.CertificatePath(builder.Environment.ContentRootPath, security.KeyRingCertificate) is { } certificatePath)
         {
-            var certificate = KeyRing.LoadCertificate(certificatePath);
+            if (File.Exists(certificatePath))
+            {
+                var certificate = KeyRing.LoadCertificate(certificatePath);
 
-            dataProtection
-                .ProtectKeysWithCertificate(certificate)
-                .UnprotectKeysWithAnyCertificate(certificate);
+                dataProtection
+                    .ProtectKeysWithCertificate(certificate)
+                    .UnprotectKeysWithAnyCertificate(certificate);
+            }
+            else
+            {
+                builder.Services.Configure<KeyManagementOptions>(options =>
+                {
+                    options.XmlEncryptor = new MissingCertificateEncryptor(certificatePath);
+                });
+            }
         }
 
         builder.Services.AddAuthorization();
@@ -213,6 +225,11 @@ public static class Setup
             {
                 throw new InvalidOperationException($"{KeyRing.CertificateKey} is empty: the DataProtection keys would sit on disk in clear, and a copy of them opens and forges everything this host seals. Name the certificate they are encrypted with.");
             }
+        }
+
+        if (KeyRing.CertificatePath(app.Environment.ContentRootPath, security.KeyRingCertificate) is { } certificatePath && !File.Exists(certificatePath))
+        {
+            throw new InvalidOperationException(KeyRing.NoCertificateAt(certificatePath));
         }
 
         // The framework installs its own middleware when its variable is on (a startup filter,

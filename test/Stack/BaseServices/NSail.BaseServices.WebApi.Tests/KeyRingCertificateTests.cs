@@ -64,6 +64,26 @@ public sealed class KeyRingCertificateTests : IDisposable
         Assert.Contains(KeyRing.CertificateKey, refusal.Message, StringComparison.Ordinal);
     }
 
+    // The restore verb runs between Build and UseBaseWebApi on a machine whose certificate is
+    // still inside the archive, so the host builds and writes no key until the file is there.
+    [Fact]
+    public async Task A_host_naming_a_certificate_not_yet_on_disk_builds_writes_no_key_and_refuses_to_start()
+    {
+        var root = Root("restoring");
+        var absent = Path.Combine(_workspace.FullName, "vault", "keyring.pfx");
+
+        await using var app = Host(root, absent, Environments.Production);
+
+        var protector = app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector(Purpose);
+
+        var unwritten = Assert.Throws<CryptographicException>(() => protector.Protect("ticket"));
+        var refusal = Assert.Throws<InvalidOperationException>(app.UseBaseWebApi);
+
+        Assert.Contains(KeyRing.CertificateKey, unwritten.InnerException?.Message, StringComparison.Ordinal);
+        Assert.Contains(absent, refusal.Message, StringComparison.Ordinal);
+        Assert.Empty(KeyRing.Home(root).Exists ? KeyRing.Home(root).GetFiles("*.xml") : []);
+    }
+
     [Fact]
     public async Task Outside_Development_a_host_naming_its_certificate_starts()
     {

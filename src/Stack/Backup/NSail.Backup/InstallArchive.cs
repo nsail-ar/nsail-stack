@@ -32,7 +32,7 @@ public static class InstallArchive
 
             if (certificate is not null && !File.Exists(certificate))
             {
-                throw new BackupFailure($"{KeyRing.CertificateKey} names '{certificate}', and there is no file there: the ring's keys would travel without what opens them.");
+                throw new BackupFailure($"{KeyRing.NoCertificateAt(certificate)} The ring's keys would travel without what opens them.");
             }
 
             var salt = passphrase is null ? [] : ArchiveCipher.NewSalt();
