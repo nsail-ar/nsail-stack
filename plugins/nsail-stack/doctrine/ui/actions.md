@@ -577,8 +577,8 @@ visible — are the core doc's. How the cell composes:
   whole with no `…`; the data columns are what give way. Below the act's `Breakpoint` the word
   folds to its glyph (a command's: a page act's bare anchor reads no `Breakpoint`, *The label,
   and the enum that owns it*) and the column is back at the slot reserve, so a grid that words
-  its acts from `Lg` up adds no width under that. An icon-only row (`Breakpoint` unset) reserves exactly
-  what it always did. Stacked under 960px the card takes the cell whole, with no reserve.
+  its acts from `Lg` up adds no width under that. An icon-only row (`Breakpoint` unset)
+  reserves exactly what it always did. Stacked under 960px the card takes the cell whole, with no reserve.
 - **The verb that destroys never sits at the plain `gap-1` from its neighbour.** An act destroys
   when its item says `As = NsAs.Danger` or carries the Delete glyph (`item.Icon ==
   NsIcons.Delete`): every `GetAction(Delete, row, NsIcons.Delete)` already passes the house's one
