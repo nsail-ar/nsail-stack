@@ -339,8 +339,9 @@ public sealed class NsDeclaredRefusalMomentTests : BunitContext, IAsyncLifetime
     [Fact]
     public async Task ARetypedBoxThatWasLeftClean_DrawsNoRefusalWhileTyping()
     {
-        var cut = Mount(new DeclaredRefusalModel { Name = "Ok", Cuit = "30123456789", PointOfSale = 1 });
+        var cut = Mount(new DeclaredRefusalModel { Name = "Ok", PointOfSale = 1 });
 
+        await cut.InvokeAsync(() => Box(cut, "Cuit").Input("30123456789"));
         await cut.InvokeAsync(() => Box(cut, "Cuit").Blur());
 
         Assert.False(Refuses(cut, "Cuit"));
