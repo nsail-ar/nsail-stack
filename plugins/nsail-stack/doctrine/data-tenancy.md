@@ -790,6 +790,9 @@ reads nothing and cannot write at all.
   never runs again in the life of the process.
 - **A tenant that fails costs its own pass.** The catch is per pass, not per tick; the log line
   names the tenant and the sweep continues with the next one.
+- **A stopped host enters no tenant left.** The token is asked before each pass, because a pass
+  that ends as the host stops returns normally and the sweep would otherwise enter the next
+  tenant and run it on a token already cancelled.
 - **A host that is gone fails no tenant.** A host disposed before its stop completed marks its
   provider disposed before it cancels the runner's token, so the next pass's scope is refused:
   the runner reads that as the stop and ends the loop, and the tenants left on the roster are
@@ -889,9 +892,9 @@ reads nothing and cannot write at all.
     per-tenant job (the roster less whoever is suspended), **one** for install-wide work and for
     an install that resolves no tenant, **zero** for the job that runs for nobody — so the two
     never look alike; nothing is reported before the first tick. Written twice per tick, the
-    roster as the sweep starts and the correction when it ends, because a pass cancelled by
-    shutdown takes its loop with it and a gauge that goes silent on a deploy is the one reading
-    an alert cannot interpret;
+    roster as the sweep starts and the correction when it ends, because shutdown ends the loop at
+    the pass in flight or before the next tenant, and a gauge that goes silent on a deploy is the
+    one reading an alert cannot interpret;
   - `nsail.background.job.overdue`, time since the last completed pass **divided by the job's
     declared `Interval`** — dimensionless, so one alert rule at `> 3` covers an hourly job and a
     six-hourly one. It counts from boot until the first pass completes, so a job running for

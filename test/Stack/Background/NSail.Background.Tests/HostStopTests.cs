@@ -179,6 +179,45 @@ sealed class QuietJob : IBackgroundJob
     }
 }
 
+/// <summary>What the test does when the host stops, from inside a pass or an item: it stops the
+/// runner, and disposes its services where the case asks, so the stop lands before the next tenant
+/// or item.</summary>
+sealed class Shutdown
+{
+    public Action Now { get; set; } = () => { };
+}
+
+// Its first tenant's pass ends normally as the host stops, so the sweep has tenants left.
+sealed class StoppedMidSweepJob : IBackgroundJob
+{
+    readonly TenancyProvider _tenancy;
+    readonly Swept _swept;
+    readonly Shutdown _shutdown;
+
+    public StoppedMidSweepJob(TenancyProvider tenancy, Swept swept, Shutdown shutdown)
+    {
+        _tenancy = tenancy;
+        _swept = swept;
+        _shutdown = shutdown;
+    }
+
+    public TimeSpan Interval => TimeSpan.FromHours(1);
+
+    public TenancyScope Tenancy => TenancyScope.Tenant;
+
+    public Task Run(CancellationToken cancellationToken)
+    {
+        _swept.Add(_tenancy.Current.Slug);
+
+        if (_tenancy.Current.Slug == "alfa")
+        {
+            _shutdown.Now();
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>A host stop leaves work running that the runner no longer waits for: its scope is
 /// released when it ends, and nothing of it escapes a loop.</summary>
 public sealed class HostStopTests : IAsyncLifetime
@@ -338,6 +377,109 @@ public sealed class HostStopTests : IAsyncLifetime
 
         Assert.True(runner.ExecuteTask!.IsCompletedSuccessfully);
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
+    }
+
+    // Stopped alone, the tenants left would run on a cancelled token; stopped and disposed, their
+    // scope would be refused.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_host_that_stops_mid_sweep_enters_no_tenant_left(bool disposes)
+    {
+        var logs = new LogRecorder();
+        var swept = new Swept();
+        var shutdown = new Shutdown();
+        var tenancy = new TenancyOptions { Mode = TenancyMode.SingleDb, Tenants = "alfa,beta,gamma" };
+
+        await using var provider = Harness.Build(
+            services =>
+            {
+                services.AddSingleton(tenancy);
+                services.AddSingleton(new TenantRoster(tenancy));
+                services.AddScoped<ResolvedTenancyProvider>();
+                services.AddScoped<TenancyProvider>(scoped => scoped.GetRequiredService<ResolvedTenancyProvider>());
+                services.AddSingleton(swept);
+                services.AddSingleton(shutdown);
+                services.AddBackgroundJob<StoppedMidSweepJob>();
+            },
+            logs);
+
+        var runner = (BackgroundService)Harness.Runner(provider);
+        var stopped = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        shutdown.Now = () =>
+        {
+            stopped.SetResult(Stop(runner));
+
+            if (disposes)
+            {
+                provider.Dispose();
+            }
+        };
+
+        await runner.StartAsync(CancellationToken.None);
+        await (await stopped.Task.WaitAsync(_bound)).WaitAsync(_bound);
+
+        Assert.Equal(["alfa"], swept.Slugs);
+        Assert.False(runner.ExecuteTask!.IsFaulted);
+        Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deferred_work_queued_behind_a_host_that_stops_does_not_run(bool disposes)
+    {
+        var logs = new LogRecorder();
+        var ran = new Swept();
+        var shutdown = new Shutdown();
+
+        await using var provider = Harness.Build(services => services.AddDeferredWork(), logs);
+
+        var runner = (BackgroundService)Harness.Runner(provider);
+        var stopped = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queue = provider.GetRequiredService<DeferredWork>();
+
+        shutdown.Now = () =>
+        {
+            stopped.SetResult(Stop(runner));
+
+            if (disposes)
+            {
+                provider.Dispose();
+            }
+        };
+
+        foreach (var name in new[] { "first", "second", "third" })
+        {
+            queue.Enqueue("Tests.Stopped", Tenant.None, (_, _) =>
+            {
+                ran.Add(name);
+
+                if (name == "first")
+                {
+                    shutdown.Now();
+                }
+
+                return Task.CompletedTask;
+            });
+        }
+
+        await runner.StartAsync(CancellationToken.None);
+        await (await stopped.Task.WaitAsync(_bound)).WaitAsync(_bound);
+
+        Assert.Equal(["first"], ran.Slugs);
+        Assert.False(runner.ExecuteTask!.IsFaulted);
+        Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
+    }
+
+    // StartAsync hands ExecuteAsync to the pool before it keeps the task, and StopAsync cancels
+    // nothing while it has none: work already waiting can reach its stop first.
+    static Task Stop(BackgroundService runner)
+    {
+        Assert.True(SpinWait.SpinUntil(() => runner.ExecuteTask is not null, _bound));
+
+        return runner.StopAsync(CancellationToken.None);
     }
 
     [Fact]

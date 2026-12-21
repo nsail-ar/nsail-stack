@@ -166,9 +166,10 @@ sealed class BackgroundJobRunner : BackgroundService
         }
 
         // Said as the sweep starts, and said again below with what it actually entered. Twice on
-        // purpose: a sweep cut short by shutdown — a pass cancelled mid-flight takes the whole
-        // loop with it — would otherwise report no roster at all for that tick, and a gauge that
-        // goes silent on a deploy is the one reading an alert cannot interpret.
+        // purpose: a sweep cut short by shutdown — the stop ends the whole loop, at the pass in
+        // flight or before the next tenant — would otherwise report no roster at all for that
+        // tick, and a gauge that goes silent on a deploy is the one reading an alert cannot
+        // interpret.
         _meter.Swept(jobType, roster.Count);
 
         if (roster.Count == 0 && _emptyRosterSaid.TryAdd(jobType, 0))
@@ -214,10 +215,15 @@ sealed class BackgroundJobRunner : BackgroundService
     // scope and lock, after Transient's wait: a job is written to run again every interval, so
     // the pass it would have run next tick is the one it runs now. Counted and logged once, by
     // the attempt that ends it.
+    //
+    // A stopped host gets no further pass: a pass that ends as the host stops returns normally,
+    // and the next tenant would be entered and run on a token already cancelled.
     async Task<bool> Run(Type jobType, Tenant? tenant, CancellationToken stoppingToken)
     {
         for (var attempt = 1; ; attempt++)
         {
+            stoppingToken.ThrowIfCancellationRequested();
+
             var (swept, retry) = await Attempt(jobType, tenant, attempt, stoppingToken).ConfigureAwait(false);
 
             if (retry is not { } wait)

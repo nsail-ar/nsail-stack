@@ -85,8 +85,8 @@ does (data-tenancy.md, Background jobs — a queue sets no culture either, and a
 invariant found no WhatsApp template in a language nobody has), applies a 30s timeout and emits a
 `nsail.deferred.work.completed` metric (tagged by kind and outcome), so a failure stays
 visible without a task panel. This is NOT `[Queue]`: it is in-process and not durable, so a
-crash between Enqueue and pickup loses the notice — accepted because the operation already
-persisted the fact that mattered. What must survive a crash is a `[Queue]` command instead
+crash or a host stop between Enqueue and pickup loses the notice — accepted because the operation
+already persisted the fact that mattered. What must survive a crash is a `[Queue]` command instead
 (see The durable queue); converting a notice to one is a decision per notice, not a default.
 
 **A notice about something THIS operation wrote enqueues through `AfterCommit`, not from inside
