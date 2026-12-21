@@ -458,17 +458,17 @@ its own name.
 - **The ring is encrypted at rest with the environment's certificate.**
   `Security:KeyRingCertificate` names a password-less PKCS#12 file, absolute or relative to the
   content root; an install keeps it apart from the ring (an archive of the ring alone, or a
-  copy of `data/`, must not carry what opens it). `AddBaseWebApi` hands
-  it to both `ProtectKeysWithCertificate` and `UnprotectKeysWithAnyCertificate` — on Linux the
-  decryptor otherwise looks the certificate up in a store a file-loaded one is not in, and the
-  host could not read its own keys. A ring copied to another environment, which holds another
+  copy of `data/`, must not carry what opens it). `AddBaseWebApi` hands it to both
+  `ProtectKeysWithCertificate` and `UnprotectKeysWithAnyCertificate` — on Linux the decryptor
+  otherwise looks the certificate up in a store a file-loaded one is not in, and the host could
+  not read its own keys. A ring copied to another environment, which holds another
   certificate, opens nothing. A key written before the certificate sits in clear and keeps
   opening what it sealed: nothing re-encrypts or revokes it. The archive carries the
   certificate as `keyring.pfx`, sealed whenever the keys are, so losing the environment's copy
   does not lose the ring; restore writes it to the target's own `Security:KeyRingCertificate`,
   which need not exist yet (the host builds without it, above), and refuses an install that
-  names none. Such an archive is format 3, so a build that would
-  leave the certificate behind refuses it.
+  names none. Such an archive is format 3, so a build that would leave the certificate behind
+  refuses it.
 - **The archive is created `0600` and can be sealed.** `--encrypt` encrypts the dump and keys
   under an operator passphrase (`NSAIL_BACKUP_PASSPHRASE` or a prompt, never an argument); the
   manifest records `Encrypted`, and an unencrypted archive says so. Archives from before this
@@ -495,8 +495,9 @@ its own name.
   whose Postgres major differs, whose archive format this build cannot read, or that carries a
   certificate to an install naming no `Security:KeyRingCertificate`. `Restore` adds refusals it
   raises before it touches the database: for an encrypted archive no passphrase, a wrong one,
-  or a truncated entry; for a certificate, a target holding other bytes that it cannot write. Then the plan says
-  what it will overwrite — database and key ring — and stops unless the operator passes
+  or a truncated entry; for a certificate, a target that is a directory, or one holding other
+  bytes that it cannot write. Then the plan says what it will overwrite — database, key ring
+  and certificate — and stops unless the operator passes
   `--confirm RESTORE` (and types the word again when stdin is a terminal). Exit codes: `0`
   done, `2` usage, `3` not confirmed, `4` refused, `130` cancelled.
 - **Restore is replace, not merge.** The public schema is dropped whole and rebuilt from the
