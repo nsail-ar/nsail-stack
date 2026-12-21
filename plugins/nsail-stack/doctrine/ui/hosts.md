@@ -704,6 +704,12 @@ keeps "no records" an answer about the data instead of an answer about the netwo
   is not an answer: scroll mode appends nothing and does not advance, paged mode keeps the pager on
   the page shown, and the grid draws a failure strip instead of "No records", with a Retry where
   the refusal it reported is retryable.
+- **A page answers `OnQuery` by assigning `Rows`, awaited or not.** The answer travels as the
+  parameter, which moves when the page renders; a handler that returns without awaiting anything
+  (a filter that refuses its pair and sets `DataPage<T>.Empty()`) inside a typed value's or a
+  click's dispatch leaves that render queued, and the table waits for it before it reads `Rows`
+  — in page mode, scroll mode and the export alike. A page never yields to pay for it
+  (`NsTableSynchronousAnswerTests`).
 - A failed read **replaces** the content rather than sitting above it: a filter that could not
   be applied leaves the previous filter's rows on screen, which is its own lie.
 
