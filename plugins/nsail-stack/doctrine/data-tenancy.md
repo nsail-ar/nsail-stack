@@ -356,7 +356,8 @@ walked again. It is the one place a handler writes this WHERE.
 
 Under `SingleDb` there is no database to create and no chain to apply: a new slug arrives at a
 schema that is already there and rows that are nobody's. `TenantBootstrap` — the twin of
-`TenantMigrator`, over the same advisory lock and per-process memo (`FirstTouch`) — plants what
+`TenantMigrator`, over the same advisory lock, in-process turn and per-process memo
+(`FirstTouch`, First touch migrates below) — plants what
 the app says a tenant is born with (`ITenantSeed`, registered with `AddTenantSeed`), once per
 slug. So **provisioning a tenant is writing the Caddy block and, on a cell that declares a
 roster, filing the slug on it first** — off the roster the first visit is a 404 and plants
@@ -754,7 +755,10 @@ so `TenancyCircuit` also enters that tenant on the flow of every inbound activit
 the first request reaches it, and that request applies the chain. The lock is a Postgres
 **advisory lock on the tenant's own database**, so it crosses processes and replicas with nothing
 to install; two concurrent first touches produce one migration and one wait. A per-process memo
-keeps the cost off every later request. Like the bootstrap's, it runs on the host's stopping
+keeps the cost off every later request. **Within a process the callers of one touch take turns in
+memory before the lock**, so a burst of them — every job's first pass after a deploy, a wave of
+first requests — holds one connection waiting and not one each: a wait on the lock holds its
+session, and a burst wider than the pool would leave the holder none for its own work. Like the bootstrap's, it runs on the host's stopping
 token, so a caller that leaves mid-chain leaves the chain applying. A per-tenant job's pass runs
 the same touch for a database a request already migrated, and only for one (A job provisions
 nothing, below).
