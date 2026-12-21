@@ -95,6 +95,12 @@ and the title bar holds its icon slot's box either way, so the title sits flush 
 hamburger rides the title row, shown only below the drawer's breakpoint — exactly how every
 other screen behaves.
 
+**The step fills the height left above Back / Next and is bounded by it.** A box in the step
+that owns a scroll — `NsStack Grow Scroll`, `NsTabs` that grow — scrolls by itself, and what
+sits above it stays in view; every other block keeps its own height, so a step with no such box
+and taller than the panel scrolls as a whole in the panel's content, and a short one stays
+top-aligned with nothing stretched.
+
 **The host's brand heads the rail.** `NsWizard`'s `Brand` takes the same fragment a host passes
 `NsNavMenu`'s `Brand` — the app's own name and logo — and draws it in the nav menu's brand row
 at the top of the drawer, above the first step: the drawer on desktop, the head of the temporary

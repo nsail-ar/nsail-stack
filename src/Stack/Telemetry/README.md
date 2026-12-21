@@ -94,12 +94,12 @@ session exists; `AddHttpClients` on the Wasm builder registers the sender.
 - **Sources.** The WebAssembly client's `ILoggerProvider` takes every call at Error or above
   and an `IErrorBoundaryLogger` takes what an `ErrorBoundary` catches (`BrowserErrorSource.Log`,
   `Boundary`); `ns.js` forwards `error` and `unhandledrejection` (`Window`, `Promise`), so a
-  script failure reaches the same door from a circuit host too. `ns.js` drops, without spending
-  the page's allowance, an error whose every frame has no address or a browser extension's
-  (`chrome-extension://`, `moz-extension://`, `safari-web-extension://`): a script a browser
-  driver or an extension evaluated into the page, which no product can fix. One with no frames
-  at all is still sent. A batch leaves after two seconds (ten at most), is kept once on a failure
-  and then dropped; the export's own HTTP failures are never reported again.
+  script failure reaches the same door from a circuit host too. A `Window` or `Promise` error
+  whose frames name no http(s) script URL is a script injected into the page (an automation's
+  `evaluate`, an extension's), so neither `ns.js` nor the handler passes it on, and `ns.js` spends
+  none of the page's allowance on it; one with no frames still is. A batch leaves after two
+  seconds (ten at most), is kept once on a failure and then dropped; the export's own HTTP
+  failures are never reported again.
 - **What travels.** The logger's category, the exception's type and its frames, the source and a
   per-page-load session id. Never the message or the template, which are free to quote what was
   typed: `LogScrubber` would cut them again at the exporter, and the browser does not send them.

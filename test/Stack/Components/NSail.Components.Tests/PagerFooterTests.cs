@@ -72,6 +72,8 @@ public sealed class PagerFooterTests : BunitContext, IAsyncLifetime
     {
         var cut = Render<PagerFooterHost>();
 
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
+
         var display = cut.Find(".mud-table-pagination-display");
         var counter = cut.Find(".mud-table-page-number-information");
 
@@ -130,6 +132,8 @@ public sealed class PagerFooterTests : BunitContext, IAsyncLifetime
     public void TheArrowsAreTheNamedFaceTheWhisperIsKeyedOn()
     {
         var cut = Render<PagerFooterHost>();
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
 
         var arrows = cut.FindAll(PagerArrow);
 

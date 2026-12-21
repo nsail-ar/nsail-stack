@@ -52,24 +52,10 @@
                 timer = setTimeout(flush, 5000);
         }
 
-        // A frame names its script by address; one with none was evaluated into the page by a
-        // browser driver or the console, and an extension's names its own scheme. An error whose
-        // every frame is such is not the page's: Sentry's third-party filter, which keeps a
-        // frameless one.
-        function foreign(stack) {
-            var rows = stack ? stack.split("\n") : [];
-
-            return rows.length > 0 && rows.every(function (row) {
-                var addresses = row.match(/[A-Za-z][A-Za-z0-9+.\-]*:\/\/[^\s)]*/g) || [];
-
-                return addresses.every(function (address) {
-                    return /^(chrome|moz|safari-web)-extension:/i.test(address);
-                });
-            });
-        }
-
+        // Frames that name no script URL are a script injected into the page (an automation's
+        // evaluate, an extension's), not one it loaded; the server drops them too.
         function report(source, type, stack) {
-            if (sent >= perPage || foreign(stack))
+            if (sent >= perPage || (stack && !/https?:\/\//i.test(stack)))
                 return;
 
             sent++;

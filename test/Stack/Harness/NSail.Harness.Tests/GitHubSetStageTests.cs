@@ -15,6 +15,8 @@ public class GitHubSetStageTests
     const string NoItem = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[]}}}}}""";
     const string OnBoard = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[{"id":"existing","project":{"number":1},"fieldValueByName":null}]}}}}}""";
     const string OnAnotherBoard = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[{"id":"other","project":{"number":7},"fieldValueByName":null}]}}}}}""";
+    const string OnBoardBesideUnreadable = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[null,{"id":"hidden","project":null,"fieldValueByName":null},{"id":"existing","project":{"number":1},"fieldValueByName":null}]}}}}}""";
+    const string OnlyUnreadable = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[null,{"id":"hidden","project":null,"fieldValueByName":null}]}}}}}""";
     const string Added = """{"data":{"addProjectV2ItemById":{"item":{"id":"added"}}}}""";
     const string AlreadyThere = """{"errors":[{"type":"UNPROCESSABLE","message":"Content already exists in this project"}]}""";
     const string Forbidden = """{"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}""";
@@ -89,6 +91,22 @@ public class GitHubSetStageTests
 
         Assert.DoesNotContain(handler.Sent, s => s.Operation == "addProjectV2ItemById");
         Assert.Equal("existing", WrittenItem(handler));
+    }
+
+    // An item the token cannot read comes back null, or with no project: it is not the board's.
+    [Fact]
+    public async Task AnItemNobodyCanReadIsNotTheOneMoved()
+    {
+        var onBoard = new Scripted(("projectV2(number", Project), ("projectItems", OnBoardBesideUnreadable), ("updateProjectV2ItemFieldValue", Written));
+        var offBoard = new Scripted(("projectV2(number", Project), ("projectItems", OnlyUnreadable), ("addProjectV2ItemById", Added),
+            ("updateProjectV2ItemFieldValue", Written));
+
+        await Board(onBoard).SetStage(42, "Ready");
+        await Board(offBoard).SetStage(42, "Ready");
+
+        Assert.DoesNotContain(onBoard.Sent, s => s.Operation == "addProjectV2ItemById");
+        Assert.Equal("existing", WrittenItem(onBoard));
+        Assert.Equal("added", WrittenItem(offBoard));
     }
 
     [Fact]
