@@ -71,4 +71,50 @@ public sealed class NsTimeFieldTests : BunitContext, IAsyncLifetime
 
         Assert.Null(span);
     }
+
+    [Theory]
+    [InlineData("0930", 9, 30)]
+    [InlineData("9:30", 9, 30)]
+    [InlineData("930", 9, 30)]
+    public async Task ATypedTime_LandsWithOrWithoutSeparators(string text, int hours, int minutes)
+    {
+        TimeOnly? typed = null;
+
+        var cut = Render<NsTimeField<TimeOnly?>>(ps => ps.Add(p => p.ValueChanged, (TimeOnly? value) => typed = value));
+
+        await cut.InvokeAsync(() => cut.Find("input").Change(text));
+
+        Assert.Equal(new TimeOnly(hours, minutes), typed);
+    }
+
+    [Fact]
+    public async Task UnreadableText_IsRefusedByItsOwnMessage_AndLeftInTheBox()
+    {
+        TimeOnly? typed = new TimeOnly(8, 0);
+
+        var cut = Render<NsTimeField<TimeOnly?>>(ps => ps
+            .Add(p => p.Value, typed)
+            .Add(p => p.ValueChanged, (TimeOnly? value) => typed = value));
+
+        await cut.InvokeAsync(() => cut.Find("input").Change("mañana"));
+
+        Assert.Equal(new TimeOnly(8, 0), typed);
+        Assert.Equal("mañana", cut.Find("input").GetAttribute("value"));
+        Assert.Contains("Problems.UnreadableTime", cut.Markup);
+    }
+
+    [Fact]
+    public async Task AnEmptiedBoxOnAValueThatCannotBeNullKeepsTheHourHeld()
+    {
+        var written = false;
+
+        var cut = Render<NsTimeField<TimeOnly>>(ps => ps
+            .Add(p => p.Value, new TimeOnly(9, 30))
+            .Add(p => p.ValueChanged, (TimeOnly _) => written = true));
+
+        await cut.InvokeAsync(() => cut.FindComponent<MudTimePicker>().Instance.TimeChanged.InvokeAsync(null));
+
+        Assert.False(written);
+        Assert.Equal(new TimeSpan(9, 30, 0), cut.FindComponent<MudTimePicker>().Instance.Time);
+    }
 }

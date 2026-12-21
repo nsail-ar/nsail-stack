@@ -93,6 +93,8 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
 
 ### Dates
 
+- **`NsTimeField` takes typing on `NsDateTimeField`'s hour contract** (below), without the date box: `0930`, `930` and `9:30` are one time, and the clock dial stays as the mouse path. An emptied box hands back null where the bound type is nullable and keeps the held hour where it is not.
+
 - **`NsDateField` hints its own shape**: the placeholder is the culture's field order in the
   language's letters, derived from both and hardcoded in neither.
 - **A date box belongs to the browser until the field is left.** A mask on a MudPicker drops the
@@ -191,8 +193,8 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   held hour, which overwrites the pick and is then reported as an echo. And while
   its box holds unreadable text that setter raises `TimeChanged(null)` on every render, so the
   callback is bound with **no receiver** and the field renders only when it has something new to
-  show; an ordinary callback renders after each raise, which is the next raise. `NsTimeField` is
-  the clock alone.
+  show; an ordinary callback renders after each raise, which is the next raise. `NsTimeField` is the
+  same contract without the date box.
 - **`NsDateField` takes no bound and derives one.** A field whose bound member declares
   `[NotFuture]` (`NSail.Messaging.Runtime.Validation`) hands the vendor a ceiling of the house's
   own `BusinessDate.Today`, so the calendar never offers the day the submit will refuse — the
