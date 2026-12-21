@@ -10,9 +10,17 @@ public sealed record BackupManifest
 {
     public const int PlainArchiveVersion = 1;
 
-    /// <summary>Written only by an encrypted archive, so a build that cannot unseal one refuses
-    /// it by version instead of restoring ciphertext.</summary>
-    public const int CurrentArchiveVersion = 2;
+    /// <summary>Written by an encrypted archive that carries no certificate, so a build that
+    /// cannot unseal one refuses it by version instead of restoring ciphertext.</summary>
+    public const int EncryptedArchiveVersion = 2;
+
+    /// <summary>Written only by an archive that carries the key ring's certificate, so a build
+    /// that would leave it behind refuses it by version instead of restoring keys nothing can
+    /// read.</summary>
+    public const int CertificateArchiveVersion = 3;
+
+    /// <summary>The newest format this build writes and reads.</summary>
+    public const int CurrentArchiveVersion = CertificateArchiveVersion;
 
     public const string EntryName = "manifest.json";
 
@@ -32,6 +40,10 @@ public sealed record BackupManifest
     public required DateTime TakenAtUtc { get; init; }
 
     public bool HasKeyRing { get; init; }
+
+    /// <summary>The certificate the ring's keys are encrypted with travels too
+    /// (<see cref="KeyRing.CertificateEntry"/>), sealed whenever the keys are.</summary>
+    public bool HasKeyRingCertificate { get; init; }
 
     /// <summary>The dump and the key ring are sealed under the operator's passphrase. False
     /// says the archive is readable by anyone who holds the file.</summary>

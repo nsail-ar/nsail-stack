@@ -35,4 +35,11 @@ public class SecurityOptions
     /// <c>AddTenantKeys</c> reads to seal that tenant's stored secrets. A host that calls
     /// <c>AddTenantKeys</c> outside Development must set it.</summary>
     public string? KeysDirectory { get; set; }
+
+    /// <summary>The certificate the DataProtection key ring's keys are encrypted with at rest: a
+    /// .pfx file with its private key and no password, absolute or relative to the content
+    /// root. A copy of the ring opens nothing without it, and keys written before it was set
+    /// keep opening what they sealed. Outside Development a host that names none refuses to
+    /// start.</summary>
+    public string? KeyRingCertificate { get; set; }
 }
