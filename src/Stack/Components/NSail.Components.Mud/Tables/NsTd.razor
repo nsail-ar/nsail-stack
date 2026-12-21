@@ -14,7 +14,11 @@
        the same key by itself, and one bound by hand (Value/ValueChanged, no expression to
        inspect) has nothing else to be named by — the header is still the word above it. *@
     <CascadingValue Name="CellLabel" Value="@(_label ?? DataLabel)">
-        @ChildContent
+        @* The action cell says so to the toolbar it holds, which draws the row's door as its
+           glyph there whatever its acts are worded (NsActionToolbar). *@
+        <CascadingValue Name="ActionCell" Value="@IsActionCell">
+            @ChildContent
+        </CascadingValue>
     </CascadingValue>
 </MudTd>
 
@@ -80,14 +84,13 @@
     string GetClasses()
     {
         var breakpoint = RowEdit is null ? Columns?.BreakpointFor(_key) ?? NsSize.None : NsSize.None;
-        var unnamed = For is null && DataLabel is null;
         var compact = Compact == NsCompact.Shown ? Columns?.CompactFor(_key) ?? NsCompact.Shown : Compact;
         var drawn = Columns?.Compact ?? false;
 
         return new NsClassBuilder(NsResponsive.CellClasses(breakpoint))
             .Add("ns-cell-editing", RowEdit is not null)
-            .Add("ns-actions", unnamed && Foot is null)
-            .Add("ns-foot-label", unnamed && Foot is not null)
+            .Add("ns-actions", IsActionCell)
+            .Add("ns-foot-label", Unnamed && Foot is not null)
             .Add("ns-col-numeric", Columns?.IsNumericFor(_key) ?? false)
             .Add("ns-col-whole", Whole || (Columns?.IsWholeFor(_key) ?? false))
             .Add("ns-col-money", Columns?.IsMoneyFor(_key) ?? false)
@@ -95,6 +98,10 @@
             .Add("ns-compact-lead", drawn && _key is not null && _key == Columns?.Lead)
             .ToString();
     }
+
+    bool Unnamed => For is null && DataLabel is null;
+
+    bool IsActionCell => Unnamed && Foot is null;
 
     protected override void OnParametersSet()
     {

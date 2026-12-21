@@ -665,7 +665,9 @@
    one, held whether the kebab renders or not. The cell IS one toolbar (intentional-ui, grids:
    the page's fixed verbs ride in as Leading), so that reserve covers the whole cell
    rather than a fragment of it sitting between two hand-written icons — which is what the
-   hole a fragment leaves.
+   hole a fragment leaves. A row that words its acts (the toolbar's Breakpoint) is wider than
+   that reserve while the words show: the reserve is then a floor, and the column is as wide
+   as its widest row's words, the door and the kebab (the worded rule below).
 
    width:1% is the shrink-to-fit idiom for an auto-layout table: the cell asks for nothing
    past its content and the data columns take the rest. The strip packs to the column's
@@ -690,6 +692,33 @@
 .ns-table .ns-actions .ns-action-toolbar {
     min-width: calc(var(--ns-action-slots, 4) * var(--ns-action-slot) - 0.25rem);
     justify-content: flex-end;
+}
+
+/* A worded row reads each word whole. The house's label gives way to an ellipsis wherever its
+   box is narrower than the word, and a width:1% cell is exactly that box, so the word was cut
+   to its first letters and never asked the column for its room. Here the label and the boxes
+   around it ask for the whole word, the table hands the column the widest row's, and every
+   row's door and kebab still close on the same trailing x. What shrinks to fit is the data
+   columns, never the act. The toolbar does not wrap: a worded link is an anchor, and its word
+   would otherwise break before its neighbours'.
+
+   Only the drawn word asks: an act whose Breakpoint the container is narrower than hides its
+   label (.d-c-none) and is its glyph again, so the cell falls back to the slot reserve above.
+   The door is never worded in this cell (NsActionToolbar). */
+.ns-table .ns-actions .ns-action-worded {
+    white-space: nowrap;
+}
+
+.ns-table .ns-actions .ns-action-worded .mud-button-root {
+    max-width: none;
+    flex-shrink: 0;
+}
+
+.ns-table .ns-actions .ns-action-worded .mud-button-label,
+.ns-table .ns-actions .ns-action-worded .ns-button-label {
+    min-width: auto;
+    max-width: none;
+    overflow: visible;
 }
 
 /* The actions column's own icon button (below) stands 1.875rem tall (3px padding either side
@@ -913,7 +942,7 @@
 
    The cell packs the strip to the trailing edge, and justify-content alone cannot get it
    there: NsActionToolbar renders even a single icon inside a span reserved for MaxVisible + 1
-   slots (--ns-action-slots, min-width below), so it holds its width across rows with
+   slots and its door (--ns-action-slots, min-width below), so it holds its width across rows with
    different counts. Left to its default packing (flex-start), that reserve sits BETWEEN the
    toolbar's visible icon and its neighbour in the actions cell (the row's own NsPageLink) — a
    hole that moves with the cluster whichever edge this rule packs it to. The toolbar packs its
