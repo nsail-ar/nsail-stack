@@ -73,6 +73,8 @@ public sealed class NsTablePagerShrinkTests : BunitContext, IAsyncLifetime
     {
         var cut = Render<ScrollTableHost>(parameters => parameters.Add(p => p.Mode, NsTableMode.Page));
 
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
+
         // Real rows, real pager, no viewport needed — Mode="Page" takes Auto's own resolution
         // out of the question, so this is the exact DOM the CSS rule below has to reach.
         Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr"));
