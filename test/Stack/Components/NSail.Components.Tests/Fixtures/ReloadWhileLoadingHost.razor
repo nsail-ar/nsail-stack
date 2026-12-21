@@ -60,9 +60,8 @@
         {
             Page = Current;
 
-            // A real handler goes to the server and so yields, and the yield is what lets the
-            // renderer flow the page just written down to the Rows parameter before LoadPage
-            // reads it back off there.
+            // The yield stands for the Send a real handler awaits, so the reload answers through
+            // that path.
             await Task.Yield();
 
             return;

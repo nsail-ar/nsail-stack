@@ -53,6 +53,8 @@ public sealed class NsTableChromeTests : BunitContext, IAsyncLifetime
     {
         var cut = Render<ScrollTableHost>(parameters => parameters.Add(p => p.Mode, mode));
 
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
+
         Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr"));
         Assert.Empty(cut.FindAll(".mud-table-striped"));
     }

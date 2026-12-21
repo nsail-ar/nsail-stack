@@ -704,6 +704,12 @@ keeps "no records" an answer about the data instead of an answer about the netwo
   is not an answer: scroll mode appends nothing and does not advance, paged mode keeps the pager on
   the page shown, and the grid draws a failure strip instead of "No records", with a Retry where
   the refusal it reported is retryable.
+- **A page answers `OnQuery` by assigning `Rows`, awaited or not.** The answer travels as the
+  parameter, which moves when the page renders; a handler that returns without awaiting anything
+  (a filter that refuses its pair and sets `DataPage<T>.Empty()`) inside a typed value's or a
+  click's dispatch leaves that render queued, and the table waits for it before it reads `Rows`
+  — in page mode, scroll mode and the export alike. A page never yields to pay for it
+  (`NsTableSynchronousAnswerTests`).
 - A failed read **replaces** the content rather than sitting above it: a filter that could not
   be applied leaves the previous filter's rows on screen, which is its own lie.
 
@@ -738,8 +744,9 @@ are the two shapes that earn it first.
   lowers it has to be exactly the refusal that took the grid away — the rule above, that a
   replaced read's refusal reaches nobody, is what this recipe stands on
   (`NsLoadPagedListTests`).
-  **Whether the rows arrived is a browser's word**: bUnit never flushes the page's render inside
-  the grid's own query, so a converted grid looks rowless there either way
+  **Whether the rows arrived is a browser's word**: the grid lets the page's queued render land
+  before it reads `Rows`, but whether the region's read has written them by then turns on how
+  that read completes, and a unit test's mediator answers it the way no server does
   (`FittingMeasuresListReadingTests`). What a unit test can measure is the read and the question
   — one read on arrival, one on the Retry, and a re-read dispatched into the window that still
   ends holding its rows.
