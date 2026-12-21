@@ -324,6 +324,7 @@ public sealed class NsActionColumnTests : BunitContext, IAsyncLifetime
         Assert.DoesNotContain("Ficha", door.TextContent, StringComparison.Ordinal);
         Assert.Contains(GlyphPath.Of(NsIcons.ChevronRight), door.InnerHtml);
         Assert.Equal("Ficha", door.GetAttribute("aria-label"));
+        Assert.Equal("Ficha", door.GetAttribute("data-ns-whisper"));
         Assert.Contains("Act1", cut.Find(".ns-action-toolbar .ns-button-label").TextContent, StringComparison.Ordinal);
     }
 
@@ -337,6 +338,7 @@ public sealed class NsActionColumnTests : BunitContext, IAsyncLifetime
         Assert.DoesNotContain("Editar", door.TextContent, StringComparison.Ordinal);
         Assert.Contains(GlyphPath.Of(NsIcons.Edit), door.InnerHtml);
         Assert.Equal("Editar", door.GetAttribute("aria-label"));
+        Assert.Equal("Editar", door.GetAttribute("data-ns-whisper"));
     }
 
     // The hook the stylesheet's worded rule selects: a row whose acts may carry their word, and
