@@ -370,6 +370,46 @@ public sealed class RestoreAtomicityTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task ACertificateTheRestoreCannotWriteRefusesBeforeTheDatabaseIsTouched()
+    {
+        var install = Directory.CreateTempSubdirectory("nsail-install");
+
+        try
+        {
+            var ring = install.CreateSubdirectory("keyring");
+            var certificate = Path.Combine(install.FullName, "keyring.pfx");
+
+            WriteCertificate(certificate);
+
+            Protector(ring, certificate).Protect("storage credential");
+
+            await using var archive = new MemoryStream();
+
+            await InstallArchive.Create(Descriptor(ring) with { KeyRingCertificatePath = certificate }, archive);
+
+            var keys = ring.GetFiles("*.xml").Select(key => key.Name).Order().ToArray();
+
+            await Sql(Install, "UPDATE notes SET body = 'changed'");
+
+            var notAFolder = Path.Combine(install.FullName, "vault");
+
+            await File.WriteAllTextAsync(notAFolder, "a file where the setting expects a folder");
+
+            archive.Position = 0;
+
+            var refusal = await Assert.ThrowsAsync<BackupFailure>(() => InstallArchive.Restore(Descriptor(ring) with { KeyRingCertificatePath = Path.Combine(notAFolder, "keyring.pfx") }, archive));
+
+            Assert.Contains(KeyRing.CertificateKey, refusal.Message, StringComparison.Ordinal);
+            Assert.Equal("changed", await Scalar("SELECT body FROM notes WHERE id = 1"));
+            Assert.Equal(keys, ring.GetFileSystemInfos().Select(entry => entry.Name).Order().ToArray());
+        }
+        finally
+        {
+            install.Delete(recursive: true);
+        }
+    }
+
     static void WriteCertificate(string path)
     {
         using var key = RSA.Create(2048);

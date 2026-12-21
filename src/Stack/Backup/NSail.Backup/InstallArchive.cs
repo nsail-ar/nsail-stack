@@ -166,9 +166,13 @@ public static class InstallArchive
                     await Extract(key, Path.Combine(staging!.FullName, Path.GetFileName(key.FullName)), cipher, cancelToken);
                 }
 
+                var writesCertificate = false;
+
                 if (certificateEntry is not null)
                 {
                     await Extract(certificateEntry, stagedCertificate!, cipher, cancelToken);
+
+                    writesCertificate = RefuseUnwritableCertificate(stagedCertificate!, install.KeyRingCertificatePath!);
                 }
 
                 await Postgres.Restore(install.ConnectionString, dumpFilePath, cancelToken);
@@ -182,7 +186,10 @@ public static class InstallArchive
                 // setting names may be a mount of its own.
                 if (certificateEntry is not null)
                 {
-                    WriteCertificate(stagedCertificate!, install.KeyRingCertificatePath!);
+                    if (writesCertificate)
+                    {
+                        File.Copy(stagedCertificate!, install.KeyRingCertificatePath!, overwrite: true);
+                    }
 
                     File.Delete(stagedCertificate!);
                 }
@@ -197,7 +204,9 @@ public static class InstallArchive
                     restored.Add(key.Name);
                 }
 
-                foreach (var stale in keyRing.GetFiles("*.xml").Where(stale => !restored.Contains(stale.Name)))
+                // An archive with no keys leaves the ring as it is, whether or not it carries a
+                // certificate.
+                foreach (var stale in keyRing.GetFiles("*.xml").Where(stale => keys.Count > 0 && !restored.Contains(stale.Name)))
                 {
                     stale.Delete();
                 }
@@ -226,18 +235,39 @@ public static class InstallArchive
         }
     }
 
-    // Left alone when it already holds the same bytes, so a read-only mount of the right
-    // certificate restores.
-    static void WriteCertificate(string staged, string target)
+    // Judged before the database is touched, so a target the restore cannot write refuses with
+    // the install as it was. False when it already holds the same bytes, so a read-only mount of
+    // the right certificate restores.
+    static bool RefuseUnwritableCertificate(string staged, string target)
     {
         if (File.Exists(target) && File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(staged)))
         {
-            return;
+            return false;
         }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        try
+        {
+            if (File.Exists(target))
+            {
+                using (File.Open(target, FileMode.Open, FileAccess.Write))
+                {
+                }
+            }
+            else
+            {
+                var folder = Directory.CreateDirectory(Path.GetDirectoryName(target)!);
 
-        File.Copy(staged, target, overwrite: true);
+                using (new FileStream(Path.Combine(folder.FullName, ".restore-" + Guid.NewGuid().ToString("N")), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+                {
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new BackupFailure($"{KeyRing.CertificateKey} names '{target}', which this restore cannot write ({exception.Message}), and the archive's certificate differs from what is there. Nothing was restored.");
+        }
+
+        return true;
     }
 
     // Owner-only: the keys sit in it unsealed, and a restore killed midway leaves it behind.
