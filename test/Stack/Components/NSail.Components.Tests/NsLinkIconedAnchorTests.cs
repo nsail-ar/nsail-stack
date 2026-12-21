@@ -91,6 +91,7 @@ public sealed class NsLinkIconedAnchorTests : BunitContext
         Assert.StartsWith(":where(", css[css.LastIndexOf('\n', region)..].TrimStart());
         Assert.True(region >= 0, "the content-region .ns-link ink rule was not found.");
         Assert.Contains("color: var(--ns-accent-ink", css[region..css.IndexOf('}', region)]);
+        Assert.Contains(".ns-bare-frame", css[css.LastIndexOf('\n', region)..region]);
 
         var inherit = css.IndexOf(".mud-alert, .mud-table", StringComparison.Ordinal);
         Assert.True(inherit >= 0, "the inheriting-ground .ns-link rule was not found.");
@@ -98,6 +99,19 @@ public sealed class NsLinkIconedAnchorTests : BunitContext
         Assert.True(inherit > region, "the inheriting rule must follow the inking one: they tie.");
 
         Assert.Contains(".ns-markdown a,\n.ns-contract-text a {", css);
+    }
+
+    // NsFullLayout with no Menu draws no .mud-main-content, so its frame names itself as the
+    // region the stylesheet inks the anchor in.
+    [Fact]
+    public void TheBareFrameHoldsTheAnchorInAnInkingRegion()
+    {
+        var layout = Render<NsFullLayout>(p => p
+            .AddChildContent<NsLink>(link => link
+                .Add(x => x.Href, "/forgot")
+                .Add(x => x.Label, "Olvidé mi contraseña")));
+
+        Assert.NotNull(layout.Find(".ns-bare-frame .ns-link"));
     }
 
     // bUnit renders no media query, so the floor the class earns is read off the stylesheet

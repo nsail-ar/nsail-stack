@@ -36,12 +36,27 @@ internal static class StateFile
     public static void Write<T>(string path, T value, JsonSerializerOptions? json = null)
     {
         var tmp = path + ".tmp";
-        using (var file = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        try
         {
-            JsonSerializer.Serialize(file, value, json);
-            // On disk before the rename: a power cut otherwise can keep the rename and lose the bytes, an empty file.
-            file.Flush(flushToDisk: true);
+            using (var file = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(file, value, json);
+                // On disk before the rename: a power cut otherwise can keep the rename and lose the bytes, an empty file.
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(tmp, path, overwrite: true);
         }
-        File.Move(tmp, path, overwrite: true);
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // A full disk refuses the write midway: what it took is given back, and the original stays as it was.
+            try
+            {
+                File.Delete(tmp);
+            }
+            catch (Exception d) when (d is IOException or UnauthorizedAccessException)
+            {
+            }
+            throw;
+        }
     }
 }

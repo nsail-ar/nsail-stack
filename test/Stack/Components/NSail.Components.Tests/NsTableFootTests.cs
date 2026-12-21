@@ -130,6 +130,8 @@ public sealed class NsTableFootTests : BunitContext, IAsyncLifetime
     {
         var cut = Render<FooterRowTableHost>(parameters => parameters.Add(p => p.Editable, true));
 
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".ns-table .mud-table-body tr.mud-table-row")));
+
         var actions = cut.FindAll("tbody tr td")[^1];
 
         Assert.Contains("ns-actions", actions.ClassList);

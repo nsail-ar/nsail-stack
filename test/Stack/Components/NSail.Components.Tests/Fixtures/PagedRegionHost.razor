@@ -55,9 +55,10 @@
     /// <summary>What the region told this host it could not read.</summary>
     public int Refusals { get; private set; }
 
-    /// <summary>What the page is holding for the grid to draw. bUnit never flushes the page's
-    /// render inside the grid's own query, so the rows are counted here and not in the DOM —
-    /// whether they reached the screen is a browser's word (hosts.md).</summary>
+    /// <summary>What the page is holding for the grid to draw. Whether the region's read wrote
+    /// it before the grid read Rows turns on how that read completes, so the rows are counted
+    /// here and not in the DOM — whether they reached the screen is a browser's word
+    /// (hosts.md).</summary>
     public DataPage<TestModel> Rows => _rows;
 
     /// <summary>The screen's own re-read door: a filter moved, a *Saved event arrived.</summary>

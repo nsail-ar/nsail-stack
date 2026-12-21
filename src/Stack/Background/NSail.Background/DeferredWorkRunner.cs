@@ -65,11 +65,11 @@ sealed class DeferredWorkRunner : BackgroundService
                 await Run(item, stoppingToken).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (stoppingToken.IsCancellationRequested || exception is HostDisposedException)
         {
-            // The stop is the queue's end: a task that ends cancelled is reported by the host as
-            // a crashed service whenever the stop did not come through its own StopAsync, as a
-            // provider disposed with no stop does.
+            // The runner's own stop, or its host's disposal, ends it. Left to escape, the host
+            // logs it as a failed service whenever it goes down without its own StopAsync (a
+            // disposal after a failed start).
         }
     }
 
@@ -101,7 +101,7 @@ sealed class DeferredWorkRunner : BackgroundService
 
         try
         {
-            scope = _scopes.CreateAsyncScope();
+            scope = HostScopes.Create(_scopes);
 
             item.Enter(scope.Value.ServiceProvider);
 
@@ -129,7 +129,7 @@ sealed class DeferredWorkRunner : BackgroundService
 
             outcome = DeferredWorkMetrics.Succeeded;
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (stoppingToken.IsCancellationRequested || exception is HostDisposedException)
         {
             throw;
         }

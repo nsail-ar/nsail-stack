@@ -45,8 +45,12 @@ public class ReviewVerdictTests : IDisposable
         Assert.DoesNotContain(": write", job);
         var allowed = job.Split('\n').Single(l => l.StartsWith("--allowedTools", StringComparison.Ordinal));
         var tools = allowed.Split('"')[1].Split(',');
-        Assert.Contains("Write(vigia-review.md)", tools);
-        Assert.DoesNotContain(tools, t => t is "Write" or "Edit" || t.StartsWith("Bash", StringComparison.Ordinal));
+        // Claude Code matches no path on a Write rule: the one writable file is an absolute Edit rule.
+        Assert.Contains("Edit(/${{ github.workspace }}/${{ env.FINDINGS }})", tools);
+        Assert.DoesNotContain(tools, t => t.StartsWith("Write", StringComparison.Ordinal) || t is "Edit" || t.StartsWith("Bash", StringComparison.Ordinal));
+        var denied = job.Split('\n').Single(l => l.StartsWith("--disallowedTools", StringComparison.Ordinal)).Split('"')[1].Split(',');
+        Assert.Contains("Bash", denied);
+        Assert.DoesNotContain("Edit", denied);
         Assert.Contains("grep -qE", job);
     }
 

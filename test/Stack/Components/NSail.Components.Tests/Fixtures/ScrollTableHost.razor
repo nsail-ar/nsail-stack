@@ -77,8 +77,8 @@
             TotalCount = Total
         };
 
-        // A real handler yields, and that is what lets the renderer flow the page just written
-        // down to the Rows parameter before the table reads it back.
+        // The yield stands for the Send a real handler awaits, so these cases answer through
+        // that path; a handler that awaits nothing is NsTableSynchronousAnswerTests'.
         if (Yields ?? Mode == NsTableMode.Scroll)
         {
             await Task.Yield();

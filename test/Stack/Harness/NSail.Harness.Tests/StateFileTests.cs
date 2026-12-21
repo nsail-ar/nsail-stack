@@ -133,6 +133,23 @@ public sealed class StateFileTests : IDisposable
         Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
         Assert.NotNull(new WatchState(_root).ReadUntil("w"));
     }
+
+    [FactWithDevFull]
+    public void A_write_the_disk_refuses_leaves_the_original_whole_and_no_temp_file_behind()
+    {
+        var history = new JobHistory(_root);
+        var first = new JobRecord("1", "dev #1", 1, DateTimeOffset.UtcNow, null, null, "1.log");
+        history.Record(first);
+        File.CreateSymbolicLink(Path.Combine(_root, "jobs.json.tmp"), "/dev/full");
+
+        var e = Assert.Throws<IOException>(() => history.Record(first with { Id = "2" }));
+
+        Assert.Contains("No space left on device", e.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
+        Assert.Equal(["1", "2"], history.Jobs().Select(j => j.Id));
+        Assert.Equal(["1"], new JobHistory(_root).Jobs().Select(j => j.Id));
+    }
+
     [Fact]
     public void A_restart_keeps_what_a_worker_settled_and_a_later_pause_does_not_drop_it()
     {

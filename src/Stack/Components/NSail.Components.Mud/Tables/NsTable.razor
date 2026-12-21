@@ -468,6 +468,10 @@ else
     // around draws the strip without its Retry.
     NSail.Problems.Problem? _readProblem;
     int _readEpoch;
+
+    // Counts the renders of the page that reached this table, which is how Query tells whether
+    // the page's answer has been handed down yet.
+    int _parameterSets;
     int? _serveShown;
     int _shownPage;
 
@@ -1198,8 +1202,8 @@ else
             _shownPage = state.Page;
             _knownTotal = Rows.TotalCount;
 
-            // The page assigns Rows while handling the query, so the fresh value is read from
-            // the parameter right after — it is the same DataPage the caller just fetched.
+            // The page assigns Rows while handling the query and Query waits for the render
+            // that hands it down, so the parameter is the DataPage the caller just fetched.
             _page = Rows;
 
             // The loading overlay is drawn by THIS component, a render ahead of the one Raise's
@@ -1339,7 +1343,7 @@ else
 
         try
         {
-            await Raise(OnQuery, args, options);
+            await Query(args, options);
         }
         finally
         {
@@ -1361,6 +1365,23 @@ else
         }
 
         return ReadOutcome.Landed;
+    }
+
+    // The answer travels as the Rows parameter, which moves only when the page that owns it
+    // renders. A handler that returns without awaiting anything, inside the dispatch of a DOM
+    // event, leaves that render queued until the event's synchronous part ends — Rows read right
+    // after would still be the read before's. When no render reached this table during the
+    // handler, the yield lets the queued one land first.
+    async Task Query(QueryEventArgs args, RunOptions options)
+    {
+        var sets = _parameterSets;
+
+        await Raise(OnQuery, args, options);
+
+        if (_parameterSets == sets)
+        {
+            await Task.Yield();
+        }
     }
 
     enum ReadOutcome
@@ -1623,6 +1644,8 @@ else
 
     protected override void OnParametersSet()
     {
+        _parameterSets++;
+
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxExportRows);
 
         // Said by the table, because the table is what knows whether it holds the whole list, and
@@ -1847,9 +1870,8 @@ else
         //
         // Null is a read that did not land, which TableExport turns into "no file": a refusal the
         // handler declared, or an answer that never reached this component. The answer travels as
-        // the Rows PARAMETER, which moves when the page that owns it renders — handling an event
-        // callback is what re-renders it, and the task InvokeAsync hands back does not complete
-        // until that render has landed (LoadPage below reads it the same way, once per gesture).
+        // the Rows PARAMETER, read once Query has let the page's render hand it down — the way
+        // LoadPage reads it, once per gesture.
         //
         // Nothing on screen moves while this runs: a page-mode grid renders _page and a
         // scroll-mode one _scrolled, and neither is written here.
@@ -1866,7 +1888,7 @@ else
             // Replace, for the same reason LoadPage replaces: a page the pager asked for may still
             // be in flight, and a second run on a busy Runner throws.
             _readEpoch++;
-            await Raise(OnQuery, args, RunOptions.Replace);
+            await Query(args, RunOptions.Replace);
 
             refused = args.Problem is not null;
 
