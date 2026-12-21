@@ -66,7 +66,10 @@ string. What the verbs use:
 - **Key-ring certificate:** the file `Security:KeyRingCertificate` names (absolute or relative to
   the content root). `backup` carries it as `keyring.pfx`, sealed with the keys under `--encrypt`,
   and refuses when the setting names no file. `restore` writes the archive's to the target's own
-  setting, left alone when it holds the same bytes, and refuses an install that names none.
+  setting, left alone when it holds the same bytes, and refuses an install that names none. The
+  file need not exist yet: the host builds without it, so `restore` runs on a machine whose only
+  copy is inside the archive. A target holding other bytes that the restore cannot write is
+  refused before the database is touched.
 - **Role:** the dump needs a role that is a superuser or has `BYPASSRLS` when tenant tables force
   row-level security; `backup` checks first and refuses by name. A cell with `RequireRowSecurity` sets
   `Backup:ConnectionString` to one. Restore always uses the `DbContext`'s connection.

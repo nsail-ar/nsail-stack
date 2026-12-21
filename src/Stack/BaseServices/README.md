@@ -77,8 +77,11 @@ directory refuses to compose; Development without it seals under a fixed key.
 `UseBaseWebApi` builds the pipeline in this order:
 
 1. Outside Development, the host refuses to start when `Security:TrustedProxies` is empty,
-   where it resolves tenants `Tenancy:ProxySecret` is empty, or `Security:KeyRingCertificate`
-   is empty; the error names the key.
+   when it resolves tenants and `Tenancy:ProxySecret` is empty, or when
+   `Security:KeyRingCertificate` is empty; the error names the key. In any environment it
+   refuses when `Security:KeyRingCertificate` names a file that is not there. `AddBaseWebApi`
+   does not refuse that case, because the `restore` verb runs between the two calls and brings
+   the file back; until it is there, the host writes no key.
    Forwarded headers, only when `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is true (`X-Forwarded-For`
    and `X-Forwarded-Proto`), are believed only from the peers in `Security:TrustedProxies`
    (addresses or CIDR networks), whether the framework's own middleware (which the variable
@@ -124,7 +127,7 @@ router render its NotFound (it leaves `/api` and file-looking paths alone).
 | Section | Keys | Read by |
 |---|---|---|
 | `Language` | `Base` (default `en`), `Default` (default `en`), `Offered` (default empty, meaning `Default` alone) | `UseBaseWebApp` request localization, the suspended page |
-| `Security` | `TicketEpoch` (int, default 0); `TrustedProxies` (addresses or CIDR networks, default none, required outside Development); `KeysDirectory` (the per-tenant key files) | `TicketEpochMiddleware`; forwarded headers; `AddTenantKeys` |
+| `Security` | `TicketEpoch` (int, default 0); `TrustedProxies` (addresses or CIDR networks, default none, required outside Development); `KeysDirectory` (the per-tenant key files); `KeyRingCertificate` (password-less .pfx the key ring is encrypted with, absolute or relative to the content root; required outside Development) | `TicketEpochMiddleware`; forwarded headers; `AddTenantKeys`; `AddBaseWebApi`'s DataProtection |
 | `Tenancy` | `Mode`, `StateCacheSeconds`, `SupportContact`, `ProxySecret` (required outside Development where a tenant is resolved), ... | the tenant steps and the credential wall's stamp read; options are `TenancyOptions` in `NSail.Data` |
 | `Telemetry` | see [Telemetry](../Telemetry/README.md) | `AddBaseWebApi` |
 | `HttpClients` | `<Area>:BaseUrl`, `<Area>:TimeoutSeconds` | `AddHttpClients` (Wasm), from `NSail.Messaging.Http` |
@@ -132,7 +135,7 @@ router render its NotFound (it leaves `/api` and file-looking paths alone).
 ```json
 {
   "Language": { "Base": "en", "Default": "es", "Offered": ["es", "en"] },
-  "Security": { "TicketEpoch": 0, "TrustedProxies": ["10.0.0.0/8"] },
+  "Security": { "TicketEpoch": 0, "TrustedProxies": ["10.0.0.0/8"], "KeyRingCertificate": "/srv/optical/vault/keyring.pfx" },
   "HttpClients": { "Tasks": { "BaseUrl": "{scheme}://{host}:{port}", "TimeoutSeconds": 30 } }
 }
 ```
