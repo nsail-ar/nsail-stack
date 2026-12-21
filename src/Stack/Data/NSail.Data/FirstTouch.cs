@@ -16,6 +16,11 @@ sealed class FirstTouch
     // processes; this only keeps the cost off every later request.
     readonly ConcurrentDictionary<string, bool> _done = new(StringComparer.Ordinal);
 
+    // One caller per key at a time in this process, the others waiting here in memory: a caller
+    // that waited on the lock itself would hold a pooled connection while it did, and a burst
+    // wider than the pool would leave the one holding the lock none to do its work on.
+    readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.Ordinal);
+
     /// <summary>Whether this process has already run <paramref name="key"/>, so a caller can skip
     /// what it would build only to ask.</summary>
     public bool Has(string key)
@@ -26,7 +31,8 @@ sealed class FirstTouch
     /// <summary>Runs <paramref name="work"/> at most once per <paramref name="key"/>, and never
     /// twice at the same moment anywhere: the lock is a Postgres advisory lock, so it crosses
     /// processes and machines with no infrastructure behind it. Two first touches produce one
-    /// run and one wait.</summary>
+    /// run and one wait, and callers in one process wait for their turn holding no
+    /// connection.</summary>
     public async Task Once(
         string connectionString,
         string key,
@@ -42,11 +48,30 @@ sealed class FirstTouch
             return;
         }
 
-        await using (await AdvisoryLock.Take(connectionString, key, cancellationToken))
-        {
-            await work(cancellationToken);
-        }
+        var turn = _turns.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
 
-        _done[key] = true;
+        await turn.WaitAsync(cancellationToken);
+
+        try
+        {
+            // The caller whose turn came before this one may have done it.
+            if (_done.ContainsKey(key))
+            {
+                return;
+            }
+
+            await using (await AdvisoryLock.Take(connectionString, key, cancellationToken))
+            {
+                await work(cancellationToken);
+            }
+
+            _done[key] = true;
+
+            _turns.TryRemove(key, out _);
+        }
+        finally
+        {
+            turn.Release();
+        }
     }
 }

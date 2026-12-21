@@ -38,6 +38,24 @@ public sealed class JobHistory
         }
     }
 
+    // Drops a job from memory only: a start released before it ran. The next write carries the drop.
+    public void Forget(string id)
+    {
+        lock (_gate)
+        {
+            _jobs.RemoveAll(j => j.Id == id);
+        }
+    }
+
+    // Writes the list as it stands: whether the work root takes this file's write again.
+    public void Save()
+    {
+        lock (_gate)
+        {
+            StateFile.Write(_path, _jobs);
+        }
+    }
+
     // How many jobs of a holder (JobContext.HolderOf: a kind of work over a story) ran an agent
     // since then.
     public int Seated(string holder, DateTimeOffset since)

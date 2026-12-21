@@ -94,7 +94,9 @@ session exists; `AddHttpClients` on the Wasm builder registers the sender.
 - **Sources.** The WebAssembly client's `ILoggerProvider` takes every call at Error or above
   and an `IErrorBoundaryLogger` takes what an `ErrorBoundary` catches (`BrowserErrorSource.Log`,
   `Boundary`); `ns.js` forwards `error` and `unhandledrejection` (`Window`, `Promise`), so a
-  script failure reaches the same door from a circuit host too. A batch leaves after two seconds
+  script failure reaches the same door from a circuit host too. A `Window` or `Promise` error
+  whose frames name no http(s) script URL is a script injected into the page (an automation's
+  `evaluate`), so neither `ns.js` nor the handler passes it on; one with no frames still is. A batch leaves after two seconds
   (ten at most), is kept once on a failure and then dropped; the export's own HTTP failures are
   never reported again.
 - **What travels.** The logger's category, the exception's type and its frames, the source and a

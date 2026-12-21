@@ -402,4 +402,57 @@ public sealed class NsWizardTests : BunitContext, IAsyncLifetime
         Assert.NotNull(cut.Find(".ns-probe-informational"));
         Assert.Equal("Common.Finish", cut.Find("button.ns-wizard-next").TextContent.Trim());
     }
+
+    static string[] StepClasses(IRenderedComponent<NsWizard> cut)
+    {
+        return cut.Find(".ns-wizard-step").ClassList.ToArray();
+    }
+
+    /// <summary>The step fills the height left above the footer and may shrink to it, so a box
+    /// in it that owns a scroll is bounded and scrolls by itself, below the blocks above it.</summary>
+    [Fact]
+    public void AStepFillsThePanelSoAScrollingBoxInItIsBounded()
+    {
+        var cut = Mount(Step("Brand", typeof(WizardScrollingStepProbe), 10));
+
+        Assert.Contains("flex-grow-1", StepClasses(cut));
+        Assert.Contains("min-h-0", StepClasses(cut));
+        Assert.Contains("flex-fill", cut.Find(".ns-wizard-step").ParentElement!.ClassList);
+
+        var scroll = cut.Find(".ns-wizard-step > .ns-probe-scroll");
+
+        Assert.Contains("flex-grow-1", scroll.ClassList);
+        Assert.Contains("min-h-0", scroll.ClassList);
+        Assert.Contains("overflow-y-auto", scroll.ClassList);
+        Assert.NotNull(cut.Find(".ns-wizard-step > .ns-probe-lead"));
+    }
+
+    /// <summary>Tabs that declare no Grow read the panel's growth through the step, as on any
+    /// NsPanel page: the strip stays and only the panel below it scrolls.</summary>
+    [Fact]
+    public void TabsInAStepReadThePanelsGrowth()
+    {
+        var cut = Mount(Step("Brand", typeof(WizardTabsStepProbe), 10));
+
+        var tabs = cut.Find(".ns-tabs").ClassList;
+
+        Assert.Contains("flex-1", tabs);
+        Assert.Contains("min-h-0", tabs);
+        Assert.Contains("overflow-y-auto", cut.Find(".mud-tabs-panels").ClassList);
+    }
+
+    /// <summary>The step itself owns no scroll — a step taller than the panel still scrolls as a
+    /// whole in the panel's content — and keeps its gap and top alignment: nothing stretches.</summary>
+    [Fact]
+    public void AStepOwnsNoScrollAndKeepsItsGapAndTopAlignment()
+    {
+        var cut = Mount(Step("Welcome", typeof(WizardInformationalStepProbe), 10));
+
+        var classes = StepClasses(cut);
+
+        Assert.DoesNotContain("overflow-y-auto", classes);
+        Assert.Contains("gap-4", classes);
+        Assert.Contains("justify-start", classes);
+        Assert.Contains("overflow-y-auto", cut.Find(".ns-wizard-step").ParentElement!.ClassList);
+    }
 }
