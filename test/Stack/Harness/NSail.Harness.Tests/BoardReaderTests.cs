@@ -148,4 +148,30 @@ public class BoardReaderTests
         Assert.Equal(DateTimeOffset.Parse("2026-11-08T07:48:00Z"), Parse("2026-11-08T07:48:00Z", "2026-11-08T07:30:00Z").TouchedAt);
         Assert.Equal(DateTimeOffset.Parse("2026-11-08T07:47:30Z"), Parse("2026-11-08T07:30:00Z", "2026-11-08T07:47:30Z").TouchedAt);
     }
+
+    // An item the token cannot read comes back null, or with no project: it is not the board's.
+    [Fact]
+    public void AnIssueWithAnItemNobodyCanReadParsesOffItsItemOnTheProject()
+    {
+        static Issue Parse(string items)
+        {
+            return GitHubBoard.ParseIssue(JsonDocument.Parse($$$"""
+                {"number":5,"title":"t","milestone":null,"updatedAt":"2026-11-08T07:30:00Z",
+                 "labels":{"nodes":[]},"subIssuesSummary":{"total":0,"percentCompleted":0},"parent":null,"blockedBy":{"nodes":[]},
+                 "projectItems":{{{items}}}}
+                """).RootElement, 1);
+        }
+        const string unreadable = """null,{"id":"i9","updatedAt":"2026-11-08T09:00:00Z","project":null,"fieldValueByName":null}""";
+
+        var onBoard = Parse($$$"""{"nodes":[{{{unreadable}}},{"id":"i1","updatedAt":"2026-11-08T07:47:30Z","project":{"number":1},"fieldValueByName":{"name":"Ready"}}]}""");
+        var offBoard = Parse($$$"""{"nodes":[{{{unreadable}}}]}""");
+        var noItems = Parse("null");
+
+        Assert.Equal("Ready", onBoard.Stage);
+        Assert.Equal(DateTimeOffset.Parse("2026-11-08T07:47:30Z"), onBoard.TouchedAt);
+        Assert.Equal("-", offBoard.Stage);
+        Assert.Equal(DateTimeOffset.Parse("2026-11-08T07:30:00Z"), offBoard.TouchedAt);
+        Assert.Equal("-", noItems.Stage);
+        Assert.Equal(DateTimeOffset.Parse("2026-11-08T07:30:00Z"), noItems.TouchedAt);
+    }
 }

@@ -295,9 +295,12 @@ jobs:
             Write your report to `${{ env.FINDINGS }}` with the Write tool. Its FIRST line is exactly `VERDICT: clean` (nothing blocking; nits allowed below) or `VERDICT: findings`. Then the report in Spanish, ending with `— Vigía (QA)`. When clean with no nits, the body is the single line `Sin hallazgos.` Post nothing yourself.
 
             ${{ needs.read.outputs.reads >= 2 && format('This PR already had {0} reads with findings and did not converge, so this read is NARROW. Only three things can block: (1) the PR''s own work since your last read at `{1}` (`{2}/since.diff`; if that file is absent, the commits after your last review in the thread; what arrived by merging main is context, not the PR''s work); (2) whether each finding of your earlier reads is closed, answered with a right reason counts as closed; (3) what the merge with main broke in what this PR built. Do not reread the rest for fresh findings. If you still see something real outside those three, it does not block: put it under a last section headed exactly `## Fuera de alcance`, each item self-contained and file-anchored, because it stays on the record in this review and is read without the diff at hand. `VERDICT: findings` only for the in-scope kind.', needs.read.outputs.reads, needs.read.outputs.last, env.CTX) || '' }}
+          # Claude Code matches no path on a Write rule: a file is scoped with Edit(path), which
+          # covers Write too, anchored absolute (`//`). A bare Edit deny would remove the tool, so
+          # Edit is scoped, not denied.
           claude_args: |
-            --allowedTools "Read,Glob,Grep,Write(vigia-review.md)"
-            --disallowedTools "Bash,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,SendMessage,Agent,Task"
+            --allowedTools "Read,Glob,Grep,Edit(/${{ github.workspace }}/${{ env.FINDINGS }})"
+            --disallowedTools "Bash,MultiEdit,NotebookEdit,WebFetch,WebSearch,SendMessage,Agent,Task"
             --setting-sources user
             --model claude-opus-5
             --max-turns 120
