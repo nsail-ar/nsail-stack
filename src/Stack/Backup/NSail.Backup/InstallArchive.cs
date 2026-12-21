@@ -24,16 +24,16 @@ public static class InstallArchive
 
             InstallBackup.RefuseAnotherDatabase(install);
 
-            await Postgres.Dump(install.DumpConnectionString ?? install.ConnectionString, dumpFilePath, cancelToken);
-
-            var keyRing = new DirectoryInfo(install.KeyRingPath);
-
             var certificate = install.KeyRingCertificatePath;
 
             if (certificate is not null && !File.Exists(certificate))
             {
                 throw new BackupFailure($"{KeyRing.NoCertificateAt(certificate)} The ring's keys would travel without what opens them.");
             }
+
+            await Postgres.Dump(install.DumpConnectionString ?? install.ConnectionString, dumpFilePath, cancelToken);
+
+            var keyRing = new DirectoryInfo(install.KeyRingPath);
 
             var salt = passphrase is null ? [] : ArchiveCipher.NewSalt();
             var cipher = passphrase is null ? null : ArchiveCipher.Derive(passphrase, salt, ArchiveCipher.DefaultIterations);
@@ -206,9 +206,12 @@ public static class InstallArchive
 
                 // An archive with no keys leaves the ring as it is, whether or not it carries a
                 // certificate.
-                foreach (var stale in keyRing.GetFiles("*.xml").Where(stale => keys.Count > 0 && !restored.Contains(stale.Name)))
+                if (keys.Count > 0)
                 {
-                    stale.Delete();
+                    foreach (var stale in keyRing.GetFiles("*.xml").Where(stale => !restored.Contains(stale.Name)))
+                    {
+                        stale.Delete();
+                    }
                 }
             }
             finally
@@ -240,15 +243,20 @@ public static class InstallArchive
     // the right certificate restores.
     static bool RefuseUnwritableCertificate(string staged, string target)
     {
-        if (File.Exists(target) && File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(staged)))
+        if (Directory.Exists(target))
         {
-            return false;
+            throw new BackupFailure($"{KeyRing.CertificateKey} names '{target}', which is a directory: it names the certificate's file. Nothing was restored.");
         }
 
         try
         {
             if (File.Exists(target))
             {
+                if (File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(staged)))
+                {
+                    return false;
+                }
+
                 using (File.Open(target, FileMode.Open, FileAccess.Write))
                 {
                 }
@@ -264,7 +272,7 @@ public static class InstallArchive
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new BackupFailure($"{KeyRing.CertificateKey} names '{target}', which this restore cannot write ({exception.Message}), and the archive's certificate differs from what is there. Nothing was restored.");
+            throw new BackupFailure($"{KeyRing.CertificateKey} names '{target}', which this restore cannot read or write ({exception.Message}). Nothing was restored.");
         }
 
         return true;

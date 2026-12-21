@@ -83,16 +83,20 @@ public sealed record RestorePlan
             "",
             "WILL BE OVERWRITTEN:",
             $"  Database     {target.Database} on {target.Host}:{target.Port}",
-            $"  Key ring     {Target.KeyRingPath}",
-            "",
-            "Every row and every key currently in the target is dropped and rebuilt from the archive.",
-            "A restore that fails changes nothing: the database rolls back, and the key ring is swapped only once it restored."
+            $"  Key ring     {Target.KeyRingPath}"
         };
 
         if (Manifest.HasKeyRingCertificate)
         {
-            lines.Insert(lines.IndexOf($"  Key ring     {Target.KeyRingPath}") + 1, $"  Certificate  {Target.KeyRingCertificatePath}");
+            lines.Add($"  Certificate  {Target.KeyRingCertificatePath}");
         }
+
+        lines.AddRange(
+        [
+            "",
+            "Every row and every key currently in the target is dropped and rebuilt from the archive.",
+            "A restore that fails changes nothing: the database rolls back, and the key ring is swapped only once it restored."
+        ]);
 
         return string.Join(Environment.NewLine, lines);
     }

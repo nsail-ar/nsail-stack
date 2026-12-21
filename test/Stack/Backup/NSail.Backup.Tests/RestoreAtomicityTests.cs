@@ -370,8 +370,12 @@ public sealed class RestoreAtomicityTests : IAsyncLifetime
         }
     }
 
-    [Fact]
-    public async Task ACertificateTheRestoreCannotWriteRefusesBeforeTheDatabaseIsTouched()
+    // A file where the setting's folder should be blocks the write even for root and on any OS;
+    // a setting that names a folder is a secret mounted as a directory.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACertificateTheRestoreCannotWriteRefusesBeforeTheDatabaseIsTouched(bool namesAFolder)
     {
         var install = Directory.CreateTempSubdirectory("nsail-install");
 
@@ -392,13 +396,22 @@ public sealed class RestoreAtomicityTests : IAsyncLifetime
 
             await Sql(Install, "UPDATE notes SET body = 'changed'");
 
-            var notAFolder = Path.Combine(install.FullName, "vault");
+            var vault = Path.Combine(install.FullName, "vault");
 
-            await File.WriteAllTextAsync(notAFolder, "a file where the setting expects a folder");
+            if (namesAFolder)
+            {
+                Directory.CreateDirectory(vault);
+            }
+            else
+            {
+                await File.WriteAllTextAsync(vault, "a file where the setting expects a folder");
+            }
+
+            var target = namesAFolder ? vault : Path.Combine(vault, "keyring.pfx");
 
             archive.Position = 0;
 
-            var refusal = await Assert.ThrowsAsync<BackupFailure>(() => InstallArchive.Restore(Descriptor(ring) with { KeyRingCertificatePath = Path.Combine(notAFolder, "keyring.pfx") }, archive));
+            var refusal = await Assert.ThrowsAsync<BackupFailure>(() => InstallArchive.Restore(Descriptor(ring) with { KeyRingCertificatePath = target }, archive));
 
             Assert.Contains(KeyRing.CertificateKey, refusal.Message, StringComparison.Ordinal);
             Assert.Equal("changed", await Scalar("SELECT body FROM notes WHERE id = 1"));

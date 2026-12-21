@@ -68,8 +68,8 @@ string. What the verbs use:
   and refuses when the setting names no file. `restore` writes the archive's to the target's own
   setting, left alone when it holds the same bytes, and refuses an install that names none. The
   file need not exist yet: the host builds without it, so `restore` runs on a machine whose only
-  copy is inside the archive. A target holding other bytes that the restore cannot write is
-  refused before the database is touched.
+  copy is inside the archive. A target that is a directory, or holds other bytes that the
+  restore cannot write, is refused before the database is touched.
 - **Role:** the dump needs a role that is a superuser or has `BYPASSRLS` when tenant tables force
   row-level security; `backup` checks first and refuses by name. A cell with `RequireRowSecurity` sets
   `Backup:ConnectionString` to one. Restore always uses the `DbContext`'s connection.
@@ -87,7 +87,9 @@ string. What the verbs use:
 | `130` | Cancelled; the child tool was killed |
 
 The archive holds `manifest.json` (`BackupManifest`: archive version, product, database, PostgreSQL
-version, last applied migration, time, whether keys and their certificate travel, whether and how it is encrypted), `database.dump`, `keyring/*.xml` and, where the install has one, `keyring.pfx`. An archive carrying the certificate is format 3, so a build that would leave it behind refuses it.
+version, last applied migration, time, whether keys and their certificate travel, whether and how
+it is encrypted), `database.dump`, `keyring/*.xml` and, where the install has one, `keyring.pfx`.
+An archive carrying the certificate is format 3, so a build that would leave it behind refuses it.
 
 - **Restore refuses before it writes**, via `RestorePlan.For`: an archive format newer than this
   build, a different product, a schema this build has no migration for, a different PostgreSQL

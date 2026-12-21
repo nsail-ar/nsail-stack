@@ -88,7 +88,7 @@ public static class InstallConsole
 
         try
         {
-            var install = await InstallBackup.Describe(dbContext, environment, scope.ServiceProvider.GetService<IConfiguration>(), cancelToken);
+            var install = await InstallBackup.Describe(dbContext, environment, scope.ServiceProvider.GetRequiredService<IConfiguration>(), cancelToken);
 
             return Verb(args) switch
             {
@@ -141,7 +141,7 @@ public static class InstallConsole
 
             if (!manifest.Encrypted)
             {
-                Console.Error.WriteLine($"  NOT encrypted: whoever holds this file holds the database and the key ring. Pass {EncryptFlag} to seal it.");
+                Console.Error.WriteLine($"  NOT encrypted: whoever holds this file holds the database, the key ring and the certificate that opens it. Pass {EncryptFlag} to seal it.");
             }
 
             return 0;
