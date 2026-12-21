@@ -263,7 +263,8 @@
    child centers on itself) and gives the iconed face its row for free.
    The same anchor is what reads as a link in a sentence: ink alone would not tell it from the
    words around it (WCAG 1.4.1), so it is underlined, and in the content regions it is also the
-   accent AS INK (--ns-accent-ink). Elsewhere it inherits the ink of where it stands: on the band
+   accent AS INK (--ns-accent-ink); the bare frame NsFullLayout draws with no Menu is one of
+   them, because it holds a card on the background. Elsewhere it inherits the ink of where it stands: on the band
    --ns-accent-ink is an answer about a card, on a severity fill the ink is the channel's own
    TextOn*, and in a grid row it is a ground the ink is not derived for.
    The region rules sit in :where() so they weigh 0-1-0 like the class a caller hands the anchor
@@ -277,7 +278,7 @@
     text-decoration: underline;
 }
 
-:where(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer) .ns-link {
+:where(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer, .ns-bare-frame) .ns-link {
     color: var(--ns-accent-ink, var(--mud-palette-text-primary));
 }
 
@@ -5625,8 +5626,10 @@ div.mud-input-slot.mud-input-root::placeholder {
    of its own luminance (ui/branding.md, "On the chrome it is a second derivation") — a dark
    accent on a dark chrome can fall under 2:1 there, which is the ring vanishing on a keyboard
    that only ever tabs through the drawer. .ns-drawer stands in for .mud-drawer: the aside
-   panel is content wearing the vendor's drawer class for its slide-in, never the band. */
-:is(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer)
+   panel is content wearing the vendor's drawer class for its slide-in, never the band.
+   .ns-bare-frame is NsFullLayout with no Menu (sign-in, a storefront): a card on the
+   background, so content too. */
+:is(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer, .ns-bare-frame)
 :is(a, button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], summary, [tabindex]:not([tabindex="-1"])):focus-visible {
     outline: 2px solid var(--ns-accent-ink, var(--mud-palette-text-primary));
     outline-offset: 2px;
