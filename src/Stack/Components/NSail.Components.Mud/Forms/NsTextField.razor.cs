@@ -26,6 +26,10 @@ public partial class NsTextField
     bool _disposed;
     bool _readable;
 
+    readonly string _suffixId = $"ns-suffix-{Guid.NewGuid():N}";
+    Dictionary<string, object>? _describedFrom;
+    Dictionary<string, object>? _described;
+
     [Inject]
     IJSRuntime JS { get; init; } = default!;
 
@@ -53,6 +57,14 @@ public partial class NsTextField
     /// from it. Same seam as NsDurationField's Unit.</summary>
     [Parameter]
     public string? Suffix { get; set; }
+
+    /// <summary>Prints the <see cref="Suffix"/> as words after the box instead of inside it, on
+    /// the input's baseline and wrapping under the box where the row has no room for both, with
+    /// the typed text right-aligned against it — for a fixed half too long for the box's end (a
+    /// mail domain). The input keeps the suffix as its description, and its end slot stays free
+    /// for <see cref="Copy"/>, <see cref="Camera"/> and the reading spinner.</summary>
+    [Parameter]
+    public bool SuffixOutside { get; set; }
 
     /// <summary>Draws a button at the box's end that puts the value on the clipboard — for a value
     /// shown once and carried elsewhere by hand (a generated password, a token, a link). The box
@@ -110,7 +122,9 @@ public partial class NsTextField
 
     bool HoldsEnd => CanCopy || CanScan;
 
-    bool ShowsSuffix => Suffix is { Length: > 0 } && !HoldsEnd && !ShowsSpinner;
+    bool IsOutside => SuffixOutside && Suffix is { Length: > 0 };
+
+    bool ShowsSuffix => Suffix is { Length: > 0 } && !IsOutside && !HoldsEnd && !ShowsSpinner;
 
     bool CanCopy => Copy && !string.IsNullOrEmpty(Value);
 
@@ -262,12 +276,54 @@ public partial class NsTextField
     string GetBoxClasses()
     {
         return new NsClassBuilder("ns-search-box")
-            .Add(GrowClass)
+            .Add(IsOutside ? null : GrowClass)
             .Add("ns-search-keyed", IsKeyed)
             .Add("ns-search-scans", CanScan)
             .Add("ns-search-reading", ShowsSpinner)
             .Add("ns-search-held", ShowsSpinner && HoldsEnd)
             .ToString();
+    }
+
+    string GetRowClasses()
+    {
+        return new NsClassBuilder("ns-suffix-row")
+            .Add(GrowClass)
+            .Add("ns-suffix-disabled", IsDisabled)
+            .ToString();
+    }
+
+    string? GetFieldClasses()
+    {
+        var classes = new NsClassBuilder()
+            .Add("ns-camera-field", CanScan)
+            .Add("ns-suffix-typed", IsOutside)
+            .ToString();
+
+        return classes.Length > 0 ? classes : null;
+    }
+
+    // The suffix outside the box is a sibling no input reference reaches, so the input names it
+    // ahead of any refusal it is described by. Held until the base set or the mode changes, for
+    // InputAttributes' reason.
+    Dictionary<string, object> GetInputAttributes()
+    {
+        var attributes = InputAttributes;
+
+        if (!IsOutside)
+        {
+            return attributes;
+        }
+
+        if (!ReferenceEquals(_describedFrom, attributes))
+        {
+            _describedFrom = attributes;
+            _described = new Dictionary<string, object>(attributes)
+            {
+                ["aria-describedby"] = attributes.TryGetValue("aria-describedby", out var refusal) ? $"{_suffixId} {refusal}" : _suffixId,
+            };
+        }
+
+        return _described!;
     }
 
     string? GetBoxStyle()
