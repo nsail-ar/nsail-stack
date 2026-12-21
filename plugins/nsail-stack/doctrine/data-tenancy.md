@@ -356,7 +356,8 @@ walked again. It is the one place a handler writes this WHERE.
 
 Under `SingleDb` there is no database to create and no chain to apply: a new slug arrives at a
 schema that is already there and rows that are nobody's. `TenantBootstrap` — the twin of
-`TenantMigrator`, over the same advisory lock and per-process memo (`FirstTouch`) — plants what
+`TenantMigrator`, over the same advisory lock, in-process turn and per-process memo
+(`FirstTouch`, First touch migrates below) — plants what
 the app says a tenant is born with (`ITenantSeed`, registered with `AddTenantSeed`), once per
 slug. So **provisioning a tenant is writing the Caddy block and, on a cell that declares a
 roster, filing the slug on it first** — off the roster the first visit is a 404 and plants
@@ -754,7 +755,10 @@ so `TenancyCircuit` also enters that tenant on the flow of every inbound activit
 the first request reaches it, and that request applies the chain. The lock is a Postgres
 **advisory lock on the tenant's own database**, so it crosses processes and replicas with nothing
 to install; two concurrent first touches produce one migration and one wait. A per-process memo
-keeps the cost off every later request. Like the bootstrap's, it runs on the host's stopping
+keeps the cost off every later request. **Within a process the callers of one touch take turns in
+memory before the lock**, so a burst of them — every job's first pass after a deploy, a wave of
+first requests — holds one connection waiting and not one each: a wait on the lock holds its
+session, and a burst wider than the pool would leave the holder none for its own work. Like the bootstrap's, it runs on the host's stopping
 token, so a caller that leaves mid-chain leaves the chain applying. A per-tenant job's pass runs
 the same touch for a database a request already migrated, and only for one (A job provisions
 nothing, below).
@@ -786,6 +790,11 @@ reads nothing and cannot write at all.
   never runs again in the life of the process.
 - **A tenant that fails costs its own pass.** The catch is per pass, not per tick; the log line
   names the tenant and the sweep continues with the next one.
+- **A host that is gone fails no tenant.** A host disposed before its stop completed marks its
+  provider disposed before it cancels the runner's token, so the next pass's scope is refused:
+  the runner reads that as the stop and ends the loop, and the tenants left on the roster are
+  not logged or counted failed — a teardown is not a job failure, and one error per tenant would
+  bury the real ones the `failed` count alerts on.
 - **A pass has a budget and a hung one is abandoned.** Sequential means one pass that never
   returns (a dead socket, a lock) would stop every later tenant, so each pass gets
   `BackgroundOptions.JobTimeout`, overridable per job in `JobTimeouts`: the token is cancelled at
@@ -798,8 +807,8 @@ reads nothing and cannot write at all.
   their stopping token cancels, by the host's stop or any other route (the service stopped or
   disposed on its own, a host torn down after a failed start): the host forgives a cancelled
   background service only after its own `StopAsync`, and logs `BackgroundService failed` at Error
-  on every other route. Only the stopping token's cancellation ends them; any other is the item's
-  or the pass's failure or timeout.
+  on every other route. Only the stopping token's cancellation, or the host's disposal (above),
+  ends them; any other is the item's or the pass's failure or timeout.
 - **A suspended tenant is not swept at all.** The runner asks the install's record once the
   tenant is entered and before the job is resolved, so nothing of the job runs (The install's own
   record, above) — the request edge's answer, applied to work no caller started: an open

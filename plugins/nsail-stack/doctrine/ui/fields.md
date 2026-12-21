@@ -74,6 +74,15 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   same way.
   The button takes the end slot a `Suffix` would print in; `Copy` with a value keeps it. The
   surface is one component, `NsCamera`, which `NsAutocomplete.Camera` opens too (below).
+- **`NsTextField` prints its `Suffix` after the box behind `SuffixOutside`** — one boolean, for a
+  fixed half too long for the box's end (a mail domain), which inside the box covers what is
+  typed. The suffix is words after the box, seated on the input's baseline, in a row that wraps it
+  under the box where both do not fit (`.ns-suffix-row`, `ns-mud.css`): neither is squeezed or
+  cut. The typed text is right-aligned, so it reads against the half that follows it, and the
+  input is described by the suffix's node ahead of any refusal, so a screen reader hears the
+  fixed half with the field. The end slot stays the box's own: `Copy`, `Camera`, `KeyHint` and
+  the reading spinner keep it. Off by default — a short suffix (a currency, a unit) stays inside
+  the box, left-aligned text and all.
 - **`NsHelp` says its paragraph with `Key` or `Text`.** `Key` is a **global** localization key,
   because the component cannot see the page whose prefix would scope it; `Text` is already
   resolved — a per-row fact that changes with the data — and doubles as the button's name; a
@@ -267,8 +276,9 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   whatever the amount is really in.
 - **`NsNumericField` takes no bound and hands the vendor none.** A measure's range is the
   *message's* rule, like a date's, and the declaration already refuses it at both ends — the
-  validator draws the catalog's sentence under the field on the Save or when the box is left, never on the keystroke
-  (`PrescriptionRangeAttribute`, Optical; *The required mark is derived, never written* below).
+  validator draws the catalog's sentence under the field on the Save or when a box typed into is
+  left, never on the keystroke (`PrescriptionRangeAttribute`, Optical; *The required mark is
+  derived, never written* below).
   **Being a `Range` is what lets the bound be READ; only `ICodedValidation` is what makes the
   field SAY the rule** — `RefusalWords` words every attribute from the catalog, so a plain
   `[Range]` is refused with its bounds ("Tiene que estar entre {from} y {to}") and a coded one
@@ -391,14 +401,17 @@ field visibly holding the text, and the second press saves it (nsail#1937). Ther
 for the other answer — a field that commits late cannot be written.
 
 **What commits live is not what is judged live: a field shows its refusal only once the person
-has left it or the form has submitted.** Typing validates nothing out loud — reward early, punish
-late. Leaving a text-shaped box validates it (`LeftFields` on the `EditContext`, read by
-`NsDataAnnotationsValidator`), and a submit validates every field. After a submit every
-field re-validates per keystroke; after a leave only the one it refused does, so the refusal
-lifts the instant the value is right, with no second blur. A box left clean stays quiet when
-retyped. A field that commits a whole value per act (a pick, a tick) has nothing to wait for
-and is judged at once. `Immediate` stays for what reads the value live — a strength bar, a filter, a
-total: only when the refusal is drawn changes.
+has left it after typing into it, or the form has submitted.** Typing validates nothing out loud —
+reward early, punish late. Leaving a text-shaped box the person typed into since it took the
+cursor validates it (`LeftFields` on the `EditContext`, read by `NsDataAnnotationsValidator`), and
+a submit validates every field. A focus and a blur alone judge nothing: an autofocused, empty,
+required Nombre left by the first click would draw its line and move that click's target down
+before its mouseup, so its `Obligatorio` waits for the Save (`NsDeclaredRefusalMomentTests`).
+After a submit every field re-validates per keystroke; after a leave only the one it refused
+does, so the refusal lifts the instant the value is right, with no second blur. A box left clean
+stays quiet when retyped. A field that commits a whole value per act (a pick, a tick) has nothing
+to wait for and is judged at once. `Immediate` stays for what reads the value live — a strength
+bar, a filter, a total: only when the refusal is drawn changes.
 
 - **The parameter does not exist, so neither does the mistake.** It was dropped from
   `NsFieldBase` rather than flipped — a knob nobody may set to the wrong value is a rule
@@ -559,21 +572,23 @@ its required fields and leaves the fourth bare.
   is the one the server's Problem carries, so both ends word it alike. It is posted to the
   field's own store beside `Required`, so it is drawn and lifted at the same moments
   (`NsOneRoundRefusalTests`).
-- **The first Save, or a leave that refused, raises that own check; from then on it tracks the value.**
-  A form nobody has submitted draws nothing from a field nobody has left — a create form opens
-  clean though every required field in it is empty, because the refusal belongs to Save or to
-  leaving a box it refuses, and not to the keystroke (intentional-ui.md, *Refusal placement*). Once the
-  form HAS asked, or the field was left and refused, the field follows its own answer without being
-  asked again: a value landing in a refused field takes the message back on the spot, and
-  emptying a field that was answered puts it back, neither waiting for a second Save. The field
-  re-asks its store on the parameter set the binding's write triggers, which is the first moment
-  the new value is visible and the only one that also catches a value a SCREEN wrote into the
-  model behind the field; a seam hung off the pick alone would miss that one. **The declared half
+- **The first Save, or a leave that refused, raises that own check; from then on it tracks the
+  value.** A form nobody has submitted draws nothing from a field nobody has typed into and left
+  — a create form opens clean though every required field in it is empty, because the refusal
+  belongs to Save or to leaving a typed-into box it refuses, and not to the keystroke
+  (intentional-ui.md, *Refusal placement*). Once the form HAS asked, or the field was left and
+  refused, the field follows its own answer without being asked again: a value landing in a
+  refused field takes the message back on the spot, and emptying a field that was answered puts
+  it back, neither waiting for a second Save. The field re-asks its store on the parameter set
+  the binding's write triggers, which is the first moment the new value is visible and the only
+  one that also catches a value a SCREEN wrote into the model behind the field; a seam hung off
+  the pick alone would miss that one. **The declared half
   keeps the same gate**: `NsDataAnnotationsValidator` hears every field change — it must, since
   the dirty flag that lights Guardar rides that event — and revalidates the member only once the
-  form has requested validation once or the person has left that field and it was refused. The blur reaches the
-  validator through `LeftFields`, never through a field-changed notification: leaving a box is no
-  edit, so it must not light the dirty flag nor lift an anchored refusal. A box commits on the
+  form has requested validation once or the person has left that field and it was refused. The
+  leave of a box typed into reaches the validator through `LeftFields`, never through a
+  field-changed notification: leaving a box is no edit, so it must not light the dirty flag nor
+  lift an anchored refusal. A box commits on the
   keystroke (*What the box holds is what the form submits*), so without that gate a CUIT was
   refused from its first digit, a mailbox until its `@domain` closed and a figure box while it
   stood empty to be retyped (`NsFieldRequiredLiftTests`, `NsDeclaredRefusalMomentTests`).
@@ -592,8 +607,9 @@ its required fields and leaves the fourth bare.
   every store there, so a refusal left behind by a field "Soy yo" took away, or by the extension
   tab a type swap discarded, holds every later Save and the gate returns mute: a clean, complete
   form and a dead button, which is the worst failure there is (principles.md). The same clear is
-  what lets a field come BACK clean — it owes the form nothing until the next Save or blur, so an orphan
-  message is all it would have had to draw (`NsFieldRefusalLifetimeTests`).
+  what lets a field come BACK clean — it owes the form nothing until the next Save or a leave
+  after typing, so an orphan message is all it would have had to draw
+  (`NsFieldRefusalLifetimeTests`).
 - **A page that repeats what the model declares is dropping a line, not keeping a belt.** The
   requirement is declared where the refusal lives — on the message — and a rule the handler alone
   knew is moved there rather than marked by hand (`CreateSale.PartyId`).
@@ -620,7 +636,9 @@ its required fields and leaves the fourth bare.
 A label wider than its field, floated or resting, wraps onto as many lines as it needs and never
 ends in «…» (`ns-mud.css`, the field-label rules): each line past the first pushes the input down by
 one line, a textarea included, so the value never sits under the label; the outline's border still
-spans the whole box. A label that fits keeps one line and the field its height. A wider nature
+spans the whole box. Nothing of a field reaches below its outline: the notch's hidden legend
+clips the label it lays out (`ns-mud.css`, the notch rule), so a long label at rest costs no
+height under the box and never needs `ShrinkLabel` to hide it. A label that fits keeps one line and the field its height. A wider nature
 (`NsItem Wide`) stays the first answer wherever one exists. **The field's baseline stays its
 value's line, however many lines its label takes**: the outlined label is the box's caption,
 which a table never takes its baseline from, so a row aligned on the baseline
@@ -670,11 +688,12 @@ words land under it and the label then travels off them.
   would otherwise rest at empty, unfocused rest, and no value is coming to lift it. Two shapes
   answer it, and the difference is who owns the suffix: `NsTextField.ShrinkLabel` is an **opt-in
   parameter** where the CALLER composes the suffix (`MailAddressField`, cases), and a caller
-  reaches for it only once widening the field or shortening the label is not an option, never to
-  fix a label a value's own derivation would already float; where the suffix is the COMPONENT's
-  own and therefore permanent on every instance, the component floats always and no caller is
-  asked — `NsDurationField` wears its unit on every instance, so it has no empty state a label
-  may rest in and nothing is left for a screen to get wrong.
+  reaches for it only once widening the field, shortening the label or printing the suffix
+  outside the box (`SuffixOutside`, which leaves the resting label nothing to print over) is not
+  an option, never to fix a label a value's own derivation would already float; where the suffix
+  is the COMPONENT's own and therefore permanent on every instance, the component floats always
+  and no caller is asked — `NsDurationField` wears its unit on every instance, so it has no empty
+  state a label may rest in and nothing is left for a screen to get wrong.
 
 ---
 

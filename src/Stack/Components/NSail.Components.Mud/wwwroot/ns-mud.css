@@ -263,7 +263,8 @@
    child centers on itself) and gives the iconed face its row for free.
    The same anchor is what reads as a link in a sentence: ink alone would not tell it from the
    words around it (WCAG 1.4.1), so it is underlined, and in the content regions it is also the
-   accent AS INK (--ns-accent-ink). Elsewhere it inherits the ink of where it stands: on the band
+   accent AS INK (--ns-accent-ink); the bare frame NsFullLayout draws with no Menu is one of
+   them, because it holds a card on the background. Elsewhere it inherits the ink of where it stands: on the band
    --ns-accent-ink is an answer about a card, on a severity fill the ink is the channel's own
    TextOn*, and in a grid row it is a ground the ink is not derived for.
    The region rules sit in :where() so they weigh 0-1-0 like the class a caller hands the anchor
@@ -277,7 +278,7 @@
     text-decoration: underline;
 }
 
-:where(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer) .ns-link {
+:where(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer, .ns-bare-frame) .ns-link {
     color: var(--ns-accent-ink, var(--mud-palette-text-primary));
 }
 
@@ -2470,6 +2471,14 @@ div.mud-input-slot.mud-input-root::placeholder {
     transform: translate(12px, 7px) scale(0.75);
 }
 
+/* The notch is a hidden legend of zero height whose only job is its width. Its text still lays
+   out — word by word in the closed notch's zero width — and would hang below the outline, where
+   a dialog's last field makes the dialog scroll; clipped, the field ends where its outline ends.
+   The width it opens to for a floated label is the vendor's and stays so. */
+.mud-input-outlined-border legend {
+    overflow: hidden;
+}
+
 /* The outlined variant's notch is a fieldset legend that only opens for a shrunk label; left
    closed, the floated label above lands on the border line instead of in a gap. */
 .mud-input.mud-input-outlined:has(> input:-webkit-autofill) > .mud-input-outlined-border legend {
@@ -4314,6 +4323,15 @@ div.mud-input-slot.mud-input-root::placeholder {
     color: var(--ns-accent-ink, var(--mud-palette-text-primary));
 }
 
+/* The step is bounded by the panel, and only a block that says it may shrink (min-h-0: an
+   NsStack Scroll, a growing NsTabs, through a form that is display:contents) gives up height.
+   Every other block keeps its own, so a step taller than the panel overflows into the panel's
+   scroll instead of squeezing a box whose overflow is not visible (its min-height:auto is 0). */
+.ns-wizard-step > :not(.min-h-0),
+.ns-wizard-step > .d-contents > :not(.min-h-0) {
+    flex-shrink: 0;
+}
+
 /* NsPanel's own Footer wrapper is "d-flex justify-end gap-2" -- shared by every dialog and
    form footer in the house, which bunches its buttons together at the right on purpose (a
    Cancel/Save pair reads as one decision). The wizard's Back/Next read as two ends of a
@@ -5617,8 +5635,10 @@ div.mud-input-slot.mud-input-root::placeholder {
    of its own luminance (ui/branding.md, "On the chrome it is a second derivation") — a dark
    accent on a dark chrome can fall under 2:1 there, which is the ring vanishing on a keyboard
    that only ever tabs through the drawer. .ns-drawer stands in for .mud-drawer: the aside
-   panel is content wearing the vendor's drawer class for its slide-in, never the band. */
-:is(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer)
+   panel is content wearing the vendor's drawer class for its slide-in, never the band.
+   .ns-bare-frame is NsFullLayout with no Menu (sign-in, a storefront): a card on the
+   background, so content too. */
+:is(.mud-main-content, .mud-dialog, .mud-popover, .ns-drawer, .ns-bare-frame)
 :is(a, button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], summary, [tabindex]:not([tabindex="-1"])):focus-visible {
     outline: 2px solid var(--ns-accent-ink, var(--mud-palette-text-primary));
     outline-offset: 2px;
@@ -5834,6 +5854,43 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 .ns-search-box.ns-search-reading.ns-search-held .mud-input-control input.mud-input-slot.mud-input-root {
     padding-inline-end: 32px;
+}
+
+/* A SUFFIX PRINTED AFTER THE BOX (NsTextField.SuffixOutside): the box and its fixed half share a
+   row seated on the input's baseline (the label is the box's caption, never its baseline). The
+   box keeps a floor it never shrinks under, so a row too narrow for both wraps the suffix under
+   the box instead of squeezing either; wrapped, the suffix's auto margin carries it to the end,
+   under the typed text it completes. A suffix longer than the line breaks anywhere rather than
+   being cut. */
+.ns-suffix-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: .5rem;
+}
+
+.ns-suffix-row > .mud-input-control,
+.ns-suffix-row > .ns-search-box {
+    flex: 1 1 12rem;
+    min-width: min(12rem, 100%);
+    width: auto;
+}
+
+.ns-suffix-outside {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-inline-start: auto;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+}
+
+.ns-suffix-row.ns-suffix-disabled > .ns-suffix-outside {
+    color: var(--mud-palette-text-disabled);
+}
+
+/* The typed half reads against the suffix after it. */
+.mud-input-control.ns-suffix-typed input.mud-input-slot.mud-input-root {
+    text-align: end;
 }
 
 /* The camera of a text field stands on the vendor overlays' one tier (SurfaceContext.VendorZIndex),

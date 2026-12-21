@@ -380,7 +380,7 @@ sealed class BackgroundJobRunner : BackgroundService
 
             return (true, null);
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (stoppingToken.IsCancellationRequested || exception is HostDisposedException)
         {
             throw;
         }
@@ -500,7 +500,7 @@ sealed class BackgroundJobRunner : BackgroundService
     // context: a handler or an audience keyed on @current sees nothing here.
     AsyncServiceScope Scope()
     {
-        var scope = _scopes.CreateAsyncScope();
+        var scope = HostScopes.Create(_scopes);
 
         scope.ServiceProvider.GetRequiredService<SessionProvider>().Session = Session.System();
 
