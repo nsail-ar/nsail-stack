@@ -52,6 +52,55 @@ public sealed class BrowserErrorsTests
         Assert.DoesNotContain("secret-token", stack, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(BrowserErrorSource.Window)]
+    [InlineData(BrowserErrorSource.Promise)]
+    public async Task A_page_error_whose_frames_name_no_script_url_leaves_no_record(BrowserErrorSource source)
+    {
+        var records = new Recorder();
+
+        using var app = Harness.Host(credentialed: true, logging: logging => logging.AddProcessor(records));
+
+        await Report(app, new ReportBrowserErrors
+        {
+            Session = Guid.NewGuid(),
+            Errors =
+            [
+                new BrowserErrorModel
+                {
+                    Source = source,
+                    Category = "Script",
+                    Type = "RangeError",
+                    Stack = "    at eval (eval at evaluate (:370:30), <anonymous>:4:50)\n    at UtilityScript.evaluate (<anonymous>:372:16)",
+                },
+            ],
+        });
+
+        Assert.DoesNotContain(records.Seen, seen => seen.Category == "Browser.Script");
+    }
+
+    [Theory]
+    [InlineData(BrowserErrorSource.Window, "    at load (https://app.test/_content/x.js:1:2)")]
+    [InlineData(BrowserErrorSource.Window, "    at eval (eval at start (https://app.test/_framework/blazor.web.js:1:2), <anonymous>:1:5)")]
+    [InlineData(BrowserErrorSource.Promise, "load@https://cdn.vendor.test/lib.js:3:4")]
+    [InlineData(BrowserErrorSource.Promise, "")]
+    public async Task A_page_error_of_a_loaded_script_or_with_no_frames_is_still_logged(BrowserErrorSource source, string stack)
+    {
+        var records = new Recorder();
+
+        using var app = Harness.Host(credentialed: true, logging: logging => logging.AddProcessor(records));
+
+        await Report(app, new ReportBrowserErrors
+        {
+            Session = Guid.NewGuid(),
+            Errors = [new BrowserErrorModel { Source = source, Category = "Script", Type = "TypeError", Stack = stack }],
+        });
+
+        var record = Assert.Single(records.Seen, seen => seen.Category == "Browser.Script");
+
+        Assert.Equal("TypeError", record.Tag("exception.type"));
+    }
+
     [Fact]
     public async Task The_message_span_carries_the_page_as_a_route_shape_and_the_session()
     {
