@@ -306,7 +306,7 @@ public sealed class HostStopTests : IAsyncLifetime
         await ledger.Released.WaitAsync(_bound);
 
         Assert.Equal(["ended", "released"], ledger.Events);
-        Assert.True(runner.ExecuteTask!.IsCompletedSuccessfully, $"the queue ended {runner.ExecuteTask.Status}.");
+        Assert.True(runner.ExecuteTask!.IsCompletedSuccessfully);
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
     }
 

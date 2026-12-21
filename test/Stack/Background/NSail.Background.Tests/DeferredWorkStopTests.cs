@@ -6,16 +6,15 @@ using NSail.Data;
 
 namespace NSail.Background.Tests;
 
-/// <summary>The queue's own stop is its end, not its failure: an execute task that ended
-/// cancelled is reported by the generic host as a crashed service whenever the cancellation did
-/// not come through the host's own <c>StopAsync</c> — a provider disposed with no stop, the
-/// fault nsail#6204 traced.</summary>
+/// <summary>The deferred queue's stop is not a failure, whichever route cancels its token: the
+/// host forgives a cancelled background service only after its own StopAsync, so the runner
+/// ends its execute task completed, not cancelled.</summary>
 public sealed class DeferredWorkStopTests
 {
     static readonly TimeSpan _bound = TimeSpan.FromSeconds(10);
 
     [Fact]
-    public async Task An_idle_queue_that_is_stopped_ends_completed_and_logs_nothing()
+    public async Task The_runner_stopped_outside_a_host_ends_its_task_completed()
     {
         var logs = new LogRecorder();
 
@@ -26,14 +25,12 @@ public sealed class DeferredWorkStopTests
         await runner.StartAsync(CancellationToken.None);
         await runner.StopAsync(CancellationToken.None);
 
-        await Ended(runner);
-
-        Assert.True(runner.ExecuteTask!.IsCompletedSuccessfully, $"the queue ended {runner.ExecuteTask.Status}.");
+        Assert.Equal(TaskStatus.RanToCompletion, runner.ExecuteTask!.Status);
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
     }
 
     [Fact]
-    public async Task An_idle_queue_disposed_with_no_stop_ends_completed_and_logs_nothing()
+    public async Task The_runner_disposed_without_a_stop_ends_its_task_completed()
     {
         var logs = new LogRecorder();
 
@@ -45,14 +42,14 @@ public sealed class DeferredWorkStopTests
 
         runner.Dispose();
 
-        await Ended(runner);
+        await Ended(runner.ExecuteTask!);
 
-        Assert.True(runner.ExecuteTask!.IsCompletedSuccessfully, $"the queue ended {runner.ExecuteTask.Status}.");
+        Assert.Equal(TaskStatus.RanToCompletion, runner.ExecuteTask!.Status);
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
     }
 
     [Fact]
-    public async Task A_queue_disposed_with_no_stop_mid_item_ends_completed_and_the_item_keeps_its_scope()
+    public async Task The_runner_disposed_without_a_stop_mid_item_ends_its_task_completed_and_the_item_keeps_its_scope()
     {
         var logs = new LogRecorder();
         var ledger = new Ledger();
@@ -88,20 +85,21 @@ public sealed class DeferredWorkStopTests
 
         runner.Dispose();
 
-        await Ended(runner);
+        await Ended(runner.ExecuteTask!);
 
         gate.Open.SetResult();
 
         await ledger.Released.WaitAsync(_bound);
 
         Assert.Equal(["ended", "released"], ledger.Events);
-        Assert.True(runner.ExecuteTask!.IsCompletedSuccessfully, $"the queue ended {runner.ExecuteTask.Status}.");
+        Assert.Equal(TaskStatus.RanToCompletion, runner.ExecuteTask!.Status);
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
     }
 
-    // Swallowed here so the status is the assertion, not the exception the wait would rethrow.
-    static async Task Ended(BackgroundService runner)
+    static async Task Ended(Task task)
     {
-        await runner.ExecuteTask!.WaitAsync(_bound).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await Task.WhenAny(task, Task.Delay(_bound));
+
+        Assert.True(task.IsCompleted, $"the runner did not end within {_bound.TotalSeconds} seconds.");
     }
 }

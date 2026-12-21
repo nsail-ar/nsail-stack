@@ -803,6 +803,12 @@ reads nothing and cannot write at all.
   lock that faults on release, is logged at Error with job and tenant; while the abandoned pass runs, that tenant's later ticks are skipped (counted and
   logged) so a hang holds one scope. `DeferredWork` abandons an item that ignores its token the same way
   (`DeferredTimeout`).
+- **A runner's own stop is not a failure.** Both runners end their execute task completed when
+  their stopping token cancels, by the host's stop or any other route (the service stopped or
+  disposed on its own, a host torn down after a failed start): the host forgives a cancelled
+  background service only after its own `StopAsync`, and logs `BackgroundService failed` at Error
+  on every other route. Only the stopping token's cancellation, or the host's disposal (above),
+  ends them; any other is the item's or the pass's failure or timeout.
 - **A suspended tenant is not swept at all.** The runner asks the install's record once the
   tenant is entered and before the job is resolved, so nothing of the job runs (The install's own
   record, above) — the request edge's answer, applied to work no caller started: an open
