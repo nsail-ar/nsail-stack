@@ -267,8 +267,9 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   whatever the amount is really in.
 - **`NsNumericField` takes no bound and hands the vendor none.** A measure's range is the
   *message's* rule, like a date's, and the declaration already refuses it at both ends — the
-  validator draws the catalog's sentence under the field on the Save or when the box is left, never on the keystroke
-  (`PrescriptionRangeAttribute`, Optical; *The required mark is derived, never written* below).
+  validator draws the catalog's sentence under the field on the Save or when a box typed into is
+  left, never on the keystroke (`PrescriptionRangeAttribute`, Optical; *The required mark is
+  derived, never written* below).
   **Being a `Range` is what lets the bound be READ; only `ICodedValidation` is what makes the
   field SAY the rule** — `RefusalWords` words every attribute from the catalog, so a plain
   `[Range]` is refused with its bounds ("Tiene que estar entre {from} y {to}") and a coded one
@@ -575,9 +576,10 @@ its required fields and leaves the fourth bare.
   the pick alone would miss that one. **The declared half
   keeps the same gate**: `NsDataAnnotationsValidator` hears every field change — it must, since
   the dirty flag that lights Guardar rides that event — and revalidates the member only once the
-  form has requested validation once or the person has left that field and it was refused. The blur reaches the
-  validator through `LeftFields`, never through a field-changed notification: leaving a box is no
-  edit, so it must not light the dirty flag nor lift an anchored refusal. A box commits on the
+  form has requested validation once or the person has left that field and it was refused. The
+  leave of a box typed into reaches the validator through `LeftFields`, never through a
+  field-changed notification: leaving a box is no edit, so it must not light the dirty flag nor
+  lift an anchored refusal. A box commits on the
   keystroke (*What the box holds is what the form submits*), so without that gate a CUIT was
   refused from its first digit, a mailbox until its `@domain` closed and a figure box while it
   stood empty to be retyped (`NsFieldRequiredLiftTests`, `NsDeclaredRefusalMomentTests`).
@@ -596,8 +598,9 @@ its required fields and leaves the fourth bare.
   every store there, so a refusal left behind by a field "Soy yo" took away, or by the extension
   tab a type swap discarded, holds every later Save and the gate returns mute: a clean, complete
   form and a dead button, which is the worst failure there is (principles.md). The same clear is
-  what lets a field come BACK clean — it owes the form nothing until the next Save or blur, so an orphan
-  message is all it would have had to draw (`NsFieldRefusalLifetimeTests`).
+  what lets a field come BACK clean — it owes the form nothing until the next Save or a leave
+  after typing, so an orphan message is all it would have had to draw
+  (`NsFieldRefusalLifetimeTests`).
 - **A page that repeats what the model declares is dropping a line, not keeping a belt.** The
   requirement is declared where the refusal lives — on the message — and a rule the handler alone
   knew is moved there rather than marked by hand (`CreateSale.PartyId`).
