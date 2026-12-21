@@ -102,6 +102,6 @@ public sealed class DeferredWorkStopTests
     // Swallowed here so the status is the assertion, not the exception the wait would rethrow.
     static async Task Ended(BackgroundService runner)
     {
-        await ((Task)runner.ExecuteTask!).WaitAsync(_bound).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await runner.ExecuteTask!.WaitAsync(_bound).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 }
