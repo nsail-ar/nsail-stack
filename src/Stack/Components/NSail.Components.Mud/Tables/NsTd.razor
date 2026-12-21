@@ -16,7 +16,7 @@
     <CascadingValue Name="CellLabel" Value="@(_label ?? DataLabel)">
         @* The action cell says so to the toolbar it holds, which draws the row's door as its
            glyph there whatever its acts are worded (NsActionToolbar). *@
-        <CascadingValue Name="ActionCell" Value="@IsActionCell" IsFixed="true">
+        <CascadingValue Name="ActionCell" Value="@IsActionCell">
             @ChildContent
         </CascadingValue>
     </CascadingValue>
