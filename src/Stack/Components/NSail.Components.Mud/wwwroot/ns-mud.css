@@ -4323,6 +4323,15 @@ div.mud-input-slot.mud-input-root::placeholder {
     color: var(--ns-accent-ink, var(--mud-palette-text-primary));
 }
 
+/* The step is bounded by the panel, and only a block that says it may shrink (min-h-0: an
+   NsStack Scroll, a growing NsTabs, through a form that is display:contents) gives up height.
+   Every other block keeps its own, so a step taller than the panel overflows into the panel's
+   scroll instead of squeezing a box whose overflow is not visible (its min-height:auto is 0). */
+.ns-wizard-step > :not(.min-h-0),
+.ns-wizard-step > .d-contents > :not(.min-h-0) {
+    flex-shrink: 0;
+}
+
 /* NsPanel's own Footer wrapper is "d-flex justify-end gap-2" -- shared by every dialog and
    form footer in the house, which bunches its buttons together at the right on purpose (a
    Cancel/Save pair reads as one decision). The wizard's Back/Next read as two ends of a
