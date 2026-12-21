@@ -60,7 +60,7 @@ public sealed class DeferredWorkFailureTests
         var signal = new Signal();
         var teardown = new Teardown();
 
-        var provider = Harness.Build(
+        await using var provider = Harness.Build(
             services =>
             {
                 services.AddSingleton(_ => teardown);

@@ -109,26 +109,6 @@ sealed class InstallWideJob : IBackgroundJob
     }
 }
 
-// What a host does when it is disposed with a sweep in flight: the root provider is marked
-// disposed first and its singletons go after it, this one before the runner it was resolved
-// after. While it is held the runner's token is not yet cancelled, so a pass that ends then is
-// followed by whatever the runner does next with the provider gone.
-sealed class Teardown : IAsyncDisposable
-{
-    readonly TaskCompletionSource _disposing = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-    public Task? Runner { get; set; }
-
-    public Task Disposing => _disposing.Task;
-
-    public async ValueTask DisposeAsync()
-    {
-        _disposing.TrySetResult();
-
-        await Task.WhenAny(Runner ?? Task.CompletedTask, Task.Delay(TimeSpan.FromSeconds(10)));
-    }
-}
-
 // The first tenant's pass is in flight when the host goes: it ends once the provider is disposed.
 sealed class TornDownJob : IBackgroundJob
 {
@@ -219,7 +199,7 @@ public sealed class TenantSweepTests
         var logs = new LogRecorder();
         var teardown = new Teardown();
 
-        var provider = Harness.Build(
+        await using var provider = Harness.Build(
             services =>
             {
                 Tenants(services, "acme,beta,gamma");
@@ -233,8 +213,6 @@ public sealed class TenantSweepTests
         await runner.StartAsync(CancellationToken.None);
 
         teardown.Runner = runner.ExecuteTask;
-
-        provider.GetRequiredService<Teardown>();
 
         await signal.Reached.WaitAsync(TimeSpan.FromSeconds(10));
 
