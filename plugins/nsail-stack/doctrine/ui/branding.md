@@ -203,7 +203,8 @@ exception is `.text-primary`, which tints an `NsImage`, and an image is a mark).
 field's focused border — so `ns-mud.css` routes all four through `--ns-accent-ink` too, read off
 the vendor's own selector rather than restated per call site. **Scoped to the content regions
 only** (`.mud-main-content`, `.mud-dialog`, `.mud-popover`, `.ns-drawer` — the aside panel, which
-wears the vendor's drawer class for its slide-in and is content, never the band): inside
+wears the vendor's drawer class for its slide-in and is content, never the band — and `.ns-bare-frame`,
+the frame `NsFullLayout` draws with no `Menu`, a card on the background): inside
 `.mud-appbar` and `.ns-nav-drawer` the same four read `--ns-accent-on-chrome` instead, for the
 reason below — `--ns-accent-ink` is an answer about a card and would land on a chrome of any
 luminance.

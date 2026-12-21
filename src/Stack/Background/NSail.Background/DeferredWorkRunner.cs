@@ -65,9 +65,11 @@ sealed class DeferredWorkRunner : BackgroundService
                 await Run(item, stoppingToken).ConfigureAwait(false);
             }
         }
-        catch (HostDisposedException)
+        catch (OperationCanceledException exception) when (stoppingToken.IsCancellationRequested || exception is HostDisposedException)
         {
-            // Ends as a completed loop: a host that never called stop reads a cancelled one as faulted.
+            // The runner's own stop, or its host's disposal, ends it. Left to escape, the host
+            // logs it as a failed service whenever it goes down without its own StopAsync (a
+            // disposal after a failed start).
         }
     }
 
