@@ -77,7 +77,8 @@ the files it leaves.
     whatever moved on main; a stacked one that does not make that tree has lapsed; a gate that broke on infrastructure — git, the provider, the disk — writes
     no verdict and no status, only an unmarked comment, and the head is gated again after the backoff,
     and so does the first gate at a head that runs out its clock while the machine is saturated (its
-    comment carries `harness:gate:saturated:<sha>`, which is no verdict); any other run that passed its `Minutes` with
+    comment carries `harness:gate:saturated:<sha>`, which is no verdict); a unit test that runs past the hang cut (`DotNetBuilder.HangMinutes`, under the Verify `Minutes`) fails
+    the run naming it (blame, no dump), so a hung or starved test is a red, not the clock spent; any other run that passed its `Minutes` with
     nothing failed is red by time alone: its verdict names what was green (the build, each test project that passed)
     and fires the Verify event `OutOfTime`, whose default adds `hand` instead of sending a round no builder can do; a malformed project or a
     missing solution in the PR is its red), and a
