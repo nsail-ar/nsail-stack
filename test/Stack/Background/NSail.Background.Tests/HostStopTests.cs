@@ -179,8 +179,9 @@ sealed class QuietJob : IBackgroundJob
     }
 }
 
-/// <summary>What the test does when the host stops: it cancels the runner and disposes its
-/// services from inside a pass, so the stop lands between two tenants of one sweep.</summary>
+/// <summary>What the test does when the host stops, from inside a pass or an item: it stops the
+/// runner, and disposes its services where the case asks, so the stop lands before the next tenant
+/// or item.</summary>
 sealed class Shutdown
 {
     public Action Now { get; set; } = () => { };
@@ -408,7 +409,7 @@ public sealed class HostStopTests : IAsyncLifetime
 
         shutdown.Now = () =>
         {
-            stopped.SetResult(runner.StopAsync(CancellationToken.None));
+            stopped.SetResult(Stop(runner));
 
             if (disposes)
             {
@@ -441,7 +442,7 @@ public sealed class HostStopTests : IAsyncLifetime
 
         shutdown.Now = () =>
         {
-            stopped.SetResult(runner.StopAsync(CancellationToken.None));
+            stopped.SetResult(Stop(runner));
 
             if (disposes)
             {
@@ -470,6 +471,15 @@ public sealed class HostStopTests : IAsyncLifetime
         Assert.Equal(["first"], ran.Slugs);
         Assert.False(runner.ExecuteTask!.IsFaulted);
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
+    }
+
+    // StartAsync hands ExecuteAsync to the pool before it keeps the task, and StopAsync cancels
+    // nothing while it has none: work already waiting can reach its stop first.
+    static Task Stop(BackgroundService runner)
+    {
+        Assert.True(SpinWait.SpinUntil(() => runner.ExecuteTask is not null, _bound));
+
+        return runner.StopAsync(CancellationToken.None);
     }
 
     [Fact]
