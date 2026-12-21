@@ -81,7 +81,7 @@ jobs:
         run: |
           [ -n "$PAT" ] || { echo "::error::NSAIL_CREW_PAT is not set on this repository"; exit 1; }
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
           path: .trusted
@@ -156,7 +156,7 @@ jobs:
             echo "last=$LAST"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.pr.outputs.go == 'true'
         with:
           ref: ${{ steps.pr.outputs.sha }}
@@ -209,7 +209,7 @@ jobs:
       # The artifact service drops a finalize now and then: a second try overwrites what the
       # first left, and only two failures stop the read.
       - id: ctx_upload
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: steps.pr.outputs.go == 'true'
         continue-on-error: true
         with:
@@ -218,7 +218,7 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: steps.ctx_upload.outcome == 'failure'
         with:
           name: vigia-ctx
@@ -247,11 +247,11 @@ jobs:
           # What a pasted token most often gets wrong is its shape: line breaks or spaces from
           # a wrapped terminal, text around it. Said by name here rather than as a 401 later.
           SHAPE=$(printf '%s' "$OAUTH" | tr -d 'A-Za-z0-9_-' | wc -c)
-          echo "CLAUDE_CODE_OAUTH_TOKEN: ${#OAUTH} chars, starts '${OAUTH:0:10}', ends '${OAUTH: -2}', $SHAPE chars outside [A-Za-z0-9_-]"
+          echo "CLAUDE_CODE_OAUTH_TOKEN: ${#OAUTH} chars, $SHAPE chars outside [A-Za-z0-9_-]"
           case "$OAUTH" in sk-ant-oat*) ;; *) echo "::error::CLAUDE_CODE_OAUTH_TOKEN does not start with sk-ant-oat: it is not a setup-token value"; exit 1 ;; esac
           [ "$SHAPE" -eq 0 ] || { echo "::error::CLAUDE_CODE_OAUTH_TOKEN holds $SHAPE characters that are not part of a token (spaces, line breaks): paste the bare value"; exit 1; }
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.read.outputs.sha }}
           fetch-depth: 0
@@ -264,7 +264,7 @@ jobs:
         id: clear
         run: rm -rf -- "$FINDINGS" "$CTX"
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: vigia-ctx
           path: ${{ env.CTX }}
@@ -277,7 +277,7 @@ jobs:
           fi
 
       - name: Vigía
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         # Headless, a turn that ends is the job ending: a long Bash call auto-backgrounded lets
         # the reader end its turn "waiting on" it, with no verdict. Vigía runs no Bash.
         env:
@@ -306,7 +306,7 @@ jobs:
             --max-turns 120
 
       - id: findings_upload
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: always() && steps.clear.outcome == 'success'
         continue-on-error: true
         with:
@@ -315,7 +315,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: always() && steps.findings_upload.outcome == 'failure'
         with:
           name: vigia-findings
@@ -335,7 +335,7 @@ jobs:
       pull-requests: write
       actions: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         continue-on-error: true
         with:
           name: vigia-findings

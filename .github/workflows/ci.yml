@@ -53,9 +53,10 @@ jobs:
   build:
     if: github.event_name != 'schedule' && !inputs.publish
     runs-on: ubuntu-latest
-    # The build and the publish take most of half an hour, and compiling the monorepo before
-    # its bump some twenty minutes more.
-    timeout-minutes: 75
+    # The build and the publish take most of half an hour.
+    timeout-minutes: 45
+    outputs:
+      released: ${{ steps.version.outputs.released }}
 
     permissions:
       contents: write
@@ -85,9 +86,14 @@ jobs:
       VERSION_PREFIX: '0.1'
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 2
+          persist-credentials: false
+
+      # Every action pinned by commit SHA, every checkout without a persisted credential.
+      - name: Workflows are pinned
+        run: .github/workflows-lint.sh
 
       # The build is a required check, so it must report; a pull request that changes only
       # markdown reports without building. A push to main already skips markdown (paths-ignore).
@@ -101,6 +107,7 @@ jobs:
           fi
 
       - name: Version
+        id: version
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
@@ -109,16 +116,17 @@ jobs:
         run: |
           if [ "$EVENT_NAME" != "pull_request" ] && [ "$REF" = "refs/heads/main" ]; then
             echo "VERSION=$VERSION_PREFIX.$RUN_NUMBER" >> "$GITHUB_ENV"
+            echo "released=$VERSION_PREFIX.$RUN_NUMBER" >> "$GITHUB_OUTPUT"
           else
             echo "VERSION=$VERSION_PREFIX.$RUN_NUMBER-pr.$PR_NUMBER" >> "$GITHUB_ENV"
           fi
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         if: steps.scope.outputs.docs != 'true'
         with:
           global-json-file: global.json
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         if: steps.scope.outputs.docs != 'true'
         with:
           node-version: 24
@@ -134,8 +142,8 @@ jobs:
       - name: Validate the plugin
         if: steps.scope.outputs.docs != 'true'
         run: |
-          npx --yes @anthropic-ai/claude-code@latest plugin validate .claude-plugin/marketplace.json
-          npx --yes @anthropic-ai/claude-code@latest plugin validate plugins/nsail-stack
+          npx --yes @anthropic-ai/claude-code@2.1.346 plugin validate .claude-plugin/marketplace.json
+          npx --yes @anthropic-ai/claude-code@2.1.346 plugin validate plugins/nsail-stack
 
       # The backup tests run pg_dump, pg_restore and psql against the service, and pg_dump
       # refuses a server of a newer major than its own: the runner's client is older than the
@@ -193,7 +201,7 @@ jobs:
       # request uploads nothing. The artifact service drops a finalize now and then: a second
       # try overwrites what the first left, and only two failures fail the build.
       - id: upload
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: steps.scope.outputs.docs != 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         continue-on-error: true
         with:
@@ -201,7 +209,7 @@ jobs:
           path: artifacts/*
           retention-days: 14
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: steps.upload.outcome == 'failure'
         with:
           name: packages
@@ -220,11 +228,37 @@ jobs:
           --api-key ${{ secrets.GITHUB_TOKEN }}
           --skip-duplicate
 
+      # The checkout keeps no credentials: the token is handed to this one push.
       - name: Tag
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git tag "v$VERSION"
-          git push origin "v$VERSION"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "v$VERSION"
+
+  # Holds the crew's token and the packages token, and runs no code of this repository's
+  # dependencies: its own job, apart from the build's npm and plugin CLI.
+  bump:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Compiling the monorepo at the new version takes some twenty minutes.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+
+    env:
+      DOTNET_NOLOGO: true
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
 
       # The monorepo pins the version every restore takes (its Directory.Build.props), and
       # this is the one hand that offers to move it: a complete release reaches every kit and app
@@ -238,8 +272,8 @@ jobs:
       # owns the adaptation the same way. Only forward: a slower run, a newer bump already open, or a
       # PR that moved the pin already, is left alone; an older bump still open is closed.
       - name: Bump the monorepo
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
+          VERSION: ${{ needs.build.outputs.released }}
           GH_TOKEN: ${{ secrets.NSAIL_CREW_PAT }}
           GITHUB_PKG_PAT: ${{ secrets.NSAIL_CREW_PKG_PAT }}
         run: |
@@ -374,7 +408,7 @@ jobs:
       - name: NuGet login
         if: steps.public.outputs.done != 'true'
         id: nuget
-        uses: NuGet/login@v1
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
         with:
           user: NSail
 
@@ -386,7 +420,7 @@ jobs:
           --api-key ${{ steps.nuget.outputs.NUGET_API_KEY }}
           --skip-duplicate
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         if: steps.public.outputs.done != 'true'
         with:
           node-version: 24
