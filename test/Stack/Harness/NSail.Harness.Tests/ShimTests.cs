@@ -18,6 +18,7 @@ public sealed class ShimTests : IDisposable
     readonly CancellationTokenSource _stop = new();
     readonly Lock _gate = new();
     readonly List<string> _said = [];
+    readonly System.Text.StringBuilder _stderr = new();
     readonly Dictionary<string, Guid> _ids = [];
     readonly string _url;
 
@@ -135,6 +136,28 @@ public sealed class ShimTests : IDisposable
     }
 
     [FactOn("unix")]
+    public async Task AQueuedBuildSaysItWaitsAndAGrantedOneSaysNothing()
+    {
+        await Shim("build", "S.sln");
+        Assert.DoesNotContain("build turn", _stderr.ToString());
+
+        var held = new List<BuildLease>();
+        for (var i = 0; i < 3; i++) held.Add(await Leases.Acquire($"other-{i}", 1, CancellationToken.None));
+        var run = ShimWith(new() { ["HARNESS_QUEUE_FIRST"] = "1", ["HARNESS_QUEUE_EVERY"] = "1" }, "build", "S.sln");
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (Count("waiting for a build turn") < 2)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the queued build never said it waits, twice");
+            await Task.Delay(50);
+        }
+
+        Leases.Release(held[0].Id);
+        Assert.Equal(0, await run);
+        Assert.Contains("not hung", _stderr.ToString());
+        Assert.Matches(@"\d+ waiting for a turn", _stderr.ToString());
+    }
+
+    [FactOn("unix")]
     public async Task ABuildHoldsItsTurnWhileItRuns()
     {
         await Shim("test", "S.sln");
@@ -150,7 +173,7 @@ public sealed class ShimTests : IDisposable
     async Task<int> ShimWith(Dictionary<string, string> env, params string[] args)
     {
         var shim = Path.Combine(AppContext.BaseDirectory, "shims", "dotnet");
-        var start = new ProcessStartInfo("bash", [shim, .. args]) { UseShellExecute = false, WorkingDirectory = _root };
+        var start = new ProcessStartInfo("bash", [shim, .. args]) { UseShellExecute = false, WorkingDirectory = _root, RedirectStandardError = true };
         // The gate runs these tests under its own held turn: the shim must not see it.
         foreach (var name in start.Environment.Keys.Where(k => k.StartsWith("HARNESS_", StringComparison.Ordinal)).ToList()) start.Environment.Remove(name);
         start.Environment["HARNESS_REAL_DOTNET"] = Path.Combine(_root, "dotnet");
@@ -159,8 +182,24 @@ public sealed class ShimTests : IDisposable
         start.Environment["HARNESS_HOLDER"] = "dev-1";
         foreach (var (k, v) in env) start.Environment[k] = v;
         using var p = Process.Start(start)!;
+        p.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+            {
+                lock (_gate) _stderr.AppendLine(e.Data);
+            }
+        };
+        p.BeginErrorReadLine();
         await p.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(60)).Token);
         return p.ExitCode;
+    }
+
+    int Count(string text)
+    {
+        lock (_gate)
+        {
+            return _stderr.ToString().Split(text).Length - 1;
+        }
     }
 
     // The shim's calls and the fake dotnet's lines, in the order they happened.
@@ -197,7 +236,13 @@ public sealed class ShimTests : IDisposable
             }
             _ = Task.Run(async () =>
             {
-                if (c.Request.HttpMethod == "POST")
+                if (c.Request.Url!.AbsolutePath.EndsWith("/jobs", StringComparison.Ordinal))
+                {
+                    var body = System.Text.Encoding.UTF8.GetBytes($"{{\"running\":[],\"builds\":{{\"limit\":3,\"held\":[{{\"id\":\"x\"}}],\"waiting\":{Leases.Waiting}}},\"recent\":[]}}");
+                    c.Response.ContentType = "application/json";
+                    await c.Response.OutputStream.WriteAsync(body);
+                }
+                else if (c.Request.HttpMethod == "POST")
                 {
                     var lease = await Leases.Acquire("dev-1", 9, _stop.Token);
                     Say("take");

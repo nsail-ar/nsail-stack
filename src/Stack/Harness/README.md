@@ -77,7 +77,8 @@ the files it leaves.
     whatever moved on main; a stacked one that does not make that tree has lapsed; a gate that broke on infrastructure — git, the provider, the disk — writes
     no verdict and no status, only an unmarked comment, and the head is gated again after the backoff,
     and so does the first gate at a head that runs out its clock while the machine is saturated (its
-    comment carries `harness:gate:saturated:<sha>`, which is no verdict); any other run that passed its `Minutes` with
+    comment carries `harness:gate:saturated:<sha>`, which is no verdict); a unit test that runs past the hang cut (`DotNetBuilder.HangMinutes`, under the Verify `Minutes`) fails
+    the run naming it (blame, no dump), so a hung or starved test is a red, not the clock spent; any other run that passed its `Minutes` with
     nothing failed is red by time alone: its verdict names what was green (the build, each test project that passed)
     and fires the Verify event `OutOfTime`, whose default adds `hand` instead of sending a round no builder can do; a malformed project or a
     missing solution in the PR is its red), and a
@@ -503,7 +504,9 @@ the files it leaves.
   `restore`, `pack`, `msbuild`, `ef`, `run`, `watch`): the `dotnet` shim first on its PATH asks for
   it at its round's rank (`HARNESS_RANK`, `Planner.Ranks`, every one a rank `POST leases` accepts), so the build turns alone bound the builds on a machine. A `run` or a `watch` builds under the turn and
   gives it back before its app starts; a `dotnet` that compiles nothing goes straight through, and
-  one started under a held turn (an E2E fixture publishing its host) rides it. `BuildNodes` (default
+  one started under a held turn (an E2E fixture publishing its host) rides it. A turn not granted in
+  `HARNESS_QUEUE_FIRST` seconds (default 5) is said on stderr as queued, not hung, with how many wait for a turn
+  (from the open jobs read), and again every `HARNESS_QUEUE_EVERY` (default 180); a turn granted at once prints nothing. `BuildNodes` (default
   4) is how wide each build runs.
   The turns are `Builds`, no more than the machine's memory holds: `/proc/meminfo`'s `MemTotal` less
   `Pressure:MemoryFloorMb` (default 4096), over `Pressure:NodeMb` (default 3072, what one node takes at

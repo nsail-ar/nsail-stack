@@ -167,8 +167,9 @@ sealed class BackgroundJobRunner : BackgroundService
 
         // Said as the sweep starts, and said again below with what it actually entered. Twice on
         // purpose: a sweep cut short by shutdown — the stop ends the whole loop, at the pass in
-        // flight or before the next tenant — would otherwise report no roster at all for that tick, and a gauge that
-        // goes silent on a deploy is the one reading an alert cannot interpret.
+        // flight or before the next tenant — would otherwise report no roster at all for that
+        // tick, and a gauge that goes silent on a deploy is the one reading an alert cannot
+        // interpret.
         _meter.Swept(jobType, roster.Count);
 
         if (roster.Count == 0 && _emptyRosterSaid.TryAdd(jobType, 0))
@@ -385,7 +386,7 @@ sealed class BackgroundJobRunner : BackgroundService
 
             return (true, null);
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (stoppingToken.IsCancellationRequested || exception is HostDisposedException)
         {
             throw;
         }
@@ -505,7 +506,7 @@ sealed class BackgroundJobRunner : BackgroundService
     // context: a handler or an audience keyed on @current sees nothing here.
     AsyncServiceScope Scope()
     {
-        var scope = _scopes.CreateAsyncScope();
+        var scope = HostScopes.Create(_scopes);
 
         scope.ServiceProvider.GetRequiredService<SessionProvider>().Session = Session.System();
 

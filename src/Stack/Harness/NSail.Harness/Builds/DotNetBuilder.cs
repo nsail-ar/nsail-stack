@@ -19,6 +19,9 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 {
     const string DotnetCli = "dotnet";
     const string NpmCli = "npm";
+    // One test longer than this is hung or starved: the slowest whole unit-test project on a loaded
+    // machine runs about twelve minutes. A gate's clock shorter than its build plus this never sees the cut.
+    internal const int HangMinutes = 20;
 
     public Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, CancellationToken ct = default)
     {
@@ -343,11 +346,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         var result = run.Say(tests.Count == 0 ? "No unit test project is affected by this change." : $"Unit tests: {tests.Count} project(s).");
         if (tests.Count > 0)
         {
-            var testFilter = Filter(dir, TestFilterName, tests);
-            string[] filter = options.TestFilter is { } f ? ["--filter", f] : [];
-            // Minimal still writes every failed test and each assembly's count; a line per passed test is
-            // megabytes nobody reads.
-            result = await run.Dotnet(["test", testFilter, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. filter]);
+            result = await run.Dotnet(UnitTestArgs(Filter(dir, TestFilterName, tests)));
             if (result.ExitCode != 0) return result;
         }
 
@@ -593,6 +592,15 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             if (await run.Npm(["run", script]) is { ExitCode: not 0 } failed) return failed;
         }
         return null;
+    }
+
+    // Minimal still writes every failed test and each assembly's count; a line per passed test is
+    // megabytes nobody reads. A test that runs past HangMinutes is cut and named (blame), so a hung or
+    // starved test is a red that says which, not the gate's whole clock spent in silence.
+    internal string[] UnitTestArgs(string testFilter)
+    {
+        string[] filter = options.TestFilter is { } f ? ["--filter", f] : [];
+        return ["test", testFilter, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--blame-hang-timeout", $"{HangMinutes}m", "--blame-hang-dump-type", "none", .. filter];
     }
 
     // The version is given as a property, which outranks whatever the project or its environment says.
