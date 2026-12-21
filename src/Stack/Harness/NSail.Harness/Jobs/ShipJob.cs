@@ -14,7 +14,8 @@ namespace NSail.Harness.Jobs;
 // carried onto the release branch by a cherry-pick naming it), one in a pinned repository is in the
 // version the tag pins (RepositoryOptions.Pin), one in a repository with no pin rides any release.
 // A story with no merged PR whose analysis named the commits that already hold its work is held when
-// the tag holds each of them, the same way.
+// the tag holds each of them, the same way. One with neither is said in the log and on its thread,
+// once: what links a PR, and that a hand can move it.
 // This product's red-suite story is held when the tag holds its newest fix (RedProductOf).
 // A story wearing only another product's area waits for that product's release, and so does another
 // product's red-suite story, which holds that product's andon until its own cut ships. The version is
@@ -65,8 +66,19 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
             else
             {
                 var prs = await ctx.Repos.PrsOf(story.Number, "merged", ct);
-                IReadOnlyList<string> named = prs.Count > 0 ? [] : ctx.Markers.FixOf(await ctx.Board.Comments(story.Number, ct), await ctx.Repo.Login(ct))?.Shas ?? [];
-                if (prs.Count == 0 && named.Count == 0) continue;
+                IReadOnlyList<Board.StoryComment> comments = prs.Count > 0 ? [] : await ctx.Board.Comments(story.Number, ct);
+                var login = await ctx.Repo.Login(ct);
+                IReadOnlyList<string> named = prs.Count > 0 ? [] : ctx.Markers.FixOf(comments, login)?.Shas ?? [];
+                if (prs.Count == 0 && named.Count == 0)
+                {
+                    await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: no linked merged PR and no named commits, so {tag} cannot hold it");
+                    if (!comments.Any(c => ctx.Markers.Says(c, Markers.Unlinked, login)))
+                    {
+                        var branches = string.Join(" or ", ctx.Options.Repositories.Select(r => r.BranchPrefix).Distinct().Select(b => $"`{b}/{ctx.Names.Key}-N`"));
+                        await ctx.Board.Comment(story.Number, $"{HarnessTexts.Fill(ctx.Texts.Unlinked, ("key", ctx.Names.Key), ("branches", branches))} {ctx.Texts.Signature}\n{Markers.Unlinked}");
+                    }
+                    continue;
+                }
                 held = true;
                 foreach (var pr in prs) held &= await Holds(pr, tag, log, dir, ct);
                 foreach (var sha in named) held &= await Holds(sha, tag, log, dir);
