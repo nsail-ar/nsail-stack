@@ -195,7 +195,9 @@ the files it leaves.
     product's red-suite story, which ships with its own product's cut, and for this product's, which moves when the tag holds
     its newest fix (`StoryLanding`): the one story carries every red of its product while open, and an earlier fix merged on
     an earlier release branch reached main inside that branch's squashed merge-back, so no later tag holds its merge — and
-    the closed version says it was walked. A tag never
+    the closed version says it was walked. A Merged story it would take with no merged PR it can link (no `{key}#N:`
+    title, no branch with a repository's `BranchPrefix`) and no named commits is said in the walk's log, and once on its
+    thread (`HarnessTexts.Unlinked`, `harness:unlinked`): what links a PR, and that a hand can move it. A tag never
     published is no release, so a cut that died never reads as the last one. A Release that names its `Image` cuts by itself
     where the machine's `Registry` (`Host`, `User`, `TokenFile`: a file holding the token that may push) is set and the file
     is there and not empty; anywhere else its `Workflow` is pressed as with no `Image`, and the job's log says why. The
@@ -622,7 +624,7 @@ the files it leaves.
 - **No state of its own.** A verdict lives on what it judged: the gate, a product's suite, the day's
   cut and the QA drain are commit statuses on main (`harness/gate`, `harness/suite/{product}`, `harness/cut/{product}`, ...); a cut at work is held by `harness/cut/{product}/held`, renewed while it runs and let go with its verdict (or when it throws), and it lapses when a dead harness stops renewing it (`Markers.ClaimLapse`); what makes a cut one harness's across the fleet is a lock taken before it starts, a ref the code host creates atomically (`refs/locks/{key}-release-{product}`, `HarnessLoop.CutOf`): a planned cut, a red fix's and a hand's all take it, so any machine whose Release workers are on may cut, two never cut one product at once, and under the lock a planned cut reads again whether its round was already tried; a lock whose machine no longer runs that cut, or one its harness has not renewed for five hours, is swept;
   a dead voyage, an analysis without a verdict and a broken job are comments with a marker on the
-  story. A gate or review marker on a PR, and a voyage, analysis-died, broke or QA-bug marker on a story, counts only as a whole HTML comment on its own line, written
+  story. A gate or review marker on a PR, and a voyage, analysis-died, broke, unlinked or QA-bug marker on a story, counts only as a whole HTML comment on its own line, written
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,
   the same list on every harness, empty by default). A seat's words never carry a marker of their own: every ending file a
   builder writes, the bodies, comments and rulings an analyst writes (its parts' included), and the report a walker writes lose any story marker

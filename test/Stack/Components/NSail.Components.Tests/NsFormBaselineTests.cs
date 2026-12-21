@@ -63,8 +63,8 @@ public sealed class NsFormBaselineTests : BunitContext, IAsyncLifetime
         return host.Find("button.tracked-submit").HasAttribute("disabled");
     }
 
-    /// <summary>Leaving a box nobody typed in is no edit: the blur travels to the validator apart
-    /// from the field-changed event the dirty flag rides.</summary>
+    /// <summary>Leaving a box nobody typed in is no edit: the blur raises no field-changed event,
+    /// which is what the dirty flag rides.</summary>
     [Fact]
     public async Task LeavingABoxWithoutTyping_LeavesTheFormClean()
     {

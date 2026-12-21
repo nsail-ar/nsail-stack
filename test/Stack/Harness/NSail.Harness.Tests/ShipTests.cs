@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
@@ -52,7 +53,7 @@ public sealed class ShipTests : IDisposable
     // shipped in shop/v1.0.0 and went back to main inside the branch's squashed merge-back, so its
     // merge is in no later tag; the second merged on today's branch, cut from main after that, and
     // shop/v1.1.0 is cut from it. `cutBeforeFix` tags today's branch before the second fix merged.
-    async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false)
+    async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false, bool unlinked = false, int walks = 1)
     {
         Directory.CreateDirectory(_root);
         var remote = Path.Combine(_root, "remote.git");
@@ -76,7 +77,7 @@ public sealed class ShipTests : IDisposable
         {
             Machine = "box",
             WorkRoot = Path.Combine(_root, "work"),
-            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Repositories = [new RepositoryOptions { Name = "acme/app" }, new RepositoryOptions { Name = "acme/framework", BranchPrefix = "stack", Label = "area:stack" }],
             Workers =
             {
                 ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml" },
@@ -87,14 +88,18 @@ public sealed class ShipTests : IDisposable
         var repo = new DevJobRunTests.FileRepository(remote) { Landed = new Merge(second, at.AddHours(2)) };
         repo.Merged.Add(new PrRef(11, "app#7: fix the first red", "story/app-7", at, "acme/app", first));
         repo.Merged.Add(new PrRef(13, "app#7: fix the second red", "story/app-7", at.AddHours(2), "acme/app", second));
+        if (unlinked) repo.Merged.Clear();
         var board = new MemoryBoard();
         board.Add(7, title, stage: "Merged");
         var workspace = new Workspace(Path.Combine(_root, "ws"), remote, null, 1, "Gru", "gru@example.com");
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
             new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         var log = Path.Combine(_root, "ship.log");
-        await new ShipJob(new WorkItem(WorkKind.Ship, null, null, "release", "shop/v1.1.0 published", "release-shop.yml", Worker: "release-shop", ProductName: "Shop", Tag: "shop/v1.1.0"), ctx)
-            .Run(1, log, CancellationToken.None);
+        for (var i = 0; i < walks; i++)
+        {
+            await new ShipJob(new WorkItem(WorkKind.Ship, null, null, "release", "shop/v1.1.0 published", "release-shop.yml", Worker: "release-shop", ProductName: "Shop", Tag: "shop/v1.1.0"), ctx)
+                .Run(1, log, CancellationToken.None);
+        }
         return (board, await File.ReadAllTextAsync(log));
     }
 
@@ -138,5 +143,17 @@ public sealed class ShipTests : IDisposable
 
         Assert.Equal("Merged", board.Cards[7].Stage);
         Assert.DoesNotContain("app#7:", log);
+    }
+
+    [Fact]
+    public async Task AMergedStoryWithNoLinkedPrIsSaidInTheLogAndOnItsThreadOnce()
+    {
+        var (board, log) = await Walk("a story", unlinked: true, walks: 2);
+
+        Assert.Equal("Merged", board.Cards[7].Stage);
+        Assert.Equal(2, Regex.Count(log, "app#7: no linked merged PR and no named commits"));
+        var said = Assert.Single(board.Cards[7].Comments);
+        Assert.Contains("`story/app-N` or `stack/app-N`", said.Body);
+        Assert.Contains(Markers.Unlinked, said.Body);
     }
 }

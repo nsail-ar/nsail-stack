@@ -510,9 +510,11 @@ is a link in a line of text and wraps with it. The vendor's `.mud-button-label` 
 `inline-flex` and only gives up its min-content floor, and the root is held to its container's width. A face that styles
 its own label (the contact channel, the sign-in tiles, the disclosure) does it scoped under its
 container, on top of that rule, so its case and size hold and a word too long for it is cut like
-any other — the disclosure's sentence included. The one face handed back is a pressable column
-heading (`NsTh`'s `ns-th-order`): it reads as the plain heading beside it, so it wraps and buys no
-width ([hosts.md](hosts.md)). The whole word stays the accessible name and the whisper, and the
+any other — the disclosure's sentence included. Two faces are handed back. A pressable column
+heading (`NsTh`'s `ns-th-order`) reads as the plain heading beside it, so it wraps and buys no
+width ([hosts.md](hosts.md)). A worded act in a grid's action cell reads whole and the column
+grows to its word, with the slot reserve as a floor ([actions.md](actions.md), *The action cell
+of a grid row*). The whole word stays the accessible name and the whisper, and the
 whisper opens over a cut label: `innerText` reports it whole, so `ns.js` asks the control's label
 span whether it was cut, and reads its words off that span where the face declared none.
 

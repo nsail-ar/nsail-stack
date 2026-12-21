@@ -101,6 +101,31 @@ sealed class SleepingJob : IBackgroundJob
     }
 }
 
+// Started after the runner, it cancels the token the host is starting under: the runner's
+// stopping token is linked to it, and fires while ApplicationStopping has not, as a startup
+// timeout or a caller's cancelled start does.
+sealed class CancelWhileStarting : IHostedService
+{
+    readonly CancellationTokenSource _start;
+
+    public CancelWhileStarting(CancellationTokenSource start)
+    {
+        _start = start;
+    }
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        _start.Cancel();
+
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        return Task.CompletedTask;
+    }
+}
+
 sealed class FaultyRelease : IAsyncDisposable
 {
     public ValueTask DisposeAsync()
@@ -282,6 +307,36 @@ public sealed class HostStopTests : IAsyncLifetime
 
         Assert.Equal(["ended", "released"], ledger.Events);
         Assert.True(runner.ExecuteTask!.IsCompletedSuccessfully, $"the queue ended {runner.ExecuteTask.Status}.");
+        Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task A_host_stopped_while_it_starts_ends_the_deferred_queue_without_fault()
+    {
+        var logs = new LogRecorder();
+
+        using var start = new CancellationTokenSource();
+
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+
+        builder.Logging.SetMinimumLevel(LogLevel.Trace);
+        builder.Logging.AddProvider(logs);
+        builder.Services.AddSingleton(start);
+        builder.Services.AddDeferredWork();
+        builder.Services.AddHostedService<CancelWhileStarting>();
+
+        using var host = builder.Build();
+
+        var runner = host.Services.GetServices<IHostedService>().OfType<BackgroundService>().Single();
+
+        await host.StartAsync(start.Token);
+
+        // Awaited after the host's own wait on the runner, so it resumes once the host has
+        // judged how the runner ended, and before Host.StopAsync begins.
+        await Task.WhenAny(runner.ExecuteTask!).WaitAsync(_bound);
+        await host.StopAsync();
+
+        Assert.True(runner.ExecuteTask!.IsCompletedSuccessfully);
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error);
     }
 
