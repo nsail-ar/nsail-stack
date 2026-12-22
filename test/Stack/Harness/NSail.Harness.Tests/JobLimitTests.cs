@@ -32,6 +32,7 @@ namespace NSail.Harness.Tests;
 public sealed class JobLimitTests : IDisposable
 {
     const int Story = 5;
+    static readonly TimeSpan Beat = TimeSpan.FromMilliseconds(200);
     readonly string _root = Directory.CreateTempSubdirectory("job-limit").FullName;
     readonly MemoryBoard _board = new();
     readonly Locks _locks = new();
@@ -52,7 +53,7 @@ public sealed class JobLimitTests : IDisposable
         var jobs = _context = new JobContext(_board, new RepositorySet([(repo, options.Repositories[0]), (new Framework(), options.Repositories[1])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         _loop = new HarnessLoop(null!, _board, _locks, workspace,
             _history, new JobStats(null), jobs, new BuildLeases(1), null!, Options.Create(options), _lifetime, _metrics,
-            new WatchState(null), new HarnessState(Path.Combine(_root, "state")), new Logger<HarnessLoop>(_logs));
+            new WatchState(null), new HarnessState(Path.Combine(_root, "state")), new Logger<HarnessLoop>(_logs)) { Beat = Beat };
         _board.Add(Story, stage: Stages.InProgress, labels: [Labels.Claimed]);
     }
 
@@ -847,6 +848,81 @@ public sealed class JobLimitTests : IDisposable
         return (ended, id);
     }
 
+    // No pass runs while the beats go by, as when the code host or a long plan holds one: the running
+    // job's lock is renewed on the loop's own beat, never three beats apart, so it never lapses.
+    [Fact]
+    public async Task ARunningJobsLockIsRenewedOnItsOwnBeatWhileNoPassRuns()
+    {
+        var (ended, id) = await Running(new Waits(Dev()));
+        using var keeping = new CancellationTokenSource();
+        var keeper = _loop.KeepLocks(keeping.Token);
+
+        var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(30);
+        while (_locks.RenewedNow.Count < 5 && DateTimeOffset.UtcNow < until) await Task.Delay(20);
+        await keeping.CancelAsync();
+        await keeper;
+
+        var renewed = _locks.RenewedNow;
+        Assert.True(renewed.Count >= 5);
+        Assert.All(renewed, r => Assert.Equal(($"{Story}", "box", id), (r.Lock, r.Holder.Machine, r.Holder.Job)));
+        var gaps = renewed.Zip(renewed.Skip(1), (a, b) => b.Holder.At - a.Holder.At);
+        Assert.All(gaps, g => Assert.True(g < Beat * (Markers.ClaimLapse / Markers.ClaimBeat), $"{g.TotalMilliseconds:F0} ms between renewals"));
+        Assert.Contains(id, Running().Keys);
+        Assert.True(_loop.Stop(id));
+        await ended.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    // A beat that finds the story's lock another harness's stops the job, and the job writes nothing
+    // after: no comment, no label off, no stage, no lock let go. The story is that harness's now.
+    [Fact]
+    public async Task ARenewalThatFindsAnotherHolderStopsTheJobAndNothingOfItReachesTheBoardOrTheLocks()
+    {
+        var (ended, id) = await Running(new Waits(Dev()));
+        _locks.Renews = false;
+        using var keeping = new CancellationTokenSource();
+        var keeper = _loop.KeepLocks(keeping.Token);
+
+        var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
+        await keeping.CancelAsync();
+        await keeper;
+
+        Assert.Equal(HarnessLoop.StoppedResult, record.Result);
+        Assert.Equal(HarnessLoop.LostOutcome, record.Outcome);
+        Assert.Empty(_board.Cards[Story].Comments);
+        Assert.Contains(Labels.Claimed, _board.Cards[Story].Labels);
+        Assert.Equal(Stages.InProgress, _board.Cards[Story].Stage);
+        Assert.Empty(_locks.Released);
+        Assert.DoesNotContain(id, Running().Keys);
+        Assert.False(_context.Lost(Dev()));
+        Assert.Contains(_logs.Written, w => w.Level == LogLevel.Warning && w.Text.Contains("its lock went to another harness — the job stops and writes nothing more", StringComparison.Ordinal));
+    }
+
+    // A job that lost its lock and returned anyway takes none of its ending's actions on the board.
+    [Fact]
+    public async Task AJobThatLostItsLockAndEndedAnywayTakesNoneOfItsEndingsActions()
+    {
+        var job = new Ends(Dev());
+        var running = new RunningJob("job-lost", job.Item, 1, DateTimeOffset.UtcNow, Path.Combine(_root, "job-lost.log"));
+        Running()[running.Id] = running;
+        var sailing = _loop.Sail(job, running);
+        _locks.Renews = false;
+        using var keeping = new CancellationTokenSource();
+        var keeper = _loop.KeepLocks(keeping.Token);
+        var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(30);
+        while (!_context.Lost(job.Item) && DateTimeOffset.UtcNow < until) await Task.Delay(20);
+
+        job.Done.SetResult();
+        await sailing;
+        await keeping.CancelAsync();
+        await keeper;
+
+        var record = _history.Jobs().Last(j => j.Id == running.Id);
+        Assert.Equal(HarnessLoop.StoppedResult, record.Result);
+        Assert.Contains(Labels.Claimed, _board.Cards[Story].Labels);
+        Assert.Equal(Stages.InProgress, _board.Cards[Story].Stage);
+        Assert.Empty(_locks.Released);
+    }
+
     [Fact]
     public async Task AHandStopsOneDevJobAndItsStoryGoesBackWithNothingSaidOrCounted()
     {
@@ -1059,12 +1135,17 @@ public sealed class JobLimitTests : IDisposable
 
         public List<(string Lock, LockHolder Holder)> Renewed { get; } = [];
 
+        public IReadOnlyList<(string Lock, LockHolder Holder)> RenewedNow
+        {
+            get { lock (Renewed) return Renewed.ToList(); }
+        }
+
         // Whether a renewal finds the lock still the caller's.
-        public bool Renews { get; init; } = true;
+        public bool Renews { get; set; } = true;
 
         public Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default)
         {
-            Renewed.Add(($"{story}", owner));
+            lock (Renewed) Renewed.Add(($"{story}", owner));
             return Task.FromResult(Renews);
         }
 
