@@ -1293,10 +1293,10 @@ public sealed class HarnessLoop(
             if (drainBy is { } by) runnable = runnable.Where(i => DrainTakes(DateTimeOffset.UtcNow, LimitOf(i), by));
             var open = Paused is null || drainBy is not null;
             var take = open && !saturated ? Capacity.Pick(runnable, InUse(), limits, WorkerMax(), RunningByWorker()) : [];
-            // A suite this pass starts holds the gates it would start beside it, as a running one does.
-            if (take.Any(i => HeldBySuite(i, take, _workers)))
+            var besideSuite = BesideSuite(take, _workers);
+            if (besideSuite.Count < take.Count)
             {
-                take = take.Where(i => !HeldBySuite(i, take, _workers)).ToList();
+                take = besideSuite;
                 if (!plan.Notes.Contains(GatesElsewhere)) plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
             }
             var (placed, held) = await Place(take, workspace.Free(), Usable(Browsers, o.Mode == HarnessMode.Live, stop));
@@ -1423,6 +1423,16 @@ public sealed class HarnessLoop(
     internal static bool HeldBySuite(WorkItem item, IEnumerable<WorkItem> beside, IReadOnlyList<Worker> workers)
     {
         return item.Kind is WorkKind.Gate or WorkKind.Main && beside.Any(b => !ReferenceEquals(b, item) && RunsSuite(b, workers));
+    }
+
+    // A suite this pass starts holds the gates it would start beside it, as a running one does. Two pin
+    // gates are each a gate and a suite, so they would hold each other and neither would ever start: one
+    // suite stays, a release's before a pin gate's, else the first pin gate taken.
+    internal static IReadOnlyList<WorkItem> BesideSuite(IReadOnlyList<WorkItem> take, IReadOnlyList<Worker> workers)
+    {
+        var suites = take.Where(i => RunsSuite(i, workers)).ToList();
+        if ((suites.FirstOrDefault(i => i.Kind is not (WorkKind.Gate or WorkKind.Main)) ?? suites.FirstOrDefault()) is not { } suite) return take;
+        return take.Where(i => ReferenceEquals(i, suite) || !HeldBySuite(i, [suite], workers)).ToList();
     }
 
     internal static bool RunsSuite(WorkItem item, IReadOnlyList<Worker> workers)

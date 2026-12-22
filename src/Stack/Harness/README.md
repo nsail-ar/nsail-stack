@@ -529,7 +529,9 @@ the files it leaves.
   main's: one started there would wait the whole suite out holding its story's lock and a slot. The
   gate stays in the plan for a machine with no suite running, and the plan's notes say why
   (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back. A pin's gate
-  that runs the suites takes a browser as a cut does, so one machine runs no cut's suite beside it.
+  that runs the suites takes a browser as a cut does, so one machine runs no cut's suite beside it;
+  of the suites one pass takes, one starts — a cut's before a pin gate's, else the first pin gate —
+  and holds the gates beside it (`HarnessLoop.BesideSuite`), so two pins' gates never hold each other.
   A freed turn goes to the most urgent waiter (the planner's rank, then arrival), except that one in line
   longer than `BuildLeases.Aged` goes before every waiter that has not, oldest first, so a lane of the
   lowest rank is not starved by a line of gates. A holder's age runs from its first unanswered ask, so a

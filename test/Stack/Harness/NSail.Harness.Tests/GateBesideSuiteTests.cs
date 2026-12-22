@@ -99,4 +99,16 @@ public sealed class GateBesideSuiteTests
         Assert.Equal([PinGate], Capacity.Pick([PinGate, ShopCut], new Dictionary<Resource, int>(), new Limits(3, 3, 1)));
         Assert.Equal([PinGate with { Suites = false }, ShopCut], Capacity.Pick([PinGate with { Suites = false }, ShopCut], new Dictionary<Resource, int>(), new Limits(3, 3, 1)));
     }
+
+    // Two pin gates in one pass would hold each other and neither would start: the first stays and holds
+    // the rest; a cut's suite taken beside them stays before either.
+    [Fact]
+    public void OfTwoPinGatesTakenTogetherTheFirstStarts()
+    {
+        var other = PinGate with { Pr = 11 };
+        Assert.Equal([PinGate, Dev], HarnessLoop.BesideSuite([PinGate, other, PrGate, Dev], Workers));
+        Assert.Equal([Dev, ShopCut], HarnessLoop.BesideSuite([PinGate, Dev, other, ShopCut], Workers));
+        Assert.Equal([PrGate, Dev, MainGate], HarnessLoop.BesideSuite([PrGate, Dev, MainGate], Workers));
+        Assert.Equal([ShopCut, Check], HarnessLoop.BesideSuite([PrGate, ShopCut, Check, MainGate], Workers));
+    }
 }
