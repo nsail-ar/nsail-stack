@@ -154,7 +154,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
         var tip = onto == Repo.DefaultBranch ? Workspace.Tip : $"origin/{onto}";
         var main = await Shell.Git(ct, dir, "rev-parse", tip);
-        // A head in the merge queue goes on top of the queued heads before it (MergeQueue): the tests are
+        // A head for the default branch goes on top of the approved heads before it (MergeQueue): the tests are
         // the ones its own change touches, on the stack it will land on.
         var (stacked, onStack) = onto == Repo.DefaultBranch ? await Stack(dir, sha, main, Markers.Ahead(Item.Ahead), w) : ([], null);
         var merge = onStack is null ? await Shell.Run("git", ["merge", "--no-edit", "-q", tip], dir, log: w) : new ShellResult(0, "", false);
@@ -228,7 +228,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return TimeSpan.FromSeconds(seconds);
     }
 
-    // The queued heads before this one (WorkItem.Ahead) merged onto main in their order, each one that
+    // The approved heads before this one (WorkItem.Ahead) merged onto main in their order, each one that
     // does not merge left out, then the head itself on top: the stack's commit before the head, or null
     // with nothing stacked, or when the head does not merge onto the stack — then it is gated on main
     // alone, and its green lapses once what it did not merge with lands.

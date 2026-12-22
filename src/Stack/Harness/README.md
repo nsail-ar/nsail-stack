@@ -66,15 +66,17 @@ the files it leaves.
     builds on, or the head a project that change builds on (`IBuilder.Meets`; two changes that only share a dependent do not
     meet, and one that cannot be proven narrower than everything does), the green has lapsed — the PR says so
     (`harness:gate:lapsed:<sha>:<main>`), the clean read stands as an approval, and the head is gated again on today's main
-    and lands with no second read. The heads for the default branch that can still land as they stand (gated green, or not judged yet at
-    their head, and not sent back by their read, their story in a column a gate takes and held by no hand) are the merge queue, in PR order (`MergeQueue`), approved or not: a
-    head is gated on top of the queued heads before it, its first gate too, (`WorkItem.Ahead`: each that merges, in
+    and lands with no second read. The heads for the default branch their reviewer read clean and that can still land as they stand (gated green, or not judged yet at
+    their head, their story in a column a gate takes and held by no hand) are the merge queue, in PR order (`MergeQueue`): only a clean read holds a place, so an approved head never waits for an unread one. A
+    head is gated on top of the approved heads before it, its first gate too, never on an unread one (`WorkItem.Ahead`: each that merges, in
     order, leaving out one that does not, then the head; the affected set is what the head changes over that stack), and
-    its green names the tree it tested and the heads it stacked (`harness:gate:stack:<sha>:<tree>:<pr-sha,...>`). It lands
-    after them: while one it stacked is still open at that head and not red, it waits (`ReviewJob.Behind`), and the planner
-    lands no approved head with a queued one before it. The fix of a red — main's, a release suite's, or the story that
-    carries a merge-back that did not land (`MergeBackRedTitle`) — queues behind nothing: the red holds the line behind it. A head before it that changes, goes red or is sent back leaves
-    the stack it was tested in, and the heads behind are gated again. A green stands whenever landing it makes the tree its gate tested,
+    its green names the tree it tested and the heads it stacked (`harness:gate:stack:<sha>:<tree>:<pr-sha,...>`). An approved head lands
+    after them: while an older head is open, read clean at its head and not red, it waits, whether its gate stacked that head or the read came since (`ReviewJob.Behind`), and the planner
+    lands no approved head with an approved one before it. The fix of a red — main's, a release suite's, or the story that
+    carries a merge-back that did not land (`MergeBackRedTitle`) — queues behind nothing: the red holds the line behind it. A head before it that changes, goes red or is held leaves
+    the stack it was tested in, and the heads behind are gated again; so is, once, a green stacked on a head nobody read clean. A head not yet read clean holds no place: what is approved lands
+    before it, and its green stands while that leaves the tree its gate tested, or, when it stacked on no head, touches nothing it changes or builds on, and is gated again
+    otherwise, when its clean read comes — a slow read pays one more gate, the approved pay no wait. A green stands whenever landing it makes the tree its gate tested,
     whatever moved on main; a stacked one that does not make that tree has lapsed; a gate that broke on infrastructure — git, the provider, the disk — writes
     no verdict and no status, only an unmarked comment, and the head is gated again after the backoff,
     and so does the first gate at a head that runs out its clock while the machine is saturated (its

@@ -53,7 +53,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             && ctx.Markers.ReviewAt(ctx.Markers.Bodies(await Repo.Thread(prNumber, ct), await Repo.Login(ct)), sha) == "approved"
             && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
-            if (await Behind(prNumber, sha, ct) is { } ahead) return new JobOutcome($"approved — waits for #{ahead}, ahead in the merge queue", Idle: true);
+            if (await Behind(prNumber, approved, ct) is { } ahead) return new JobOutcome($"approved — waits for #{ahead}, ahead in the merge queue", Idle: true);
             if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"approved — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
             return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct, pr.Base)).Outcome(null);
         }
@@ -177,8 +177,8 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         }
 
         // A green that lapsed stands as an approval: the head is gated again and lands with no second read.
-        // One stacked on a queued head still open waits for it the same way, gated on nothing new.
-        var behind = kind == "clean" && Step.Worker.Merge && n is not null ? await Behind(prNumber, sha, ct) : null;
+        // One with an approved head still open before it waits for it the same way, gated on nothing new.
+        var behind = kind == "clean" && Step.Worker.Merge && n is { } landing ? await Behind(prNumber, landing, ct) : null;
         var moved = behind is null && kind == "clean" && Step.Worker.Merge && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
         moved ??= behind is { } b ? $"#{b}" : null;
         // The marker counts rounds; the body is what people read.
@@ -339,27 +339,30 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return new Ending("landed", "Clean");
     }
 
-    // The first queued head the standing green was stacked on that is still open at the head the gate
-    // merged: this one lands after it (MergeQueue). One gone, or moved on, is no wait — the tree tells.
-    async Task<int?> Behind(int pr, string sha, CancellationToken ct)
+    // The oldest head before this one that holds a place in the merge queue (MergeQueue): this one lands
+    // after it. Read off the repository as it stands, not off the stack the green recorded: a head read
+    // clean since that gate is a wait too, and one the gate stacked that is gone, moved on or sent back is
+    // none — the tree tells. A red's fix waits for nothing, a merge-back's story (a release red's fix
+    // carried to the default branch) neither: the planner's queue puts both behind nothing (MergeQueue).
+    async Task<int?> Behind(int pr, int story, CancellationToken ct)
     {
-        if (!Gated) return null;
-        var bodies = ctx.Markers.Bodies(await Repo.Thread(pr, ct), await Repo.Login(ct));
-        if (Markers.StackOf(bodies, sha) is not { Ahead.Count: > 0 } stack) return null;
-        foreach (var (number, head) in stack.Ahead)
+        var title = (await ctx.Board.Story(story, ct)).Title;
+        if (!Gated || ctx.Texts.IsRed(title) || ctx.Texts.MergeBackOf(title) is not null) return null;
+        var onto = (await Repo.Pr(pr, ct)).Base;
+        if (onto.Length > 0 && onto != Repo.DefaultBranch) return null;
+        var login = await Repo.Login(ct);
+        foreach (var ahead in (await Repo.OpenPrs(ct)).Where(o => o.Number < pr && (o.Base.Length == 0 || o.Base == Repo.DefaultBranch) && o.Ci != CiState.Conflict).OrderBy(o => o.Number))
         {
-            var ahead = await Repo.Pr(number, ct);
-            if (!ahead.Open || ahead.HeadSha != head || ahead.Conflicting) continue;
-            // Only one that can land as it stands is a wait, as the planner's queue reckons it: gated
-            // green or not judged yet, not sent back by its read, and its story one a gate takes (a PR naming
-            // none, or one in a stage no gate judges, is never judged) held by no hand or job.
-            var thread = ctx.Markers.Bodies(await Repo.Thread(number, ct), await Repo.Login(ct));
-            if (Markers.GateAt(thread, head) is not (null or CiState.Green)) continue;
-            if (ctx.Markers.ReviewAt(thread, head) == "findings") continue;
-            if (ctx.Names.StoryOf(ahead.Title, ahead.HeadRef) is not { } story) continue;
-            if (!Stages.Judged(await ctx.Board.StageOf(story, ct))) continue;
-            if ((await ctx.Board.Labels(story, ct)).Overlaps(Planner.Holds)) continue;
-            return number;
+            // Only one that can land as it stands is a wait, as the planner's queue reckons it: read clean,
+            // gated green or not judged yet, and its story one a gate takes (a PR naming none, or one in a
+            // stage no gate judges, is never judged) held by no hand or job.
+            var thread = ctx.Markers.Bodies(await Repo.Thread(ahead.Number, ct), login);
+            if (ctx.Markers.ReviewAt(thread, ahead.Sha) != "approved") continue;
+            if (Markers.GateAt(thread, ahead.Sha) is not (null or CiState.Green)) continue;
+            if (ctx.Names.StoryOf(ahead.Title, ahead.Head) is not { } its) continue;
+            if (!Stages.Judged(await ctx.Board.StageOf(its, ct))) continue;
+            if ((await ctx.Board.Labels(its, ct)).Overlaps(Planner.Holds)) continue;
+            return ahead.Number;
         }
         return null;
     }

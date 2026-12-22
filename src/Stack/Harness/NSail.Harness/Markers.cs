@@ -318,14 +318,14 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:gate:{(green ? "green" : "red")}:{sha}{(main is null ? "" : $":{main}")} -->";
     }
 
-    // Beside a green: the tree its gate built and tested, and the queued heads it merged before the head
+    // Beside a green: the tree its gate built and tested, and the approved heads it merged before the head
     // (MergeQueue). Its own word, which no older harness reads as a verdict.
     public static string GateStack(string sha, string tree, IReadOnlyList<(int Pr, string Sha)> ahead)
     {
         return $"<!-- harness:gate:stack:{sha}:{tree}:{(ahead.Count == 0 ? "-" : Ahead(ahead))} -->";
     }
 
-    // Queued heads as a gate item and a stack marker carry them: `pr-sha,pr-sha`.
+    // Approved heads as a gate item and a stack marker carry them: `pr-sha,pr-sha`.
     public static string Ahead(IEnumerable<(int Pr, string Sha)> ahead)
     {
         return string.Join(',', ahead.Select(a => $"{a.Pr}-{a.Sha}"));

@@ -194,7 +194,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var read = home || gated ? _markers.ReviewAt(bodies, pr.Sha) : null;
             var word = green ? read ?? _markers.ReviewAt(bodies, pr.Sha) : null;
             var queued = gated && (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch);
-            result.Add(new StoryPr(story, pr.Number, pr.Sha, pr.Ci, pr.Repo, word, gate, pr.GreenAt, shared, queued));
+            result.Add(new StoryPr(story, pr.Number, pr.Sha, pr.Ci, pr.Repo, word, gate, pr.GreenAt, shared, queued, read == "approved"));
         }
         return result;
     }

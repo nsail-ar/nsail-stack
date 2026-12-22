@@ -164,6 +164,22 @@ public sealed class HarnessTexts
         return title.StartsWith(suite, StringComparison.Ordinal) || title.StartsWith(MainRedTitle, StringComparison.Ordinal);
     }
 
+    // The release branch a merge-back's story carries, read off its title (MergeBackRedTitle); null for
+    // any other story. It carries a release red's fix to the default branch, so it is a red's fix too.
+    public string? MergeBackOf(string title)
+    {
+        return MergeBackOf(MergeBackRedTitle, title);
+    }
+
+    public static string? MergeBackOf(string template, string title)
+    {
+        var slot = template.IndexOf("{branch}", StringComparison.Ordinal);
+        if (slot < 0) return null;
+        var (head, tail) = (template[..slot], template[(slot + "{branch}".Length)..]);
+        if (title.Length <= head.Length + tail.Length || !title.StartsWith(head, StringComparison.Ordinal) || !title.EndsWith(tail, StringComparison.Ordinal)) return null;
+        return title[head.Length..^tail.Length];
+    }
+
     // The template with its `{name}` slots filled.
     public static string Fill(string template, params (string Name, object? Value)[] values)
     {

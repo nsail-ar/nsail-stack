@@ -12,7 +12,7 @@ namespace NSail.Harness.Planning;
 // Worker names the worker (Harness:Workers) that planned it, when workers plan.
 // A Ship names the release (Tag, `web/v1.2.0`) whose stories it moves to Released. A Watch, a Standup or a Packages is its worker.
 // Browserless: a Release whose suite opens no browser (the integration tests), so it takes no browser turn.
-// Ahead: for a Gate of a head in the merge queue, the queued heads before it (`pr-sha,pr-sha`), which
+// Ahead: for a Gate of a head for the default branch, the approved heads before it in the merge queue (`pr-sha,pr-sha`), which
 // its gate merges first, so the head's green stands once they land.
 // Suites: a Gate that runs every browser suite whole (a pin's with no verdict at its head, its worker
 // running no Command), so it holds a browser and a suite's build turn as a cut's suite does.

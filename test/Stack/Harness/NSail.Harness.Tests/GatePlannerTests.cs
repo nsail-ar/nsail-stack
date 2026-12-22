@@ -16,12 +16,12 @@ public class GatePlannerTests
         return SampleWorkers.Plan(f.Build(), WithGate).Items.Select(i => i.ToString()).ToList();
     }
 
-    // The merge queue: a queued head is gated on the queued heads before it, and lands after them.
+    // The merge queue: a head is gated on the approved heads before it, and an approved one lands after them.
     [Fact]
     public void AQueuedHeadIsGatedOnTheQueueBeforeItAndARedOneLeavesIt()
     {
         var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "approved", sha: "a10", gate: CiState.Green, queued: true)
-            .Story(2, "In-Progress").Pr(2, 20, sha: "a20", gate: CiState.Red, queued: true)
+            .Story(2, "In-Progress").Pr(2, 20, word: "approved", sha: "a20", gate: CiState.Red, queued: true)
             .Story(3, "In-Progress").Pr(3, 30, sha: "a30", queued: true)
             .Story(4, "In-Progress").Pr(4, 40, sha: "a40");
 
@@ -31,25 +31,26 @@ public class GatePlannerTests
         Assert.Null(Assert.Single(plan.Items, i => i.Pr == 40).Ahead);
     }
 
-    // A head's first gate stacks too: on the heads before it gated green and unread, or still under their gate.
+    // A head's first gate stacks too, on the approved heads before it alone: green or gated again, never an unread one.
     [Fact]
-    public void AFirstGateStacksOnTheHeadsBeforeItApprovedOrNot()
+    public void AFirstGateStacksOnTheApprovedHeadsBeforeItAndOnNoUnreadOne()
     {
-        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, sha: "a10", gate: CiState.Green, queued: true)
-            .Story(2, "In-Progress").Pr(2, 20, sha: "a20", queued: true)
-            .Story(3, "In-Progress").Pr(3, 30, sha: "a30", queued: true);
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "approved", sha: "a10", gate: CiState.Green, queued: true)
+            .Story(2, "In-Progress").Pr(2, 20, sha: "a20", gate: CiState.Green, queued: true)
+            .Story(3, "In-Progress").Pr(3, 30, word: "approved", sha: "a30", queued: true)
+            .Story(4, "In-Progress").Pr(4, 40, sha: "a40", queued: true);
 
         var plan = SampleWorkers.Plan(f.Build(), WithGate);
 
-        Assert.Equal("10-a10", Assert.Single(plan.Items, i => i.Pr == 20).Ahead);
-        Assert.Equal("10-a10,20-a20", Assert.Single(plan.Items, i => i.Pr == 30).Ahead);
+        Assert.Equal("10-a10", Assert.Single(plan.Items, i => i.Pr == 30).Ahead);
+        Assert.Equal("10-a10,30-a30", Assert.Single(plan.Items, i => i.Pr == 40).Ahead);
     }
 
     // A red's fix, main's or a release suite's, holds the line behind it: it queues behind nothing, gated or landing.
     [Fact]
     public void ARedsFixQueuesBehindNothing()
     {
-        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, sha: "a10", gate: CiState.Green, queued: true)
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "approved", sha: "a10", queued: true)
             .Story(2, "In-Progress", title: "Regression red on main (Optical)").Pr(2, 20, sha: "a20", queued: true)
             .Story(3, "In-Progress", title: "Regression red on main (Therapy)").Pr(3, 30, word: "approved", sha: "a30", gate: CiState.Green, queued: true);
 
@@ -61,7 +62,7 @@ public class GatePlannerTests
     [Fact]
     public void AMergeBacksStoryQueuesBehindNothing()
     {
-        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, sha: "a10", gate: CiState.Green, queued: true)
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "approved", sha: "a10", gate: CiState.Green, queued: true)
             .Story(2, "Review", "p1", title: "fix: carry release/optical/20261221's fixes to the default branch").Pr(2, 20, sha: "a20", queued: true)
             .Story(3, "Review", "p1", title: "fix: carry release/therapy/20261221's fixes to the default branch").Pr(3, 30, word: "approved", sha: "a30", gate: CiState.Green, queued: true);
 
@@ -76,17 +77,19 @@ public class GatePlannerTests
     [InlineData(Stages.Qa)]
     public void AHeadWhoseStoryNoGateTakesHoldsNoPlaceInTheQueue(string stage)
     {
-        var f = new Fixture().Story(1, stage).Pr(1, 10, sha: "a10", queued: true)
+        var f = new Fixture().Story(1, stage).Pr(1, 10, word: "approved", sha: "a10", queued: true)
             .Story(2, "Review").Pr(2, 20, sha: "a20", queued: true);
 
         Assert.Null(Assert.Single(SampleWorkers.Plan(f.Build(), WithGate).Items, i => i.Pr == 20).Ahead);
     }
 
-    // A head its read sent back changes before it lands: it holds no place, and what stacked on it is gated again.
-    [Fact]
-    public void AHeadItsReadSentBackLeavesTheQueue()
+    // A head not read clean may change before it lands: it holds no place, and nothing is gated on it.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("findings")]
+    public void AHeadNotReadCleanHoldsNoPlaceInTheQueue(string? word)
     {
-        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "findings", sha: "a10", gate: CiState.Green, queued: true)
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: word, sha: "a10", gate: CiState.Green, queued: true)
             .Story(2, "In-Progress").Pr(2, 20, sha: "a20", queued: true);
 
         Assert.Null(Assert.Single(SampleWorkers.Plan(f.Build(), WithGate).Items, i => i.Pr == 20).Ahead);
@@ -96,22 +99,11 @@ public class GatePlannerTests
     [Fact]
     public void AHeadThatCannotLandHoldsNoPlaceInTheQueue()
     {
-        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, sha: "a10", gate: CiState.Pending, queued: true)
-            .Story(2, "In-Progress", "hand").Pr(2, 20, sha: "a20", gate: CiState.Green, queued: true)
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "approved", sha: "a10", gate: CiState.Pending, queued: true)
+            .Story(2, "In-Progress", "hand").Pr(2, 20, word: "approved", sha: "a20", gate: CiState.Green, queued: true)
             .Story(3, "In-Progress").Pr(3, 30, word: "approved", gate: CiState.Green, queued: true);
 
         Assert.Contains("review PR #30 (story #3)", Lines(f));
-    }
-
-    [Fact]
-    public void AnApprovedGreenHeadWaitsForTheQueueBeforeIt()
-    {
-        var first = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "approved", gate: CiState.Green, queued: true);
-        var behind = new Fixture().Story(1, "In-Progress").Pr(1, 10, sha: "a10", gate: null, queued: true)
-            .Story(2, "In-Progress").Pr(2, 20, word: "approved", gate: CiState.Green, queued: true);
-
-        Assert.Contains("review PR #10 (story #1)", Lines(first));
-        Assert.DoesNotContain("review PR #20 (story #2)", Lines(behind));
     }
 
     [Fact]
