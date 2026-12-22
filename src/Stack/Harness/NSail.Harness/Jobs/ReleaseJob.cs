@@ -776,9 +776,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         // Only the harness's own reds name what a run here must pass: another runner's list is its own.
         // The first red is the story's body, which the analysis rewrites quoting it: its `Failed` lines
         // stand there when its marker is gone.
-        var failed = (await ctx.Board.Comments(red, ct)).Where(c => c.Body.Contains(FailedMarker, StringComparison.Ordinal))
-            .OrderBy(c => c.At).Select(c => FailedIn(c.Body)).LastOrDefault(f => f.Count > 0)
-            ?? (FailedIn((await ctx.Board.Story(red, ct)).Body) is { Count: > 0 } first ? first : null);
+        var failed = FailedOf(await ctx.Board.Comments(red, ct), (await ctx.Board.Story(red, ct)).Body);
         if (failed is null)
         {
             await w.WriteLineAsync($"#{red} names no failed tests — the whole suite on main's head");
@@ -886,6 +884,15 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     }
 
     internal const string FailedMarker = "<!-- harness:failed";
+
+    // The tests a red story's newest red failed: its newest comment that carries the marker, else its
+    // body (the first red, which the analysis rewrites quoting it). Null when neither names any.
+    internal static IReadOnlyList<string>? FailedOf(IEnumerable<Board.StoryComment> comments, string body)
+    {
+        return comments.Where(c => c.Body.Contains(FailedMarker, StringComparison.Ordinal))
+            .OrderBy(c => c.At).Select(c => FailedIn(c.Body)).LastOrDefault(f => f.Count > 0)
+            ?? (FailedIn(body) is { Count: > 0 } first ? first : null);
+    }
 
     // The failed tests a text names: the harness's own marker when it carries one, else the runner's
     // `Failed <name>` lines, quoted or not; a theory's arguments are dropped, its name runs every case.

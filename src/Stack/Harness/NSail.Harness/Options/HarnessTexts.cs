@@ -119,6 +119,13 @@ public sealed class HarnessTexts
     public string AndonStill { get; set; } = "The release andon ({product}) has nothing of the release to start and nothing of it running since {since} UTC: it waits for {waits}. The line runs behind it, and the release's work goes first the moment there is any.";
     public string ClosedNotTelemetry { get; set; } = "Only a `telemetry` story is closed by its analysis: the watch files it again if the error recurs, and nothing else would. Sent again.";
     public string DoneNamesNoFix { get; set; } = "An analysis of a release red that ends `done` with no PR of the story merged names the commits of the default branch that fix it (`fix.txt`, one sha per line): with none the release has nothing to carry. Sent again.";
+    public string ObviousMerged { get; set; } = "Merged with no read: PR #{pr} — {title}. Every failed test was stale, as the change that broke it says:\n\n{said}";
+    public string ObviousRefused { get; set; } = "PR #{pr} is no obvious fix: an obvious one touches only test projects, and this one touches {files}. It is read as any other.";
+    public string ObviousReviewTitle { get; set; } = "review: PR #{pr}, an obvious red fix merged with no read";
+    public string ObviousReviewBody { get; set; } = "PR #{pr} ({title}) fixed {story} as obvious — its failed tests were stale — and merged on its green with no read. Read it cold: a finding reopens {story}.";
+    public string ObviousReviewFiled { get; set; } = "Its cold read is {story} (PR #{pr} merged with no read).";
+    public string ObviousReviewNotFiled { get; set; } = "PR #{pr} merged with no read, and its review story was not filed ({error}): a hand files it.";
+    public string TriageRefused { get; set; } = "The analysis's sort of this red's failed tests (`triage.txt`) cannot be acted on: {why}. Each failed test is named once, as `<test> obvious <the sentence of the change that states the new value>`, `<test> complex <the culprit's sha on the release branch>` or `<test> none`. Sent again.";
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit. Sent again.";
 
     // A story the harness filed for a red suite or a red main: the release's work, which no hand rules.

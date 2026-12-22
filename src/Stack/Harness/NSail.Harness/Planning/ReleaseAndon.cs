@@ -20,6 +20,10 @@ public static class ReleaseAndon
     // The tier above `bug`: the most urgent turn there is.
     public const string Tier = "andon";
 
+    // How long an andon stands before the harness, with no fix merged on the release branch, reverts
+    // the culprit and cuts: one test of one story holds every story the cut carries.
+    public static readonly TimeSpan Cap = TimeSpan.FromHours(2);
+
     // A story out of these has shipped (or is past it): its red no longer holds the line.
     static readonly string[] Shipped = [Stages.Released, Stages.Qa, Stages.Closed];
 
@@ -64,7 +68,7 @@ public static class ReleaseAndon
     // The product's andon, its wait read off where its red story stands: a hold label first, then its stage.
     internal static Andon Of(string product, Issue story)
     {
-        var andon = new Andon(product, story.Number, story.CreatedAt, "", story.Title, Stage: story.Stage);
+        var andon = new Andon(product, story.Number, story.CreatedAt, "", story.Title, Stage: story.Stage, RevertsAt: story.CreatedAt + Cap);
         foreach (var hold in new[] { Labels.Ruling, Labels.Hand, Labels.Blocked, Labels.Stalled, Labels.Unwalkable })
         {
             if (story.Has(hold)) return andon with { Waits = $"a hand: #{story.Number} wears `{hold}`", Wait = Andon.Hand, Hold = hold };

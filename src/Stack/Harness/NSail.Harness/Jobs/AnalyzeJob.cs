@@ -152,6 +152,14 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         switch (verdict)
         {
             case "VERDICT: ready" when body.Trim().Length > 0 && comment.Trim().Length > 0:
+                var (triage, unsorted) = await Triaged(n, title, dir, Read("triage.txt"), ct);
+                if (unsorted is not null)
+                {
+                    // Counted as a death below: a sort the harness cannot act on is no verdict.
+                    await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.TriageRefused, ("why", unsorted))} {ctx.Texts.Signature}");
+                    break;
+                }
+                if (triage is not null) comment = $"{comment.TrimEnd()}\n\n{RedTriage.Marker(triage)}";
                 await ctx.Board.UpdateBody(n, body, ct);
                 var allowed = SeatOutput.AllowedLabels(Read("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), await KnownLabels(ct));
                 foreach (var label in allowed)
@@ -257,6 +265,34 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     }
 
     [GeneratedRegex("^[0-9a-f]{7,40}$")] private static partial Regex ShaName();
+
+    // A release red's sort of its failed tests (triage.txt, RedTriage), read against the story's thread
+    // and the release branch its fix is built on: each culprit is written whole and must be a commit of
+    // that branch. None for any other story, or when the analyst wrote none.
+    async Task<(Triage? Triage, string? Refused)> Triaged(int n, string title, string dir, string written, CancellationToken ct)
+    {
+        if (written.Trim().Length == 0 || await ReleaseJob.RedBranch(ctx.Options, title, dir) is not { } branch) return (null, null);
+        var failed = ReleaseJob.FailedOf(await ctx.Board.Comments(n, ct), (await ctx.Board.Story(n, ct)).Body);
+        if (failed is null) return (null, null);
+        var (triage, refused) = RedTriage.Read(written, failed);
+        if (triage is null) return (null, refused);
+        var tests = new List<TriagedTest>();
+        foreach (var test in triage.Tests)
+        {
+            if (test.Culprit is not { } named)
+            {
+                tests.Add(test);
+                continue;
+            }
+            var whole = await Shell.Run("git", ["rev-parse", "--verify", "--quiet", $"{named}^{{commit}}"], dir);
+            if (whole.ExitCode != 0 || (await Shell.Run("git", ["merge-base", "--is-ancestor", whole.Output.Trim(), $"origin/{branch}"], dir)).ExitCode != 0)
+            {
+                return (null, $"the culprit `{named}` of `{test.Test}` is no commit of `{branch}`");
+            }
+            tests.Add(test with { Culprit = whole.Output.Trim() });
+        }
+        return (triage with { Tests = tests }, null);
+    }
 
     // Each part is filed under the story, inheriting its area and priority. The story's own move is the
     // Split event's (WorkerTypes).

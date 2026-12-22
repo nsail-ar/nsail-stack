@@ -231,8 +231,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // marker is a whole HTML comment on its own line: anyone else's is a forgery.
     public bool Says(Board.StoryComment comment, string marker, string login)
     {
-        var mine = string.Equals(comment.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(comment.Author, StringComparer.OrdinalIgnoreCase);
-        return mine && Regex.IsMatch(comment.Body, $@"^{Regex.Escape(marker)}[ \t]*\r?$", RegexOptions.Multiline);
+        return Wrote(comment, login) && Regex.IsMatch(comment.Body, $@"^{Regex.Escape(marker)}[ \t]*\r?$", RegexOptions.Multiline);
+    }
+
+    // Whether this harness (`login`) or one of the fleet wrote the comment.
+    public bool Wrote(Board.StoryComment comment, string login)
+    {
+        return string.Equals(comment.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(comment.Author, StringComparer.OrdinalIgnoreCase);
     }
 
     // How many comments carrying the marker close the thread in a row since a hand lifted a hold:
