@@ -135,6 +135,7 @@ public sealed class Worker
                 if (check) yield return $"{where}: a check runs its suite on main's head at each firing already — no Rehearse";
                 else if (w.Packages is not null) yield return $"{where}: Packages cut on main's head with no branch — no Rehearse";
                 else if (w.Repository is not null) yield return $"{where}: a rehearsal's red is fixed on the default repository's main — no Rehearse on a release of another repository";
+                else if (!w.Integration && w.Suite is null && string.IsNullOrWhiteSpace(w.Command)) yield return $"{where}: a Release with no Suite, Command or Integration cuts its head as it is — no suite to rehearse";
                 foreach (var p in Conditions.Problems($"{where}:Rehearse", new WhenOptions { Schedule = rehearse })) yield return p;
             }
             if (w.Integration && w.Suite is not null) yield return $"{where}: Integration or a Suite, one of them";

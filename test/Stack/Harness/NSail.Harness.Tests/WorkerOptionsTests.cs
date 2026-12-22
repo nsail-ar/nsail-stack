@@ -106,7 +106,8 @@ public class WorkerOptionsTests
         Assert.Contains("Harness:Workers:r:Rehearse: Schedule.Start \"every hour\" is not a cron expression", Problem([.. Cut, ("Workers:r:Rehearse:Start", "every hour")]));
         Assert.Contains("Schedule.TimeZone \"Mars/Olympus\" is not a time zone", Problem([.. Cut, ("Workers:r:Rehearse:Start", "0 */4 * * *"), ("Workers:r:Rehearse:TimeZone", "Mars/Olympus")]));
         Assert.Contains("a check runs its suite on main's head at each firing already — no Rehearse", Problem([.. check, ("Workers:i:Rehearse:Start", "0 */4 * * *")]));
-        Assert.Contains("Packages cut on main's head with no branch — no Rehearse", Problem([.. Stack, ("Workers:s:Rehearse:Start", "0 */4 * * *")]));
+        Assert.Contains("a Release with no Suite, Command or Integration cuts its head as it is — no suite to rehearse", Problem([.. Cut.Where(c => c.Item1 != "Workers:r:Suite"), ("Workers:r:Rehearse:Start", "0 */4 * * *")]));
+        Assert.Contains("Packages cut on main's head with no branch — no Rehearse",Problem([.. Stack, ("Workers:s:Rehearse:Start", "0 */4 * * *")]));
         Assert.Contains("Rehearse is a Release's", Problem(("Workers:v:Type", "Verify"), ("Workers:v:Command", "v.sh"), ("Workers:v:Rehearse:Start", "0 */4 * * *")));
         Assert.Contains("a Release needs When.Schedule (its day's cut)", Problem([.. Cut.Where(c => c.Item1 != "Workers:r:When:Schedule:Start"), ("Workers:r:Rehearse:Start", "0 */4 * * *")]));
     }
