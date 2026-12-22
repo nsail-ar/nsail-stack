@@ -15,7 +15,7 @@ the files it leaves.
 | `NSail.Harness` | the core: planner, loop, jobs, the API's handlers, and the seams every outside system plugs into — `IBoard`, `IRepository`, `IStoryLock`, `IAgent`, `ILaneEnvironment`, `ILogSource` |
 | `NSail.Harness.GitHub` | the `GitHub` provider: a board (issues, each in a column of a project), the code host and the story lock (`AddGitHub`) |
 | `NSail.Harness.Claude` | Claude Code as the seats' agent (`AddClaude`) |
-| `NSail.Harness.OpenObserve` | OpenObserve as the `OpenObserve` log source a Watch worker reads (`AddOpenObserve`; `OpenObserve:Endpoint`, `Organization`, `Stream`, and a reader's `Username`/`Password`, each also as a `...File`; each search takes its client from the client factory, so its pooled connections are recycled with the factory's handler; a search unanswered within its client's timeout or cut off is sent once more, and a second such failure throws `ProviderTimeoutException` or `ProviderTransportException`; an answer, any status, is not sent again) |
+| `NSail.Harness.OpenObserve` | OpenObserve as the `OpenObserve` log source a Watch worker reads (`AddOpenObserve`; `OpenObserve:Endpoint`, `Organization`, `Stream`, and a reader's `Username`/`Password`, each also as a `...File`; also the read door's telemetry, over the streams `Readable` (whole) and `Production` (error lines' fingerprint) list; each search takes its client from the client factory, so its pooled connections are recycled with the factory's handler; a search unanswered within its client's timeout or cut off is sent once more, and a second such failure throws `ProviderTimeoutException` or `ProviderTransportException`; an answer, any status, is not sent again) |
 | `NSail.Harness.Hosting` | what every host is, added to a plain `WebApplication`: `builder.AddHarness()` and `app.MapHarness()` (service or daemon, machine-local settings, the log file, the API and its reference, the status page) and the build-turn shim |
 
 - **The order** is the workers' (`Workers/WorkerPlanner.cs`, one pure function) with its tests over
@@ -750,7 +750,22 @@ otherwise; a child never inherits it (see above), but a variable
 exported to the harness process stays in that process's initial environment, which a PR's code
 running as the same user can read (`/proc/<pid>/environ`). `GH_TOKEN` is a workstation convenience;
 a deployment passes `GitHub:TokenFile`. A step's `GH_TOKEN` in `Variables` is a switch, not a value: it always
-gets the harness's token. Machine-local settings go in `appsettings.Local.json` beside the binary (ignored); it
+gets the harness's token. The read door (`Api/ReadDoors.cs`, `Api/ReadHandler.cs`) is how an Analyze seat reads
+what a hand reads to unstick the line, with no token of its own: each analysis opens a door for its job, and its
+seat's run names one MCP server, `harness` (the `harness-read` shim beside `dotnet`, run under `Harness:Bash`),
+whose one credential is that door's random token (`HARNESS_READ_TOKEN`, with `HARNESS_URL`, `PublicUrl`, which
+must then be loopback); the door shuts when the seat ends. Its routes (`/api/harness/read/*`, `[HarnessAccess(Read)]`)
+answer that token alone, from a loopback address to a loopback `Host` — not the control token, not the lease token
+every lane holds, not a proxy's name — and write each call, and each refusal, in the job's log (`[read HH:mm:ss] …`).
+The tools: `status` (the harness status); `job_log` (a job of this machine by id, or a story's newest, 200 lines
+a page from the end, with the story's job ids); `telemetry` (the host's `ITelemetry`, OpenObserve's
+`OpenObserve:Readable` streams whole and its `Production` streams only for their error lines' fingerprint, with
+no filter there; a filter is one condition, never a statement, and an unlisted stream is refused); `cloudflare`
+(`Reading/CloudflareReader.cs`: `GET` alone, on its fixed list — zones and DNS records, Access apps and
+policies, tunnels, Workers scripts with their deployments and tails —, with the harness's read-only token, the
+systemd credential `Harness:Cloudflare:Credential` names, `cloudflare-harness-read` by default, read under
+`CREDENTIALS_DIRECTORY`, else `TokenFile`: never a variable, so no lane or seat inherits it); `runs` (a story's
+PRs, open and merged, each head's CI and, red, what failed with its log's tail). Machine-local settings go in `appsettings.Local.json` beside the binary (ignored); it
 is read last, so it outranks the command line.
 
 The API is the Sdk's messages, under `/api/harness/` — browsable at `/scalar`, described at
