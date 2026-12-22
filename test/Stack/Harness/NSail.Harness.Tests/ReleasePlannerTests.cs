@@ -18,6 +18,22 @@ public class ReleasePlannerTests
         Assert.Null(plan.Items[0].Story);
     }
 
+    // A release red's fix not back on main would turn the day's cut red on the same tests: the cut waits
+    // for the branch's merge-back PR, or the story that carries one that did not land, and says so.
+    [Fact]
+    public void ADaysCutWaitsForItsProductsOpenMergeBack()
+    {
+        var byPr = SampleWorkers.Plan(new Fixture().MergeBack(40, "release/shop/20261221", CiState.Green).Due("release-shop.yml").Due("release-clinic.yml").Build());
+        var byStory = SampleWorkers.Plan(new Fixture().Story(7, "Ready", "p1", title: "fix: carry release/shop/20261221's fixes to the default branch").Due("release-shop.yml").Build());
+        var landed = SampleWorkers.Plan(new Fixture().Story(7, "Merged", "p1", title: "fix: carry release/shop/20261221's fixes to the default branch").Due("release-shop.yml").Build());
+
+        Assert.Equal(["clinic"], byPr.Items.Where(i => i.Kind == WorkKind.Release).Select(i => i.Product));
+        Assert.Contains("Shop's day's cut waits for release/shop/20261221's merge-back PR #40", byPr.Notes);
+        Assert.DoesNotContain(byStory.Items, i => i.Kind == WorkKind.Release);
+        Assert.Contains("Shop's day's cut waits for release/shop/20261221's merge-back, carried by #7", byStory.Notes);
+        Assert.Contains(landed.Items, i => i.Kind == WorkKind.Release && i.Product == "shop");
+    }
+
     [Fact]
     public void ACutAlreadyInFlightIsNotPlannedAgain()
     {

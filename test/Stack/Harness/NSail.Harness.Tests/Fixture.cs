@@ -24,6 +24,7 @@ sealed class Fixture
     readonly HashSet<int> _awaitingRelease = [];
     readonly HashSet<int> _shippedFixes = [];
     readonly List<PinBump> _bumps = [];
+    readonly List<MergeBackPr> _backs = [];
     readonly Dictionary<string, string> _unshipped = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
@@ -107,6 +108,12 @@ sealed class Fixture
         return this;
     }
 
+    public Fixture MergeBack(int number, string branch, CiState? gate = null)
+    {
+        _backs.Add(new MergeBackPr(number, "bacbacbacbac", branch, gate));
+        return this;
+    }
+
     public Fixture HeldBy(int story, string machine)
     {
         _holders[story] = machine;
@@ -138,6 +145,7 @@ sealed class Fixture
         {
             LockHolders = _holders,
             Bumps = _bumps,
+            MergeBacks = _backs,
             DueReleases = _due,
             MergedStories = _merged,
             AwaitingRelease = _awaitingRelease,
