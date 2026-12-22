@@ -12,6 +12,7 @@ namespace NSail.Harness.Api;
 [Http(Post, "api/harness/read/log")]
 public class ReadJobLog : IMessage<JobLogPage>
 {
+    [Range(1, 1_000_000)]
     public int? Story { get; set; }
 
     [MaxLength(50)]

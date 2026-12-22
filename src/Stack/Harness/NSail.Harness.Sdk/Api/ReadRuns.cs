@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Messaging;
+using System.ComponentModel.DataAnnotations;
 
 namespace NSail.Harness.Api;
 
@@ -11,6 +12,7 @@ namespace NSail.Harness.Api;
 [Http(Post, "api/harness/read/runs")]
 public class ReadRuns : IMessage<StoryRuns>
 {
+    [Range(1, 1_000_000)]
     public int Story { get; set; }
 }
 
