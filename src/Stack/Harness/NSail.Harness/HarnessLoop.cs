@@ -33,7 +33,7 @@ public sealed class HarnessLoop(
     HarnessMetrics metrics,
     Watching.WatchState watches,
     HarnessState state,
-    ILogger<HarnessLoop> log) : BackgroundService
+    ILogger<HarnessLoop> log) : BackgroundService, IHarnessVerbs
 {
     // A job that found nothing to do (a story closed, held, already landed) is not sent again
     // for a while: the next pass would plan it again, and the loop would read the board every
@@ -414,6 +414,7 @@ public sealed class HarnessLoop(
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         var o = options.Value;
+        jobs.Verbs = this;
         metrics.PausedFor(() => { lock (_gate) return _pausedSince is { } at ? (DateTimeOffset.UtcNow - at).TotalSeconds : 0; });
         log.LogInformation("harness on {Machine}, mode {Mode}, limits {Agents} agents / {Builds} builds / {Browsers} browsers, gate {Gate}, work in {Root}",
             o.Machine, o.Mode, o.Agents, o.Builds, o.Browsers, o.Gate ? "on" : "off", o.WorkRoot);
@@ -1204,6 +1205,7 @@ public sealed class HarnessLoop(
                 await BoardChores.Do(board, ChoresToDo(plan, take), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts.Signature, log, stop);
                 if (stood) await SayStill(plan, snapshot, o, stop);
                 call = PassCall.Start;
+                if (open) await StartAsked(startedNow, stop);
                 if (open)
                 {
                     foreach (var item in take)
@@ -1228,6 +1230,64 @@ public sealed class HarnessLoop(
             }
             return Failed(log, metrics, e, call, started) with { Board = seen };
         }
+    }
+
+    // The analysts' reruns and cuts (Jobs.Verbs), started on the passes after their analysis let go of the
+    // story: one still refused past AskedFor is dropped, said in the log.
+    readonly ConcurrentQueue<(WorkItem Item, DateTimeOffset At)> _asked = new();
+
+    internal static readonly TimeSpan AskedFor = TimeSpan.FromHours(1);
+
+    public Task<string?> Rerun(WorkItem item, CancellationToken ct = default)
+    {
+        if (!_workers.Any(w => w.Kind == item.Kind)) return Task.FromResult<string?>($"no worker on {options.Value.Machine} runs {item.Kind}");
+        _asked.Enqueue((item, DateTimeOffset.UtcNow));
+        Wake();
+        return Task.FromResult<string?>(null);
+    }
+
+    public Task<string?> Cut(string product, CancellationToken ct = default)
+    {
+        if (!_workers.Any(w => w.Kind == WorkKind.Release && string.Equals(w.Options.Product, product, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Task.FromResult<string?>($"no worker on {options.Value.Machine} cuts {product}");
+        }
+        _asked.Enqueue((new WorkItem(WorkKind.Release, null, null, "manual", "the analyst's cut", ProductName: product), DateTimeOffset.UtcNow));
+        Wake();
+        return Task.FromResult<string?>(null);
+    }
+
+    // Only this machine's own lock is known to be no job's: another machine's is its sweep's (SweepCutLocks).
+    public async Task<string?> Unlock(string name, CancellationToken ct = default)
+    {
+        var named = await locks.Named(ct);
+        if (!named.TryGetValue(name, out var h)) return $"no lock is named `{name}`";
+        if (h.Machine != options.Value.Machine) return $"`{name}` is held by {h.Machine}, whose own sweep releases it";
+        if (_cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name)) return $"`{name}`'s job still runs";
+        if (!await locks.Release(name, h, ct)) return $"`{name}` changed hands while it was read";
+        log.LogWarning("{Lock}: lock released — the analyst's unlock", name);
+        return null;
+    }
+
+    async Task StartAsked(List<string> started, CancellationToken ct)
+    {
+        var again = new List<(WorkItem, DateTimeOffset)>();
+        while (_asked.TryDequeue(out var asked))
+        {
+            string? id = null;
+            try
+            {
+                id = await Force(asked.Item, ct);
+            }
+            catch (BusinessException e)
+            {
+                log.LogInformation("{Item}: the analyst's ask waits — {Why}", asked.Item, e.Message);
+            }
+            if (id is not null) started.Add($"{asked.Item} [{id}]");
+            else if (DateTimeOffset.UtcNow - asked.At < AskedFor) again.Add(asked);
+            else log.LogWarning("{Item}: the analyst's ask dropped — not started within {Hours} h", asked.Item, AskedFor.TotalHours);
+        }
+        foreach (var a in again) _asked.Enqueue(a);
     }
 
     // A machine the kernel reports saturated starts no new job of any kind, and the plan says why;

@@ -124,6 +124,10 @@ public sealed class HarnessOptions
     // its name. Lists start empty: configuration appends to a default.
     public List<string> RedLabels { get; set; } = [];
 
+    // The labels a story the harness files about itself is born with: the analyst's verb taken a second
+    // time by the same cause within a week (Jobs.Verbs).
+    public List<string> HarnessLabels { get; set; } = [];
+
     // Paths a builder's commits may not touch: CI runs them with the repository's secrets before any
     // review. Globs (`*` within a folder, `**` across); AllowProtectedPaths lifts the screen, the
     // Labels.AllowProtected label lifts it for one story and releases the hold the screen set on it.

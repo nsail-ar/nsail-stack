@@ -14,7 +14,7 @@ namespace NSail.Harness.Jobs;
 // command, or the repository's builder when the worker names none, in a slot the last build left warm. The verdict is a PR comment carrying the gate's marker
 // (Markers) — the PR itself, readable by any harness — and, when the token may, a commit status too.
 // A red one names what failed, and the planner sends the story to a round; one red by time alone, with
-// nothing failed, calls a hand instead (OutOfTime).
+// nothing failed, stalls the story for the analyst instead (OutOfTime).
 public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 {
     public WorkItem Item { get; } = item;
@@ -280,13 +280,22 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // Red by time alone: the clock ran out with nothing red. The verdict says what was green and fires
-    // OutOfTime (the type's default calls a hand) instead of a round: no builder can fix a clock.
+    // OutOfTime (the type's default stalls the story for the analyst) instead of a round: no builder can
+    // fix a clock. The story is told with the wake its analyst's verbs are counted by (Verbs).
     async Task<JobOutcome> OutOfTime(int prNumber, string sha, string output, ILogger log, CancellationToken ct)
     {
         var late = HarnessTexts.Fill(ctx.Texts.GateTimedOut, ("minutes", Step.Minutes));
         var text = HarnessTexts.Fill(ctx.Texts.GateOutOfTime, ("late", late), ("green", GreenOf(output, ctx.Texts)));
-        return await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true), log, ct);
+        var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true), log, ct);
+        if (outcome.Event == OutOfTimeEvent && Item.Story is { } story)
+        {
+            await ctx.Board.Comment(story, $"{HarnessTexts.Fill(ctx.Texts.GateOutOfTimeWakes, ("pr", prNumber), ("head", sha[..8]))} {ctx.Texts.Signature}\n{Markers.Wake(OutOfTimeCause)}");
+        }
+        return outcome;
     }
+
+    // The cause a head red by time alone wakes the analyst with.
+    public const string OutOfTimeCause = "gate-out-of-time";
 
     // The Verify event a head red by time alone fires.
     public const string OutOfTimeEvent = "OutOfTime";
