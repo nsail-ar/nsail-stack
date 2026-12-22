@@ -95,6 +95,7 @@ public sealed class UnreadLandingTests
         await Record.ExceptionAsync(() => job.Run(1, Path.GetTempFileName(), CancellationToken.None));
 
         Assert.Empty(repo.Merges);
+        Assert.Contains(Labels.Review, board.Cards[1].Labels);
         Assert.Single(board.Cards);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("is no obvious fix", StringComparison.Ordinal) && c.Body.Contains("Save.razor", StringComparison.Ordinal));
     }
@@ -102,12 +103,13 @@ public sealed class UnreadLandingTests
     [Fact]
     public async Task ARedAfterTheSortIsNotSorted()
     {
-        var (job, repo, _) = Arrange(Sorted(RedTriage.Obvious), "Again red.\n<!-- harness:failed Shop.E2E.Other.Test -->");
+        var (job, repo, board) = Arrange(Sorted(RedTriage.Obvious), "Again red.\n<!-- harness:failed Shop.E2E.Other.Test -->");
 
         // The read itself needs a workspace this test has none of: only the landing is asserted.
         await Record.ExceptionAsync(() => job.Run(1, Path.GetTempFileName(), CancellationToken.None));
 
         Assert.Empty(repo.Merges);
+        Assert.Contains(Labels.Review, board.Cards[1].Labels);
     }
 
     [Fact]
@@ -124,11 +126,12 @@ public sealed class UnreadLandingTests
     [Fact]
     public async Task ARevertSomeoneMovedIsRead()
     {
-        var (job, repo, _) = Arrange(Sorted($"complex:{Culprit}"), $"Complex.\n{Markers.Revert(Culprit)}");
+        var (job, repo, board) = Arrange(Sorted($"complex:{Culprit}"), $"Complex.\n{Markers.Revert(Culprit)}");
 
         // The read itself needs a workspace this test has none of: only the landing is asserted.
         await Record.ExceptionAsync(() => job.Run(1, Path.GetTempFileName(), CancellationToken.None));
 
         Assert.Empty(repo.Merges);
+        Assert.Contains(Labels.Review, board.Cards[1].Labels);
     }
 }
