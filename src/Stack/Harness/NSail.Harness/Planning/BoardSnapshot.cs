@@ -52,7 +52,7 @@ public sealed record BoardSnapshot(
     public IReadOnlySet<int> UnjudgedFixes { get; init; } = new HashSet<int>();
 
     // The red-suite stories in Merged whose product published a release after their fix merged: out,
-    // whatever the walk of that release has moved (SnapshotReader.ReadRedFixes).
+    // whatever the walk of that release has moved. Never a rehearsal's red (SnapshotReader.ReadRedFixes).
     public IReadOnlySet<int> ShippedFixes { get; init; } = new HashSet<int>();
 
     // Per open red-suite story, when its newest red was reported: the andon's two hours run from it

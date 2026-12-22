@@ -276,7 +276,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // product, and fewer than two cuts since the merge; the release job runs the suite on main's
     // head, which holds the fix. Shipped: the product published a release after the merge, so the
     // fix is out whatever the walk of that release has or has not moved yet (a cut that red-failed
-    // after the merge sends the story back to Ready, so a Merged story has no such cut). Shipped is
+    // after the merge sends the story back to Ready, so a Merged story has no such cut); a rehearsal's
+    // red never ships so, its fix's run on main is what closes it. Shipped is
     // read for every product a Release worker names, enabled on this machine or not, as the andon
     // is lit (ReleaseAndon.Read); a candidate only for one this machine cuts.
     // A red with no fix merged is a candidate too, the release job's own to act on: one wearing
@@ -301,15 +302,19 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             // A check has no tag to ask for.
             var newest = release.Workflow is null && !release.Ships ? null
                 : await Newest(release.Repository is null ? releases : [], prefix, release.Repository is { } other ? repos.Of(other) : repos.Default, ct);
-            if (newest is not null && newest.PublishedAt > merge.At)
+            // A rehearsal's red ships with no release: a cut beside it sends a last green that lacks the
+            // fix, and only the fix's run on main's head (ReleaseJob.FixOnMain) closes it or sends it back.
+            var rehearsal = i.Has(Labels.Rehearsal);
+            if (!rehearsal && newest is not null && newest.PublishedAt > merge.At)
             {
                 shipped.Add(i.Number);
                 continue;
             }
             if (!release.Enabled || flight.ReleaseWorkflows.Contains(wf)) continue;
-            // A worker that presses nothing has no runs to count: its own run moves the story out of
-            // Merged either way (closed on green, back to Ready on red).
-            if (release.Workflow is not null && await repos.Default.RunsSince(wf, merge.At, ct) >= 2) continue;
+            // A worker that presses nothing has no runs to count, and a rehearsal's red counts none (its
+            // cuts dispatch last greens): its own run moves the story out of Merged either way (closed
+            // on green, back to Ready on red).
+            if (release.Workflow is not null && !rehearsal && await repos.Default.RunsSince(wf, merge.At, ct) >= 2) continue;
             result.Add(new ReleaseCandidate(i.Number, wf, merge.Sha));
         }
         var now = at ?? DateTimeOffset.UtcNow;

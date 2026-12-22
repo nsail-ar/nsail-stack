@@ -12,9 +12,10 @@ namespace NSail.Harness.Planning;
 // turn. It holds no merge: the red is fixed on the release branch the cut failed on (DevJob builds a
 // red story there, its PR's base is that branch), the cut is made from it, and the fix goes back to
 // the default branch by the merge-back PR (MergeBack), so the line never waits on a release. A
-// rehearsal's red (Labels.Rehearsal) lights it the same way and is fixed on main, where nothing was cut. A hand
-// lifts it by closing the story or moving it to Released, or its product published a release after
-// the fix merged (ShippedFixes). A release of another repository (WorkerOptions.Repository) lights
+// rehearsal's red (Labels.Rehearsal) lights it the same way and is fixed on main, where nothing was
+// cut. A hand lifts it by closing the story or moving it to Released; a cut's red lifts too when its
+// product published a release after the fix merged (ShippedFixes), a rehearsal's when the fix's run
+// on main's head closes it. A release of another repository (WorkerOptions.Repository) lights
 // none: its red is no concern of the default branch's line.
 public static class ReleaseAndon
 {
