@@ -19,11 +19,11 @@ public sealed class BuildLeases(int limit)
     // Shorter than a gate on a busy machine, so an aged waiter takes the next turn a gate frees.
     public static readonly TimeSpan Aged = TimeSpan.FromMinutes(15);
 
-    sealed record Waiter(int Rank, long Seq, DateTimeOffset At, string Holder, BuildTurn Turn, TaskCompletionSource<BuildLease> Grant, int? Pid);
+    sealed record Waiter(int Rank, long Seq, DateTimeOffset At, string Holder, BuildTurn Turn, TaskCompletionSource<BuildLease> Grant, int? Pid, TimeSpan Beyond);
 
     readonly Lock _gate = new();
     readonly List<Waiter> _waiting = [];
-    readonly Dictionary<Guid, (BuildLease Lease, BuildTurn Turn)> _held = [];
+    readonly Dictionary<Guid, (BuildLease Lease, BuildTurn Turn, TimeSpan Beyond)> _held = [];
     // Since when each holder has asked without being granted: kept when a wait is cancelled, cleared by a grant or
     // ReleaseHolder.
     readonly Dictionary<string, DateTimeOffset> _since = [];
@@ -72,14 +72,15 @@ public sealed class BuildLeases(int limit)
         return Acquire(holder, rank, BuildTurn.Lane, ct);
     }
 
-    // A lower rank is more urgent. Cancelling the wait gives up the place in line.
-    public async Task<BuildLease> Acquire(string holder, int rank, BuildTurn turn, CancellationToken ct, DateTimeOffset? now = null, int? pid = null)
+    // A lower rank is more urgent. Cancelling the wait gives up the place in line. beyond is how much
+    // longer than the longest step the turn may be held (a pin's gate's browser suites, GateJob.SuitesTime).
+    public async Task<BuildLease> Acquire(string holder, int rank, BuildTurn turn, CancellationToken ct, DateTimeOffset? now = null, int? pid = null, TimeSpan beyond = default)
     {
         var at = now ?? DateTimeOffset.UtcNow;
         Waiter w;
         lock (_gate)
         {
-            w = new Waiter(rank, _seq++, at, holder, turn, new TaskCompletionSource<BuildLease>(TaskCreationOptions.RunContinuationsAsynchronously), pid);
+            w = new Waiter(rank, _seq++, at, holder, turn, new TaskCompletionSource<BuildLease>(TaskCreationOptions.RunContinuationsAsynchronously), pid, beyond);
             _since.TryAdd(holder, at);
             _waiting.Add(w);
             Grant(at);
@@ -99,15 +100,15 @@ public sealed class BuildLeases(int limit)
         return await w.Grant.Task;
     }
 
-    // A lane killed mid-build never gives its turn back: no job outlasts its step's minutes, so a
-    // turn older than the longest one is dead and goes back to the line. A holder's age outlives its
+    // A lane killed mid-build never gives its turn back: no job outlasts its step's minutes (with the
+    // time it asked beyond them), so a turn older than the longest one is dead and goes back to the line. A holder's age outlives its
     // waits by Aged twice over at most: one that neither waits nor holds by then died without ReleaseHolder.
     public int Sweep(TimeSpan olderThan, DateTimeOffset? now = null)
     {
         var at = now ?? DateTimeOffset.UtcNow;
         lock (_gate)
         {
-            var stale = _held.Values.Where(h => at - h.Lease.At > olderThan).Select(h => h.Lease.Id).ToList();
+            var stale = _held.Values.Where(h => at - h.Lease.At > olderThan + h.Beyond).Select(h => h.Lease.Id).ToList();
             foreach (var id in stale) _held.Remove(id);
             var gone = _since.Where(e => at - e.Value > 2 * Aged && !_waiting.Any(w => w.Holder == e.Key) && !_held.Values.Any(h => h.Lease.Holder == e.Key))
                 .Select(e => e.Key).ToList();
@@ -162,7 +163,7 @@ public sealed class BuildLeases(int limit)
             _waiting.Remove(next);
             _since.Remove(next.Holder);
             var lease = new BuildLease(Guid.NewGuid(), next.Holder, at, next.Pid);
-            _held[lease.Id] = (lease, next.Turn);
+            _held[lease.Id] = (lease, next.Turn, next.Beyond);
             next.Grant.TrySetResult(lease);
         }
     }

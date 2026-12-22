@@ -254,6 +254,20 @@ public class BuildLeasesTests
         Assert.Equal(0, leases.Held);
     }
 
+    // A pin's gate holds its turn past the longest step by its browser suites' time: the sweep leaves it that long.
+    [Fact]
+    public async Task ATurnAskedBeyondTheLongestStepOutlastsTheSweepByThatMuch()
+    {
+        var leases = new BuildLeases(1);
+        await leases.Acquire("pin", 5, BuildTurn.Suite, default, beyond: TimeSpan.FromHours(3));
+        var age = HarnessLoop.TurnAge(SampleWorkers.Workers);
+
+        Assert.Equal(0, leases.Sweep(age, DateTimeOffset.UtcNow.Add(age).AddMinutes(1)));
+        Assert.Equal(0, leases.Sweep(age, DateTimeOffset.UtcNow.Add(age).AddHours(2)));
+        Assert.Equal(1, leases.Held);
+        Assert.Equal(1, leases.Sweep(age, DateTimeOffset.UtcNow.Add(age).AddHours(3).AddMinutes(1)));
+    }
+
     [Fact]
     public async Task ATurnWhoseProcessIsGoneGoesToTheNextInLine()
     {

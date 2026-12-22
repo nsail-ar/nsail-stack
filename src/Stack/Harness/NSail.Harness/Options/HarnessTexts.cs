@@ -103,7 +103,11 @@ public sealed class HarnessTexts
     public string BumpRedStory { get; set; } = "Every release of {repo} waits on this one: the first comment says what is red.";
     public string BumpRed { get; set; } = "{repo} `{ref}` is released, but the gate is red at it on PR #{pr}, so the pin did not move. {owns}: its PR moves the pin in `{file}` to this version or a newer one together with it.\n\n```\n{failed}\n```";
     public string BumpRedClosed { get; set; } = "Red at `{sha}`: closed, and the red went to {owners}, whose PR moves the pin together with the adaptation.";
-    public string PinPr { get; set; } = "{repo} `{ref}` is released: this moves the pin from `{from}` to `{version}`. The gate judges the default branch at it; green lands it, red goes to the story that owns the adaptation.";
+    public string BumpTestsRedTitle { get; set; } = "fix: the default branch's tests pass at the newest {repo} pin";
+    public string BumpTestsRedStory { get; set; } = "The pin's PR waits on this story: its gate, which runs every product's browser suite, is red at a {repo} release. This story is built on the pin's branch, and each comment names a gate's failed tests. Each one is sorted against {repo}'s release notes: a test the release made stale is fixed on that branch, test files only, and the pin is gated again; a rule the release breaks goes to a {repo} story that names the test, and the pin waits for the next {repo} release.";
+    public string BumpTestsRed { get; set; } = "{repo} `{ref}`: the gate of PR #{pr} (`{branch}`) is red at `{sha}`, so the pin waits open.\n\n```\n{failed}\n```";
+    public string BumpHeld { get; set; } = "Red at `{sha}`: the pin waits open, and its failed tests went to #{story}, built on this branch.";
+    public string PinPr { get; set; } = "{repo} `{ref}` is released: this moves the pin from `{from}` to `{version}`. The gate judges the default branch at it, every product's browser suite included; green lands it, a red test holds it open for the story built on its branch.";
     public string PinStory { get; set; } = "Story: {story}.";
     public string PinSuperseded { get; set; } = "Superseded by the pin to `{ref}` (#{pr}).";
     public string BumpBehind { get; set; } = "`{file}` on `main` pins `{at}` already, at or past `{version}`: nothing to move.";
