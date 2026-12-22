@@ -350,7 +350,8 @@ the files it leaves.
     harness, that no configured worker takes and nothing touched past `PlannerOptions.StaleLock`, waits for nobody:
     every pass's plan notes name it and its PR as stuck (`Plan.Stuck`), and the log says it once per story and head;
     a live harness then labels it `stalled` for the analyst, said on the story with its wake (`HarnessTexts.StuckWakes`,
-    `harness:wake:stuck`), so the analyst's verbs are counted by it.
+    `harness:wake:stuck`), so the analyst's verbs are counted by it. The wake is said before the label and not twice
+    since the story's last lift; one the board refuses is tried again on a later pass.
     One a worker whose `When` does not hold this pass would take waits for it, and is not stuck. A head red only where
     main's own CI is red, and a red main's story whose merged fix waits for main's gate, keep their own notes instead.
     A round of a PR starts only while the PR's head is still the one the pass planned it on, read once the
@@ -773,7 +774,7 @@ gets the harness's token. The read door (`Api/ReadDoors.cs`, `Api/ReadHandler.cs
 what a hand reads to unstick the line, with no token of its own: each analysis opens a door for its job, and its
 seat's run names one MCP server, `harness` (the `harness-read` shim beside `dotnet`, run under `Harness:Bash`),
 whose one credential is that door's random token (`HARNESS_READ_TOKEN`, with `HARNESS_URL`, `PublicUrl`, which
-must then be loopback); the door shuts when the seat ends. Its routes (`/api/harness/read/*`, `[HarnessAccess(Read)]`)
+must then be loopback: a start that has an Analyze worker and a `PublicUrl` that is not loopback says so in its log); the door shuts when the seat ends. Its routes (`/api/harness/read/*`, `[HarnessAccess(Read)]`)
 answer that token alone, from a loopback address to a loopback `Host` — not the control token, not the lease token
 every lane holds, not a proxy's name — and write each call, and each refusal, in the job's log (`[read HH:mm:ss] …`).
 The tools: `status` (the harness status); `job_log` (a job of this machine by id, or a story's newest, 200 lines
