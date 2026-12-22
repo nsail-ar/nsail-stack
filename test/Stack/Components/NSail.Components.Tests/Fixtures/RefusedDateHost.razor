@@ -7,7 +7,7 @@
 
 @* The RequiredFieldsHost recipe, with the two date shapes a page really binds: a real NsForm,
    so the submit runs through the same EditContext.Validate() a Guardar does. *@
-<NsForm TModel="RefusedDateModel" Model="Model" OnSubmit="HandleSubmit">
+<NsForm TModel="RefusedDateModel" Model="Model" ReadOnly="ReadOnly" OnSubmit="HandleSubmit">
     <NsDateField @bind-Value="context.Delivery" />
     <NsDateTimeField @bind-Value="context.Start" />
 </NsForm>
@@ -19,6 +19,9 @@
 
     [Parameter]
     public EventCallback Submitted { get; set; }
+
+    [Parameter]
+    public bool ReadOnly { get; set; }
 
     Task HandleSubmit()
     {
