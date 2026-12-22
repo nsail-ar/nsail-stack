@@ -12,7 +12,7 @@ namespace NSail.Harness.Api;
 // The door of the harness API. Loopback is no boundary: a seat's process reaches it. A request whose
 // Host is not one the harness listens on is refused; a message route needs the control token unless its
 // message says otherwise (HarnessAccess: the build-turn routes take the lease token, the status reads are
-// open); a page marked ControlOnly (a job's transcript) needs it too. A browser carries the token once
+// open, the read door's routes a running job's read token from loopback alone); a page marked ControlOnly (a job's transcript) needs it too. A browser carries the token once
 // by header, or once through the /login form that keeps it in a cookie (a token in a URL is logged).
 public sealed class ControlGate(RequestDelegate next, HarnessOptions options)
 {
@@ -27,7 +27,19 @@ public sealed class ControlGate(RequestDelegate next, HarnessOptions options)
             return;
         }
         var need = Need(context.GetEndpoint());
-        if (need != HarnessAccess.Open)
+        if (need == HarnessAccess.Read)
+        {
+            // The read door answers the machine itself alone, never through a proxy's name, and only a
+            // running job's own token: the reads carry the harness's credentials' reach.
+            var door = Local(context) ? context.RequestServices?.GetService(typeof(ReadDoors)) is ReadDoors doors ? doors.Find(Given(context.Request, browser: false)) : null : null;
+            if (door is null)
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+            context.Items[typeof(ReadDoor)] = door;
+        }
+        else if (need != HarnessAccess.Open)
         {
             var control = options.Control.ResolveToken();
             var browser = HttpMethods.IsGet(context.Request.Method);
@@ -55,6 +67,12 @@ public sealed class ControlGate(RequestDelegate next, HarnessOptions options)
             return message.MessageType.GetCustomAttribute<HarnessAccessAttribute>()?.Access ?? HarnessAccess.Control;
         }
         return endpoint?.Metadata.GetMetadata<ControlOnlyAttribute>() is not null ? HarnessAccess.Control : HarnessAccess.Open;
+    }
+
+    static bool Local(HttpContext context)
+    {
+        return context.Request.Host.Host is "localhost" or "127.0.0.1" or "[::1]" or "::1"
+            && context.Connection.RemoteIpAddress is { } remote && System.Net.IPAddress.IsLoopback(remote);
     }
 
     bool HostAllowed(HostString host)

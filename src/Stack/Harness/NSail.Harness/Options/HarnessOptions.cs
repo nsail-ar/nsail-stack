@@ -40,6 +40,9 @@ public sealed class HarnessOptions
     // The token a Packages worker prunes with (ContainerPackagesOptions).
     public ContainerPackagesOptions Packages { get; set; } = new();
 
+    // The read-only Cloudflare token the read door's `cloudflare` calls go out with (CloudflareOptions).
+    public CloudflareOptions Cloudflare { get; set; } = new();
+
     // The relay the harness sends its own mail through: a Standup worker's (MailOptions).
     public MailOptions Mail { get; set; } = new();
 

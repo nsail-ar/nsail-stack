@@ -6,6 +6,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using NSail.Harness.Reading;
 using NSail.Harness.Watching;
 
 namespace NSail.Harness.OpenObserve;
@@ -17,9 +18,11 @@ namespace NSail.Harness.OpenObserve;
 // `nsail_tenant`, `trace_id` when the line had one; a failed pass's `providercall`,
 // `providerstatus` and `ratelimitremaining` (its placeholders, in any case).
 //
+// The read door's telemetry is the same search over the streams Readable and Production list.
+//
 // Each search takes its client from the factory, so a pooled connection gone bad is recycled with
 // the factory's handler instead of held for the process's life.
-public sealed class OpenObserveLogSource(IHttpClientFactory clients, OpenObserveOptions options) : ILogSource
+public sealed class OpenObserveLogSource(IHttpClientFactory clients, OpenObserveOptions options) : ILogSource, ITelemetry
 {
     // The factory's client the search is sent on (AddOpenObserve names it).
     public const string Client = "OpenObserve";
@@ -28,8 +31,41 @@ public sealed class OpenObserveLogSource(IHttpClientFactory clients, OpenObserve
 
     public async Task<IReadOnlyList<LoggedError>> Errors(DateTimeOffset since, DateTimeOffset until, int max, CancellationToken ct = default)
     {
+        var sql = $"SELECT * FROM \"{options.Stream}\" WHERE {ErrorLines} ORDER BY _timestamp ASC";
+        using var json = await Search(sql, since, until, max, ct);
+        return Rows(json.RootElement, options.Endpoint!.TrimEnd('/'), options);
+    }
+
+    const string ErrorLines = "severity IN ('Error', 'Critical')";
+
+    // The columns of a production line the read door answers: the watch's fingerprint and its stack.
+    static readonly string[] Fingerprint = ["_timestamp", "service_name", "instrumentation_library_name", "body", "exception_type", "exception_stacktrace", "exception_inner_stacktrace"];
+
+    public async Task<IReadOnlyList<IReadOnlyDictionary<string, string?>>> Lines(string stream, string? filter, DateTimeOffset since, DateTimeOffset until, int max, CancellationToken ct = default)
+    {
+        var sql = Query(options, stream, filter);
+        using var json = await Search(sql, since, until, max, ct);
+        if (!json.RootElement.TryGetProperty("hits", out var hits) || hits.ValueKind != JsonValueKind.Array) return [];
+        return hits.EnumerateArray().Select(hit => (IReadOnlyDictionary<string, string?>)hit.EnumerateObject()
+            .ToDictionary(c => c.Name, c => c.Value.ValueKind switch { JsonValueKind.Null => null, JsonValueKind.String => c.Value.GetString(), _ => c.Value.GetRawText() })).ToList();
+    }
+
+    // The query the read door sends for a stream: a listed one whole, a production one only its error
+    // lines' fingerprint and with no filter of the caller's, since even a condition on a column the answer
+    // leaves out would tell what it holds.
+    internal static string Query(OpenObserveOptions options, string stream, string? filter)
+    {
+        if (TelemetryFilter.Refused(filter) is { } why) throw new TelemetryRefusedException(why);
+        var condition = string.IsNullOrWhiteSpace(filter) ? "" : $" WHERE ({filter})";
+        if (options.Readable.Contains(stream, StringComparer.Ordinal)) return $"SELECT * FROM \"{stream}\"{condition} ORDER BY _timestamp DESC";
+        if (!options.Production.Contains(stream, StringComparer.Ordinal)) throw new TelemetryRefusedException($"{stream} is on no list the door reads");
+        if (condition.Length > 0) throw new TelemetryRefusedException($"{stream} is production: its error lines are read whole, with no filter");
+        return $"SELECT {string.Join(", ", Fingerprint)} FROM \"{stream}\" WHERE {ErrorLines} ORDER BY _timestamp DESC";
+    }
+
+    async Task<JsonDocument> Search(string sql, DateTimeOffset since, DateTimeOffset until, int max, CancellationToken ct)
+    {
         var endpoint = options.Endpoint!.TrimEnd('/');
-        var sql = $"SELECT * FROM \"{options.Stream}\" WHERE severity IN ('Error', 'Critical') ORDER BY _timestamp ASC";
         var body = new { query = new { sql, start_time = Microseconds(since), end_time = Microseconds(until), from = 0, size = max } };
         HttpRequestMessage Build()
         {
@@ -46,8 +82,7 @@ public sealed class OpenObserveLogSource(IHttpClientFactory clients, OpenObserve
         {
             throw new ProviderException($"OpenObserve search answered {(int)response.StatusCode}: {text[..Math.Min(300, text.Length)]}", (int)response.StatusCode);
         }
-        using var json = JsonDocument.Parse(text);
-        return Rows(json.RootElement, endpoint, options);
+        return JsonDocument.Parse(text);
     }
 
     // The search is a read: unanswered or cut off, it is sent once more, on a fresh request (one is

@@ -97,6 +97,11 @@ public static class HarnessServices
         services.AddSingleton<HarnessLoop>();
         services.AddHostedService(sp => sp.GetRequiredService<HarnessLoop>());
         services.AddHttpClient(nameof(OpsReporter));
+        // The read door an Analyze seat asks through (ReadHandler): the harness's credentials, never the seat's.
+        services.AddSingleton<ReadDoors>();
+        services.AddHttpContextAccessor();
+        services.AddHttpClient(Reading.CloudflareReader.Client, http => http.Timeout = TimeSpan.FromSeconds(60));
+        services.AddSingleton<Reading.CloudflareReader>();
         services.AddHostedService<OpsReporter>();
 
         // The API (NSail.Harness.Sdk's messages) over the Stack's messaging.

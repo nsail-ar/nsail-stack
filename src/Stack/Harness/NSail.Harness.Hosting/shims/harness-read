@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# The read door as an MCP server over stdio: what an Analyze seat calls to read what a hand reads to
+# unstick the line. It holds no credential but its job's read token (HARNESS_READ_TOKEN), and every
+# tool is one route of the harness's read door (HARNESS_URL/api/harness/read/*), which answers with the
+# harness's own credentials, the machine itself alone, and writes each call in the job's log.
+# The harness writes the MCP configuration that starts it; nothing else does.
+set -u
+
+[ -n "${HARNESS_URL:-}" ] && [ -n "${HARNESS_READ_TOKEN:-}" ] || { echo "harness-read: no read door here (HARNESS_URL, HARNESS_READ_TOKEN)" >&2; exit 2; }
+command -v jq >/dev/null || { echo "harness-read: no jq on the PATH" >&2; exit 127; }
+
+tools='[
+ {"name":"status","description":"The harness status: lanes, the andon, the jobs running and the last plan with its notes (stuck stories, locks, holds).","inputSchema":{"type":"object","properties":{}}},
+ {"name":"job_log","description":"One page of a job log on this machine, 200 lines, page 0 the newest: a job by its id, or the newest job of a story. Lists the story'\''s jobs, whose ids another call can name.","inputSchema":{"type":"object","properties":{"story":{"type":"integer"},"job":{"type":"string"},"page":{"type":"integer","minimum":0}}}},
+ {"name":"telemetry","description":"Lines of one telemetry stream in the last hours, newest first. filter is one SQL condition over the stream'\''s columns. A production stream answers only its error lines'\'' fingerprint, with no filter.","inputSchema":{"type":"object","properties":{"stream":{"type":"string"},"filter":{"type":"string"},"hours":{"type":"integer","minimum":1},"max":{"type":"integer","minimum":1,"maximum":500}},"required":["stream"]}},
+ {"name":"cloudflare","description":"A GET of Cloudflare'\''s API (the path after /client/v4, with its query) on the read list alone: zones, zones/{id}/dns_records, accounts/{id}/access/apps and policies, accounts/{id}/cfd_tunnel, accounts/{id}/workers/scripts and their deployments and tails.","inputSchema":{"type":"object","properties":{"path":{"type":"string"},"method":{"type":"string"}},"required":["path"]}},
+ {"name":"runs","description":"The code host'\''s word on a story'\''s PRs, open and merged: each head'\''s CI and, when red, what failed and the tail of its log.","inputSchema":{"type":"object","properties":{"story":{"type":"integer"}},"required":["story"]}}
+]'
+
+reply() {
+  printf '%s\n' "$1"
+}
+
+# One route of the read door: its answer, and whether the harness refused it.
+ask() {
+  local method="$1" route="$2" body="$3" answer code
+  if [ "$method" = GET ]; then
+    answer="$(curl -sS --max-time 300 -H "X-Harness-Token: $HARNESS_READ_TOKEN" -w '\n%{http_code}' "$HARNESS_URL/api/harness/read/$route" 2>&1)" || { printf '%s\n%s' "the harness did not answer: $answer" 0; return; }
+  else
+    answer="$(curl -sS --max-time 300 -X POST -H "Content-Type: application/json" -H "X-Harness-Token: $HARNESS_READ_TOKEN" -d "$body" -w '\n%{http_code}' "$HARNESS_URL/api/harness/read/$route" 2>&1)" || { printf '%s\n%s' "the harness did not answer: $answer" 0; return; }
+  fi
+  printf '%s' "$answer"
+}
+
+call() {
+  local id="$1" name="$2" args="$3" answer code body
+  case "$name" in
+    status) answer="$(ask GET status '')" ;;
+    job_log) answer="$(ask POST log "$args")" ;;
+    telemetry) answer="$(ask POST telemetry "$args")" ;;
+    cloudflare) answer="$(ask POST cloudflare "$(printf '%s' "$args" | jq -c '{method: (.method // "GET"), path}')")" ;;
+    runs) answer="$(ask POST runs "$args")" ;;
+    *)
+      reply "$(jq -cn --argjson id "$id" --arg n "$name" '{jsonrpc:"2.0",id:$id,error:{code:-32602,message:("no tool " + $n)}}')"
+      return ;;
+  esac
+  code="${answer##*$'\n'}"
+  body="${answer%$'\n'*}"
+  reply "$(jq -cn --argjson id "$id" --arg text "$body" --argjson failed "$([ "$code" = 200 ] && echo false || echo true)" \
+    '{jsonrpc:"2.0",id:$id,result:{content:[{type:"text",text:$text}],isError:$failed}}')"
+}
+
+while IFS= read -r line || [ -n "$line" ]; do
+  [ -n "$line" ] || continue
+  method="$(printf '%s' "$line" | jq -r '.method // empty' 2>/dev/null)" || continue
+  id="$(printf '%s' "$line" | jq -c '.id // empty')"
+  case "$method" in
+    initialize)
+      version="$(printf '%s' "$line" | jq -r '.params.protocolVersion // "2025-06-18"')"
+      reply "$(jq -cn --argjson id "$id" --arg v "$version" '{jsonrpc:"2.0",id:$id,result:{protocolVersion:$v,capabilities:{tools:{}},serverInfo:{name:"harness",version:"1"}}}')" ;;
+    tools/list)
+      reply "$(jq -cn --argjson id "$id" --argjson tools "$tools" '{jsonrpc:"2.0",id:$id,result:{tools:$tools}}')" ;;
+    tools/call)
+      call "$id" "$(printf '%s' "$line" | jq -r '.params.name')" "$(printf '%s' "$line" | jq -c '.params.arguments // {}')" ;;
+    ping)
+      reply "$(jq -cn --argjson id "$id" '{jsonrpc:"2.0",id:$id,result:{}}')" ;;
+    *)
+      [ -n "$id" ] && reply "$(jq -cn --argjson id "$id" --arg m "$method" '{jsonrpc:"2.0",id:$id,error:{code:-32601,message:("no method " + $m)}}')" ;;
+  esac
+done

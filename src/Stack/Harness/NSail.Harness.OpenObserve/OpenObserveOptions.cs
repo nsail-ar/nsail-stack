@@ -12,6 +12,11 @@ public sealed class OpenObserveOptions
     public string? Endpoint { get; set; }
     public string Organization { get; set; } = "default";
     public string Stream { get; set; } = "default";
+
+    // The streams the read door reads (ITelemetry): Readable whole (test, qa and canary cells, the
+    // harness's own), Production only for their error lines' fingerprint. Unlisted: refused.
+    public List<string> Readable { get; set; } = [];
+    public List<string> Production { get; set; } = [];
     public string? Username { get; set; }
     public string? UsernameFile { get; set; }
     public string? Password { get; set; }
