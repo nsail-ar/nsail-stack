@@ -113,7 +113,8 @@ public sealed class NsSplashTests : BunitContext
         var cut = Render<NsSplash>(p => p.Add(c => c.LogoUrl, "api/branding/logo"));
         var rows = cut.Find("#ns-splash-block").Children;
 
-        Assert.Equal(["ns-splash-logo", "ns-splash-name", "", "ns-splash-loading"], rows.Select(r => r.Id ?? "").ToArray());
+        Assert.Equal(["ns-splash-logo", "ns-splash-name", "", "ns-splash-loading", "ns-splash-refused"], rows.Select(r => r.Id ?? "").ToArray());
+        Assert.Contains("display:none", rows[4].GetAttribute("style"), StringComparison.Ordinal);
         Assert.Contains("ns-splash-track", rows[2].ClassName, StringComparison.Ordinal);
         Assert.Contains("width:100%", rows[2].GetAttribute("style"), StringComparison.Ordinal);
         Assert.Contains("width:100%", rows[3].GetAttribute("style"), StringComparison.Ordinal);

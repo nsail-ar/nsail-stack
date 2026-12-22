@@ -388,7 +388,12 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   `SplashBlockTests` in its browser suite, the same class in each: it reads the four rows' boxes on
   a light and a dark ground, and fails when a row leaves the axis, a spacing differs from those constants, the bar
   stops spanning the block, the name's box leaves the block or the block's width follows the
-  name.
+  name. **A browser that cannot run the runtime is told so on the splash**: `NsApp` starts
+  Blazor only when `nsapp.canBoot()` passes the two probes the runtime's own loader runs for the
+  features its startup asserts (WebAssembly SIMD, final exception handling); otherwise it calls
+  `nsapp.refuseBoot()`, and the splash keeps its mark and name and shows `Common.BrowserUnsupported`
+  in place of the bar and «Cargando». A boot that would die on the assert leaves the person on
+  «Cargando» forever and posts a `Browser error` nobody can act on.
   The first-frame `<picture>`/`<img>` and the inlined `<svg>` are all `display:block`, so no baseline
   band sits under the mark and the swap moves nothing; the `<img>` fills the square with
   `object-fit:contain`, since an SVG with only a `viewBox` has no size of its own.

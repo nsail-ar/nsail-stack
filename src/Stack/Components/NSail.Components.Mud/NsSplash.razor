@@ -17,7 +17,8 @@
        in a square region, the name (only when the brand has one), the bar the block's full width,
        the percentage. The spacing is margin below the mark and the name, so a hidden name leaves
        the mark's 16px as the gap to the bar. The block's width is a constant, never the name's -- a long name wraps inside it,
-       and a word longer than the block breaks rather than spilling past the bar's edges.
+       and a word longer than the block breaks rather than spilling past the bar's edges. A fifth,
+       hidden row is the notice a browser that cannot run the runtime reads instead of the last two.
 
        #8a8782 below is the CSS fallback for --mud-palette-primary, painted only until
        MudThemeProvider sets the real variable -- a WASM boot's very first frame has no theme yet.
@@ -55,6 +56,12 @@
 
         <div id="ns-splash-loading" style="width:100%; margin-top:@(LoadingGap)px; text-align:center; color:var(--mud-palette-text-secondary, #b3b0ab); font-size:0.875rem;">
             @Strings.Translate("Common.Loading") <span class="ns-splash-percent"></span>
+        </div>
+
+        @* Shown in place of the bar and the percentage when the browser cannot run the runtime
+           (nsapp.refuseBoot): the gap above it is the mark's or the name's own margin. *@
+        <div id="ns-splash-refused" role="alert" style="display:none; width:100%; text-align:center; color:var(--mud-palette-text-primary, #ececea); font-size:0.875rem; line-height:1.4;">
+            @Strings.Translate("Common.BrowserUnsupported")
         </div>
     </div>
 
@@ -244,6 +251,17 @@
             })
             .catch(() => { }));
     })();
+
+    window.nsapp.onBootRefused(() => {
+        const block = document.getElementById("ns-splash-block");
+
+        if (!block)
+            return;
+
+        block.querySelector(".ns-splash-track").style.display = "none";
+        document.getElementById("ns-splash-loading").style.display = "none";
+        document.getElementById("ns-splash-refused").style.display = "";
+    });
 
     window.nsapp.onAppReady(() => {
         const el = document.getElementById("ns-splash");
