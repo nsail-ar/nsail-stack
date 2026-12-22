@@ -93,6 +93,24 @@ public class WorkerOptionsTests
         Assert.Contains("a check cuts nothing", Problem([.. Cut.Where(s => s.Item1 != "Workers:r:Suite"), .. integration, .. Image]));
     }
 
+    // A rehearsal is configuration read like a When's schedule: a bad one, or one on a worker that ships
+    // nothing to rehearse for, stops the harness at start.
+    [Fact]
+    public void ARehearsalIsAReleaseThatShipsOwnAndABadOneIsNamed()
+    {
+        (string, string)[] check = [("Repositories:0:Name", "acme/app"), ("Repositories:0:Build:Solution", "S.sln"), ("Repositories:0:Build:Integration:0", "Acme.Data.Testing"),
+            ("Workers:i:Type", "Release"), ("Workers:i:Product", "Integration"), ("Workers:i:Integration", "true"), ("Workers:i:When:Schedule:Start", "0 2 * * *")];
+
+        var worker = Assert.Single(Worker.Compile(Bind([.. Cut, ("Workers:r:Rehearse:Start", "0 */4 * * *")])));
+        Assert.Equal("0 */4 * * *", worker.Options.Rehearse?.Start);
+        Assert.Contains("Harness:Workers:r:Rehearse: Schedule.Start \"every hour\" is not a cron expression", Problem([.. Cut, ("Workers:r:Rehearse:Start", "every hour")]));
+        Assert.Contains("Schedule.TimeZone \"Mars/Olympus\" is not a time zone", Problem([.. Cut, ("Workers:r:Rehearse:Start", "0 */4 * * *"), ("Workers:r:Rehearse:TimeZone", "Mars/Olympus")]));
+        Assert.Contains("a check runs its suite on main's head at each firing already — no Rehearse", Problem([.. check, ("Workers:i:Rehearse:Start", "0 */4 * * *")]));
+        Assert.Contains("Packages cut on main's head with no branch — no Rehearse", Problem([.. Stack, ("Workers:s:Rehearse:Start", "0 */4 * * *")]));
+        Assert.Contains("Rehearse is a Release's", Problem(("Workers:v:Type", "Verify"), ("Workers:v:Command", "v.sh"), ("Workers:v:Rehearse:Start", "0 */4 * * *")));
+        Assert.Contains("a Release needs When.Schedule (its day's cut)", Problem([.. Cut.Where(c => c.Item1 != "Workers:r:When:Schedule:Start"), ("Workers:r:Rehearse:Start", "0 */4 * * *")]));
+    }
+
     static readonly (string, string)[] Stack =
     [
         ("Repositories:0:Name", "acme/app"), ("Repositories:0:Build:Solution", "S.sln"),
