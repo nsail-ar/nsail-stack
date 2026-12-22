@@ -219,4 +219,15 @@ public class ControlGateTests
         Assert.Equal(c.ResolveLeaseToken(), c.ResolveLeaseToken());
         Assert.NotEqual(c.ResolveLeaseToken(), new ControlOptions().ResolveLeaseToken());
     }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:6190", true)]
+    [InlineData("http://localhost:6190", true)]
+    [InlineData("http://[::1]:6190", true)]
+    [InlineData("http://dev1:6190", false)]
+    [InlineData("not a url", false)]
+    public void TheReadDoorIsReachedOnlyAtALoopbackPublicUrl(string url, bool reached)
+    {
+        Assert.Equal(reached, HarnessLoop.ReadDoorReached(url));
+    }
 }

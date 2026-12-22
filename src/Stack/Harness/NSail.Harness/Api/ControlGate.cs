@@ -12,8 +12,9 @@ namespace NSail.Harness.Api;
 // The door of the harness API. Loopback is no boundary: a seat's process reaches it. A request whose
 // Host is not one the harness listens on is refused; a message route needs the control token unless its
 // message says otherwise (HarnessAccess: the build-turn routes take the lease token, the status reads are
-// open, the read door's routes a running job's read token from loopback alone); a page marked ControlOnly (a job's transcript) needs it too. A browser carries the token once
-// by header, or once through the /login form that keeps it in a cookie (a token in a URL is logged).
+// open, the read door's routes a running job's read token from loopback alone); a page marked
+// ControlOnly (a job's transcript) needs it too. A browser carries the token once by header, or once
+// through the /login form that keeps it in a cookie (a token in a URL is logged).
 public sealed class ControlGate(RequestDelegate next, HarnessOptions options)
 {
     public const string Header = "X-Harness-Token";
@@ -71,8 +72,13 @@ public sealed class ControlGate(RequestDelegate next, HarnessOptions options)
 
     static bool Local(HttpContext context)
     {
-        return context.Request.Host.Host is "localhost" or "127.0.0.1" or "[::1]" or "::1"
+        return Loopback(context.Request.Host.Host)
             && context.Connection.RemoteIpAddress is { } remote && System.Net.IPAddress.IsLoopback(remote);
+    }
+
+    internal static bool Loopback(string host)
+    {
+        return host is "localhost" or "127.0.0.1" or "[::1]" or "::1";
     }
 
     bool HostAllowed(HostString host)

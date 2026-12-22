@@ -75,7 +75,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // When the voyage whose comment this is started; null on a comment that does not say, or one not the harness's.
     public DateTimeOffset? VoyageFromOf(Board.StoryComment comment, string login)
     {
-        var mine = string.Equals(comment.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(comment.Author, StringComparer.OrdinalIgnoreCase);
+        var mine = Mine(comment.Author, login);
         if (!mine) return null;
         var found = Regex.Matches(comment.Body, @"^<!-- harness:voyage-from:(\d+) -->[ \t]*\r?$", RegexOptions.Multiline).LastOrDefault();
         return found is null ? null : DateTimeOffset.FromUnixTimeSeconds(long.Parse(found.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
@@ -105,7 +105,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // The cause of the newest wake said since `since`; null with none.
     public string? WakeOf(IEnumerable<Board.StoryComment> comments, string login, DateTimeOffset? since = null)
     {
-        return comments.Where(c => (since is null || c.At >= since) && Mine(c, login)).OrderBy(c => c.At)
+        return comments.Where(c => (since is null || c.At >= since) && Mine(c.Author, login)).OrderBy(c => c.At)
             .Select(c => WakeLine.Matches(c.Body).LastOrDefault()?.Groups[1].Value).LastOrDefault(w => w is not null);
     }
 
@@ -126,15 +126,15 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // When each verb ran for each cause, and when a repeat was filed: the comments that carry the markers.
     public IReadOnlyList<(string Kind, string Verb, string Cause, DateTimeOffset At)> VerbsOf(IEnumerable<Board.StoryComment> comments, string login)
     {
-        return [.. comments.Where(c => Mine(c, login))
+        return [.. comments.Where(c => Mine(c.Author, login))
             .SelectMany(c => VerbLine.Matches(c.Body).Select(m => (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, c.At)))];
     }
 
     static readonly Regex VerbLine = new(@"^<!-- harness:(verb|verb-filed):([a-z0-9-]+):([a-z0-9-]+) -->[ \t]*\r?$", RegexOptions.Multiline);
 
-    bool Mine(Board.StoryComment c, string login)
+    bool Mine(string author, string login)
     {
-        return string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(c.Author, StringComparer.OrdinalIgnoreCase);
+        return string.Equals(author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(author, StringComparer.OrdinalIgnoreCase);
     }
 
     // A red main's story closed as fixed: a close that broke after its comment does not say it twice.
@@ -161,7 +161,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     {
         foreach (var c in comments.OrderByDescending(c => c.At))
         {
-            var mine = string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(c.Author, StringComparer.OrdinalIgnoreCase);
+            var mine = Mine(c.Author, login);
             if (mine && FixLine.Match(c.Body) is { Success: true } m)
             {
                 return new NamedFix(m.Groups[1].Value.Split('|'), c.At);
@@ -195,7 +195,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     {
         foreach (var c in comments.OrderByDescending(c => c.At))
         {
-            var mine = string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(c.Author, StringComparer.OrdinalIgnoreCase);
+            var mine = Mine(c.Author, login);
             if (!mine) continue;
             foreach (Match m in Regex.Matches(c.Body, @"^<!-- harness:main-red:([0-9a-f]+):([A-Za-z0-9+/=]+) -->[ \t]*\r?$", RegexOptions.Multiline))
             {
@@ -273,7 +273,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // marker is a whole HTML comment on its own line: anyone else's is a forgery.
     public bool Says(Board.StoryComment comment, string marker, string login)
     {
-        var mine = string.Equals(comment.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(comment.Author, StringComparer.OrdinalIgnoreCase);
+        var mine = Mine(comment.Author, login);
         return mine && Regex.IsMatch(comment.Body, $@"^{Regex.Escape(marker)}[ \t]*\r?$", RegexOptions.Multiline);
     }
 
@@ -405,7 +405,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // The bodies on a thread that this harness or another of the fleet wrote: a marker from anyone else is a forgery.
     public IEnumerable<string> Bodies(IEnumerable<PrNote> thread, string login)
     {
-        return thread.Where(n => string.Equals(n.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(n.Author, StringComparer.OrdinalIgnoreCase)).Select(n => n.Body);
+        return thread.Where(n => Mine(n.Author, login)).Select(n => n.Body);
     }
 
     // A text with the protocol's markers taken out until none remains (removing one can join the halves of another), for words that are not the harness's own.

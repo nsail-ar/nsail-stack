@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.Extensions.Options;
+using NSail.Harness.Api;
 using NSail.Harness.Board;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
@@ -419,6 +420,10 @@ public sealed class HarnessLoop(
         log.LogInformation("harness on {Machine}, mode {Mode}, limits {Agents} agents / {Builds} builds / {Browsers} browsers, gate {Gate}, work in {Root}",
             o.Machine, o.Mode, o.Agents, o.Builds, o.Browsers, o.Gate ? "on" : "off", o.WorkRoot);
         log.LogInformation("workers: {Workers}", string.Join(", ", _workers.Select(w => w.Name)));
+        if (_workers.Any(w => w.Kind == WorkKind.Analyze) && !ReadDoorReached(o.PublicUrl))
+        {
+            log.LogWarning("Harness:PublicUrl {Url} is not loopback: the read door answers a loopback Host alone, so every analyst's harness tool is refused", o.PublicUrl);
+        }
         string? kept;
         lock (_gate) kept = _paused;
         if (kept is not null) log.LogWarning("paused ({Kind}), kept from before this start; it holds until a resume: {Why}", PauseKind.Hand, kept);
@@ -975,6 +980,12 @@ public sealed class HarnessLoop(
         return true;
     }
 
+    // The analyst's MCP server reaches the read door at PublicUrl, and the door answers a loopback Host alone.
+    internal static bool ReadDoorReached(string publicUrl)
+    {
+        return Uri.TryCreate(publicUrl, UriKind.Absolute, out var u) && ControlGate.Loopback(u.Host);
+    }
+
     readonly HashSet<(int Story, string Sha)> _stuckSaid = [];
 
     // A stuck story is said once in the log for each head it sticks at; every pass's plan notes it.
@@ -989,14 +1000,30 @@ public sealed class HarnessLoop(
     }
 
     // A stuck story waits for nobody: it is stalled for the analyst, where a hand was woken, with the wake
-    // its verbs are counted by (Jobs.Verbs).
-    internal static async Task WakeStuck(IBoard board, IReadOnlyList<StuckStory> stuck, HarnessTexts texts, CancellationToken ct)
+    // its verbs are counted by (Jobs.Verbs). The wake is said before the label, so a stalled story always
+    // carries its cause, and not said twice when its last lift already has it. The stories the board
+    // refused are returned, to be woken on a later pass.
+    internal static async Task<List<StuckStory>> WakeStuck(IBoard board, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<StuckStory> stuck, HarnessTexts texts, ILogger log, CancellationToken ct)
     {
+        var unwoken = new List<StuckStory>();
         foreach (var s in stuck)
         {
-            await board.AddLabels(s.Story, Labels.Stalled);
-            await board.Comment(s.Story, $"{HarnessTexts.Fill(texts.StuckWakes, ("note", s.Note))} {texts.Signature}\n{Markers.Wake(StuckCause)}");
+            try
+            {
+                var since = await board.LastLift(s.Story, Labels.Lifts, ct);
+                if (markers.WakeOf(await board.Comments(s.Story, ct), await login(ct), since) != StuckCause)
+                {
+                    await board.Comment(s.Story, $"{HarnessTexts.Fill(texts.StuckWakes, ("note", s.Note))} {texts.Signature}\n{Markers.Wake(StuckCause)}");
+                }
+                await board.AddLabels(s.Story, Labels.Stalled);
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("#{Story} stuck was not stalled for the analyst: {Error}", s.Story, e.Message);
+                unwoken.Add(s);
+            }
         }
+        return unwoken;
     }
 
     // The cause a story that stands where no worker plans it wakes the analyst with.
@@ -1220,7 +1247,7 @@ public sealed class HarnessLoop(
                 call = PassCall.Chores;
                 await BoardChores.Do(board, ChoresToDo(plan, take), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts.Signature, log, stop);
                 if (stood) await SayStill(plan, snapshot, o, stop);
-                await WakeStuck(board, stuck, o.Texts, stop);
+                _stuckSaid.ExceptWith((await WakeStuck(board, jobs.Markers, jobs.Repo.Login, stuck, o.Texts, log, stop)).Select(w => (w.Story, w.Sha)));
                 call = PassCall.Start;
                 if (open) await StartAsked(startedNow, stop);
                 if (open)
