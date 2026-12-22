@@ -128,4 +128,20 @@ public class StuckStoryTests
         Assert.Empty(HarnessLoop.Unsaid(said, []));
         Assert.Single(HarnessLoop.Unsaid(said, [At("b2")]));
     }
+
+    [Fact]
+    public async Task AStuckStoryIsStalledForTheAnalystWithItsWake()
+    {
+        var board = new MemoryBoard();
+        board.Add(7, stage: Stages.Review);
+
+        await HarnessLoop.WakeStuck(board, [new StuckStory(7, "a1b2c3d4", "#7: PR #70 red at its gate, untouched for 400 min, and no worker plans it — stuck")], new HarnessTexts(), CancellationToken.None);
+
+        Assert.Contains(Labels.Stalled, board.Cards[7].Labels);
+        var said = Assert.Single(board.Cards[7].Comments);
+        Assert.Contains("untouched for 400 min", said.Body, StringComparison.Ordinal);
+        Assert.Equal(HarnessLoop.StuckCause, new Markers("reviewer").WakeOf(board.Cards[7].Comments, said.Author));
+        var plan = SampleWorkers.Plan(new Fixture().Story(7, "Review", Labels.Stalled).Pr(7, 70, CiState.Red, gate: CiState.Red).Build(), WithGate);
+        Assert.Contains(plan.Items, i => i is { Kind: WorkKind.Analyze, Story: 7 });
+    }
 }

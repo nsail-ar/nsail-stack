@@ -56,6 +56,7 @@ public sealed class HarnessTexts
 
     public string AnalysisDied { get; set; } = "The analysis ended without a verdict on {machine}: it is sent again. A second in a row goes to `stalled` and `ruling`.";
 
+    public string StuckWakes { get; set; } = "{note}: `stalled`, so the analyst reads why it stands and what moves it.";
     public string VerbRan { get; set; } = "The harness ran the analyst's `{verb}` ({cause}): {what}.";
     public string VerbRefused { get; set; } = "The harness did not run the analyst's `{verb}`: {why}.";
     public string VerbRegated { get; set; } = "The analyst read PR #{pr}'s red at `{head}` as no round's: the harness took it back, and the head is gated again";

@@ -978,13 +978,29 @@ public sealed class HarnessLoop(
     readonly HashSet<(int Story, string Sha)> _stuckSaid = [];
 
     // A stuck story is said once in the log for each head it sticks at; every pass's plan notes it.
-    void NoteStuck(Plan plan)
+    List<StuckStory> NoteStuck(Plan plan)
     {
-        foreach (var s in Unsaid(_stuckSaid, plan.Stuck))
+        var fresh = Unsaid(_stuckSaid, plan.Stuck);
+        foreach (var s in fresh)
         {
             log.LogWarning("{Note} (head {Sha})", s.Note, s.Sha[..Math.Min(8, s.Sha.Length)]);
         }
+        return fresh;
     }
+
+    // A stuck story waits for nobody: it is stalled for the analyst, where a hand was woken, with the wake
+    // its verbs are counted by (Jobs.Verbs).
+    internal static async Task WakeStuck(IBoard board, IReadOnlyList<StuckStory> stuck, HarnessTexts texts, CancellationToken ct)
+    {
+        foreach (var s in stuck)
+        {
+            await board.AddLabels(s.Story, Labels.Stalled);
+            await board.Comment(s.Story, $"{HarnessTexts.Fill(texts.StuckWakes, ("note", s.Note))} {texts.Signature}\n{Markers.Wake(StuckCause)}");
+        }
+    }
+
+    // The cause a story that stands where no worker plans it wakes the analyst with.
+    public const string StuckCause = "stuck";
 
     // The stuck stories not yet said at their head; one no longer stuck is forgotten, so it is said
     // again if it sticks again.
@@ -1166,7 +1182,7 @@ public sealed class HarnessLoop(
                 plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
             }
             NoteAndon(plan.Andon);
-            NoteStuck(plan);
+            var stuck = NoteStuck(plan);
             var stood = NoteStill(plan, started);
             // Past the agent's quota wall only the agents stop: gates, builds and releases go on.
             if (AgentsOffUntil is not null) limits = limits with { Agents = 0 };
@@ -1204,6 +1220,7 @@ public sealed class HarnessLoop(
                 call = PassCall.Chores;
                 await BoardChores.Do(board, ChoresToDo(plan, take), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts.Signature, log, stop);
                 if (stood) await SayStill(plan, snapshot, o, stop);
+                await WakeStuck(board, stuck, o.Texts, stop);
                 call = PassCall.Start;
                 if (open) await StartAsked(startedNow, stop);
                 if (open)
