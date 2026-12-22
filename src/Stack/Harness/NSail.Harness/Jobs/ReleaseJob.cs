@@ -28,11 +28,12 @@ namespace NSail.Harness.Jobs;
 // cuts, when another than the default, whose pin it then moves by a PR (OpenPin).
 // A red suite still releases the last sha the suite passed, unless the product's last tag
 // already holds it, and files the red as the product's one red-suite story, born with the red labels
-// and Ready: the crew fixes it on the newest release branch (DevJob), and the fix goes back to main by
+// in Analyze, where each failed test is sorted (RedTriage): the crew fixes it on the newest release
+// branch (DevJob), and the fix goes back to main by
 // the branch's merge-back PR (MergeBack). When that fix merges on the branch — or a fix of it lands on
 // main (a pin's, or the commits its analysis names), and is carried to the branch cherry-picked, so
 // main's newer work stays out of the cut — only the tests that failed run again: green cuts the branch,
-// red sends the story back to Ready with what still fails. A branch, a list or a pick that is not
+// red sends the story back to Analyze with what still fails. A branch, a list or a pick that is not
 // there falls back to the whole suite on main's head.
 // Its verdicts live on the commits: the day's cut tried and the suite's word, as commit statuses.
 // A worker that names no Workflow is a check: its suite (the repository's integration tests, or a
@@ -858,8 +859,9 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         return new JobOutcome($"{summary}; {Item.Workflow} dispatched on the last green, {green[..8]}", Failed: true);
     }
 
-    // One story per product: a new red comments on the open one (and sends it back to Ready when it
-    // had been judged fixed); with none open, a new one is born with the red labels and Ready. Either
+    // One story per product: a new red comments on the open one (and sends it back to Analyze when it
+    // had been judged fixed); with none open, a new one is born with the red labels in Analyze. Either
+    // way the analyst sorts its failed tests (RedTriage) before any fix is built. Either
     // wears the area of the QA product of that name, so QA reads the red's product from it; a check
     // no product names wears none. The comment carries the failed tests' names, which the fix's run
     // reads back.
@@ -876,11 +878,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             await ctx.Board.Comment(n, body);
             if (area is not null && !(await ctx.Board.Labels(n)).Contains(area)) await ctx.Board.AddLabels(n, area);
             var stage = await ctx.Board.StageOf(n);
-            if (Stages.Landed.Contains(stage)) await ctx.Board.SetStage(n, Stages.Ready);
+            if (Stages.Landed.Contains(stage)) await ctx.Board.SetStage(n, Stages.Analyze);
             return;
         }
         var created = await ctx.Board.CreateStory(title, body, area is null ? [.. ctx.Options.RedLabels] : [.. ctx.Options.RedLabels, area]);
-        await ctx.Board.SetStage(created, Stages.Ready);
+        await ctx.Board.SetStage(created, Stages.Analyze);
     }
 
     internal const string FailedMarker = "<!-- harness:failed";

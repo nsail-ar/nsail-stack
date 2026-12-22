@@ -245,10 +245,13 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
     async Task<string?> Obvious(int story, PullRequest pr, ILogger log, CancellationToken ct)
     {
         if (!ReleaseJob.IsBranch(pr.Base) || !ctx.Repos.IsDefault(Repo.Name)) return null;
-        var (title, _, _) = await ctx.Board.Story(story, ct);
+        var (title, body, _) = await ctx.Board.Story(story, ct);
         if (!ctx.Texts.IsRed(title) || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
         var login = await Repo.Login(ct);
-        if (RedTriage.Of(await ctx.Board.Comments(story, ct), c => ctx.Markers.Wrote(c, login)) is not { Kind: RedTriage.Obvious } triage) return null;
+        var comments = await ctx.Board.Comments(story, ct);
+        if (RedTriage.Of(comments, c => ctx.Markers.Wrote(c, login)) is not { Kind: RedTriage.Obvious } triage) return null;
+        // A red that came after the sort is not sorted: its tests must each be the triage's.
+        if (ReleaseJob.FailedOf(comments, body) is not { } failed || failed.Any(f => triage.Tests.All(t => t.Test != f))) return null;
         var files = await Repo.Files(pr.Number, ct);
         if (!RedTriage.TestOnly(files))
         {

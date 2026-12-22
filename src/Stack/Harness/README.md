@@ -572,7 +572,24 @@ the files it leaves.
 - **The release andon** (`Planning/ReleaseAndon.cs`). A product's failed cut leaves its one open red
   story (`Regression red on main ({product})`, Texts `SuiteRedTitle`), born with `RedLabels` and the
   `area:` label of the `Products` entry of that name, which a later red adds when it lacks it, so QA
-  reads the red's product from it (a check no product names wears none). While that story is out of
+  reads the red's product from it (a check no product names wears none). It is born in Analyze, and
+  a later red sends a landed one back there: the analyst sorts each failed test (`Jobs/RedTriage.cs`)
+  in its `triage.txt`, one line per test — `<test> obvious <the quoted sentence of the change that
+  states the new value>` (the test is stale), `<test> complex <the culprit's sha>` (the test holds a
+  rule the change never dropped) or `<test> none` (no culprit named). A `ready` with a triage that
+  names a test the red did not fail, leaves one out, or names a culprit that is no commit of the
+  product's newest release branch is refused and counted as a death (`TriageRefused`); one with no
+  `triage.txt` sorts nothing. The sort goes on the analysis's comment as
+  `<!-- harness:triage <test>=obvious|<test>=complex:<sha>|<test>=none -->`, culprits written whole.
+  The red is obvious when every test is, complex when any is. An obvious red's PR onto the release
+  branch lands on its gate's green with no read when its diff touches only test projects (paths under
+  `test/` or `tests/`, or inside a folder ending `.Tests` or `.E2E`), the merge naming each quoted
+  sentence (`ObviousMerged`), and its cold read is filed after it as a story in Ready
+  (`ObviousReviewTitle`), whose finding reopens the red; one whose diff touches anything else is no
+  obvious fix, said on the red story (`ObviousRefused`), and is read as any other. A sort older than
+  the red's newest failed tests sorts nothing. The andon carries its cap, two hours after the red story
+  was filed (`ReleaseAndon.Cap`, `RevertsAt` on `/status`), and the status page counts down to it.
+  While that story is out of
   Released, QA and Closed, the release's work goes first and holds no merge: the red is fixed on the
   release branch, so the default branch never waits for a release. A red story's voyage in the
   default repository checks its branch out from the product's newest `release/{product}/*` and opens

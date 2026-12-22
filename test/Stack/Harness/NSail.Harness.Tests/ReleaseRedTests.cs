@@ -49,7 +49,7 @@ public class ReleaseRedTests
 
         var card = Assert.Single(board.Cards).Value;
         Assert.Equal(Title(product), card.Title);
-        Assert.Equal(Stages.Ready, card.Stage);
+        Assert.Equal(Stages.Analyze, card.Stage);
         Assert.Equal(new HashSet<string> { "p1", "claude:opus", "area:therapy" }, card.Labels);
     }
 
@@ -88,7 +88,7 @@ public class ReleaseRedTests
 
         Assert.Single(board.Cards);
         Assert.Single(board.Cards[n].Comments);
-        Assert.Equal(Stages.Ready, board.Cards[n].Stage);
+        Assert.Equal(Stages.Analyze, board.Cards[n].Stage);
     }
 
     [Fact]
