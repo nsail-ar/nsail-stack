@@ -72,7 +72,8 @@ the files it leaves.
     order, leaving out one that does not, then the head; the affected set is what the head changes over that stack), and
     its green names the tree it tested and the heads it stacked (`harness:gate:stack:<sha>:<tree>:<pr-sha,...>`). It lands
     after them: while one it stacked is still open at that head and not red, it waits (`ReviewJob.Behind`), and the planner
-    lands no approved head with a queued one before it. A head before it that changes, goes red or is sent back leaves
+    lands no approved head with a queued one before it. The fix of a red — main's, a release suite's, or the story that
+    carries a merge-back that did not land (`MergeBackRedTitle`) — queues behind nothing: the red holds the line behind it. A head before it that changes, goes red or is sent back leaves
     the stack it was tested in, and the heads behind are gated again. A green stands whenever landing it makes the tree its gate tested,
     whatever moved on main; a stacked one that does not make that tree has lapsed; a gate that broke on infrastructure — git, the provider, the disk — writes
     no verdict and no status, only an unmarked comment, and the head is gated again after the backoff,
@@ -333,7 +334,7 @@ the files it leaves.
     seat's `PromptFile` beside the harness's configuration (`prompts/`) is the harness's, for every
     repository; any other is the repository's. A pass: the UpdateBoard keepers, every story worker over
     the `bug` stories (broken where a customer runs: before a release too, and past the WIP limit), the
-    workers on their own, then every story worker over the p1 stories and a red main's or suite's
+    workers on their own, then every story worker over the p1 stories and a red main's, suite's or merge-back's
     (the red first, and past the WIP limit too), then over the rest; at the limit (`WipLimit`, none
     unless a machine sets one: it counts the whole board, not that machine's stories), its note names
     the first story it holds; one job per story per pass. A keeper's (`On.Executed`) `MoveTo` is written
@@ -604,7 +605,10 @@ the files it leaves.
   and cuts it on green; a fix that landed on main instead (a pin's, or commits the analysis named) is
   cherry-picked onto the branch first. The merge-back is the gate's, like a pin's PR: green lands
   with no read, and main's gate judges main after it; red, or a conflict, is closed and becomes a p1
-  story in Ready (`MergeBackRedTitle`) that carries the fixes by hand, said on the red story. A
+  story in Ready (`MergeBackRedTitle`) that carries the fixes by hand, said on the red story. While
+  a merge-back of one of the product's release branches is open — its PR, or that story short of
+  Merged — the product's day's cut waits for it and stays due, said in the plan's notes: main's head
+  without the fix would go red on the tests it fixed. A
   release branch is never deleted by its merge-back's merge: a repository that deletes head branches
   on merge by itself keeps its merge-backs unmerged until that setting is off, said once on the PR
   and on the red story (`MergeBackHeld`). The andon is the fleet's: it is read
