@@ -92,11 +92,23 @@ the files it leaves.
     not until the pin does: the dependent is often the adaptation the pin cannot move without, so its
     PR moves the pin. A pin's `Branch` (`stack/v{version}`) is the head of the PR that repository's release
     opens to move the pin (`PinBumps`): the first Verify worker gates it like a story's, with no story
-    behind it, and its job lands a green one with no read, closes a red one and sends what failed to the
-    story that owns the adaptation — the open stories the released story (`{key}#{n}` in the PR's body)
-    blocks, else the ones an earlier red pin went to (`Texts:BumpOwns` in a comment, still being built),
-    else a new p1 in Ready (`Texts:BumpRedTitle`). One main has caught up with, or that no longer merges
-    with it, is closed. Main never takes a pin its gate found red. A pin's `Lands` (a Start and an End, read like a worker's `Schedule`) is the window its PR is gated
+    behind it, and past its own tests it runs every browser suite whole — each one a Release worker's cut
+    left a record of on that machine, in that worker's environment, the cut's last reds left out, under a
+    suite's build turn and with the minutes those cuts took added to the Verify `Minutes` — whatever the
+    change reaches and whatever `GateSuiteMinutes` says (the repository's builder runs them; a Verify
+    `Command` does not). Its log ends naming each suite and its result, and any red suite reds the gate.
+    Its job lands a green one with no read. A red that failed tests waits open: the tests go, once per head,
+    to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is
+    being built; its builder's base is the newest open pin PR's head), which sorts each one — a test the
+    release made stale is fixed there, test files only, and the pin is gated again; a rule the release
+    breaks goes to the pinned repository as its own story, and the pin waits for the next release, whose
+    PR supersedes it. The PR carries `harness:pin:held:<sha>:<story>:<since>`, and one held past a day says
+    so on the status page with the stories it waits on: that story, then the open ones it waits on. Any
+    other red (a build's) is closed and sends what failed to the story that owns the adaptation — the open
+    stories the released story (`{key}#{n}` in the PR's body) blocks, else the ones an earlier red pin went
+    to (`Texts:BumpOwns` in a comment, still being built), else a new p1 in Ready (`Texts:BumpRedTitle`).
+    One main has caught up with, or that no longer merges with it, is closed. Main never takes a pin its
+    gate found red. A pin's `Lands` (a Start and an End, read like a worker's `Schedule`) is the window its PR is gated
     and lands in: every pin moves every project, so each landing lapses every green of the default
     repository. Outside it the PR waits, and with it the stories that wait for the pin; one whose released
     story is a lit andon's fix goes at once.
