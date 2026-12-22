@@ -73,6 +73,10 @@ public sealed class WorkerOptions
     // or being a check.
     public bool Ships => Image is not null || Packages is not null;
 
+    // Whether a Release's cut carries a red's fix on its release branch: it runs a suite, it is no check
+    // and it ships no packages. Only such a one halves a red or acts on its andon's two hours.
+    public bool CarriesFixes => (Command is not null || Suite is not null || Integration) && (Workflow is not null || Ships) && Packages is null;
+
     // The prefix of this Release's tags, before `v{version}`.
     public string TagPrefixOf(string product)
     {

@@ -606,28 +606,31 @@ the files it leaves.
   `test/` or `tests/`, or inside a folder ending `.Tests` or `.E2E`), the merge naming each quoted
   sentence (`ObviousMerged`), and its cold read is filed after it as a story in Ready
   (`ObviousReviewTitle`), whose finding reopens the red; one whose diff touches anything else is no
-  obvious fix, said on the red story (`ObviousRefused`), and is read as any other. A sort older than
-  the red's newest failed tests sorts nothing. A complex red's culprits are reverted, newest first, on
-  the release branch by the red story's own PR (`Jobs/CulpritRevert.cs`, `RevertTitle`, `RevertBody`),
-  which lands on its gate's green with no read while its head is the one the harness pushed
-  (`<!-- harness:revert:<sha> -->`); the red goes to Review (the Analyze event `Reverted`), and each
-  culprit's story — read off its commit's subject — is reopened in Ready with the tests it turned red
-  (`CulpritReverted`). The merge-back carries the revert to the default branch. A red sorted with no
-  culprit goes to Ready wearing `halving` (the event `Halve`), which no worker takes: the release job
-  (its `Why` `ReleaseJob.Halving`) runs the failed tests on the cut's commits — the branch's first-parent
-  commits past the last release — tip first, then halving, and the first red one is the culprit,
-  reverted as a complex red's (`HalvedTo`). A tip green twice is a race: each failed test is filed as a
-  `bug` in Ready (`RaceTitle`, `RaceBody`: it must pass under load, no retry and no longer timeout), the
-  red story closes, and the tip is cut. No culprit found is said (`HalvedNone`) and a builder takes it.
-  The andon carries its cap, two hours after the red story was filed (`ReleaseAndon.Cap`, `RevertsAt`
-  on `/status`), and the status page counts down to it. At the cap with no fix merged (the story out of
-  Merged), the release job (`ReleaseJob.Capped`) reverts the culprits — the triage's when complex, else
-  the halving's — on the branch itself, sends their stories back, and cuts on the failed tests' green
-  (`CapReverted`); no culprit found puts `hand` on it (`CapUnfound`). It acts once
-  (`<!-- harness:capped -->`).
-  While that story is out of
-  Released, QA and Closed, the release's work goes first and holds no merge: the red is fixed on the
-  release branch, so the default branch never waits for a release. A red story's voyage in the
+  obvious fix, said once on the red story (`ObviousRefused`), and is read as any other. A sort older
+  than the red's newest failed tests sorts nothing. A complex red's culprits are reverted, newest
+  first, on the release branch by the red story's own PR (`Jobs/CulpritRevert.cs`, `RevertTitle`,
+  `RevertBody`), which lands on its gate's green with no read while its head is the one the harness
+  pushed (`<!-- harness:revert:<sha> -->`); the red goes to Review (the Analyze event `Reverted`), and
+  each culprit's story — read off its commit's subject — is reopened in Ready with the tests it turned
+  red (`CulpritReverted`). The merge-back carries the revert to the default branch. A red sorted with
+  no culprit goes to Ready wearing `halving` (the event `Halve`), a hold no worker takes: the release
+  job (its `Why` `ReleaseJob.Halving`) runs the failed tests on the cut's commits — the branch's
+  first-parent commits past the last release — tip first, then halving, and the first red one is the
+  culprit, reverted as a complex red's (`HalvedTo`). A tip green twice is a race: each failed test is
+  filed as a `bug` in Ready (`RaceTitle`, `RaceBody`: it must pass under load, no retry and no longer
+  timeout), the red story closes, and the tip is cut. A tip that runs none of the failed tests, or no
+  culprit found, is said (`HalvedNone`) and a builder takes it. The andon carries its cap, two hours
+  after its newest red — the red story's newest comment carrying `<!-- harness:failed … -->`, which
+  every red writes, else its filing (`ReleaseAndon.Cap`, `RevertsAt` on `/status`) — and the status
+  page counts down to it while no fix is merged. At the cap with no fix merged (the story out of
+  Merged), the release job (`ReleaseJob.Capped`) reverts the culprits — the triage's when it is
+  complex and sorted this red, else the halving's — on the branch itself, sends their stories back,
+  and cuts on the failed tests' green (`CapReverted`); no culprit found puts `hand` on it
+  (`CapUnfound`). It acts once per red (`<!-- harness:capped -->` after the newest red), and only a
+  Release whose cut carries a fix on the branch (`WorkerOptions.CarriesFixes`: a suite, no check, no
+  Packages) halves or caps. While that story is out of Released, QA and Closed, the release's work
+  goes first and holds no merge: the red is fixed on the release branch, so the default branch never
+  waits for a release. A red story's voyage in the
   default repository checks its branch out from the product's newest `release/{product}/*` and opens
   its PR onto it (the seat reads its base as `HARNESS_BASE_BRANCH` and the prompt's `__BASE__`, the
   default branch for any other story); the gate merges the head with that branch, the reviewer's

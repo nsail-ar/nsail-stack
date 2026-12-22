@@ -419,7 +419,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         }
         await revert.SendBack(n, $"PR #{opened}", triage, dir, ct);
         var head = await Shell.GitOut(ct, dir, "rev-parse", "HEAD");
-        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RevertOpened, ("pr", opened), ("branch", release))} {ctx.Texts.Signature}\n{Markers.Revert(head.Trim())}");
+        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RevertOpened, ("pr", opened), ("branch", release))} {ctx.Texts.Signature}\n{Markers.Revert(head)}");
         return new Ending($"complex — its culprits reverted on {release}, PR #{opened}", "Reverted");
     }
 

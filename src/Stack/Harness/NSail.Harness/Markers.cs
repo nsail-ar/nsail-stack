@@ -103,6 +103,12 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:revert:{sha} -->";
     }
 
+    // On the comment that refuses a PR as an obvious fix (ReviewJob.Unread): said once per PR.
+    public static string ObviousRefused(int pr)
+    {
+        return $"<!-- harness:obvious-refused:{pr} -->";
+    }
+
     // On the comment that says the andon's two hours ran out (ReleaseJob.Capped): the harness acts on
     // them once.
     public const string Capped = "<!-- harness:capped -->";

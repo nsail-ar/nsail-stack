@@ -36,8 +36,8 @@ public sealed class CulpritRevert(JobContext ctx)
     }
 
     // Each culprit's story, read off its commit's subject, opened again in Ready with the tests it
-    // turned red and where it was reverted; a culprit whose subject names no story is said on the red
-    // story alone.
+    // turned red and where it was reverted. A culprit whose subject names no story has none to send
+    // back: the revert's PR and the red story's comment name its sha.
     public async Task SendBack(int red, string where, Triage triage, string dir, CancellationToken ct)
     {
         foreach (var group in triage.Tests.Where(t => t.Culprit is not null).GroupBy(t => t.Culprit!))

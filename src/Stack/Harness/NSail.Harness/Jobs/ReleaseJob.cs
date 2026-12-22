@@ -140,8 +140,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     // Whether this cut is a red fix's that goes on the product's release branch (FixOnBranch).
     async Task<bool> GoesOnBranch(string p, JobStep step, string dir)
     {
-        var check = step.Worker.Workflow is null && !step.Worker.Ships;
-        return Item.Story is not null && HasSuite(step) && !check && step.Worker.Packages is null && (await Branches(p, dir)).Count > 0;
+        return Item.Story is not null && step.Worker.CarriesFixes && (await Branches(p, dir)).Count > 0;
     }
 
     async Task Beat(string head, string held, CancellationToken ct)
@@ -182,8 +181,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 
         // A check presses nothing: no branch carries its fix, no paths make it worth running.
         var check = step.Worker.Workflow is null && !step.Worker.Ships;
-        if (Item is { Story: { } culprit, Why: Halving or Capped } && HasSuite(step) && !check && step.Worker.Packages is null) return await Culprit(p, product, culprit, last, step, dir, w, logPath, ct);
-        if (Item.Story is { } red && HasSuite(step) && !check && step.Worker.Packages is null && await FixOnBranch(p, product, red, dir, step, w, logPath, ct) is { } carried) return carried;
+        if (Item is { Story: { } culprit, Why: Halving or Capped } && step.Worker.CarriesFixes) return await Culprit(p, product, culprit, last, step, dir, w, logPath, ct);
+        if (Item.Story is { } red && step.Worker.CarriesFixes && await FixOnBranch(p, product, red, dir, step, w, logPath, ct) is { } carried) return carried;
         if (_checkRed is { } waits)
         {
             _waited = true;
@@ -880,7 +879,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         var title = HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", product));
         var body = HarnessTexts.Fill(ctx.Texts.SuiteRed, ("product", product), ("why", why), ("sha", sha), ("where", where), ("failed", failed), ("log", logPath), ("machine", ctx.Options.Machine))
             + $"\n\n{ctx.Texts.Signature}";
-        if (FailedIn(failed) is { Count: > 0 } names) body += $"\n{FailedMarker} {string.Join('|', names)} -->";
+        // Every red carries the marker, named tests or not: it dates the red (LitAt).
+        body += $"\n{FailedMarker} {string.Join('|', FailedIn(failed))} -->";
         var area = Labels.AreaOf(ctx.Options.Products.Values, product);
         if (await ctx.Board.FindOpen(title, []) is { } n)
         {
@@ -903,6 +903,14 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         return comments.Where(c => c.Body.Contains(FailedMarker, StringComparison.Ordinal))
             .OrderBy(c => c.At).Select(c => FailedIn(c.Body)).LastOrDefault(f => f.Count > 0)
             ?? (FailedIn(body) is { Count: > 0 } first ? first : null);
+    }
+
+    // When a red story's newest red was reported: its newest comment that carries the marker, else when
+    // the story was filed (its first red). The andon's two hours run from it, and what was said before it
+    // (a triage, the cap's acting) is of an older red.
+    internal static DateTimeOffset? LitAt(IEnumerable<Board.StoryComment> comments, DateTimeOffset? filed, Func<Board.StoryComment, bool> trusted)
+    {
+        return comments.Where(c => trusted(c) && c.Body.Contains(FailedMarker, StringComparison.Ordinal)).Select(c => (DateTimeOffset?)c.At).Max() ?? filed;
     }
 
     // The failed tests a text names: the harness's own marker when it carries one, else the runner's

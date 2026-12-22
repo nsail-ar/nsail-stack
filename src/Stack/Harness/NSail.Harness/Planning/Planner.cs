@@ -93,7 +93,7 @@ public static class Planner
     }
 
     // The labels by which a hand or a job holds a story.
-    public static readonly string[] Holds = [Labels.Claimed, Labels.Review, Labels.Ruling, Labels.Stalled, Labels.Blocked, Labels.Analyzing, Labels.Walking, Labels.Hand, Labels.Unwalkable];
+    public static readonly string[] Holds = [Labels.Claimed, Labels.Review, Labels.Ruling, Labels.Stalled, Labels.Blocked, Labels.Analyzing, Labels.Walking, Labels.Hand, Labels.Unwalkable, Labels.Halving];
 
     public static string? HoldOf(Issue i, PlannerOptions options)
     {

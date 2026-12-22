@@ -266,7 +266,11 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         {
             var outside = files.Where(f => !RedTriage.TestOnly([f])).Take(10).Select(f => $"`{f}`");
             log.LogInformation("PR #{Pr}: obvious refused, its diff touches more than test projects", pr.Number);
-            await ctx.Board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.ObviousRefused, ("pr", pr.Number), ("files", string.Join(", ", outside))), Seat));
+            // Said once per PR: every round of its read asks again.
+            if (!comments.Any(c => ctx.Markers.Says(c, Markers.ObviousRefused(pr.Number), login)))
+            {
+                await ctx.Board.Comment(story, $"{JobContext.Signed(HarnessTexts.Fill(ctx.Texts.ObviousRefused, ("pr", pr.Number), ("files", string.Join(", ", outside))), Seat)}\n{Markers.ObviousRefused(pr.Number)}");
+            }
             return null;
         }
         var said = string.Join("\n", triage.Tests.Select(t => $"- `{t.Test}`: {t.Said}"));

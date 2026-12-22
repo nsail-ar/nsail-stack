@@ -50,6 +50,10 @@ public sealed record BoardSnapshot(
     // whatever the walk of that release has moved (SnapshotReader.ReadRedFixes).
     public IReadOnlySet<int> ShippedFixes { get; init; } = new HashSet<int>();
 
+    // Per open red-suite story, when its newest red was reported: the andon's two hours run from it
+    // (SnapshotReader.ReadRedFixes).
+    public IReadOnlyDictionary<int, DateTimeOffset> RedsLit { get; init; } = new Dictionary<int, DateTimeOffset>();
+
     // The open PRs of the default repository that move a pin (SnapshotReader.ReadPrs).
     public IReadOnlyList<PinBump> Bumps { get; init; } = [];
 

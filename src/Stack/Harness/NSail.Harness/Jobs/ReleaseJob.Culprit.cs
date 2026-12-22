@@ -29,7 +29,7 @@ public sealed partial class ReleaseJob
         }
         var login = await Repo.Login(ct);
         Triage triage;
-        if (capped && RedTriage.Of(comments, c => ctx.Markers.Wrote(c, login)) is { Kind: RedTriage.Complex } named)
+        if (capped && ComplexOf(comments, failed, c => ctx.Markers.Wrote(c, login)) is { } named)
         {
             triage = named;
         }
@@ -56,17 +56,48 @@ public sealed partial class ReleaseJob
         if (bas.ExitCode != 0) return (null, false, $"`{branch}` shares no history with {last}");
         var commits = (await Shell.GitOut(ct, dir, "rev-list", "--reverse", "--first-parent", $"{bas.Output.Trim()}..HEAD")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         if (commits.Count == 0) return (null, false, $"`{branch}` carries no commit past {last}");
-        async Task<bool> RedAt(int i)
+        // Null when no test runs by those names.
+        async Task<bool?> RedAt(int i)
         {
             await Shell.Git(ct, dir, "checkout", "-q", "--detach", "-f", commits[i]);
             var result = await Suite(product, Filter(failed), dir, step, w, ct);
-            // A commit older than the tests has nothing to turn red.
-            var red = result.ExitCode != 0 && !result.Output.Contains("No test matches the given testcase filter", StringComparison.Ordinal);
-            await w.WriteLineAsync($"halving: {commits[i][..8]} {(red ? "red" : "green")}");
+            bool? red = result.Output.Contains("No test matches the given testcase filter", StringComparison.Ordinal) ? null : result.ExitCode != 0;
+            await w.WriteLineAsync($"halving: {commits[i][..8]} {red switch { true => "red", false => "green", null => "no such tests" }}");
             return red;
         }
-        if (!await RedAt(commits.Count - 1) && !await RedAt(commits.Count - 1)) return (null, true, null);
-        return (commits[await FirstRed(commits.Count, RedAt)], false, null);
+        return await Probe(commits.Count, RedAt) switch
+        {
+            { First: { } first } => (commits[first], false, null),
+            { Race: true } => (null, true, null),
+            _ => (null, false, $"no failed test runs by its name at `{branch}`'s tip"),
+        };
+    }
+
+    // The halving's probes of `count` commits, `red` null where no failed test runs by its name. The tip
+    // has to run them to say anything of them: red, the first red commit is halved for, a commit older
+    // than the tests counting green; green twice, a race; running none, neither.
+    internal static async Task<(int? First, bool Race)> Probe(int count, Func<int, Task<bool?>> red)
+    {
+        for (var run = 0; run < 2; run++)
+        {
+            switch (await red(count - 1))
+            {
+                case null:
+                    return (null, false);
+                case true:
+                    return (await FirstRed(count, async i => await red(i) == true), false);
+            }
+        }
+        return (null, true);
+    }
+
+    // The complex triage that sorted the red's newest failed tests: said after its newest red (LitAt) and
+    // naming each of them. An older one sorted another red.
+    internal static Triage? ComplexOf(IReadOnlyList<Board.StoryComment> comments, IReadOnlyList<string> failed, Func<Board.StoryComment, bool> trusted)
+    {
+        var since = LitAt(comments, DateTimeOffset.MinValue, trusted);
+        return RedTriage.Of(comments, trusted) is { Kind: RedTriage.Complex } triage && triage.At >= since
+            && failed.All(f => triage.Tests.Any(t => t.Test == f)) ? triage : null;
     }
 
     // The index of the first red of `count` commits whose last is red and whose parent of the first is
@@ -97,7 +128,7 @@ public sealed partial class ReleaseJob
         }
         await revert.SendBack(red, $"PR #{opened}", triage, dir, ct);
         var head = await Shell.GitOut(ct, dir, "rev-parse", "HEAD");
-        await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.RevertOpened, ("pr", opened), ("branch", branch))} {ctx.Texts.Signature}\n{Markers.Revert(head.Trim())}");
+        await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.RevertOpened, ("pr", opened), ("branch", branch))} {ctx.Texts.Signature}\n{Markers.Revert(head)}");
         await ctx.Board.SetStage(red, Stages.Review, ct);
         await ctx.Board.RemoveLabel(red, Labels.Halving);
         return new JobOutcome($"#{red} halved to {triage.Culprits[0][..8]} — reverted on {branch} by PR #{opened}");
