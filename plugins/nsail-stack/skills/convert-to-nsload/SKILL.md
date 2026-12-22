@@ -34,6 +34,10 @@ and no `<NsLoad`.
 
 ## Check
 
+In the prerender a region's `Send` does not go out and only a `Handoff` does (hosts.md,
+*NsLoad*): a screen that read through an injected client or `Mediator` directly moves to
+`Send`/`Handoff`, and what `OnCreatedAsync` sets for the markup is set before its first send.
+
 `NsLoad` reads once, from its own `OnInitializedAsync`: delete any read left in
 `OnCreatedAsync`/`OnParametersSetAsync` that the region now owns — two owners is the double
 load. A card shows nothing until its read answers (`CardHandoffTests`).
