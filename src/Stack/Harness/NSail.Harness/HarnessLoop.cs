@@ -320,13 +320,15 @@ public sealed class HarnessLoop(
         return running.Select(r => r.Started + r.Limit).Append(now).Max();
     }
 
-    // How long a job of this item may run: its worker's minutes, twice for main's gate (MainGateJob.Timeout).
+    // How long a job of this item may run: its worker's minutes, twice for main's gate (MainGateJob.Timeout),
+    // and a pin's gate that runs the browser suites the cuts' time for them besides (GateJob.SuitesTime).
     // An item no worker stands behind (a walk of a published release) is short.
     TimeSpan LimitOf(WorkItem item)
     {
         if (item.Worker is not { } name || !options.Value.Workers.ContainsKey(name)) return TimeSpan.FromMinutes(10);
         var minutes = jobs.StepOf(item).Minutes;
-        return TimeSpan.FromMinutes(item.Kind == WorkKind.Main ? minutes * 2 : minutes);
+        var limit = TimeSpan.FromMinutes(item.Kind == WorkKind.Main ? minutes * 2 : minutes);
+        return item.Suites ? limit + GateJob.SuitesTime(options.Value, jobs.Repo.Name) : limit;
     }
 
     // Whether the only thing holding new work is a restart's drain, and until when it lasts.
@@ -1409,21 +1411,23 @@ public sealed class HarnessLoop(
         return (plan with { Notes = [.. plan.Notes, $"machine saturated ({why}) — no new job starts"] }, true);
     }
 
-    // A machine whose release suite runs starts no gate, a PR's or main's: a gate is granted no build
+    // A machine whose suite runs starts no gate, a PR's or main's: a gate is granted no build
     // turn while a suite holds or awaits one (BuildLeases), so one started here would wait the whole
     // suite out holding its story's lock and a slot, while a machine with no suite gates it at once.
     // The gate stays in the plan for those machines. A suite job is a release whose worker runs a
     // suite, a command or the integration check (ReleaseJob.HasSuite, the step that takes
-    // BuildTurn.Suite); a cut that only presses a workflow ends in seconds and holds nothing back.
+    // BuildTurn.Suite), or a pin's gate that runs every browser suite (WorkItem.Suites); a cut that
+    // only presses a workflow ends in seconds and holds nothing back.
     internal const string GatesElsewhere = "a suite holds the build turns here — gates go to another machine";
 
     internal static bool HeldBySuite(WorkItem item, IEnumerable<WorkItem> beside, IReadOnlyList<Worker> workers)
     {
-        return item.Kind is WorkKind.Gate or WorkKind.Main && beside.Any(b => RunsSuite(b, workers));
+        return item.Kind is WorkKind.Gate or WorkKind.Main && beside.Any(b => !ReferenceEquals(b, item) && RunsSuite(b, workers));
     }
 
     internal static bool RunsSuite(WorkItem item, IReadOnlyList<Worker> workers)
     {
+        if (item is { Kind: WorkKind.Gate, Suites: true }) return true;
         return item.Kind == WorkKind.Release
             && workers.FirstOrDefault(w => w.Name == item.Worker)?.Options is { } o
             && (o.Command is not null || o.Suite is not null || o.Integration);

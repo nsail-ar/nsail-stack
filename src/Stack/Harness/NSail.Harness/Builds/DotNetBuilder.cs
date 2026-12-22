@@ -379,7 +379,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             else if (result.ExitCode != 0) return result;
         }
 
-        if (suites is { Whole: true }) return await Whole(run, dir, projects, suites.Browser, result);
+        if (suites is { Whole: true }) return await EverySuite(run, dir, projects, suites.Browser);
         if (options.GateSuiteMinutes <= 0 || suites is not { Browser.Count: > 0 }) return result;
         if (affected is null) return run.Say("The whole solution is affected: the browser suites are the cut's.");
         var named = solution.ToLookup(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase);
@@ -416,8 +416,9 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 
     // A pin's gate (GateSuites.Whole): every browser suite whole, as its cut runs it and in its worker's
     // environment, the cut's last reds left out; each suite runs whatever the one before it said, and
-    // the log ends naming each suite and its result. Red when any suite is.
-    async Task<ShellResult> Whole(Run run, string dir, IReadOnlyList<string> built, IReadOnlyList<GateSuite> browser, ShellResult result)
+    // the log ends naming each suite and its result. Red when any suite is. A record naming a project
+    // the tree no longer has is older than the tree: its suite is gone, not red.
+    async Task<ShellResult> EverySuite(Run run, string dir, IReadOnlyList<string> built, IReadOnlyList<GateSuite> browser)
     {
         if (browser.Count == 0) return run.Say("Browser suites: none has a cut's record on this machine to run as the cut does.");
         var said = new List<string>();
@@ -426,10 +427,15 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         {
             var suite = record.Suite!;
             var path = Normalize(suite);
+            if (!File.Exists(Path.Combine(dir, path)))
+            {
+                said.Add($"{suite}: not in the tree, its cut's record is older than it");
+                continue;
+            }
             if (!built.Contains(path, StringComparer.OrdinalIgnoreCase)
                 && await run.Dotnet(["build", suite, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } unbuilt)
             {
-                said.Add($"{suite}: red, it does not build");
+                said.Add(unbuilt.TimedOut ? $"{suite}: red, out of the gate's time" : $"{suite}: red, it does not build");
                 red ??= unbuilt;
                 continue;
             }

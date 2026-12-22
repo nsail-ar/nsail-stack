@@ -34,6 +34,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return TimeSpan.FromMinutes(step.Minutes);
     }
 
+    // The clock this run took, its step's minutes and a pin's browser suites' time: what a red by time says.
+    TimeSpan? _clock;
+
+    int Minutes => (int)Math.Ceiling((_clock ?? Timeout(Step)).TotalMinutes);
+
     public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
     {
         var prNumber = Item.Pr!.Value;
@@ -136,9 +141,12 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // A pin's PR (pin) runs every browser suite whole besides (GateSuites.Whole): under a suite's build
-    // turn, as its cut does, and with the minutes its cuts took for them added to its clock.
+    // turn, as its cut does, and with the minutes its cuts took for them added to its clock. A worker's
+    // Command gates the default repository by itself and runs none of them.
     async Task<JobOutcome> Gate(int prNumber, string sha, string onto, bool pin, int slot, string logPath, ILogger log, CancellationToken ct)
     {
+        var command = Step.Command is { } own && ctx.Repos.IsDefault(Repo.Name) ? own : null;
+        pin &= command is null;
         // Straight to the PR's head: in the slot its builder built it in, only what main brought is new.
         var dir = await Workspace.Prepare(slot, sha);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
@@ -158,8 +166,10 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         var tree = await Shell.Git(ct, dir, "rev-parse", "HEAD^{tree}");
 
         // The gate takes its build turn before its clock starts: time waiting in line is not the build's.
-        var lease = await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), pin ? BuildTurn.Suite : BuildTurn.Gate, ct);
-        var clock = Timeout(Step) + (pin ? SuitesTime(ctx.Options, Repo.Name) : TimeSpan.Zero);
+        var suites = pin ? SuitesTime(ctx.Options, Repo.Name) : TimeSpan.Zero;
+        var lease = await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), pin ? BuildTurn.Suite : BuildTurn.Gate, ct, beyond: suites);
+        var clock = Timeout(Step) + suites;
+        _clock = clock;
         ShellResult result;
         try
         {
@@ -171,7 +181,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             env["TEST_OUTPUT"] = Path.Combine(env["GATE_WORK"], "test-output.txt");
             Directory.CreateDirectory(env["GATE_WORK"]);
             // A worker's Command is the default repository's gate; a gated one's is its own Build.
-            result = Step.Command is { } command && ctx.Repos.IsDefault(Repo.Name)
+            result = command is not null
                 ? await ctx.Run(command, [onStack ?? main], dir, env, Timeout(Step), w, ct, keep: IsKeptLine, runsCode: true)
                 : await Builder!.Gate(dir, onStack ?? main, env, clock, w, ct, ctx.Options.RunCodeAs, await Suites(env, clock, pin, ct));
         }
@@ -269,7 +279,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             && await Bodies(prNumber, ct) is var bodies && !Markers.SaturatedAt(bodies, sha))
         {
             if (Dropped(bodies, prNumber, sha, "a run out of time", log) is { } dropped) return dropped;
-            var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Step.Minutes), ("reading", reading));
+            var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Minutes), ("reading", reading));
             await Broke(prNumber, sha, error, log, Markers.GateSaturated(sha));
             throw new MachineSaturated(error, reading);
         }
@@ -296,7 +306,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // fix a clock. The story is told with the wake its analyst's verbs are counted by (Verbs).
     async Task<JobOutcome> OutOfTime(int prNumber, string sha, string output, ILogger log, CancellationToken ct)
     {
-        var late = HarnessTexts.Fill(ctx.Texts.GateTimedOut, ("minutes", Step.Minutes));
+        var late = HarnessTexts.Fill(ctx.Texts.GateTimedOut, ("minutes", Minutes));
         var text = HarnessTexts.Fill(ctx.Texts.GateOutOfTime, ("late", late), ("green", GreenOf(output, ctx.Texts)));
         var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true), log, ct);
         if (outcome.Event == OutOfTimeEvent && Item.Story is { } story)

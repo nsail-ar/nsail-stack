@@ -350,6 +350,9 @@ public class PinBumpTests
 
         Assert.Equal(["gate PR #10 (pin to 0.1.10, no gate at this head)", "gate PR #11 (pin to 0.1.11, green: lands)", "gate PR #12 (pin to 0.1.12, red: its tests to the story built on its branch, else to the story that owns the adaptation)"], Lines(f));
         Assert.Empty(Lines(new Fixture().Bump(10, "0.1.10"), gate: false));
+        // Only a head with no verdict runs the browser suites: a judged one lands or goes on its way.
+        var plan = SampleWorkers.Plan(f.Build(), new PlannerOptions(Gate: true));
+        Assert.Equal([10], plan.Items.Where(i => i.Suites).Select(i => i.Pr));
     }
 
     [Fact]

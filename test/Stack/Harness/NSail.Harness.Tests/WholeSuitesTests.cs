@@ -14,6 +14,7 @@ public sealed class WholeSuitesTests : IDisposable
     const string Red = "test/Red.E2E/Red.E2E.csproj";
     const string Unbuilt = "test/Unbuilt.E2E/Unbuilt.E2E.csproj";
     const string Green = "test/Green.E2E/Green.E2E.csproj";
+    const string Gone = "test/Gone.E2E/Gone.E2E.csproj";
 
     readonly string _root = Directory.CreateTempSubdirectory().FullName;
 
@@ -44,12 +45,27 @@ public sealed class WholeSuitesTests : IDisposable
         Assert.EndsWith($"Browser suites:\n{Red}: green\n{Green}: green", result.Output.TrimEnd());
     }
 
+    [FactOn("unix")]
+    public async Task ASuiteTheTreeNoLongerHasIsSaidAndNotRed()
+    {
+        var result = await Gate("", Gone, Green);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.EndsWith($"Browser suites:\n{Gone}: not in the tree, its cut's record is older than it\n{Green}: green", result.Output.TrimEnd());
+        Assert.DoesNotContain(Said(), l => l.Contains(Gone, StringComparison.Ordinal));
+    }
+
     async Task<ShellResult> Gate(string fails, params string[] suites)
     {
         var bin = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
         var said = Path.Combine(_root, "said");
         Executable.Write(Path.Combine(bin, "dotnet"), $"#!/bin/sh\necho \"$* suite=${{SUITE-}}\" >> '{said}'\ncase \"$1 $2\" in\n  {fails}\nesac\nexit 0\n");
         var repo = Directory.CreateDirectory(Path.Combine(_root, "repo")).FullName;
+        foreach (var suite in suites.Where(s => s != Gone))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(repo, suite))!);
+            File.WriteAllText(Path.Combine(repo, suite), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        }
         File.WriteAllText(Path.Combine(repo, "S.slnx"), $"<Solution>\n  <Project Path=\"{Red}\" />\n  <Project Path=\"{Green}\" />\n</Solution>\n");
         var path = $"{bin}:{Environment.GetEnvironmentVariable("PATH")}";
         var browser = suites.Select(s => new GateSuite(

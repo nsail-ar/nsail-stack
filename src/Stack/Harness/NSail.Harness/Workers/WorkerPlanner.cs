@@ -356,7 +356,7 @@ public static class WorkerPlanner
                 CiState.Red => "red: its tests to the story built on its branch, else to the story that owns the adaptation",
                 _ => "no gate at this head",
             };
-            yield return new WorkItem(WorkKind.Gate, null, b.Number, "gate", $"pin to {b.Version}, {why}", Worker: w.Name);
+            yield return new WorkItem(WorkKind.Gate, null, b.Number, "gate", $"pin to {b.Version}, {why}", Worker: w.Name, Suites: b.Gate is null && !b.Conflict && w.Options.Command is null);
         }
     }
 
