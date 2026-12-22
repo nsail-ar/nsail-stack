@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Lanes;
+using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Jobs;
 
@@ -12,6 +13,10 @@ namespace NSail.Harness.Jobs;
 // a race — a `bug` story names each test, the red story closes, and the branch is cut. Capped: the
 // andon stood two hours with no fix merged (ReleaseAndon.Cap): the culprit (the triage's, else the
 // halving's) is reverted on the branch itself and the failed tests' green cuts it.
+// A rehearsal's red (Labels.Rehearsal) does the same with main in the branch's place: the commits
+// halved are main's since the suite's last green, and both the halving's revert and the two hours' are
+// the red story's own PR onto main — main is never pushed to — whose merge runs the failed tests again
+// (FixOnMain). Its race closes the red and ships nothing.
 public sealed partial class ReleaseJob
 {
     public const string Halving = "the red's culprit halved";
@@ -22,10 +27,17 @@ public sealed partial class ReleaseJob
         var capped = Item.Why == Capped;
         var comments = await ctx.Board.Comments(red, ct);
         var failed = FailedOf(comments, (await ctx.Board.Story(red, ct)).Body);
-        var branch = (await Branches(p, dir)).FirstOrDefault();
+        var onMain = await Rehearsed(red, ct);
+        var branch = onMain ? Repo.DefaultBranch : (await Branches(p, dir)).FirstOrDefault();
         if (branch is null || failed is null)
         {
             return await Unfound(red, capped, branch ?? BranchPrefix(p), branch is null ? $"no `{BranchPrefix(p)}*` branch" : "the red names no failed tests", ct);
+        }
+        if (onMain)
+        {
+            // The range a rehearsal's red halves over starts where the suite last stood green on main.
+            last = StatusMark.Newest(await Repo.Statuses(ct: ct), Markers.SuiteContext(p), ok: true)?.Sha;
+            if (last is null) return await Unfound(red, capped, branch, "the suite has no green on main to halve from", ct);
         }
         var login = await Repo.Login(ct);
         Triage triage;
@@ -36,14 +48,14 @@ public sealed partial class ReleaseJob
         else
         {
             var halved = await Halve(product, branch, last, failed, step, dir, w, ct);
-            if (halved.Race) return await Race(p, product, red, branch, failed, step, dir, w, ct);
+            if (halved.Race) return await Race(p, product, red, branch, failed, step, dir, w, ct, onMain);
             if (halved.Culprit is not { } found) return await Unfound(red, capped, branch, halved.Why!, ct);
             triage = new Triage(failed.Select(t => new TriagedTest(t, RedTriage.Complex, Culprit: found)).ToList());
             var tests = string.Join(", ", failed.Select(t => $"`{t}`"));
             await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.HalvedTo, ("sha", found[..8]), ("branch", branch), ("tests", tests))} {ctx.Texts.Signature}\n{RedTriage.Marker(triage)}");
         }
-        return capped ? await CapRevert(p, product, red, branch, triage, failed, step, dir, w, logPath, ct)
-            : await HalvedRevert(red, branch, triage, dir, ct);
+        return capped && !onMain ? await CapRevert(p, product, red, branch, triage, failed, step, dir, w, logPath, ct)
+            : await HalvedRevert(red, branch, triage, dir, ct, capped);
     }
 
     // The first commit of the cut — the branch's commits past the last release — that turns the failed
@@ -115,20 +127,22 @@ public sealed partial class ReleaseJob
     }
 
     // The halving's culprit reverted by the red story's own PR onto the branch, which lands on its
-    // gate's green with no read (ReviewJob); its story goes back to Ready and the red to Review.
-    async Task<JobOutcome> HalvedRevert(int red, string branch, Triage triage, string dir, CancellationToken ct)
+    // gate's green with no read (ReviewJob); its story goes back to Ready and the red to Review. A
+    // rehearsal's two hours open it too, on main, and say the cap acted.
+    async Task<JobOutcome> HalvedRevert(int red, string branch, Triage triage, string dir, CancellationToken ct, bool capped = false)
     {
         var revert = new CulpritRevert(ctx);
         var (pr, refused) = await revert.Open(red, branch, triage, dir, ct);
         if (pr is not { } opened)
         {
+            if (capped) return await Unfound(red, true, branch, refused!, ct);
             await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.RevertRefused, ("why", refused))} {ctx.Texts.Signature}");
             await ctx.Board.RemoveLabel(red, Labels.Halving);
             return new JobOutcome($"#{red}'s culprit does not revert on {branch}", Failed: true);
         }
         await revert.SendBack(red, $"PR #{opened}", triage, dir, ct);
         var head = await Shell.GitOut(ct, dir, "rev-parse", "HEAD");
-        await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.RevertOpened, ("pr", opened), ("branch", branch))} {ctx.Texts.Signature}\n{Markers.Revert(head)}");
+        await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.RevertOpened, ("pr", opened), ("branch", branch))} {ctx.Texts.Signature}\n{Markers.Revert(head)}{(capped ? $"\n{Markers.Capped}" : "")}");
         await ctx.Board.SetStage(red, Stages.Review, ct);
         await ctx.Board.RemoveLabel(red, Labels.Halving);
         return new JobOutcome($"#{red} halved to {triage.Culprits[0][..8]} — reverted on {branch} by PR #{opened}");
@@ -160,7 +174,7 @@ public sealed partial class ReleaseJob
 
     // No commit turns the failed tests red and they pass once more: each is filed as a `bug` that must
     // pass under load, the red story closes, and the branch's tip — green twice — is cut.
-    async Task<JobOutcome> Race(string p, string product, int red, string branch, IReadOnlyList<string> failed, JobStep step, string dir, TextWriter w, CancellationToken ct)
+    async Task<JobOutcome> Race(string p, string product, int red, string branch, IReadOnlyList<string> failed, JobStep step, string dir, TextWriter w, CancellationToken ct, bool onMain = false)
     {
         var area = (await ctx.Board.Labels(red, ct)).Where(l => l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal)).ToList();
         var bugs = new List<string>();
@@ -177,6 +191,7 @@ public sealed partial class ReleaseJob
         await ctx.Board.Close(red, ct);
         var tip = await Shell.Git(ct, dir, "rev-parse", "HEAD");
         var what = $"#{red}'s red, a race ({string.Join(", ", bugs)})";
+        if (onMain) return new JobOutcome($"{what}: closed — a rehearsal ships nothing");
         var unpublished = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry);
         if (unpublished is null) return await Publish(p, product, await NextVersion(p, dir, step, w, ct), tip, dir, step, w, $"{what}: {branch} cut at {tip[..8]}", ct);
         await Repo.Dispatch(Item.Workflow!, new { tested_sha = tip }, ct);

@@ -27,6 +27,10 @@ public static class Labels
     // job halves the cut's commits to find the one that turned them red. No builder takes it meanwhile.
     public const string Halving = "halving";
 
+    // The harness's own: a red-suite story a rehearsal filed (ReleaseJob.Rehearse). Nothing was cut, so
+    // its fix is built and judged on main, not on a release branch.
+    public const string Rehearsal = "rehearsal";
+
     // The analyst's word that nothing of the story shows on a screen: the gate and its tests are its
     // proof, and no walk is spent on it.
     public const string NoWalk = "no-walk";

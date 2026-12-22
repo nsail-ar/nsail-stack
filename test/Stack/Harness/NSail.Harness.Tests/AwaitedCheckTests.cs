@@ -189,8 +189,10 @@ public sealed class AwaitedCheckTests : IDisposable
             Workers = { ["release"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths", Needs = "Integration" } },
         };
         var repo = new Marked(Remote, marks(first, green, head));
+        var board = new MemoryBoard();
+        board.Add(7, ShopRed);
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
-        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
             new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         var job = new ReleaseJob(new WorkItem(WorkKind.Release, 7, null, "release", "the red fix #7 merged", "release-shop.yml", fixIsOld ? first : head, Worker: "release", ProductName: "Shop"), ctx);
         return (await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None), repo, head);

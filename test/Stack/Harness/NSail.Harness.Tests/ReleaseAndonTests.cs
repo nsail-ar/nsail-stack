@@ -172,17 +172,22 @@ public class ReleaseAndonTests
 
     static async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> RedFixes(DateTimeOffset mergedAt, bool enabled, params Release[] releases)
     {
+        return await RedFixes(mergedAt, enabled, "", 0, releases);
+    }
+
+    static async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> RedFixes(DateTimeOffset mergedAt, bool enabled, string labels, int runs, params Release[] releases)
+    {
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
         options.Workers["release-shop"] = new WorkerOptions { Type = "Release", Enabled = enabled, Product = "Shop", Workflow = "release-shop.yml" };
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
             ["MergeOf"] = _ => Task.FromResult<Merge?>(new Merge("fixsha", mergedAt)),
-            ["RunsSince"] = _ => Task.FromResult(0),
+            ["RunsSince"] = _ => Task.FromResult(runs),
             ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
             ["Login"] = _ => Task.FromResult("harness"),
         });
         var reader = new SnapshotReader(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), null!, options);
-        var issues = new Fixture().Story(1, "Merged", title: ShopRed).Build().Issues.ToList();
+        var issues = new Fixture().Story(1, "Merged", labels, title: ShopRed).Build().Issues.ToList();
         return await reader.ReadRedFixes(issues, Flight.Empty, releases, CancellationToken.None);
     }
 
@@ -235,6 +240,19 @@ public class ReleaseAndonTests
 
         Assert.Equal([1], shipped);
         Assert.Empty(candidates);
+    }
+
+    // A cut beside a rehearsal's red dispatches a last green without the fix: neither its release nor its
+    // runs say the fix is out, and the fix's run on main's head stays the release job's to make.
+    [Fact]
+    public async Task ARehearsalsRedIsNotShippedByAReleaseAfterItsMergeAndItsFixRunStaysDue()
+    {
+        var merged = DateTimeOffset.UtcNow.AddHours(-2);
+
+        var (candidates, shipped) = await RedFixes(merged, true, Labels.Rehearsal, 2, new Release("shop/v1.4.0", merged.AddHours(1)));
+
+        Assert.Empty(shipped);
+        Assert.Equal(new ReleaseCandidate(1, "release-shop.yml", "fixsha"), Assert.Single(candidates));
     }
 
     [Fact]

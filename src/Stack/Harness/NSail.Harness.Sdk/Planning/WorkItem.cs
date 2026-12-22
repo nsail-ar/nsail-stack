@@ -18,6 +18,9 @@ namespace NSail.Harness.Planning;
 // running no Command), so it holds a browser and a suite's build turn as a cut's suite does.
 public sealed record WorkItem(WorkKind Kind, int? Story, int? Pr, string Tier, string Why, string? Workflow = null, string? Sha = null, string? PrRepo = null, string? Worker = null, string? ProductName = null, string? Tag = null, bool Browserless = false, string? Ahead = null, bool Suites = false)
 {
+    // What a Release's rehearsal says of itself (its Why): its suite on main's head, stopping at the verdict.
+    public const string Rehearsal = "rehearsal";
+
     // A Gate's or a Review's word for another repository than the default: `framework `.
     string Elsewhere => PrRepo is { } repo ? $"{repo.Split('/')[^1]} " : "";
 
@@ -28,6 +31,7 @@ public sealed record WorkItem(WorkKind Kind, int? Story, int? Pr, string Tier, s
     {
         return Kind switch
         {
+            WorkKind.Release when Why == Rehearsal => $"rehearsal {Product}",
             WorkKind.Release => $"release {Product} ({Why})",
             WorkKind.Ship => $"ship {Tag}",
             WorkKind.Watch => $"watch {Worker}",

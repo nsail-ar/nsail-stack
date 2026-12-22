@@ -103,7 +103,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var pr = Item.Pr is { } round ? await repo.Pr(round, ct) : null;
         var branch = pr?.HeadRef ?? ctx.Names.Branch(ctx.Repos.OptionsOf(repo).BranchPrefix, n);
         _onto = pr is not null ? (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch ? null : pr.Base)
-            : home ? await ReleaseJob.RedBranch(ctx.Options, title, work) ?? await PinBumps.RedBranch(ctx, title, ct) : null;
+            : home ? await ReleaseJob.RedBranch(ctx.Options, title, work, labels) ?? await PinBumps.RedBranch(ctx, title, ct) : null;
         var (startedAt, from) = await Checkout(work, branch, _onto is null ? ctx.WorkspaceOf(repo).Tip : $"origin/{_onto}");
         await Exclude(work, Voyage);
         var voyage = Path.Combine(work, Voyage);

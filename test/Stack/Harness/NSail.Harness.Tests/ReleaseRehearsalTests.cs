@@ -1,0 +1,517 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSail.Harness.Jobs;
+using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
+using NSail.Harness.Workers;
+
+namespace NSail.Harness.Tests;
+
+// A Release worker rehearses its suite on main's head at its Rehearse firings and stops at the verdict;
+// a rehearsal's red is the product's red story, fixed and judged on main, and a cut beside it ships the
+// newest green with no suite.
+public sealed class ReleaseRehearsalTests : IDisposable
+{
+    const string ShopRed = "Regression red on main (Shop)";
+    const string Failing = "Acme.Shop.Tests.PriceTests.KeepsItsRow";
+
+    readonly string _root = Path.Combine(Path.GetTempPath(), "harness-rehearsal-" + Guid.NewGuid().ToString("N"));
+
+    string Remote => Path.Combine(_root, "remote.git");
+    string Seed => Path.Combine(_root, "seed");
+    string Ran => Path.Combine(_root, "ran");
+
+    public void Dispose()
+    {
+        if (!Directory.Exists(_root)) return;
+        foreach (var f in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+        Directory.Delete(_root, true);
+    }
+
+    // Marks as given; every status written and every dispatch is kept.
+    sealed class Marked(string remote) : DevJobRunTests.FileRepository(remote), IRepository
+    {
+        public IReadOnlyList<StatusMark> Marks { get; set; } = [];
+
+        public List<(string Sha, string Context, string State)> Written { get; } = [];
+
+        public new Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
+        {
+            Written.Add((sha, context, state));
+            return Task.CompletedTask;
+        }
+
+        public new Task<IReadOnlyList<StatusMark>> Statuses(int depth = 100, CancellationToken ct = default)
+        {
+            return Task.FromResult(Marks);
+        }
+
+        public new Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<Release>>([]);
+        }
+
+        public List<string> Dispatched { get; } = [];
+
+        public new Task Dispatch(string workflow, object inputs, CancellationToken ct = default)
+        {
+            Dispatched.Add(workflow);
+            return Task.CompletedTask;
+        }
+    }
+
+    async Task<string> Commit(string message, string? file = null)
+    {
+        if (file is not null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Seed, file))!);
+            await File.WriteAllTextAsync(Path.Combine(Seed, file), message);
+            await Shell.Git(Seed, "add", "-A");
+        }
+        await Shell.Git(Seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", message);
+        await Shell.Git(Seed, "push", "-q", "origin", "HEAD:main");
+        return (await Shell.Git(Seed, "rev-parse", "HEAD")).Trim();
+    }
+
+    // The remote with Shop's paths on main, its first commit back.
+    async Task<string> Start()
+    {
+        Directory.CreateDirectory(_root);
+        await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
+        await Shell.Git(_root, "clone", "-q", Remote, Seed);
+        await File.WriteAllTextAsync(Path.Combine(Seed, "shop.paths"), "shop/\n");
+        return await Commit("first", "shop/price.txt");
+    }
+
+    // Shop's release worker with a rehearsal schedule, its suite a command that writes its arguments to
+    // `ran` and goes red, naming the failing test, while `red` exists.
+    (JobContext Ctx, Marked Repo, MemoryBoard Board) Context()
+    {
+        var command = Path.Combine(_root, "suite.sh");
+        Executable.Write(command, $"#!/bin/sh\necho \"$@\" >> '{Ran}'\nif [ -f '{Path.Combine(_root, "red")}' ]; then echo \"  Failed {Failing} [1 s]\"; exit 1; fi\nexit 0\n");
+        var options = new HarnessOptions
+        {
+            Machine = "box",
+            WorkRoot = Path.Combine(_root, "work"),
+            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            RedLabels = ["p1"],
+            Workers =
+            {
+                ["release"] = new WorkerOptions
+                {
+                    Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths", Command = command,
+                    When = new WhenOptions { Schedule = new ScheduleCondition { Start = "0 2 * * *" } },
+                    Rehearse = new ScheduleCondition { Start = "0 */4 * * *" },
+                },
+            },
+        };
+        var repo = new Marked(Remote);
+        var board = new MemoryBoard();
+        var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
+        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+            new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+        return (ctx, repo, board);
+    }
+
+    static WorkItem Rehearsal()
+    {
+        return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, "release-shop.yml", Worker: "release", ProductName: "Shop");
+    }
+
+    static WorkItem DaysCut()
+    {
+        return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.DaysCut, "release-shop.yml", Worker: "release", ProductName: "Shop");
+    }
+
+    Task<JobOutcome> Run(JobContext ctx, WorkItem item)
+    {
+        return new ReleaseJob(item, ctx).Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+    }
+
+    void Red()
+    {
+        File.WriteAllText(Path.Combine(_root, "red"), "");
+    }
+
+    async Task<string> RemoteRefs()
+    {
+        return await Shell.Git(_root, "ls-remote", Remote);
+    }
+
+    static StatusMark Mark(string sha, string context, bool ok = true)
+    {
+        return new StatusMark(sha, context, ok, DateTimeOffset.UtcNow.AddHours(-1));
+    }
+
+    static bool Holds(MemoryBoard board, int story, string text)
+    {
+        return board.Cards[story].Comments.Any(c => c.Body.Contains(text, StringComparison.Ordinal));
+    }
+
+    [FactOn("linux")]
+    public async Task AGreenRehearsalLeavesTheSuitesVerdictOnMainsHeadAndShipsNothing()
+    {
+        await Start();
+        var head = await Commit("a change to the shop", "shop/price.txt");
+        var (ctx, repo, board) = Context();
+
+        var outcome = await Run(ctx, Rehearsal());
+
+        Assert.Equal($"rehearsal: suite green at {head[..8]}", outcome.Summary);
+        Assert.Contains((head, Markers.SuiteContext("shop"), "success"), repo.Written);
+        Assert.Contains((head, Markers.RehearsedContext("shop"), "success"), repo.Written);
+        Assert.DoesNotContain(repo.Written, m => m.Context == Markers.CutContext("shop"));
+        Assert.Empty(repo.Dispatched);
+        Assert.Empty(board.Cards);
+        var refs = await RemoteRefs();
+        Assert.DoesNotContain("refs/heads/release/", refs);
+        Assert.DoesNotContain("refs/tags/", refs);
+    }
+
+    [FactOn("linux")]
+    public async Task ARedRehearsalFilesTheProductsRedStoryAsARehearsalsNamingTheHeadAndTheFailedTests()
+    {
+        await Start();
+        var head = await Commit("a change to the shop", "shop/price.txt");
+        var (ctx, repo, board) = Context();
+        Red();
+
+        var outcome = await Run(ctx, Rehearsal());
+
+        Assert.True(outcome.Failed);
+        Assert.Contains((head, Markers.SuiteContext("shop"), "failure"), repo.Written);
+        Assert.DoesNotContain(repo.Written, m => m.Context == Markers.CutContext("shop"));
+        Assert.Empty(repo.Dispatched);
+        var card = Assert.Single(board.Cards).Value;
+        Assert.Equal(ShopRed, card.Title);
+        Assert.Equal(new HashSet<string> { "p1", Labels.Rehearsal }, card.Labels);
+        Assert.Equal(Stages.Analyze, card.Stage);
+        Assert.Contains(head, card.Body);
+        Assert.Equal([Failing], ReleaseJob.FailedIn(card.Body));
+        Assert.DoesNotContain("refs/heads/release/", await RemoteRefs());
+    }
+
+    [FactOn("linux")]
+    public async Task WithItsRedOpenARehearsalOfANewHeadStillRunsAndCommentsTheSameStory()
+    {
+        var first = await Start();
+        var head = await Commit("another change to the shop", "shop/price.txt");
+        var (ctx, repo, board) = Context();
+        board.Add(5, ShopRed, stage: Stages.InProgress, labels: ["p1", Labels.Rehearsal]);
+        repo.Marks = [Mark(first, Markers.SuiteContext("shop"), ok: false)];
+        Red();
+
+        await Run(ctx, Rehearsal());
+
+        Assert.Single(board.Cards);
+        Assert.True(Holds(board, 5, ReleaseJob.FailedMarker));
+        Assert.True(Holds(board, 5, head));
+    }
+
+    [FactOn("linux")]
+    public async Task AHeadTheSuiteAlreadyJudgedIsNotRehearsedAgain()
+    {
+        await Start();
+        var head = await Commit("a change to the shop", "shop/price.txt");
+        var (ctx, repo, _) = Context();
+        repo.Marks = [Mark(head, Markers.SuiteContext("shop"), ok: false)];
+
+        var outcome = await Run(ctx, Rehearsal());
+
+        Assert.True(outcome.Idle);
+        Assert.Equal($"the suite already went red at {head[..8]}", outcome.Summary);
+        Assert.False(File.Exists(Ran));
+        Assert.Contains((head, Markers.RehearsedContext("shop"), "success"), repo.Written);
+    }
+
+    [FactOn("linux")]
+    public async Task NothingUnderThePathsSinceTheSuitesVerdictSkipsTheRehearsal()
+    {
+        var first = await Start();
+        var head = await Commit("a change elsewhere", "docs/readme.md");
+        var (ctx, repo, _) = Context();
+        repo.Marks = [Mark(first, Markers.SuiteContext("shop"))];
+
+        var outcome = await Run(ctx, Rehearsal());
+
+        Assert.True(outcome.Idle);
+        Assert.Equal($"nothing under shop.paths changed since the suite's verdict at {first[..8]}", outcome.Summary);
+        Assert.False(File.Exists(Ran));
+        Assert.Contains((head, Markers.RehearsedContext("shop"), "success"), repo.Written);
+    }
+
+    [FactOn("linux")]
+    public async Task AFiringAlreadyRehearsedIsNotRehearsedTwice()
+    {
+        await Start();
+        var head = await Commit("a change to the shop", "shop/price.txt");
+        var (ctx, repo, _) = Context();
+        repo.Marks = [new StatusMark(head, Markers.RehearsedContext("shop"), true, DateTimeOffset.UtcNow)];
+
+        var outcome = await Run(ctx, Rehearsal());
+
+        Assert.True(outcome.Idle);
+        Assert.False(File.Exists(Ran));
+    }
+
+    [FactOn("linux")]
+    public async Task ACutWithARehearsalsRedOpenRunsNoSuiteAndShipsTheNewestGreen()
+    {
+        var first = await Start();
+        var head = await Commit("a change to the shop", "shop/price.txt");
+        var (ctx, repo, board) = Context();
+        board.Add(5, ShopRed, stage: Stages.Ready, labels: ["p1", Labels.Rehearsal]);
+        repo.Marks = [Mark(head, Markers.SuiteContext("shop"), ok: false), Mark(first, Markers.SuiteContext("shop"))];
+
+        var outcome = await Run(ctx, DaysCut());
+
+        Assert.Equal($"Shop's rehearsal red #5 is open; release-shop.yml dispatched on the last green, {first[..8]}", outcome.Summary);
+        Assert.Equal(["release-shop.yml"], repo.Dispatched);
+        Assert.False(File.Exists(Ran));
+        Assert.DoesNotContain("refs/heads/release/", await RemoteRefs());
+        Assert.Contains((head, Markers.CutContext("shop"), "success"), repo.Written);
+    }
+
+    [FactOn("linux")]
+    public async Task ACutWithACutsOwnRedOpenStillRunsItsSuiteOnItsBranch()
+    {
+        await Start();
+        await Commit("a change to the shop", "shop/price.txt");
+        var (ctx, _, board) = Context();
+        board.Add(5, ShopRed, stage: Stages.Ready, labels: ["p1"]);
+
+        var outcome = await Run(ctx, DaysCut());
+
+        Assert.True(File.Exists(Ran));
+        Assert.Contains("release-shop.yml dispatched", outcome.Summary);
+        Assert.Contains("refs/heads/release/shop/", await RemoteRefs());
+    }
+
+    [FactOn("linux")]
+    public async Task ACutOnAHeadARehearsalFoundGreenRunsNoSuiteAndShipsIt()
+    {
+        await Start();
+        var head = await Commit("a change to the shop", "shop/price.txt");
+        var (ctx, repo, _) = Context();
+        repo.Marks = [Mark(head, Markers.SuiteContext("shop"))];
+
+        var outcome = await Run(ctx, DaysCut());
+
+        Assert.Equal($"suite green at {head[..8]} — release-shop.yml dispatched", outcome.Summary);
+        Assert.False(File.Exists(Ran));
+        Assert.Equal(["release-shop.yml"], repo.Dispatched);
+    }
+
+    // A rehearsal red's fix merged on main: the failed tests run on main's head, the day's cut stays due.
+    async Task<(JobOutcome Outcome, Marked Repo, MemoryBoard Board, string Head)> FixMerged(bool stillRed)
+    {
+        await Start();
+        var fix = await Commit("fix the shop's price (#9)", "shop/price.txt");
+        var (ctx, repo, board) = Context();
+        board.Add(5, ShopRed, $"red\n{ReleaseJob.FailedMarker} {Failing} -->", Stages.Merged, labels: ["p1", Labels.Rehearsal]);
+        repo.Landed = new Merge(fix, DateTimeOffset.UtcNow.AddMinutes(-5));
+        if (stillRed) Red();
+
+        var outcome = await Run(ctx, new WorkItem(WorkKind.Release, 5, null, "release", "the red fix #5 merged", "release-shop.yml", fix, Worker: "release", ProductName: "Shop"));
+        return (outcome, repo, board, fix);
+    }
+
+    [FactOn("linux")]
+    public async Task ARehearsalRedsFixRunsOnlyItsFailedTestsOnMainAndTheirGreenClosesIt()
+    {
+        var (outcome, repo, board, head) = await FixMerged(stillRed: false);
+
+        Assert.Equal($"the fix of #5 green on main at {head[..8]} — #5 closed", outcome.Summary);
+        Assert.Equal($"Shop FullyQualifiedName~{Failing}", (await File.ReadAllTextAsync(Ran)).Trim());
+        Assert.Equal(Stages.Closed, board.Cards[5].Stage);
+        Assert.NotNull(board.Cards[5].ClosedAt);
+        Assert.DoesNotContain(repo.Written, m => m.Context == Markers.CutContext("shop"));
+        Assert.Empty(repo.Dispatched);
+        Assert.DoesNotContain("refs/heads/release/", await RemoteRefs());
+    }
+
+    [FactOn("linux")]
+    public async Task ARehearsalRedsFixStillRedSendsItBackWithWhatStillFails()
+    {
+        var (outcome, repo, board, head) = await FixMerged(stillRed: true);
+
+        Assert.True(outcome.Failed);
+        Assert.Equal($"the fix of #5 is still red on main at {head[..8]}", outcome.Summary);
+        Assert.Equal(Stages.Analyze, board.Cards[5].Stage);
+        Assert.True(Holds(board, 5, ReleaseJob.FailedMarker));
+        Assert.Contains((head, Markers.SuiteContext("shop"), "failure"), repo.Written);
+        Assert.DoesNotContain(repo.Written, m => m.Context == Markers.CutContext("shop"));
+    }
+
+    // A rehearsal's red with no culprit named, halved (or at its two hours) over main's commits since the
+    // suite's last green: the culprit is reverted by the red story's own PR onto main, never pushed there.
+    async Task<(JobOutcome Outcome, Marked Repo, MemoryBoard Board, string Culprit, string Main)> Halved(string why)
+    {
+        var green = await Start();
+        await Commit("a price rule", "shop/rule.txt");
+        var culprit = await Commit("break the shop", "shop/broken");
+        var main = await Commit("a later change", "shop/later.txt");
+        var (ctx, repo, board) = Context();
+        Executable.Write(ctx.Options.Workers["release"].Command!, $"#!/bin/sh\necho \"$@\" >> '{Ran}'\nif [ -f shop/broken ]; then echo \"  Failed {Failing} [1 s]\"; exit 1; fi\nexit 0\n");
+        board.Add(5, ShopRed, $"red\n{ReleaseJob.FailedMarker} {Failing} -->", Stages.Ready, labels: ["p1", Labels.Rehearsal, Labels.Halving]);
+        repo.Marks = [Mark(main, Markers.SuiteContext("shop"), ok: false), Mark(green, Markers.SuiteContext("shop"))];
+
+        var outcome = await Run(ctx, new WorkItem(WorkKind.Release, 5, null, "release", why, "release-shop.yml", Worker: "release", ProductName: "Shop"));
+        return (outcome, repo, board, culprit, main);
+    }
+
+    [FactOn("linux")]
+    public async Task ARehearsalsRedIsHalvedOverMainSinceTheSuitesLastGreenAndRevertedByAPrOntoMain()
+    {
+        var (outcome, repo, board, culprit, main) = await Halved(ReleaseJob.Halving);
+
+        Assert.StartsWith($"#5 halved to {culprit[..8]} — reverted on main by PR #", outcome.Summary);
+        Assert.Single(repo.Opened);
+        Assert.Equal(["main"], repo.Onto);
+        Assert.Equal(Stages.Review, board.Cards[5].Stage);
+        Assert.DoesNotContain(Labels.Halving, board.Cards[5].Labels);
+        Assert.Contains(main, await Shell.Git(_root, "ls-remote", Remote, "refs/heads/main"));
+        Assert.DoesNotContain(repo.Written, m => m.Context == Markers.CutContext("shop"));
+    }
+
+    [FactOn("linux")]
+    public async Task ARehearsalsRedAtItsTwoHoursOpensTheRevertOnMainAndActsOnce()
+    {
+        var (outcome, repo, board, culprit, main) = await Halved(ReleaseJob.Capped);
+
+        Assert.StartsWith($"#5 halved to {culprit[..8]} — reverted on main by PR #", outcome.Summary);
+        Assert.Single(repo.Opened);
+        Assert.Equal(["main"], repo.Onto);
+        Assert.True(Holds(board, 5, Markers.Capped));
+        Assert.Contains(main, await Shell.Git(_root, "ls-remote", Remote, "refs/heads/main"));
+        Assert.Empty(repo.Dispatched);
+    }
+
+    // The red-suite story a rehearsal filed is built on main; a cut's on its product's newest branch.
+    [Fact]
+    public async Task ARehearsalsRedIsBuiltOnMainAndItsCulpritsSortedThere()
+    {
+        var dir = Directory.CreateTempSubdirectory("rehearsal-branch-").FullName;
+        try
+        {
+            await Shell.Git(dir, "init", "-q", "-b", "main");
+            await Shell.Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base");
+            await Shell.Git(dir, "update-ref", "refs/remotes/origin/release/shop/20261203", "HEAD");
+            var options = new HarnessOptions { Workers = { ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop" } } };
+
+            Assert.Null(await ReleaseJob.RedBranch(options, ShopRed, dir, ["p1", Labels.Rehearsal]));
+            Assert.Equal("release/shop/20261203", await ReleaseJob.RedBranch(options, ShopRed, dir, ["p1"]));
+            Assert.Equal("main", await ReleaseJob.CulpritBranch(options, ShopRed, dir, ["p1", Labels.Rehearsal], "main"));
+            Assert.Equal("release/shop/20261203", await ReleaseJob.CulpritBranch(options, ShopRed, dir, ["p1"], "main"));
+            Assert.Null(await ReleaseJob.CulpritBranch(options, "a story", dir, [Labels.Rehearsal], "main"));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    // The sample workers, Shop's rehearsed every four hours.
+    static readonly IReadOnlyList<Worker> Workers = Worker.Compile(Load());
+
+    static HarnessOptions Load()
+    {
+        var o = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "harness-settings.json"))
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Harness:Workers:release-shop:Rehearse:Start"] = "0 */4 * * *" }).Build()
+            .GetSection(HarnessOptions.Section).Get<HarnessOptions>()!;
+        foreach (var w in o.Workers.Values.Where(w => !w.Enabled)) w.Enabled = true;
+        return o;
+    }
+
+    static readonly DateTimeOffset Now = new(2026, 12, 22, 13, 30, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void ARehearsalIsDueOnceFromItsNewestFiringAndAMissedOneIsNotMadeUp()
+    {
+        var (due, notes) = HarnessLoop.DueRehearsals(Workers, [], [], Now);
+        var tried = HarnessLoop.DueRehearsals(Workers, [new StatusMark("head", Markers.RehearsedContext("shop"), true, Now.AddMinutes(-60))], [], Now);
+        var older = HarnessLoop.DueRehearsals(Workers, [new StatusMark("head", Markers.RehearsedContext("shop"), true, Now.AddHours(-5))], [], Now);
+
+        Assert.Equal(["release-shop.yml"], due);
+        Assert.Empty(notes);
+        Assert.Empty(tried.Due);
+        Assert.Equal(["release-shop.yml"], older.Due);
+    }
+
+    [Fact]
+    public void ARehearsalIsSkippedWhileARunOfItsSuiteIsUnderWayAnywhereAndSaysSo()
+    {
+        var (due, notes) = HarnessLoop.DueRehearsals(Workers, [new StatusMark("head", Markers.HeldContext("shop"), false, Now.AddMinutes(-5))], [], Now);
+
+        Assert.Empty(due);
+        Assert.Equal(["Shop's rehearsal skipped: a run of its suite is under way on the fleet"], notes);
+    }
+
+    [Fact]
+    public void ARehearsalTheJobSkippedIsSaidInTheNotesUntilTheNextFiring()
+    {
+        StatusMark[] marks = [new("head", Markers.RehearsedContext("shop"), true, Now.AddMinutes(-20))];
+        JobRecord[] jobs = [new("1", "rehearsal shop", null, Now.AddMinutes(-21), Now.AddMinutes(-20), "nothing under shop.paths changed since the suite's verdict at abcdef12", "log", "quiet")];
+
+        var (due, notes) = HarnessLoop.DueRehearsals(Workers, marks, jobs, Now);
+        var next = HarnessLoop.DueRehearsals(Workers, marks, jobs, Now.AddHours(4));
+
+        Assert.Empty(due);
+        Assert.Equal(["Shop's rehearsal skipped: nothing under shop.paths changed since the suite's verdict at abcdef12"], notes);
+        Assert.Equal(["release-shop.yml"], next.Due);
+        Assert.Empty(next.Notes);
+    }
+
+    [Fact]
+    public void ARehearsalTakesItsTurnAfterTheCutsAndBeforeMainsGateAndReadsApartFromACut()
+    {
+        var board = new Fixture().Story(1, "Ready", "p1").Due("release-clinic.yml").Build() with { DueRehearsals = ["release-shop.yml"], MainSha = "head", MainGated = "old" };
+
+        var plan = WorkerPlanner.Make(board, Workers, new PlannerOptions(Gate: true));
+
+        var own = plan.Items.Where(i => i.Kind is WorkKind.Release or WorkKind.Main).ToList();
+        Assert.Equal(["release clinic (the day's cut)", "rehearsal shop", "gate main at head"], own.Select(i => i.ToString()));
+        Assert.Equal("release", Hosting.StatusPage.RoleOfWork(own[1].ToString()));
+    }
+
+    [Fact]
+    public void WithNoCutNorMainsGatePlannedARehearsalKeepsItsPriorityPlace()
+    {
+        var watch = new WorkItem(WorkKind.Watch, null, null, "watch", "due", Worker: "watch");
+        var rehearsal = new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, "release-shop.yml", Worker: "release-shop", ProductName: "Shop");
+
+        Assert.Equal([watch, rehearsal], WorkerPlanner.InTurn([watch, rehearsal]));
+    }
+
+    [Fact]
+    public void ACutDueTheSameRoundIsTheProductsOneReleaseJob()
+    {
+        var board = new Fixture().Due("release-shop.yml").Build() with { DueRehearsals = ["release-shop.yml"] };
+
+        var cut = Assert.Single(SampleWorkers.Plan(board).Items, i => i.Kind == WorkKind.Release);
+        Assert.Equal(ReleaseJob.DaysCut, cut.Why);
+    }
+
+    [Fact]
+    public void ARehearsalWaitsForItsProductsOpenMergeBackAndTheSkipsAreInTheNotes()
+    {
+        var board = new Fixture().MergeBack(40, "release/shop/20261221", CiState.Green).Build() with { DueRehearsals = ["release-shop.yml"], RehearsalNotes = ["Clinic's rehearsal skipped: a run of its suite is under way on the fleet"] };
+
+        var plan = WorkerPlanner.Make(board, Workers, new PlannerOptions(Gate: true));
+
+        Assert.DoesNotContain(plan.Items, i => i.Kind == WorkKind.Release);
+        Assert.Contains("Shop's rehearsal waits for release/shop/20261221's merge-back PR #40", plan.Notes);
+        Assert.Contains("Clinic's rehearsal skipped: a run of its suite is under way on the fleet", plan.Notes);
+    }
+
+    [Fact]
+    public void ARehearsalHoldsTheProductsCutLock()
+    {
+        Assert.Equal("release-shop", HarnessLoop.CutOf(Rehearsal() with { ProductName = "Shop" }));
+    }
+}

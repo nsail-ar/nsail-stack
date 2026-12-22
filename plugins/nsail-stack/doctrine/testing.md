@@ -12,14 +12,16 @@ Each layer proves one kind of truth. A test in the wrong layer proves nothing tw
 Stack unit tests, Shared/bUnit, the app tests that touch no Postgres and `Architecture.Tests`.
 Everything that runs against real Postgres (every test project on `NSail.Data.Testing`: the kit
 handler harnesses, the apps' web and scenario tests, the migration script sweep) runs on main with
-the browser suites at each release cut, twice a day, and a product is cut from the last commit
-where both are green. What is slow runs at the cut, and the cut runs often enough that a red
-points at half a day of commits; the gate stays the build and the fast tests. The gate still
-builds the integration projects a change touches, so a compile error stays the PR's; and where the
+the browser suites at each release cut, and a product is cut from the last commit where both are
+green. Where the product's Harness names a rehearsal schedule (`Rehearse`: the Harness README), its
+browser suite also runs whole on main's head at each of its firings, ships nothing, and its red is
+filed and fixed on main: a red points at what merged since the last rehearsal, not at the day, and a
+cut ships the head a rehearsal found green. What is slow runs on main; the gate stays the build and
+the fast tests. The gate still builds the integration projects a change touches, so a compile error stays the PR's; and where the
 product's Harness turns it on (`GateIntegration`, `GateSuiteMinutes`, `Parts`: the Harness README), a
 PR's gate also runs the integration projects of the kits and apps its change touches and the
 browser classes that open their screens — the map the cut leaves says which — with what the cut
-found red left out. Main's gate never does: the cut is its net. A Stack pin's PR is the one gate that
+found red left out. Main's gate never does: the cut and the rehearsals are its net. A Stack pin's PR is the one gate that
 runs every product's browser suite whole, as the cut would: it moves every project at once, and a
 red it lands lights every product's andon the next cut (the Harness README, `PinBumps`).
 
@@ -182,8 +184,8 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
     after** — *cerrar caja* and *cerrar caja con diferencia* are two paths, two tests, two
     paragraphs. **The test's name, the path's name and the `##` title of its guide paragraph
     are the same words**, so "which E2E does this change touch" is a grep and not a
-    judgement. The suites run whole with the Postgres suites at the product's release cut, and a
-    PR's gate runs only the classes whose screens its change touches, where the product turns
+    judgement. The suites run whole at the product's release cut, with the Postgres suites, and
+    at its rehearsals on main, and a PR's gate runs only the classes whose screens its change touches, where the product turns
     that on (the layer map, *Where each layer runs*), so a path's proof is still the builder's
     own run before the push. This bounds nothing in ruling 7:
     an outcome the product promises is a contract, and the anecdote it refuses is a second
