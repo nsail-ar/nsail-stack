@@ -182,6 +182,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 
         // A check presses nothing: no branch carries its fix, no paths make it worth running.
         var check = step.Worker.Workflow is null && !step.Worker.Ships;
+        if (Item is { Story: { } culprit, Why: Halving or Capped } && HasSuite(step) && !check && step.Worker.Packages is null) return await Culprit(p, product, culprit, last, step, dir, w, logPath, ct);
         if (Item.Story is { } red && HasSuite(step) && !check && step.Worker.Packages is null && await FixOnBranch(p, product, red, dir, step, w, logPath, ct) is { } carried) return carried;
         if (_checkRed is { } waits)
         {
@@ -824,6 +825,13 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             await w.WriteLineAsync($"#{red}'s fix merged on {branch} ({string.Join(", ", landed.Select(f => f[..8]))}), at {tip[..8]}; again: {string.Join(", ", failed)}");
         }
 
+        return await Again(p, product, branch, tip, failed, $"the fix of #{red}", $"`{branch}`, with the fix", dir, step, w, logPath, ct);
+    }
+
+    // The failed tests run again at the checked-out tip of the branch: green cuts it, red files the red
+    // again. Null when the tests are gone by those names, and the cut goes the whole way on main's head.
+    async Task<JobOutcome?> Again(string p, string product, string branch, string tip, IReadOnlyList<string> failed, string what, string where, string dir, JobStep step, TextWriter w, string logPath, CancellationToken ct)
+    {
         var unpublished = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry);
         var version = unpublished is null ? await NextVersion(p, dir, step, w, ct) : null;
         var result = await Suite(product, Filter(failed), dir, step, w, ct, version);
@@ -838,13 +846,13 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         await Repo.SetStatus(tip, Markers.SuiteContext(p), green ? "success" : "failure", $"{product}'s failed tests {(green ? "green" : "red")} again on {branch}, on {ctx.Options.Machine}", ct);
         if (!green)
         {
-            await ReportRed(product, tip, $"`{branch}`, with the fix", result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath);
-            return new JobOutcome($"the fix of #{red} is still red on {branch}", Failed: true);
+            await ReportRed(product, tip, where, result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath);
+            return new JobOutcome($"{what} is still red on {branch}", Failed: true);
         }
-        if (version is not null) return await Publish(p, product, version, tip, dir, step, w, $"the fix of #{red} green on {branch} at {tip[..8]}", ct);
+        if (version is not null) return await Publish(p, product, version, tip, dir, step, w, $"{what} green on {branch} at {tip[..8]}", ct);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {unpublished}");
         await Repo.Dispatch(Item.Workflow!, new { tested_sha = tip }, ct);
-        return new JobOutcome($"the fix of #{red} green on {branch} at {tip[..8]} — {Item.Workflow} dispatched");
+        return new JobOutcome($"{what} green on {branch} at {tip[..8]} — {Item.Workflow} dispatched");
     }
 
     // The last green is always the workflow's to cut, whoever cuts a head: its build is not on this machine.

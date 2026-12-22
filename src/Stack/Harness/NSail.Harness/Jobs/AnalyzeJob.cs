@@ -177,6 +177,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 await WrittenBlockers.Link(board, n, $"{body}\n{comment}", ctx.Names.Key, ct, ctx.Repos);
                 if (triage is { Kind: RedTriage.Complex } && await Revert(n, title, dir, triage, ct) is { } reverted) return reverted;
                 await Hold(n, Read("protected.txt"), ct);
+                // A culprit nobody named is the release job's to find, halving the cut's commits (ReleaseJob.Halving).
+                if (triage is { Kind: RedTriage.None }) return new Ending("Ready — no culprit named: the cut's commits are halved", "Halve");
                 // The move is the Ready event's (WorkerTypes), once the lock is off.
                 return new Ending("Ready", "Ready");
             case "VERDICT: split" when !stalled && !ctx.Texts.IsRed(title) && comment.Trim().Length > 0 && StoryParts.Read(outDir) is { } parts:
@@ -279,7 +281,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RevertRefused, ("why", refused))} {ctx.Texts.Signature}");
             return null;
         }
-        await revert.SendBack(n, opened, triage, dir, ct);
+        await revert.SendBack(n, $"PR #{opened}", triage, dir, ct);
         var head = await Shell.GitOut(ct, dir, "rev-parse", "HEAD");
         await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RevertOpened, ("pr", opened), ("branch", release))} {ctx.Texts.Signature}\n{Markers.Revert(head.Trim())}");
         return new Ending($"complex — its culprits reverted on {release}, PR #{opened}", "Reverted");

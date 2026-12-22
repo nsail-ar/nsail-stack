@@ -272,7 +272,10 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // after the merge sends the story back to Ready, so a Merged story has no such cut). Shipped is
     // read for every product a Release worker names, enabled on this machine or not, as the andon
     // is lit (ReleaseAndon.Read); a candidate only for one this machine cuts.
-    internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct)
+    // A red with no fix merged is a candidate too, the release job's own to act on: one wearing
+    // `halving` (its culprit halved for), and one past the andon's two hours that the harness has not
+    // acted on yet (ReleaseJob.Capped).
+    internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct, DateTimeOffset? at = null)
     {
         var result = new List<ReleaseCandidate>();
         var shipped = new HashSet<int>();
@@ -300,6 +303,21 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             // Merged either way (closed on green, back to Ready on red).
             if (release.Workflow is not null && await repos.Default.RunsSince(wf, merge.At, ct) >= 2) continue;
             result.Add(new ReleaseCandidate(i.Number, wf, merge.Sha));
+        }
+        var now = at ?? DateTimeOffset.UtcNow;
+        foreach (var i in issues.Where(i => i.Stage is not (Stages.Merged or Stages.Released or Stages.Qa or Stages.Closed)))
+        {
+            var release = named.Where(r => r.Enabled && i.Title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", r.Product!))).FirstOrDefault();
+            if (release?.ReleaseKey is not { } wf || flight.ReleaseWorkflows.Contains(wf) || result.Any(c => c.Workflow == wf)) continue;
+            if (i.Has(Labels.Halving))
+            {
+                result.Add(new ReleaseCandidate(i.Number, wf, null, Jobs.ReleaseJob.Halving));
+                continue;
+            }
+            if (i.CreatedAt is not { } lit || now - lit < ReleaseAndon.Cap) continue;
+            var login = await repos.Default.Login(ct);
+            if ((await board.Comments(i.Number, ct)).Any(c => _markers.Says(c, Markers.Capped, login))) continue;
+            result.Add(new ReleaseCandidate(i.Number, wf, null, Jobs.ReleaseJob.Capped));
         }
         return (result, shipped);
     }

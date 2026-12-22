@@ -103,6 +103,10 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:revert:{sha} -->";
     }
 
+    // On the comment that says the andon's two hours ran out (ReleaseJob.Capped): the harness acts on
+    // them once.
+    public const string Capped = "<!-- harness:capped -->";
+
     // A red main's story closed as fixed: a close that broke after its comment does not say it twice.
     public const string RedFixed = "<!-- harness:red-fixed -->";
 

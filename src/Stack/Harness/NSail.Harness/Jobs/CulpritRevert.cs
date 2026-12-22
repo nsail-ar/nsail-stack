@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
-using System.Globalization;
 using NSail.Harness.Lanes;
 
 namespace NSail.Harness.Jobs;
@@ -37,8 +36,9 @@ public sealed class CulpritRevert(JobContext ctx)
     }
 
     // Each culprit's story, read off its commit's subject, opened again in Ready with the tests it
-    // turned red; a culprit whose subject names no story is said on the red story alone.
-    public async Task SendBack(int red, int pr, Triage triage, string dir, CancellationToken ct)
+    // turned red and where it was reverted; a culprit whose subject names no story is said on the red
+    // story alone.
+    public async Task SendBack(int red, string where, Triage triage, string dir, CancellationToken ct)
     {
         foreach (var group in triage.Tests.Where(t => t.Culprit is not null).GroupBy(t => t.Culprit!))
         {
@@ -47,7 +47,7 @@ public sealed class CulpritRevert(JobContext ctx)
             var tests = string.Join(", ", group.Select(t => $"`{t.Test}`"));
             await ctx.Board.Reopen(story, ct);
             await ctx.Board.SetStage(story, Stages.Ready, ct);
-            await ctx.Board.Comment(story, $"{HarnessTexts.Fill(ctx.Texts.CulpritReverted, ("sha", group.Key[..8]), ("tests", tests), ("story", ctx.Names.Ref(red)), ("pr", pr.ToString(CultureInfo.InvariantCulture)))} {ctx.Texts.Signature}");
+            await ctx.Board.Comment(story, $"{HarnessTexts.Fill(ctx.Texts.CulpritReverted, ("sha", group.Key[..8]), ("tests", tests), ("story", ctx.Names.Ref(red)), ("where", where))} {ctx.Texts.Signature}");
         }
     }
 

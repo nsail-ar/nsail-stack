@@ -130,7 +130,14 @@ public sealed class HarnessTexts
     public string RevertMerged { get; set; } = "Merged with no read: PR #{pr} — {title}, the harness's revert of the culprits.";
     public string RevertOpened { get; set; } = "Complex: its culprits are reverted on `{branch}` by PR #{pr}, which lands on its gate's green with no read.";
     public string RevertRefused { get; set; } = "Complex, and its culprits were not reverted: {why}. A builder takes the red.";
-    public string CulpritReverted { get; set; } = "Reverted on the release branch (`{sha}`, PR #{pr}): it turned {tests} red, and each holds a rule this change never dropped — {story} says which. Built again, keeping that rule.";
+    public string CulpritReverted { get; set; } = "Reverted on the release branch (`{sha}`, {where}): it turned {tests} red, and each holds a rule this change never dropped — {story} says which. Built again, keeping that rule.";
+    public string HalvedTo { get; set; } = "Halved: `{sha}` is the first commit of `{branch}` that turns {tests} red.";
+    public string HalvedNone { get; set; } = "Halving found no culprit on `{branch}`: {why}. A builder takes the red.";
+    public string Race { get; set; } = "No commit of `{branch}` turns {tests} red, and run once more they pass: a race. {bug} names it, and the cut goes on.";
+    public string RaceTitle { get; set; } = "bug: {test} fails under load";
+    public string RaceBody { get; set; } = "`{test}` went red in {story} and passes alone on every commit of `{branch}`: it races. It must pass under load — no retry and no longer timeout.";
+    public string CapReverted { get; set; } = "The andon's two hours ran out with no fix merged: the harness reverted {shas} on `{branch}` and cuts on the failed tests' green.";
+    public string CapUnfound { get; set; } = "The andon's two hours ran out with no fix merged, and the harness found no culprit to revert: {why}. A hand takes it.";
     public string TriageRefused { get; set; } = "The analysis's sort of this red's failed tests (`triage.txt`) cannot be acted on: {why}. Each failed test is named once, as `<test> obvious <the sentence of the change that states the new value>`, `<test> complex <the culprit's sha on the release branch>` or `<test> none`. Sent again.";
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit. Sent again.";
 
