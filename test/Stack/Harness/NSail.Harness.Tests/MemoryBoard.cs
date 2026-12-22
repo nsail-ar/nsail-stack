@@ -97,8 +97,14 @@ sealed class MemoryBoard : IBoard
         return Task.FromResult<IReadOnlySet<string>>(Cards[story].Labels.ToHashSet());
     }
 
+    // A provider's refusal thrown by the next AddLabels, once.
+    public Exception? NextAddLabelsThrows { get; set; }
+
     public Task AddLabels(int story, params string[] labels)
     {
+        var refused = NextAddLabelsThrows;
+        NextAddLabelsThrows = null;
+        if (refused is not null) throw refused;
         foreach (var label in labels)
         {
             if (Cards[story].Labels.Add(label))

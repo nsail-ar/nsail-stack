@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.Extensions.Options;
+using NSail.Harness.Api;
 using NSail.Harness.Board;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
@@ -33,7 +34,7 @@ public sealed class HarnessLoop(
     HarnessMetrics metrics,
     Watching.WatchState watches,
     HarnessState state,
-    ILogger<HarnessLoop> log) : BackgroundService
+    ILogger<HarnessLoop> log) : BackgroundService, IHarnessVerbs
 {
     // A job that found nothing to do (a story closed, held, already landed) is not sent again
     // for a while: the next pass would plan it again, and the loop would read the board every
@@ -416,10 +417,15 @@ public sealed class HarnessLoop(
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         var o = options.Value;
+        jobs.Verbs = this;
         metrics.PausedFor(() => { lock (_gate) return _pausedSince is { } at ? (DateTimeOffset.UtcNow - at).TotalSeconds : 0; });
         log.LogInformation("harness on {Machine}, mode {Mode}, limits {Agents} agents / {Builds} builds / {Browsers} browsers, gate {Gate}, work in {Root}",
             o.Machine, o.Mode, o.Agents, o.Builds, o.Browsers, o.Gate ? "on" : "off", o.WorkRoot);
         log.LogInformation("workers: {Workers}", string.Join(", ", _workers.Select(w => w.Name)));
+        if (_workers.Any(w => w.Kind == WorkKind.Analyze) && !ReadDoorReached(o.PublicUrl))
+        {
+            log.LogWarning("Harness:PublicUrl {Url} is not loopback: the read door answers a loopback Host alone, so every analyst's harness tool is refused", o.PublicUrl);
+        }
         string? kept;
         lock (_gate) kept = _paused;
         if (kept is not null) log.LogWarning("paused ({Kind}), kept from before this start; it holds until a resume: {Why}", PauseKind.Hand, kept);
@@ -1046,16 +1052,54 @@ public sealed class HarnessLoop(
         return true;
     }
 
+    // The analyst's MCP server reaches the read door at PublicUrl, and the door answers a loopback Host alone.
+    internal static bool ReadDoorReached(string publicUrl)
+    {
+        return Uri.TryCreate(publicUrl, UriKind.Absolute, out var u) && ControlGate.Loopback(u.Host);
+    }
+
     readonly HashSet<(int Story, string Sha)> _stuckSaid = [];
 
     // A stuck story is said once in the log for each head it sticks at; every pass's plan notes it.
-    void NoteStuck(Plan plan)
+    List<StuckStory> NoteStuck(Plan plan)
     {
-        foreach (var s in Unsaid(_stuckSaid, plan.Stuck))
+        var fresh = Unsaid(_stuckSaid, plan.Stuck);
+        foreach (var s in fresh)
         {
             log.LogWarning("{Note} (head {Sha})", s.Note, s.Sha[..Math.Min(8, s.Sha.Length)]);
         }
+        return fresh;
     }
+
+    // A stuck story waits for nobody: it is stalled for the analyst, where a hand was woken, with the wake
+    // its verbs are counted by (Jobs.Verbs). The wake is said before the label, so a stalled story always
+    // carries its cause, and not said twice when its last lift already has it. The stories the board
+    // refused are returned, to be woken on a later pass.
+    internal static async Task<List<StuckStory>> WakeStuck(IBoard board, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<StuckStory> stuck, HarnessTexts texts, ILogger log, CancellationToken ct)
+    {
+        var unwoken = new List<StuckStory>();
+        foreach (var s in stuck)
+        {
+            try
+            {
+                var since = await board.LastLift(s.Story, Labels.Lifts, ct);
+                if (markers.WakeOf(await board.Comments(s.Story, ct), await login(ct), since) != StuckCause)
+                {
+                    await board.Comment(s.Story, $"{HarnessTexts.Fill(texts.StuckWakes, ("note", s.Note))} {texts.Signature}\n{Markers.Wake(StuckCause)}");
+                }
+                await board.AddLabels(s.Story, Labels.Stalled);
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("#{Story} stuck was not stalled for the analyst: {Error}", s.Story, e.Message);
+                unwoken.Add(s);
+            }
+        }
+        return unwoken;
+    }
+
+    // The cause a story that stands where no worker plans it wakes the analyst with.
+    public const string StuckCause = "stuck";
 
     // The stuck stories not yet said at their head; one no longer stuck is forgotten, so it is said
     // again if it sticks again.
@@ -1237,7 +1281,7 @@ public sealed class HarnessLoop(
                 plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
             }
             NoteAndon(plan.Andon);
-            NoteStuck(plan);
+            var stuck = NoteStuck(plan);
             var stood = NoteStill(plan, started);
             // Past the agent's quota wall only the agents stop: gates, builds and releases go on.
             if (AgentsOffUntil is not null) limits = limits with { Agents = 0 };
@@ -1270,9 +1314,11 @@ public sealed class HarnessLoop(
                 call = PassCall.Chores;
                 await BoardChores.Do(board, ChoresToDo(plan, take), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts.Signature, log, stop);
                 if (stood) await SayStill(plan, snapshot, o, stop);
+                _stuckSaid.ExceptWith((await WakeStuck(board, jobs.Markers, jobs.Repo.Login, stuck, o.Texts, log, stop)).Select(w => (w.Story, w.Sha)));
                 call = PassCall.Start;
                 if (open)
                 {
+                    await StartAsked(startedNow, stop);
                     foreach (var item in take)
                     {
                         if (await Start(item, stop) is { } id) startedNow.Add($"{item} [{id}]");
@@ -1295,6 +1341,64 @@ public sealed class HarnessLoop(
             }
             return Failed(log, metrics, e, call, started) with { Board = seen };
         }
+    }
+
+    // The analysts' reruns and cuts (Jobs.Verbs), started on the passes after their analysis let go of the
+    // story: one still refused past AskedFor is dropped, said in the log.
+    readonly ConcurrentQueue<(WorkItem Item, DateTimeOffset At)> _asked = new();
+
+    internal static readonly TimeSpan AskedFor = TimeSpan.FromHours(1);
+
+    public Task<string?> Rerun(WorkItem item, CancellationToken ct = default)
+    {
+        if (!_workers.Any(w => w.Kind == item.Kind)) return Task.FromResult<string?>($"no worker on {options.Value.Machine} runs {item.Kind}");
+        _asked.Enqueue((item, DateTimeOffset.UtcNow));
+        Wake();
+        return Task.FromResult<string?>(null);
+    }
+
+    public Task<string?> Cut(string product, CancellationToken ct = default)
+    {
+        if (!_workers.Any(w => w.Kind == WorkKind.Release && string.Equals(w.Options.Product, product, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Task.FromResult<string?>($"no worker on {options.Value.Machine} cuts {product}");
+        }
+        _asked.Enqueue((new WorkItem(WorkKind.Release, null, null, "manual", "the analyst's cut", ProductName: product), DateTimeOffset.UtcNow));
+        Wake();
+        return Task.FromResult<string?>(null);
+    }
+
+    // Only this machine's own lock is known to be no job's: another machine's is its sweep's (SweepCutLocks).
+    public async Task<string?> Unlock(string name, CancellationToken ct = default)
+    {
+        var named = await locks.Named(ct);
+        if (!named.TryGetValue(name, out var h)) return $"no lock is named `{name}`";
+        if (h.Machine != options.Value.Machine) return $"`{name}` is held by {h.Machine}, whose own sweep releases it";
+        if (_cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name)) return $"`{name}`'s job still runs";
+        if (!await locks.Release(name, h, ct)) return $"`{name}` changed hands while it was read";
+        log.LogWarning("{Lock}: lock released — the analyst's unlock", name);
+        return null;
+    }
+
+    async Task StartAsked(List<string> started, CancellationToken ct)
+    {
+        var again = new List<(WorkItem, DateTimeOffset)>();
+        while (_asked.TryDequeue(out var asked))
+        {
+            string? id = null;
+            try
+            {
+                id = await Force(asked.Item, ct);
+            }
+            catch (BusinessException e)
+            {
+                log.LogInformation("{Item}: the analyst's ask waits — {Why}", asked.Item, e.Message);
+            }
+            if (id is not null) started.Add($"{asked.Item} [{id}]");
+            else if (DateTimeOffset.UtcNow - asked.At < AskedFor) again.Add(asked);
+            else log.LogWarning("{Item}: the analyst's ask dropped — not started within {Hours} h", asked.Item, AskedFor.TotalHours);
+        }
+        foreach (var a in again) _asked.Enqueue(a);
     }
 
     // A machine the kernel reports saturated starts no new job of any kind, and the plan says why;

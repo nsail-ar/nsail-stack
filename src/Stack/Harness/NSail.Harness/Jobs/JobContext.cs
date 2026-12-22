@@ -62,6 +62,13 @@ public sealed class JobContext(
     // The stories' locks, read where a job asks whether its story is still its own.
     public IStoryLock? Locks { get; init; }
 
+    // The read doors an Analyze seat asks through (Api.ReadDoors): the host's own, so the API's gate
+    // finds the door a job opened.
+    public Api.ReadDoors Doors { get; init; } = new();
+
+    // What runs an analyst's reruns, unlocks and cuts: the loop, once it runs.
+    public IHarnessVerbs? Verbs { get; set; }
+
     readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, byte> _lost = new();
 
     // Whether the item's job lost its lock while it ran (HarnessLoop.KeepLocks): its story or its cut is

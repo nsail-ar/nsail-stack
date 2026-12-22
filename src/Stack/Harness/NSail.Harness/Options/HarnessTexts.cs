@@ -56,6 +56,16 @@ public sealed class HarnessTexts
 
     public string AnalysisDied { get; set; } = "The analysis ended without a verdict on {machine}: it is sent again. A second in a row goes to `stalled` and `ruling`.";
 
+    public string StuckWakes { get; set; } = "{note}: `stalled`, so the analyst reads why it stands and what moves it.";
+    public string VerbRan { get; set; } = "The harness ran the analyst's `{verb}` ({cause}): {what}.";
+    public string VerbRefused { get; set; } = "The harness did not run the analyst's `{verb}`: {why}.";
+    public string VerbRegated { get; set; } = "The analyst read PR #{pr}'s red at `{head}` as no round's: the harness took it back, and the head is gated again";
+    public string VerbSent { get; set; } = "it starts on the harness's next pass";
+    public string VerbUnlocked { get; set; } = "`{lock}` released: no job of it ran";
+    public string VerbRepeated { get; set; } = "The analyst asked `{verb}` ({cause}) again: it ran on {first} UTC already, and a cause that takes the same verb twice in a week is a fix the harness lacks. Filed {story} instead of acting again; this story waits `blocked` on it.";
+    public string VerbRepeatTitle { get; set; } = "harness: `{verb}` taken twice in a week for {cause}";
+    public string VerbRepeatBody { get; set; } = "The analyst of {story} asked the harness for `{verb}` ({cause}) on {first} UTC and again on {second} UTC. A cause that keeps taking the same verb is something the harness does not do by itself: make it, so no analyst has to ask.";
+
     public string AnalysisDiedTwice { get; set; } = "The analysis died twice in a row without a verdict — `stalled` and `ruling`: it is not taken again until a hand looks. The log is in the harness ({machine}).";
 
     public string AnalysisProviderEnded { get; set; } = "The analysis ended on the provider on {machine}: the agent's API {why}. It does not count toward `stalled` nor `ruling`; it is sent again on a later pass.";
@@ -80,7 +90,8 @@ public sealed class HarnessTexts
     public string GateWaits { get; set; } = "red only where `main` is red at `{main}`: not this PR's round. It is gated again once `main` moves.";
     public string GateTimedOut { get; set; } = "passed the {minutes} min";
     public string GateSaturated { get; set; } = "it passed the {minutes} min while the machine was saturated: {reading}";
-    public string GateOutOfTime { get; set; } = "the run {late} with nothing red: {green}. Red by time alone, which no round can fix: it waits for a hand.";
+    public string GateOutOfTime { get; set; } = "the run {late} with nothing red: {green}. Red by time alone, which no round can fix: the analyst reads it.";
+    public string GateOutOfTimeWakes { get; set; } = "PR #{pr} ran out its gate's clock at `{head}` with nothing red, which no round can fix: `stalled`, so the analyst reads why and may have the head gated again.";
     public string GateTestsGreen { get; set; } = "the build and {count} test projects green ({names})";
     public string GateBuildGreen { get; set; } = "the build green, no test project finished";
     public string GateNothingGreen { get; set; } = "the build had not finished";

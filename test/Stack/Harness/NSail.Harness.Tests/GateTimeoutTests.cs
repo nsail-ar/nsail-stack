@@ -93,7 +93,9 @@ public class GateTimeoutTests
             Workers = { ["gate"] = new WorkerOptions { Type = "Verify", Minutes = 45 } },
         };
         var repo = new PrThread();
-        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace>(), new NoAgent(), options, [],
+        var board = new MemoryBoard();
+        board.Add(5, stage: "Review");
+        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace>(), new NoAgent(), options, [],
             NullLoggerFactory.Instance, new BuildLeases(1))
         {
             Pressure = new FixedPressure(reading),
