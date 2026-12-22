@@ -15,7 +15,7 @@ the files it leaves.
 | `NSail.Harness` | the core: planner, loop, jobs, the API's handlers, and the seams every outside system plugs into — `IBoard`, `IRepository`, `IStoryLock`, `IAgent`, `ILaneEnvironment`, `ILogSource` |
 | `NSail.Harness.GitHub` | the `GitHub` provider: a board (issues, each in a column of a project), the code host and the story lock (`AddGitHub`) |
 | `NSail.Harness.Claude` | Claude Code as the seats' agent (`AddClaude`) |
-| `NSail.Harness.OpenObserve` | OpenObserve as the `OpenObserve` log source a Watch worker reads (`AddOpenObserve`; `OpenObserve:Endpoint`, `Organization`, `Stream`, and a reader's `Username`/`Password`, each also as a `...File`; each search takes its client from the client factory, so its pooled connections are recycled with the factory's handler; a search unanswered within its client's timeout or cut off is sent once more, and a second such failure throws `ProviderTimeoutException` or `ProviderTransportException`; an answer, any status, is not sent again) |
+| `NSail.Harness.OpenObserve` | OpenObserve as the `OpenObserve` log source a Watch worker reads (`AddOpenObserve`; `OpenObserve:Endpoint`, `Organization`, `Stream`, and a reader's `Username`/`Password`, each also as a `...File`; also the read door's telemetry, over the streams `Readable` (whole) and `Production` (error lines' fingerprint) list; each search takes its client from the client factory, so its pooled connections are recycled with the factory's handler; a search unanswered within its client's timeout or cut off is sent once more, and a second such failure throws `ProviderTimeoutException` or `ProviderTransportException`; an answer, any status, is not sent again) |
 | `NSail.Harness.Hosting` | what every host is, added to a plain `WebApplication`: `builder.AddHarness()` and `app.MapHarness()` (service or daemon, machine-local settings, the log file, the API and its reference, the status page) and the build-turn shim |
 
 - **The order** is the workers' (`Workers/WorkerPlanner.cs`, one pure function) with its tests over
@@ -80,7 +80,9 @@ the files it leaves.
     comment carries `harness:gate:saturated:<sha>`, which is no verdict); a unit test that runs past the hang cut (`DotNetBuilder.HangMinutes`, under the Verify `Minutes`) fails
     the run naming it (blame, no dump), so a hung or starved test is a red, not the clock spent; any other run that passed its `Minutes` with
     nothing failed is red by time alone: its verdict names what was green (the build, each test project that passed)
-    and fires the Verify event `OutOfTime`, whose default adds `hand` instead of sending a round no builder can do; a malformed project or a
+    and fires the Verify event `OutOfTime`, whose default labels the story `stalled` and moves it to Analyze instead of sending a round no builder
+    can do, its wake said on the story (`HarnessTexts.GateOutOfTimeWakes`, `harness:wake:gate-out-of-time`), so the analyst reads it and may
+    have the head gated again (`VERDICT: acted`, below); a malformed project or a
     missing solution in the PR is its red), and a
     Release's `Suite` (a test project, `{Product}` its name) runs there — no script; so does a Release with `Integration`, whose suite is every integration test project and takes a build turn and no browser's. A whole run of either leaves the gates its record (`SuiteRecord`, `suites/<repository>/<worker>.json` under the work root): its red tests, and for a suite that writes one, its map — the suite is given a file in `HARNESS_SUITE_MAP` and writes `{ "classes": { "<class>": { "seconds": n, "projects": ["<project file name>"] } } }`, each test class, the seconds it took and the projects whose pages it opened; a run that wrote none keeps the last map. Another repository
     says its `Pin` when the default one builds against a version of it (a file, a pattern, the ref):
@@ -170,6 +172,21 @@ the files it leaves.
     walkable, ends it with `VERDICT: unwalkable` and says in `comment.md` what is missing: the story takes
     `unwalkable` where it stands (the `Unwalkable` event) and waits for a hand, as a walk that found the same
     does. Never on a release red.
+  - An analyst of a `stalled` story unsticks it by verbs the harness runs (`Jobs/Verbs.cs`), with `VERDICT: acted`
+    and, one per line under it, verbs of a closed list: `regate` (the red at the head of the story's open PR, in any
+    repository the harness gates (`RepositorySet.Gates`), is taken back, `harness:gate:lapsed:<sha>` with a pending status, and the story goes to Review to be gated again),
+    `rerun gate|review|dev|qa` (the story's job of that kind, a gate or review on that PR, started on the passes after the analysis lets go of the
+    story, for at most `HarnessLoop.AskedFor`), `unlock <lock>` (a named lock of this machine no job of it holds; another
+    machine's is its own sweep's) and `cut <product>` (that product's cut, on this machine's Release worker of it);
+    `comment.md` says what it read. A line off the list is left out, said in the log; an `acted` with none of the list,
+    on a story not stalled, or with every verb refused counts as an analysis with no verdict. Each verb run is said on
+    the story with `harness:verb:<verb>:<cause>`, the cause being the newest wake since a hand last lifted a hold
+    (`harness:wake:<cause>`, also in the seat's `cause.txt`), else `stalled`; a refused one is said with no marker, so it
+    counts for nothing. A cause takes a verb once in `Verb.Window` (a week): asked again, the harness runs none of the
+    verdict's verbs and files a story about itself in Analyze, born with `HarnessLabels` (`area:stack` in NSail's configuration),
+    naming both asks (`harness:verb-filed:<verb>:<cause>`, once in the window); the story waits `blocked` on it (the
+    `Repeated` event) and the analysis ends `Acted` otherwise, which lifts `stalled`. Anything else the line needs —
+    code, infrastructure, a provider's write — is a story or a PR through the gate, never the seat's.
   - `Workers` (by name, ordered by `Priority`): everything the harness takes.
     Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, Standup, Packages, UpdateBoard) whose defaults
     (`Workers/WorkerTypes.cs`: filter, events, what each event does on the board, minutes) it changes only
@@ -331,7 +348,10 @@ the files it leaves.
     and the pass logs it, read again right before: one another machine already took off is neither removed nor logged.
     A story In-Progress or in Review whose open PR stands red or in conflict, with no hold, no lock and no job on any
     harness, that no configured worker takes and nothing touched past `PlannerOptions.StaleLock`, waits for nobody:
-    every pass's plan notes name it and its PR as stuck (`Plan.Stuck`), and the log says it once per story and head.
+    every pass's plan notes name it and its PR as stuck (`Plan.Stuck`), and the log says it once per story and head;
+    a live harness then labels it `stalled` for the analyst, said on the story with its wake (`HarnessTexts.StuckWakes`,
+    `harness:wake:stuck`), so the analyst's verbs are counted by it. The wake is said before the label and not twice
+    since the story's last lift; one the board refuses is tried again on a later pass.
     One a worker whose `When` does not hold this pass would take waits for it, and is not stuck. A head red only where
     main's own CI is red, and a red main's story whose merged fix waits for main's gate, keep their own notes instead.
     A round of a PR starts only while the PR's head is still the one the pass planned it on, read once the
@@ -753,7 +773,22 @@ otherwise; a child never inherits it (see above), but a variable
 exported to the harness process stays in that process's initial environment, which a PR's code
 running as the same user can read (`/proc/<pid>/environ`). `GH_TOKEN` is a workstation convenience;
 a deployment passes `GitHub:TokenFile`. A step's `GH_TOKEN` in `Variables` is a switch, not a value: it always
-gets the harness's token. Machine-local settings go in `appsettings.Local.json` beside the binary (ignored); it
+gets the harness's token. The read door (`Api/ReadDoors.cs`, `Api/ReadHandler.cs`) is how an Analyze seat reads
+what a hand reads to unstick the line, with no token of its own: each analysis opens a door for its job, and its
+seat's run names one MCP server, `harness` (the `harness-read` shim beside `dotnet`, run under `Harness:Bash`),
+whose one credential is that door's random token (`HARNESS_READ_TOKEN`, with `HARNESS_URL`, `PublicUrl`, which
+must then be loopback: a start that has an Analyze worker and a `PublicUrl` that is not loopback says so in its log); the door shuts when the seat ends. Its routes (`/api/harness/read/*`, `[HarnessAccess(Read)]`)
+answer that token alone, from a loopback address to a loopback `Host` — not the control token, not the lease token
+every lane holds, not a proxy's name — and write each call, and each refusal, in the job's log (`[read HH:mm:ss] …`).
+The tools: `status` (the harness status); `job_log` (a job of this machine by id, or a story's newest, 200 lines
+a page from the end, with the story's job ids); `telemetry` (the host's `ITelemetry`, OpenObserve's
+`OpenObserve:Readable` streams whole and its `Production` streams only for their error lines' fingerprint, with
+no filter there; a filter is one condition, never a statement, and an unlisted stream is refused, its refusal naming both lists); `cloudflare`
+(`Reading/CloudflareReader.cs`: `GET` alone, on its fixed list — zones and DNS records, Access apps and
+policies, tunnels, Workers scripts with their deployments and tails —, with the harness's read-only token, the
+systemd credential `Harness:Cloudflare:Credential` names, `cloudflare-harness-read` by default, read under
+`CREDENTIALS_DIRECTORY`, else `TokenFile`: never a variable, so no lane or seat inherits it); `runs` (a story's
+PRs, open and merged, each head's CI and, red, what failed with its log's tail). Machine-local settings go in `appsettings.Local.json` beside the binary (ignored); it
 is read last, so it outranks the command line.
 
 The API is the Sdk's messages, under `/api/harness/` — browsable at `/scalar`, described at

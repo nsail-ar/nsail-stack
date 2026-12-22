@@ -79,9 +79,11 @@ public static class WorkerTypes
         // Elsewhere: its parts in other repositories are filed first and it waits for them blocked; it ends a stall too, so the
         // story returns from its blockers to the round on its PR.
         // Closed: a `telemetry` story whose error did not recur, closed as completed — the watch files it again.
+        // Acted: a stalled story's verbs ran (Jobs.Verbs), which end the stall. Repeated: a cause took the same
+        // verb a second time in a week, so the harness filed a story about itself and this one waits on it.
         ["Analyze"] = new("Analyze", WorkKind.Analyze, true, true,
             new FilterOptions { Status = Stages.Analyze, SubIssues = "0", Pr = "none", Labels = Holds },
-            [.. WorkerType.BaseEvents, "Ready", "Ruling", "Unwalkable", "Done", "Closed", "Split", "Elsewhere"],
+            [.. WorkerType.BaseEvents, "Ready", "Ruling", "Unwalkable", "Done", "Closed", "Split", "Elsewhere", "Acted", "Repeated"],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 ["Ready"] = [MoveTo(Stages.Ready), Remove(Labels.Stalled)],
@@ -91,6 +93,8 @@ public static class WorkerTypes
                 ["Closed"] = [MoveTo(Stages.Closed), Remove(Labels.Stalled), Close()],
                 ["Split"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
                 ["Elsewhere"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
+                ["Acted"] = [Remove(Labels.Stalled)],
+                ["Repeated"] = [Add(Labels.Blocked), Remove(Labels.Stalled)],
             }, Minutes: 45),
         // Started: a builder took it. Opened, Pushed: to Review, where the gate decides what follows. Answered:
         // the builder answered its review's findings in words, with nothing to push: to Review, where the
@@ -141,14 +145,15 @@ public static class WorkerTypes
             }, Minutes: 60),
         // Verify a PR (Target pr) runs over stories; Verify main (Target main) on its own: see Kind.
         // OutOfTime: a PR's head red by time alone (the clock ran out with nothing failed, past the one
-        // retry a saturated machine earns); no builder can make the machine faster, so it waits for a hand.
+        // retry a saturated machine earns); no builder can make the machine faster, so the analyst reads it
+        // (`stalled`), and may have the head gated again (Jobs.Verbs).
         // Stalled: red again at the one more gate a round's words bought (DevJob.Rerun), for the analyst and a hand.
         ["Verify"] = new("Verify", WorkKind.Gate, true, false,
             new FilterOptions { Status = PrStages, Pr = "open", Checks = "ungated", Labels = Holds },
             [.. WorkerType.BaseEvents, Jobs.GateJob.OutOfTimeEvent, Jobs.GateJob.StalledEvent],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
-                [Jobs.GateJob.OutOfTimeEvent] = [Add(Labels.Hand)],
+                [Jobs.GateJob.OutOfTimeEvent] = [Add(Labels.Stalled), MoveTo(Stages.Analyze)],
                 [Jobs.GateJob.StalledEvent] = [MoveTo(Stages.Analyze)],
             }, Minutes: 45),
         // One story walked in a browser on the test tenant, the one its release went live on; its

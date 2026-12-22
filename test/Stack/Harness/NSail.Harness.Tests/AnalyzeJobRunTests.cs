@@ -18,6 +18,19 @@ public class AnalyzeJobRunTests : IDisposable
 
     string Remote => Path.Combine(_root, "remote.git");
 
+    JobContext? _ctx;
+
+    // Set on the options of every run: a Cloudflare token this machine holds.
+    string? _cloudflareToken;
+
+    // The repository and the loop's verbs a run uses, when a test gives them.
+    DevJobRunTests.FileRepository? _repo;
+    Verbs? _verbs;
+
+    // The routed repository (area:framework) a run also holds, and whether the harness gates its PRs.
+    DevJobRunTests.FileRepository? _routed;
+    bool _routedGated;
+
     public void Dispose()
     {
         if (!Directory.Exists(_root)) return;
@@ -35,6 +48,11 @@ public class AnalyzeJobRunTests : IDisposable
     {
         public string Prompt { get; private set; } = "";
 
+        public AgentRun? Ran { get; private set; }
+
+        // The MCP configuration the run named, read while the seat runs.
+        public string Mcp { get; private set; } = "";
+
         // The parts of a split, in order: each one's files by name.
         public List<Dictionary<string, string>> Parts { get; } = [];
 
@@ -46,6 +64,8 @@ public class AnalyzeJobRunTests : IDisposable
         public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
         {
             Prompt = run.Prompt;
+            Ran = run;
+            if (run.Mcp is not null) Mcp = await File.ReadAllTextAsync(run.Mcp, ct);
             var dir = Path.Combine(run.WorkDir, ".analysis");
             Reading?.Invoke(dir);
             if (verdict is null) return ended ?? new AgentResult(1, false, null, false, null);
@@ -112,13 +132,55 @@ public class AnalyzeJobRunTests : IDisposable
             ProtectedPaths = [".github/workflows/**", "scripts/ci/*.sh"],
             Seats = { ["timo"] = new AgentOptions { Signature = "— Timo", Model = "m", Prompt = "analyze __ISSUE__; the screen holds __PROTECTED__" } },
             Workers = { ["analyze"] = new WorkerOptions { Type = "Analyze", Seat = "timo" } },
+            HarnessLabels = ["area:stack"],
         };
-        var repo = new DevJobRunTests.FileRepository(Remote);
+        if (_cloudflareToken is not null)
+        {
+            var file = Path.Combine(_root, "cloudflare-token");
+            await File.WriteAllTextAsync(file, _cloudflareToken);
+            options.Cloudflare.TokenFile = file;
+        }
+        var repo = _repo ?? new DevJobRunTests.FileRepository(Remote);
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Timo", "timo@example.com");
-        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
-            seat, options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
+        options.Repositories[1].Gated = _routedGated;
+        IReadOnlyList<(IRepository, RepositoryOptions)> repos = _routed is null ? [(repo, options.Repositories[0])] : [(repo, options.Repositories[0]), (_routed, options.Repositories[1])];
+        var ctx = new JobContext(board, new RepositorySet(repos), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+            seat, options, [], new DevJobRunTests.Lines(), new BuildLeases(1)) { Verbs = _verbs };
+        _ctx = ctx;
         var job = new AnalyzeJob(new WorkItem(WorkKind.Analyze, 1, null, "rest", "rest", Worker: "analyze"), ctx, new JobHistory(Path.Combine(_root, "history")));
         return (board, await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None));
+    }
+
+    // The seat reads through the read door: its run names the door's MCP server, whose one credential is
+    // the job's own token, shut once the seat ends; the Cloudflare token stays the harness's.
+    sealed record ReadDoorOpen(int? Story);
+
+    [Fact]
+    public async Task TheSeatAsksThroughTheReadDoorAndHoldsNoProvidersToken()
+    {
+        _cloudflareToken = "cf-read-secret";
+        var seat = new Analyst(null);
+        ReadDoorOpen? whileSeated = null;
+        seat.Reading = _ =>
+        {
+            using var named = System.Text.Json.JsonDocument.Parse(seat.Mcp);
+            var token = named.RootElement.GetProperty("mcpServers").GetProperty("harness").GetProperty("env").GetProperty("HARNESS_READ_TOKEN").GetString();
+            whileSeated = new ReadDoorOpen(_ctx!.Doors.Find(token)?.Story);
+        };
+
+        await Analyze(seat);
+
+        Assert.Equal(1, whileSeated!.Story);
+        var run = seat.Ran!;
+        Assert.Contains("mcp__harness__*", run.Tools!);
+        using var mcp = System.Text.Json.JsonDocument.Parse(seat.Mcp);
+        var server = mcp.RootElement.GetProperty("mcpServers").GetProperty("harness");
+        Assert.EndsWith("harness-read", server.GetProperty("args")[0].GetString(), StringComparison.Ordinal);
+        var env = server.GetProperty("env").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString());
+        Assert.Equal(["HARNESS_READ_TOKEN", "HARNESS_URL"], env.Keys.Order());
+        Assert.Null(_ctx!.Doors.Find(env["HARNESS_READ_TOKEN"]));
+        Assert.DoesNotContain(run.Env, e => e.Value.Contains("cf-read-secret", StringComparison.Ordinal) || e.Key.Contains("CLOUDFLARE", StringComparison.OrdinalIgnoreCase) || e.Key.Contains("OPENOBSERVE", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain("cf-read-secret", seat.Mcp, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -676,5 +738,252 @@ public class AnalyzeJobRunTests : IDisposable
         await Analyze(next);
 
         Assert.False(found);
+    }
+
+    // A stalled story's analyst acts by verbs the harness runs, each once per cause: the PR's thread as
+    // the gate left it, its head fixed.
+    const string RedHead = "abc1234def";
+
+    sealed class GatedRepo(string name = "acme/app") : DevJobRunTests.FileRepository("")
+    {
+        public override string Name => name;
+
+        public List<(string Sha, string State)> Statuses { get; } = [];
+
+        public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<PrNote>>([.. Said.Where(s => s.Pr == pr).Select(s => new PrNote(DateTimeOffset.UtcNow, s.Body, "harness"))]);
+        }
+
+        public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
+        {
+            return Task.FromResult(new PullRequest(number, "a PR", true, "story/nsail-1", RedHead, false));
+        }
+
+        public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
+        {
+            Statuses.Add((sha, state));
+            return Task.CompletedTask;
+        }
+    }
+
+    sealed class Verbs : IHarnessVerbs
+    {
+        public List<string> Asked { get; } = [];
+
+        public List<WorkItem> Reruns { get; } = [];
+
+        public Task<string?> Rerun(WorkItem item, CancellationToken ct = default)
+        {
+            Reruns.Add(item);
+            Asked.Add($"{item.Kind} #{item.Story} PR {item.Pr}");
+            return Task.FromResult<string?>(null);
+        }
+
+        public Task<string?> Unlock(string name, CancellationToken ct = default)
+        {
+            Asked.Add($"unlock {name}");
+            return Task.FromResult<string?>(name == "release-web" ? null : $"no lock is named `{name}`");
+        }
+
+        public Task<string?> Cut(string product, CancellationToken ct = default)
+        {
+            Asked.Add($"cut {product}");
+            return Task.FromResult<string?>(null);
+        }
+    }
+
+    // The PR red by time alone at its gate, and the wake the gate said on the story.
+    GatedRepo RedByTime()
+    {
+        var repo = new GatedRepo();
+        repo.Open.Add(new PrRef(10, "a PR", "story/nsail-1", null, "acme/app"));
+        repo.Said.Add((10, $"red\n{Markers.Gate(false, RedHead)}"));
+        _repo = repo;
+        return repo;
+    }
+
+    static void Woken(MemoryBoard board)
+    {
+        board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"Out of time.\n{Markers.Wake(GateJob.OutOfTimeCause)}", "harness"));
+    }
+
+    [Fact]
+    public async Task AGateOutOfTimesAnalystRegatesAndTheHarnessTakesTheRedBackOnce()
+    {
+        var repo = RedByTime();
+
+        var (board, outcome) = await Run(new Analyst(null, "acted\nregate"), "a story", Woken, Labels.Stalled);
+
+        Assert.Equal("Acted", outcome.Event);
+        Assert.False(outcome.Failed);
+        Assert.Null(Markers.VerdictAt(repo.Said.Select(s => s.Body), RedHead));
+        Assert.Equal([(RedHead, "pending")], repo.Statuses);
+        var story = board.Cards[1];
+        Assert.Equal(Stages.Review, story.Stage);
+        Assert.StartsWith("Claim, Done, Readers.", story.Comments[1].Body);
+        Assert.Contains(Markers.Verb(Verb.Regate, GateJob.OutOfTimeCause), story.Comments[^1].Body);
+        Assert.Contains(JobEvents.Actions(WorkerTypes.All["Analyze"].Defaults, outcome), a => a.Action.RemoveLabel == Labels.Stalled);
+    }
+
+    [Fact]
+    public async Task ASecondRegateForTheSameCauseWithinAWeekFilesAStoryInsteadOfActing()
+    {
+        var repo = RedByTime();
+
+        var (board, outcome) = await Run(new Analyst(null, "acted\nregate"), "a story", b =>
+        {
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-2), $"Regated.\n{Markers.Verb(Verb.Regate, GateJob.OutOfTimeCause)}", "harness"));
+            Woken(b);
+        }, Labels.Stalled);
+
+        Assert.Equal("Repeated", outcome.Event);
+        Assert.Equal(CiState.Red, Markers.VerdictAt(repo.Said.Select(s => s.Body), RedHead));
+        Assert.Empty(repo.Statuses);
+        var filed = board.Cards[100];
+        Assert.Contains("`regate`", filed.Title, StringComparison.Ordinal);
+        Assert.Contains(GateJob.OutOfTimeCause, filed.Title, StringComparison.Ordinal);
+        Assert.Contains("#1", filed.Body, StringComparison.Ordinal);
+        Assert.Equal(new HashSet<string> { "area:stack" }, filed.Labels);
+        Assert.Equal(Stages.Analyze, filed.Stage);
+        var story = board.Cards[1];
+        Assert.Equal([100], story.Blockers);
+        Assert.Contains(Markers.VerbFiled(Verb.Regate, GateJob.OutOfTimeCause), story.Comments[^1].Body);
+        var actions = JobEvents.Actions(WorkerTypes.All["Analyze"].Defaults, outcome);
+        Assert.Contains(actions, a => a.Action.AddLabel == Labels.Blocked);
+    }
+
+    [Fact]
+    public async Task ARepeatAlreadyFiledFilesNothingMoreAndARegateOlderThanAWeekRunsAgain()
+    {
+        RedByTime();
+        var (again, repeated) = await Run(new Analyst(null, "acted\nregate"), "a story", b =>
+        {
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-3), $"Regated.\n{Markers.Verb(Verb.Regate, GateJob.OutOfTimeCause)}", "harness"));
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-1), $"Filed.\n{Markers.VerbFiled(Verb.Regate, GateJob.OutOfTimeCause)}", "harness"));
+            Woken(b);
+        }, Labels.Stalled);
+
+        Assert.Equal("Repeated", repeated.Event);
+        Assert.DoesNotContain(100, again.Cards.Keys);
+
+        var repo = RedByTime();
+        var (_, acted) = await Run(new Analyst(null, "acted\nregate"), "a story", b =>
+        {
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-8), $"Regated.\n{Markers.Verb(Verb.Regate, GateJob.OutOfTimeCause)}", "harness"));
+            Woken(b);
+        }, Labels.Stalled);
+
+        Assert.Equal("Acted", acted.Event);
+        Assert.Null(Markers.VerdictAt(repo.Said.Select(s => s.Body), RedHead));
+    }
+
+    [Fact]
+    public async Task RerunsUnlocksAndCutsAreTheLoopsAndARefusedOneIsSaidWithNoMarker()
+    {
+        RedByTime();
+        _verbs = new Verbs();
+
+        var (board, outcome) = await Run(new Analyst(null, "acted\nrerun gate\nunlock release-api\ncut web\nkubectl delete pod x"), "a story", Labels.Stalled);
+
+        Assert.Equal("Acted", outcome.Event);
+        Assert.Equal(["Gate #1 PR 10", "unlock release-api", "cut web"], _verbs.Asked);
+        var said = board.Cards[1].Comments.Select(c => c.Body).ToList();
+        Assert.Contains(said, b => b.Contains(Markers.Verb("rerun-gate", Verb.Stalled), StringComparison.Ordinal));
+        Assert.Contains(said, b => b.Contains(Markers.Verb("cut-web", Verb.Stalled), StringComparison.Ordinal));
+        Assert.Contains(said, b => b.Contains("no lock is named `release-api`", StringComparison.Ordinal) && !b.Contains("harness:verb", StringComparison.Ordinal));
+        Assert.DoesNotContain(said, b => b.Contains("kubectl", StringComparison.Ordinal));
+    }
+
+    // A story built in a routed repository the harness gates: its verbs act on the PR there.
+    [Fact]
+    public async Task AVerbActsOnTheStorysPrInARoutedRepositoryTheHarnessGates()
+    {
+        var routed = new GatedRepo("acme/framework");
+        routed.Open.Add(new PrRef(20, "a PR", "story/nsail-1", null, "acme/framework"));
+        routed.Said.Add((20, $"red\n{Markers.Gate(false, RedHead)}"));
+        _routed = routed;
+        _routedGated = true;
+        _verbs = new Verbs();
+
+        var (_, outcome) = await Run(new Analyst(null, "acted\nregate\nrerun gate"), "a story", Woken, Labels.Stalled);
+
+        Assert.Equal("Acted", outcome.Event);
+        Assert.Null(Markers.VerdictAt(routed.Said.Select(s => s.Body), RedHead));
+        Assert.Equal([(RedHead, "pending")], routed.Statuses);
+        var rerun = Assert.Single(_verbs.Reruns);
+        Assert.Equal((WorkKind.Gate, 20, "acme/framework"), (rerun.Kind, rerun.Pr, rerun.PrRepo));
+    }
+
+    [Fact]
+    public async Task AVerbFindsNoPrInARoutedRepositoryTheHarnessDoesNotGate()
+    {
+        var routed = new GatedRepo("acme/framework");
+        routed.Open.Add(new PrRef(20, "a PR", "story/nsail-1", null, "acme/framework"));
+        routed.Said.Add((20, $"red\n{Markers.Gate(false, RedHead)}"));
+        _routed = routed;
+
+        var (board, outcome) = await Run(new Analyst(null, "acted\nregate"), "a story", Woken, Labels.Stalled);
+
+        Assert.True(outcome.Failed);
+        Assert.Empty(routed.Statuses);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("the story has no PR open", StringComparison.Ordinal));
+    }
+
+    // A verdict that asks a cause for a verb again runs none of its verbs: the story waits blocked on the
+    // filed one, so a verb run beside it would act on a story nothing moves.
+    [Fact]
+    public async Task AVerdictWithARepeatedVerbRunsNoneOfItsVerbs()
+    {
+        var repo = RedByTime();
+        _verbs = new Verbs();
+
+        var (board, outcome) = await Run(new Analyst(null, "acted\nrerun review\nregate"), "a story", b =>
+        {
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-2), $"Regated.\n{Markers.Verb(Verb.Regate, GateJob.OutOfTimeCause)}", "harness"));
+            Woken(b);
+        }, Labels.Stalled);
+
+        Assert.Equal("Repeated", outcome.Event);
+        Assert.Empty(_verbs.Asked);
+        Assert.Empty(repo.Statuses);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.Verb("rerun-review", GateJob.OutOfTimeCause), StringComparison.Ordinal));
+        Assert.Equal(Stages.Analyze, board.Cards[1].Stage);
+    }
+
+    [Theory]
+    [InlineData("acted\npush origin main")]
+    [InlineData("acted")]
+    public async Task AnActWithNoVerbOfTheListIsNoVerdict(string verdict)
+    {
+        var repo = RedByTime();
+
+        var (board, outcome) = await Run(new Analyst(null, verdict), "a story", Woken, Labels.Stalled);
+
+        Assert.True(outcome.Failed);
+        Assert.Null(outcome.Event);
+        Assert.Superset(new HashSet<string> { Labels.Stalled, Labels.Ruling }, board.Cards[1].Labels);
+        Assert.Single(repo.Said);
+    }
+
+    [Fact]
+    public async Task AStoryNotStalledTakesNoVerb()
+    {
+        var repo = RedByTime();
+
+        var (_, outcome) = await Run(new Analyst(null, "acted\nregate"), "a story");
+
+        Assert.True(outcome.Failed);
+        Assert.Equal(CiState.Red, Markers.VerdictAt(repo.Said.Select(s => s.Body), RedHead));
+    }
+
+    [Fact]
+    public void OnlyTheListsVerbsAreRead()
+    {
+        var (verbs, unknown) = Verb.Read("VERDICT: acted\nregate\nrerun qa\n  unlock release-web \ncut Web\nregate\nrerun deploy\nregate now\ncut\ncurl -X DELETE https://api\n");
+
+        Assert.Equal(["regate", "rerun qa", "unlock release-web", "cut Web"], verbs.Select(v => v.ToString()));
+        Assert.Equal(["regate", "rerun-qa", "unlock-release-web", "cut-web"], verbs.Select(v => v.Key));
+        Assert.Equal(["rerun deploy", "regate now", "cut", "curl -X DELETE https://api"], unknown);
     }
 }

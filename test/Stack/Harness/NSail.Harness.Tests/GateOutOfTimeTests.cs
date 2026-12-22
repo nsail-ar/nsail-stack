@@ -9,7 +9,7 @@ using NSail.Harness.Workers;
 namespace NSail.Harness.Tests;
 
 // A gate whose clock ran out with nothing failed is red by time alone: it says what was green and
-// calls a hand instead of a round. A saturated machine earns the head one retry first (GateTimeoutTests).
+// stalls its story for the analyst instead of a round. A saturated machine earns the head one retry first (GateTimeoutTests).
 public class GateOutOfTimeTests
 {
     const string Sha = "abc1234def";
@@ -37,7 +37,7 @@ public class GateOutOfTimeTests
         }
     }
 
-    static (GateJob Job, Repo Repo) Arrange(PressureReading? reading = null)
+    static (GateJob Job, Repo Repo, MemoryBoard Board) Arrange(PressureReading? reading = null)
     {
         var options = new HarnessOptions
         {
@@ -45,12 +45,14 @@ public class GateOutOfTimeTests
             Workers = { ["verify-pr"] = new WorkerOptions { Type = "Verify", Minutes = 45 } },
         };
         var repo = new Repo();
-        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace>(),
+        var board = new MemoryBoard();
+        board.Add(1, stage: "Review");
+        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace>(),
             new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
         {
             Pressure = new FixedPressure(reading),
         };
-        return (new GateJob(new WorkItem(WorkKind.Gate, 1, 10, "gate", "no gate at this head", Worker: "verify-pr"), ctx), repo);
+        return (new GateJob(new WorkItem(WorkKind.Gate, 1, 10, "gate", "no gate at this head", Worker: "verify-pr"), ctx), repo, board);
     }
 
     static Task<JobOutcome> Judge(GateJob job, string output, bool timedOut = true)
@@ -59,9 +61,9 @@ public class GateOutOfTimeTests
     }
 
     [Fact]
-    public async Task ARunOutOfTimeWithNothingFailedIsRedByTimeSaysWhatWasGreenAndCallsAHand()
+    public async Task ARunOutOfTimeWithNothingFailedIsRedByTimeSaysWhatWasGreenAndWakesTheAnalyst()
     {
-        var (job, repo) = Arrange();
+        var (job, repo, board) = Arrange();
 
         var outcome = await Judge(job, Cut);
 
@@ -76,13 +78,18 @@ public class GateOutOfTimeTests
         Assert.Equal("red — passed the 45 min", outcome.Summary);
         Assert.Equal(GateJob.OutOfTimeEvent, outcome.Event);
         var actions = JobEvents.Actions(WorkerTypes.All["Verify"].Defaults, outcome);
-        Assert.Contains(actions, a => a.Action.AddLabel == Labels.Hand);
+        Assert.Contains(actions, a => a.Action.AddLabel == Labels.Stalled);
+        Assert.Contains(actions, a => a.Action.MoveTo == Stages.Analyze);
+        Assert.DoesNotContain(actions, a => a.Action.AddLabel == Labels.Hand);
+        var wake = Assert.Single(board.Cards[1].Comments);
+        Assert.Contains(Markers.Wake(GateJob.OutOfTimeCause), wake.Body, StringComparison.Ordinal);
+        Assert.Equal(GateJob.OutOfTimeCause, new Markers("reviewer").WakeOf(board.Cards[1].Comments, wake.Author));
     }
 
     [Fact]
-    public async Task ASaturatedMachineEarnsOneRetryAndTheSecondRunOutOfTimeCallsAHand()
+    public async Task ASaturatedMachineEarnsOneRetryAndTheSecondRunOutOfTimeWakesTheAnalyst()
     {
-        var (job, repo) = Arrange(new PressureReading(23.4, 12));
+        var (job, repo, _) = Arrange(new PressureReading(23.4, 12));
 
         await Assert.ThrowsAsync<GateJob.MachineSaturated>(() => Judge(job, Cut));
         var outcome = await Judge(job, Cut);
@@ -94,7 +101,7 @@ public class GateOutOfTimeTests
     [Fact]
     public async Task ARunOutOfTimeWithAFailedTestIsRedAsAnyRed()
     {
-        var (job, repo) = Arrange();
+        var (job, repo, board) = Arrange();
 
         var outcome = await Judge(job, Cut + "  Failed NSail.C.Tests.T.One [12 ms]\n");
 
@@ -102,6 +109,7 @@ public class GateOutOfTimeTests
         Assert.Contains("build or tests red", repo.Said[^1].Body, StringComparison.Ordinal);
         Assert.Null(outcome.Event);
         Assert.True(outcome.Failed);
+        Assert.Empty(board.Cards[1].Comments);
     }
 
     [Fact]
@@ -116,10 +124,11 @@ public class GateOutOfTimeTests
     }
 
     [Fact]
-    public void AHeadRedByTimeWaitsForTheHandItCalled()
+    public void AHeadRedByTimeGoesToTheAnalystAndNoRound()
     {
-        var plan = SampleWorkers.Plan(new Fixture().Story(1, "In-Progress", Labels.Hand).Pr(1, 10, CiState.Pending, gate: CiState.Red).Build(), new PlannerOptions(Gate: true));
+        var plan = SampleWorkers.Plan(new Fixture().Story(1, "Analyze", Labels.Stalled).Pr(1, 10, CiState.Pending, gate: CiState.Red).Build(), new PlannerOptions(Gate: true));
 
-        Assert.Empty(plan.Items);
+        var item = Assert.Single(plan.Items);
+        Assert.Equal((WorkKind.Analyze, 1), (item.Kind, item.Story));
     }
 }

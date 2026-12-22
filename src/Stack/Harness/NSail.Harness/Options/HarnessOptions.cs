@@ -40,6 +40,9 @@ public sealed class HarnessOptions
     // The token a Packages worker prunes with (ContainerPackagesOptions).
     public ContainerPackagesOptions Packages { get; set; } = new();
 
+    // The read-only Cloudflare token the read door's `cloudflare` calls go out with (CloudflareOptions).
+    public CloudflareOptions Cloudflare { get; set; } = new();
+
     // The relay the harness sends its own mail through: a Standup worker's (MailOptions).
     public MailOptions Mail { get; set; } = new();
 
@@ -120,6 +123,10 @@ public sealed class HarnessOptions
     // already puts it first by its title); a red suite's also wears the area of the Products entry of
     // its name. Lists start empty: configuration appends to a default.
     public List<string> RedLabels { get; set; } = [];
+
+    // The labels a story the harness files about itself is born with: the analyst's verb taken a second
+    // time by the same cause within a week (Jobs.Verbs).
+    public List<string> HarnessLabels { get; set; } = [];
 
     // Paths a builder's commits may not touch: CI runs them with the repository's secrets before any
     // review. Globs (`*` within a folder, `**` across); AllowProtectedPaths lifts the screen, the

@@ -3,6 +3,7 @@
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using NSail.Harness.Api;
 using NSail.Messaging;
 using NSail.Messaging.WebApi;
@@ -26,9 +27,11 @@ public class ControlGateTests
         return new Endpoint(null, new EndpointMetadataCollection(controlOnly ? [new ControlOnlyAttribute()] : []), "page");
     }
 
-    static async Task<int> Call(HarnessOptions o, Endpoint endpoint, string? token = null, string host = "127.0.0.1:6190", string method = "POST", string query = "", string? cookie = null)
+    static async Task<int> Call(HarnessOptions o, Endpoint endpoint, string? token = null, string host = "127.0.0.1:6190", string method = "POST", string query = "", string? cookie = null, ReadDoors? doors = null, string remote = "127.0.0.1")
     {
         var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(remote);
+        if (doors is not null) context.RequestServices = new ServiceCollection().AddSingleton(doors).BuildServiceProvider();
         context.Request.Method = method;
         context.Request.Host = new HostString(host);
         context.Request.QueryString = new QueryString(query);
@@ -112,13 +115,44 @@ public class ControlGateTests
     {
         var open = new[] { typeof(GetStatus), typeof(ListJobs), typeof(GetStats) };
         var lease = new[] { typeof(AcquireBuildLease), typeof(ReleaseBuildLease), typeof(GetAffected) };
+        var read = new[] { typeof(ReadStatus), typeof(ReadJobLog), typeof(ReadTelemetry), typeof(ReadCloudflare), typeof(ReadRuns) };
         var messages = typeof(RunJob).Assembly.GetTypes().Where(t => t.Namespace == typeof(RunJob).Namespace && t.GetCustomAttributes(typeof(NSail.Messaging.Annotations.HttpAttribute), false).Length > 0).ToList();
         Assert.True(messages.Count >= 11);
         foreach (var m in messages)
         {
-            var expected = open.Contains(m) ? HarnessAccess.Open : lease.Contains(m) ? HarnessAccess.Lease : HarnessAccess.Control;
+            var expected = open.Contains(m) ? HarnessAccess.Open : lease.Contains(m) ? HarnessAccess.Lease : read.Contains(m) ? HarnessAccess.Read : HarnessAccess.Control;
             Assert.Equal(expected, ControlGate.Need(Message(m)));
         }
+    }
+
+    public static IEnumerable<object[]> ReadMessages()
+    {
+        return new[] { typeof(ReadStatus), typeof(ReadJobLog), typeof(ReadTelemetry), typeof(ReadCloudflare), typeof(ReadRuns) }.Select(t => new object[] { t });
+    }
+
+    // The read door opens to a running job's own token, from the machine itself, and to nothing else:
+    // not the control token, not the lease token every lane holds, not a door already shut, not a call
+    // through a proxy's name or from another address.
+    [Theory]
+    [MemberData(nameof(ReadMessages))]
+    public async Task AReadRouteOpensToARunningJobsTokenFromTheMachineAlone(Type message)
+    {
+        var o = Options();
+        o.Control.Hosts.Add("harness.example");
+        var doors = new ReadDoors();
+        var door = doors.Open(7, Path.Combine(Path.GetTempPath(), $"read-{Guid.NewGuid():N}.log"));
+        var e = Message(message);
+
+        Assert.Equal(200, await Call(o, e, door.Token, doors: doors));
+        Assert.Equal(200, await Call(o, e, door.Token, host: "localhost:6190", doors: doors, remote: "::1"));
+        Assert.Equal(401, await Call(o, e, door.Token, host: "harness.example", doors: doors));
+        Assert.Equal(401, await Call(o, e, door.Token, doors: doors, remote: "10.0.0.8"));
+        Assert.Equal(401, await Call(o, e, "control-secret", doors: doors));
+        Assert.Equal(401, await Call(o, e, "lease-secret", doors: doors));
+        Assert.Equal(401, await Call(o, e, doors: doors));
+        Assert.Equal(401, await Call(o, e, door.Token));
+        doors.Close(door);
+        Assert.Equal(401, await Call(o, e, door.Token, doors: doors));
     }
 
     [Fact]
@@ -184,5 +218,16 @@ public class ControlGateTests
         var c = new ControlOptions();
         Assert.Equal(c.ResolveLeaseToken(), c.ResolveLeaseToken());
         Assert.NotEqual(c.ResolveLeaseToken(), new ControlOptions().ResolveLeaseToken());
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:6190", true)]
+    [InlineData("http://localhost:6190", true)]
+    [InlineData("http://[::1]:6190", true)]
+    [InlineData("http://dev1:6190", false)]
+    [InlineData("not a url", false)]
+    public void TheReadDoorIsReachedOnlyAtALoopbackPublicUrl(string url, bool reached)
+    {
+        Assert.Equal(reached, HarnessLoop.ReadDoorReached(url));
     }
 }
