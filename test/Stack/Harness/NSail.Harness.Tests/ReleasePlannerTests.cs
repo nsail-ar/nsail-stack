@@ -23,7 +23,7 @@ public class ReleasePlannerTests
     [Fact]
     public void ADaysCutWaitsForItsProductsOpenMergeBack()
     {
-        var byPr = SampleWorkers.Plan(new Fixture().MergeBack(40, "release/shop/20261221", CiState.Green).Due("release-shop.yml").Due("release-clinic.yml").Build());
+        var byPr = SampleWorkers.Plan(new Fixture().MergeBack(40, "release/shop/20261221", CiState.Green).Due("release-shop.yml").Due("release-clinic.yml").Build(), new PlannerOptions(Gate: true));
         var byStory = SampleWorkers.Plan(new Fixture().Story(7, "Ready", "p1", title: "fix: carry release/shop/20261221's fixes to the default branch").Due("release-shop.yml").Build());
         var landed = SampleWorkers.Plan(new Fixture().Story(7, "Merged", "p1", title: "fix: carry release/shop/20261221's fixes to the default branch").Due("release-shop.yml").Build());
 

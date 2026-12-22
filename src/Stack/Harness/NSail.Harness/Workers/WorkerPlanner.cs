@@ -12,10 +12,11 @@ namespace NSail.Harness.Workers;
 //   1. the board keepers (UpdateBoard): every story their filter matches gets their actions;
 //   2. the workers over stories, by Priority, over the `bug` stories only;
 //   3. the workers that run on their own (a release, main's verification, a QA drain), by Priority;
-//   4. the workers over stories, by Priority, over the p1 stories (and a red main's or suite's);
+//   4. the workers over stories, by Priority, over the p1 stories (and a red main's, suite's or
+//      merge-back's);
 //   5. the same workers over every other story.
-// At the WIP limit no new story starts but a `bug`, a red main's or suite's (their fix is finishing
-// work) and, while an andon is lit, the release's own.
+// At the WIP limit no new story starts but a `bug`, a red main's, suite's or merge-back's (their fix
+// is finishing work) and, while an andon is lit, the release's own.
 // A lit andon plans the release's work and nothing else, until it has stood with none of it to start
 // or running for long enough (`open`): then the line runs behind it, the release's work still first.
 // Inside a worker, stories go by the configured Order (epic progress, then age). A story gets one
@@ -116,8 +117,8 @@ public static class WorkerPlanner
             items.AddRange(Bumps(gate, board, release, notes));
             items.AddRange(MergeBacks(gate, board));
         }
-        // A red main's or red suite's story is swept with the p1 ones, whatever its labels, and the WIP
-        // limit does not hold it; the limit's note names the first story it holds.
+        // A red main's, red suite's or merge-back's story is swept with the p1 ones, whatever its labels,
+        // and the WIP limit does not hold it; the limit's note names the first story it holds.
         Sweep(i => !i.Has(Labels.Bug) && (i.Has(Labels.P1) || Red(i, options)), bug: false);
         Sweep(i => !i.Has(Labels.Bug) && !i.Has(Labels.P1) && !Red(i, options), bug: false);
         if (limit >= 0 && next is { } waiting) notes[limit] += $" — #{waiting} would be next";
@@ -211,7 +212,8 @@ public static class WorkerPlanner
     // The open merge-back of one of the product's release branches: a PR not landed yet, or the story
     // that carries what one did not land, short of Merged. A cut of main's head without it would go red
     // on the tests its fix fixed. The planner sees a branch only through its merge-back, and one of an
-    // older branch is a fix main lacks just the same.
+    // older branch is a fix main lacks just the same. The snapshot reads merge-back PRs only where the
+    // gate runs (SnapshotReader.ReadPrs); without it the story is what holds the cut.
     static string? OpenMergeBack(string product, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options)
     {
         var prefix = ReleaseJob.BranchPrefix(product.ToLowerInvariant());
@@ -219,7 +221,7 @@ public static class WorkerPlanner
         {
             return $"{pr.Branch}'s merge-back PR #{pr.Number}";
         }
-        var story = issues.Where(i => i.Stage is Stages.Backlog or Stages.Analyze or Stages.Ready or Stages.InProgress or Stages.Review)
+        var story = issues.Where(i => Stages.Open.Contains(i.Stage) && !Stages.Landed.Contains(i.Stage))
             .Select(i => (i.Number, Branch: options.MergeBackOf(i.Title)))
             .Where(s => s.Branch?.StartsWith(prefix, StringComparison.Ordinal) == true)
             .OrderByDescending(s => s.Branch, StringComparer.Ordinal).FirstOrDefault();
