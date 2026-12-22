@@ -113,7 +113,11 @@ public sealed class NsSplashTests : BunitContext
         var cut = Render<NsSplash>(p => p.Add(c => c.LogoUrl, "api/branding/logo"));
         var rows = cut.Find("#ns-splash-block").Children;
 
-        Assert.Equal(["ns-splash-logo", "ns-splash-name", "", "ns-splash-loading"], rows.Select(r => r.Id ?? "").ToArray());
+        // The fifth child is the boot's failure, hidden: shown, it takes the bar's and the
+        // percentage's place, so the block still stands at four rows.
+        Assert.Equal(["ns-splash-logo", "ns-splash-name", "", "ns-splash-loading", "ns-splash-failed"], rows.Select(r => r.Id ?? "").ToArray());
+        Assert.True(rows[4].HasAttribute("hidden"));
+        Assert.Contains("width:100%", rows[4].GetAttribute("style"), StringComparison.Ordinal);
         Assert.Contains("ns-splash-track", rows[2].ClassName, StringComparison.Ordinal);
         Assert.Contains("width:100%", rows[2].GetAttribute("style"), StringComparison.Ordinal);
         Assert.Contains("width:100%", rows[3].GetAttribute("style"), StringComparison.Ordinal);

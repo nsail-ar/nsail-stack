@@ -15,6 +15,7 @@
   "Common.Quick": "Quick",
   "Common.Loading": "Loading",
   "Common.LoadFailed": "Could not load the records.",
+  "Common.BootFailed": "The app could not start in this browser.",
   "Common.Menu": "Menu",
   "Common.MoreActions": "More actions",
   "Common.ShowOptions": "Show options",

@@ -131,3 +131,73 @@ describe("ns.js's error reporter", () => {
     expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "UnhandledRejection", stack: "" }]);
   });
 });
+
+describe("ns.js's boot failure", () => {
+  const runtime = "    at instantiate (http://localhost:3000/_framework/dotnet.runtime.js:3:100)";
+
+  function compileError() {
+    return Object.assign(new WebAssembly.CompileError("WebAssembly.instantiate(): expected magic word"), {
+      stack: "CompileError: WebAssembly.instantiate(): expected magic word\n" + runtime,
+    });
+  }
+
+  function watched() {
+    const handler = vi.fn();
+
+    (window as any).nsapp.onBootFailed(handler);
+    return handler;
+  }
+
+  it("says a module that does not compile once, and the reporter still posts it with its type", () => {
+    const handler = watched();
+
+    rejected(compileError());
+    rejected(compileError());
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(sent()).toEqual([
+      { source: "Promise", category: "Script", type: "CompileError", stack: runtime },
+      { source: "Promise", category: "Script", type: "CompileError", stack: runtime },
+    ]);
+  });
+
+  it("says a framework file that does not download", () => {
+    const handler = watched();
+
+    rejected(new Error("download 'http://localhost:3000/_framework/dotnet.native.wasm' for dotnet.native.wasm failed 404 Not Found"));
+
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("says Blazor's own failed start", () => {
+    const handler = watched();
+
+    rejected(new Error("Failed to start platform. Reason: TypeError: x"));
+
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers a handler that arrives after the failure at once", () => {
+    rejected(compileError());
+
+    expect(watched()).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays quiet for a rejection that is not the boot's", () => {
+    const handler = watched();
+
+    rejected(Object.assign(new TypeError("x"), { stack: "TypeError: x\n" + runtime }));
+    rejected("a plain string");
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet once the app has answered", () => {
+    const handler = watched();
+
+    (window as any).nsapp.appReady();
+    rejected(compileError());
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
