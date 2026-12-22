@@ -109,16 +109,12 @@ public sealed class PinBumps(JobContext ctx)
     // pinned repository whose title the story bears. Null for any other story.
     internal static async Task<string?> RedBranch(JobContext ctx, string title, CancellationToken ct)
     {
-        foreach (var (repo, pin) in ctx.Options.Repositories.Where(r => r.Pin is { Branch: not null }).Select(r => (r.Name, r.Pin!)))
-        {
-            if (title != HarnessTexts.Fill(ctx.Texts.BumpTestsRedTitle, ("repo", repo.Split('/')[^1]))) continue;
-            return (await ctx.Repo.OpenPrs(ct))
-                .Select(p => (p.Head, Bump: ctx.Repos.BumpOf(p.Head)))
-                .Where(p => p.Bump is { } b && b.Repository == repo)
-                .OrderByDescending(p => Version.TryParse(p.Bump!.Value.Version, out var v) ? v : new Version())
-                .Select(p => p.Head).FirstOrDefault();
-        }
-        return null;
+        if (!ctx.Options.Repositories.Any(r => r.Pin is { Branch: not null })) return null;
+        return (await ctx.Repo.OpenPrs(ct))
+            .Select(p => (p.Head, Bump: ctx.Repos.BumpOf(p.Head)))
+            .Where(p => p.Bump is { } b && title == HarnessTexts.Fill(ctx.Texts.BumpTestsRedTitle, ("repo", b.Repository.Split('/')[^1])))
+            .OrderByDescending(p => Version.TryParse(p.Bump!.Value.Version, out var v) ? v : new Version())
+            .Select(p => p.Head).FirstOrDefault();
     }
 
     // The owners, in the order the class comment gives, among the stories still being built.

@@ -27,8 +27,10 @@ public class PinBumpTests
     };
 
     // The bump PR's one thread, main's pin, and what the job did to the PR.
-    sealed class BumpRepo(string mainPin, bool conflicting = false, string body = "Story: nsail#4787.") : DevJobRunTests.FileRepository("unused")
+    sealed class BumpRepo(string mainPin, bool conflicting = false, string body = "Story: nsail#4787.", string name = "acme/app") : DevJobRunTests.FileRepository("unused")
     {
+        public override string Name => name;
+
         public List<(int Pr, string Sha)> Merges { get; } = [];
 
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
@@ -69,7 +71,7 @@ public class PinBumpTests
     static JobContext Context(BumpRepo repo, MemoryBoard board)
     {
         var options = Options();
-        var repos = new RepositorySet([(repo, options.Repositories[0]), (new BumpRepo(Version), options.Repositories[1])]);
+        var repos = new RepositorySet([(repo, options.Repositories[0]), (new BumpRepo(Version, name: "acme/stack"), options.Repositories[1])]);
         return new JobContext(board, repos, new Dictionary<string, Workspace>(), new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
         {
             Pressure = new FixedPressure(null),
