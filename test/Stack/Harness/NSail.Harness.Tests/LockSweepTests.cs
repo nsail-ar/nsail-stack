@@ -3,6 +3,8 @@
 
 using System.Net;
 using Microsoft.Extensions.Logging;
+using NSail.Harness.Locks;
+using NSail.Harness.Planning;
 
 namespace NSail.Harness.Tests;
 
@@ -11,7 +13,7 @@ namespace NSail.Harness.Tests;
 [Collection(nameof(PassFailureTests))]
 public class LockSweepTests
 {
-    static readonly TimeSpan Stale = TimeSpan.FromHours(6);
+    static readonly TimeSpan Stale = Markers.ClaimLapse + TimeSpan.FromMinutes(1);
 
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError)]
@@ -165,7 +167,31 @@ public class LockSweepTests
         Assert.Equal(1, hub.Deletes);
         var released = Assert.Single(log.Seen, r => r.Level == LogLevel.Warning);
         Assert.Equal("#{Story}: lock released — {Why}", released.Template);
-        Assert.Equal("not renewed by other for over five hours", released.Value("Why"));
+        Assert.Equal("not renewed by other for over 30 minutes", released.Value("Why"));
+    }
+
+    // Three beats unrenewed: another machine's sweep releases it, and the next pass's read finds the story
+    // held by nothing, so its claim comes off and it is in the queue again
+    // (PlannerTests.AStaleClaimComesOffAndTheStoryIsTakenAgain). Two beats are a harness still alive.
+    [Fact]
+    public async Task ALockUnrenewedForThreeBeatsIsReleasedByAnotherMachinesSweepAndTheStoryIsPlannedAgain()
+    {
+        var hub = new FakeGitHub { Locked = [1], LockAge = Markers.ClaimLapse + TimeSpan.FromMinutes(1) };
+        var log = new Records();
+        using var harness = new FakeGitHub.Harness(hub, log: log);
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.DoesNotContain(pass.Plan!.Chores, c => c is { Kind: ChoreKind.Unlock, Story: 1 });
+        Assert.Equal(1, hub.Deletes);
+        Assert.Contains(log.Seen, r => r.Template == "#{Story}: lock released — {Why}" && Equals(r.Value("Story"), 1));
+
+        harness.Loop.Wake();
+        var next = await harness.NextPass(pass);
+
+        Assert.Contains(next.Plan!.Chores, c => c is { Kind: ChoreKind.Unlock, Story: 1, Value: Labels.Claimed });
+        Assert.Null(HarnessLoop.Lapsed(new LockHolder("other", "job", "Dev", DateTimeOffset.UtcNow - Markers.ClaimBeat * 2), DateTimeOffset.UtcNow));
     }
 
     // Its job started six hours ago and its harness renewed the lock a beat ago: the job lives on

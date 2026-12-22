@@ -69,6 +69,25 @@ public sealed class JobContext(
     // What runs an analyst's reruns, unlocks and cuts: the loop, once it runs.
     public IHarnessVerbs? Verbs { get; set; }
 
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, byte> _lost = new();
+
+    // Whether the item's job lost its lock while it ran (HarnessLoop.KeepLocks): its story or its cut is
+    // another harness's now, and the job writes nothing more to the board or the code host.
+    public bool Lost(WorkItem item)
+    {
+        return _lost.ContainsKey(item);
+    }
+
+    internal void Lose(WorkItem item)
+    {
+        _lost.TryAdd(item, 0);
+    }
+
+    internal void Forget(WorkItem item)
+    {
+        _lost.TryRemove(item, out _);
+    }
+
     // How the default repository builds and tests, when it says (Repositories[].Build).
     public IBuilder? Builder { get; } = Builders.For(options.DefaultRepository.Build, options.BuildNodes);
 

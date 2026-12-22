@@ -353,7 +353,7 @@ public class DevJobRunTests : IDisposable
 
     FileRepository Repo => _repo ??= new FileRepository(Remote);
 
-    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false)
+    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false)
     {
         var options = new HarnessOptions
         {
@@ -375,6 +375,7 @@ public class DevJobRunTests : IDisposable
         var ctx = new JobContext(board, new RepositorySet(set), new Dictionary<string, Workspace> { ["acme/app"] = workspace, [repo.Name] = workspace },
             seat, options, [], logs, new BuildLeases(1)) { Locks = locks };
         var job = new DevJob(item ?? new WorkItem(WorkKind.Dev, 1, null, "rest", "rest", Worker: "develop"), ctx, new JobHistory(Path.Combine(_root, "history")));
+        if (lost) ctx.Lose(job.Item);
         return await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
     }
 
@@ -644,6 +645,19 @@ public class DevJobRunTests : IDisposable
         await Assert.ThrowsAsync<OperationCanceledException>(() => Run(seat, Board(), new Lines()));
 
         Assert.Equal(seat.Committed, await RemoteHead(Rescue));
+        Assert.Null(await RemoteHead(Story));
+    }
+
+    // Cancelled because another harness took its story's lock: its commits reach no ref at all.
+    [Fact]
+    public async Task ASeatCancelledForALostLockPushesNothingNotEvenARescue()
+    {
+        await Seed();
+        var seat = new Seat("work.txt", new OperationCanceledException());
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => Run(seat, Board(), new Lines(), lost: true));
+
+        Assert.Null(await RemoteHead(Rescue));
         Assert.Null(await RemoteHead(Story));
     }
 

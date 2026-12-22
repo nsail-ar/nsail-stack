@@ -56,6 +56,9 @@ public class PassFailureTests
         Assert.NotNull(HarnessLoop.SweepReason(mine with { Machine = "other", At = now.AddHours(-6) }, "box", "aaaa", true, now));
         // Another machine's job of six hours whose harness renewed its lock a beat ago: alive, never swept.
         Assert.Null(HarnessLoop.SweepReason(mine with { Machine = "other", Job = "1208224727-dev-4441", At = now - Markers.ClaimBeat }, "box", "aaaa", true, now));
+        // Another machine's lock lapses as a cut's claim does: two missed beats stand, three do not.
+        Assert.Null(HarnessLoop.SweepReason(mine with { Machine = "other", At = now - Markers.ClaimBeat * 2 }, "box", "aaaa", false, now));
+        Assert.Equal("not renewed by other for over 30 minutes", HarnessLoop.SweepReason(mine with { Machine = "other", At = now - Markers.ClaimLapse - TimeSpan.FromSeconds(1) }, "box", "aaaa", false, now));
     }
 
     // What keeps another machine's lock from lapsing while its job runs, however long: each beat
@@ -78,10 +81,11 @@ public class PassFailureTests
         Assert.Equal(
             [("4441", new LockHolder("box", "j1", "Dev", now, "aaaa")), ("release-acme", new LockHolder("box", "j2", "Release", now, "aaaa"))],
             locks.Renewed);
-        Assert.All(locks.Renewed, r => Assert.Null(HarnessLoop.SweepReason(r.Holder with { Machine = "other" }, "box", "aaaa", false, now.Add(HarnessLoop.LockLapse))));
+        Assert.All(locks.Renewed, r => Assert.Null(HarnessLoop.SweepReason(r.Holder with { Machine = "other" }, "box", "aaaa", false, now.Add(Markers.ClaimLapse))));
     }
 
-    // A lock a sweep took while its job ran is not this job's to renew: the machine that lost it says so.
+    // A lock a sweep took while its job ran is not this job's to renew: the machine that lost it says so,
+    // and the job is returned to be stopped.
     [Fact]
     public async Task ABeatThatFindsAJobsLockTakenSaysAnotherHarnessMayBeBuildingIt()
     {
@@ -90,8 +94,9 @@ public class PassFailureTests
         var log = new DevJobRunTests.Lines();
         RunningJob[] running = [new("j1", new WorkItem(WorkKind.Dev, 4441, null, "rest", "rest"), 1, now.AddHours(-6), "j1.log")];
 
-        await HarnessLoop.RenewLocks(locks, running, "box", "aaaa", now, log, CancellationToken.None);
+        var lost = await HarnessLoop.RenewLocks(locks, running, "box", "aaaa", now, log, CancellationToken.None);
 
+        Assert.Equal(running, lost);
         Assert.Contains(log.Written, w => w.Level == Microsoft.Extensions.Logging.LogLevel.Warning && w.Text.Contains("#4441's lock is no longer this job's", StringComparison.Ordinal));
     }
 

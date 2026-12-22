@@ -35,9 +35,10 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     }
 
     // A cut at work: failure (a state the marks read), renewed every beat while a harness runs it; success once it let go.
+    // A story's or a cut's lock is renewed on the same beat (HarnessLoop.KeepLocks).
     public static readonly TimeSpan ClaimBeat = TimeSpan.FromMinutes(10);
 
-    // A claim not renewed for this long belongs to a harness that died.
+    // A claim or a lock not renewed for this long belongs to a harness that died: any harness may take it.
     public static readonly TimeSpan ClaimLapse = ClaimBeat * 3;
 
     // A cut's ask for a check's verdict on main's head, left on that head: a red fix's cut that has

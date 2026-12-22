@@ -96,7 +96,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         }
         finally
         {
-            if (!LeavesQa(ended))
+            if (!LeavesQa(ended) && !ctx.Lost(Item))
             {
                 await ctx.Board.TrySetStage(n, Stages.Released, ctx.Logs.CreateLogger<QaJob>(), CancellationToken.None);
             }

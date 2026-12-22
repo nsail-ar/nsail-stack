@@ -155,7 +155,9 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
         catch
         {
-            // A cancelled or crashed run never reaches Deliver: the slot's next Prepare resets it.
+            // A cancelled or crashed run never reaches Deliver: the slot's next Prepare resets it. One that
+            // lost its lock pushes nothing: the story is another harness's.
+            if (ctx.Lost(Item)) throw;
             try
             {
                 await Rescue(n, repo, work, from, log, await ScreenOf(ctx.Options, ctx.Board, n));
