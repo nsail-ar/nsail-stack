@@ -62,10 +62,14 @@ sealed class PrerenderRead
 
         scope._refused = true;
 
-        // Cancelled first, so the read's Runner takes the throw below as the cancellation it
-        // already swallows rather than as a failure to draw.
         scope._cancel();
 
-        throw new OperationCanceledException();
+        throw new PrerenderRefusal();
     }
+}
+
+// A cancellation every Runner swallows, its own or not: a read that sends from inside another
+// component's Run (a page act called from a region's OnLoad) is still refused, not failed.
+sealed class PrerenderRefusal : OperationCanceledException
+{
 }
