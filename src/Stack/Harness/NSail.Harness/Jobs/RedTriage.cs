@@ -56,10 +56,21 @@ public static partial class RedTriage
         return (new Triage(tests), null);
     }
 
-    // The triage as a marker on the red story's thread, culprits written whole.
+    // The triage as a marker on the red story's thread: culprits written whole, and each quoted sentence
+    // escaped (no `|`, `>` or space survives it), so the merge that skips the read can still quote it.
     public static string Marker(Triage triage)
     {
-        return $"{Opens} {string.Join('|', triage.Tests.Select(t => t.Culprit is { } sha ? $"{t.Test}={t.Kind}:{sha}" : $"{t.Test}={t.Kind}"))} -->";
+        return $"{Opens} {string.Join('|', triage.Tests.Select(Entry))} -->";
+    }
+
+    static string Entry(TriagedTest t)
+    {
+        return t switch
+        {
+            { Culprit: { } sha } => $"{t.Test}={t.Kind}:{sha}",
+            { Said: { } said } => $"{t.Test}={t.Kind}:{Uri.EscapeDataString(said)}",
+            _ => $"{t.Test}={t.Kind}",
+        };
     }
 
     // The triage the newest marker written by the harness (or the fleet) names; null with none.
@@ -68,11 +79,13 @@ public static partial class RedTriage
         foreach (var c in comments.OrderByDescending(c => c.At))
         {
             if (!trusted(c) || MarkerLine().Match(c.Body) is not { Success: true } m) continue;
-            var tests = m.Groups[1].Value.Split('|').Select(e => Entry().Match(e)).ToList();
+            var tests = m.Groups[1].Value.Split('|').Select(e => EntryLine().Match(e)).ToList();
             if (tests.Any(t => !t.Success)) continue;
-            return new Triage(tests.Select(t => t.Groups[3].Success
-                ? new TriagedTest(t.Groups[1].Value, Complex, Culprit: t.Groups[4].Value)
-                : new TriagedTest(t.Groups[1].Value, t.Groups[2].Value)).ToList(), c.At);
+            return new Triage(tests.Select(t => t.Groups["sha"].Success
+                ? new TriagedTest(t.Groups["test"].Value, Complex, Culprit: t.Groups["sha"].Value)
+                : t.Groups["said"].Success
+                    ? new TriagedTest(t.Groups["test"].Value, Obvious, Said: Uri.UnescapeDataString(t.Groups["said"].Value))
+                    : new TriagedTest(t.Groups["test"].Value, t.Groups["kind"].Value)).ToList(), c.At);
         }
         return null;
     }
@@ -93,7 +106,7 @@ public static partial class RedTriage
     [GeneratedRegex(@"^[\w.]+$")] private static partial Regex TestName();
     [GeneratedRegex("^[0-9a-f]{7,40}$")] private static partial Regex Sha();
     [GeneratedRegex(@"^<!-- harness:triage ([^>]+) -->[ \t]*\r?$", RegexOptions.Multiline)] private static partial Regex MarkerLine();
-    [GeneratedRegex(@"^([\w.]+)=(?:(obvious|none)|(complex):([0-9a-f]{40}))$")] private static partial Regex Entry();
+    [GeneratedRegex(@"^(?<test>[\w.]+)=(?:obvious:(?<said>[^|>\s]+)|(?<kind>obvious|none)|complex:(?<sha>[0-9a-f]{40}))$")] private static partial Regex EntryLine();
 }
 
 // One failed test's sort: the sentence an obvious one quotes, the culprit a complex one names.

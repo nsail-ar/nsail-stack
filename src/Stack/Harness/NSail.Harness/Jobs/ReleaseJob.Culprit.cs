@@ -172,7 +172,7 @@ public sealed partial class ReleaseJob
             bugs.Add(ctx.Names.Ref(bug));
         }
         var tests = string.Join(", ", failed.Select(t => $"`{t}`"));
-        await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.Race, ("branch", branch), ("tests", tests), ("bug", string.Join(", ", bugs)))} {ctx.Texts.Signature}\n{Markers.Capped}");
+        await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.Race, ("branch", branch), ("tests", tests), ("bug", string.Join(", ", bugs)))} {ctx.Texts.Signature}{(Item.Why == Capped ? $"\n{Markers.Capped}" : "")}");
         await ctx.Board.RemoveLabel(red, Labels.Halving);
         await ctx.Board.Close(red, ct);
         var tip = await Shell.Git(ct, dir, "rev-parse", "HEAD");

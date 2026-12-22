@@ -621,7 +621,8 @@ the files it leaves.
   names a test the red did not fail, leaves one out, or names a culprit that is no commit of the
   product's newest release branch is refused and counted as a death (`TriageRefused`); one with no
   `triage.txt` sorts nothing. The sort goes on the analysis's comment as
-  `<!-- harness:triage <test>=obvious|<test>=complex:<sha>|<test>=none -->`, culprits written whole.
+  `<!-- harness:triage <test>=obvious:<sentence>|<test>=complex:<sha>|<test>=none -->`, culprits
+  written whole and each sentence URI-escaped.
   The red is obvious when every test is, complex when any is. An obvious red's PR onto the release
   branch lands on its gate's green with no read when its diff touches only test projects (paths under
   `test/` or `tests/`, or inside a folder ending `.Tests` or `.E2E`), the merge naming each quoted
@@ -649,7 +650,7 @@ the files it leaves.
   and cuts on the failed tests' green (`CapReverted`); no culprit found puts `hand` on it
   (`CapUnfound`). It acts once per red (`<!-- harness:capped -->` after the newest red), and only a
   Release whose cut carries a fix on the branch (`WorkerOptions.CarriesFixes`: a suite, no check, no
-  Packages) halves or caps. While that story is out of Released, QA and Closed, the release's work
+  Packages) halves or caps, or counts down. While that story is out of Released, QA and Closed, the release's work
   goes first and holds no merge: the red is fixed on the release branch, so the default branch never
   waits for a release. A red story's voyage in the
   default repository checks its branch out from the product's newest `release/{product}/*` and opens

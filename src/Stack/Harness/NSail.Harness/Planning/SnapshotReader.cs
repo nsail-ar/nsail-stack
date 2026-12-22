@@ -320,11 +320,12 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var login = await repos.Default.Login(ct);
             var comments = await board.Comments(i.Number, ct);
             if (Jobs.ReleaseJob.LitAt(comments, i.CreatedAt, c => _markers.Wrote(c, login)) is not { } since) continue;
-            lit?.TryAdd(i.Number, since);
             // Only a cut that carries a fix on the branch can halve or revert; for any other the candidate
-            // would stand in for its own turn, pass after pass.
+            // would stand in for its own turn, pass after pass, and the andon counts down to nothing.
             var release = ofTitle.FirstOrDefault(r => r.Enabled && r.CarriesFixes);
-            if (release?.ReleaseKey is not { } wf || flight.ReleaseWorkflows.Contains(wf) || result.Any(c => c.Workflow == wf)) continue;
+            if (release?.ReleaseKey is not { } wf) continue;
+            lit?.TryAdd(i.Number, since);
+            if (flight.ReleaseWorkflows.Contains(wf) || result.Any(c => c.Workflow == wf)) continue;
             if (i.Has(Labels.Halving))
             {
                 result.Add(new ReleaseCandidate(i.Number, wf, null, Jobs.ReleaseJob.Halving));
