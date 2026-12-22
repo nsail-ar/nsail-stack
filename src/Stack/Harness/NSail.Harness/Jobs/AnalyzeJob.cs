@@ -90,14 +90,28 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 ["PROTECTED"] = string.Join(", ", ctx.Options.ProtectedPaths.Select(p => $"`{p}`")),
             }, ct);
             // The seat reads the board from disk and writes its verdict to disk: it holds no token to the board.
-            var result = await ctx.RunSeat(new AgentRun(
-                prompt, dir, Seat.Model,
-                Access: AgentAccess.Reader,
-                MaxTurns: 300,
-                Timeout: TimeSpan.FromMinutes(Step.Minutes),
-                Env: ctx.SeatEnv(env),
-                LogPath: logPath,
-                Marketplace: dir), ct);
+            // What a hand reads to unstick the line it asks through the read door, with its job's token alone.
+            var door = ctx.Doors.Open(n, logPath);
+            AgentResult result;
+            try
+            {
+                var mcp = Path.Combine(outDir, "mcp.json");
+                await File.WriteAllTextAsync(mcp, ReadMcp(ctx.Options.Bash, Path.Combine(AppContext.BaseDirectory, "shims", "harness-read"), ctx.Options.PublicUrl, door.Token), ct);
+                result = await ctx.RunSeat(new AgentRun(
+                    prompt, dir, Seat.Model,
+                    Access: AgentAccess.Reader,
+                    MaxTurns: 300,
+                    Timeout: TimeSpan.FromMinutes(Step.Minutes),
+                    Env: ctx.SeatEnv(env),
+                    LogPath: logPath,
+                    Marketplace: dir,
+                    Mcp: mcp,
+                    Tools: [$"mcp__{ReadServer}__*"]), ct);
+            }
+            finally
+            {
+                ctx.Doors.Close(door);
+            }
 
             var ending = await Act(n, title, dir, outDir, stalled, result, log, ct);
             return ending.Outcome(result.QuotaRefused ? result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1) : null);
@@ -106,6 +120,16 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         {
             await board.RemoveLabel(n, Labels.Analyzing);
         }
+    }
+
+    // The read door's MCP server, as the seat's run names it.
+    internal const string ReadServer = "harness";
+
+    // The read door's server in the CLI's file: the shim, told where the door is and the job's token.
+    internal static string ReadMcp(string bash, string shim, string url, string token)
+    {
+        var server = new { command = bash, args = new[] { shim }, env = new Dictionary<string, string> { ["HARNESS_URL"] = url, ["HARNESS_READ_TOKEN"] = token } };
+        return System.Text.Json.JsonSerializer.Serialize(new { mcpServers = new Dictionary<string, object> { [ReadServer] = server } });
     }
 
     // The job log's first line; a Watch story's title is log text, so it follows fenced, as in original.md.

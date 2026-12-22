@@ -84,6 +84,7 @@ public static class HarnessServices
                 Configured = key => configuration[key],
                 Pressure = sp.GetRequiredService<IPressure>(),
                 Locks = sp.GetRequiredService<IStoryLock>(),
+                Doors = sp.GetRequiredService<ReadDoors>(),
             };
         });
         services.AddSingleton(sp => new Watching.WatchState(sp.GetRequiredService<HarnessOptions>().WorkRoot, Log<Watching.WatchState>(sp)));
