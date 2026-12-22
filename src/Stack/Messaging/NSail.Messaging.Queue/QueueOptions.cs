@@ -29,8 +29,8 @@ public class QueueOptions
     public TimeSpan Backoff { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>How often the drain looks for due rows. Each look is one pass per tenant, run
-    /// <c>Background:SweepParallelism</c> at a time, so a tenant waits on that many passes ahead
-    /// of it and not on the whole roster.</summary>
+    /// <c>Background:SweepParallelism</c> at a time from a start that moves one tenant along per
+    /// look, so a slow tenant holds one seat and not every tenant after it.</summary>
     [Range(typeof(TimeSpan), "00:00:00.001", "1.00:00:00")]
     public TimeSpan Interval { get; set; } = TimeSpan.FromSeconds(10);
 

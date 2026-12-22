@@ -495,11 +495,16 @@ sealed class BackgroundJobRunner : BackgroundService
             // the job's loop as one that could not be started.
             try
             {
-                await Abandonment.Release(scope, abandoned, held, _logger, "Background job " + name, tenant?.Slug).ConfigureAwait(false);
-
-                // After the scope gave its connections back: an abandoned pass's still in use
-                // closes when it ends.
-                entered?.ReleaseConnections();
+                try
+                {
+                    await Abandonment.Release(scope, abandoned, held, _logger, "Background job " + name, tenant?.Slug).ConfigureAwait(false);
+                }
+                finally
+                {
+                    // After the scope gave its connections back, and even where it faulted doing
+                    // so: an abandoned pass's still in use closes when it ends.
+                    entered?.ReleaseConnections();
+                }
             }
             catch (Exception exception)
             {

@@ -199,6 +199,16 @@ public class TenantDatabases
         return _first.Once(On(database), database, migrate, cancellationToken);
     }
 
+    // The same, with the lock on the caller's own string for that database: one lock key on one
+    // database fences whatever pool the session came from, so a background pass's lock rides the
+    // pool its pass empties.
+    internal Task FirstTouch(string database, string connectionString, Func<CancellationToken, Task> migrate, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(database);
+
+        return _first.Once(connectionString, database, migrate, cancellationToken);
+    }
+
     internal bool Touched(string database)
     {
         return _first.Has(database);

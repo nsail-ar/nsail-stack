@@ -32,8 +32,8 @@ public static class BackgroundJobMetrics
     /// a job that runs for nobody is late too, and a pass another runner held does not count.</summary>
     public const string Overdue = "nsail.background.job.overdue";
 
-    /// <summary>The job's type name, or its full name where another registered job shares the
-    /// simple one. Not <c>job</c>: the Prometheus side of an OTLP gateway
+    /// <summary>The job's type name, or its <see cref="System.Type.ToString"/> (the full name, a
+    /// generic's arguments included) where another registered job shares the simple one. Not <c>job</c>: the Prometheus side of an OTLP gateway
     /// spends that label on the service itself, and a second one arriving under the same name
     /// collides with it.</summary>
     public const string JobTag = "nsail.job";

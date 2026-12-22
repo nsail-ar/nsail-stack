@@ -834,7 +834,8 @@ reads nothing and cannot write at all.
   waits for. An abandoned pass keeps its scope **and** its lock until it does. The key names the
   job by its full type name: a lock key identifies its resource, and two kits' `CleanupJob`s are two resources. `JobTimeouts`, the log
   lines and the metrics keep the simple name, which the fleet's config and alert series already
-  carry, unless another registered job shares it: then both are named by their full name, and a
+  carry, unless another registered job shares it: then both are named by their full name as
+  `Type.ToString()` writes it (a generic's arguments in brackets, no assembly versions), and a
   `JobTimeouts` key by the shared simple name stops the host, because it would budget one of them
   by accident. A runner that cannot take it yields the pass: counted `skipped`, neither ok nor
   failed, and it does not put the overdue clock back — this runner cannot tell a sibling's pass
@@ -846,9 +847,7 @@ reads nothing and cannot write at all.
   `{product}_{cell}_` prefix, the job's full name and the tenant (none for install-wide work): a
   neighbouring cell or product on the server is not a sibling, install-wide work has no install
   database to lock on, and a lock on each tenant's own database would hold a session there per
-  tenant the replica sweeps. A replica on a release that locked on the tenant's database does not
-  fence one that locks on the maintenance database, so during that rolling update two replicas can
-  overlap one tenant's pass, which a job written to run again every interval already tolerates. The durable queue's drain is a job like any
+  tenant the replica sweeps. The durable queue's drain is a job like any
   other: a tenant's drain runs on one replica at a time. A restart or an administrator's terminate
   ends the session the runner's locks share as well as those the pool holds idle, so when a
   lock's first command learns its session was ended (`57P01`, `57P02`, a closed socket) it asks
@@ -902,10 +901,13 @@ reads nothing and cannot write at all.
   replicas until the cluster's `max_connections` ran out. The runner enters a tenant with
   `ResolvedTenancyProvider.EnterInBackground`: the scope's connections use the tenant's string
   under a distinct application name (`TenantDatabases.BackgroundConnectionFor`), a pool apart from
-  the requests', and `ReleaseConnections` empties it once the pass's scope is released. So once a
-  sweep ends a replica's runner holds no connection to a tenant database, and while it runs at most
-  `SweepParallelism` per job (what each pass opens, one for the context), plus one lock session on
-  the maintenance database shared by all its passes. The price is a connection opened per pass.
+  the requests', and `ReleaseConnections` empties it once the pass's scope is released, even
+  where the release faulted. The catch-up's first-touch lock (A job provisions nothing, below) is taken on
+  the scope's own string, so it rides that pool too and still fences a request's touch: one key on
+  one database. So once a sweep ends a replica's runner holds no connection to a tenant database,
+  and while it runs what `SweepParallelism` passes per job open — one each for the context, two
+  while a catch-up holds its lock over the chain — plus one lock session on the maintenance
+  database shared by all its passes. The price is a connection opened per pass.
 - **The runner's silence is a metric, not a log line** (`BackgroundJobMetrics`, meter
   `NSail.Background`). `LogScrubber` drops every string attribute at the export seam, so the
   warning above reaches the backend with `{Job}` cut out and no alert could name what broke.

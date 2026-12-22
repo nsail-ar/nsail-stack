@@ -15,7 +15,8 @@ public class BackgroundOptions : IValidatableObject
     public TimeSpan JobTimeout { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>Per-job override of <see cref="JobTimeout"/>, keyed by the job type's simple name,
-    /// or by its full name where two registered jobs share the simple one.</summary>
+    /// or by its <see cref="Type.ToString"/> (the full name, a generic's arguments included) where
+    /// two registered jobs share the simple one.</summary>
     public Dictionary<string, TimeSpan> JobTimeouts { get; set; } = [];
 
     /// <summary>How many tenant passes of one job's sweep run at once; 1 sweeps them one after
