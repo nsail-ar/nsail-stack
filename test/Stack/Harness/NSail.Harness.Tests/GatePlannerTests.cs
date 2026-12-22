@@ -57,6 +57,18 @@ public class GatePlannerTests
         Assert.Contains("review PR #30 (story #3)", Lines(f));
     }
 
+    // A merge-back that did not land is carried by a story: it is a release red's fix, and queues behind nothing.
+    [Fact]
+    public void AMergeBacksStoryQueuesBehindNothing()
+    {
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, sha: "a10", gate: CiState.Green, queued: true)
+            .Story(2, "Review", "p1", title: "fix: carry release/optical/20261221's fixes to the default branch").Pr(2, 20, sha: "a20", queued: true)
+            .Story(3, "Review", "p1", title: "fix: carry release/therapy/20261221's fixes to the default branch").Pr(3, 30, word: "approved", sha: "a30", gate: CiState.Green, queued: true);
+
+        Assert.Null(Assert.Single(SampleWorkers.Plan(f.Build(), WithGate).Items, i => i.Pr == 20).Ahead);
+        Assert.Contains("review PR #30 (story #3)", Lines(f));
+    }
+
     // A story in a column no gate takes is never judged: its head would hold the line forever.
     [Theory]
     [InlineData(Stages.Backlog)]

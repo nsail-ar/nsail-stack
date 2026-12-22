@@ -11,7 +11,8 @@ namespace NSail.Harness.Planning;
 // when landing it makes that same tree, so one landing no longer lapses the greens behind it. Only a head
 // that can land holds a place: one red, waiting on main's red, conflicting, or whose story is held or in a column no gate takes
 // leaves the queue, and what was stacked on it no longer makes its tree and is gated again. The fix of
-// a red, main's or a release suite's, queues behind nothing: the red holds the line behind it.
+// a red, main's, a release suite's or a merge-back's that did not land, queues behind nothing: the
+// red holds the line behind it.
 public static class MergeQueue
 {
     // The queued heads before this one, oldest first.
