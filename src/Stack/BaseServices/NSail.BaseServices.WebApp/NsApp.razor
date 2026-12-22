@@ -21,10 +21,16 @@
     @* The language this document was rendered in, handed to the runtime as the framework's own
        applicationCulture: the client boots already speaking it instead of spending a round trip
        re-deriving an answer the request pipeline gave before the first byte
-       (intentional-ui.md, "One arrival, one loading"). Started by hand only because an option
-       bag has to reach Blazor.start, which is what autostart="false" leaves room for. *@
+       (intentional-ui.md, "One arrival, one loading"). Started by hand because an option bag
+       has to reach Blazor.start, which is what autostart="false" leaves room for, and because a
+       browser that cannot run the runtime is told so on the splash instead of being handed a
+       boot that dies (ns.js, canBoot). A browser too old to parse ns.js has no nsapp, and is
+       handed neither. *@
     <script>
-        Blazor.start({ webAssembly: { applicationCulture: '@System.Globalization.CultureInfo.CurrentUICulture.Name' } });
+        if (window.nsapp && window.nsapp.canBoot())
+            Blazor.start({ webAssembly: { applicationCulture: '@System.Globalization.CultureInfo.CurrentUICulture.Name' } });
+        else if (window.nsapp)
+            window.nsapp.refuseBoot();
     </script>
 </body>
 
