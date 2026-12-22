@@ -1,0 +1,32 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using NSail.Components
+
+@inherits NsPartial
+
+@* A region whose read goes through Send, or through Handoff when HandsOff says so. *@
+<NsLoad OnLoad="Read">
+    <p id="figure">@_answer.Count</p>
+</NsLoad>
+
+@code {
+
+    ProbeAnswer _answer = new();
+
+    [Parameter]
+    public bool HandsOff { get; set; }
+
+    public int Loads { get; private set; }
+
+    async Task Read(ReadEventArgs args)
+    {
+        Loads++;
+
+        _answer = HandsOff
+            ? await Handoff(new ProbeRead(), cancellationToken: args.CancellationToken)
+            : await Send(new ProbeRead(), args.CancellationToken);
+    }
+}

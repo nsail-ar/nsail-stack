@@ -617,7 +617,7 @@ a card without `Eligible` at all already has to: `NsPartial.CanSend<T>(field, su
 answers no when no grant can admit that subject (permissions.md, The client consumes policies).
 
 **A card reads through `NsPartial.Handoff`, never `Send`** — the prerender resolves the read and
-persists the answer, the WebAssembly client adopts it, and the page load costs one query per card
+persists the answer (the one read a region still sends there, *NsLoad*), the WebAssembly client adopts it, and the page load costs one query per card
 instead of two. A subject card passes its subject as the scope. **One key is one answer for the
 copies of a card**: a card drawn twice (the same card in two hosts) is persisted once and adopted by each copy on its first read, for as long as one copy stays
 mounted — the state takes one write per key, and the second one throwing would empty every handoff
@@ -677,6 +677,18 @@ keeps "no records" an answer about the data instead of an answer about the netwo
   `OnProblem`: a screen told "could not read" about an answer the region threw away acts on a
   failure that is not on screen, which is the same lie the region exists to stop
   (`NsLoadPagedListTests`).
+- **The prerender sends no region read but a handoff.** A page rendered `InteractiveWebAssembly`
+  is rendered twice, and the server's render sits under the splash until the client's first one:
+  a read sent there is read again by the client and holds back the document's first byte. So in
+  the prerender (a render mode assigned, the renderer not interactive yet) `NsPartial.Send` inside
+  a region's read refuses to go out and cancels it, and the region stays not read yet, drawing
+  nothing; `NsPartial.Handoff` still sends and persists, and the client adopts it. The same holds
+  for `NsForm`'s `OnLoad` and `NsPage`'s `OnCreatedAsync`, which runs up to its first `Send`, so
+  what it set before that is set for the prerendered markup. It is decided at the send because
+  only the read knows which of the two it calls. A static render (no render mode, e.g.
+  `[ExcludeFromInteractiveRouting]`) is the page's whole life and reads as always. A read that
+  bypasses `NsPartial.Send` (an injected client, `Mediator` called directly) is not covered, which
+  is one more reason to send through it (`PrerenderReadTests`).
 - **A Retry is offered only where a second try can pass** — `Problem.IsRetryable()`, and
   `isRetryable` on the React side, by HTTP's own retry semantics: no response, a 5xx, 408 or
   429. Every other 4xx (`Forbidden`, `Unauthorized`, `FeatureUnavailable`, `NotFound`,

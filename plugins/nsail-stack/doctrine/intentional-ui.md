@@ -173,7 +173,9 @@ that have appeared are never torn down for a second loading state. Content→spi
 defect anywhere, and so is a content-to-content flash of language, brand or gate. **Nothing the
 prerender resolved is asked for a second time** — the session, the brand, the navigation tree's
 arrangement and counts (`NavMenu`), a route gate's settled verdict, and a card's read, which
-goes through `NsPartial.Handoff` rather than `Send`. The language is not asked at all: the
+goes through `NsPartial.Handoff` rather than `Send`. **What is not handed over is not read in
+the prerender at all**: a region's `Send` does not go out there, since its answer would sit under
+the splash and be read again ([ui/hosts.md](ui/hosts.md), *NsLoad*). The language is not asked at all: the
 request pipeline resolved it before the first byte and `NsApp` hands it to the runtime as
 Blazor's own `applicationCulture`. **The test of a handoff is that adoption is SYNCHRONOUS** —
 an awaited round trip on that path costs precisely the render the handoff exists to save, so

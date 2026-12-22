@@ -77,7 +77,7 @@ else if (_loaded)
         // replaced it already brought back.
         superseded?.Cancel();
 
-        await read.Run(OnLoad);
+        var refused = await PrerenderRead.Run(this, () => read.Run(OnLoad), read.Cancel);
 
         if (!ReferenceEquals(_read, read))
         {
@@ -85,6 +85,12 @@ else if (_loaded)
         }
 
         _read = null;
+
+        // Not read yet, and drawn as such: the client reads it.
+        if (refused)
+        {
+            return;
+        }
         _problem = read.Problem;
         _loaded = read.Problem is null;
 

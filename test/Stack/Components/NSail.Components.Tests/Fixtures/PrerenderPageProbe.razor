@@ -1,0 +1,24 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using NSail.Components
+
+@inherits NsPage
+
+@* Sets a field before its first send, the setup a page's markup is drawn from, then reads. *@
+<p id="setup">@_setup</p>
+<p id="figure">@_answer?.Count</p>
+
+@code {
+
+    string? _setup;
+    ProbeAnswer? _answer;
+
+    protected override async Task OnCreatedAsync()
+    {
+        _setup = "set";
+        _answer = await Send(new ProbeRead());
+    }
+}

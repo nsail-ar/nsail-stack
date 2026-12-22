@@ -25,6 +25,10 @@ public abstract class NsComponent : ComponentBase, IRunHost, IDisposable
 
     protected CancellationToken CancellationToken => Runner.CancellationToken;
 
+    // The server's render of a page the WebAssembly client renders again. A static render has
+    // no render mode assigned and never turns interactive, so it is the page's whole life.
+    internal bool IsPrerendering => AssignedRenderMode is not null && !RendererInfo.IsInteractive;
+
     protected Task Run(Func<Task> action, RunOptions options = RunOptions.None)
     {
         return Runner.Run(action, options);
