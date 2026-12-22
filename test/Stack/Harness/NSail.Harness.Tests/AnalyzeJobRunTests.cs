@@ -27,6 +27,10 @@ public class AnalyzeJobRunTests : IDisposable
     DevJobRunTests.FileRepository? _repo;
     Verbs? _verbs;
 
+    // The routed repository (area:framework) a run also holds, and whether the harness gates its PRs.
+    DevJobRunTests.FileRepository? _routed;
+    bool _routedGated;
+
     public void Dispose()
     {
         if (!Directory.Exists(_root)) return;
@@ -138,7 +142,9 @@ public class AnalyzeJobRunTests : IDisposable
         }
         var repo = _repo ?? new DevJobRunTests.FileRepository(Remote);
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Timo", "timo@example.com");
-        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+        options.Repositories[1].Gated = _routedGated;
+        IReadOnlyList<(IRepository, RepositoryOptions)> repos = _routed is null ? [(repo, options.Repositories[0])] : [(repo, options.Repositories[0]), (_routed, options.Repositories[1])];
+        var ctx = new JobContext(board, new RepositorySet(repos), new Dictionary<string, Workspace> { [repo.Name] = workspace },
             seat, options, [], new DevJobRunTests.Lines(), new BuildLeases(1)) { Verbs = _verbs };
         _ctx = ctx;
         var job = new AnalyzeJob(new WorkItem(WorkKind.Analyze, 1, null, "rest", "rest", Worker: "analyze"), ctx, new JobHistory(Path.Combine(_root, "history")));
@@ -738,8 +744,10 @@ public class AnalyzeJobRunTests : IDisposable
     // the gate left it, its head fixed.
     const string RedHead = "abc1234def";
 
-    sealed class GatedRepo() : DevJobRunTests.FileRepository("")
+    sealed class GatedRepo(string name = "acme/app") : DevJobRunTests.FileRepository("")
     {
+        public override string Name => name;
+
         public List<(string Sha, string State)> Statuses { get; } = [];
 
         public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
@@ -763,8 +771,11 @@ public class AnalyzeJobRunTests : IDisposable
     {
         public List<string> Asked { get; } = [];
 
+        public List<WorkItem> Reruns { get; } = [];
+
         public Task<string?> Rerun(WorkItem item, CancellationToken ct = default)
         {
+            Reruns.Add(item);
             Asked.Add($"{item.Kind} #{item.Story} PR {item.Pr}");
             return Task.FromResult<string?>(null);
         }
@@ -882,6 +893,62 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains(said, b => b.Contains(Markers.Verb("cut-web", Verb.Stalled), StringComparison.Ordinal));
         Assert.Contains(said, b => b.Contains("no lock is named `release-api`", StringComparison.Ordinal) && !b.Contains("harness:verb", StringComparison.Ordinal));
         Assert.DoesNotContain(said, b => b.Contains("kubectl", StringComparison.Ordinal));
+    }
+
+    // A story built in a routed repository the harness gates: its verbs act on the PR there.
+    [Fact]
+    public async Task AVerbActsOnTheStorysPrInARoutedRepositoryTheHarnessGates()
+    {
+        var routed = new GatedRepo("acme/framework");
+        routed.Open.Add(new PrRef(20, "a PR", "story/nsail-1", null, "acme/framework"));
+        routed.Said.Add((20, $"red\n{Markers.Gate(false, RedHead)}"));
+        _routed = routed;
+        _routedGated = true;
+        _verbs = new Verbs();
+
+        var (_, outcome) = await Run(new Analyst(null, "acted\nregate\nrerun gate"), "a story", Woken, Labels.Stalled);
+
+        Assert.Equal("Acted", outcome.Event);
+        Assert.Null(Markers.VerdictAt(routed.Said.Select(s => s.Body), RedHead));
+        Assert.Equal([(RedHead, "pending")], routed.Statuses);
+        var rerun = Assert.Single(_verbs.Reruns);
+        Assert.Equal((WorkKind.Gate, 20, "acme/framework"), (rerun.Kind, rerun.Pr, rerun.PrRepo));
+    }
+
+    [Fact]
+    public async Task AVerbFindsNoPrInARoutedRepositoryTheHarnessDoesNotGate()
+    {
+        var routed = new GatedRepo("acme/framework");
+        routed.Open.Add(new PrRef(20, "a PR", "story/nsail-1", null, "acme/framework"));
+        routed.Said.Add((20, $"red\n{Markers.Gate(false, RedHead)}"));
+        _routed = routed;
+
+        var (board, outcome) = await Run(new Analyst(null, "acted\nregate"), "a story", Woken, Labels.Stalled);
+
+        Assert.True(outcome.Failed);
+        Assert.Empty(routed.Statuses);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("the story has no PR open", StringComparison.Ordinal));
+    }
+
+    // A verdict that asks a cause for a verb again runs none of its verbs: the story waits blocked on the
+    // filed one, so a verb run beside it would act on a story nothing moves.
+    [Fact]
+    public async Task AVerdictWithARepeatedVerbRunsNoneOfItsVerbs()
+    {
+        var repo = RedByTime();
+        _verbs = new Verbs();
+
+        var (board, outcome) = await Run(new Analyst(null, "acted\nrerun review\nregate"), "a story", b =>
+        {
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-2), $"Regated.\n{Markers.Verb(Verb.Regate, GateJob.OutOfTimeCause)}", "harness"));
+            Woken(b);
+        }, Labels.Stalled);
+
+        Assert.Equal("Repeated", outcome.Event);
+        Assert.Empty(_verbs.Asked);
+        Assert.Empty(repo.Statuses);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.Verb("rerun-review", GateJob.OutOfTimeCause), StringComparison.Ordinal));
+        Assert.Equal(Stages.Analyze, board.Cards[1].Stage);
     }
 
     [Theory]
