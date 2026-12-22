@@ -788,8 +788,15 @@ reads nothing and cannot write at all.
   `Run`, from the scope's own provider, which is the one the runner did enter a tenant on.
   Getting this wrong is silent: the runner logs the loop as unstartable, returns, and that job
   never runs again in the life of the process.
+- **A sweep runs a bounded number of tenants at once, from a start that rotates.** A per-tenant
+  tick runs at most `Background:SweepParallelism` passes together (default 2; 1 sweeps in turn)
+  and starts one tenant further along the roster than the tick before. Unbounded, one job's load
+  on the database would multiply by the roster; in turn and in a fixed order, one slow tenant
+  would hold every tenant after it for up to its budget, and the same tenants would always wait
+  last. Each pass is still its own async method (the tenant's `AsyncLocal` never reaches a
+  sibling pass) on the loop's culture.
 - **A tenant that fails costs its own pass.** The catch is per pass, not per tick; the log line
-  names the tenant and the sweep continues with the next one.
+  names the tenant and the sweep goes on with the others.
 - **A stopped host enters no tenant left.** The token is asked before each pass, because a pass
   that ends as the host stops returns normally and the sweep would otherwise enter the next
   tenant and run it on a token already cancelled.
@@ -798,8 +805,9 @@ reads nothing and cannot write at all.
   the runner reads that as the stop and ends the loop, and the tenants left on the roster are
   not logged or counted failed — a teardown is not a job failure, and one error per tenant would
   bury the real ones the `failed` count alerts on.
-- **A pass has a budget and a hung one is abandoned.** Sequential means one pass that never
-  returns (a dead socket, a lock) would stop every later tenant, so each pass gets
+- **A pass has a budget and a hung one is abandoned.** One pass that never returns (a dead
+  socket, a lock) would hold its seat for good and, with every seat taken, stop every later
+  tenant, so each pass gets
   `BackgroundOptions.JobTimeout`, overridable per job in `JobTimeouts`: the token is cancelled at
   the budget and, after a short grace, the runner stops waiting, counts the pass failed and logs
   job and tenant; the abandoned pass is still observed, so a fault it throws later, or a scope or
@@ -824,16 +832,22 @@ reads nothing and cannot write at all.
   The runner's locks share that session, one per connection string, because a connection held per
   pass lets the runner alone exhaust a capped pool: every lock holds a connection its own job
   waits for. An abandoned pass keeps its scope **and** its lock until it does. The key names the
-  job by its full type name: a lock key identifies its resource, and two kits' `CleanupJob`s are two resources; `JobTimeouts`, the log
-  lines and the metrics keep the simple name. A runner that cannot take it yields the pass:
-  counted `skipped`, neither ok nor failed, and the job reads as completed for the overdue clock,
-  because a sibling is running it. It fences **overlap**, not repetition: replicas tick on their
+  job by its full type name: a lock key identifies its resource, and two kits' `CleanupJob`s are two resources. `JobTimeouts`, the log
+  lines and the metrics keep the simple name, which the fleet's config and alert series already
+  carry, unless another registered job shares it: then both are named by their full name as
+  `Type.ToString()` writes it (a generic's arguments in brackets, no assembly versions), and a
+  `JobTimeouts` key by the shared simple name stops the host, because it would budget one of them
+  by accident. A runner that cannot take it yields the pass: counted `skipped`, neither ok nor
+  failed, and it does not put the overdue clock back — this runner cannot tell a sibling's pass
+  from a sibling's hung lock. It fences **overlap**, not repetition: replicas tick on their
   own clocks, so a job whose passes do not overlap still runs once per replica per interval — a
   job that must run once per interval across replicas needs a lease, not this. A store that is
-  not Postgres takes no lock. Install-wide work under a per-tenant connection has no install
-  database, so it locks on the cluster's maintenance database, the one the roster is read from,
-  under a key of the cell's `{product}_{cell}_` prefix and the job's full name: a neighbouring
-  cell or product on the server is not a sibling. The durable queue's drain is a job like any
+  not Postgres takes no lock. **Under a per-tenant connection every pass locks on the cluster's
+  maintenance database**, the one the roster is read from, under a key of the cell's
+  `{product}_{cell}_` prefix, the job's full name and the tenant (none for install-wide work): a
+  neighbouring cell or product on the server is not a sibling, install-wide work has no install
+  database to lock on, and a lock on each tenant's own database would hold a session there per
+  tenant the replica sweeps. The durable queue's drain is a job like any
   other: a tenant's drain runs on one replica at a time. A restart or an administrator's terminate
   ends the session the runner's locks share as well as those the pool holds idle, so when a
   lock's first command learns its session was ended (`57P01`, `57P02`, a closed socket) it asks
@@ -881,11 +895,25 @@ reads nothing and cannot write at all.
   honoured, never retired. Left populated beside the file, though, it pins whoever it names —
   the file is written whole, so dropping a slug from it is how a tenant stops being swept, and
   a slug the key still declares keeps its jobs until the process restarts.
+- **Background work holds no idle connection to a tenant database.** Under a per-tenant
+  connection each tenant database is its own Npgsql pool, which a job revisiting every few
+  seconds keeps warm for good, so a cell's connections would grow with its tenants times its
+  replicas until the cluster's `max_connections` ran out. The runner enters a tenant with
+  `ResolvedTenancyProvider.EnterInBackground`: the scope's connections use the tenant's string
+  under a distinct application name (`TenantDatabases.BackgroundConnectionFor`), a pool apart from
+  the requests', and `ReleaseConnections` empties it once the pass's scope is released, even
+  where the release faulted. The catch-up's first-touch lock (A job provisions nothing, below) is taken on
+  the scope's own string, so it rides that pool too and still fences a request's touch: one key on
+  one database. So once a sweep ends a replica's runner holds no connection to a tenant database,
+  and while it runs what `SweepParallelism` passes per job open — one each for the context, two
+  while a catch-up holds its lock over the chain — plus one lock session on the maintenance
+  database shared by all its passes. The price is a connection opened per pass.
 - **The runner's silence is a metric, not a log line** (`BackgroundJobMetrics`, meter
   `NSail.Background`). `LogScrubber` drops every string attribute at the export seam, so the
   warning above reaches the backend with `{Job}` cut out and no alert could name what broke.
-  Three instruments, one per way a job goes quiet, each tagged `nsail.job` (the type's name —
-  not `job`, which the Prometheus side of an OTLP gateway spends on the service):
+  Three instruments, one per way a job goes quiet, each tagged `nsail.job` (the type's name, its
+  full name where another registered job shares the simple one — not `job`, which the Prometheus
+  side of an OTLP gateway spends on the service):
   - `nsail.background.job.passes`, a counter also tagged `nsail.outcome` (`ok`/`failed`, the
     Mediator span's vocabulary, and `skipped` for a pass a sibling replica held) — **it fails**;
   - `nsail.background.job.roster`, the passes the last tick swept: the tenants ENTERED for a
@@ -895,10 +923,13 @@ reads nothing and cannot write at all.
     roster as the sweep starts and the correction when it ends, because shutdown ends the loop at
     the pass in flight or before the next tenant, and a gauge that goes silent on a deploy is the
     one reading an alert cannot interpret;
-  - `nsail.background.job.overdue`, time since the last completed pass **divided by the job's
-    declared `Interval`** — dimensionless, so one alert rule at `> 3` covers an hourly job and a
-    six-hourly one. It counts from boot until the first pass completes, so a job running for
-    nobody is late too.
+  - `nsail.background.job.overdue`, time since a sweep last ended **current** — no entered pass
+    failed and at least one completed, or every rostered tenant suspended — **divided by the
+    job's declared `Interval`**: dimensionless, so one alert rule at `> 3` covers an hourly job
+    and a six-hourly one. Per sweep and not per pass, because one tenant's success among many
+    failures is not the job working; a suspended install is the job doing what it was told; a
+    yielded pass resets nothing. It counts from boot until the first current sweep, so a job
+    running for nobody, or whose roster cannot be read, is late too.
 
   The install is **not** a metric attribute: it is already a resource attribute (`service.name`,
   `nsail.tenant`, `deployment.environment` — baseservices.md), and re-emitting it would be

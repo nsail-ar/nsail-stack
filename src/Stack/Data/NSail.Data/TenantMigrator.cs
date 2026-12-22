@@ -66,6 +66,8 @@ sealed class TenantMigrator<TDbContext> : TenantMigrator
             return;
         }
 
+        string connection;
+
         // Asked outside the lock: a touch racing this one is waited for by the lock below once
         // the history shows, and a database with none is not this caller's to start.
         await using (var context = await _contexts.CreateDbContextAsync(cancellationToken))
@@ -74,9 +76,12 @@ sealed class TenantMigrator<TDbContext> : TenantMigrator
             {
                 return;
             }
+
+            connection = context.Database.GetConnectionString()!;
         }
 
-        await _databases.FirstTouch(database, token => Apply(tenant, token), cancellationToken);
+        // On the scope's own string, so a background pass's lock session is one its pass empties.
+        await _databases.FirstTouch(database, connection, token => Apply(tenant, token), cancellationToken);
     }
 
     async Task Apply(Tenant tenant, CancellationToken cancellationToken)

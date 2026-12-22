@@ -150,7 +150,7 @@ public sealed class JobTimeoutTests
                 services.AddSingleton(swept);
                 services.AddSingleton(signal);
                 services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-                    .AddInMemoryCollection(new Dictionary<string, string?> { ["Background:JobTimeouts:HangingJob"] = "00:00:00.200" })
+                    .AddInMemoryCollection(new Dictionary<string, string?> { ["Background:JobTimeouts:HangingJob"] = "00:00:00.200", ["Background:SweepParallelism"] = "1" })
                     .Build());
                 services.AddBackgroundJob<HangingJob>();
             },
@@ -274,7 +274,7 @@ public sealed class JobTimeoutTests
                 services.AddSingleton(hung);
                 services.AddSingleton(signal);
                 services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-                    .AddInMemoryCollection(new Dictionary<string, string?> { ["Background:JobTimeouts:LateFaultJob"] = "00:00:00.200" })
+                    .AddInMemoryCollection(new Dictionary<string, string?> { ["Background:JobTimeouts:LateFaultJob"] = "00:00:00.200", ["Background:SweepParallelism"] = "1" })
                     .Build());
                 services.AddBackgroundJob<LateFaultJob>();
             },
@@ -293,6 +293,66 @@ public sealed class JobTimeoutTests
         Assert.IsType<InvalidOperationException>(entry.Exception);
         Assert.Contains("LateFaultJob", entry.Message);
         Assert.Contains("alfa", entry.Message);
+    }
+
+    // A budget keyed by a simple name two jobs share would budget one of them by accident.
+    [Fact]
+    public async Task A_timeout_keyed_by_a_simple_name_two_jobs_share_stops_the_host()
+    {
+        await using var provider = Harness.Build(services =>
+        {
+            services.AddSingleton(new Gate());
+            services.AddSingleton(new Twins());
+            Harness.Settings(services, ("Background:JobTimeouts:PurgeJob", "00:00:01"));
+            services.AddBackgroundJob<KitOne.PurgeJob>();
+            services.AddBackgroundJob<KitTwo.PurgeJob>();
+        });
+
+        var refused = Assert.IsType<InvalidOperationException>(Record.Exception(() => Harness.Runner(provider)));
+
+        Assert.Contains("JobTimeouts:PurgeJob", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(typeof(KitOne.PurgeJob).FullName!, refused.Message, StringComparison.Ordinal);
+        Assert.Contains(typeof(KitTwo.PurgeJob).FullName!, refused.Message, StringComparison.Ordinal);
+    }
+
+    // Its full name names one of them: that one is cut at its budget and counted under its own
+    // series, the other runs on.
+    [Fact]
+    public async Task A_timeout_keyed_by_a_full_name_budgets_that_job_alone()
+    {
+        using var meters = new Meters();
+        var gate = new Gate();
+        var twins = new Twins();
+        var logs = new LogRecorder();
+        var one = typeof(KitOne.PurgeJob).FullName!;
+        var two = typeof(KitTwo.PurgeJob).FullName!;
+
+        await using var provider = Harness.Build(
+            services =>
+            {
+                services.AddSingleton(gate);
+                services.AddSingleton(twins);
+                Harness.Settings(services, ($"Background:JobTimeouts:{one}", "00:00:00.200"));
+                services.AddBackgroundJob<KitOne.PurgeJob>();
+                services.AddBackgroundJob<KitTwo.PurgeJob>();
+            },
+            logs);
+
+        try
+        {
+            await Harness.Run(provider, meters, one, passes: 1);
+        }
+        finally
+        {
+            gate.Open.TrySetResult();
+        }
+
+        meters.Poll();
+
+        Assert.Equal(1, meters.Passes(one, BackgroundJobMetrics.Failed));
+        Assert.Equal(0, meters.Passes(two, BackgroundJobMetrics.Failed));
+        Assert.Equal(0, meters.Passes(nameof(KitOne.PurgeJob), BackgroundJobMetrics.Failed));
+        Assert.Contains(logs.Entries, entry => entry.Level == LogLevel.Error && entry.Message.Contains(one, StringComparison.Ordinal));
     }
 
     [Fact]

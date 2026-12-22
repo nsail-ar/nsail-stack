@@ -57,6 +57,13 @@ public sealed class JobPoolTests : IAsyncLifetime
 
     const int Cap = 15;
 
+    // Sixteen jobs of one simple name, so each is counted under its full name.
+    static readonly string[] _names = new[]
+    {
+        typeof(S01), typeof(S02), typeof(S03), typeof(S04), typeof(S05), typeof(S06), typeof(S07), typeof(S08),
+        typeof(S09), typeof(S10), typeof(S11), typeof(S12), typeof(S13), typeof(S14), typeof(S15), typeof(S16),
+    }.Select(slot => typeof(BurstJob<>).MakeGenericType(slot).ToString()).ToArray();
+
     readonly string _database = "nsail4577_" + Guid.NewGuid().ToString("N")[..12];
 
     DbContextOptions<StateDbContext> _options = null!;
@@ -121,7 +128,7 @@ public sealed class JobPoolTests : IAsyncLifetime
         try
         {
             // A miss is asserted below the logs, so a starved pool's red prints its error.
-            counted = await Harness.Until(provider, meters, "BurstJob`1", Jobs);
+            counted = await Harness.Until(provider, () => _names.Sum(name => meters.Passes(name, BackgroundJobMetrics.Succeeded) + meters.Passes(name, BackgroundJobMetrics.Failed)) >= Jobs);
         }
         finally
         {
@@ -140,7 +147,7 @@ public sealed class JobPoolTests : IAsyncLifetime
 
         meters.Poll();
 
-        Assert.Equal(Jobs, meters.Passes("BurstJob`1", BackgroundJobMetrics.Succeeded));
+        Assert.Equal(Jobs, _names.Sum(name => meters.Passes(name, BackgroundJobMetrics.Succeeded)));
     }
 
     // The most sessions the server listed on the test database while the runner ran, read on a

@@ -28,7 +28,9 @@ public class QueueOptions
     /// attempts on a vendor that is down.</summary>
     public TimeSpan Backoff { get; set; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>How often the drain looks for due rows, per tenant.</summary>
+    /// <summary>How often the drain looks for due rows. Each look is one pass per tenant, run
+    /// <c>Background:SweepParallelism</c> at a time from a start that moves one tenant along per
+    /// look, so a slow tenant holds one seat and not every tenant after it.</summary>
     [Range(typeof(TimeSpan), "00:00:00.001", "1.00:00:00")]
     public TimeSpan Interval { get; set; } = TimeSpan.FromSeconds(10);
 
@@ -37,8 +39,8 @@ public class QueueOptions
     public TimeSpan Lease { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>How many due rows one pass delivers. A bound and not a target: the next pass
-    /// is one Interval away, and a pass that read the whole table would hold one tenant's
-    /// sweep for as long as its backlog takes.</summary>
+    /// is one Interval away, and a pass that read the whole table would hold one of the sweep's
+    /// seats for as long as its backlog takes.</summary>
     [Range(1, int.MaxValue)]
     public int BatchSize { get; set; } = 50;
 }
