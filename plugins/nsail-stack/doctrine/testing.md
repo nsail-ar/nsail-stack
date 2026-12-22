@@ -20,9 +20,10 @@ product's Harness turns it on (`GateIntegration`, `GateSuiteMinutes`, `Parts`: t
 PR's gate also runs the integration projects of the kits and apps its change touches and the
 browser classes that open their screens — the map the cut leaves says which — with what the cut
 found red left out. Main's gate never does: the cut is its net. A Stack pin's PR is the one gate that
-runs every product's browser suite whole, as the cut would: it moves every project at once, and a red
-it lands lights every product's andon the next cut (the Harness README, `PinBumps`). **A builder runs, before
-its push, the Postgres suites of the kits and apps its change touches**, as it runs the E2E of what
+runs every product's browser suite whole, as the cut would: it moves every project at once, and a
+red it lands lights every product's andon the next cut (the Harness README, `PinBumps`).
+
+**A builder runs, before its push, the Postgres suites of the kits and apps its change touches**, as it runs the E2E of what
 it touched: the cut's run is the net, not the first time a new handler test runs. One red there
 holds every product's cut of that round, as a failed browser suite holds its own.
 

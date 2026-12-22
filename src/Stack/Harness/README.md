@@ -98,7 +98,9 @@ the files it leaves.
     left a record of on that machine, in that worker's environment, the cut's last reds left out, under a
     suite's build turn and with the minutes those cuts took added to the Verify `Minutes` — whatever the
     change reaches and whatever `GateSuiteMinutes` says (the repository's builder runs them; a Verify
-    `Command` does not). Its log ends naming each suite and its result, and any red suite reds the gate.
+    `Command` does not). A record naming a project the tree no longer has is older than the tree: its
+    suite is said gone, not red. With no record on the machine the log says so and no suite runs.
+    Its log ends naming each suite and its result, and any red suite reds the gate.
     Its job lands a green one with no read. A red that failed tests waits open: the tests go, once per head,
     to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is
     being built; its builder's base is the newest open pin PR's head), which sorts each one — a test the
@@ -516,22 +518,27 @@ the files it leaves.
 - **Capacity is per resource, per machine**: agents, builds, browsers (`Agents`, `Builds`,
   `Browsers`). The plan is walked in order and every item whose resources are free is taken; a
   worker's `Max` caps its own jobs at once, its `DailyCap` one story's in a day. Past the agent's quota wall (a refused run) only the agents stop.
-  A release's suite (a cut, a red fix's re-run) holds its build turn alone against the gates
+  A suite (a release's: a cut, a red fix's re-run; or a pin's gate running every browser suite)
+  holds its build turn alone against the gates
   (`BuildTurn`), whatever the repository's `Build` names: its browser timing bounds assume a machine
   no full build is starving, and a gate's clock starts at its turn. No
   gate is granted while a suite holds or awaits a turn, a suite waits only for the turns gates
-  already hold, and a lane's turn is never held back for either. So a machine whose release suite
-  runs (a cut with a `Suite`, a `Command` or the `Integration` check) starts no gate, a PR's or
+  already hold, and a lane's turn is never held back for either. So a machine whose suite
+  runs (a cut with a `Suite`, a `Command` or the `Integration` check, or a pin's gate with no verdict
+  at its head, `WorkItem.Suites`) starts no other gate, a PR's or
   main's: one started there would wait the whole suite out holding its story's lock and a slot. The
   gate stays in the plan for a machine with no suite running, and the plan's notes say why
-  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back.
+  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back. A pin's gate
+  that runs the suites takes a browser as a cut does, so one machine runs no cut's suite beside it.
   A freed turn goes to the most urgent waiter (the planner's rank, then arrival), except that one in line
   longer than `BuildLeases.Aged` goes before every waiter that has not, oldest first, so a lane of the
   lowest rank is not starved by a line of gates. A holder's age runs from its first unanswered ask, so a
   `dotnet` its seat's shell cut and asked again keeps it; a grant or the job's end clears it. Aging
   reorders who is next, never what the suite's rule lets be granted beside what.
   A build turn whose holder died returns to the line once older than the longest step the machine's
-  enabled workers run (a main gate counts twice its minutes) plus ten. A lane's turn sooner: the
+  enabled workers run (a main gate counts twice its minutes) plus ten, and a pin's gate's turn the
+  browser suites' time later still (the time its clock adds, `GateJob.SuitesTime`), which a restart's
+  drain counts too. A lane's turn sooner: the
   shim names its process when it asks, and on Linux a turn whose process is gone (a build its seat's
   tool killed outright, which no trap outlives) goes back to the line at the next pass.
   A lane waits for a build turn at every `dotnet` that compiles (`build`, `test`, `publish`,
