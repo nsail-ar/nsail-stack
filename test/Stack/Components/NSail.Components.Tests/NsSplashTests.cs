@@ -108,7 +108,7 @@ public sealed class NsSplashTests : BunitContext
     }
 
     [Fact]
-    public void TheFourRowsStackInOrderAndTheBarAndTextTakeTheBlocksWidth()
+    public void TheFourRowsStackInOrderBeforeTheHiddenNoticeAndTheBarAndTextTakeTheBlocksWidth()
     {
         var cut = Render<NsSplash>(p => p.Add(c => c.LogoUrl, "api/branding/logo"));
         var rows = cut.Find("#ns-splash-block").Children;

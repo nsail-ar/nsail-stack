@@ -24,11 +24,12 @@
        (intentional-ui.md, "One arrival, one loading"). Started by hand because an option bag
        has to reach Blazor.start, which is what autostart="false" leaves room for, and because a
        browser that cannot run the runtime is told so on the splash instead of being handed a
-       boot that dies (ns.js, canBoot). *@
+       boot that dies (ns.js, canBoot). A browser too old to parse ns.js has no nsapp, and is
+       handed neither. *@
     <script>
-        if (window.nsapp.canBoot())
+        if (window.nsapp && window.nsapp.canBoot())
             Blazor.start({ webAssembly: { applicationCulture: '@System.Globalization.CultureInfo.CurrentUICulture.Name' } });
-        else
+        else if (window.nsapp)
             window.nsapp.refuseBoot();
     </script>
 </body>

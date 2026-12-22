@@ -392,7 +392,8 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   Blazor only when `nsapp.canBoot()` passes the two probes the runtime's own loader runs for the
   features its startup asserts (WebAssembly SIMD, final exception handling); otherwise it calls
   `nsapp.refuseBoot()`, and the splash keeps its mark and name and shows `Common.BrowserUnsupported`
-  in place of the bar and «Cargando». A boot that would die on the assert leaves the person on
+  in place of the bar and «Cargando» (a fifth row, `display:none` until then, so a browser that
+  boots lays out the four). A boot that would die on the assert leaves the person on
   «Cargando» forever and posts a `Browser error` nobody can act on.
   The first-frame `<picture>`/`<img>` and the inlined `<svg>` are all `display:block`, so no baseline
   band sits under the mark and the swap moves nothing; the `<img>` fills the square with

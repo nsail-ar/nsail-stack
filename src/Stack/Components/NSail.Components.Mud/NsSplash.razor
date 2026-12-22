@@ -59,9 +59,11 @@
         </div>
 
         @* Shown in place of the bar and the percentage when the browser cannot run the runtime
-           (nsapp.refuseBoot): the gap above it is the mark's or the name's own margin. *@
-        <div id="ns-splash-refused" role="alert" style="display:none; width:100%; text-align:center; color:var(--mud-palette-text-primary, #ececea); font-size:0.875rem; line-height:1.4;">
-            @Strings.Translate("Common.BrowserUnsupported")
+           (nsapp.refuseBoot): the gap above it is the mark's or the name's own margin. The
+           sentence waits in data-notice and is written in when the row is shown, so the alert
+           speaks it the moment it arrives. *@
+        <div id="ns-splash-refused" role="alert" data-notice="@Strings.Translate("Common.BrowserUnsupported")"
+             style="display:none; width:100%; text-align:center; color:var(--mud-palette-text-primary, #ececea); font-size:0.875rem; line-height:1.4;">
         </div>
     </div>
 
@@ -258,9 +260,12 @@
         if (!block)
             return;
 
+        const notice = document.getElementById("ns-splash-refused");
+
         block.querySelector(".ns-splash-track").style.display = "none";
         document.getElementById("ns-splash-loading").style.display = "none";
-        document.getElementById("ns-splash-refused").style.display = "";
+        notice.style.display = "";
+        notice.textContent = notice.dataset.notice;
     });
 
     window.nsapp.onAppReady(() => {
