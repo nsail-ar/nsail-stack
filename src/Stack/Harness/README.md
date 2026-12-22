@@ -80,7 +80,9 @@ the files it leaves.
     comment carries `harness:gate:saturated:<sha>`, which is no verdict); a unit test that runs past the hang cut (`DotNetBuilder.HangMinutes`, under the Verify `Minutes`) fails
     the run naming it (blame, no dump), so a hung or starved test is a red, not the clock spent; any other run that passed its `Minutes` with
     nothing failed is red by time alone: its verdict names what was green (the build, each test project that passed)
-    and fires the Verify event `OutOfTime`, whose default adds `hand` instead of sending a round no builder can do; a malformed project or a
+    and fires the Verify event `OutOfTime`, whose default labels the story `stalled` and moves it to Analyze instead of sending a round no builder
+    can do, its wake said on the story (`HarnessTexts.GateOutOfTimeWakes`, `harness:wake:gate-out-of-time`), so the analyst reads it and may
+    have the head gated again (`VERDICT: acted`, below); a malformed project or a
     missing solution in the PR is its red), and a
     Release's `Suite` (a test project, `{Product}` its name) runs there — no script; so does a Release with `Integration`, whose suite is every integration test project and takes a build turn and no browser's. A whole run of either leaves the gates its record (`SuiteRecord`, `suites/<repository>/<worker>.json` under the work root): its red tests, and for a suite that writes one, its map — the suite is given a file in `HARNESS_SUITE_MAP` and writes `{ "classes": { "<class>": { "seconds": n, "projects": ["<project file name>"] } } }`, each test class, the seconds it took and the projects whose pages it opened; a run that wrote none keeps the last map. Another repository
     says its `Pin` when the default one builds against a version of it (a file, a pattern, the ref):
@@ -170,6 +172,21 @@ the files it leaves.
     walkable, ends it with `VERDICT: unwalkable` and says in `comment.md` what is missing: the story takes
     `unwalkable` where it stands (the `Unwalkable` event) and waits for a hand, as a walk that found the same
     does. Never on a release red.
+  - An analyst of a `stalled` story unsticks it by verbs the harness runs (`Jobs/Verbs.cs`), with `VERDICT: acted`
+    and, one per line under it, verbs of a closed list: `regate` (the red at the head of the story's open PR is taken
+    back, `harness:gate:lapsed:<sha>` with a pending status, and the story goes to Review to be gated again),
+    `rerun gate|review|dev|qa` (the story's job of that kind, started on the passes after the analysis lets go of the
+    story, for at most `HarnessLoop.AskedFor`), `unlock <lock>` (a named lock of this machine no job of it holds; another
+    machine's is its own sweep's) and `cut <product>` (that product's cut, on this machine's Release worker of it);
+    `comment.md` says what it read. A line off the list is left out, said in the log; an `acted` with none of the list,
+    on a story not stalled, or with every verb refused counts as an analysis with no verdict. Each verb run is said on
+    the story with `harness:verb:<verb>:<cause>`, the cause being the newest wake since a hand last lifted a hold
+    (`harness:wake:<cause>`, also in the seat's `cause.txt`), else `stalled`; a refused one is said with no marker, so it
+    counts for nothing. A cause takes a verb once in `Verb.Window` (a week): asked again, the harness acts no more and
+    files a story about itself in Analyze, born with `HarnessLabels` (`area:stack` in NSail's configuration),
+    naming both asks (`harness:verb-filed:<verb>:<cause>`, once in the window); the story waits `blocked` on it (the
+    `Repeated` event) and the analysis ends `Acted` otherwise, which lifts `stalled`. Anything else the line needs —
+    code, infrastructure, a provider's write — is a story or a PR through the gate, never the seat's.
   - `Workers` (by name, ordered by `Priority`): everything the harness takes.
     Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, Standup, Packages, UpdateBoard) whose defaults
     (`Workers/WorkerTypes.cs`: filter, events, what each event does on the board, minutes) it changes only

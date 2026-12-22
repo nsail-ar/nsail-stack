@@ -21,7 +21,8 @@ namespace NSail.Harness.Jobs;
 // apart (a change in one repository and its use in another) -> its parts are filed under it and it is built
 // through them (never a release red or a stalled story: those are one fix); the story needs work in another
 // repository first -> those parts are filed beside it and it waits `blocked` on them (Elsewhere, once per
-// story, never a release red). A death with no verdict is sent again on the next pass; the second in a row
+// story, never a release red); a stalled story is unstuck by verbs the harness runs (Verbs), each once per cause,
+// or waits blocked on the story the harness files about itself when a cause takes one twice. A death with no verdict is sent again on the next pass; the second in a row
 // (or the first of a story that was already stalled) stamps `stalled` and `ruling`, and it is not taken
 // again. One the agent's API ended is no death: the provider's, said on the story and sent again after the
 // backoff. A `telemetry` story whose error did not recur is closed as completed (Closed); the watch files it
