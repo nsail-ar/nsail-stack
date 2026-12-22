@@ -1642,6 +1642,7 @@ public sealed class HarnessLoop(
             SuiteRedTitle = suite,
             SuiteRedPrefix = slot < 0 ? suite : suite[..slot],
             MainRedPrefix = o.Texts.MainRedTitle,
+            MergeBackRedTitle = o.Texts.MergeBackRedTitle,
             ReleaseProducts = o.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null && w.Repository is null)
                 .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
         };
