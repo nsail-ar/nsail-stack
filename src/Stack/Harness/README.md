@@ -94,11 +94,25 @@ the files it leaves.
     not until the pin does: the dependent is often the adaptation the pin cannot move without, so its
     PR moves the pin. A pin's `Branch` (`stack/v{version}`) is the head of the PR that repository's release
     opens to move the pin (`PinBumps`): the first Verify worker gates it like a story's, with no story
-    behind it, and its job lands a green one with no read, closes a red one and sends what failed to the
-    story that owns the adaptation — the open stories the released story (`{key}#{n}` in the PR's body)
-    blocks, else the ones an earlier red pin went to (`Texts:BumpOwns` in a comment, still being built),
-    else a new p1 in Ready (`Texts:BumpRedTitle`). One main has caught up with, or that no longer merges
-    with it, is closed. Main never takes a pin its gate found red. A pin's `Lands` (a Start and an End, read like a worker's `Schedule`) is the window its PR is gated
+    behind it, and past its own tests it runs every browser suite whole — each one a Release worker's cut
+    left a record of on that machine, in that worker's environment, the cut's last reds left out, under a
+    suite's build turn and with the minutes those cuts took added to the Verify `Minutes` — whatever the
+    change reaches and whatever `GateSuiteMinutes` says (the repository's builder runs them; a Verify
+    `Command` does not). A record naming a project the tree no longer has is older than the tree: its
+    suite is said gone, not red. With no record on the machine the log says so and no suite runs.
+    Its log ends naming each suite and its result, and any red suite reds the gate.
+    Its job lands a green one with no read. A red that failed tests waits open: the tests go, once per head,
+    to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is
+    being built; its builder's base is the newest open pin PR's head), which sorts each one — a test the
+    release made stale is fixed there, test files only, and the pin is gated again; a rule the release
+    breaks goes to the pinned repository as its own story, and the pin waits for the next release, whose
+    PR supersedes it. The PR carries `harness:pin:held:<sha>:<story>:<since>`, and one held past a day says
+    so on the status page with the stories it waits on: that story, then the open ones it waits on. Any
+    other red (a build's) is closed and sends what failed to the story that owns the adaptation — the open
+    stories the released story (`{key}#{n}` in the PR's body) blocks, else the ones an earlier red pin went
+    to (`Texts:BumpOwns` in a comment, still being built), else a new p1 in Ready (`Texts:BumpRedTitle`).
+    One main has caught up with, or that no longer merges with it, is closed. Main never takes a pin its
+    gate found red. A pin's `Lands` (a Start and an End, read like a worker's `Schedule`) is the window its PR is gated
     and lands in: every pin moves every project, so each landing lapses every green of the default
     repository. Outside it the PR waits, and with it the stories that wait for the pin; one whose released
     story is a lit andon's fix goes at once.
@@ -504,22 +518,29 @@ the files it leaves.
 - **Capacity is per resource, per machine**: agents, builds, browsers (`Agents`, `Builds`,
   `Browsers`). The plan is walked in order and every item whose resources are free is taken; a
   worker's `Max` caps its own jobs at once, its `DailyCap` one story's in a day. Past the agent's quota wall (a refused run) only the agents stop.
-  A release's suite (a cut, a red fix's re-run) holds its build turn alone against the gates
+  A suite (a release's: a cut, a red fix's re-run; or a pin's gate running every browser suite)
+  holds its build turn alone against the gates
   (`BuildTurn`), whatever the repository's `Build` names: its browser timing bounds assume a machine
   no full build is starving, and a gate's clock starts at its turn. No
   gate is granted while a suite holds or awaits a turn, a suite waits only for the turns gates
-  already hold, and a lane's turn is never held back for either. So a machine whose release suite
-  runs (a cut with a `Suite`, a `Command` or the `Integration` check) starts no gate, a PR's or
+  already hold, and a lane's turn is never held back for either. So a machine whose suite
+  runs (a cut with a `Suite`, a `Command` or the `Integration` check, or a pin's gate with no verdict
+  at its head, `WorkItem.Suites`) starts no other gate, a PR's or
   main's: one started there would wait the whole suite out holding its story's lock and a slot. The
   gate stays in the plan for a machine with no suite running, and the plan's notes say why
-  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back.
+  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back. A pin's gate
+  that runs the suites takes a browser as a cut does, so one machine runs no cut's suite beside it;
+  of the suites one pass takes, one starts — a cut's before a pin gate's, else the first pin gate —
+  and holds the gates beside it (`HarnessLoop.BesideSuite`), so two pins' gates never hold each other.
   A freed turn goes to the most urgent waiter (the planner's rank, then arrival), except that one in line
   longer than `BuildLeases.Aged` goes before every waiter that has not, oldest first, so a lane of the
   lowest rank is not starved by a line of gates. A holder's age runs from its first unanswered ask, so a
   `dotnet` its seat's shell cut and asked again keeps it; a grant or the job's end clears it. Aging
   reorders who is next, never what the suite's rule lets be granted beside what.
   A build turn whose holder died returns to the line once older than the longest step the machine's
-  enabled workers run (a main gate counts twice its minutes) plus ten. A lane's turn sooner: the
+  enabled workers run (a main gate counts twice its minutes) plus ten, and a pin's gate's turn the
+  browser suites' time later still (the time its clock adds, `GateJob.SuitesTime`), which a restart's
+  drain counts too. A lane's turn sooner: the
   shim names its process when it asks, and on Linux a turn whose process is gone (a build its seat's
   tool killed outright, which no trap outlives) goes back to the line at the next pass.
   A lane waits for a build turn at every `dotnet` that compiles (`build`, `test`, `publish`,

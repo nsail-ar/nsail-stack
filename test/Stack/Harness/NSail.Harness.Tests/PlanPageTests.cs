@@ -26,6 +26,22 @@ public class PlanPageTests
     }
 
     [Fact]
+    public void APinRedPastADaySaysSoWithTheStoriesItWaitsOnAndAYoungerOneDoesNot()
+    {
+        var now = DateTimeOffset.Parse("2026-12-22T12:00:00Z");
+        var html = new System.Text.StringBuilder();
+
+        PlanPage.HeldPins(html, _options, [new HeldPin(4810, "0.1.1655", now.AddHours(-30), [90, 712]), new HeldPin(4811, "0.1.1700", now.AddHours(-3), [91])], now);
+
+        var page = html.ToString();
+        Assert.Contains("Pin to 0.1.1655 red", page);
+        Assert.Contains("/issues/4810", page);
+        Assert.Contains("/issues/90", page);
+        Assert.Contains("/issues/712", page);
+        Assert.DoesNotContain("0.1.1700", page);
+    }
+
+    [Fact]
     public void TheStatusPageShowsTenPlanRowsAndCountsTheRest()
     {
         var html = new System.Text.StringBuilder();
