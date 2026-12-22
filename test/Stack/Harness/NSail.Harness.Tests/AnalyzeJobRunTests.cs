@@ -18,6 +18,11 @@ public class AnalyzeJobRunTests : IDisposable
 
     string Remote => Path.Combine(_root, "remote.git");
 
+    JobContext? _ctx;
+
+    // Set on the options of every run: a Cloudflare token this machine holds.
+    string? _cloudflareToken;
+
     public void Dispose()
     {
         if (!Directory.Exists(_root)) return;
@@ -35,6 +40,11 @@ public class AnalyzeJobRunTests : IDisposable
     {
         public string Prompt { get; private set; } = "";
 
+        public AgentRun? Ran { get; private set; }
+
+        // The MCP configuration the run named, read while the seat runs.
+        public string Mcp { get; private set; } = "";
+
         // The parts of a split, in order: each one's files by name.
         public List<Dictionary<string, string>> Parts { get; } = [];
 
@@ -46,6 +56,8 @@ public class AnalyzeJobRunTests : IDisposable
         public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
         {
             Prompt = run.Prompt;
+            Ran = run;
+            if (run.Mcp is not null) Mcp = await File.ReadAllTextAsync(run.Mcp, ct);
             var dir = Path.Combine(run.WorkDir, ".analysis");
             Reading?.Invoke(dir);
             if (verdict is null) return ended ?? new AgentResult(1, false, null, false, null);
@@ -113,12 +125,51 @@ public class AnalyzeJobRunTests : IDisposable
             Seats = { ["timo"] = new AgentOptions { Signature = "— Timo", Model = "m", Prompt = "analyze __ISSUE__; the screen holds __PROTECTED__" } },
             Workers = { ["analyze"] = new WorkerOptions { Type = "Analyze", Seat = "timo" } },
         };
+        if (_cloudflareToken is not null)
+        {
+            var file = Path.Combine(_root, "cloudflare-token");
+            await File.WriteAllTextAsync(file, _cloudflareToken);
+            options.Cloudflare.TokenFile = file;
+        }
         var repo = new DevJobRunTests.FileRepository(Remote);
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Timo", "timo@example.com");
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
             seat, options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
+        _ctx = ctx;
         var job = new AnalyzeJob(new WorkItem(WorkKind.Analyze, 1, null, "rest", "rest", Worker: "analyze"), ctx, new JobHistory(Path.Combine(_root, "history")));
         return (board, await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None));
+    }
+
+    // The seat reads through the read door: its run names the door's MCP server, whose one credential is
+    // the job's own token, shut once the seat ends; the Cloudflare token stays the harness's.
+    sealed record ReadDoorOpen(int? Story);
+
+    [Fact]
+    public async Task TheSeatAsksThroughTheReadDoorAndHoldsNoProvidersToken()
+    {
+        _cloudflareToken = "cf-read-secret";
+        var seat = new Analyst(null);
+        ReadDoorOpen? whileSeated = null;
+        seat.Reading = _ =>
+        {
+            using var named = System.Text.Json.JsonDocument.Parse(seat.Mcp);
+            var token = named.RootElement.GetProperty("mcpServers").GetProperty("harness").GetProperty("env").GetProperty("HARNESS_READ_TOKEN").GetString();
+            whileSeated = new ReadDoorOpen(_ctx!.Doors.Find(token)?.Story);
+        };
+
+        await Analyze(seat);
+
+        Assert.Equal(1, whileSeated!.Story);
+        var run = seat.Ran!;
+        Assert.Contains("mcp__harness__*", run.Tools!);
+        using var mcp = System.Text.Json.JsonDocument.Parse(seat.Mcp);
+        var server = mcp.RootElement.GetProperty("mcpServers").GetProperty("harness");
+        Assert.EndsWith("harness-read", server.GetProperty("args")[0].GetString(), StringComparison.Ordinal);
+        var env = server.GetProperty("env").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString());
+        Assert.Equal(["HARNESS_READ_TOKEN", "HARNESS_URL"], env.Keys.Order());
+        Assert.Null(_ctx!.Doors.Find(env["HARNESS_READ_TOKEN"]));
+        Assert.DoesNotContain(run.Env, e => e.Value.Contains("cf-read-secret", StringComparison.Ordinal) || e.Key.Contains("CLOUDFLARE", StringComparison.OrdinalIgnoreCase) || e.Key.Contains("OPENOBSERVE", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain("cf-read-secret", seat.Mcp, StringComparison.Ordinal);
     }
 
     [Fact]
