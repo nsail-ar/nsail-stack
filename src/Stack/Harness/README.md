@@ -173,17 +173,17 @@ the files it leaves.
     `unwalkable` where it stands (the `Unwalkable` event) and waits for a hand, as a walk that found the same
     does. Never on a release red.
   - An analyst of a `stalled` story unsticks it by verbs the harness runs (`Jobs/Verbs.cs`), with `VERDICT: acted`
-    and, one per line under it, verbs of a closed list: `regate` (the red at the head of the story's open PR is taken
-    back, `harness:gate:lapsed:<sha>` with a pending status, and the story goes to Review to be gated again),
-    `rerun gate|review|dev|qa` (the story's job of that kind, started on the passes after the analysis lets go of the
+    and, one per line under it, verbs of a closed list: `regate` (the red at the head of the story's open PR, in any
+    repository the harness gates (`RepositorySet.Gates`), is taken back, `harness:gate:lapsed:<sha>` with a pending status, and the story goes to Review to be gated again),
+    `rerun gate|review|dev|qa` (the story's job of that kind, a gate or review on that PR, started on the passes after the analysis lets go of the
     story, for at most `HarnessLoop.AskedFor`), `unlock <lock>` (a named lock of this machine no job of it holds; another
     machine's is its own sweep's) and `cut <product>` (that product's cut, on this machine's Release worker of it);
     `comment.md` says what it read. A line off the list is left out, said in the log; an `acted` with none of the list,
     on a story not stalled, or with every verb refused counts as an analysis with no verdict. Each verb run is said on
     the story with `harness:verb:<verb>:<cause>`, the cause being the newest wake since a hand last lifted a hold
     (`harness:wake:<cause>`, also in the seat's `cause.txt`), else `stalled`; a refused one is said with no marker, so it
-    counts for nothing. A cause takes a verb once in `Verb.Window` (a week): asked again, the harness acts no more and
-    files a story about itself in Analyze, born with `HarnessLabels` (`area:stack` in NSail's configuration),
+    counts for nothing. A cause takes a verb once in `Verb.Window` (a week): asked again, the harness runs none of the
+    verdict's verbs and files a story about itself in Analyze, born with `HarnessLabels` (`area:stack` in NSail's configuration),
     naming both asks (`harness:verb-filed:<verb>:<cause>`, once in the window); the story waits `blocked` on it (the
     `Repeated` event) and the analysis ends `Acted` otherwise, which lifts `stalled`. Anything else the line needs —
     code, infrastructure, a provider's write — is a story or a PR through the gate, never the seat's.
@@ -780,7 +780,7 @@ every lane holds, not a proxy's name — and write each call, and each refusal, 
 The tools: `status` (the harness status); `job_log` (a job of this machine by id, or a story's newest, 200 lines
 a page from the end, with the story's job ids); `telemetry` (the host's `ITelemetry`, OpenObserve's
 `OpenObserve:Readable` streams whole and its `Production` streams only for their error lines' fingerprint, with
-no filter there; a filter is one condition, never a statement, and an unlisted stream is refused); `cloudflare`
+no filter there; a filter is one condition, never a statement, and an unlisted stream is refused, its refusal naming both lists); `cloudflare`
 (`Reading/CloudflareReader.cs`: `GET` alone, on its fixed list — zones and DNS records, Access apps and
 policies, tunnels, Workers scripts with their deployments and tails —, with the harness's read-only token, the
 systemd credential `Harness:Cloudflare:Credential` names, `cloudflare-harness-read` by default, read under
