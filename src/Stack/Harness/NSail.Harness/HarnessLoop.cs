@@ -492,7 +492,9 @@ public sealed class HarnessLoop(
                     {
                         lock (_gate) _limitedUntil = LaterWall(_limitedUntil, DateTimeOffset.UtcNow + LimitHold(after));
                     }
-                    log.LogWarning("locks left unrenewed for the next beat: {Error}", e.Message);
+                    // The provider's body stays in the exception's message, which never travels: its status alone does.
+                    if (e is ProviderException { Status: { } status }) log.LogWarning("locks left unrenewed for the next beat — the provider answered {ProviderStatus}", status);
+                    else log.LogWarning("locks left unrenewed for the next beat — {Failure}", e.GetType().Name);
                 }
             }
         }
