@@ -314,6 +314,39 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:gate:waits:{sha}:{main} -->";
     }
 
+    // A pin's head whose red tests went to the story built on its branch (PinBumps.Hold): it waits open,
+    // and is not sent again until its head moves. No verdict.
+    public static string PinHeld(string sha, int story, DateTimeOffset at)
+    {
+        return $"<!-- harness:pin:held:{sha}:{story}:{at.ToUnixTimeSeconds()} -->";
+    }
+
+    // The story the head's red went to; null when it went to none.
+    public static int? PinHeldAt(IEnumerable<string> bodies, string sha)
+    {
+        return PinHolds(bodies).LastOrDefault(h => h.Sha == sha) is { Sha: not null } held ? held.Story : null;
+    }
+
+    // Since when the PR has waited open on a red: its first hold, whatever head it was at.
+    public static DateTimeOffset? PinHeldSince(IEnumerable<string> bodies)
+    {
+        return PinHolds(bodies).Select(h => (DateTimeOffset?)h.At).Min();
+    }
+
+    static IEnumerable<(string Sha, int Story, DateTimeOffset At)> PinHolds(IEnumerable<string> bodies)
+    {
+        foreach (var body in bodies)
+        {
+            foreach (Match m in Regex.Matches(body, @"^<!-- harness:pin:held:([0-9a-f]+):(\d+):(\d+) -->[ \t]*\r?$", RegexOptions.Multiline))
+            {
+                if (int.TryParse(m.Groups[2].Value, out var story) && long.TryParse(m.Groups[3].Value, out var at))
+                {
+                    yield return (m.Groups[1].Value, story, DateTimeOffset.FromUnixTimeSeconds(at));
+                }
+            }
+        }
+    }
+
     // Beside the lapse that takes a head's own red back when a round that pushed nothing said why in words:
     // the head's one more gate is spent, and its next red is no round's (DevJob, GateJob). No verdict.
     public static string GateRerun(string sha)

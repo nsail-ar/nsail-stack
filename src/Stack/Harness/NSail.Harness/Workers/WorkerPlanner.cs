@@ -123,7 +123,7 @@ public static class WorkerPlanner
         if (limit >= 0 && next is { } waiting) notes[limit] += $" — #{waiting} would be next";
         var stuck = Stuck(issues, prsByStory, taken, workers, board, options, lookup);
         notes.AddRange(stuck.Select(s => s.Note));
-        return new Plan(items, chores, notes) { Andon = andon, Stuck = stuck };
+        return new Plan(items, chores, notes) { Andon = andon, Stuck = stuck, HeldPins = HeldPins(board, issues) };
 
         // The release's own: a lit product's cut or walk, main's gate, and the check a red fix's cut waits for.
         bool Owned(WorkItem item)
@@ -340,6 +340,11 @@ public static class WorkerPlanner
         foreach (var b in board.Bumps)
         {
             if (board.Flight.ReviewPrs.Contains(b.Number) || b.Gate == CiState.Pending && !b.Conflict) continue;
+            if (b.Gate == CiState.Red && b.Held is { } held && !b.Conflict)
+            {
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits open on its red tests: #{held}");
+                continue;
+            }
             if (b.Waits && !(b.Story is { } s && release.Contains(s)))
             {
                 notes.Add($"pin PR #{b.Number} (to {b.Version}) waits for its window");
@@ -348,11 +353,24 @@ public static class WorkerPlanner
             var why = b.Conflict ? "does not merge with main" : b.Gate switch
             {
                 CiState.Green => "green: lands",
-                CiState.Red => "red: to the story that owns the adaptation",
+                CiState.Red => "red: its tests to the story built on its branch, else to the story that owns the adaptation",
                 _ => "no gate at this head",
             };
             yield return new WorkItem(WorkKind.Gate, null, b.Number, "gate", $"pin to {b.Version}, {why}", Worker: w.Name);
         }
+    }
+
+    // The pin PRs that wait open on a red of their tests, with the stories they wait on.
+    internal static IReadOnlyList<HeldPin> HeldPins(BoardSnapshot board, IReadOnlyList<Issue> issues)
+    {
+        var held = new List<HeldPin>();
+        foreach (var b in board.Bumps)
+        {
+            if (b.Gate != CiState.Red || b.Held is not { } story || b.HeldSince is not { } since) continue;
+            var blockers = issues.FirstOrDefault(i => i.Number == story)?.OpenBlockers ?? [];
+            held.Add(new HeldPin(b.Number, b.Version, since, [story, .. blockers]));
+        }
+        return held;
     }
 
     // Every open merge-back no job here works, but one red only where main is red: it waits for main to move.

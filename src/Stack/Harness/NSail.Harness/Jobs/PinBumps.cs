@@ -8,10 +8,13 @@ using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Jobs;
 
-// A pin's PR (PinOptions.Branch) once the gate has judged its head. Green lands with no read: it moves
-// one line, and nothing of it is a builder's. Red is closed and goes to the story that owns the
-// adaptation, whose PR moves the pin together with it: the open stories the released story blocks;
-// else the ones an earlier red pin went to, still being built; else a new p1 in Ready. A green is of
+// A pin's PR (PinOptions.Branch) once the gate has judged its head, every product's browser suite
+// included (GateJob). Green lands with no read: it moves one line, and nothing of it is a builder's. A red
+// with failed tests waits open (Hold): they go to the one story built on the pin's branch, which sorts
+// each one — a test the release made stale is fixed there, a rule it breaks goes to the pinned
+// repository — and the head is not sent again until it moves. Any other red is closed and goes to the
+// story that owns the adaptation, whose PR moves the pin together with it: the open stories the released
+// story blocks; else the ones an earlier red pin went to, still being built; else a new p1 in Ready. A green is of
 // the main its gate merged and is not checked for a lapse before it lands: the pin reaches every
 // project, so any later merge would lapse it, and main's own gate judges main after it.
 public sealed class PinBumps(JobContext ctx)
@@ -58,6 +61,7 @@ public sealed class PinBumps(JobContext ctx)
 
         var repo = bump.Repository.Split('/')[^1];
         var reference = bump.Pin.Ref.Replace("{version}", bump.Version, StringComparison.Ordinal);
+        if (TestsOf(bodies, pr.HeadSha) is { Count: > 0 } tests) return await Hold(pr, repo, reference, tests, bodies, ct);
         var title = HarnessTexts.Fill(ctx.Texts.BumpRedTitle, ("repo", repo), ("ref", reference));
         var owners = await Owners(StoryOf(pr.Body, ctx.Names.Key), TitlePrefix(ctx.Texts.BumpRedTitle, repo), ct);
         if (owners.Count == 0)
@@ -72,6 +76,49 @@ public sealed class PinBumps(JobContext ctx)
         var list = string.Join(", ", owners.Select(o => $"#{o}"));
         await ctx.Repo.ClosePr(pr.Number, $"{HarnessTexts.Fill(ctx.Texts.BumpRedClosed, ("sha", pr.HeadSha[..Math.Min(8, pr.HeadSha.Length)]), ("owners", list))}\n\n{ctx.Texts.Signature}", ct);
         return new JobOutcome($"pin to {bump.Version} red — closed, to {list}", Failed: true);
+    }
+
+    // A red whose failures are tests: the PR stays open, and the tests go to the story built on its
+    // branch, open and still being built, else a new p1 in Ready. Once per head.
+    async Task<JobOutcome> Hold(PullRequest pr, string repo, string reference, IReadOnlySet<string> tests, IReadOnlyList<string> bodies, CancellationToken ct)
+    {
+        var sha = pr.HeadSha[..Math.Min(8, pr.HeadSha.Length)];
+        if (Markers.PinHeldAt(bodies, pr.HeadSha) is { } held) return new JobOutcome($"pin PR #{pr.Number} red at {sha}, with #{held} already", Idle: true);
+        var title = HarnessTexts.Fill(ctx.Texts.BumpTestsRedTitle, ("repo", repo));
+        var ids = (await ctx.Board.Stories(ct)).Where(i => Building.Contains(i.Stage)).Select(i => i.Number).ToHashSet();
+        var story = (await ctx.Board.OpenTitled(title, ct)).Where(o => o.Title == title && ids.Contains(o.Number)).Select(o => (int?)o.Number).FirstOrDefault();
+        if (story is null)
+        {
+            story = await ctx.Board.CreateStory(title, HarnessTexts.Fill(ctx.Texts.BumpTestsRedStory, ("repo", repo)), [Labels.P1], ct);
+            await ctx.Board.SetStage(story.Value, Stages.Ready, ct);
+        }
+        var failed = string.Join('\n', tests.Order(StringComparer.Ordinal));
+        var said = HarnessTexts.Fill(ctx.Texts.BumpTestsRed, ("repo", repo), ("ref", reference), ("pr", pr.Number), ("branch", pr.HeadRef), ("sha", sha), ("failed", failed));
+        await ctx.Board.Comment(story.Value, $"{said}\n\n{ctx.Texts.Signature}");
+        await ctx.Repo.Comment(pr.Number, $"{HarnessTexts.Fill(ctx.Texts.BumpHeld, ("sha", sha), ("story", story.Value))}\n\n{ctx.Texts.Signature}\n{Markers.PinHeld(pr.HeadSha, story.Value, DateTimeOffset.UtcNow)}");
+        return new JobOutcome($"pin to {reference} red — held open, its tests to #{story}", Failed: true);
+    }
+
+    // The failed tests the red verdict at the head packed (Markers.GateFailed); none for a build's red.
+    internal static IReadOnlySet<string> TestsOf(IReadOnlyList<string> bodies, string sha)
+    {
+        return Markers.FailedAt(bodies, sha) is { } red ? red.Failed.Where(f => f.StartsWith("Failed ", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal) : new HashSet<string>();
+    }
+
+    // The branch the pin's red story is built on (DevJob): the head of the newest open pin PR of the
+    // pinned repository whose title the story bears. Null for any other story.
+    internal static async Task<string?> RedBranch(JobContext ctx, string title, CancellationToken ct)
+    {
+        foreach (var (repo, pin) in ctx.Options.Repositories.Where(r => r.Pin is { Branch: not null }).Select(r => (r.Name, r.Pin!)))
+        {
+            if (title != HarnessTexts.Fill(ctx.Texts.BumpTestsRedTitle, ("repo", repo.Split('/')[^1]))) continue;
+            return (await ctx.Repo.OpenPrs(ct))
+                .Select(p => (p.Head, Bump: ctx.Repos.BumpOf(p.Head)))
+                .Where(p => p.Bump is { } b && b.Repository == repo)
+                .OrderByDescending(p => Version.TryParse(p.Bump!.Value.Version, out var v) ? v : new Version())
+                .Select(p => p.Head).FirstOrDefault();
+        }
+        return null;
     }
 
     // The owners, in the order the class comment gives, among the stories still being built.
