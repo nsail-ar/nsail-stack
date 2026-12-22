@@ -6,17 +6,17 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness.Planning;
 
 // The heads for the default branch their reviewer read clean and that can still land as they stand, in PR
-// order: gated green or not judged yet at their head. A head is gated on top of the queued ones before
+// order: gated green or not judged yet at their head. A head is gated on top of the approved ones before
 // it, its first gate too, and its green records the tree it tested (Markers.GateStack); an approved one
 // lands after them, when landing it makes that same tree, so one landing does not lapse the greens behind
 // it. A head not read clean holds no place, so no approved head waits for a read: its green stands while
-// what lands leaves its tree or touches nothing it builds on, and is gated again otherwise. Nor does one
+// what lands leaves its tree or, stacked on no head, touches nothing it builds on, and is gated again otherwise. Nor does one
 // red, waiting on main's red, conflicting, or whose story is held or in a column no gate takes: what was
 // stacked on it no longer makes its tree and is gated again. The fix of a red, main's or a release
 // suite's, queues behind nothing: the red holds the line behind it.
 public static class MergeQueue
 {
-    // The queued heads before this one, oldest first.
+    // The heads before this one that hold a place, oldest first.
     public static IReadOnlyList<(int Pr, string Sha)> Ahead(StoryPr pr, BoardSnapshot board, Func<int, bool> free, bool fixesRed = false)
     {
         if (!pr.Queued || fixesRed) return [];

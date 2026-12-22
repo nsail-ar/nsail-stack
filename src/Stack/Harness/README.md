@@ -71,10 +71,10 @@ the files it leaves.
     head is gated on top of the approved heads before it, its first gate too, never on an unread one (`WorkItem.Ahead`: each that merges, in
     order, leaving out one that does not, then the head; the affected set is what the head changes over that stack), and
     its green names the tree it tested and the heads it stacked (`harness:gate:stack:<sha>:<tree>:<pr-sha,...>`). An approved head lands
-    after them: while one it stacked is still open at that head, read clean and not red, it waits (`ReviewJob.Behind`), and the planner
+    after them: while an older head is open, read clean at its head and not red, it waits, whether its gate stacked that head or the read came since (`ReviewJob.Behind`), and the planner
     lands no approved head with an approved one before it. A head before it that changes, goes red or is held leaves
     the stack it was tested in, and the heads behind are gated again; so is, once, a green stacked on a head nobody read clean. A head not yet read clean holds no place: what is approved lands
-    before it, and its green stands while that leaves the tree its gate tested or touches nothing it changes or builds on, and is gated again
+    before it, and its green stands while that leaves the tree its gate tested, or, when it stacked on no head, touches nothing it changes or builds on, and is gated again
     otherwise, when its clean read comes — a slow read pays one more gate, the approved pay no wait. A green stands whenever landing it makes the tree its gate tested,
     whatever moved on main; a stacked one that does not make that tree has lapsed; a gate that broke on infrastructure — git, the provider, the disk — writes
     no verdict and no status, only an unmarked comment, and the head is gated again after the backoff,

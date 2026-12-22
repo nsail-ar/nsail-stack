@@ -21,7 +21,7 @@ public class GatePlannerTests
     public void AQueuedHeadIsGatedOnTheQueueBeforeItAndARedOneLeavesIt()
     {
         var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "approved", sha: "a10", gate: CiState.Green, queued: true)
-            .Story(2, "In-Progress").Pr(2, 20, sha: "a20", gate: CiState.Red, queued: true)
+            .Story(2, "In-Progress").Pr(2, 20, word: "approved", sha: "a20", gate: CiState.Red, queued: true)
             .Story(3, "In-Progress").Pr(3, 30, sha: "a30", queued: true)
             .Story(4, "In-Progress").Pr(4, 40, sha: "a40");
 
