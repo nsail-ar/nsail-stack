@@ -87,7 +87,7 @@ beforeEach(() => {
       <div id="ns-splash-name">Brand</div>
       <div class="ns-splash-track"></div>
       <div id="ns-splash-loading">Cargando</div>
-      <div id="ns-splash-refused" role="alert" data-notice="${notice}" style="display:none"></div>
+      <div id="ns-splash-refused" role="alert" data-notice="${notice}" hidden></div>
     </div></div>`;
 });
 
@@ -153,7 +153,7 @@ describe("NsApp's boot", () => {
     run(boot);
 
     expect(start).toHaveBeenCalledExactlyOnceWith({ webAssembly: { applicationCulture: "es-AR" } });
-    expect(rows().refused.style.display).toBe("none");
+    expect(rows().refused.hidden).toBe(true);
     expect(rows().loading.style.display).toBe("");
   });
 
@@ -172,7 +172,7 @@ describe("NsApp's boot", () => {
       expect(posted).toEqual([]);
       expect(track.style.display).toBe("none");
       expect(loading.style.display).toBe("none");
-      expect(refused.style.display).toBe("");
+      expect(refused.hidden).toBe(false);
       expect(refused.textContent).toBe(notice);
       expect(mark.style.display).toBe("");
       expect(name.style.display).toBe("");

@@ -34,6 +34,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return TimeSpan.FromMinutes(step.Minutes);
     }
 
+    // The clock this run took, its step's minutes and a pin's browser suites' time: what a red by time says.
+    TimeSpan? _clock;
+
+    int Minutes => (int)Math.Ceiling((_clock ?? Timeout(Step)).TotalMinutes);
+
     public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
     {
         var prNumber = Item.Pr!.Value;
@@ -70,7 +75,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             return new JobOutcome($"{said.ToString().ToLowerInvariant()} at {sha[..8]} already — no gate", Idle: true);
         }
 
-        var outcome = await Judged(prNumber, sha, OntoOf(pr), slot, logPath, log, ct);
+        var outcome = await Judged(prNumber, sha, OntoOf(pr), bump is not null, slot, logPath, log, ct);
         if (bump is { } gated && !outcome.Idle && await Bodies(prNumber, ct) is var now && Markers.VerdictAt(now, sha) is { } verdict)
         {
             return await pins.Land(pr, gated, verdict, now, log, ct);
@@ -89,11 +94,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return pr.Base.Length == 0 || pr.Base == Repo.DefaultBranch ? Repo.DefaultBranch : pr.Base;
     }
 
-    async Task<JobOutcome> Judged(int prNumber, string sha, string onto, int slot, string logPath, ILogger log, CancellationToken ct)
+    async Task<JobOutcome> Judged(int prNumber, string sha, string onto, bool pin, int slot, string logPath, ILogger log, CancellationToken ct)
     {
         try
         {
-            return await Gate(prNumber, sha, onto, slot, logPath, log, ct);
+            return await Gate(prNumber, sha, onto, pin, slot, logPath, log, ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested && IsOwnRed(e))
         {
@@ -135,8 +140,13 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return e is System.Xml.XmlException or FileNotFoundException or DirectoryNotFoundException;
     }
 
-    async Task<JobOutcome> Gate(int prNumber, string sha, string onto, int slot, string logPath, ILogger log, CancellationToken ct)
+    // A pin's PR (pin) runs every browser suite whole besides (GateSuites.Whole): under a suite's build
+    // turn, as its cut does, and with the minutes its cuts took for them added to its clock. A worker's
+    // Command gates the default repository by itself and runs none of them.
+    async Task<JobOutcome> Gate(int prNumber, string sha, string onto, bool pin, int slot, string logPath, ILogger log, CancellationToken ct)
     {
+        var command = Step.Command is { } own && ctx.Repos.IsDefault(Repo.Name) ? own : null;
+        pin &= command is null;
         // Straight to the PR's head: in the slot its builder built it in, only what main brought is new.
         var dir = await Workspace.Prepare(slot, sha);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
@@ -156,21 +166,24 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         var tree = await Shell.Git(ct, dir, "rev-parse", "HEAD^{tree}");
 
         // The gate takes its build turn before its clock starts: time waiting in line is not the build's.
-        var lease = await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), BuildTurn.Gate, ct);
+        var suites = pin ? SuitesTime(ctx.Options, Repo.Name) : TimeSpan.Zero;
+        var lease = await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), pin ? BuildTurn.Suite : BuildTurn.Gate, ct, beyond: suites);
+        var clock = Timeout(Step) + suites;
+        _clock = clock;
         ShellResult result;
         try
         {
             // The log moves as the turn comes: its silence while in line is not the build's (JobActivity).
             await w.WriteLineAsync("== build turn taken");
-            var env = await ctx.LaneEnv(DateTimeOffset.UtcNow.AddMinutes(Step.Minutes), Item, Step, ct, runsCode: true);
+            var env = await ctx.LaneEnv(DateTimeOffset.UtcNow + clock, Item, Step, ct, runsCode: true);
             env["HARNESS_LEASE_HELD"] = "1";
             env["GATE_WORK"] = Path.Combine(ctx.Options.WorkRoot, "gate", $"slot-{slot}");
             env["TEST_OUTPUT"] = Path.Combine(env["GATE_WORK"], "test-output.txt");
             Directory.CreateDirectory(env["GATE_WORK"]);
             // A worker's Command is the default repository's gate; a gated one's is its own Build.
-            result = Step.Command is { } command && ctx.Repos.IsDefault(Repo.Name)
+            result = command is not null
                 ? await ctx.Run(command, [onStack ?? main], dir, env, Timeout(Step), w, ct, keep: IsKeptLine, runsCode: true)
-                : await Builder!.Gate(dir, onStack ?? main, env, Timeout(Step), w, ct, ctx.Options.RunCodeAs, await Suites(env, ct));
+                : await Builder!.Gate(dir, onStack ?? main, env, clock, w, ct, ctx.Options.RunCodeAs, await Suites(env, clock, pin, ct));
         }
         finally
         {
@@ -182,10 +195,10 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // What the release workers' last whole runs left for this repository (SuiteRecord): the integration
     // suite's, and each browser suite's with the environment its worker runs it in — the gate's own,
     // the worker's variables over it. A record whose worker is gone or off is not read. None when the
-    // repository's Build asks the gate for neither.
-    async Task<GateSuites?> Suites(IDictionary<string, string> env, CancellationToken ct)
+    // repository's Build asks the gate for neither and the PR is no pin's: a pin's reads every browser suite's.
+    async Task<GateSuites?> Suites(IDictionary<string, string> env, TimeSpan clock, bool pin, CancellationToken ct)
     {
-        if (ctx.Repos.OptionsOf(Repo).Build is not { } build || (!build.GateIntegration && build.GateSuiteMinutes <= 0)) return null;
+        if (ctx.Repos.OptionsOf(Repo).Build is not { } build || (!pin && !build.GateIntegration && build.GateSuiteMinutes <= 0)) return null;
         SuiteRecord? integration = null;
         var browser = new List<GateSuite>();
         foreach (var record in SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name))
@@ -196,14 +209,23 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
                 integration = record;
                 continue;
             }
-            if (build.GateSuiteMinutes <= 0) continue;
+            if (!pin && build.GateSuiteMinutes <= 0) continue;
             var variables = new Dictionary<string, string>(Step.Variables);
             foreach (var (name, value) in worker.Variables) variables[name] = value;
-            var own = await ctx.LaneEnv(DateTimeOffset.UtcNow + Timeout(Step), Item, Step with { Variables = variables }, ct, runsCode: true);
+            var own = await ctx.LaneEnv(DateTimeOffset.UtcNow + clock, Item, Step with { Variables = variables }, ct, runsCode: true);
             foreach (var name in new[] { "HARNESS_LEASE_HELD", "GATE_WORK", "TEST_OUTPUT" }) own[name] = env[name];
             browser.Add(new GateSuite(record, own));
         }
-        return new GateSuites(integration, browser);
+        return new GateSuites(integration, browser, pin);
+    }
+
+    // What the cuts' last whole runs of the repository's browser suites took, the time a pin's gate adds.
+    internal static TimeSpan SuitesTime(HarnessOptions options, string repo)
+    {
+        var seconds = SuiteRecords.Load(options.WorkRoot, repo)
+            .Where(r => r.Suite is not null && options.Workers.TryGetValue(r.Worker, out var worker) && worker.Enabled)
+            .Sum(r => r.Classes.Values.Sum(c => c.Seconds));
+        return TimeSpan.FromSeconds(seconds);
     }
 
     // The queued heads before this one (WorkItem.Ahead) merged onto main in their order, each one that
@@ -257,7 +279,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             && await Bodies(prNumber, ct) is var bodies && !Markers.SaturatedAt(bodies, sha))
         {
             if (Dropped(bodies, prNumber, sha, "a run out of time", log) is { } dropped) return dropped;
-            var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Step.Minutes), ("reading", reading));
+            var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Minutes), ("reading", reading));
             await Broke(prNumber, sha, error, log, Markers.GateSaturated(sha));
             throw new MachineSaturated(error, reading);
         }
@@ -284,7 +306,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // fix a clock. The story is told with the wake its analyst's verbs are counted by (Verbs).
     async Task<JobOutcome> OutOfTime(int prNumber, string sha, string output, ILogger log, CancellationToken ct)
     {
-        var late = HarnessTexts.Fill(ctx.Texts.GateTimedOut, ("minutes", Step.Minutes));
+        var late = HarnessTexts.Fill(ctx.Texts.GateTimedOut, ("minutes", Minutes));
         var text = HarnessTexts.Fill(ctx.Texts.GateOutOfTime, ("late", late), ("green", GreenOf(output, ctx.Texts)));
         var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true), log, ct);
         if (outcome.Event == OutOfTimeEvent && Item.Story is { } story)

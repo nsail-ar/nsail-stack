@@ -26,7 +26,8 @@ public sealed class NsSplashRefusedBootTests : BunitContext
 
         Assert.Equal(notice, refused.GetAttribute("data-notice"));
         Assert.Equal("", refused.TextContent.Trim());
-        Assert.Contains("display:none", refused.GetAttribute("style"), StringComparison.Ordinal);
+        Assert.True(refused.HasAttribute("hidden"));
+        Assert.DoesNotContain("display", refused.GetAttribute("style"), StringComparison.Ordinal);
         Assert.Equal("alert", refused.GetAttribute("role"));
     }
 }

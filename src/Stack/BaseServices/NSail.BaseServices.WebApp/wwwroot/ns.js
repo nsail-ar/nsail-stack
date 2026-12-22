@@ -137,6 +137,41 @@
         window.addEventListener("nsapp:boot-refused", () => handler(), { once: true });
     }
 
+    // Blazor starts the WebAssembly runtime without awaiting it, so a boot that fails reaches the
+    // page only as an unhandled rejection. Before the app answers, one that is a WebAssembly error,
+    // the loader's failed download of a framework file, or Blazor's own failed start is the boot
+    // failing. The rejection is only observed, never handled: the reporter above still sends it.
+    // Its message is read here to recognise it and never leaves the page.
+    let bootFailed = false;
+
+    function isBootFailure(reason) {
+        if (typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
+            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
+            return true;
+
+        var message = reason && typeof reason.message === "string" ? reason.message : "";
+
+        return /\/_framework\//.test(message) || /^Failed to start platform\./.test(message);
+    }
+
+    window.addEventListener("unhandledrejection", function (e) {
+        if (ready || bootFailed || !isBootFailure(e.reason))
+            return;
+
+        bootFailed = true;
+        window.dispatchEvent(new CustomEvent("nsapp:boot-failed"));
+    });
+
+    function onBootFailed(handler) {
+        if (bootFailed) {
+            handler();
+            return () => { };
+        }
+
+        window.addEventListener("nsapp:boot-failed", handler, { once: true });
+        return () => window.removeEventListener("nsapp:boot-failed", handler);
+    }
+
     // Scrolls a scroll box so the given fraction of its content sits at `bias` of its visible
     // height from the top -- how a day view opens on "now" (bias .5, centred) or on the hour
     // it is framed at (bias 0, at the top) without the C# side ever knowing how tall an hour
@@ -2341,5 +2376,5 @@
         scans.delete(id);
     }
 
-    window.nsapp = { appReady, onAppReady, canBoot, refuseBoot, onBootRefused, scrollToFraction, scrollToId, fractionAt, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, lineEntries };
+    window.nsapp = { appReady, onAppReady, onBootFailed, canBoot, refuseBoot, onBootRefused, scrollToFraction, scrollToId, fractionAt, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, lineEntries };
 })();

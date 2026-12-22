@@ -17,8 +17,9 @@
        in a square region, the name (only when the brand has one), the bar the block's full width,
        the percentage. The spacing is margin below the mark and the name, so a hidden name leaves
        the mark's 16px as the gap to the bar. The block's width is a constant, never the name's -- a long name wraps inside it,
-       and a word longer than the block breaks rather than spilling past the bar's edges. A fifth,
-       hidden row is the notice a browser that cannot run the runtime reads instead of the last two.
+       and a word longer than the block breaks rather than spilling past the bar's edges. Two more rows
+       wait hidden, each shown in place of the bar and the percentage: the notice a browser that
+       cannot run the runtime reads, and a boot that failed.
 
        #8a8782 below is the CSS fallback for --mud-palette-primary, painted only until
        MudThemeProvider sets the real variable -- a WASM boot's very first frame has no theme yet.
@@ -62,8 +63,21 @@
            (nsapp.refuseBoot): the gap above it is the mark's or the name's own margin. The
            sentence waits in data-notice and is written in when the row is shown, so the alert
            speaks it the moment it arrives. *@
-        <div id="ns-splash-refused" role="alert" data-notice="@Strings.Translate("Common.BrowserUnsupported")"
-             style="display:none; width:100%; text-align:center; color:var(--mud-palette-text-primary, #ececea); font-size:0.875rem; line-height:1.4;">
+        <div id="ns-splash-refused" role="alert" hidden data-notice="@Strings.Translate("Common.BrowserUnsupported")"
+             style="width:100%; text-align:center; color:var(--mud-palette-text-primary, #ececea); font-size:0.875rem; line-height:1.4;">
+        </div>
+
+        @* A boot that failed takes the bar's and the percentage's place: the line, and a reload the
+           person presses. A plain button reloading the document: no runtime answers a handler, and
+           an anchor would be taken by Blazor's enhanced navigation instead of loading afresh. *@
+        <div id="ns-splash-failed" role="alert" hidden style="width:100%; text-align:center;">
+            <div style="color:var(--mud-palette-text-primary, #ececea); font-size:0.875rem; line-height:1.4;">
+                @Strings.Translate("Common.BootFailed")
+            </div>
+            <button type="button" onclick="location.reload()"
+                    style="margin-top:@(LoadingGap)px; padding:6px 12px; border:none; border-radius:4px; background:transparent; cursor:pointer; color:var(--mud-palette-primary, #8a8782); font:inherit; font-size:0.875rem; font-weight:500;">
+                @Strings.Translate("Common.Reload")
+            </button>
         </div>
     </div>
 
@@ -255,16 +269,13 @@
     })();
 
     window.nsapp.onBootRefused(() => {
-        const block = document.getElementById("ns-splash-block");
-
-        if (!block)
-            return;
-
         const notice = document.getElementById("ns-splash-refused");
 
-        block.querySelector(".ns-splash-track").style.display = "none";
-        document.getElementById("ns-splash-loading").style.display = "none";
-        notice.style.display = "";
+        if (!notice)
+            return;
+
+        document.querySelectorAll("#ns-splash .ns-splash-track, #ns-splash-loading").forEach(row => row.style.display = "none");
+        notice.hidden = false;
         notice.textContent = notice.dataset.notice;
     });
 
@@ -279,6 +290,16 @@
 
         setTimeout(() => el.remove(), 350);
     }, { once: true });
+
+    window.nsapp.onBootFailed(() => {
+        const failed = document.getElementById("ns-splash-failed");
+
+        if (!failed)
+            return;
+
+        document.querySelectorAll("#ns-splash .ns-splash-track, #ns-splash-loading").forEach(row => row.style.display = "none");
+        failed.hidden = false;
+    });
 </script>
 
 @code {

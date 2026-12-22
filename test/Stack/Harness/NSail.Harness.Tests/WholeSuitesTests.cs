@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using NSail.Harness.Builds;
+using NSail.Harness.Lanes;
+
+namespace NSail.Harness.Tests;
+
+// A pin's gate (GateSuites.Whole) runs every browser suite whole, each in its worker's environment,
+// past a red one, and its log ends naming each suite and its result. The dotnet it runs is a script
+// first on the child's PATH that writes each line it was given and fails what the test names.
+public sealed class WholeSuitesTests : IDisposable
+{
+    const string Red = "test/Red.E2E/Red.E2E.csproj";
+    const string Unbuilt = "test/Unbuilt.E2E/Unbuilt.E2E.csproj";
+    const string Green = "test/Green.E2E/Green.E2E.csproj";
+    const string Gone = "test/Gone.E2E/Gone.E2E.csproj";
+
+    readonly string _root = Directory.CreateTempSubdirectory().FullName;
+
+    public void Dispose()
+    {
+        Directory.Delete(_root, recursive: true);
+    }
+
+    [FactOn("unix")]
+    public async Task EverySuiteRunsPastARedOneAndTheLogNamesEachWithItsResult()
+    {
+        var result = await Gate($"\"test {Red}\") echo '  Failed Red.E2E.Pages.Opens [1 s]'; echo '  Failed Red.E2E.Pages.Saves [1 s]'; exit 1;;\n  \"build {Unbuilt}\") exit 1;;", Red, Unbuilt, Green);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.EndsWith($"Browser suites:\n{Red}: red, 2 test(s) failed\n{Unbuilt}: red, it does not build\n{Green}: green", result.Output.TrimEnd());
+        var said = Said();
+        Assert.DoesNotContain(said, l => l.StartsWith($"test {Unbuilt}", StringComparison.Ordinal));
+        Assert.Contains($"test {Green} --configuration Release --no-build --verbosity minimal --filter FullyQualifiedName!=Green.E2E.Old.Broken suite={Green}", said);
+        Assert.Contains($"test {Red} --configuration Release --no-build --verbosity minimal suite={Red}", said);
+    }
+
+    [FactOn("unix")]
+    public async Task EverySuiteGreenIsAGreenGate()
+    {
+        var result = await Gate("", Red, Green);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.EndsWith($"Browser suites:\n{Red}: green\n{Green}: green", result.Output.TrimEnd());
+    }
+
+    [FactOn("unix")]
+    public async Task ASuiteTheTreeNoLongerHasIsSaidAndNotRed()
+    {
+        var result = await Gate("", Gone, Green);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.EndsWith($"Browser suites:\n{Gone}: not in the tree, its cut's record is older than it\n{Green}: green", result.Output.TrimEnd());
+        Assert.DoesNotContain(Said(), l => l.Contains(Gone, StringComparison.Ordinal));
+    }
+
+    async Task<ShellResult> Gate(string fails, params string[] suites)
+    {
+        var bin = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
+        var said = Path.Combine(_root, "said");
+        Executable.Write(Path.Combine(bin, "dotnet"), $"#!/bin/sh\necho \"$* suite=${{SUITE-}}\" >> '{said}'\ncase \"$1 $2\" in\n  {fails}\nesac\nexit 0\n");
+        var repo = Directory.CreateDirectory(Path.Combine(_root, "repo")).FullName;
+        foreach (var suite in suites.Where(s => s != Gone))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(repo, suite))!);
+            File.WriteAllText(Path.Combine(repo, suite), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        }
+        File.WriteAllText(Path.Combine(repo, "S.slnx"), $"<Solution>\n  <Project Path=\"{Red}\" />\n  <Project Path=\"{Green}\" />\n</Solution>\n");
+        var path = $"{bin}:{Environment.GetEnvironmentVariable("PATH")}";
+        var browser = suites.Select(s => new GateSuite(
+            new SuiteRecord { Worker = "w", Suite = s, Sha = "cafe1234", Red = s == Green ? ["Green.E2E.Old.Broken"] : [] },
+            new Dictionary<string, string> { ["PATH"] = path, ["SUITE"] = s })).ToList();
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx" }, 1);
+        return await builder.Gate(repo, null, new Dictionary<string, string> { ["PATH"] = path }, TimeSpan.FromMinutes(1), TextWriter.Null, suites: new GateSuites(null, browser, Whole: true));
+    }
+
+    List<string> Said()
+    {
+        return File.ReadAllLines(Path.Combine(_root, "said")).ToList();
+    }
+}

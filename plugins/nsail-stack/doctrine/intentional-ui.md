@@ -182,7 +182,14 @@ read answers**: a zero shown while a query is in flight is a false claim (cases)
 leaves when the screen answers, not when the runtime does**: `window.nsapp.appReady` is sent by
 `NsAppReady`, which `NsRouter` places inside the routed subtree and its NotFound branch, so the
 signal costs one render of the page it announces and the pixels under it are the ones Blazor
-drew.
+drew. **A boot that fails is said on the splash, never left loading**: Blazor starts the runtime
+without awaiting it, so a module that does not compile or a framework file that does not
+download reaches the page only as an unhandled rejection. `ns.js` recognises it before
+`appReady` (a WebAssembly error, the loader's failed download of a `_framework/` file, Blazor's
+failed start) and raises `window.nsapp.onBootFailed`. `NsSplash` answers by swapping the bar and
+«Cargando» for «No se pudo iniciar la aplicación en este navegador.» (`Common.BootFailed`) and a
+«Recargar» that reloads the document when pressed. Nothing reloads on its own:
+a boot that fails once fails again, and a loop hides the failure.
 
 **Icons are chosen, never defaulted.** A glyph is the entry's one-word name in pictures: it says
 what the thing IS — an envelope for messaging, never the catch-all gear. **No two siblings share

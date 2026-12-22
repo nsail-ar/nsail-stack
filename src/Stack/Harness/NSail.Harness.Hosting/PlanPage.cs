@@ -31,6 +31,21 @@ static partial class PlanPage
         }
     }
 
+    // A pin PR red at its tests for longer than a day: what it waits on, while every product stays on
+    // the older pin. A younger one is a note of the plan.
+    internal static void HeldPins(StringBuilder html, HarnessOptions o, IReadOnlyList<HeldPin> held, DateTimeOffset now)
+    {
+        foreach (var p in held.Where(p => now - p.Since > HeldPinAge))
+        {
+            var since = $" since {StatusPage.Local(p.Since):yyyy-MM-dd HH:mm} ({StatusPage.Time((now - p.Since).TotalSeconds)})";
+            var waits = string.Join(", ", p.Stories.Select(s => $"#{s}"));
+            html.Append($"<div style=\"background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 14px;margin:10px 0\"><b>Pin to {StatusPage.Esc(p.Version)} red</b>{StatusPage.Esc(since)}<br>{StatusPage.Linked(o, $"PR #{p.Pr} waits open on a red of its tests; it waits for {waits}.")}</div>");
+        }
+    }
+
+    // How long a pin PR waits open on a red before the status page says so.
+    internal static readonly TimeSpan HeldPinAge = TimeSpan.FromDays(1);
+
     // The status page's plan: the first rows, what is left counted by tier, and the way to the rest.
     internal static void Summary(StringBuilder html, HarnessOptions o, Plan plan)
     {

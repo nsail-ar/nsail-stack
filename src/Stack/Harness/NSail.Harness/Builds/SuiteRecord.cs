@@ -37,8 +37,9 @@ public sealed record SuiteClass
 public sealed record GateSuite(SuiteRecord Record, IDictionary<string, string> Env);
 
 // The suites a gate runs past its own tests (BuildOptions.GateIntegration, GateSuiteMinutes): the
-// integration suite's record, for its reds, and the browser suites.
-public sealed record GateSuites(SuiteRecord? Integration, IReadOnlyList<GateSuite> Browser);
+// integration suite's record, for its reds, and the browser suites. Whole: a pin's gate, which runs
+// every browser suite whole, whatever the change reaches and whatever GateSuiteMinutes says.
+public sealed record GateSuites(SuiteRecord? Integration, IReadOnlyList<GateSuite> Browser, bool Whole = false);
 
 // The classes of a browser suite a gate runs: as vstest filter terms, and the seconds the cut took for them.
 public sealed record SuiteSelection(IReadOnlyList<string> Terms, double Seconds, string Why);
