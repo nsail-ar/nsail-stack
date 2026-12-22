@@ -127,7 +127,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         catch
         {
             await EndBeat(beat, beating);
-            await Repo.SetStatus(head, held, "success", $"cut let go on {ctx.Options.Machine}", CancellationToken.None);
+            // A cut that lost its lock leaves the claim to the harness that holds the cut now.
+            if (!ctx.Lost(Item)) await Repo.SetStatus(head, held, "success", $"cut let go on {ctx.Options.Machine}", CancellationToken.None);
             throw;
         }
         await EndBeat(beat, beating);
