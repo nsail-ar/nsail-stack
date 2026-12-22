@@ -35,6 +35,34 @@ sealed class SuspendableJob : IBackgroundJob
     }
 }
 
+// SuspendableJob on a cadence short enough that a clock nothing puts back climbs past three of it
+// within the test.
+sealed class PausedJob : IBackgroundJob
+{
+    readonly TenancyProvider _tenancy;
+    readonly Swept _swept;
+    readonly Signal _signal;
+
+    public PausedJob(TenancyProvider tenancy, Swept swept, Signal signal)
+    {
+        _tenancy = tenancy;
+        _swept = swept;
+        _signal = signal;
+    }
+
+    public TimeSpan Interval => TimeSpan.FromMilliseconds(50);
+
+    public TenancyScope Tenancy => TenancyScope.Tenant;
+
+    public Task Run(CancellationToken cancellationToken)
+    {
+        _swept.Add(_tenancy.Current.Slug);
+        _signal.Record();
+
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>What the install's record about a tenant does to the sweep: a suspended customer
 /// gets no work done on its rows, and gets it again the moment the row says so. Over a real
 /// Postgres, because the answer is a row and a fake of it would prove the fake.</summary>
@@ -101,6 +129,39 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
         Assert.Equal(0, meters.Passes(nameof(SuspendableJob), BackgroundJobMetrics.Failed));
     }
 
+    // A job doing exactly what the install told it to is current: a sweep over a roster the
+    // install suspended whole puts the overdue clock back. Read after twenty of its cadences,
+    // where a clock nothing put back reads past three.
+    [Fact]
+    public async Task A_job_whose_every_tenant_is_suspended_reads_current()
+    {
+        await State("alfa", TenantState.Suspended);
+        await State("beta", TenantState.Suspended);
+
+        using var meters = new Meters();
+        var signal = new Signal();
+        var swept = new Swept();
+        var logs = new LogRecorder();
+
+        await using var provider = Build<PausedJob>(swept, signal, logs: logs);
+
+        var runner = Harness.Runner(provider);
+
+        await runner.StartAsync(CancellationToken.None);
+        await Task.Delay(TimeSpan.FromSeconds(1));
+
+        meters.Poll();
+
+        var roster = meters.Gauge(BackgroundJobMetrics.Roster, nameof(PausedJob));
+        var overdue = meters.Gauge(BackgroundJobMetrics.Overdue, nameof(PausedJob));
+
+        await runner.StopAsync(CancellationToken.None);
+
+        Assert.Equal(0d, roster);
+        Assert.True(overdue < 3d, $"overdue read {overdue}");
+        Assert.True(signal.Count == 0, $"swept {string.Join(",", swept.Slugs)}; {string.Join(" | ", logs.Entries.Where(entry => entry.Level >= LogLevel.Warning).Select(entry => entry.Message + " " + entry.Exception))}");
+    }
+
     // The memo is one process's, so a restored customer is swept again by a runner that has not
     // read it yet — and two runners over one database is the shape a test has for that, as it is
     // for "the row changed while we were running".
@@ -128,7 +189,7 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
 
         await Harness.Run(reactivated, signal.Reached);
 
-        Assert.Equal(["alfa", "beta"], swept.Slugs);
+        Assert.Equal(["alfa", "beta"], swept.Slugs.Order());
     }
 
     // The runner's catch-up is the first touch's twin, and a suspended customer gets neither:
@@ -149,6 +210,12 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
     }
 
     ServiceProvider Build(Swept swept, Signal signal, Reached? reached = null)
+    {
+        return Build<SuspendableJob>(swept, signal, reached);
+    }
+
+    ServiceProvider Build<TJob>(Swept swept, Signal signal, Reached? reached = null, LogRecorder? logs = null)
+        where TJob : class, IBackgroundJob
     {
         return Harness.Build(services =>
         {
@@ -176,8 +243,8 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
 
             services.AddSingleton(swept);
             services.AddSingleton(signal);
-            services.AddBackgroundJob<SuspendableJob>();
-        });
+            services.AddBackgroundJob<TJob>();
+        }, logs);
     }
 
     // What whoever operates the fleet does, in the only shape a test can do it: the row is

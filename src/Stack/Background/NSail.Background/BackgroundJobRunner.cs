@@ -16,7 +16,10 @@ using NSail.Security;
 namespace NSail.Background;
 
 // One independent loop per registered job, so a slow or failing job delays only its own
-// cadence and never another's.
+// cadence and never another's. A per-tenant job's sweep runs at most SweepParallelism tenant
+// passes at once, from a start that moves one tenant along the roster each tick: a slow tenant
+// holds one of those seats and not every tenant after it, no tenant always waits last, and the
+// job's load on the database never multiplies by the roster.
 //
 // A pass takes a Postgres advisory lock per job and tenant (JobLock), so a second replica over
 // the same database skips a pass that overlaps its sibling's. Replicas tick on their own clocks,
@@ -32,7 +35,9 @@ sealed class BackgroundJobRunner : BackgroundService
     // Its own signal beside the log lines, and not a duplicate of them: the export seam drops
     // every string attribute a log record carries (LogScrubber), so the line naming the job
     // reaches the backend with the job cut out of it and no alert could name what broke.
-    readonly JobMeter _meter = new();
+    readonly JobMeter _meter;
+
+    readonly JobNames _names;
 
     // Per runner, never per process: a session holds its locks reentrantly, so two runners on one
     // session would not fence each other.
@@ -65,6 +70,9 @@ sealed class BackgroundJobRunner : BackgroundService
         _tenants = tenants;
         _culture = configuration is null ? null : CultureInfo.GetCultureInfo(configuration.Load<LanguageOptions>().Default);
         _options = configuration is null ? new BackgroundOptions() : configuration.Load<BackgroundOptions>();
+        _names = new JobNames(jobs.Types);
+        _names.Refuse(_options);
+        _meter = new JobMeter(_names);
     }
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
@@ -101,15 +109,17 @@ sealed class BackgroundJobRunner : BackgroundService
 
             using var timer = new PeriodicTimer(declared.Interval);
 
+            var tick = 0L;
+
             // WaitForNextTickAsync waits before it ticks, so a loop that started with the
             // while would run its job for the first time one whole Interval after boot — an
             // hour of silence for BnaRateJob, six for HorizonJob. This tick runs once, up
             // front, before the timer is ever awaited.
-            await Tick(jobType, declared.Tenancy, stoppingToken).ConfigureAwait(false);
+            await Tick(jobType, declared.Tenancy, tick++, stoppingToken).ConfigureAwait(false);
 
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
-                await Tick(jobType, declared.Tenancy, stoppingToken).ConfigureAwait(false);
+                await Tick(jobType, declared.Tenancy, tick++, stoppingToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -121,7 +131,7 @@ sealed class BackgroundJobRunner : BackgroundService
             // only completes at shutdown, so an exception thrown out of one would sit
             // unobserved in that task until the host stopped, and this job's silence would be
             // the only symptom.
-            _logger.LogError(exception, "Background job {Job} could not be started and will not run.", jobType.Name);
+            _logger.LogError(exception, "Background job {Job} could not be started and will not run.", _names[jobType]);
 
             // Counted as a failed pass because it is the one failure the gauges cannot carry:
             // a job that never got a cadence has no cadence to be late against, so it would
@@ -133,13 +143,20 @@ sealed class BackgroundJobRunner : BackgroundService
     // One tick is one pass for an install-wide job and one pass per tenant for the other kind.
     // The job never enters a tenant itself: it is written as if there were one, and this is the
     // one place that decides how many there are.
-    async Task Tick(Type jobType, TenancyScope tenancy, CancellationToken stoppingToken)
+    async Task Tick(Type jobType, TenancyScope tenancy, long tick, CancellationToken stoppingToken)
     {
         if (tenancy == TenancyScope.Install || _tenants is null)
         {
             _meter.Swept(jobType, passes: 1);
 
-            await Run(jobType, tenant: null, stoppingToken).ConfigureAwait(false);
+            var once = new Sweep();
+
+            await Run(jobType, tenant: null, once, stoppingToken).ConfigureAwait(false);
+
+            if (once.Current(rostered: 1))
+            {
+                _meter.Completed(jobType);
+            }
 
             return;
         }
@@ -156,7 +173,7 @@ sealed class BackgroundJobRunner : BackgroundService
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "The tenant roster could not be read, so background job {Job} ran for nobody this tick.", jobType.Name);
+            _logger.LogError(exception, "The tenant roster could not be read, so background job {Job} ran for nobody this tick.", _names[jobType]);
 
             // The same number an empty roster reports, because it is the same outcome for the
             // job: this tick entered nobody. What tells the two apart is the error beside it.
@@ -180,36 +197,44 @@ sealed class BackgroundJobRunner : BackgroundService
             // is what reads a roster that comes and goes.
             _logger.LogWarning(
                 "The tenant roster is empty, so per-tenant background job {Job} runs for nobody. An install whose rows belong to tenants declares them in Tenancy:Tenants and in the file Tenancy:TenantsFile names; one that connects per tenant has no provisioned database.",
-                jobType.Name);
+                _names[jobType]);
         }
 
-        var swept = 0;
+        var sweep = new Sweep();
+        var start = roster.Count == 0 ? 0 : (int)(tick % roster.Count);
 
-        foreach (var tenant in roster)
-        {
-            // Sequential, and each pass is awaited whole: a tenant that fails must not cut the
-            // sweep, and running them together would multiply one job's load on the database by
-            // the size of the roster for no cadence anybody asked for.
-            if (await Run(jobType, tenant, stoppingToken).ConfigureAwait(false))
-            {
-                swept++;
-            }
-        }
+        // Each pass is awaited whole and its failure is its own, so a tenant that fails never
+        // cuts the sweep. The bound is what keeps one job's load on the database from growing
+        // with the roster; the rotating start is what keeps the same tenants from always waiting
+        // behind the rest. The stop takes no further tenant.
+        await Parallel.ForEachAsync(
+                roster.Skip(start).Concat(roster.Take(start)),
+                new ParallelOptions { MaxDegreeOfParallelism = _options.SweepParallelism, CancellationToken = stoppingToken },
+                async (tenant, _) =>
+                {
+                    await Run(jobType, tenant, sweep, stoppingToken).ConfigureAwait(false);
+                })
+            .ConfigureAwait(false);
 
         // And the correction, because the roster is no longer the answer to what the gauge is
         // for: a suspended tenant is on the roster and is not swept. An install whose every
         // tenant is suspended reports zero, which is exactly what it is doing.
-        _meter.Swept(jobType, swept);
+        _meter.Swept(jobType, sweep.Entered);
+
+        if (sweep.Current(roster.Count))
+        {
+            _meter.Completed(jobType);
+        }
     }
 
     // Its own async method, and that is load-bearing twice over: the tenant is entered on an
     // AsyncLocal, which an async method's execution context does not carry back to its caller,
-    // so the next tenant on the sweep starts from none — and the catch is per pass, so one
-    // tenant's failure costs that tenant's tick and nobody else's.
+    // so no other pass of the sweep starts from it — and the catch is per pass, so one tenant's
+    // failure costs that tenant's tick and nobody else's.
     //
-    // Answers whether the tenant was SWEPT, which a failed pass was and a suspended tenant was
-    // not: a failure is this job's problem and is counted, a suspension is the install's answer
-    // about the customer and is not a pass at all.
+    // Files each outcome on the sweep, where a tenant is ENTERED when its pass ran, failed or was
+    // yielded, and not when it is suspended: a failure is this job's problem and is counted, a
+    // suspension is the install's answer about the customer and is not a pass at all.
     //
     // A pass a transient failure cut (a server restarting under it) runs again whole, on a fresh
     // scope and lock, after Transient's wait: a job is written to run again every interval, so
@@ -218,42 +243,49 @@ sealed class BackgroundJobRunner : BackgroundService
     //
     // A stopped host gets no further pass: a pass that ends as the host stops returns normally,
     // and the next tenant would be entered and run on a token already cancelled.
-    async Task<bool> Run(Type jobType, Tenant? tenant, CancellationToken stoppingToken)
+    async Task Run(Type jobType, Tenant? tenant, Sweep sweep, CancellationToken stoppingToken)
     {
         for (var attempt = 1; ; attempt++)
         {
             stoppingToken.ThrowIfCancellationRequested();
 
-            var (swept, retry) = await Attempt(jobType, tenant, attempt, stoppingToken).ConfigureAwait(false);
+            var (swept, retry) = await Attempt(jobType, tenant, sweep, attempt, stoppingToken).ConfigureAwait(false);
 
             if (retry is not { } wait)
             {
-                return swept;
+                if (swept)
+                {
+                    sweep.Enter();
+                }
+
+                return;
             }
 
             await Task.Delay(wait, stoppingToken).ConfigureAwait(false);
         }
     }
 
-    async Task<(bool Swept, TimeSpan? Retry)> Attempt(Type jobType, Tenant? tenant, int attempt, CancellationToken stoppingToken)
+    async Task<(bool Swept, TimeSpan? Retry)> Attempt(Type jobType, Tenant? tenant, Sweep sweep, int attempt, CancellationToken stoppingToken)
     {
         var key = (jobType, tenant?.Slug ?? string.Empty);
+        var name = _names[jobType];
 
         if (_abandoned.TryGetValue(key, out var inFlight))
         {
             if (!inFlight.IsCompleted)
             {
                 _meter.Passed(jobType, succeeded: false);
+                sweep.Passed(succeeded: false);
 
                 if (tenant is null)
                 {
-                    _logger.LogError("Background job {Job} skipped its tick: its abandoned pass is still running.", jobType.Name);
+                    _logger.LogError("Background job {Job} skipped its tick: its abandoned pass is still running.", name);
                 }
                 else
                 {
                     _logger.LogError(
                         "Background job {Job} skipped tenant {Tenant}: its abandoned pass is still running.",
-                        jobType.Name,
+                        name,
                         tenant.Slug);
                 }
 
@@ -264,8 +296,9 @@ sealed class BackgroundJobRunner : BackgroundService
         }
 
         AsyncServiceScope? scope = null;
+        ResolvedTenancyProvider? entered = null;
         IAsyncDisposable? held = null;
-        var timeout = _options.TimeoutOf(jobType.Name);
+        var timeout = _options.TimeoutOf(name);
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
 
@@ -282,8 +315,9 @@ sealed class BackgroundJobRunner : BackgroundService
             if (tenant is not null)
             {
                 // Exactly what the request edge does (TenancyMiddleware), from the one place
-                // that has no request.
-                scope.Value.ServiceProvider.GetRequiredService<ResolvedTenancyProvider>().Enter(tenant);
+                // that has no request — on a pool of the pass's own, emptied once it ends.
+                entered = scope.Value.ServiceProvider.GetRequiredService<ResolvedTenancyProvider>();
+                entered.EnterInBackground(tenant);
 
                 // And what the request edge asks next (TenantStateMiddleware): a customer the
                 // install has suspended gets no work done on its rows either. Asked after Enter
@@ -292,6 +326,8 @@ sealed class BackgroundJobRunner : BackgroundService
                 if (scope.Value.ServiceProvider.GetService<TenantStates>() is { } states
                     && await states.IsSuspended(stoppingToken).ConfigureAwait(false))
                 {
+                    sweep.Suspend();
+
                     return (false, null);
                 }
 
@@ -315,43 +351,45 @@ sealed class BackgroundJobRunner : BackgroundService
             // The budget covers the lock too: a sick database must not stretch the pass.
             budget.CancelAfter(timeout);
 
-            // Install-wide work under a mode that connects per tenant has no install database:
-            // resolving the DbContext there is what throws, so it is not asked for, and the
-            // lock sits on the maintenance database the roster is read from.
-            var lockable = tenant is not null
-                || scope.Value.ServiceProvider.GetService<TenancyOptions>() is not { Connection: TenancyScope.Tenant };
+            // Under a mode that connects per tenant the lock sits on the maintenance database the
+            // roster is read from: install-wide work has no install database (resolving the
+            // DbContext is what throws), and a tenant's lock on the tenant's own database would
+            // hold a session there per tenant the replica sweeps.
+            var perTenant = scope.Value.ServiceProvider.GetService<TenancyOptions>() is { Connection: TenancyScope.Tenant };
 
-            held = lockable
-                ? await JobLock.TryTake(
+            held = perTenant
+                ? await JobLock.TryTakeOnCluster(
+                        _locks,
+                        scope.Value.ServiceProvider.GetService<TenantDatabases>(),
+                        jobType,
+                        tenant?.Slug ?? string.Empty,
+                        budget.Token)
+                    .ConfigureAwait(false)
+                : await JobLock.TryTake(
                         _locks,
                         scope.Value.ServiceProvider.GetService<DbContext>(),
                         jobType,
                         tenant?.Slug ?? string.Empty,
                         budget.Token)
-                    .ConfigureAwait(false)
-                : await JobLock.TryTakeOnCluster(
-                        _locks,
-                        scope.Value.ServiceProvider.GetService<TenantDatabases>(),
-                        jobType,
-                        budget.Token)
                     .ConfigureAwait(false);
 
             if (held is null)
             {
-                // A sibling is doing this pass: the job is not overdue and not failing, and the
-                // outcome is its own so an alert can tell a replica that yields from one that
-                // does nothing.
+                // A sibling is doing this pass, or its hung lock holds it: the outcome is its own,
+                // neither ok nor failed, so an alert can tell a replica that yields from one that
+                // does nothing — and it does not put the overdue clock back, because this runner
+                // cannot tell a sibling's pass from a sibling's hang.
                 _meter.Skipped(jobType);
 
                 if (tenant is null)
                 {
-                    _logger.LogDebug("Background job {Job} skipped a pass: another runner holds its lock.", jobType.Name);
+                    _logger.LogDebug("Background job {Job} skipped a pass: another runner holds its lock.", name);
                 }
                 else
                 {
                     _logger.LogDebug(
                         "Background job {Job} skipped tenant {Tenant}: another runner holds its lock.",
-                        jobType.Name,
+                        name,
                         tenant.Slug);
                 }
 
@@ -398,14 +436,14 @@ sealed class BackgroundJobRunner : BackgroundService
 
             if (tenant is null)
             {
-                _logger.LogError("Background job {Job} exceeded its budget of {Timeout} and was cut off; the runner continues on its next tick.", jobType.Name, _options.TimeoutOf(jobType.Name));
+                _logger.LogError("Background job {Job} exceeded its budget of {Timeout} and was cut off; the runner continues on its next tick.", name, timeout);
             }
             else
             {
                 _logger.LogError(
                     "Background job {Job} exceeded its budget of {Timeout} for tenant {Tenant} and was cut off; the sweep continues with the next tenant.",
-                    jobType.Name,
-                    _options.TimeoutOf(jobType.Name),
+                    name,
+                    timeout,
                     tenant.Slug);
             }
 
@@ -415,14 +453,14 @@ sealed class BackgroundJobRunner : BackgroundService
         {
             if (tenant is null)
             {
-                _logger.LogWarning(exception, "Background job {Job} met a transient database failure and runs its pass again.", jobType.Name);
+                _logger.LogWarning(exception, "Background job {Job} met a transient database failure and runs its pass again.", name);
             }
             else
             {
                 _logger.LogWarning(
                     exception,
                     "Background job {Job} met a transient database failure for tenant {Tenant} and runs its pass again.",
-                    jobType.Name,
+                    name,
                     tenant.Slug);
             }
 
@@ -438,14 +476,14 @@ sealed class BackgroundJobRunner : BackgroundService
             // nobody looking.
             if (tenant is null)
             {
-                _logger.LogError(exception, "Background job {Job} failed; the runner continues on its next tick.", jobType.Name);
+                _logger.LogError(exception, "Background job {Job} failed; the runner continues on its next tick.", name);
             }
             else
             {
                 _logger.LogError(
                     exception,
                     "Background job {Job} failed for tenant {Tenant}; the sweep continues with the next tenant.",
-                    jobType.Name,
+                    name,
                     tenant.Slug);
             }
 
@@ -457,7 +495,11 @@ sealed class BackgroundJobRunner : BackgroundService
             // the job's loop as one that could not be started.
             try
             {
-                await Abandonment.Release(scope, abandoned, held, _logger, "Background job " + jobType.Name, tenant?.Slug).ConfigureAwait(false);
+                await Abandonment.Release(scope, abandoned, held, _logger, "Background job " + name, tenant?.Slug).ConfigureAwait(false);
+
+                // After the scope gave its connections back: an abandoned pass's still in use
+                // closes when it ends.
+                entered?.ReleaseConnections();
             }
             catch (Exception exception)
             {
@@ -465,14 +507,14 @@ sealed class BackgroundJobRunner : BackgroundService
 
                 if (tenant is null)
                 {
-                    _logger.LogError(exception, "Background job {Job} could not release its pass; the runner continues on its next tick.", jobType.Name);
+                    _logger.LogError(exception, "Background job {Job} could not release its pass; the runner continues on its next tick.", name);
                 }
                 else
                 {
                     _logger.LogError(
                         exception,
                         "Background job {Job} could not release its pass for tenant {Tenant}; the sweep continues with the next tenant.",
-                        jobType.Name,
+                        name,
                         tenant.Slug);
                 }
             }
@@ -480,6 +522,7 @@ sealed class BackgroundJobRunner : BackgroundService
             if (succeeded is { } outcome)
             {
                 _meter.Passed(jobType, outcome);
+                sweep.Passed(outcome);
             }
         }
     }
@@ -491,7 +534,7 @@ sealed class BackgroundJobRunner : BackgroundService
         var job = (IBackgroundJob)scope.ServiceProvider.GetRequiredService(jobType);
 
         if (job.Interval <= TimeSpan.Zero)
-            throw new InvalidOperationException($"Background job {jobType.Name} declares a non-positive Interval ({job.Interval}) — a cadence is what the runner has to schedule on.");
+            throw new InvalidOperationException($"Background job {_names[jobType]} declares a non-positive Interval ({job.Interval}) — a cadence is what the runner has to schedule on.");
 
         return (job.Interval, job.Tenancy);
     }
@@ -511,5 +554,40 @@ sealed class BackgroundJobRunner : BackgroundService
         scope.ServiceProvider.GetRequiredService<SessionProvider>().Session = Session.System();
 
         return scope;
+    }
+
+    // One sweep's outcomes, filed by passes that run at once.
+    sealed class Sweep
+    {
+        int _entered;
+        int _succeeded;
+        int _failed;
+        int _suspended;
+
+        public int Entered => Volatile.Read(ref _entered);
+
+        public void Enter()
+        {
+            Interlocked.Increment(ref _entered);
+        }
+
+        public void Passed(bool succeeded)
+        {
+            Interlocked.Increment(ref succeeded ? ref _succeeded : ref _failed);
+        }
+
+        public void Suspend()
+        {
+            Interlocked.Increment(ref _suspended);
+        }
+
+        // Whether the job is current after this sweep, which is what puts its overdue clock back:
+        // no pass failed and one succeeded, or the install suspended every tenant it holds. A
+        // yielded pass is neither, so a sweep the siblings held whole keeps the clock running.
+        public bool Current(int rostered)
+        {
+            return Volatile.Read(ref _failed) == 0
+                && (Volatile.Read(ref _succeeded) > 0 || (rostered > 0 && Volatile.Read(ref _suspended) == rostered));
+        }
     }
 }

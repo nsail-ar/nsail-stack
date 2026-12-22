@@ -400,6 +400,9 @@ public sealed class HostStopTests : IAsyncLifetime
                 services.AddScoped<TenancyProvider>(scoped => scoped.GetRequiredService<ResolvedTenancyProvider>());
                 services.AddSingleton(swept);
                 services.AddSingleton(shutdown);
+
+                // One seat, so the tenants after alfa are the ones a stop must not enter.
+                Harness.Settings(services, ("Background:SweepParallelism", "1"));
                 services.AddBackgroundJob<StoppedMidSweepJob>();
             },
             logs);

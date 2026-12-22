@@ -24,6 +24,8 @@ public class TenantDatabases
     // and the registry has to be readable before any tenant is known.
     const string MaintenanceDatabase = "postgres";
 
+    const string BackgroundApplication = "background";
+
     readonly FirstTouch _first = new();
 
     // A name is only memoised after Resolve derived it within the identifier limit, and expired
@@ -78,6 +80,22 @@ public class TenantDatabases
         ArgumentException.ThrowIfNullOrWhiteSpace(database);
 
         return On(database);
+    }
+
+    /// <summary>The tenant's database for work no request carries. Npgsql pools by connection
+    /// string, so the distinct application name puts that work in a pool of its own, which can be
+    /// emptied when the work ends without closing a request's connections.</summary>
+    public string BackgroundConnectionFor(string database)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(database);
+
+        var builder = new NpgsqlConnectionStringBuilder(On(database));
+
+        builder.ApplicationName = string.IsNullOrEmpty(builder.ApplicationName)
+            ? BackgroundApplication
+            : $"{builder.ApplicationName} {BackgroundApplication}";
+
+        return builder.ConnectionString;
     }
 
     /// <summary>The registry read whole: every tenant this cell holds a database for. What a

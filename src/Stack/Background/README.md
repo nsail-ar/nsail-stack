@@ -52,7 +52,7 @@ The runners read three things from the host:
 
 | Source | Used for |
 |---|---|
-| `Background` (`BackgroundOptions`) | `JobTimeout` (default 5 min) is the budget of one pass of a job, one tenant's for a per-tenant job; `JobTimeouts` overrides it per job, keyed by the job type's simple name; `DeferredTimeout` (default 30 s) is a deferred item's. Each is 1 ms to 1 day; outside that the host does not start. |
+| `Background` (`BackgroundOptions`) | `JobTimeout` (default 5 min) is the budget of one pass of a job, one tenant's for a per-tenant job; `JobTimeouts` overrides it per job, keyed by the job type's simple name, or by its full name where two registered jobs share the simple one (a key by that shared simple name stops the host); `DeferredTimeout` (default 30 s) is a deferred item's. Each is 1 ms to 1 day; outside that the host does not start. `SweepParallelism` (default 2, 1 to 64) is how many tenant passes of one job's sweep run at once; 1 sweeps them one after another. |
 | `Language:Default` | The culture every job pass and every deferred item runs in, since no request sets one. Absent configuration keeps the ambient culture. |
 | `Tenancy` (`NSail.Data`) | The roster a per-tenant job sweeps (`Tenancy:Tenants`, `Tenancy:TenantsFile`, or the provisioned databases under a per-tenant connection). Under `SingleDb` a declared roster also refuses a request's slug off it with a 404 ([Data](../Data/README.md)). |
 
@@ -67,8 +67,10 @@ The runners read three things from the host:
 - `AddBackgroundJob<T>()` calls `AddSecurity()`, registers the job scoped and adds one hosted
   runner however many jobs are contributed. Registering the same job twice does not double its
   loop.
-- Each job has its own loop and runs once at startup, then every `Interval`. A failing pass is
-  logged and counted; the loop continues. A suspended tenant is skipped, neither a pass nor a
+- Each job has its own loop and runs once at startup, then every `Interval`. A per-tenant job's
+  tick runs `SweepParallelism` tenant passes at once and starts one tenant further along the
+  roster than the tick before, so a slow tenant holds one seat and not every tenant after it, and
+  no tenant always waits last. A failing pass is logged and counted; the loop continues. A suspended tenant is skipped, neither a pass nor a
   failure. Before a tenant's pass the runner brings it up to the chain (`TenantMigrator`) and the
   seed (`TenantBootstrap`) when a request already touched it; one never touched is not
   provisioned, and a catch-up that throws fails that tenant's pass.
@@ -98,12 +100,16 @@ The runners read three things from the host:
   while any is held, so however many jobs a host composes, its locks cost one connection of the
   pool its jobs draw from and never the connections the jobs wait for. The key names the job by
   its full type name, so two kits' jobs of one simple name are two jobs; config, logs and metrics
-  keep the simple name. A second replica over the same database skips a pass that overlaps it: counted `skipped`, not
-  failed, and the job is not overdue for it. The lock fences overlap only — replicas tick on their
-  own clocks, so a job still runs once per replica per interval. Install-wide work under a
-  per-tenant connection locks on the cluster's maintenance database, under a key of the cell's
-  `{product}_{cell}_` prefix and the job's full name, so neighbouring cells and products do not
-  fence each other. A host with no Npgsql `DbContext` takes no lock. The durable queue's drain is
+  keep the simple name unless another registered job shares it, and then use the full name. A
+  second replica over the same database skips a pass that overlaps it: counted `skipped`, neither
+  ok nor failed, and it does not put the overdue clock back (a sibling's hung lock looks the same).
+  The lock fences overlap only — replicas tick on their own clocks, so a job still runs once per
+  replica per interval. Under a per-tenant connection every pass locks on the cluster's maintenance
+  database, under a key of the cell's `{product}_{cell}_` prefix, the job's full name and the
+  tenant (none for install-wide work), so neighbouring cells and products do not fence each other
+  and no lock session sits on a tenant database. A tenant pass's own connections ride a pool apart
+  from the requests' (`ResolvedTenancyProvider.EnterInBackground`), emptied when the pass ends, so
+  a replica holds no idle connection to a tenant database on background work's account. A host with no Npgsql `DbContext` takes no lock. The durable queue's drain is
   a job like any other, so a tenant's drain runs on one replica at a time and a sibling yields its
   pass. A pooled session the server already ended (a restart, a terminate) does not cost the pass:
   Npgsql empties the pool when that session breaks, and the lock asks once more on a fresh one.
@@ -136,7 +142,7 @@ The runners read three things from the host:
 
 | Meter | Instrument | Tags |
 |---|---|---|
-| `BackgroundJobMetrics.MeterName` (`NSail.Background`) | `Passes`, `Roster`, `Overdue` (intervals since the last completed pass) | `nsail.job`; `Passes` also `nsail.outcome` (`ok`/`failed`/`skipped`) |
+| `BackgroundJobMetrics.MeterName` (`NSail.Background`) | `Passes`, `Roster`, `Overdue` (intervals since a sweep last ended current: no pass failed and one completed, or every rostered tenant suspended) | `nsail.job` (the simple name, the full name where two jobs share it); `Passes` also `nsail.outcome` (`ok`/`failed`/`skipped`) |
 | `DeferredWorkMetrics.MeterName` (`NSail.Background.Deferred`) | `Completed` | `nsail.deferred.kind`, `nsail.outcome` (`ok`/`failed`/`timeout`) |
 
 Failures are metrics because log attributes that are strings are dropped at export; an alert has to
