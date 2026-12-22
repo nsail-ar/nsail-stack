@@ -347,6 +347,50 @@ public sealed class ReleaseRehearsalTests : IDisposable
         Assert.DoesNotContain(repo.Written, m => m.Context == Markers.CutContext("shop"));
     }
 
+    // A rehearsal's red with no culprit named, halved (or at its two hours) over main's commits since the
+    // suite's last green: the culprit is reverted by the red story's own PR onto main, never pushed there.
+    async Task<(JobOutcome Outcome, Marked Repo, MemoryBoard Board, string Culprit, string Main)> Halved(string why)
+    {
+        var green = await Start();
+        await Commit("a price rule", "shop/rule.txt");
+        var culprit = await Commit("break the shop", "shop/broken");
+        var main = await Commit("a later change", "shop/later.txt");
+        var (ctx, repo, board) = Context();
+        Executable.Write(ctx.Options.Workers["release"].Command!, $"#!/bin/sh\necho \"$@\" >> '{Ran}'\nif [ -f shop/broken ]; then echo \"  Failed {Failing} [1 s]\"; exit 1; fi\nexit 0\n");
+        board.Add(5, ShopRed, $"red\n{ReleaseJob.FailedMarker} {Failing} -->", Stages.Ready, labels: ["p1", Labels.Rehearsal, Labels.Halving]);
+        repo.Marks = [Mark(main, Markers.SuiteContext("shop"), ok: false), Mark(green, Markers.SuiteContext("shop"))];
+
+        var outcome = await Run(ctx, new WorkItem(WorkKind.Release, 5, null, "release", why, "release-shop.yml", Worker: "release", ProductName: "Shop"));
+        return (outcome, repo, board, culprit, main);
+    }
+
+    [FactOn("linux")]
+    public async Task ARehearsalsRedIsHalvedOverMainSinceTheSuitesLastGreenAndRevertedByAPrOntoMain()
+    {
+        var (outcome, repo, board, culprit, main) = await Halved(ReleaseJob.Halving);
+
+        Assert.StartsWith($"#5 halved to {culprit[..8]} — reverted on main by PR #", outcome.Summary);
+        Assert.Single(repo.Opened);
+        Assert.Equal(["main"], repo.Onto);
+        Assert.Equal(Stages.Review, board.Cards[5].Stage);
+        Assert.DoesNotContain(Labels.Halving, board.Cards[5].Labels);
+        Assert.Contains(main, await Shell.Git(_root, "ls-remote", Remote, "refs/heads/main"));
+        Assert.DoesNotContain(repo.Written, m => m.Context == Markers.CutContext("shop"));
+    }
+
+    [FactOn("linux")]
+    public async Task ARehearsalsRedAtItsTwoHoursOpensTheRevertOnMainAndActsOnce()
+    {
+        var (outcome, repo, board, culprit, main) = await Halved(ReleaseJob.Capped);
+
+        Assert.StartsWith($"#5 halved to {culprit[..8]} — reverted on main by PR #", outcome.Summary);
+        Assert.Single(repo.Opened);
+        Assert.Equal(["main"], repo.Onto);
+        Assert.True(Holds(board, 5, Markers.Capped));
+        Assert.Contains(main, await Shell.Git(_root, "ls-remote", Remote, "refs/heads/main"));
+        Assert.Empty(repo.Dispatched);
+    }
+
     // The red-suite story a rehearsal filed is built on main; a cut's on its product's newest branch.
     [Fact]
     public async Task ARehearsalsRedIsBuiltOnMainAndItsCulpritsSortedThere()
