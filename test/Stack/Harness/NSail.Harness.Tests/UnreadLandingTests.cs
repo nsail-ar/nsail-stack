@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using NSail.Harness.Board;
+using NSail.Harness.Jobs;
+using NSail.Harness.Lanes;
+using NSail.Harness.Repositories;
+
+namespace NSail.Harness.Tests;
+
+// A release red's fix lands on its green with no read when every failed test was stale and it touches
+// only test projects (its cold read filed after it as a story), or when it is the harness's own revert of
+// a complex red's culprits. Anything else is read.
+public sealed class UnreadLandingTests
+{
+    const string Red = "Regression red on main (Shop)";
+    const string Head = "1111111111111111111111111111111111111111";
+    const string Culprit = "2222222222222222222222222222222222222222";
+    const string Test = "Shop.E2E.KeyCapTests.SaveShowsNoKeyCap";
+    const string Release = "release/shop/20261222";
+
+    sealed class Repo() : DevJobRunTests.FileRepository("")
+    {
+        public IReadOnlyList<string> Changed { get; set; } = ["test/Apps/Shop/NSail.Shop.E2E/KeyCapTests.cs"];
+
+        public List<int> Merges { get; } = [];
+
+        public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
+        {
+            return Task.FromResult(new PullRequest(number, "app#1: the key cap test asks for none", true, "story/app-1", Head, false, Base: Release));
+        }
+
+        public override Task<IReadOnlyList<string>> Files(int pr, CancellationToken ct = default)
+        {
+            return Task.FromResult(Changed);
+        }
+
+        public override Task<CiState> Ci(string branch, string sha, CancellationToken ct = default)
+        {
+            return Task.FromResult(CiState.Green);
+        }
+
+        public override Task Merge(int pr, string sha, CancellationToken ct = default)
+        {
+            Merges.Add(pr);
+            return Task.CompletedTask;
+        }
+    }
+
+    static (ReviewJob Job, Repo Repo, MemoryBoard Board) Arrange(params string[] said)
+    {
+        var options = new HarnessOptions
+        {
+            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Seats = { ["vigia"] = new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = "review" } },
+            Workers = { ["review"] = new WorkerOptions { Type = "Review", Seat = "vigia" } },
+        };
+        var repo = new Repo();
+        var board = new MemoryBoard();
+        var card = board.Add(1, title: Red, stage: Stages.Review, labels: ["p1", "area:shop"]);
+        card.Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-30), $"Shop's suite went red.\n<!-- harness:failed {Test} -->", "harness"));
+        foreach (var body in said) card.Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-10), body, "harness"));
+        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace>(),
+            new DevJobRunTests.NoSeat(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
+        return (new ReviewJob(new WorkItem(WorkKind.Review, 1, 7, "andon", "rest", Worker: "review"), ctx, new JobHistory(Path.Combine(Path.GetTempPath(), "unread-" + Guid.NewGuid().ToString("N")))), repo, board);
+    }
+
+    static string Sorted(string sort)
+    {
+        return $"Ready.\n\n<!-- harness:triage {Test}={sort} -->";
+    }
+
+    [Fact]
+    public async Task AnObviousFixThatTouchesOnlyTestsLandsWithNoReadAndItsReviewIsFiled()
+    {
+        var (job, repo, board) = Arrange(Sorted(RedTriage.Obvious));
+
+        await job.Run(1, Path.GetTempFileName(), CancellationToken.None);
+
+        Assert.Equal([7], repo.Merges);
+        var review = Assert.Single(board.Cards, c => c.Key != 1).Value;
+        Assert.StartsWith("review: PR #7", review.Title, StringComparison.Ordinal);
+        Assert.Equal(Stages.Ready, review.Stage);
+        Assert.Contains("area:shop", review.Labels);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Merged with no read", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnObviousSortOnADiffBeyondTheTestsIsRefusedAndRead()
+    {
+        var (job, repo, board) = Arrange(Sorted(RedTriage.Obvious));
+        repo.Changed = ["test/Apps/Shop/NSail.Shop.E2E/KeyCapTests.cs", "src/Apps/Shop/NSail.Shop.Web/Pages/Save.razor"];
+
+        // The read itself needs a workspace this test has none of: only the landing is asserted.
+        await Record.ExceptionAsync(() => job.Run(1, Path.GetTempFileName(), CancellationToken.None));
+
+        Assert.Empty(repo.Merges);
+        Assert.Single(board.Cards);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("is no obvious fix", StringComparison.Ordinal) && c.Body.Contains("Save.razor", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ARedAfterTheSortIsNotSorted()
+    {
+        var (job, repo, _) = Arrange(Sorted(RedTriage.Obvious), "Again red.\n<!-- harness:failed Shop.E2E.Other.Test -->");
+
+        // The read itself needs a workspace this test has none of: only the landing is asserted.
+        await Record.ExceptionAsync(() => job.Run(1, Path.GetTempFileName(), CancellationToken.None));
+
+        Assert.Empty(repo.Merges);
+    }
+
+    [Fact]
+    public async Task TheHarnesssRevertLandsWithNoReadWhileItIsTheHead()
+    {
+        var (job, repo, board) = Arrange(Sorted($"complex:{Culprit}"), $"Complex.\n{Markers.Revert(Head)}");
+
+        await job.Run(1, Path.GetTempFileName(), CancellationToken.None);
+
+        Assert.Equal([7], repo.Merges);
+        Assert.Single(board.Cards);
+    }
+
+    [Fact]
+    public async Task ARevertSomeoneMovedIsRead()
+    {
+        var (job, repo, _) = Arrange(Sorted($"complex:{Culprit}"), $"Complex.\n{Markers.Revert(Culprit)}");
+
+        // The read itself needs a workspace this test has none of: only the landing is asserted.
+        await Record.ExceptionAsync(() => job.Run(1, Path.GetTempFileName(), CancellationToken.None));
+
+        Assert.Empty(repo.Merges);
+    }
+}

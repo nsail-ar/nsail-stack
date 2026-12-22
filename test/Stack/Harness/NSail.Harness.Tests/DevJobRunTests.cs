@@ -97,7 +97,7 @@ public class DevJobRunTests : IDisposable
             return Task.FromResult("harness");
         }
 
-        public Task<IReadOnlyList<string>> Files(int pr, CancellationToken ct = default)
+        public virtual Task<IReadOnlyList<string>> Files(int pr, CancellationToken ct = default)
         {
             return Task.FromResult<IReadOnlyList<string>>([]);
         }
