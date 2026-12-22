@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Harness.Lanes;
+
 namespace NSail.Harness.Jobs;
 
 // A release red with no fix merged that the release job acts on itself, on the product's newest
@@ -26,8 +28,12 @@ public sealed partial class ReleaseJob
             return await Unfound(red, capped, branch ?? BranchPrefix(p), branch is null ? $"no `{BranchPrefix(p)}*` branch" : "the red names no failed tests", ct);
         }
         var login = await Repo.Login(ct);
-        var triage = RedTriage.Of(comments, c => ctx.Markers.Wrote(c, login));
-        if (!capped || triage is not { Kind: RedTriage.Complex })
+        Triage triage;
+        if (capped && RedTriage.Of(comments, c => ctx.Markers.Wrote(c, login)) is { Kind: RedTriage.Complex } named)
+        {
+            triage = named;
+        }
+        else
         {
             var halved = await Halve(product, branch, last, failed, step, dir, w, ct);
             if (halved.Race) return await Race(p, product, red, branch, failed, step, dir, w, ct);
