@@ -278,37 +278,38 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         return ctx.Markers.WakeOf(await ctx.Board.Comments(n, ct), await ctx.Repo.Login(ct), since) ?? Verb.Stalled;
     }
 
-    // Each verb run once per cause: one the cause already took within the window files a story about the
-    // harness instead (once, however often it is asked again), and this story waits blocked on it. A verb
-    // run or filed is said with its marker, so any harness counts the same; a refused one with none.
-    // Null when nothing could be run.
+    // Each verb run once per cause: a verdict asking for one the cause already took within the window
+    // runs none of its verbs and files a story about the harness instead (once, however often it is asked
+    // again), and this story waits blocked on it. A verb run or filed is said with its marker, so any
+    // harness counts the same; a refused one with none. Null when nothing could be run.
     async Task<Ending?> RunVerbs(int n, IReadOnlyList<Verb> verbs, ILogger log, CancellationToken ct)
     {
         var board = ctx.Board;
         var cause = await CauseOf(n, ct);
         var past = ctx.Markers.VerbsOf(await board.Comments(n, ct), await ctx.Repo.Login(ct));
         var now = DateTimeOffset.UtcNow;
-        var ran = new List<string>();
         var repeated = false;
         foreach (var verb in verbs)
         {
             var earlier = past.Where(p => p.Verb == verb.Key && p.Cause == cause && now - p.At < Verb.Window).ToList();
-            if (earlier.Where(p => p.Kind == "verb").Select(p => (DateTimeOffset?)p.At).Min() is { } first)
+            if (earlier.Where(p => p.Kind == "verb").Select(p => (DateTimeOffset?)p.At).Min() is not { } first) continue;
+            repeated = true;
+            if (earlier.Any(p => p.Kind == "verb-filed"))
             {
-                repeated = true;
-                if (earlier.Any(p => p.Kind == "verb-filed"))
-                {
-                    log.LogWarning("#{Story}: `{Verb}` ({Cause}) taken again — its story is filed already", n, verb, cause);
-                    continue;
-                }
-                var title = HarnessTexts.Fill(ctx.Texts.VerbRepeatTitle, ("verb", verb), ("cause", cause));
-                var body = HarnessTexts.Fill(ctx.Texts.VerbRepeatBody, ("story", ctx.Names.Ref(n)), ("verb", verb), ("cause", cause), ("first", $"{first:yyyy-MM-dd HH:mm}"), ("second", $"{now:yyyy-MM-dd HH:mm}"));
-                var story = await board.CreateStory(title, body, ctx.Options.HarnessLabels, ct);
-                await board.SetStage(story, Stages.Analyze, ct);
-                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VerbRepeated, ("verb", verb), ("cause", cause), ("first", $"{first:yyyy-MM-dd HH:mm}"), ("story", ctx.Names.Ref(story)))} {ctx.Texts.Signature}\n{Markers.VerbFiled(verb.Key, cause)}");
-                await WrittenBlockers.Link(board, n, $"Blocked by {ctx.Names.Ref(story)}", ctx.Names.Key, ct, ctx.Repos);
+                log.LogWarning("#{Story}: `{Verb}` ({Cause}) taken again — its story is filed already", n, verb, cause);
                 continue;
             }
+            var title = HarnessTexts.Fill(ctx.Texts.VerbRepeatTitle, ("verb", verb), ("cause", cause));
+            var body = HarnessTexts.Fill(ctx.Texts.VerbRepeatBody, ("story", ctx.Names.Ref(n)), ("verb", verb), ("cause", cause), ("first", $"{first:yyyy-MM-dd HH:mm}"), ("second", $"{now:yyyy-MM-dd HH:mm}"));
+            var story = await board.CreateStory(title, body, ctx.Options.HarnessLabels, ct);
+            await board.SetStage(story, Stages.Analyze, ct);
+            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VerbRepeated, ("verb", verb), ("cause", cause), ("first", $"{first:yyyy-MM-dd HH:mm}"), ("story", ctx.Names.Ref(story)))} {ctx.Texts.Signature}\n{Markers.VerbFiled(verb.Key, cause)}");
+            await WrittenBlockers.Link(board, n, $"Blocked by {ctx.Names.Ref(story)}", ctx.Names.Key, ct, ctx.Repos);
+        }
+        if (repeated) return new Ending($"a verb taken twice for {cause} — filed, waits on it", "Repeated");
+        var ran = new List<string>();
+        foreach (var verb in verbs)
+        {
             var (done, refused) = await Run(n, verb, ct);
             if (refused is not null)
             {
@@ -319,38 +320,46 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VerbRan, ("verb", verb), ("cause", cause), ("what", done))} {ctx.Texts.Signature}\n{Markers.Verb(verb.Key, cause)}");
             ran.Add(verb.ToString());
         }
-        if (repeated) return new Ending($"a verb taken twice for {cause} — filed, waits on it", "Repeated");
         return ran.Count > 0 ? new Ending($"acted ({cause}): {string.Join(", ", ran)}", "Acted") : null;
     }
 
-    // What one verb did, or why it was not run.
+    // What one verb did, or why it was not run. The PR a verb acts on is the story's open one in any
+    // repository the harness gates (RepositorySet.Gates): a regate, the one red at its head.
     async Task<(string? Done, string? Refused)> Run(int n, Verb verb, CancellationToken ct)
     {
-        var repo = ctx.Repo;
-        var open = verb.Name is Verb.Regate || verb.Name is Verb.Rerun && verb.Argument is "gate" or "review" ? (await repo.PrsOf(n, "open", ct)).FirstOrDefault() : null;
+        var gated = verb.Name is Verb.Regate || verb.Name is Verb.Rerun && verb.Argument is "gate" or "review"
+            ? (await ctx.Repos.PrsOf(n, "open", ct)).Where(p => ctx.Repos.Gates(p.Repo)).ToList()
+            : [];
         switch (verb.Name)
         {
             case Verb.Regate:
-                if (open is null) return (null, "the story has no PR open");
-                var head = (await repo.Pr(open.Number, ct)).HeadSha;
-                var bodies = ctx.Markers.Bodies(await repo.Thread(open.Number, ct), await repo.Login(ct)).ToList();
-                if (head.Length == 0 || Markers.VerdictAt(bodies, head) != CiState.Red) return (null, $"PR #{open.Number} carries no red at its head");
-                var at = head[..Math.Min(8, head.Length)];
-                var said = HarnessTexts.Fill(ctx.Texts.VerbRegated, ("pr", open.Number), ("head", at));
-                await repo.Comment(open.Number, $"{said} {ctx.Texts.Signature}\n{Markers.GateLapsed(head)}");
-                try
+                if (gated.Count == 0) return (null, "the story has no PR open");
+                foreach (var open in gated)
                 {
-                    await repo.SetStatus(head, Markers.GateContext, "pending", "the analyst's regate: gated again", ct);
+                    var repo = ctx.Repos.Of(open.Repo);
+                    var head = (await repo.Pr(open.Number, ct)).HeadSha;
+                    var bodies = ctx.Markers.Bodies(await repo.Thread(open.Number, ct), await repo.Login(ct)).ToList();
+                    if (head.Length == 0 || Markers.VerdictAt(bodies, head) != CiState.Red) continue;
+                    var at = head[..Math.Min(8, head.Length)];
+                    var said = HarnessTexts.Fill(ctx.Texts.VerbRegated, ("pr", open.Number), ("head", at));
+                    await repo.Comment(open.Number, $"{said} {ctx.Texts.Signature}\n{Markers.GateLapsed(head)}");
+                    try
+                    {
+                        await repo.SetStatus(head, Markers.GateContext, "pending", "the analyst's regate: gated again", ct);
+                    }
+                    catch (ProviderException)
+                    {
+                    }
+                    await ctx.Board.SetStage(n, Stages.Review, ct);
+                    return (said, null);
                 }
-                catch (ProviderException)
-                {
-                }
-                await ctx.Board.SetStage(n, Stages.Review, ct);
-                return (said, null);
+                return (null, $"{string.Join(", ", gated.Select(p => $"PR #{p.Number}"))} carries no red at its head");
             case Verb.Rerun when ctx.Verbs is { } verbs:
                 var kind = Verb.Reruns[verb.Argument!];
-                if (kind is WorkKind.Gate or WorkKind.Review && open is null) return (null, "the story has no PR open");
-                var why = await verbs.Rerun(new WorkItem(kind, n, kind is WorkKind.Gate or WorkKind.Review ? open!.Number : null, "manual", "the analyst's rerun"), ct);
+                var pr = kind is WorkKind.Gate or WorkKind.Review ? gated.FirstOrDefault() : null;
+                if (kind is WorkKind.Gate or WorkKind.Review && pr is null) return (null, "the story has no PR open");
+                var item = new WorkItem(kind, n, pr?.Number, "manual", "the analyst's rerun", PrRepo: pr is null || ctx.Repos.IsDefault(pr.Repo) ? null : pr.Repo);
+                var why = await verbs.Rerun(item, ct);
                 return why is null ? (ctx.Texts.VerbSent, null) : (null, why);
             case Verb.Unlock when ctx.Verbs is { } verbs:
                 var refused = await verbs.Unlock(verb.Argument!, ct);

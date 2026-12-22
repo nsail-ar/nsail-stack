@@ -58,7 +58,7 @@ public sealed class OpenObserveLogSource(IHttpClientFactory clients, OpenObserve
         if (TelemetryFilter.Refused(filter) is { } why) throw new TelemetryRefusedException(why);
         var condition = string.IsNullOrWhiteSpace(filter) ? "" : $" WHERE ({filter})";
         if (options.Readable.Contains(stream, StringComparer.Ordinal)) return $"SELECT * FROM \"{stream}\"{condition} ORDER BY _timestamp DESC";
-        if (!options.Production.Contains(stream, StringComparer.Ordinal)) throw new TelemetryRefusedException($"{stream} is on no list the door reads");
+        if (!options.Production.Contains(stream, StringComparer.Ordinal)) throw new TelemetryRefusedException($"{stream} is on no list the door reads — whole: {string.Join(", ", options.Readable)}; error lines only: {string.Join(", ", options.Production)}");
         if (condition.Length > 0) throw new TelemetryRefusedException($"{stream} is production: its error lines are read whole, with no filter");
         return $"SELECT {string.Join(", ", Fingerprint)} FROM \"{stream}\" WHERE {ErrorLines} ORDER BY _timestamp DESC";
     }

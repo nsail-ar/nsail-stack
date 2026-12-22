@@ -1249,9 +1249,9 @@ public sealed class HarnessLoop(
                 if (stood) await SayStill(plan, snapshot, o, stop);
                 _stuckSaid.ExceptWith((await WakeStuck(board, jobs.Markers, jobs.Repo.Login, stuck, o.Texts, log, stop)).Select(w => (w.Story, w.Sha)));
                 call = PassCall.Start;
-                if (open) await StartAsked(startedNow, stop);
                 if (open)
                 {
+                    await StartAsked(startedNow, stop);
                     foreach (var item in take)
                     {
                         if (await Start(item, stop) is { } id) startedNow.Add($"{item} [{id}]");
