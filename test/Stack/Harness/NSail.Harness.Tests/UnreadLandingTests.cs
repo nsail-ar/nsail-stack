@@ -101,6 +101,20 @@ public sealed class UnreadLandingTests
     }
 
     [Fact]
+    public async Task ARefusalIsSaidOncePerPr()
+    {
+        var (job, repo, board) = Arrange(Sorted(RedTriage.Obvious), $"PR #7 is no obvious fix.\n{Markers.ObviousRefused(7)}");
+        repo.Changed = ["src/Apps/Shop/NSail.Shop.Web/Pages/Save.razor"];
+
+        // The read itself needs a workspace this test has none of: only the landing is asserted.
+        await Record.ExceptionAsync(() => job.Run(1, Path.GetTempFileName(), CancellationToken.None));
+
+        Assert.Empty(repo.Merges);
+        Assert.Contains(Labels.Review, board.Cards[1].Labels);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("is no obvious fix", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ARedAfterTheSortIsNotSorted()
     {
         var (job, repo, board) = Arrange(Sorted(RedTriage.Obvious), "Again red.\n<!-- harness:failed Shop.E2E.Other.Test -->");

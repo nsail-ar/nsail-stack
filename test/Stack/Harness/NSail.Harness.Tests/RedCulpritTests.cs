@@ -35,10 +35,43 @@ public sealed class RedCulpritTests
         Assert.True(probed.Count <= Math.Ceiling(Math.Log2(Math.Max(count, 2))), $"{probed.Count} runs for {count} commits");
     }
 
+    [Fact]
+    public async Task TheHalvingAsksTheTipFirst()
+    {
+        Assert.Equal((5, false), await ReleaseJob.Probe(8, i => Task.FromResult<bool?>(i >= 5)));
+        Assert.Equal((null, true), await ReleaseJob.Probe(8, _ => Task.FromResult<bool?>(false)));
+        // Older than the tests counts green; a tip that runs none of them says nothing, and is no race.
+        Assert.Equal((6, false), await ReleaseJob.Probe(8, i => Task.FromResult<bool?>(i < 3 ? null : i >= 6)));
+        Assert.Equal((null, false), await ReleaseJob.Probe(8, _ => Task.FromResult<bool?>(null)));
+    }
+
+    static StoryComment Said(TimeSpan ago, string body, string author = "harness")
+    {
+        return new StoryComment(DateTimeOffset.UtcNow - ago, body, author);
+    }
+
+    [Fact]
+    public async Task TheCapsTriageIsTheNewestRedsSort()
+    {
+        const string sha = "abcdef0123456789abcdef0123456789abcdef01";
+        var sorted = Said(TimeSpan.FromHours(4), $"Ready.\n<!-- harness:triage Shop.E2E.A=complex:{sha} -->");
+        bool Trusted(StoryComment c) => c.Author == "harness";
+
+        Assert.Equal([sha], ReleaseJob.ComplexOf([sorted], ["Shop.E2E.A"], Trusted)!.Culprits);
+        // A red after the sort, or tests it never named, are another red's.
+        Assert.Null(ReleaseJob.ComplexOf([sorted, Said(TimeSpan.FromHours(1), "Red again.\n<!-- harness:failed Shop.E2E.A -->")], ["Shop.E2E.A"], Trusted));
+        Assert.Null(ReleaseJob.ComplexOf([sorted], ["Shop.E2E.B"], Trusted));
+    }
+
     static async Task<List<ReleaseCandidate>> Candidates(Issue story, params StoryComment[] comments)
     {
+        return await Candidates(new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Workflow = "release-shop.yml", Suite = "test/Apps/{Product}/NSail.{Product}.E2E" }, story, comments);
+    }
+
+    static async Task<List<ReleaseCandidate>> Candidates(WorkerOptions release, Issue story, params StoryComment[] comments)
+    {
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
-        options.Workers["release-shop"] = new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Workflow = "release-shop.yml" };
+        options.Workers["release-shop"] = release;
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
             ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
@@ -84,6 +117,45 @@ public sealed class RedCulpritTests
 
         Assert.Empty(acted);
         Assert.Single(forged);
+    }
+
+    [Fact]
+    public async Task TheTwoHoursRunFromTheNewestRed()
+    {
+        var again = await Candidates(Red(Stages.Analyze, TimeSpan.FromHours(6)), Said(TimeSpan.FromMinutes(10), "Red again.\n<!-- harness:failed Shop.E2E.A -->"));
+        var past = await Candidates(Red(Stages.Analyze, TimeSpan.FromHours(6)), Said(TimeSpan.FromMinutes(121), "Red again.\n<!-- harness:failed Shop.E2E.A -->"));
+        var forged = await Candidates(Red(Stages.Analyze, TimeSpan.FromHours(6)), Said(TimeSpan.FromMinutes(10), "Red again.\n<!-- harness:failed Shop.E2E.A -->", "someone"));
+
+        Assert.Empty(again);
+        Assert.Single(past);
+        Assert.Single(forged);
+    }
+
+    [Fact]
+    public async Task TheCapActsOncePerRed()
+    {
+        var candidates = await Candidates(Red(Stages.Ready, TimeSpan.FromHours(9)),
+            Said(TimeSpan.FromHours(6), $"Reverted.\n{Markers.Capped}"),
+            Said(TimeSpan.FromHours(3), "Red again.\n<!-- harness:failed Shop.E2E.A -->"));
+
+        Assert.Equal(ReleaseJob.Capped, Assert.Single(candidates).Why);
+    }
+
+    [Theory]
+    [InlineData("check")]
+    [InlineData("packages")]
+    [InlineData("no suite")]
+    public async Task OnlyACutThatCarriesFixesIsCappedOrHalved(string kind)
+    {
+        var release = kind switch
+        {
+            "check" => new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Integration = true },
+            "packages" => new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Suite = "s", Packages = new PackagesOptions() },
+            _ => new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Workflow = "release-shop.yml" },
+        };
+
+        Assert.Empty(await Candidates(release, Red(Stages.Review, TimeSpan.FromHours(3))));
+        Assert.Empty(await Candidates(release, Red(Stages.Ready, TimeSpan.FromMinutes(5), Labels.Halving)));
     }
 
     [Fact]

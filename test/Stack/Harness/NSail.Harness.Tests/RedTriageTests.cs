@@ -104,14 +104,35 @@ public class RedTriageTests
     public void TheAndonCountsDownTwoHoursFromTheRed()
     {
         var filed = DateTimeOffset.UtcNow.AddMinutes(-48);
-        var story = new Issue(1, "Regression red on main (Shop)", new HashSet<string>(), "Ready", 0, [], -1, false, 0, 0) { CreatedAt = filed };
+        var story = new Issue(1, "Regression red on main (Shop)", new HashSet<string>(), "Ready", 0, [], -1, false, 0, 0) { CreatedAt = filed.AddHours(-5) };
 
-        var andon = ReleaseAndon.Of("Shop", story);
+        var andon = ReleaseAndon.Of("Shop", story, filed);
 
         Assert.Equal(filed + TimeSpan.FromHours(2), andon.RevertsAt);
         Assert.Contains("reverts the culprit and cuts in 1 h", PlanPage.Cap(andon, DateTimeOffset.UtcNow), StringComparison.Ordinal);
         Assert.Contains("Past its two hours", PlanPage.Cap(andon, filed.AddHours(3)), StringComparison.Ordinal);
         Assert.Equal("", PlanPage.Cap(andon with { RevertsAt = null }, DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public void AMergedFixOrAnUnreadRedCountsNothingDown()
+    {
+        var lit = DateTimeOffset.UtcNow.AddHours(-3);
+        Issue Red(string stage) => new(1, "Regression red on main (Shop)", new HashSet<string>(), stage, 0, [], -1, false, 0, 0) { CreatedAt = lit };
+
+        Assert.Null(ReleaseAndon.Of("Shop", Red(Stages.Merged), lit).RevertsAt);
+        Assert.Null(ReleaseAndon.Of("Shop", Red(Stages.Ready)).RevertsAt);
+    }
+
+    [Fact]
+    public void AHalvedRedWaitsForTheCut()
+    {
+        var story = new Issue(1, "Regression red on main (Shop)", new HashSet<string> { Labels.Halving }, Stages.Ready, 0, [], -1, false, 0, 0);
+
+        var andon = ReleaseAndon.Of("Shop", story);
+
+        Assert.Equal(Andon.Cut, andon.Wait);
+        Assert.Equal(Labels.Halving, Planner.HoldOf(story, new PlannerOptions()));
     }
 
     [Fact]
