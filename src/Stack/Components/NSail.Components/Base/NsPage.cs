@@ -61,9 +61,14 @@ public abstract class NsPage : NsPartial
     // backend would fault out of the click and into the splash this floor exists to close.
     // Replace is the other way to silence that, and the wrong one: the click would cancel the
     // read it arrived during.
+    //
+    // A prerender runs it up to its first Send and no further (PrerenderRead): the client runs
+    // it again, and what it set before that send is what the prerendered markup is drawn from.
     protected sealed override Task OnInitializedAsync()
     {
-        return Using(new Runner(this, RunLog)).Run(OnCreatedAsync);
+        var runner = Using(new Runner(this, RunLog));
+
+        return PrerenderRead.Run(this, () => runner.Run(OnCreatedAsync), runner.Cancel);
     }
 
     /// <summary>Page initialization: the surface is available and the base wiring is done. Runs before the first render.</summary>

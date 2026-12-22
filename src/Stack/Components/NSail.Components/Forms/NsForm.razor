@@ -321,13 +321,21 @@ else if (HasDocument)
         _loading = true;
         _loadProblem = null;
 
+        bool refused;
+
         try
         {
-            await Runner.Raise(OnLoad, args);
+            refused = await PrerenderRead.Run(this, () => Runner.Raise(OnLoad, args), Runner.Cancel);
         }
         finally
         {
             _loading = false;
+        }
+
+        // Not read yet, which draws no fields and no failure: the client reads it.
+        if (refused)
+        {
+            return;
         }
 
         // A read that answered nothing and refused nothing still leaves no document to edit,
