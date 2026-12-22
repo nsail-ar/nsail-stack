@@ -67,9 +67,12 @@ public class RedTriageTests
     [Fact]
     public void TheMarkerCarriesTheSortAndOnlyTheFleetsWordIsRead()
     {
-        var triage = new Triage([new TriagedTest(Failed[0], RedTriage.Obvious, Said: "said"), new TriagedTest(Failed[1], RedTriage.Complex, Culprit: Culprit)]);
+        var triage = new Triage([new TriagedTest(Failed[0], RedTriage.Obvious, Said: "the notes say \"a key cap | is drawn > only where asked\" -->"), new TriagedTest(Failed[1], RedTriage.Complex, Culprit: Culprit)]);
         var marker = RedTriage.Marker(triage);
-        bool Trusted(StoryComment c) => Marks.Wrote(c, "harness");
+        bool Trusted(StoryComment c)
+        {
+            return Marks.Wrote(c, "harness");
+        }
 
         var own = RedTriage.Of([Said($"Sorted.\n\n{marker}")], Trusted);
         var fleet = RedTriage.Of([Said(marker, author: "fleet")], Trusted);
@@ -80,6 +83,7 @@ public class RedTriageTests
         Assert.Equal(RedTriage.Complex, own!.Kind);
         Assert.Equal([Culprit], own.Culprits);
         Assert.Equal([RedTriage.Obvious, RedTriage.Complex], own.Tests.Select(t => t.Kind));
+        Assert.Equal(triage.Tests[0].Said, own.Tests[0].Said);
         Assert.NotNull(fleet);
         Assert.Null(forged);
         Assert.Null(quoted);
@@ -118,7 +122,10 @@ public class RedTriageTests
     public void AMergedFixOrAnUnreadRedCountsNothingDown()
     {
         var lit = DateTimeOffset.UtcNow.AddHours(-3);
-        Issue Red(string stage) => new(1, "Regression red on main (Shop)", new HashSet<string>(), stage, 0, [], -1, false, 0, 0) { CreatedAt = lit };
+        Issue Red(string stage)
+        {
+            return new(1, "Regression red on main (Shop)", new HashSet<string>(), stage, 0, [], -1, false, 0, 0) { CreatedAt = lit };
+        }
 
         Assert.Null(ReleaseAndon.Of("Shop", Red(Stages.Merged), lit).RevertsAt);
         Assert.Null(ReleaseAndon.Of("Shop", Red(Stages.Ready)).RevertsAt);

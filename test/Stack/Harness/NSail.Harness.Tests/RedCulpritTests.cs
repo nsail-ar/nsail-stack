@@ -55,7 +55,10 @@ public sealed class RedCulpritTests
     {
         const string sha = "abcdef0123456789abcdef0123456789abcdef01";
         var sorted = Said(TimeSpan.FromHours(4), $"Ready.\n<!-- harness:triage Shop.E2E.A=complex:{sha} -->");
-        bool Trusted(StoryComment c) => c.Author == "harness";
+        bool Trusted(StoryComment c)
+        {
+            return c.Author == "harness";
+        }
 
         Assert.Equal([sha], ReleaseJob.ComplexOf([sorted], ["Shop.E2E.A"], Trusted)!.Culprits);
         // A red after the sort, or tests it never named, are another red's.
@@ -70,6 +73,11 @@ public sealed class RedCulpritTests
 
     static async Task<List<ReleaseCandidate>> Candidates(WorkerOptions release, Issue story, params StoryComment[] comments)
     {
+        return await Candidates(release, story, null, comments);
+    }
+
+    static async Task<List<ReleaseCandidate>> Candidates(WorkerOptions release, Issue story, Dictionary<int, DateTimeOffset>? lit, params StoryComment[] comments)
+    {
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
         options.Workers["release-shop"] = release;
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
@@ -83,7 +91,7 @@ public sealed class RedCulpritTests
         var card = board.Add(story.Number, title: story.Title, stage: story.Stage, labels: [.. story.Labels]);
         card.Comments.AddRange(comments);
         var reader = new SnapshotReader(board, new RepositorySet([(repo, options.Repositories[0])]), null!, options);
-        return (await reader.ReadRedFixes([story], Flight.Empty, [], CancellationToken.None)).Candidates;
+        return (await reader.ReadRedFixes([story], Flight.Empty, [], CancellationToken.None, lit: lit)).Candidates;
     }
 
     static Issue Red(string stage, TimeSpan age, params string[] labels)
@@ -154,8 +162,23 @@ public sealed class RedCulpritTests
             _ => new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Workflow = "release-shop.yml" },
         };
 
-        Assert.Empty(await Candidates(release, Red(Stages.Review, TimeSpan.FromHours(3))));
-        Assert.Empty(await Candidates(release, Red(Stages.Ready, TimeSpan.FromMinutes(5), Labels.Halving)));
+        var lit = new Dictionary<int, DateTimeOffset>();
+
+        Assert.Empty(await Candidates(release, Red(Stages.Review, TimeSpan.FromHours(3)), lit));
+        Assert.Empty(await Candidates(release, Red(Stages.Ready, TimeSpan.FromMinutes(5), Labels.Halving), lit));
+        // No cut of it would revert: the andon counts nothing down.
+        Assert.Empty(lit);
+    }
+
+    [Fact]
+    public async Task ARedACutCarriesFixesForCountsDown()
+    {
+        var lit = new Dictionary<int, DateTimeOffset>();
+        var red = Red(Stages.Review, TimeSpan.FromMinutes(30));
+
+        await Candidates(new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Workflow = "release-shop.yml", Suite = "test/Apps/{Product}/NSail.{Product}.E2E" }, red, lit);
+
+        Assert.Equal(red.CreatedAt, lit[1]);
     }
 
     [Fact]

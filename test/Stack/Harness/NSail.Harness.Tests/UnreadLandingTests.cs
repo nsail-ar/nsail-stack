@@ -73,7 +73,8 @@ public sealed class UnreadLandingTests
     [Fact]
     public async Task AnObviousFixThatTouchesOnlyTestsLandsWithNoReadAndItsReviewIsFiled()
     {
-        var (job, repo, board) = Arrange(Sorted(RedTriage.Obvious));
+        const string said = "the notes say \"a key cap | > is drawn only where the page asks for one\" -->";
+        var (job, repo, board) = Arrange($"Ready.\n\n{RedTriage.Marker(new Triage([new TriagedTest(Test, RedTriage.Obvious, Said: said)]))}");
 
         await job.Run(1, Path.GetTempFileName(), CancellationToken.None);
 
@@ -82,7 +83,8 @@ public sealed class UnreadLandingTests
         Assert.StartsWith("review: PR #7", review.Title, StringComparison.Ordinal);
         Assert.Equal(Stages.Ready, review.Stage);
         Assert.Contains("area:shop", review.Labels);
-        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Merged with no read", StringComparison.Ordinal));
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Merged with no read", StringComparison.Ordinal)
+            && c.Body.Contains($"`{Test}`: {said}", StringComparison.Ordinal));
     }
 
     [Fact]
