@@ -35,7 +35,11 @@ namespace NSail.Harness.Jobs;
 // main's newer work stays out of the cut — only the tests that failed run again: green cuts the branch,
 // red sends the story back to Analyze with what still fails. A branch, a list or a pick that is not
 // there falls back to the whole suite on main's head.
-// Its verdicts live on the commits: the day's cut tried and the suite's word, as commit statuses.
+// A worker that names its Rehearse also runs its suite on main's head at each of its firings and
+// stops at the verdict (Rehearse): its red files the product's red story wearing Labels.Rehearsal,
+// fixed and judged on main (FixOnMain), and while that story is open a cut runs no suite and opens no
+// branch: it ships the last green. A cut on a head the suite already found green ships it as it is.
+// Its verdicts live on the commits: the day's cut tried, a rehearsal tried and the suite's word, as commit statuses.
 // A worker that names no Workflow is a check: its suite (the repository's integration tests, or a
 // suite of its own) runs on main's head with no branch, its red files the same story under the
 // check's name, and its green — nothing ships to say so — closes that story once the head holds the
