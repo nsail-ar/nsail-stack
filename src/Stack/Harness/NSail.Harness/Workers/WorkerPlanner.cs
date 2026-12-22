@@ -39,7 +39,7 @@ public static class WorkerPlanner
         var issues = Planner.ReleaseStaleLocks(board, options, chores, notes);
         // A failed cut holds nothing: the release's own work goes first below, and its fix is built on
         // the release branch (DevJob), so the default branch never waits for it.
-        var andon = ReleaseAndon.Read(issues, board.ShippedFixes, workers, options);
+        var andon = ReleaseAndon.Read(issues, board.ShippedFixes, workers, options, board.RedsLit);
         var release = ReleaseAndon.Stories(issues, andon, options);
         foreach (var a in andon)
         {
@@ -309,7 +309,7 @@ public static class WorkerPlanner
                 if (flight.ReleaseWorkflows.Contains(wf)) break;
                 if (board.Releases.FirstOrDefault(r => r.Workflow == wf) is { } fix)
                 {
-                    yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", fix.Why ?? $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
                 }
                 else if (board.AwaitedChecks.Contains(wf))
                 {

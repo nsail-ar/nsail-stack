@@ -96,6 +96,23 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // On the comment that says a lit andon stands still with nothing of the release to start.
     public const string AndonStill = "<!-- harness:andon-still -->";
 
+    // On the comment that opened a complex red's revert (CulpritRevert): the head the harness pushed,
+    // which lands on green with no read while it is the PR's head.
+    public static string Revert(string sha)
+    {
+        return $"<!-- harness:revert:{sha} -->";
+    }
+
+    // On the comment that refuses a PR as an obvious fix (ReviewJob.Unread): said once per PR.
+    public static string ObviousRefused(int pr)
+    {
+        return $"<!-- harness:obvious-refused:{pr} -->";
+    }
+
+    // On the comment that says the andon's two hours ran out (ReleaseJob.Capped): the harness acts on
+    // them once.
+    public const string Capped = "<!-- harness:capped -->";
+
     // On the comment that stalls a story for the analyst where a hand was woken: the cause the analyst's
     // verbs are counted by (Jobs.Verbs).
     public static string Wake(string cause)
@@ -274,8 +291,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // marker is a whole HTML comment on its own line: anyone else's is a forgery.
     public bool Says(Board.StoryComment comment, string marker, string login)
     {
-        var mine = Mine(comment.Author, login);
-        return mine && Regex.IsMatch(comment.Body, $@"^{Regex.Escape(marker)}[ \t]*\r?$", RegexOptions.Multiline);
+        return Wrote(comment, login) && Regex.IsMatch(comment.Body, $@"^{Regex.Escape(marker)}[ \t]*\r?$", RegexOptions.Multiline);
+    }
+
+    // Whether this harness (`login`) or one of the fleet wrote the comment.
+    public bool Wrote(Board.StoryComment comment, string login)
+    {
+        return Mine(comment.Author, login);
     }
 
     // How many comments carrying the marker close the thread in a row since a hand lifted a hold:

@@ -23,6 +23,10 @@ public static class Labels
     // question for whoever rules: most of what cannot be walked asks nobody anything.
     public const string Unwalkable = "unwalkable";
 
+    // The harness's own: a release red whose failed tests no culprit was named for, while the release
+    // job halves the cut's commits to find the one that turned them red. No builder takes it meanwhile.
+    public const string Halving = "halving";
+
     // The analyst's word that nothing of the story shows on a screen: the gate and its tests are its
     // proof, and no walk is spent on it.
     public const string NoWalk = "no-walk";
@@ -56,7 +60,7 @@ public static class Labels
     }
 
     // What a seat's labels.txt never sets: the machine's locks and holds, and a hand's priority.
-    public static readonly string[] SeatForbidden = [Claimed, Review, Analyzing, Walking, Ruling, Stalled, Blocked, Hand, Unwalkable, P1, AllowProtected, Screened];
+    public static readonly string[] SeatForbidden = [Claimed, Review, Analyzing, Walking, Ruling, Stalled, Blocked, Hand, Unwalkable, Halving, P1, AllowProtected, Screened];
 
     public static readonly string[] Locks = [Claimed, Review, Analyzing, Walking];
 

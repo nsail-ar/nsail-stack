@@ -128,6 +128,11 @@ public sealed class MappedBoard(IBoard board, IReadOnlyDictionary<string, string
         return board.Close(story, ct);
     }
 
+    public Task Reopen(int story, CancellationToken ct = default)
+    {
+        return board.Reopen(story, ct);
+    }
+
     public Task<int> CreateStory(string title, string body, IReadOnlyCollection<string> labels, CancellationToken ct = default)
     {
         return board.CreateStory(title, body, labels.Select(LabelOut).ToList(), ct);
