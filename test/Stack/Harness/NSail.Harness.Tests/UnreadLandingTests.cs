@@ -14,7 +14,7 @@ namespace NSail.Harness.Tests;
 public sealed class UnreadLandingTests
 {
     const string Red = "Regression red on main (Shop)";
-    const string Head = "1111111111111111111111111111111111111111";
+    const string Tip = "1111111111111111111111111111111111111111";
     const string Culprit = "2222222222222222222222222222222222222222";
     const string Test = "Shop.E2E.KeyCapTests.SaveShowsNoKeyCap";
     const string Release = "release/shop/20261222";
@@ -27,7 +27,7 @@ public sealed class UnreadLandingTests
 
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
-            return Task.FromResult(new PullRequest(number, "app#1: the key cap test asks for none", true, "story/app-1", Head, false, Base: Release));
+            return Task.FromResult(new PullRequest(number, "app#1: the key cap test asks for none", true, "story/app-1", Tip, false, Base: Release));
         }
 
         public override Task<IReadOnlyList<string>> Files(int pr, CancellationToken ct = default)
@@ -113,7 +113,7 @@ public sealed class UnreadLandingTests
     [Fact]
     public async Task TheHarnesssRevertLandsWithNoReadWhileItIsTheHead()
     {
-        var (job, repo, board) = Arrange(Sorted($"complex:{Culprit}"), $"Complex.\n{Markers.Revert(Head)}");
+        var (job, repo, board) = Arrange(Sorted($"complex:{Culprit}"), $"Complex.\n{Markers.Revert(Tip)}");
 
         await job.Run(1, Path.GetTempFileName(), CancellationToken.None);
 
