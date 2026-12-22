@@ -830,6 +830,37 @@ public sealed class HarnessLoop(
         return due;
     }
 
+    // A release worker's rehearsal is due from its Rehearse's newest firing until one is tried after it,
+    // whichever harness left the mark: a missed firing is not made up. One held back while a run of the
+    // product's suite is under way on any harness of the fleet, and one this machine tried and skipped
+    // (its job quiet, ReleaseJob.Rehearse), are said in the notes.
+    internal static (IReadOnlyList<string> Due, IReadOnlyList<string> Notes) DueRehearsals(IReadOnlyList<Worker> workers, IReadOnlyList<StatusMark> marks, IEnumerable<JobRecord> jobs, DateTimeOffset now)
+    {
+        var due = new List<string>();
+        var notes = new List<string>();
+        foreach (var w in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Repository is null))
+        {
+            if (w.Options.Rehearse is not { } schedule || Conditions.LastFiring(schedule, now) is not { } fired) continue;
+            var product = w.Options.Product!.ToLowerInvariant();
+            if (StatusMark.LastAt(marks, Markers.RehearsedContext(product)) is { } tried && tried >= fired)
+            {
+                var work = new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, w.Options.ReleaseKey, ProductName: w.Options.Product).ToString();
+                if (jobs.Where(j => j.Work == work && j.Started >= fired && j.Result == "quiet").MaxBy(j => j.Started) is { } skipped)
+                {
+                    notes.Add($"{w.Options.Product}'s rehearsal skipped: {skipped.Outcome}");
+                }
+                continue;
+            }
+            if (CutHeld(marks, product, DateTimeOffset.MinValue, now))
+            {
+                notes.Add($"{w.Options.Product}'s rehearsal skipped: a run of its suite is under way on the fleet");
+                continue;
+            }
+            due.Add(w.Options.ReleaseKey!);
+        }
+        return (due, notes);
+    }
+
     // The marks along the main of each other repository a Release worker cuts, read once a pass.
     async Task<IReadOnlyDictionary<string, IReadOnlyList<StatusMark>>> ForeignMarks(CancellationToken ct)
     {
@@ -1251,8 +1282,11 @@ public sealed class HarnessLoop(
             var unjudged = await reader.ReadUnjudged(read.Issues, marks, stop);
             call = PassCall.Planning;
             var (awaited, waiting) = AwaitedChecks(read.Releases, _workers, marks, DateTimeOffset.UtcNow);
+            var (rehearsals, rehearsalNotes) = DueRehearsals(_workers, marks, history.Jobs(), DateTimeOffset.UtcNow);
             var snapshot = read with
             {
+                DueRehearsals = rehearsals,
+                RehearsalNotes = rehearsalNotes,
                 Releases = read.Releases.Where(r => !waiting.Contains(r.Story)).ToList(),
                 AwaitedChecks = awaited,
                 DueReleases = DueReleases(marks, await ForeignMarks(stop), DateTimeOffset.UtcNow),

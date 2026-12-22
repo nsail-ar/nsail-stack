@@ -405,11 +405,11 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
     [GeneratedRegex("^[0-9a-f]{7,40}$")] private static partial Regex ShaName();
 
-    // A complex red's culprits reverted on its release branch as its own PR (CulpritRevert), their
+    // A complex red's culprits reverted on its release branch (main, for a rehearsal's) as its own PR (CulpritRevert), their
     // stories sent back to Ready. One that does not revert cleanly is said, and a builder takes the red.
     async Task<Ending?> Revert(int n, string title, string dir, Triage triage, CancellationToken ct)
     {
-        if (await ReleaseJob.RedBranch(ctx.Options, title, dir) is not { } release) return null;
+        if (await ReleaseJob.CulpritBranch(ctx.Options, title, dir, await ctx.Board.Labels(n, ct), ctx.Repo.DefaultBranch) is not { } release) return null;
         var revert = new CulpritRevert(ctx);
         var (pr, refused) = await revert.Open(n, release, triage, dir, ct);
         if (pr is not { } opened)
@@ -428,7 +428,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // that branch. None for any other story, or when the analyst wrote none.
     async Task<(Triage? Triage, string? Refused)> Triaged(int n, string title, string dir, string written, CancellationToken ct)
     {
-        if (written.Trim().Length == 0 || await ReleaseJob.RedBranch(ctx.Options, title, dir) is not { } branch) return (null, null);
+        if (written.Trim().Length == 0 || await ReleaseJob.CulpritBranch(ctx.Options, title, dir, await ctx.Board.Labels(n, ct), ctx.Repo.DefaultBranch) is not { } branch) return (null, null);
         var failed = ReleaseJob.FailedOf(await ctx.Board.Comments(n, ct), (await ctx.Board.Story(n, ct)).Body);
         if (failed is null) return (null, null);
         var (triage, refused) = RedTriage.Read(written, failed);

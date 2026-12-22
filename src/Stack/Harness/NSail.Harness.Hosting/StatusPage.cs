@@ -102,7 +102,7 @@ static partial class StatusPage
             "dev" => "dev",
             "review" => "reviewer",
             "qa" => "qa",
-            "release" => "release",
+            "release" or "rehearsal" => "release",
             "gate" => "gate",
             "watch" => "watch",
             _ => "",

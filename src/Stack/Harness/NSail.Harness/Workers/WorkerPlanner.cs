@@ -11,7 +11,8 @@ namespace NSail.Harness.Workers;
 // The order of the work, as the workers say it. One pass:
 //   1. the board keepers (UpdateBoard): every story their filter matches gets their actions;
 //   2. the workers over stories, by Priority, over the `bug` stories only;
-//   3. the workers that run on their own (a release, main's verification, a QA drain), by Priority;
+//   3. the workers that run on their own (a release, main's verification, a QA drain), by Priority,
+//      a release's rehearsals after every cut and before main's gate;
 //   4. the workers over stories, by Priority, over the p1 stories (and a red main's, suite's or
 //      merge-back's);
 //   5. the same workers over every other story.
@@ -106,10 +107,10 @@ public static class WorkerPlanner
         // hold it. A bug goes next: the workers on their own (a release, main's gate) wait behind it,
         // and the WIP limit does not hold it.
         Sweep(i => i.Has(Labels.Bug), bug: true);
-        foreach (var w in workers.Where(w => w.Kind is not null && !w.OverStories && may(w)))
-        {
-            items.AddRange(OnItsOwn(w, board, issues, options, notes).Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item));
-        }
+        notes.AddRange(board.RehearsalNotes);
+        items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w))
+            .SelectMany(w => OnItsOwn(w, board, issues, options, notes))
+            .Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item).ToList()));
         // A pin's PR and a release branch's merge-back are the first gate worker's, on their own: its job
         // lands one or sends its red on.
         if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate)
@@ -320,8 +321,8 @@ public static class WorkerPlanner
         switch (w.Kind)
         {
             // A worker's product: its newest release to walk, its red fix merged (a cut now), the check
-            // a red fix's cut waits for, or its day's cut due, which waits for its open merge-back. The
-            // walk moves only the board, so it goes while a cut runs.
+            // a red fix's cut waits for, its day's cut due, or its rehearsal due; the last two wait for
+            // its open merge-back. The walk moves only the board, so it goes while a cut runs.
             case WorkKind.Release when w.Options.ReleaseKey is { } wf:
                 if (w.Options.Product is { } product && board.Unshipped.TryGetValue(product.ToLowerInvariant(), out var tag) && !flight.ShipTags.Contains(tag))
                 {
@@ -346,6 +347,16 @@ public static class WorkerPlanner
                     }
                     yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.DaysCut, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
                 }
+                else if (board.DueRehearsals.Contains(wf))
+                {
+                    // A rehearsal on main without a release red's fix would go red on the tests it fixed, as the cut would.
+                    if (w.Options.Product is { } p && OpenMergeBack(p, board, issues, options) is { } back)
+                    {
+                        notes.Add($"{p}'s rehearsal waits for {back}");
+                        break;
+                    }
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, wf, Worker: w.Name, ProductName: w.Options.Product);
+                }
                 break;
             case WorkKind.Watch when board.DueWatches.Contains(w.Name):
                 yield return new WorkItem(WorkKind.Watch, null, null, "watch", "due", Worker: w.Name);
@@ -358,6 +369,23 @@ public static class WorkerPlanner
                 yield return new WorkItem(WorkKind.Main, null, null, "red", "main moved", Sha: head, Worker: w.Name);
                 break;
         }
+    }
+
+    // The work on its own in its turn: the rehearsals after the release cuts and before main's gate,
+    // whatever the workers' Priority puts between them.
+    internal static IReadOnlyList<WorkItem> InTurn(IReadOnlyList<WorkItem> own)
+    {
+        var rehearsals = own.Where(IsRehearsal).ToList();
+        var rest = own.Where(i => !IsRehearsal(i)).ToList();
+        var afterCuts = rest.FindLastIndex(i => i.Kind == WorkKind.Release) + 1;
+        var main = rest.FindIndex(i => i.Kind == WorkKind.Main);
+        rest.InsertRange(main < afterCuts ? afterCuts : main, rehearsals);
+        return rest;
+    }
+
+    static bool IsRehearsal(WorkItem item)
+    {
+        return item is { Kind: WorkKind.Release, Why: ReleaseJob.Rehearsal };
     }
 
     // Every open pin PR no job here works, but one red only where main is red: it waits for main to move;

@@ -130,6 +130,13 @@ public sealed class Worker
                     if (string.IsNullOrWhiteSpace(value)) yield return $"{where}: a Publish needs a {field}";
                 }
             }
+            if (w.Rehearse is { } rehearse)
+            {
+                if (check) yield return $"{where}: a check runs its suite on main's head at each firing already — no Rehearse";
+                else if (w.Packages is not null) yield return $"{where}: Packages cut on main's head with no branch — no Rehearse";
+                else if (w.Repository is not null) yield return $"{where}: a rehearsal's red is fixed on the default repository's main — no Rehearse on a release of another repository";
+                foreach (var p in Conditions.Problems($"{where}:Rehearse", new WhenOptions { Schedule = rehearse })) yield return p;
+            }
             if (w.Integration && w.Suite is not null) yield return $"{where}: Integration or a Suite, one of them";
             if (w.Integration && home?.Build is not { Integration.Count: > 0 }) yield return $"{where}: Integration runs what the repository's Build names as Integration, and it names none";
             if (w.Needs is { } needs)
@@ -179,6 +186,7 @@ public sealed class Worker
         foreach (var u in w.When.Use.Where(u => !o.Conditions.ContainsKey(u))) yield return $"{where}: When uses {u}, not in Harness:Conditions";
         foreach (var p in Conditions.Problems($"{where}:When", w.When)) yield return p;
         if (type.Name == "Release" && w.When.Schedule is null) yield return $"{where}: a Release needs When.Schedule (its day's cut)";
+        if (type.Name != "Release" && w.Rehearse is not null) yield return $"{where}: Rehearse is a Release's — a {type.Name} has no suite to rehearse";
         if (type.Name == "Watch" && string.IsNullOrWhiteSpace(w.Source)) yield return $"{where}: a Watch needs a Source (a log source provider's name)";
         if (type.Name == "Watch" && w.Every is <= 0) yield return $"{where}: Every is minutes, more than zero";
         if (type.Name == "Watch" && w.IngestLag is < 0) yield return $"{where}: IngestLag is minutes, zero or more";

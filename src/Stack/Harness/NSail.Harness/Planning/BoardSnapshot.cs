@@ -22,6 +22,11 @@ public sealed record BoardSnapshot(
     // The release buttons whose day's cut is due on this machine's clock (Steps.Release).
     public IReadOnlyList<string> DueReleases { get; init; } = [];
 
+    // The release keys whose rehearsal's newest firing is due (HarnessLoop.DueRehearsals), and what the
+    // read says of a firing it holds back or one already skipped.
+    public IReadOnlyList<string> DueRehearsals { get; init; } = [];
+    public IReadOnlyList<string> RehearsalNotes { get; init; } = [];
+
     // The checks (by release key) a red fix's cut asked for and still waits for: each runs on main's
     // head now, whatever its schedule (HarnessLoop.AwaitedChecks).
     public IReadOnlySet<string> AwaitedChecks { get; init; } = new HashSet<string>();

@@ -34,6 +34,12 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"harness/cut/{product}";
     }
 
+    // A rehearsal tried (run or skipped), on main's head: a firing is not rehearsed twice, whichever harness tried it.
+    public static string RehearsedContext(string product)
+    {
+        return $"harness/rehearsal/{product}";
+    }
+
     // A cut at work: failure (a state the marks read), renewed every beat while a harness runs it; success once it let go.
     // A story's or a cut's lock is renewed on the same beat (HarnessLoop.KeepLocks).
     public static readonly TimeSpan ClaimBeat = TimeSpan.FromMinutes(10);
