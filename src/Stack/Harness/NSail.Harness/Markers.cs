@@ -296,7 +296,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:gate:{(green ? "green" : "red")}:{sha}{(main is null ? "" : $":{main}")} -->";
     }
 
-    // Beside a green: the tree its gate built and tested, and the queued heads it merged before the head
+    // Beside a green: the tree its gate built and tested, and the approved heads it merged before the head
     // (MergeQueue). Its own word, which no older harness reads as a verdict.
     public static string GateStack(string sha, string tree, IReadOnlyList<(int Pr, string Sha)> ahead)
     {

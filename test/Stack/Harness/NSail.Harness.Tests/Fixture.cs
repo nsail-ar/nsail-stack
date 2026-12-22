@@ -42,7 +42,7 @@ sealed class Fixture
 
     public Fixture Pr(int story, int number, CiState ci = CiState.Green, string? word = null, string repo = Repo, string sha = "abcdef1234567890", CiState? gate = null, TimeSpan? greenFor = null, bool shared = false, bool queued = false)
     {
-        _prs.Add(new StoryPr(story, number, sha, ci, repo, word, gate, _now - greenFor, shared, queued));
+        _prs.Add(new StoryPr(story, number, sha, ci, repo, word, gate, _now - greenFor, shared, queued, word == "approved"));
         return this;
     }
 

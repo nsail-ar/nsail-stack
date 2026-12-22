@@ -208,7 +208,7 @@ public static class WorkerPlanner
     }
 
     // The red-main story: its PR is the one that moves main, so main's red is never a wait of its own.
-    // A story no hold keeps from landing and a gate takes: its queued head holds a place in the merge queue.
+    // A story no hold keeps from landing and a gate takes: its approved head holds a place in the merge queue.
     static Func<int, bool> Free(BoardSnapshot board, PlannerOptions options)
     {
         return story => board.Issues.FirstOrDefault(i => i.Number == story) is { } i && Stages.Judged(i.Stage) && Planner.HoldOf(i, options) is null;

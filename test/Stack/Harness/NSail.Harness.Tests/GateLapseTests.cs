@@ -109,6 +109,29 @@ public sealed class GateLapseTests : IDisposable
         Assert.DoesNotContain(repo.Said, s => s.Body.Contains("harness:gate:lapsed", StringComparison.Ordinal));
     }
 
+    // A head not read holds no place, so an approved one lands before it: its green, of a tree main no
+    // longer makes, stands while what landed touches nothing it changes or builds on.
+    [Theory]
+    [InlineData("src/Other/Else.cs", true)]
+    [InlineData("src/Kit/More.cs", false)]
+    public async Task AnUnreadHeadsGreenStandsWhileWhatLandedTouchesNothingOfIt(string landed, bool stands)
+    {
+        var origin = await Origin();
+        var gated = await Head(origin);
+        var sha = await Work(origin, "src/Kit/Thing.cs");
+        var tree = (await Shell.Git(origin, "rev-parse", $"{sha}^{{tree}}")).Trim();
+        await Move(origin, landed);
+        var (job, repo, _, workspace) = Arrange(origin, sha, gated);
+        repo.Before.Clear();
+        repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, tree, [])}"));
+
+        var ending = await Decide(job, workspace, sha);
+
+        Assert.Equal(stands ? "Clean" : "Approved", ending.Event);
+        Assert.Equal(stands ? [7] : [], repo.Merges);
+        Assert.Equal(!stands, repo.Said.Any(s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task AnApprovedHeadLandsWithNoSecondReadOnceItsNewGreenStands()
     {
@@ -149,7 +172,7 @@ public sealed class GateLapseTests : IDisposable
         Assert.Equal("6-a6,9-b9", Markers.Ahead([(6, "a6"), (9, "b9")]));
     }
 
-    // A head approved and green on the queue: the heads before it, then main as it stood.
+    // A head approved and green on the queue: the head before it, read clean too, then main as it stood.
     async Task<(ReviewJob Job, Repo Repo, string Sha, MemoryBoard Board)> Queued(string mains, Func<string, string, Task<string>> tree)
     {
         var origin = await Origin();
@@ -160,6 +183,7 @@ public sealed class GateLapseTests : IDisposable
         repo.Before.Clear();
         repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, await tree(origin, main), [(6, "a6a6a6a6")])}"));
         repo.Before.Add(Note($"read\n\n<!-- harness:review:approved:{sha} -->"));
+        repo.OtherThreads[6] = [Note("read\n\n<!-- harness:review:approved:a6a6a6a6 -->")];
         return (job, repo, sha, board);
     }
 
@@ -222,6 +246,22 @@ public sealed class GateLapseTests : IDisposable
         var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
 
         Assert.DoesNotContain("waits for #6", outcome.Summary);
+        Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
+    }
+
+    // A green stacked on a head nobody read clean: the approved one does not wait for that read, and is gated again.
+    [Fact]
+    public async Task AHeadBeforeItNotReadCleanIsNoWait()
+    {
+        var (job, repo, sha, board) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
+        repo.Others[6] = new PullRequest(6, "unread", true, "story/app-6", "a6a6a6a6", false);
+        repo.OtherThreads.Remove(6);
+        board.Add(6, title: "unread", stage: Stages.Review);
+
+        var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.DoesNotContain("waits for #6", outcome.Summary);
+        Assert.Empty(repo.Merges);
         Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
     }
 
