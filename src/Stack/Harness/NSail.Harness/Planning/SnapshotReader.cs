@@ -28,7 +28,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var main = await home.Head(home.DefaultBranch, ct);
         foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, backs));
         var releases = await home.Releases(ct);
-        var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct);
+        var lit = new Dictionary<int, DateTimeOffset>();
+        var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, lit: lit);
         return new BoardSnapshot(issues, prs, flight, candidates, null, releases.FirstOrDefault()?.PublishedAt,
             await ReadLockAges(issues, flight, now, ct), now, home.Name)
         {
@@ -40,6 +41,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct),
             ShippedFixes = shipped,
+            RedsLit = lit,
         };
     }
 
@@ -277,7 +279,11 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // after the merge sends the story back to Ready, so a Merged story has no such cut). Shipped is
     // read for every product a Release worker names, enabled on this machine or not, as the andon
     // is lit (ReleaseAndon.Read); a candidate only for one this machine cuts.
-    internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct)
+    // A red with no fix merged is a candidate too, the release job's own to act on: one wearing
+    // `halving` (its culprit halved for), and one past the andon's two hours that the harness has not
+    // acted on yet (ReleaseJob.Capped). Lit, when given, takes when each open red's newest red was
+    // reported (ReleaseJob.LitAt): the andon's two hours run from it.
+    internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct, DateTimeOffset? at = null, Dictionary<int, DateTimeOffset>? lit = null)
     {
         var result = new List<ReleaseCandidate>();
         var shipped = new HashSet<int>();
@@ -305,6 +311,29 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             // Merged either way (closed on green, back to Ready on red).
             if (release.Workflow is not null && await repos.Default.RunsSince(wf, merge.At, ct) >= 2) continue;
             result.Add(new ReleaseCandidate(i.Number, wf, merge.Sha));
+        }
+        var now = at ?? DateTimeOffset.UtcNow;
+        foreach (var i in issues.Where(i => i.Stage is not (Stages.Merged or Stages.Released or Stages.Qa or Stages.Closed)))
+        {
+            var ofTitle = named.Where(r => i.Title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", r.Product!))).ToList();
+            if (ofTitle.Count == 0) continue;
+            var login = await repos.Default.Login(ct);
+            var comments = await board.Comments(i.Number, ct);
+            if (Jobs.ReleaseJob.LitAt(comments, i.CreatedAt, c => _markers.Wrote(c, login)) is not { } since) continue;
+            // Only a cut that carries a fix on the branch can halve or revert; for any other the candidate
+            // would stand in for its own turn, pass after pass, and the andon counts down to nothing.
+            var release = ofTitle.FirstOrDefault(r => r.Enabled && r.CarriesFixes);
+            if (release?.ReleaseKey is not { } wf) continue;
+            lit?.TryAdd(i.Number, since);
+            if (flight.ReleaseWorkflows.Contains(wf) || result.Any(c => c.Workflow == wf)) continue;
+            if (i.Has(Labels.Halving))
+            {
+                result.Add(new ReleaseCandidate(i.Number, wf, null, Jobs.ReleaseJob.Halving));
+                continue;
+            }
+            // The two hours, and the cap's acting once, are the newest red's: a red after it starts them again.
+            if (now - since < ReleaseAndon.Cap || comments.Any(c => c.At >= since && _markers.Says(c, Markers.Capped, login))) continue;
+            result.Add(new ReleaseCandidate(i.Number, wf, null, Jobs.ReleaseJob.Capped));
         }
         return (result, shipped);
     }

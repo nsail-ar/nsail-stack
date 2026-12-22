@@ -12,10 +12,11 @@ namespace NSail.Harness.Workers;
 //   1. the board keepers (UpdateBoard): every story their filter matches gets their actions;
 //   2. the workers over stories, by Priority, over the `bug` stories only;
 //   3. the workers that run on their own (a release, main's verification, a QA drain), by Priority;
-//   4. the workers over stories, by Priority, over the p1 stories (and a red main's or suite's);
+//   4. the workers over stories, by Priority, over the p1 stories (and a red main's, suite's or
+//      merge-back's);
 //   5. the same workers over every other story.
-// At the WIP limit no new story starts but a `bug`, a red main's or suite's (their fix is finishing
-// work) and, while an andon is lit, the release's own.
+// At the WIP limit no new story starts but a `bug`, a red main's, suite's or merge-back's (their fix
+// is finishing work) and, while an andon is lit, the release's own.
 // A lit andon plans the release's work and nothing else, until it has stood with none of it to start
 // or running for long enough (`open`): then the line runs behind it, the release's work still first.
 // Inside a worker, stories go by the configured Order (epic progress, then age). A story gets one
@@ -39,7 +40,7 @@ public static class WorkerPlanner
         var issues = Planner.ReleaseStaleLocks(board, options, chores, notes);
         // A failed cut holds nothing: the release's own work goes first below, and its fix is built on
         // the release branch (DevJob), so the default branch never waits for it.
-        var andon = ReleaseAndon.Read(issues, board.ShippedFixes, workers, options);
+        var andon = ReleaseAndon.Read(issues, board.ShippedFixes, workers, options, board.RedsLit);
         var release = ReleaseAndon.Stories(issues, andon, options);
         foreach (var a in andon)
         {
@@ -107,7 +108,7 @@ public static class WorkerPlanner
         Sweep(i => i.Has(Labels.Bug), bug: true);
         foreach (var w in workers.Where(w => w.Kind is not null && !w.OverStories && may(w)))
         {
-            items.AddRange(OnItsOwn(w, board, issues, options).Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item));
+            items.AddRange(OnItsOwn(w, board, issues, options, notes).Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item));
         }
         // A pin's PR and a release branch's merge-back are the first gate worker's, on their own: its job
         // lands one or sends its red on.
@@ -116,8 +117,8 @@ public static class WorkerPlanner
             items.AddRange(Bumps(gate, board, release, notes));
             items.AddRange(MergeBacks(gate, board));
         }
-        // A red main's or red suite's story is swept with the p1 ones, whatever its labels, and the WIP
-        // limit does not hold it; the limit's note names the first story it holds.
+        // A red main's, red suite's or merge-back's story is swept with the p1 ones, whatever its labels,
+        // and the WIP limit does not hold it; the limit's note names the first story it holds.
         Sweep(i => !i.Has(Labels.Bug) && (i.Has(Labels.P1) || Red(i, options)), bug: false);
         Sweep(i => !i.Has(Labels.Bug) && !i.Has(Labels.P1) && !Red(i, options), bug: false);
         if (limit >= 0 && next is { } waiting) notes[limit] += $" — #{waiting} would be next";
@@ -192,8 +193,9 @@ public static class WorkerPlanner
         return stuck;
     }
 
-    // A red main's or red suite's story first, whatever the worker; then oldest first, and a worker
-    // that starts new stories takes those of the epics closest to done first.
+    // A red main's or red suite's story, or a merge-back's that carries a release red's fix, first,
+    // whatever the worker; then oldest first, and a worker that starts new stories takes those of the
+    // epics closest to done first.
     static List<Issue> Ordered(IEnumerable<Issue> issues, Worker w, PlannerOptions options)
     {
         var red = issues.OrderBy(i => Red(i, options) ? 0 : 1);
@@ -204,7 +206,26 @@ public static class WorkerPlanner
 
     static bool Red(Issue i, PlannerOptions options)
     {
-        return i.Title.StartsWith(options.SuiteRedPrefix, StringComparison.Ordinal) || FixesMain(i, options);
+        return i.Title.StartsWith(options.SuiteRedPrefix, StringComparison.Ordinal) || FixesMain(i, options) || options.MergeBackOf(i.Title) is not null;
+    }
+
+    // The open merge-back of one of the product's release branches: a PR not landed yet, or the story
+    // that carries what one did not land, short of Merged. A cut of main's head without it would go red
+    // on the tests its fix fixed. The planner sees a branch only through its merge-back, and one of an
+    // older branch is a fix main lacks just the same. The snapshot reads merge-back PRs only where the
+    // gate runs (SnapshotReader.ReadPrs); without it the story is what holds the cut.
+    static string? OpenMergeBack(string product, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options)
+    {
+        var prefix = ReleaseJob.BranchPrefix(product.ToLowerInvariant());
+        if (board.MergeBacks.Where(b => b.Branch.StartsWith(prefix, StringComparison.Ordinal)).OrderByDescending(b => b.Branch, StringComparer.Ordinal).FirstOrDefault() is { } pr)
+        {
+            return $"{pr.Branch}'s merge-back PR #{pr.Number}";
+        }
+        var story = issues.Where(i => Stages.Open.Contains(i.Stage) && !Stages.Landed.Contains(i.Stage))
+            .Select(i => (i.Number, Branch: options.MergeBackOf(i.Title)))
+            .Where(s => s.Branch?.StartsWith(prefix, StringComparison.Ordinal) == true)
+            .OrderByDescending(s => s.Branch, StringComparer.Ordinal).FirstOrDefault();
+        return story.Branch is null ? null : $"{story.Branch}'s merge-back, carried by #{story.Number}";
     }
 
     // The red-main story: its PR is the one that moves main, so main's red is never a wait of its own.
@@ -293,14 +314,14 @@ public static class WorkerPlanner
         return home || gated ? "unread" : "elsewhere";
     }
 
-    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options)
+    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options, List<string> notes)
     {
         var flight = board.Flight;
         switch (w.Kind)
         {
             // A worker's product: its newest release to walk, its red fix merged (a cut now), the check
-            // a red fix's cut waits for, or its day's cut due. The walk moves only the board, so it
-            // goes while a cut runs.
+            // a red fix's cut waits for, or its day's cut due, which waits for its open merge-back. The
+            // walk moves only the board, so it goes while a cut runs.
             case WorkKind.Release when w.Options.ReleaseKey is { } wf:
                 if (w.Options.Product is { } product && board.Unshipped.TryGetValue(product.ToLowerInvariant(), out var tag) && !flight.ShipTags.Contains(tag))
                 {
@@ -309,7 +330,7 @@ public static class WorkerPlanner
                 if (flight.ReleaseWorkflows.Contains(wf)) break;
                 if (board.Releases.FirstOrDefault(r => r.Workflow == wf) is { } fix)
                 {
-                    yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", fix.Why ?? $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
                 }
                 else if (board.AwaitedChecks.Contains(wf))
                 {
@@ -317,6 +338,12 @@ public static class WorkerPlanner
                 }
                 else if (board.DueReleases.Contains(wf))
                 {
+                    // A release red's fix not back on main yet would turn the day's cut red on the same tests: the day stays due.
+                    if (w.Options.Product is { } p && OpenMergeBack(p, board, issues, options) is { } back)
+                    {
+                        notes.Add($"{p}'s day's cut waits for {back}");
+                        break;
+                    }
                     yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.DaysCut, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
                 }
                 break;

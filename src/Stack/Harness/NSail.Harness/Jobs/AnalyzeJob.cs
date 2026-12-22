@@ -187,6 +187,14 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 // Counted as a death below: nothing the analyst asked could be run, so the stall is a hand's.
                 break;
             case "VERDICT: ready" when body.Trim().Length > 0 && comment.Trim().Length > 0:
+                var (triage, unsorted) = await Triaged(n, title, dir, Read("triage.txt"), ct);
+                if (unsorted is not null)
+                {
+                    // Counted as a death below: a sort the harness cannot act on is no verdict.
+                    await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.TriageRefused, ("why", unsorted))} {ctx.Texts.Signature}");
+                    break;
+                }
+                if (triage is not null) comment = $"{comment.TrimEnd()}\n\n{RedTriage.Marker(triage)}";
                 await ctx.Board.UpdateBody(n, body, ct);
                 var allowed = SeatOutput.AllowedLabels(Read("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), await KnownLabels(ct));
                 foreach (var label in allowed)
@@ -202,7 +210,10 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 foreach (var stale in StaleRouting(allowed, await board.Labels(n, ct), Elsewhere.Select(r => r.Label!))) await board.RemoveLabel(n, stale);
                 await Post();
                 await WrittenBlockers.Link(board, n, $"{body}\n{comment}", ctx.Names.Key, ct, ctx.Repos);
+                if (triage is { Kind: RedTriage.Complex } && await Revert(n, title, dir, triage, ct) is { } reverted) return reverted;
                 await Hold(n, Read("protected.txt"), ct);
+                // A culprit nobody named is the release job's to find, halving the cut's commits (ReleaseJob.Halving).
+                if (triage is { Kind: RedTriage.None }) return new Ending("Ready — no culprit named: the cut's commits are halved", "Halve");
                 // The move is the Ready event's (WorkerTypes), once the lock is off.
                 return new Ending("Ready", "Ready");
             case "VERDICT: split" when !stalled && !ctx.Texts.IsRed(title) && comment.Trim().Length > 0 && StoryParts.Read(outDir) is { } parts:
@@ -393,6 +404,52 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     }
 
     [GeneratedRegex("^[0-9a-f]{7,40}$")] private static partial Regex ShaName();
+
+    // A complex red's culprits reverted on its release branch as its own PR (CulpritRevert), their
+    // stories sent back to Ready. One that does not revert cleanly is said, and a builder takes the red.
+    async Task<Ending?> Revert(int n, string title, string dir, Triage triage, CancellationToken ct)
+    {
+        if (await ReleaseJob.RedBranch(ctx.Options, title, dir) is not { } release) return null;
+        var revert = new CulpritRevert(ctx);
+        var (pr, refused) = await revert.Open(n, release, triage, dir, ct);
+        if (pr is not { } opened)
+        {
+            await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RevertRefused, ("why", refused))} {ctx.Texts.Signature}");
+            return null;
+        }
+        await revert.SendBack(n, $"PR #{opened}", triage, dir, ct);
+        var head = await Shell.GitOut(ct, dir, "rev-parse", "HEAD");
+        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RevertOpened, ("pr", opened), ("branch", release))} {ctx.Texts.Signature}\n{Markers.Revert(head)}");
+        return new Ending($"complex — its culprits reverted on {release}, PR #{opened}", "Reverted");
+    }
+
+    // A release red's sort of its failed tests (triage.txt, RedTriage), read against the story's thread
+    // and the release branch its fix is built on: each culprit is written whole and must be a commit of
+    // that branch. None for any other story, or when the analyst wrote none.
+    async Task<(Triage? Triage, string? Refused)> Triaged(int n, string title, string dir, string written, CancellationToken ct)
+    {
+        if (written.Trim().Length == 0 || await ReleaseJob.RedBranch(ctx.Options, title, dir) is not { } branch) return (null, null);
+        var failed = ReleaseJob.FailedOf(await ctx.Board.Comments(n, ct), (await ctx.Board.Story(n, ct)).Body);
+        if (failed is null) return (null, null);
+        var (triage, refused) = RedTriage.Read(written, failed);
+        if (triage is null) return (null, refused);
+        var tests = new List<TriagedTest>();
+        foreach (var test in triage.Tests)
+        {
+            if (test.Culprit is not { } named)
+            {
+                tests.Add(test);
+                continue;
+            }
+            var whole = await Shell.Run("git", ["rev-parse", "--verify", "--quiet", $"{named}^{{commit}}"], dir);
+            if (whole.ExitCode != 0 || (await Shell.Run("git", ["merge-base", "--is-ancestor", whole.Output.Trim(), $"origin/{branch}"], dir)).ExitCode != 0)
+            {
+                return (null, $"the culprit `{named}` of `{test.Test}` is no commit of `{branch}`");
+            }
+            tests.Add(test with { Culprit = whole.Output.Trim() });
+        }
+        return (triage with { Tests = tests }, null);
+    }
 
     // Each part is filed under the story, inheriting its area and priority. The story's own move is the
     // Split event's (WorkerTypes).

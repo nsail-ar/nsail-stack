@@ -292,7 +292,9 @@ re-logs each error under category `Browser.{category}`, so it leaves through `Lo
 line. The WebAssembly side is wired by `AddHttpClients` with no line of the product's: an
 `ILoggerProvider` at Error and above, an `IErrorBoundaryLogger`, and one batching queue, in
 `NSail.BaseServices.Wasm`; the circuit host's pages report through `ns.js`'s `error` and
-`unhandledrejection` listeners to the same door. Four rules keep it a telemetry door and not a
+`unhandledrejection` listeners to the same door. A failed WebAssembly boot is one of those
+rejections: the splash's failure answer only observes it (intentional-ui.md), so it is reported
+like any other and never handled away. Four rules keep it a telemetry door and not a
 second log:
 
 - **The browser sends the type and the frames, never the message or the template.** A message

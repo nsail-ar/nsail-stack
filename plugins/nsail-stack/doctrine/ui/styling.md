@@ -383,12 +383,20 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   spacing (`MarkGap` below the mark, `NameGap` from the name to the bar, `LoadingGap` from the bar to the percentage; no blank band inside a row) — the mark centred in a square region (`NsSplash.MarkHeight`, the side `NsPageFace` uses),
   the name only when the brand has one, wrapping inside the block (a word longer than it breaks
   rather than spilling past the bar), the accent bar the block's full width, and the muted
-  «Cargando N%» — all on one axis. No app carries its own markup or CSS for it: its host renders
+  «Cargando N%» — all on one axis. A boot that fails swaps the bar and the percentage for the
+  failure line and its «Recargar» (`#ns-splash-failed`, drawn hidden, `LoadingGap` between them),
+  so the block keeps four rows. No app carries its own markup or CSS for it: its host renders
   `<NsSplash …/>` and nothing beside it. Every app whose host renders it pins the block with
   `SplashBlockTests` in its browser suite, the same class in each: it reads the four rows' boxes on
   a light and a dark ground, and fails when a row leaves the axis, a spacing differs from those constants, the bar
   stops spanning the block, the name's box leaves the block or the block's width follows the
-  name.
+  name. **A browser that cannot run the runtime is told so on the splash**: `NsApp` starts
+  Blazor only when `nsapp.canBoot()` passes the two probes the runtime's own loader runs for the
+  features its startup asserts (WebAssembly SIMD, final exception handling); otherwise it calls
+  `nsapp.refuseBoot()`, and the splash keeps its mark and name and shows `Common.BrowserUnsupported`
+  in place of the bar and «Cargando» (`#ns-splash-refused`, drawn hidden, so the block keeps four
+  rows). A boot that would die on the assert leaves the person on
+  «Cargando» forever and posts a `Browser error` nobody can act on.
   The first-frame `<picture>`/`<img>` and the inlined `<svg>` are all `display:block`, so no baseline
   band sits under the mark and the swap moves nothing; the `<img>` fills the square with
   `object-fit:contain`, since an SVG with only a `viewBox` has no size of its own.

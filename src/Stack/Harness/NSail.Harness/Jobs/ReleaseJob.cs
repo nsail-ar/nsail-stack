@@ -28,11 +28,12 @@ namespace NSail.Harness.Jobs;
 // cuts, when another than the default, whose pin it then moves by a PR (OpenPin).
 // A red suite still releases the last sha the suite passed, unless the product's last tag
 // already holds it, and files the red as the product's one red-suite story, born with the red labels
-// and Ready: the crew fixes it on the newest release branch (DevJob), and the fix goes back to main by
+// in Analyze, where each failed test is sorted (RedTriage): the crew fixes it on the newest release
+// branch (DevJob), and the fix goes back to main by
 // the branch's merge-back PR (MergeBack). When that fix merges on the branch — or a fix of it lands on
 // main (a pin's, or the commits its analysis names), and is carried to the branch cherry-picked, so
 // main's newer work stays out of the cut — only the tests that failed run again: green cuts the branch,
-// red sends the story back to Ready with what still fails. A branch, a list or a pick that is not
+// red sends the story back to Analyze with what still fails. A branch, a list or a pick that is not
 // there falls back to the whole suite on main's head.
 // Its verdicts live on the commits: the day's cut tried and the suite's word, as commit statuses.
 // A worker that names no Workflow is a check: its suite (the repository's integration tests, or a
@@ -139,8 +140,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     // Whether this cut is a red fix's that goes on the product's release branch (FixOnBranch).
     async Task<bool> GoesOnBranch(string p, JobStep step, string dir)
     {
-        var check = step.Worker.Workflow is null && !step.Worker.Ships;
-        return Item.Story is not null && HasSuite(step) && !check && step.Worker.Packages is null && (await Branches(p, dir)).Count > 0;
+        return Item.Story is not null && step.Worker.CarriesFixes && (await Branches(p, dir)).Count > 0;
     }
 
     async Task Beat(string head, string held, CancellationToken ct)
@@ -181,7 +181,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 
         // A check presses nothing: no branch carries its fix, no paths make it worth running.
         var check = step.Worker.Workflow is null && !step.Worker.Ships;
-        if (Item.Story is { } red && HasSuite(step) && !check && step.Worker.Packages is null && await FixOnBranch(p, product, red, dir, step, w, logPath, ct) is { } carried) return carried;
+        if (Item is { Story: { } culprit, Why: Halving or Capped } && step.Worker.CarriesFixes) return await Culprit(p, product, culprit, last, step, dir, w, logPath, ct);
+        if (Item.Story is { } red && step.Worker.CarriesFixes && await FixOnBranch(p, product, red, dir, step, w, logPath, ct) is { } carried) return carried;
         if (_checkRed is { } waits)
         {
             _waited = true;
@@ -777,9 +778,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         // Only the harness's own reds name what a run here must pass: another runner's list is its own.
         // The first red is the story's body, which the analysis rewrites quoting it: its `Failed` lines
         // stand there when its marker is gone.
-        var failed = (await ctx.Board.Comments(red, ct)).Where(c => c.Body.Contains(FailedMarker, StringComparison.Ordinal))
-            .OrderBy(c => c.At).Select(c => FailedIn(c.Body)).LastOrDefault(f => f.Count > 0)
-            ?? (FailedIn((await ctx.Board.Story(red, ct)).Body) is { Count: > 0 } first ? first : null);
+        var failed = FailedOf(await ctx.Board.Comments(red, ct), (await ctx.Board.Story(red, ct)).Body);
         if (failed is null)
         {
             await w.WriteLineAsync($"#{red} names no failed tests — the whole suite on main's head");
@@ -825,6 +824,13 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             await w.WriteLineAsync($"#{red}'s fix merged on {branch} ({string.Join(", ", landed.Select(f => f[..8]))}), at {tip[..8]}; again: {string.Join(", ", failed)}");
         }
 
+        return await Again(p, product, branch, tip, failed, $"the fix of #{red}", $"`{branch}`, with the fix", dir, step, w, logPath, ct);
+    }
+
+    // The failed tests run again at the checked-out tip of the branch: green cuts it, red files the red
+    // again. Null when the tests are gone by those names, and the cut goes the whole way on main's head.
+    async Task<JobOutcome?> Again(string p, string product, string branch, string tip, IReadOnlyList<string> failed, string what, string where, string dir, JobStep step, TextWriter w, string logPath, CancellationToken ct)
+    {
         var unpublished = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry);
         var version = unpublished is null ? await NextVersion(p, dir, step, w, ct) : null;
         var result = await Suite(product, Filter(failed), dir, step, w, ct, version);
@@ -839,13 +845,13 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         await Repo.SetStatus(tip, Markers.SuiteContext(p), green ? "success" : "failure", $"{product}'s failed tests {(green ? "green" : "red")} again on {branch}, on {ctx.Options.Machine}", ct);
         if (!green)
         {
-            await ReportRed(product, tip, $"`{branch}`, with the fix", result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath);
-            return new JobOutcome($"the fix of #{red} is still red on {branch}", Failed: true);
+            await ReportRed(product, tip, where, result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath);
+            return new JobOutcome($"{what} is still red on {branch}", Failed: true);
         }
-        if (version is not null) return await Publish(p, product, version, tip, dir, step, w, $"the fix of #{red} green on {branch} at {tip[..8]}", ct);
+        if (version is not null) return await Publish(p, product, version, tip, dir, step, w, $"{what} green on {branch} at {tip[..8]}", ct);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {unpublished}");
         await Repo.Dispatch(Item.Workflow!, new { tested_sha = tip }, ct);
-        return new JobOutcome($"the fix of #{red} green on {branch} at {tip[..8]} — {Item.Workflow} dispatched");
+        return new JobOutcome($"{what} green on {branch} at {tip[..8]} — {Item.Workflow} dispatched");
     }
 
     // The last green is always the workflow's to cut, whoever cuts a head: its build is not on this machine.
@@ -861,8 +867,9 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         return new JobOutcome($"{summary}; {Item.Workflow} dispatched on the last green, {green[..8]}", Failed: true);
     }
 
-    // One story per product: a new red comments on the open one (and sends it back to Ready when it
-    // had been judged fixed); with none open, a new one is born with the red labels and Ready. Either
+    // One story per product: a new red comments on the open one (and sends it back to Analyze when it
+    // had been judged fixed); with none open, a new one is born with the red labels in Analyze. Either
+    // way the analyst sorts its failed tests (RedTriage) before any fix is built. Either
     // wears the area of the QA product of that name, so QA reads the red's product from it; a check
     // no product names wears none. The comment carries the failed tests' names, which the fix's run
     // reads back.
@@ -872,21 +879,39 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         var title = HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", product));
         var body = HarnessTexts.Fill(ctx.Texts.SuiteRed, ("product", product), ("why", why), ("sha", sha), ("where", where), ("failed", failed), ("log", logPath), ("machine", ctx.Options.Machine))
             + $"\n\n{ctx.Texts.Signature}";
-        if (FailedIn(failed) is { Count: > 0 } names) body += $"\n{FailedMarker} {string.Join('|', names)} -->";
+        // Every red carries the marker, named tests or not: it dates the red (LitAt).
+        body += $"\n{FailedMarker} {string.Join('|', FailedIn(failed))} -->";
         var area = Labels.AreaOf(ctx.Options.Products.Values, product);
         if (await ctx.Board.FindOpen(title, []) is { } n)
         {
             await ctx.Board.Comment(n, body);
             if (area is not null && !(await ctx.Board.Labels(n)).Contains(area)) await ctx.Board.AddLabels(n, area);
             var stage = await ctx.Board.StageOf(n);
-            if (Stages.Landed.Contains(stage)) await ctx.Board.SetStage(n, Stages.Ready);
+            if (Stages.Landed.Contains(stage)) await ctx.Board.SetStage(n, Stages.Analyze);
             return;
         }
         var created = await ctx.Board.CreateStory(title, body, area is null ? [.. ctx.Options.RedLabels] : [.. ctx.Options.RedLabels, area]);
-        await ctx.Board.SetStage(created, Stages.Ready);
+        await ctx.Board.SetStage(created, Stages.Analyze);
     }
 
     internal const string FailedMarker = "<!-- harness:failed";
+
+    // The tests a red story's newest red failed: its newest comment that carries the marker, else its
+    // body (the first red, which the analysis rewrites quoting it). Null when neither names any.
+    internal static IReadOnlyList<string>? FailedOf(IEnumerable<Board.StoryComment> comments, string body)
+    {
+        return comments.Where(c => c.Body.Contains(FailedMarker, StringComparison.Ordinal))
+            .OrderBy(c => c.At).Select(c => FailedIn(c.Body)).LastOrDefault(f => f.Count > 0)
+            ?? (FailedIn(body) is { Count: > 0 } first ? first : null);
+    }
+
+    // When a red story's newest red was reported: its newest comment that carries the marker, else when
+    // the story was filed (its first red). The andon's two hours run from it, and what was said before it
+    // (a triage, the cap's acting) is of an older red.
+    internal static DateTimeOffset? LitAt(IEnumerable<Board.StoryComment> comments, DateTimeOffset? filed, Func<Board.StoryComment, bool> trusted)
+    {
+        return comments.Where(c => trusted(c) && c.Body.Contains(FailedMarker, StringComparison.Ordinal)).Select(c => (DateTimeOffset?)c.At).Max() ?? filed;
+    }
 
     // The failed tests a text names: the harness's own marker when it carries one, else the runner's
     // `Failed <name>` lines, quoted or not; a theory's arguments are dropped, its name runs every case.

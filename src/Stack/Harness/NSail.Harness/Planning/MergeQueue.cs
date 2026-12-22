@@ -12,8 +12,8 @@ namespace NSail.Harness.Planning;
 // it. A head not read clean holds no place, so no approved head waits for a read: its green stands while
 // what lands leaves its tree or, stacked on no head, touches nothing it builds on, and is gated again otherwise. Nor does one
 // red, waiting on main's red, conflicting, or whose story is held or in a column no gate takes: what was
-// stacked on it no longer makes its tree and is gated again. The fix of a red, main's or a release
-// suite's, queues behind nothing: the red holds the line behind it.
+// stacked on it no longer makes its tree and is gated again. The fix of a red, main's, a release suite's
+// or a merge-back's that did not land, queues behind nothing: the red holds the line behind it.
 public static class MergeQueue
 {
     // The heads before this one that hold a place, oldest first.

@@ -29,7 +29,7 @@ public static class WorkerTypes
     static readonly string PrStages = string.Join('|', Stages.Worked);
 
     // The holds a story waits under for someone's word; locks (a job's own labels) are the engine's.
-    static readonly List<string> Holds = ["!ruling", "!stalled", "!blocked", "!hand", "!unwalkable"];
+    static readonly List<string> Holds = ["!ruling", "!stalled", "!blocked", "!hand", "!unwalkable", "!halving"];
 
     static ActionOptions MoveTo(string stage)
     {
@@ -78,15 +78,21 @@ public static class WorkerTypes
         // story's stall. Split: filed again as parts under it, which are what is built.
         // Elsewhere: its parts in other repositories are filed first and it waits for them blocked; it ends a stall too, so the
         // story returns from its blockers to the round on its PR.
+        // Reverted: a release red sorted complex, whose culprits' revert the harness opened onto the
+        // release branch: to Review, where the gate judges it and it lands on green with no read.
+        // Halve: a release red sorted with no culprit: to Ready wearing `halving`, which no builder takes,
+        // while the release job halves the cut's commits for the one that turned its tests red.
         // Closed: a `telemetry` story whose error did not recur, closed as completed — the watch files it again.
         // Acted: a stalled story's verbs ran (Jobs.Verbs), which end the stall. Repeated: a cause took the same
         // verb a second time in a week, so the harness filed a story about itself and this one waits on it.
         ["Analyze"] = new("Analyze", WorkKind.Analyze, true, true,
             new FilterOptions { Status = Stages.Analyze, SubIssues = "0", Pr = "none", Labels = Holds },
-            [.. WorkerType.BaseEvents, "Ready", "Ruling", "Unwalkable", "Done", "Closed", "Split", "Elsewhere", "Acted", "Repeated"],
+            [.. WorkerType.BaseEvents, "Ready", "Reverted", "Halve", "Ruling", "Unwalkable", "Done", "Closed", "Split", "Elsewhere", "Acted", "Repeated"],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 ["Ready"] = [MoveTo(Stages.Ready), Remove(Labels.Stalled)],
+                ["Reverted"] = [MoveTo(Stages.Review), Remove(Labels.Stalled)],
+                ["Halve"] = [MoveTo(Stages.Ready), Add(Labels.Halving), Remove(Labels.Stalled)],
                 ["Ruling"] = [Add(Labels.Ruling), Remove(Labels.Stalled)],
                 ["Unwalkable"] = [Add(Labels.Unwalkable), Remove(Labels.Stalled)],
                 ["Done"] = [MoveTo(Stages.Merged), Remove(Labels.Stalled)],

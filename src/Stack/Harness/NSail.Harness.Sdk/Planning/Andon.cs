@@ -7,10 +7,12 @@ namespace NSail.Harness.Planning;
 // Story is the product's red story, Since when it was filed (null when the board does not say) and
 // Waits what the release waits for now, in the Harness's own words. Title, Wait, Hold and Stage are
 // the same as data a reader translates: the red story's title, which wait it is (the constants
-// below), the hold label it wears when the wait is a hand, and its stage. A report written before
-// they existed reads them null.
+// below), the hold label it wears when the wait is a hand, and its stage. RevertsAt is the cap: when,
+// with no fix merged on the release branch, the harness reverts the culprit and cuts, two hours after
+// the newest red; null while a fix is merged and its cut is due, or where the red was not read. A report
+// written before they existed reads them null.
 public sealed record Andon(string Product, int Story, DateTimeOffset? Since, string Waits,
-    string? Title = null, string? Wait = null, string? Hold = null, string? Stage = null)
+    string? Title = null, string? Wait = null, string? Hold = null, string? Stage = null, DateTimeOffset? RevertsAt = null)
 {
     public const string Hand = "hand";
     public const string Cut = "cut";

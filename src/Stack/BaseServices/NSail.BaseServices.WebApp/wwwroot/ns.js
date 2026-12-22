@@ -102,6 +102,76 @@
         return () => window.removeEventListener("nsapp:app-ready", handler);
     }
 
+    // Whether this browser can start the WebAssembly runtime: the runtime's startup asserts
+    // WebAssembly SIMD and the final (exnref) exception handling, and these are the two probes its
+    // own loader (_framework/dotnet.js) answers them with, byte for byte. A browser either one
+    // fails would die on that assert, so it is never handed the runtime.
+    function canBoot() {
+        try {
+            const simd = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+            const exceptions = Uint8Array.from(atob("AGFzbQEAAAABBAFgAAADAgEAChABDgACaR9AAQMAAAsACxoL"), c => c.codePointAt(0));
+
+            return WebAssembly.validate(simd) && !!new WebAssembly.Module(exceptions);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    let refused = false;
+
+    function refuseBoot() {
+        if (refused)
+            return;
+
+        refused = true;
+
+        window.dispatchEvent(new CustomEvent("nsapp:boot-refused"));
+    }
+
+    function onBootRefused(handler) {
+        if (refused) {
+            handler();
+            return;
+        }
+
+        window.addEventListener("nsapp:boot-refused", () => handler(), { once: true });
+    }
+
+    // Blazor starts the WebAssembly runtime without awaiting it, so a boot that fails reaches the
+    // page only as an unhandled rejection. Before the app answers, one that is a WebAssembly error,
+    // the loader's failed download of a framework file, or Blazor's own failed start is the boot
+    // failing. The rejection is only observed, never handled: the reporter above still sends it.
+    // Its message is read here to recognise it and never leaves the page.
+    let bootFailed = false;
+
+    function isBootFailure(reason) {
+        if (typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
+            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
+            return true;
+
+        var message = reason && typeof reason.message === "string" ? reason.message : "";
+
+        return /\/_framework\//.test(message) || /^Failed to start platform\./.test(message);
+    }
+
+    window.addEventListener("unhandledrejection", function (e) {
+        if (ready || bootFailed || !isBootFailure(e.reason))
+            return;
+
+        bootFailed = true;
+        window.dispatchEvent(new CustomEvent("nsapp:boot-failed"));
+    });
+
+    function onBootFailed(handler) {
+        if (bootFailed) {
+            handler();
+            return () => { };
+        }
+
+        window.addEventListener("nsapp:boot-failed", handler, { once: true });
+        return () => window.removeEventListener("nsapp:boot-failed", handler);
+    }
+
     // Scrolls a scroll box so the given fraction of its content sits at `bias` of its visible
     // height from the top -- how a day view opens on "now" (bias .5, centred) or on the hour
     // it is framed at (bias 0, at the top) without the C# side ever knowing how tall an hour
@@ -2306,5 +2376,5 @@
         scans.delete(id);
     }
 
-    window.nsapp = { appReady, onAppReady, scrollToFraction, scrollToId, fractionAt, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, lineEntries };
+    window.nsapp = { appReady, onAppReady, onBootFailed, canBoot, refuseBoot, onBootRefused, scrollToFraction, scrollToId, fractionAt, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, lineEntries };
 })();

@@ -72,7 +72,8 @@ the files it leaves.
     order, leaving out one that does not, then the head; the affected set is what the head changes over that stack), and
     its green names the tree it tested and the heads it stacked (`harness:gate:stack:<sha>:<tree>:<pr-sha,...>`). An approved head lands
     after them: while an older head is open, read clean at its head and not red, it waits, whether its gate stacked that head or the read came since (`ReviewJob.Behind`), and the planner
-    lands no approved head with an approved one before it. A head before it that changes, goes red or is held leaves
+    lands no approved head with an approved one before it. The fix of a red — main's, a release suite's, or the story that
+    carries a merge-back that did not land (`MergeBackRedTitle`) — queues behind nothing: the red holds the line behind it. A head before it that changes, goes red or is held leaves
     the stack it was tested in, and the heads behind are gated again; so is, once, a green stacked on a head nobody read clean. A head not yet read clean holds no place: what is approved lands
     before it, and its green stands while that leaves the tree its gate tested, or, when it stacked on no head, touches nothing it changes or builds on, and is gated again
     otherwise, when its clean read comes — a slow read pays one more gate, the approved pay no wait. A green stands whenever landing it makes the tree its gate tested,
@@ -349,7 +350,7 @@ the files it leaves.
     seat's `PromptFile` beside the harness's configuration (`prompts/`) is the harness's, for every
     repository; any other is the repository's. A pass: the UpdateBoard keepers, every story worker over
     the `bug` stories (broken where a customer runs: before a release too, and past the WIP limit), the
-    workers on their own, then every story worker over the p1 stories and a red main's or suite's
+    workers on their own, then every story worker over the p1 stories and a red main's, suite's or merge-back's
     (the red first, and past the WIP limit too), then over the rest; at the limit (`WipLimit`, none
     unless a machine sets one: it counts the whole board, not that machine's stories), its note names
     the first story it holds; one job per story per pass. A keeper's (`On.Executed`) `MoveTo` is written
@@ -615,9 +616,46 @@ the files it leaves.
 - **The release andon** (`Planning/ReleaseAndon.cs`). A product's failed cut leaves its one open red
   story (`Regression red on main ({product})`, Texts `SuiteRedTitle`), born with `RedLabels` and the
   `area:` label of the `Products` entry of that name, which a later red adds when it lacks it, so QA
-  reads the red's product from it (a check no product names wears none). While that story is out of
-  Released, QA and Closed, the release's work goes first and holds no merge: the red is fixed on the
-  release branch, so the default branch never waits for a release. A red story's voyage in the
+  reads the red's product from it (a check no product names wears none). It is born in Analyze, and
+  a later red sends a landed one back there: the analyst sorts each failed test (`Jobs/RedTriage.cs`)
+  in its `triage.txt`, one line per test — `<test> obvious <the quoted sentence of the change that
+  states the new value>` (the test is stale), `<test> complex <the culprit's sha>` (the test holds a
+  rule the change never dropped) or `<test> none` (no culprit named). A `ready` with a triage that
+  names a test the red did not fail, leaves one out, or names a culprit that is no commit of the
+  product's newest release branch is refused and counted as a death (`TriageRefused`); one with no
+  `triage.txt` sorts nothing. The sort goes on the analysis's comment as
+  `<!-- harness:triage <test>=obvious:<sentence>|<test>=complex:<sha>|<test>=none -->`, culprits
+  written whole and each sentence URI-escaped.
+  The red is obvious when every test is, complex when any is. An obvious red's PR onto the release
+  branch lands on its gate's green with no read when its diff touches only test projects (paths under
+  `test/` or `tests/`, or inside a folder ending `.Tests` or `.E2E`), the merge naming each quoted
+  sentence (`ObviousMerged`), and its cold read is filed after it as a story in Ready
+  (`ObviousReviewTitle`), whose finding reopens the red; one whose diff touches anything else is no
+  obvious fix, said once on the red story (`ObviousRefused`), and is read as any other. A sort older
+  than the red's newest failed tests sorts nothing. A complex red's culprits are reverted, newest
+  first, on the release branch by the red story's own PR (`Jobs/CulpritRevert.cs`, `RevertTitle`,
+  `RevertBody`), which lands on its gate's green with no read while its head is the one the harness
+  pushed (`<!-- harness:revert:<sha> -->`); the red goes to Review (the Analyze event `Reverted`), and
+  each culprit's story — read off its commit's subject — is reopened in Ready with the tests it turned
+  red (`CulpritReverted`). The merge-back carries the revert to the default branch. A red sorted with
+  no culprit goes to Ready wearing `halving` (the event `Halve`), a hold no worker takes: the release
+  job (its `Why` `ReleaseJob.Halving`) runs the failed tests on the cut's commits — the branch's
+  first-parent commits past the last release — tip first, then halving, and the first red one is the
+  culprit, reverted as a complex red's (`HalvedTo`). A tip green twice is a race: each failed test is
+  filed as a `bug` in Ready (`RaceTitle`, `RaceBody`: it must pass under load, no retry and no longer
+  timeout), the red story closes, and the tip is cut. A tip that runs none of the failed tests, or no
+  culprit found, is said (`HalvedNone`) and a builder takes it. The andon carries its cap, two hours
+  after its newest red — the red story's newest comment carrying `<!-- harness:failed … -->`, which
+  every red writes, else its filing (`ReleaseAndon.Cap`, `RevertsAt` on `/status`) — and the status
+  page counts down to it while no fix is merged. At the cap with no fix merged (the story out of
+  Merged), the release job (`ReleaseJob.Capped`) reverts the culprits — the triage's when it is
+  complex and sorted this red, else the halving's — on the branch itself, sends their stories back,
+  and cuts on the failed tests' green (`CapReverted`); no culprit found puts `hand` on it
+  (`CapUnfound`). It acts once per red (`<!-- harness:capped -->` after the newest red), and only a
+  Release whose cut carries a fix on the branch (`WorkerOptions.CarriesFixes`: a suite, no check, no
+  Packages) halves or caps, or counts down. While that story is out of Released, QA and Closed, the release's work
+  goes first and holds no merge: the red is fixed on the release branch, so the default branch never
+  waits for a release. A red story's voyage in the
   default repository checks its branch out from the product's newest `release/{product}/*` and opens
   its PR onto it (the seat reads its base as `HARNESS_BASE_BRANCH` and the prompt's `__BASE__`, the
   default branch for any other story); the gate merges the head with that branch, the reviewer's
@@ -627,7 +665,10 @@ the files it leaves.
   and cuts it on green; a fix that landed on main instead (a pin's, or commits the analysis named) is
   cherry-picked onto the branch first. The merge-back is the gate's, like a pin's PR: green lands
   with no read, and main's gate judges main after it; red, or a conflict, is closed and becomes a p1
-  story in Ready (`MergeBackRedTitle`) that carries the fixes by hand, said on the red story. A
+  story in Ready (`MergeBackRedTitle`) that carries the fixes by hand, said on the red story. While
+  a merge-back of one of the product's release branches is open — its PR, or that story short of
+  Merged — the product's day's cut waits for it and stays due, said in the plan's notes: main's head
+  without the fix would go red on the tests it fixed. A
   release branch is never deleted by its merge-back's merge: a repository that deletes head branches
   on merge by itself keeps its merge-backs unmerged until that setting is off, said once on the PR
   and on the red story (`MergeBackHeld`). The andon is the fleet's: it is read
