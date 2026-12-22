@@ -8,8 +8,9 @@ using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Tests;
 
-// A pinned repository's release moves the pin by a PR the gate judges: green lands with no read, red is
-// closed and goes to the story that owns the adaptation, and main stays as green as it was.
+// A pinned repository's release moves the pin by a PR the gate judges, every browser suite included:
+// green lands with no read, a red of its tests waits open for the story built on its branch, any other
+// red is closed and goes to the story that owns the adaptation, and main stays as green as it was.
 public class PinBumpTests
 {
     const int Pr = 4810;
@@ -61,13 +62,18 @@ public class PinBumpTests
     // that would build throws.
     static GateJob Gate(BumpRepo repo, MemoryBoard board)
     {
+        var ctx = Context(repo, board);
+        return new GateJob(new WorkItem(WorkKind.Gate, null, Pr, "gate", $"pin to {Version}, no gate at this head", Worker: "verify-pr"), ctx);
+    }
+
+    static JobContext Context(BumpRepo repo, MemoryBoard board)
+    {
         var options = Options();
         var repos = new RepositorySet([(repo, options.Repositories[0]), (new BumpRepo(Version), options.Repositories[1])]);
-        var ctx = new JobContext(board, repos, new Dictionary<string, Workspace>(), new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
+        return new JobContext(board, repos, new Dictionary<string, Workspace>(), new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
         {
             Pressure = new FixedPressure(null),
         };
-        return new GateJob(new WorkItem(WorkKind.Gate, null, Pr, "gate", $"pin to {Version}, no gate at this head", Worker: "verify-pr"), ctx);
     }
 
     static HarnessOptions Options()
@@ -183,6 +189,109 @@ public class PinBumpTests
         Assert.Contains($"#{n}", Assert.Single(repo.Closed).Why);
     }
 
+    // A red verdict as the gate writes it for failed tests: the list, and the failure set packed.
+    static BumpRepo RedAtTests(params string[] tests)
+    {
+        var repo = new BumpRepo("0.1.1650");
+        var failed = tests.Select(t => $"Failed {t}").ToHashSet();
+        repo.Said.Add((Pr, $"**Gate (harness), red**\n\n```\n{string.Join('\n', failed)}\n```\n{Markers.Gate(false, Sha, "c1c1c1c1c1c1c1c1")}\n{Markers.GateFailed(Sha, "c1c1c1c1c1c1c1c1", failed)}"));
+        return repo;
+    }
+
+    const string TestsRedTitle = "fix: the default branch's tests pass at the newest stack pin";
+
+    [Fact]
+    public async Task ARedOfItsTestsHoldsThePinOpenAndFilesTheStoryBuiltOnItsBranch()
+    {
+        var repo = RedAtTests("NSail.Shop.E2E.CartTests.AddsALine", "NSail.Ops.E2E.SignInTests.Opens");
+        var board = new MemoryBoard();
+
+        var outcome = await Run(Gate(repo, board));
+
+        Assert.Empty(repo.Closed);
+        Assert.Empty(repo.Merges);
+        var (n, card) = Assert.Single(board.Cards);
+        Assert.Equal(TestsRedTitle, card.Title);
+        Assert.Contains("p1", card.Labels);
+        Assert.Equal("Ready", card.Stage);
+        Assert.Contains("test files only", card.Body);
+        var said = Assert.Single(card.Comments).Body;
+        Assert.Contains("Failed NSail.Shop.E2E.CartTests.AddsALine", said);
+        Assert.Contains("Failed NSail.Ops.E2E.SignInTests.Opens", said);
+        Assert.Contains($"stack/v{Version}", said);
+        Assert.Equal(n, Markers.PinHeldAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.True(outcome.Failed);
+    }
+
+    [Fact]
+    public async Task AHeldHeadIsNotSentAgainAndALaterRedGoesToTheSameStory()
+    {
+        var repo = RedAtTests("NSail.Shop.E2E.CartTests.AddsALine");
+        var board = new MemoryBoard();
+        board.Add(90, TestsRedTitle, stage: "In-Progress");
+
+        await Run(Gate(repo, board));
+        var again = await Run(Gate(repo, board));
+
+        Assert.Single(board.Cards);
+        Assert.Single(board.Cards[90].Comments);
+        Assert.True(again.Idle);
+        Assert.Empty(repo.Closed);
+    }
+
+    [Fact]
+    public async Task ARedWithNoFailedTestIsStillClosedToTheOwner()
+    {
+        var repo = new BumpRepo("0.1.1650");
+        var errors = new HashSet<string> { "src/A.cs(1,1): error CS0246: The type 'NsGone' could not be found" };
+        repo.Said.Add((Pr, $"**Gate (harness), red**\n\n```\n{errors.Single()}\n```\n{Markers.Gate(false, Sha, "c1c1c1c1c1c1c1c1")}\n{Markers.GateFailed(Sha, "c1c1c1c1c1c1c1c1", errors)}"));
+        var board = new MemoryBoard();
+
+        await Run(Gate(repo, board));
+
+        Assert.Single(repo.Closed);
+        Assert.StartsWith("fix: the default branch builds at ", Assert.Single(board.Cards).Value.Title);
+    }
+
+    [Fact]
+    public async Task ThePinsRedStoryIsBuiltOnTheNewestOpenPinsBranch()
+    {
+        var repo = new BumpRepo(Version);
+        repo.Open.Add(new PrRef(Pr, "stack: v0.1.1655", "stack/v0.1.1655", null, "acme/app"));
+        repo.Open.Add(new PrRef(Pr + 1, "stack: v0.1.1700", "stack/v0.1.1700", null, "acme/app"));
+        repo.Open.Add(new PrRef(Pr + 2, "a story", "story/nsail-12", null, "acme/app"));
+        var ctx = Context(repo, new MemoryBoard());
+
+        Assert.Equal("stack/v0.1.1700", await PinBumps.RedBranch(ctx, TestsRedTitle, CancellationToken.None));
+        Assert.Null(await PinBumps.RedBranch(ctx, "fix: something else", CancellationToken.None));
+    }
+
+    [Fact]
+    public void AHeldPinWaitsUnplannedAndThePlanNamesWhatItWaitsOn()
+    {
+        var since = DateTimeOffset.UtcNow.AddDays(-2);
+        var f = new Fixture().Story(90, "Ready", title: TestsRedTitle).Bump(12, "0.1.12", CiState.Red, held: 90, heldSince: since);
+
+        var plan = SampleWorkers.Plan(f.Build(), new PlannerOptions(Gate: true));
+
+        Assert.DoesNotContain(plan.Items, i => i.Pr == 12);
+        Assert.Contains(plan.Notes, n => n.Contains("pin PR #12 (to 0.1.12) waits open on its red tests: #90"));
+        var held = Assert.Single(plan.HeldPins);
+        Assert.Equal((12, "0.1.12", since), (held.Pr, held.Version, held.Since));
+        Assert.Equal([90], held.Stories);
+    }
+
+    [Fact]
+    public void APinsHoldsReadTheStoryAtTheHeadAndTheFirstHold()
+    {
+        var first = DateTimeOffset.FromUnixTimeSeconds(1_797_000_000);
+        var bodies = new[] { $"red\n{Markers.PinHeld("aaaa1111", 90, first)}", $"red\n{Markers.PinHeld(Sha, 91, first.AddHours(5))}" };
+
+        Assert.Equal(91, Markers.PinHeldAt(bodies, Sha));
+        Assert.Null(Markers.PinHeldAt(bodies, "cccc2222"));
+        Assert.Equal(first, Markers.PinHeldSince(bodies));
+    }
+
     [Fact]
     public async Task APinMainHasCaughtUpWithIsClosedUngated()
     {
@@ -237,7 +346,7 @@ public class PinBumpTests
         var f = new Fixture().Bump(10, "0.1.10").Bump(11, "0.1.11", CiState.Green).Bump(12, "0.1.12", CiState.Red)
             .Bump(13, "0.1.13", CiState.Pending).Bump(14, "0.1.14").Flying(reviewPrs: [14]);
 
-        Assert.Equal(["gate PR #10 (pin to 0.1.10, no gate at this head)", "gate PR #11 (pin to 0.1.11, green: lands)", "gate PR #12 (pin to 0.1.12, red: to the story that owns the adaptation)"], Lines(f));
+        Assert.Equal(["gate PR #10 (pin to 0.1.10, no gate at this head)", "gate PR #11 (pin to 0.1.11, green: lands)", "gate PR #12 (pin to 0.1.12, red: its tests to the story built on its branch, else to the story that owns the adaptation)"], Lines(f));
         Assert.Empty(Lines(new Fixture().Bump(10, "0.1.10"), gate: false));
     }
 

@@ -379,6 +379,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             else if (result.ExitCode != 0) return result;
         }
 
+        if (suites is { Whole: true }) return await Whole(run, dir, projects, suites.Browser, result);
         if (options.GateSuiteMinutes <= 0 || suites is not { Browser.Count: > 0 }) return result;
         if (affected is null) return run.Say("The whole solution is affected: the browser suites are the cut's.");
         var named = solution.ToLookup(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase);
@@ -411,6 +412,43 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             else if (result.ExitCode != 0) return result;
         }
         return result;
+    }
+
+    // A pin's gate (GateSuites.Whole): every browser suite whole, as its cut runs it and in its worker's
+    // environment, the cut's last reds left out; each suite runs whatever the one before it said, and
+    // the log ends naming each suite and its result. Red when any suite is.
+    async Task<ShellResult> Whole(Run run, string dir, IReadOnlyList<string> built, IReadOnlyList<GateSuite> browser, ShellResult result)
+    {
+        if (browser.Count == 0) return run.Say("Browser suites: none has a cut's record on this machine to run as the cut does.");
+        var said = new List<string>();
+        ShellResult? red = null;
+        foreach (var (record, suiteEnv) in browser)
+        {
+            var suite = record.Suite!;
+            var path = Normalize(suite);
+            if (!built.Contains(path, StringComparer.OrdinalIgnoreCase)
+                && await run.Dotnet(["build", suite, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } unbuilt)
+            {
+                said.Add($"{suite}: red, it does not build");
+                red ??= unbuilt;
+                continue;
+            }
+            run.Say($"{suite}: every class, as the cut runs it{(record.Red.Count > 0 ? $", leaving out the {record.Red.Count} test(s) red at the cut's {record.Sha[..Math.Min(8, record.Sha.Length)]}" : "")}.");
+            var from = run.Mark;
+            var only = SuiteRecords.Filter([], record.Red);
+            string[] narrowed = only.Length > 0 ? ["--filter", only] : [];
+            var ran = await run.Dotnet(["test", suite, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. narrowed], suiteEnv);
+            var failed = run.Since(from).Split('\n').Count(l => l.TrimStart().StartsWith("Failed ", StringComparison.Ordinal));
+            if (ran.ExitCode == 0 || NoneMatched(ran, run.Since(from)))
+            {
+                said.Add($"{suite}: green");
+                continue;
+            }
+            said.Add(ran.TimedOut ? $"{suite}: red, out of the gate's time" : $"{suite}: red, {failed} test(s) failed");
+            red ??= ran;
+        }
+        var last = run.Say($"Browser suites:\n{string.Join('\n', said)}");
+        return red is null ? last : last with { ExitCode = red.ExitCode == 0 ? 1 : red.ExitCode, TimedOut = red.TimedOut };
     }
 
     // One dotnet test over several projects runs each apart: a project its filter matched nothing in
