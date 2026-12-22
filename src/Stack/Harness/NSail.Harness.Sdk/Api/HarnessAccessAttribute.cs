@@ -3,7 +3,8 @@
 
 namespace NSail.Harness.Api;
 
-public enum HarnessAccess { Control, Lease, Open }
+// Read: a running job's own read token, from the machine itself (the read door, ReadDoors).
+public enum HarnessAccess { Control, Lease, Open, Read }
 
 // What a message's route asks of its caller. A message without it needs the control token.
 [AttributeUsage(AttributeTargets.Class)]

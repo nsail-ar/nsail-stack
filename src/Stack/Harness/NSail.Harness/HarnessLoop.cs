@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.Extensions.Options;
+using NSail.Harness.Api;
 using NSail.Harness.Board;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
@@ -33,7 +34,7 @@ public sealed class HarnessLoop(
     HarnessMetrics metrics,
     Watching.WatchState watches,
     HarnessState state,
-    ILogger<HarnessLoop> log) : BackgroundService
+    ILogger<HarnessLoop> log) : BackgroundService, IHarnessVerbs
 {
     // A job that found nothing to do (a story closed, held, already landed) is not sent again
     // for a while: the next pass would plan it again, and the loop would read the board every
@@ -106,8 +107,9 @@ public sealed class HarnessLoop(
     volatile bool _restarting;
     // The cuts whose lock a start is taking: the sweep must not read one as dead before its job runs.
     readonly ConcurrentDictionary<string, string> _cutting = new();
-    // When this run last renewed its jobs' locks (RenewLocks).
-    DateTimeOffset _renewed = DateTimeOffset.MinValue;
+    // Held while a job is marked as having lost its lock or taken off _running: no mark outlives its job.
+    readonly Lock _losing = new();
+    Task _keeping = Task.CompletedTask;
     // The pause a restart holds while it drains; under _gate.
     string? _restartReason;
     // A restart's drain: the latest moment a job running when it was asked may still end at, and a
@@ -404,6 +406,7 @@ public sealed class HarnessLoop(
     {
         await _jobsStop.CancelAsync();
         await base.StopAsync(ct);
+        await _keeping;
         var sailing = _sailing.Values.ToArray();
         if (sailing.Length > 0)
         {
@@ -414,10 +417,15 @@ public sealed class HarnessLoop(
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         var o = options.Value;
+        jobs.Verbs = this;
         metrics.PausedFor(() => { lock (_gate) return _pausedSince is { } at ? (DateTimeOffset.UtcNow - at).TotalSeconds : 0; });
         log.LogInformation("harness on {Machine}, mode {Mode}, limits {Agents} agents / {Builds} builds / {Browsers} browsers, gate {Gate}, work in {Root}",
             o.Machine, o.Mode, o.Agents, o.Builds, o.Browsers, o.Gate ? "on" : "off", o.WorkRoot);
         log.LogInformation("workers: {Workers}", string.Join(", ", _workers.Select(w => w.Name)));
+        if (_workers.Any(w => w.Kind == WorkKind.Analyze) && !ReadDoorReached(o.PublicUrl))
+        {
+            log.LogWarning("Harness:PublicUrl {Url} is not loopback: the read door answers a loopback Host alone, so every analyst's harness tool is refused", o.PublicUrl);
+        }
         string? kept;
         lock (_gate) kept = _paused;
         if (kept is not null) log.LogWarning("paused ({Kind}), kept from before this start; it holds until a resume: {Why}", PauseKind.Hand, kept);
@@ -436,6 +444,7 @@ public sealed class HarnessLoop(
             }
         }
 
+        if (o.Mode == HarnessMode.Live) _keeping = KeepLocks(stop);
         while (!stop.IsCancellationRequested)
         {
             // A wake ends the wait below, never this hold; a job that ends limited while it holds pushes it further.
@@ -468,19 +477,84 @@ public sealed class HarnessLoop(
         }
     }
 
-    // Every running job's locks, its story's and its cut's, rewritten as shown alive now: a lock whose
-    // job lives on is never five hours old, however long the job runs. One the provider fails to renew
-    // without a limit is renewed at the next beat: five hours hold many. One no longer this job's was
-    // swept while it ran: another harness may be building its story or cutting its product now.
-    internal static async Task RenewLocks(IStoryLock locks, IReadOnlyList<RunningJob> running, string machine, string instance, DateTimeOffset now, ILogger log, CancellationToken ct)
+    // Every beat, on its own clock: a pass held by the code host, a limit or a long plan does not hold
+    // the renewal back, so a lock whose job lives never looks like a dead harness's (Lapsed). A beat
+    // inside a limit's hold sends nothing; one a limit fails holds the passes as a limited pass does.
+    internal async Task KeepLocks(CancellationToken stop)
     {
+        using var timer = new PeriodicTimer(Beat);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stop))
+            {
+                if (HeldFor(LimitedUntil, DateTimeOffset.UtcNow) is not null) continue;
+                try
+                {
+                    foreach (var lost in await RenewLocks(locks, _running.Values.ToList(), options.Value.Machine, _instance, DateTimeOffset.UtcNow, log, stop)) Lose(lost);
+                }
+                catch (Exception e) when (!stop.IsCancellationRequested)
+                {
+                    if (e is ProviderException { RetryAfter: { } after })
+                    {
+                        lock (_gate) _limitedUntil = LaterWall(_limitedUntil, DateTimeOffset.UtcNow + LimitHold(after));
+                    }
+                    // The provider's body stays in the exception's message, which never travels: its status alone does.
+                    if (e is ProviderException { Status: { } status }) log.LogWarning("locks left unrenewed for the next beat — the provider answered {ProviderStatus}", status);
+                    else log.LogWarning("locks left unrenewed for the next beat — {Failure}", e.GetType().Name);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+    }
+
+    // The beat KeepLocks renews on.
+    internal TimeSpan Beat { get; init; } = Markers.ClaimBeat;
+
+    // A job whose lock another harness took while it ran stops, and writes nothing more: its story or its
+    // cut is that harness's now (JobContext.Lost). A job already ending is left to end.
+    void Lose(RunningJob r)
+    {
+        lock (_losing)
+        {
+            if (!_running.ContainsKey(r.Id)) return;
+            jobs.Lose(r.Item);
+        }
+        log.LogWarning("{Item} [{Id}]: its lock went to another harness — the job stops and writes nothing more", r.Item, r.Id);
+        try
+        {
+            _stops.GetOrAdd(r.Id, _ => CancellationTokenSource.CreateLinkedTokenSource(_jobsStop.Token)).Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    // Every running job's locks, its story's and its cut's, rewritten as shown alive now: a lock whose
+    // job lives on never lapses, however long the job runs. One the provider fails to renew without a
+    // limit is renewed at the next beat: the lapse holds two more. The jobs returned hold a lock no
+    // longer theirs: it lapsed while they ran, and another harness may be building the story or
+    // cutting the product now.
+    internal static async Task<IReadOnlyList<RunningJob>> RenewLocks(IStoryLock locks, IReadOnlyList<RunningJob> running, string machine, string instance, DateTimeOffset now, ILogger log, CancellationToken ct)
+    {
+        var lost = new List<RunningJob>();
         foreach (var r in running)
         {
             var holder = new LockHolder(machine, r.Id, r.Item.Kind.ToString(), now, instance);
             try
             {
-                if (r.Item.Story is { } n && !await locks.Renew(n, holder, ct)) log.LogWarning("{Item}: #{Story}'s lock is no longer this job's — another harness may be building the story", r.Item, n);
-                if (CutOf(r.Item) is { } cut && !await locks.Renew(cut, holder, ct)) log.LogWarning("{Item}: {Lock} is no longer this job's — another harness may be cutting it", r.Item, cut);
+                if (r.Item.Story is { } n && !await locks.Renew(n, holder, ct))
+                {
+                    log.LogWarning("{Item}: #{Story}'s lock is no longer this job's — another harness may be building the story", r.Item, n);
+                    lost.Add(r);
+                    continue;
+                }
+                if (CutOf(r.Item) is { } cut && !await locks.Renew(cut, holder, ct))
+                {
+                    log.LogWarning("{Item}: {Lock} is no longer this job's — another harness may be cutting it", r.Item, cut);
+                    lost.Add(r);
+                }
             }
             catch (ProviderException e) when (Broke(e) && !ct.IsCancellationRequested)
             {
@@ -488,11 +562,12 @@ public sealed class HarnessLoop(
                 else log.LogWarning("{Item}: lock left unrenewed for the next beat — the provider did not answer", r.Item);
             }
         }
+        return lost;
     }
 
     // Locks nobody holds any more. This machine's that no running or starting job of this run owns died
-    // with their job, in this run or an earlier one; anyone's not renewed for five hours is a job whose
-    // harness stopped (RenewLocks). A lock the provider fails to read or release without a limit stays for the next
+    // with their job, in this run or an earlier one; anyone's lapsed is a job whose harness stopped
+    // (Lapsed, KeepLocks). A lock the provider fails to read or release without a limit stays for the next
     // pass's sweep: one left behind holds nothing up for a pass, and a limit still fails the pass. The
     // listing reads each holder, so one that fails that way skips the sweep for the pass.
     async Task SweepLocks(CancellationToken ct)
@@ -530,7 +605,7 @@ public sealed class HarnessLoop(
 
     // A cut's lock no job holds any more: this machine's own with no cut of that product running or
     // starting (it died with its job, in this run or an earlier one: a machine runs one harness), and
-    // anyone's not renewed for five hours. One the provider fails to release, or a listing it fails to read, without
+    // anyone's lapsed (Lapsed). One the provider fails to release, or a listing it fails to read, without
     // a limit, is left for the next pass as a story's is.
     async Task SweepCutLocks(CancellationToken ct)
     {
@@ -549,7 +624,7 @@ public sealed class HarnessLoop(
         {
             var owned = _cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name);
             var why = h.Machine == options.Value.Machine && !owned ? "its cut died with an earlier job of this machine"
-                : DateTimeOffset.UtcNow - h.At > LockLapse ? $"not renewed by {h.Machine} for over five hours" : null;
+                : Lapsed(h, DateTimeOffset.UtcNow);
             try
             {
                 if (why is not null && await locks.Release(name, h, ct)) log.LogWarning("{Lock}: lock released — {Why}", name, why);
@@ -676,12 +751,15 @@ public sealed class HarnessLoop(
         // that run ended (a stop that was cut before its jobs let go leaves them behind).
         if (h.Machine == machine && h.Instance != instance) return "left by an earlier run of this machine";
         if (h.Machine == machine && !owned) return "its job died with an earlier run";
-        if (now - h.At > LockLapse) return $"not renewed by {h.Machine} for over five hours";
-        return null;
+        return Lapsed(h, now);
     }
 
-    // How long a lock stands with no renewal: its harness stopped (crashed, shut down, slept).
-    internal static readonly TimeSpan LockLapse = TimeSpan.FromHours(5);
+    // A lock stands Markers.ClaimLapse with no renewal, as a cut's claim does: past it, its harness stopped
+    // (crashed, shut down, slept) and any harness may take what it held.
+    internal static string? Lapsed(LockHolder h, DateTimeOffset now)
+    {
+        return now - h.At > Markers.ClaimLapse ? $"not renewed by {h.Machine} for over {Markers.ClaimLapse.TotalMinutes:F0} minutes" : null;
+    }
 
     // A story closed outside the harness keeps its column until something moves it, and the board
     // shows it there: whatever was closed in the last two days stands in Closed.
@@ -974,16 +1052,54 @@ public sealed class HarnessLoop(
         return true;
     }
 
+    // The analyst's MCP server reaches the read door at PublicUrl, and the door answers a loopback Host alone.
+    internal static bool ReadDoorReached(string publicUrl)
+    {
+        return Uri.TryCreate(publicUrl, UriKind.Absolute, out var u) && ControlGate.Loopback(u.Host);
+    }
+
     readonly HashSet<(int Story, string Sha)> _stuckSaid = [];
 
     // A stuck story is said once in the log for each head it sticks at; every pass's plan notes it.
-    void NoteStuck(Plan plan)
+    List<StuckStory> NoteStuck(Plan plan)
     {
-        foreach (var s in Unsaid(_stuckSaid, plan.Stuck))
+        var fresh = Unsaid(_stuckSaid, plan.Stuck);
+        foreach (var s in fresh)
         {
             log.LogWarning("{Note} (head {Sha})", s.Note, s.Sha[..Math.Min(8, s.Sha.Length)]);
         }
+        return fresh;
     }
+
+    // A stuck story waits for nobody: it is stalled for the analyst, where a hand was woken, with the wake
+    // its verbs are counted by (Jobs.Verbs). The wake is said before the label, so a stalled story always
+    // carries its cause, and not said twice when its last lift already has it. The stories the board
+    // refused are returned, to be woken on a later pass.
+    internal static async Task<List<StuckStory>> WakeStuck(IBoard board, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<StuckStory> stuck, HarnessTexts texts, ILogger log, CancellationToken ct)
+    {
+        var unwoken = new List<StuckStory>();
+        foreach (var s in stuck)
+        {
+            try
+            {
+                var since = await board.LastLift(s.Story, Labels.Lifts, ct);
+                if (markers.WakeOf(await board.Comments(s.Story, ct), await login(ct), since) != StuckCause)
+                {
+                    await board.Comment(s.Story, $"{HarnessTexts.Fill(texts.StuckWakes, ("note", s.Note))} {texts.Signature}\n{Markers.Wake(StuckCause)}");
+                }
+                await board.AddLabels(s.Story, Labels.Stalled);
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("#{Story} stuck was not stalled for the analyst: {Error}", s.Story, e.Message);
+                unwoken.Add(s);
+            }
+        }
+        return unwoken;
+    }
+
+    // The cause a story that stands where no worker plans it wakes the analyst with.
+    public const string StuckCause = "stuck";
 
     // The stuck stories not yet said at their head; one no longer stuck is forgotten, so it is said
     // again if it sticks again.
@@ -1165,7 +1281,7 @@ public sealed class HarnessLoop(
                 plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
             }
             NoteAndon(plan.Andon);
-            NoteStuck(plan);
+            var stuck = NoteStuck(plan);
             var stood = NoteStill(plan, started);
             // Past the agent's quota wall only the agents stop: gates, builds and releases go on.
             if (AgentsOffUntil is not null) limits = limits with { Agents = 0 };
@@ -1191,11 +1307,6 @@ public sealed class HarnessLoop(
             if (o.Mode == HarnessMode.Live)
             {
                 call = PassCall.Locks;
-                if (DateTimeOffset.UtcNow - _renewed >= Markers.ClaimBeat)
-                {
-                    await RenewLocks(locks, _running.Values.ToList(), o.Machine, _instance, DateTimeOffset.UtcNow, log, stop);
-                    _renewed = DateTimeOffset.UtcNow;
-                }
                 await SweepLocks(stop);
                 await SweepCutLocks(stop);
                 call = PassCall.Closed;
@@ -1203,9 +1314,11 @@ public sealed class HarnessLoop(
                 call = PassCall.Chores;
                 await BoardChores.Do(board, ChoresToDo(plan, take), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts.Signature, log, stop);
                 if (stood) await SayStill(plan, snapshot, o, stop);
+                _stuckSaid.ExceptWith((await WakeStuck(board, jobs.Markers, jobs.Repo.Login, stuck, o.Texts, log, stop)).Select(w => (w.Story, w.Sha)));
                 call = PassCall.Start;
                 if (open)
                 {
+                    await StartAsked(startedNow, stop);
                     foreach (var item in take)
                     {
                         if (await Start(item, stop) is { } id) startedNow.Add($"{item} [{id}]");
@@ -1228,6 +1341,64 @@ public sealed class HarnessLoop(
             }
             return Failed(log, metrics, e, call, started) with { Board = seen };
         }
+    }
+
+    // The analysts' reruns and cuts (Jobs.Verbs), started on the passes after their analysis let go of the
+    // story: one still refused past AskedFor is dropped, said in the log.
+    readonly ConcurrentQueue<(WorkItem Item, DateTimeOffset At)> _asked = new();
+
+    internal static readonly TimeSpan AskedFor = TimeSpan.FromHours(1);
+
+    public Task<string?> Rerun(WorkItem item, CancellationToken ct = default)
+    {
+        if (!_workers.Any(w => w.Kind == item.Kind)) return Task.FromResult<string?>($"no worker on {options.Value.Machine} runs {item.Kind}");
+        _asked.Enqueue((item, DateTimeOffset.UtcNow));
+        Wake();
+        return Task.FromResult<string?>(null);
+    }
+
+    public Task<string?> Cut(string product, CancellationToken ct = default)
+    {
+        if (!_workers.Any(w => w.Kind == WorkKind.Release && string.Equals(w.Options.Product, product, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Task.FromResult<string?>($"no worker on {options.Value.Machine} cuts {product}");
+        }
+        _asked.Enqueue((new WorkItem(WorkKind.Release, null, null, "manual", "the analyst's cut", ProductName: product), DateTimeOffset.UtcNow));
+        Wake();
+        return Task.FromResult<string?>(null);
+    }
+
+    // Only this machine's own lock is known to be no job's: another machine's is its sweep's (SweepCutLocks).
+    public async Task<string?> Unlock(string name, CancellationToken ct = default)
+    {
+        var named = await locks.Named(ct);
+        if (!named.TryGetValue(name, out var h)) return $"no lock is named `{name}`";
+        if (h.Machine != options.Value.Machine) return $"`{name}` is held by {h.Machine}, whose own sweep releases it";
+        if (_cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name)) return $"`{name}`'s job still runs";
+        if (!await locks.Release(name, h, ct)) return $"`{name}` changed hands while it was read";
+        log.LogWarning("{Lock}: lock released — the analyst's unlock", name);
+        return null;
+    }
+
+    async Task StartAsked(List<string> started, CancellationToken ct)
+    {
+        var again = new List<(WorkItem, DateTimeOffset)>();
+        while (_asked.TryDequeue(out var asked))
+        {
+            string? id = null;
+            try
+            {
+                id = await Force(asked.Item, ct);
+            }
+            catch (BusinessException e)
+            {
+                log.LogInformation("{Item}: the analyst's ask waits — {Why}", asked.Item, e.Message);
+            }
+            if (id is not null) started.Add($"{asked.Item} [{id}]");
+            else if (DateTimeOffset.UtcNow - asked.At < AskedFor) again.Add(asked);
+            else log.LogWarning("{Item}: the analyst's ask dropped — not started within {Hours} h", asked.Item, AskedFor.TotalHours);
+        }
+        foreach (var a in again) _asked.Enqueue(a);
     }
 
     // A machine the kernel reports saturated starts no new job of any kind, and the plan says why;
@@ -1625,6 +1796,8 @@ public sealed class HarnessLoop(
         try
         {
             var result = await job.Run(running.Slot, running.LogPath, stop.Token);
+            // A job that lost its lock and ended anyway still ends as stopped: its ending's actions are not its to take.
+            if (jobs.Lost(running.Item)) throw new OperationCanceledException(stop.Token);
             outcome = result.Summary;
             ended = result;
             if (result.Idle) _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
@@ -1689,7 +1862,7 @@ public sealed class HarnessLoop(
             if (stop.IsCancellationRequested)
             {
                 stopped = true;
-                outcome = StopOutcome(running.Id);
+                outcome = StopOutcome(running);
             }
             else
             {
@@ -1707,7 +1880,7 @@ public sealed class HarnessLoop(
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             stopped = true;
-            outcome = StopOutcome(running.Id);
+            outcome = StopOutcome(running);
             log.LogInformation("{Item} {Outcome}", running.Item, outcome);
             if (story is { } n)
             {
@@ -1762,7 +1935,7 @@ public sealed class HarnessLoop(
                 var o = options.Value;
                 var kind = running.Item.Kind.ToString().ToLowerInvariant();
                 var twice = false;
-                if (!stop.IsCancellationRequested)
+                if (!stop.IsCancellationRequested && !jobs.Lost(running.Item))
                 {
                     await Quietly(async () =>
                     {
@@ -1785,11 +1958,17 @@ public sealed class HarnessLoop(
         }
         finally
         {
-            if (story is { } n) await Quietly(() => locks.Release(n, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"#{n} lock release");
-            if (CutOf(running.Item) is { } cut) await Quietly(() => locks.Release(cut, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"{cut} lock release");
+            // A lost job's locks are another harness's or gone; one of them still this machine's is its sweep's (SweepReason).
+            var lost = jobs.Lost(running.Item);
+            if (story is { } n && !lost) await Quietly(() => locks.Release(n, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"#{n} lock release");
+            if (CutOf(running.Item) is { } cut && !lost) await Quietly(() => locks.Release(cut, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"{cut} lock release");
             leases.ReleaseHolder(JobContext.HolderOf(running.Item));
             workspace.Give(running.Slot);
-            _running.TryRemove(running.Id, out _);
+            lock (_losing)
+            {
+                _running.TryRemove(running.Id, out _);
+                jobs.Forget(running.Item);
+            }
             _sailing.TryRemove(running.Id, out _);
             if (_stops.TryRemove(running.Id, out var done)) done.Dispose();
             _handStopped.TryRemove(running.Id, out _);
@@ -1826,10 +2005,13 @@ public sealed class HarnessLoop(
         Wake();
     }
 
-    string StopOutcome(string id)
+    string StopOutcome(RunningJob running)
     {
-        return _handStopped.TryRemove(id, out var at) ? $"stopped by a hand at {at:HH:mm} UTC" : "stopped with the host";
+        if (jobs.Lost(running.Item)) return LostOutcome;
+        return _handStopped.TryRemove(running.Id, out var at) ? $"stopped by a hand at {at:HH:mm} UTC" : "stopped with the host";
     }
+
+    internal const string LostOutcome = "stopped — its lock went to another harness";
 
     // The head a round's PR stands at now, when it is no longer the one the pass planned the round on.
     internal async Task<string?> MovedSince(WorkItem item, CancellationToken ct = default)
@@ -1859,9 +2041,11 @@ public sealed class HarnessLoop(
         return true;
     }
 
-    // The story goes back where the next pass can take it again: its job's lock label off.
+    // The story goes back where the next pass can take it again: its job's lock label off. Not a lost
+    // job's: the story is another harness's.
     async Task LockLabelOff(WorkItem item, int n)
     {
+        if (jobs.Lost(item)) return;
         var lockLabel = item.Kind switch
         {
             WorkKind.Dev => Labels.Claimed,
@@ -1875,7 +2059,7 @@ public sealed class HarnessLoop(
     // A Dev cut off mid-voyage with no PR goes to Ready, or it would sit In-Progress, where nothing takes a story.
     async Task BackToReady(WorkItem item, int n)
     {
-        if (item.Kind == WorkKind.Dev && item.Pr is null)
+        if (item.Kind == WorkKind.Dev && item.Pr is null && !jobs.Lost(item))
         {
             await Quietly(() => board.SetStage(n, Stages.Ready, CancellationToken.None), $"#{n} back to Ready");
         }

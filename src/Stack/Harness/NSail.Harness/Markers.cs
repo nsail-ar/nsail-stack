@@ -35,9 +35,10 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     }
 
     // A cut at work: failure (a state the marks read), renewed every beat while a harness runs it; success once it let go.
+    // A story's or a cut's lock is renewed on the same beat (HarnessLoop.KeepLocks).
     public static readonly TimeSpan ClaimBeat = TimeSpan.FromMinutes(10);
 
-    // A claim not renewed for this long belongs to a harness that died.
+    // A claim or a lock not renewed for this long belongs to a harness that died: any harness may take it.
     public static readonly TimeSpan ClaimLapse = ClaimBeat * 3;
 
     // A cut's ask for a check's verdict on main's head, left on that head: a red fix's cut that has
@@ -75,7 +76,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // When the voyage whose comment this is started; null on a comment that does not say, or one not the harness's.
     public DateTimeOffset? VoyageFromOf(Board.StoryComment comment, string login)
     {
-        var mine = string.Equals(comment.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(comment.Author, StringComparer.OrdinalIgnoreCase);
+        var mine = Mine(comment.Author, login);
         if (!mine) return null;
         var found = Regex.Matches(comment.Body, @"^<!-- harness:voyage-from:(\d+) -->[ \t]*\r?$", RegexOptions.Multiline).LastOrDefault();
         return found is null ? null : DateTimeOffset.FromUnixTimeSeconds(long.Parse(found.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
@@ -94,6 +95,48 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     // On the comment that says a lit andon stands still with nothing of the release to start.
     public const string AndonStill = "<!-- harness:andon-still -->";
+
+    // On the comment that stalls a story for the analyst where a hand was woken: the cause the analyst's
+    // verbs are counted by (Jobs.Verbs).
+    public static string Wake(string cause)
+    {
+        return $"<!-- harness:wake:{cause} -->";
+    }
+
+    // The cause of the newest wake said since `since`; null with none.
+    public string? WakeOf(IEnumerable<Board.StoryComment> comments, string login, DateTimeOffset? since = null)
+    {
+        return comments.Where(c => (since is null || c.At >= since) && Mine(c.Author, login)).OrderBy(c => c.At)
+            .Select(c => WakeLine.Matches(c.Body).LastOrDefault()?.Groups[1].Value).LastOrDefault(w => w is not null);
+    }
+
+    static readonly Regex WakeLine = new(@"^<!-- harness:wake:([a-z0-9-]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    // On the comment that says the harness ran an analyst's verb (`regate`, `rerun-gate`, `cut-web`) for a cause.
+    public static string Verb(string verb, string cause)
+    {
+        return $"<!-- harness:verb:{verb}:{cause} -->";
+    }
+
+    // On the story the harness files when a cause takes the same verb a second time.
+    public static string VerbFiled(string verb, string cause)
+    {
+        return $"<!-- harness:verb-filed:{verb}:{cause} -->";
+    }
+
+    // When each verb ran for each cause, and when a repeat was filed: the comments that carry the markers.
+    public IReadOnlyList<(string Kind, string Verb, string Cause, DateTimeOffset At)> VerbsOf(IEnumerable<Board.StoryComment> comments, string login)
+    {
+        return [.. comments.Where(c => Mine(c.Author, login))
+            .SelectMany(c => VerbLine.Matches(c.Body).Select(m => (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, c.At)))];
+    }
+
+    static readonly Regex VerbLine = new(@"^<!-- harness:(verb|verb-filed):([a-z0-9-]+):([a-z0-9-]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    bool Mine(string author, string login)
+    {
+        return string.Equals(author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(author, StringComparer.OrdinalIgnoreCase);
+    }
 
     // A red main's story closed as fixed: a close that broke after its comment does not say it twice.
     public const string RedFixed = "<!-- harness:red-fixed -->";
@@ -119,7 +162,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     {
         foreach (var c in comments.OrderByDescending(c => c.At))
         {
-            var mine = string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(c.Author, StringComparer.OrdinalIgnoreCase);
+            var mine = Mine(c.Author, login);
             if (mine && FixLine.Match(c.Body) is { Success: true } m)
             {
                 return new NamedFix(m.Groups[1].Value.Split('|'), c.At);
@@ -153,7 +196,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     {
         foreach (var c in comments.OrderByDescending(c => c.At))
         {
-            var mine = string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(c.Author, StringComparer.OrdinalIgnoreCase);
+            var mine = Mine(c.Author, login);
             if (!mine) continue;
             foreach (Match m in Regex.Matches(c.Body, @"^<!-- harness:main-red:([0-9a-f]+):([A-Za-z0-9+/=]+) -->[ \t]*\r?$", RegexOptions.Multiline))
             {
@@ -231,7 +274,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // marker is a whole HTML comment on its own line: anyone else's is a forgery.
     public bool Says(Board.StoryComment comment, string marker, string login)
     {
-        var mine = string.Equals(comment.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(comment.Author, StringComparer.OrdinalIgnoreCase);
+        var mine = Mine(comment.Author, login);
         return mine && Regex.IsMatch(comment.Body, $@"^{Regex.Escape(marker)}[ \t]*\r?$", RegexOptions.Multiline);
     }
 
@@ -303,9 +346,9 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     // A green whose main has since changed what the head changes or builds on: no verdict stands at
     // the head, and it is gated again before it merges.
-    public static string GateLapsed(string sha, string main)
+    public static string GateLapsed(string sha, string? main = null)
     {
-        return $"<!-- harness:gate:lapsed:{sha}:{main} -->";
+        return $"<!-- harness:gate:lapsed:{sha}{(main is null ? "" : $":{main}")} -->";
     }
 
     // A head red only where main is red: no round owes it, and it is gated again once main moves.
@@ -396,7 +439,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // The bodies on a thread that this harness or another of the fleet wrote: a marker from anyone else is a forgery.
     public IEnumerable<string> Bodies(IEnumerable<PrNote> thread, string login)
     {
-        return thread.Where(n => string.Equals(n.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(n.Author, StringComparer.OrdinalIgnoreCase)).Select(n => n.Body);
+        return thread.Where(n => Mine(n.Author, login)).Select(n => n.Body);
     }
 
     // A text with the protocol's markers taken out until none remains (removing one can join the halves of another), for words that are not the harness's own.
