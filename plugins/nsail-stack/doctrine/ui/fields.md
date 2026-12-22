@@ -362,8 +362,8 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
   (`ns-mud.css`, off the field's `aria-readonly`): a mark that opens nothing invites a click that does nothing.
   A `Lazy` lookup's passive glyph is not the vendor's adornment and stays (see the glyph rule below), and a browsed
   lookup keeps its end while it reads (the spinner has no other home). The focus rule is wider than the pickers:
-  it hangs off `aria-readonly`, which every read-only field carries, so a text, money or duration field at rest
-  does not light on focus either.
+  it hangs off `aria-readonly`, which every read-only field carries on every box it draws (both of an
+  `NsDateTimeField`), so a text, money or duration field at rest does not light on focus either.
 - **`NsPasswordField` draws an eye that reveals what is typed.** A pasted secret is long and a box of
   dots cannot be checked before it is saved, so every password box carries an end button that
   flips it between password and text (`Components.NsPasswordField.Show` / `.Hide` as its label).
