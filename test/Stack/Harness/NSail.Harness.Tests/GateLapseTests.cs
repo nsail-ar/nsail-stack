@@ -305,13 +305,16 @@ public sealed class GateLapseTests : IDisposable
         Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task ARedsFixWaitsForNoApprovedHeadBeforeIt()
+    // A red's fix — main's, or the story that carries a merge-back that did not land — queues behind nothing.
+    [Theory]
+    [InlineData("CI red on main")]
+    [InlineData("fix: carry release/optical/20261221's fixes to the default branch")]
+    public async Task ARedsFixWaitsForNoApprovedHeadBeforeIt(string title)
     {
         var (job, repo, _, board) = await Queued("src/Kit/More.cs", (origin, main) => Landing(origin, Branch, main));
         repo.Others[6] = new PullRequest(6, "queued", true, "story/app-6", "a6a6a6a6", false);
         board.Add(6, title: "queued", stage: Stages.Review);
-        board.Cards[1].Title = new HarnessTexts().MainRedTitle;
+        board.Cards[1].Title = title;
 
         await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
 

@@ -62,7 +62,7 @@ public class GatePlannerTests
     [Fact]
     public void AMergeBacksStoryQueuesBehindNothing()
     {
-        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, sha: "a10", gate: CiState.Green, queued: true)
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "approved", sha: "a10", gate: CiState.Green, queued: true)
             .Story(2, "Review", "p1", title: "fix: carry release/optical/20261221's fixes to the default branch").Pr(2, 20, sha: "a20", queued: true)
             .Story(3, "Review", "p1", title: "fix: carry release/therapy/20261221's fixes to the default branch").Pr(3, 30, word: "approved", sha: "a30", gate: CiState.Green, queued: true);
 

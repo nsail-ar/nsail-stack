@@ -41,11 +41,7 @@ public sealed record PlannerOptions(bool Gate = false)
     // The release branch a merge-back story carries, read off its title; null for any other story.
     public string? MergeBackOf(string title)
     {
-        var slot = MergeBackRedTitle.IndexOf("{branch}", StringComparison.Ordinal);
-        if (slot < 0) return null;
-        var (head, tail) = (MergeBackRedTitle[..slot], MergeBackRedTitle[(slot + "{branch}".Length)..]);
-        if (title.Length <= head.Length + tail.Length || !title.StartsWith(head, StringComparison.Ordinal) || !title.EndsWith(tail, StringComparison.Ordinal)) return null;
-        return title[head.Length..^tail.Length];
+        return HarnessTexts.MergeBackOf(MergeBackRedTitle, title);
     }
 
     // Every product a Release worker of the fleet names, enabled on this machine or not: a red

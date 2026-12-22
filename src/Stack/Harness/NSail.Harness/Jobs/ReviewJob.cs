@@ -342,10 +342,12 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
     // The oldest head before this one that holds a place in the merge queue (MergeQueue): this one lands
     // after it. Read off the repository as it stands, not off the stack the green recorded: a head read
     // clean since that gate is a wait too, and one the gate stacked that is gone, moved on or sent back is
-    // none — the tree tells. A red's fix waits for nothing.
+    // none — the tree tells. A red's fix waits for nothing, a merge-back's story (a release red's fix
+    // carried to the default branch) neither: the planner's queue puts both behind nothing (MergeQueue).
     async Task<int?> Behind(int pr, int story, CancellationToken ct)
     {
-        if (!Gated || ctx.Texts.IsRed((await ctx.Board.Story(story, ct)).Title)) return null;
+        var title = (await ctx.Board.Story(story, ct)).Title;
+        if (!Gated || ctx.Texts.IsRed(title) || ctx.Texts.MergeBackOf(title) is not null) return null;
         var onto = (await Repo.Pr(pr, ct)).Base;
         if (onto.Length > 0 && onto != Repo.DefaultBranch) return null;
         var login = await Repo.Login(ct);
