@@ -58,13 +58,14 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct, pr.Base)).Outcome(null);
         }
 
-        // A release red's fix whose every failed test the analysis found stale lands on its green with no
-        // read: the review is a story of its own, filed after it.
-        if (Step.Worker.Merge && n is { } red && await Obvious(red, pr, log, ct) is { } said && await CiAt(head, sha, pr, ct) == CiState.Green)
+        // A release red's fix whose every failed test the analysis found stale, or the harness's own revert
+        // of a complex red's culprits, lands on its green with no read: an obvious fix's review is a story
+        // of its own, filed after it.
+        if (Step.Worker.Merge && n is { } red && await Unread(red, pr, log, ct) is { } said && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
-            if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"obvious — the release branch moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
-            var landed = await Land(prNumber, sha, red, HarnessTexts.Fill(ctx.Texts.ObviousMerged, ("pr", prNumber), ("title", pr.Title), ("said", said)), log, ct, pr.Base);
-            if (!landed.Failed) await FileReview(red, prNumber, pr.Title, log, ct);
+            if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"unread — the release branch moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
+            var landed = await Land(prNumber, sha, red, said.Merged, log, ct, pr.Base);
+            if (!landed.Failed && said.Obvious) await FileReview(red, prNumber, pr.Title, log, ct);
             return landed.Outcome(null);
         }
 
@@ -238,18 +239,26 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct, now.Base);
     }
 
-    // The sentences an obvious red's fix rests on (RedTriage), quoted one per failed test; null for any
-    // other PR. A PR onto a release branch of a suite's red story whose triage is obvious and whose diff
-    // touches only test projects is one; an obvious triage on a diff that touches anything else is
-    // refused, said on the story, and the PR is read as any other.
-    async Task<string?> Obvious(int story, PullRequest pr, ILogger log, CancellationToken ct)
+    // What a PR that lands with no read says on its merge, and whether it is an obvious fix; null for any
+    // other PR. A PR onto a release branch of a suite's red story is one when its triage (RedTriage) is
+    // obvious and its diff touches only test projects — its merge quotes each sentence the fix rests on —
+    // or when its triage is complex and its head is the revert the harness pushed (CulpritRevert). An
+    // obvious triage on a diff that touches anything else is refused, said on the story, and the PR is
+    // read as any other.
+    async Task<(string Merged, bool Obvious)?> Unread(int story, PullRequest pr, ILogger log, CancellationToken ct)
     {
         if (!ReleaseJob.IsBranch(pr.Base) || !ctx.Repos.IsDefault(Repo.Name)) return null;
         var (title, body, _) = await ctx.Board.Story(story, ct);
         if (!ctx.Texts.IsRed(title) || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
         var login = await Repo.Login(ct);
         var comments = await ctx.Board.Comments(story, ct);
-        if (RedTriage.Of(comments, c => ctx.Markers.Wrote(c, login)) is not { Kind: RedTriage.Obvious } triage) return null;
+        if (RedTriage.Of(comments, c => ctx.Markers.Wrote(c, login)) is not { } triage) return null;
+        if (triage.Kind == RedTriage.Complex)
+        {
+            return comments.Any(c => ctx.Markers.Says(c, Markers.Revert(pr.HeadSha), login))
+                ? (HarnessTexts.Fill(ctx.Texts.RevertMerged, ("pr", pr.Number), ("title", pr.Title)), false) : null;
+        }
+        if (triage.Kind != RedTriage.Obvious) return null;
         // A red that came after the sort is not sorted: its tests must each be the triage's.
         if (ReleaseJob.FailedOf(comments, body) is not { } failed || failed.Any(f => triage.Tests.All(t => t.Test != f))) return null;
         var files = await Repo.Files(pr.Number, ct);
@@ -260,7 +269,8 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             await ctx.Board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.ObviousRefused, ("pr", pr.Number), ("files", string.Join(", ", outside))), Seat));
             return null;
         }
-        return string.Join("\n", triage.Tests.Select(t => $"- `{t.Test}`: {t.Said}"));
+        var said = string.Join("\n", triage.Tests.Select(t => $"- `{t.Test}`: {t.Said}"));
+        return (HarnessTexts.Fill(ctx.Texts.ObviousMerged, ("pr", pr.Number), ("title", pr.Title), ("said", said)), true);
     }
 
     // The cold read an obvious fix landed without: a story of its own in Ready, whose finding reopens the red.

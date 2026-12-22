@@ -46,6 +46,13 @@ public interface IBoard
 
     Task Close(int story, CancellationToken ct = default);
 
+    // A closed story open again (one whose change is reverted, to be built again); a board that keeps
+    // no open state has nothing to do.
+    Task Reopen(int story, CancellationToken ct = default)
+    {
+        return Task.CompletedTask;
+    }
+
     // A file uploaded where a comment on the story can show it (an image inline, a video as a
     // player): its address, or null on a board that keeps no attachments.
     Task<Uri?> Attach(int story, string name, Stream content, string contentType, CancellationToken ct = default)

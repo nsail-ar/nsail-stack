@@ -125,6 +125,12 @@ public sealed class HarnessTexts
     public string ObviousReviewBody { get; set; } = "PR #{pr} ({title}) fixed {story} as obvious — its failed tests were stale — and merged on its green with no read. Read it cold: a finding reopens {story}.";
     public string ObviousReviewFiled { get; set; } = "Its cold read is {story} (PR #{pr} merged with no read).";
     public string ObviousReviewNotFiled { get; set; } = "PR #{pr} merged with no read, and its review story was not filed ({error}): a hand files it.";
+    public string RevertTitle { get; set; } = "revert {shas} on {branch}";
+    public string RevertBody { get; set; } = "The commits of the cut that turned these tests red, reverted on `{branch}` for {story}: each test holds a rule the change never dropped.\n\n{tests}\n\nThe gate judges it; green lands with no read, the failed tests run again on the branch, and the merge-back carries the revert to the default branch.";
+    public string RevertMerged { get; set; } = "Merged with no read: PR #{pr} — {title}, the harness's revert of the culprits.";
+    public string RevertOpened { get; set; } = "Complex: its culprits are reverted on `{branch}` by PR #{pr}, which lands on its gate's green with no read.";
+    public string RevertRefused { get; set; } = "Complex, and its culprits were not reverted: {why}. A builder takes the red.";
+    public string CulpritReverted { get; set; } = "Reverted on the release branch (`{sha}`, PR #{pr}): it turned {tests} red, and each holds a rule this change never dropped — {story} says which. Built again, keeping that rule.";
     public string TriageRefused { get; set; } = "The analysis's sort of this red's failed tests (`triage.txt`) cannot be acted on: {why}. Each failed test is named once, as `<test> obvious <the sentence of the change that states the new value>`, `<test> complex <the culprit's sha on the release branch>` or `<test> none`. Sent again.";
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit. Sent again.";
 

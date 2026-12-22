@@ -384,6 +384,11 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         await gh.Send(HttpMethod.Patch, $"repos/{repo}/issues/{story}", new { state = "closed" }, ct);
     }
 
+    public async Task Reopen(int story, CancellationToken ct = default)
+    {
+        await gh.Send(HttpMethod.Patch, $"repos/{repo}/issues/{story}", new { state = "open" }, ct);
+    }
+
     public async Task<int> CreateStory(string title, string body, IReadOnlyCollection<string> labels, CancellationToken ct = default)
     {
         var created = await gh.Send(HttpMethod.Post, $"repos/{repo}/issues", new { title, body, labels }, ct);

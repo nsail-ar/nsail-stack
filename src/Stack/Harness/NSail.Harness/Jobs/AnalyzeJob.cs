@@ -175,6 +175,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 foreach (var stale in StaleRouting(allowed, await board.Labels(n, ct), Elsewhere.Select(r => r.Label!))) await board.RemoveLabel(n, stale);
                 await Post();
                 await WrittenBlockers.Link(board, n, $"{body}\n{comment}", ctx.Names.Key, ct, ctx.Repos);
+                if (triage is { Kind: RedTriage.Complex } && await Revert(n, title, dir, triage, ct) is { } reverted) return reverted;
                 await Hold(n, Read("protected.txt"), ct);
                 // The move is the Ready event's (WorkerTypes), once the lock is off.
                 return new Ending("Ready", "Ready");
@@ -265,6 +266,24 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     }
 
     [GeneratedRegex("^[0-9a-f]{7,40}$")] private static partial Regex ShaName();
+
+    // A complex red's culprits reverted on its release branch as its own PR (CulpritRevert), their
+    // stories sent back to Ready. One that does not revert cleanly is said, and a builder takes the red.
+    async Task<Ending?> Revert(int n, string title, string dir, Triage triage, CancellationToken ct)
+    {
+        if (await ReleaseJob.RedBranch(ctx.Options, title, dir) is not { } release) return null;
+        var revert = new CulpritRevert(ctx);
+        var (pr, refused) = await revert.Open(n, release, triage, dir, ct);
+        if (pr is not { } opened)
+        {
+            await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RevertRefused, ("why", refused))} {ctx.Texts.Signature}");
+            return null;
+        }
+        await revert.SendBack(n, opened, triage, dir, ct);
+        var head = await Shell.GitOut(ct, dir, "rev-parse", "HEAD");
+        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RevertOpened, ("pr", opened), ("branch", release))} {ctx.Texts.Signature}\n{Markers.Revert(head.Trim())}");
+        return new Ending($"complex — its culprits reverted on {release}, PR #{opened}", "Reverted");
+    }
 
     // A release red's sort of its failed tests (triage.txt, RedTriage), read against the story's thread
     // and the release branch its fix is built on: each culprit is written whole and must be a commit of

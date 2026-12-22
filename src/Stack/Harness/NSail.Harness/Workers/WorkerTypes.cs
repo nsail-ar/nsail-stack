@@ -78,13 +78,16 @@ public static class WorkerTypes
         // story's stall. Split: filed again as parts under it, which are what is built.
         // Elsewhere: its parts in other repositories are filed first and it waits for them blocked; it ends a stall too, so the
         // story returns from its blockers to the round on its PR.
+        // Reverted: a release red sorted complex, whose culprits' revert the harness opened onto the
+        // release branch: to Review, where the gate judges it and it lands on green with no read.
         // Closed: a `telemetry` story whose error did not recur, closed as completed — the watch files it again.
         ["Analyze"] = new("Analyze", WorkKind.Analyze, true, true,
             new FilterOptions { Status = Stages.Analyze, SubIssues = "0", Pr = "none", Labels = Holds },
-            [.. WorkerType.BaseEvents, "Ready", "Ruling", "Unwalkable", "Done", "Closed", "Split", "Elsewhere"],
+            [.. WorkerType.BaseEvents, "Ready", "Reverted", "Ruling", "Unwalkable", "Done", "Closed", "Split", "Elsewhere"],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 ["Ready"] = [MoveTo(Stages.Ready), Remove(Labels.Stalled)],
+                ["Reverted"] = [MoveTo(Stages.Review), Remove(Labels.Stalled)],
                 ["Ruling"] = [Add(Labels.Ruling), Remove(Labels.Stalled)],
                 ["Unwalkable"] = [Add(Labels.Unwalkable), Remove(Labels.Stalled)],
                 ["Done"] = [MoveTo(Stages.Merged), Remove(Labels.Stalled)],

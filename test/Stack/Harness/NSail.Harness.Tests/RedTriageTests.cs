@@ -113,4 +113,22 @@ public class RedTriageTests
         Assert.Contains("Past its two hours", PlanPage.Cap(andon, filed.AddHours(3)), StringComparison.Ordinal);
         Assert.Equal("", PlanPage.Cap(andon with { RevertsAt = null }, DateTimeOffset.UtcNow));
     }
+
+    [Fact]
+    public void CulpritsAreRevertedNewestFirst()
+    {
+        string[] history = ["c3", "c2", "c1"];
+
+        Assert.Equal(["c3", "c1", "gone"], CulpritRevert.Newest(["c1", "gone", "c3"], history));
+    }
+
+    [Fact]
+    public void TheRevertsHeadIsTheHarnesssWordAndNobodyElses()
+    {
+        var said = Said($"Complex.\n{Markers.Revert(Culprit)}");
+
+        Assert.True(Marks.Says(said, Markers.Revert(Culprit), "harness"));
+        Assert.False(Marks.Says(said with { Author = "mallory" }, Markers.Revert(Culprit), "harness"));
+        Assert.DoesNotContain("harness:revert", Markers.StripStory(said.Body));
+    }
 }

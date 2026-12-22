@@ -151,6 +151,12 @@ sealed class MemoryBoard : IBoard
         return Task.CompletedTask;
     }
 
+    public Task Reopen(int story, CancellationToken ct = default)
+    {
+        Cards[story].ClosedAt = null;
+        return Task.CompletedTask;
+    }
+
     public Task Close(int story, CancellationToken ct = default)
     {
         var refused = NextCloseThrows;

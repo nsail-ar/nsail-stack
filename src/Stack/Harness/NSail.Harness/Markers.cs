@@ -95,6 +95,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // On the comment that says a lit andon stands still with nothing of the release to start.
     public const string AndonStill = "<!-- harness:andon-still -->";
 
+    // On the comment that opened a complex red's revert (CulpritRevert): the head the harness pushed,
+    // which lands on green with no read while it is the PR's head.
+    public static string Revert(string sha)
+    {
+        return $"<!-- harness:revert:{sha} -->";
+    }
+
     // A red main's story closed as fixed: a close that broke after its comment does not say it twice.
     public const string RedFixed = "<!-- harness:red-fixed -->";
 
