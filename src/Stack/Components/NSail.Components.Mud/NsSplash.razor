@@ -56,6 +56,19 @@
         <div id="ns-splash-loading" style="width:100%; margin-top:@(LoadingGap)px; text-align:center; color:var(--mud-palette-text-secondary, #b3b0ab); font-size:0.875rem;">
             @Strings.Translate("Common.Loading") <span class="ns-splash-percent"></span>
         </div>
+
+        @* A boot that failed takes the bar's and the percentage's place: the line, and a reload the
+           person presses. A plain button reloading the document: no runtime answers a handler, and
+           an anchor would be taken by Blazor's enhanced navigation instead of loading afresh. *@
+        <div id="ns-splash-failed" role="alert" hidden style="width:100%; text-align:center;">
+            <div style="color:var(--mud-palette-text-primary, #ececea); font-size:0.875rem; line-height:1.4;">
+                @Strings.Translate("Common.BootFailed")
+            </div>
+            <button type="button" onclick="location.reload()"
+                    style="margin-top:@(LoadingGap)px; padding:6px 12px; border:none; border-radius:4px; background:transparent; cursor:pointer; color:var(--mud-palette-primary, #8a8782); font:inherit; font-size:0.875rem; font-weight:500;">
+                @Strings.Translate("Common.Reload")
+            </button>
+        </div>
     </div>
 
 </div>
@@ -256,6 +269,16 @@
 
         setTimeout(() => el.remove(), 350);
     }, { once: true });
+
+    window.nsapp.onBootFailed(() => {
+        const failed = document.getElementById("ns-splash-failed");
+
+        if (!failed)
+            return;
+
+        document.querySelectorAll("#ns-splash .ns-splash-track, #ns-splash-loading").forEach(row => row.style.display = "none");
+        failed.hidden = false;
+    });
 </script>
 
 @code {

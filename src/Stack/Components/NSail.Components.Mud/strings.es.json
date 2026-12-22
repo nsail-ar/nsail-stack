@@ -15,6 +15,7 @@
   "Common.Quick": "Rápido",
   "Common.Loading": "Cargando",
   "Common.LoadFailed": "No se pudieron cargar los registros.",
+  "Common.BootFailed": "No se pudo iniciar la aplicación en este navegador.",
   "Common.Menu": "Menú",
   "Common.MoreActions": "Más acciones",
   "Common.ShowOptions": "Mostrar opciones",
