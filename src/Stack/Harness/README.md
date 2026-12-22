@@ -711,7 +711,8 @@ the files it leaves.
   mark (`harness/rehearsal/{product}`), and opens no branch, computes no version, builds and pushes no
   image, writes no tag or page, presses no workflow and leaves no cut mark, so the day's cut stays due. The
   start refuses a malformed one, one on a check (it judges main at each firing already), on a `Packages`
-  worker (it cuts main's head with no branch), on a release of another repository, or on any other type. A
+  worker (it cuts main's head with no branch), on a release of another repository, on one with no `Suite`,
+  `Command` or `Integration` (it cuts its head as it is), or on any other type. A
   rehearsal is due from its schedule's newest firing until one is tried after it, on any harness: a missed
   firing is not made up. It is skipped, and the plan's notes say so, while a run of the product's suite (a
   cut, a rehearsal or a red's re-run) holds its claim anywhere in the fleet, when the suite already judged
@@ -725,7 +726,8 @@ the files it leaves.
   is fixed on main. It lights the andon as a cut's red does, and its work takes the andon's turn past the
   WIP limit; its voyage checks out main and opens its PR onto main, its analysis sorts culprits against
   main, and its merge runs only the failed tests on main's head at once: green closes the story (and lifts
-  the andon), red sends it back with what still fails, and neither marks the day's cut. Its halving runs over
+  the andon), red sends it back with what still fails, and neither marks the day's cut. A release published
+  after its merge does not close it, as it would a cut's red: a cut beside it ships a green without the fix. Its halving runs over
   main's first-parent commits since the suite's last green, and both its halving's revert and its two hours'
   are the red story's own PR onto main — main is never pushed to — and a race closes it and ships nothing.
   While it is open (out of Released and QA), a cut runs no suite and opens no branch: it presses its

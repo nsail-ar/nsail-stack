@@ -355,7 +355,7 @@ public static class WorkerPlanner
                         notes.Add($"{p}'s rehearsal waits for {back}");
                         break;
                     }
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, wf, Worker: w.Name, ProductName: w.Options.Product);
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
                 }
                 break;
             case WorkKind.Watch when board.DueWatches.Contains(w.Name):
@@ -372,13 +372,14 @@ public static class WorkerPlanner
     }
 
     // The work on its own in its turn: the rehearsals after the release cuts and before main's gate,
-    // whatever the workers' Priority puts between them.
+    // whatever the workers' Priority puts between them; with neither planned, where Priority puts them.
     internal static IReadOnlyList<WorkItem> InTurn(IReadOnlyList<WorkItem> own)
     {
         var rehearsals = own.Where(IsRehearsal).ToList();
         var rest = own.Where(i => !IsRehearsal(i)).ToList();
         var afterCuts = rest.FindLastIndex(i => i.Kind == WorkKind.Release) + 1;
         var main = rest.FindIndex(i => i.Kind == WorkKind.Main);
+        if (afterCuts == 0 && main < 0) return own;
         rest.InsertRange(main < afterCuts ? afterCuts : main, rehearsals);
         return rest;
     }

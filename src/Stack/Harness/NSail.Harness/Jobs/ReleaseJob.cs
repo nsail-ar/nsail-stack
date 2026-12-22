@@ -325,11 +325,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     {
         var result = await Suite(product, null, dir, step, w, ct);
         var why = result.ExitCode == 0 ? "green" : result.TimedOut ? $"passed {step.Minutes} min" : "red";
-        await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on main, rehearsed on {ctx.Options.Machine}", ct);
+        await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on main, {(fixOf is null ? "rehearsed" : "with the fix")} on {ctx.Options.Machine}", ct);
         if (result.ExitCode != 0)
         {
-            await ReportRed(product, head, "main's head, rehearsed", why, result.Output, logPath, rehearsal: true);
-            return new JobOutcome($"rehearsal: suite {why} at {head[..8]}", Failed: true);
+            await ReportRed(product, head, fixOf is null ? "main's head, rehearsed" : "main's head, with the fix", why, result.Output, logPath, rehearsal: true);
+            return new JobOutcome(fixOf is { } still ? $"the fix of #{still}: suite {why} on main at {head[..8]}" : $"rehearsal: suite {why} at {head[..8]}", Failed: true);
         }
         if (fixOf is not { } red) return new JobOutcome($"rehearsal: suite green at {head[..8]}");
         var open = await CloseFixedRed(product, head, dir, ct);
@@ -995,9 +995,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 
     // One story per product: a new red comments on the open one (and sends it back to Analyze when it
     // had been judged fixed); with none open, a new one is born with the red labels in Analyze, and a
-    // rehearsal's wears Labels.Rehearsal beside them. Either
-    // way the analyst sorts its failed tests (RedTriage) before any fix is built. Either
-    // wears the area of the QA product of that name, so QA reads the red's product from it; a check
+    // rehearsal's wears Labels.Rehearsal beside them. Either way the analyst sorts its failed tests
+    // (RedTriage) before any fix is built. Either wears the area of the QA product of that name, so QA reads the red's product from it; a check
     // no product names wears none. The comment carries the failed tests' names, which the fix's run
     // reads back.
     internal async Task ReportRed(string product, string sha, string where, string why, string output, string logPath, bool rehearsal = false)

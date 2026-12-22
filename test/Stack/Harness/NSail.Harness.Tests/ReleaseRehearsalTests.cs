@@ -480,6 +480,15 @@ public sealed class ReleaseRehearsalTests : IDisposable
     }
 
     [Fact]
+    public void WithNoCutNorMainsGatePlannedARehearsalKeepsItsPriorityPlace()
+    {
+        var watch = new WorkItem(WorkKind.Watch, null, null, "watch", "due", Worker: "watch");
+        var rehearsal = new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, "release-shop.yml", Worker: "release-shop", ProductName: "Shop");
+
+        Assert.Equal([watch, rehearsal], WorkerPlanner.InTurn([watch, rehearsal]));
+    }
+
+    [Fact]
     public void ACutDueTheSameRoundIsTheProductsOneReleaseJob()
     {
         var board = new Fixture().Due("release-shop.yml").Build() with { DueRehearsals = ["release-shop.yml"] };
