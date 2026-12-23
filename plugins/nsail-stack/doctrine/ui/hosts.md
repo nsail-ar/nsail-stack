@@ -135,10 +135,13 @@ key to follow: its `NsTd` says `Whole` itself.
 A table holding a `Whole` column **reserves it before it hides**: the `Breakpoint` rungs measure
 the container and a `Whole` column cannot shrink, so when the row still does not fit, `ns.js`
 (`fitColumns`) hides more columns — the widest `Breakpoint` first, rightmost among equals — until
-it does. The `Whole` column, a column with no `Breakpoint` and the action column never hide this
-way (a column whose cells are `Whole` stays even if it also declares a `Breakpoint`), and a table
-with no `Whole` column, one drawn stacked, or with a row open for editing is laid out by the
-rungs alone (`ns-mud.css`, `data-ns-shed`).
+it does. A `Whole` column that also declares a `Breakpoint` hides too, but only after every other
+candidate, so a table that fits without hiding it keeps it: the `Breakpoint` is the column's
+priority to shed, and `Whole` only keeps its value on one line. A `Whole` column with no
+`Breakpoint`, any column with no `Breakpoint` and the action column never hide this way, and a
+table with no `Whole` column, one drawn stacked, or with a row open for editing is laid out by the
+rungs alone (`ns-mud.css`, `data-ns-shed`). A hidden column comes back once the container grows
+enough for the row to fit with it.
 
 **`Breakpoint` on `NsTh`** (`NsSize`, default `None`) reads *"the column appears from this
 container width up"*. A `Whole` column in the table can raise that width (see above). A six-column grid gives up its least important columns one at a time
