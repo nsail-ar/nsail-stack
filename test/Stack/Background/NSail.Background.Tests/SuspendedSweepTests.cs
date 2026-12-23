@@ -140,7 +140,8 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
 
     // A job doing exactly what the install told it to is current: a sweep over a roster the
     // install suspended whole puts the overdue clock back. Read after twenty of its cadences,
-    // where a clock nothing put back reads past three.
+    // where a clock nothing put back reads past three. A tick lands every fifty milliseconds and
+    // reports the roster as it starts, so the reading is retaken until it falls between sweeps.
     [Fact]
     public async Task A_job_whose_every_tenant_is_suspended_reads_current()
     {
@@ -159,10 +160,21 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
         await runner.StartAsync(CancellationToken.None);
         await Task.Delay(TimeSpan.FromSeconds(1));
 
-        meters.Poll();
+        double? roster = null;
+        double? overdue = null;
 
-        var roster = meters.Gauge(BackgroundJobMetrics.Roster, nameof(PausedJob));
-        var overdue = meters.Gauge(BackgroundJobMetrics.Overdue, nameof(PausedJob));
+        for (var reading = 0; reading < 1000 && roster != 0d; reading++)
+        {
+            if (reading > 0)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(10));
+            }
+
+            meters.Poll();
+
+            roster = meters.Gauge(BackgroundJobMetrics.Roster, nameof(PausedJob));
+            overdue = meters.Gauge(BackgroundJobMetrics.Overdue, nameof(PausedJob));
+        }
 
         await runner.StopAsync(CancellationToken.None);
 
