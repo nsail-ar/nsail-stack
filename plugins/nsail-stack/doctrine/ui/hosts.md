@@ -298,6 +298,15 @@ are asked in that same breath, for the reason and through the walk the list's ar
   of a grid a page adds to from its own chrome writes the next line like every other grid's. It
   never submits the document the grid stands in: the whole policy is one place
   ([forms.md](forms.md), *Enter*).
+- **A row opened by Agregar has the cursor in its first box that takes typing**, whoever pressed
+  it — the pointer on the bar, a page's own `Add()` from its chrome, or Enter on the last row —
+  and whatever held the cursor before: the row a person just asked for is where the next scan or
+  keystroke goes, and a lookup above the grid must not catch it. The host asks after the render
+  that drew the row (`nsapp.placeOpenRow`, the same `place` Enter's add uses, so a lookup takes
+  the cursor without opening its list), and the box takes one focus when both paths reach it.
+  A grid that also selects draws its tick on that row too, and the tick is passed over: nobody
+  types into it, and a scan sent there lands nowhere. An `Add()` the host refuses (a row open, the Runner busy) moves nothing, and a grid nobody
+  added to takes no cursor when its screen loads.
 - **Where the move cannot be made the cursor stays in the row the keystroke confirmed**, on that
   row's own Editar — the arrows at either end of the grid, a last row with nothing left to add
   to. Confirming a row takes its boxes off the screen with the cursor inside them, and a

@@ -440,6 +440,9 @@ else
     bool _editingIsNew;
     bool _claimed;
 
+    // Add opened a row, so the render that draws it puts the cursor in it (ns.js, placeOpenRow).
+    bool _placePending;
+
     RefusalPlacement? _placement;
     EditContext? _own;
     ValidationMessageStore? _rowMessages;
@@ -965,6 +968,7 @@ else
 
         _editing = NewRow();
         _editingIsNew = true;
+        _placePending = true;
 
         StateHasChanged();
     }
@@ -1231,6 +1235,13 @@ else
             _declaring = null;
 
             declaring.SetResult();
+        }
+
+        if (_placePending)
+        {
+            _placePending = false;
+
+            await JS.InvokeVoidAsync("nsapp.placeOpenRow", $".{_instance}");
         }
 
         if (!OnQuery.HasDelegate || !Scrolls)
