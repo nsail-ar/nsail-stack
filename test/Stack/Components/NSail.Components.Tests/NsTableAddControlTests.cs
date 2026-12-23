@@ -95,10 +95,11 @@ public sealed class NsTableAddControlTests : BunitContext, IAsyncLifetime
 
         Assert.Equal(1, cut.Instance.Count);
         Assert.NotEmpty(cut.FindAll("tbody input"));
+        Assert.Equal(Grid(cut), Assert.Single(Placements).Arguments[0]);
     }
 
     /// <summary>One row at a time, whoever asks: a second Add while a row is open would drop the
-    /// half-typed one the control keeps safe by being disabled.</summary>
+    /// half-typed one the control keeps safe by being disabled, and it moves no cursor either.</summary>
     [Fact]
     public async Task Add_while_a_row_is_open_opens_no_second_one()
     {
@@ -108,5 +109,44 @@ public sealed class NsTableAddControlTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() => cut.Find("#outside").Click());
 
         Assert.Equal(1, cut.Instance.Count);
+        Assert.Single(Placements);
+    }
+
+    /// <summary>The pointer's Agregar opens the row with the cursor in it, whatever held the
+    /// cursor before — the box Enter's own add reaches, asked of ns.js for this grid.</summary>
+    [Fact]
+    public async Task The_bar_add_control_puts_the_cursor_in_the_row_it_opens()
+    {
+        var cut = Render<TableAddHost>(p => p.Add(x => x.Title, "Renglones"));
+
+        await cut.InvokeAsync(() => cut.Find(".ns-collection-bar .ns-cells-add").Click());
+
+        Assert.NotEmpty(cut.FindAll("tbody input"));
+        Assert.Equal(Grid(cut), Assert.Single(Placements).Arguments[0]);
+    }
+
+    /// <summary>A grid nobody pressed Add on takes no cursor when its screen loads: the screen's
+    /// arrival focus is somebody else's.</summary>
+    [Fact]
+    public void A_table_nobody_added_to_takes_no_cursor()
+    {
+        var cut = Render<TableAddHost>(p => p.Add(x => x.Title, "Renglones"));
+
+        cut.Render();
+
+        Assert.Empty(Placements);
+    }
+
+    const string Signal = "nsapp.placeOpenRow";
+
+    IReadOnlyList<JSRuntimeInvocation> Placements => [.. JSInterop.Invocations[Signal]];
+
+    // The selector the call names is this grid's own instance class.
+    static string Grid(IRenderedComponent<TableAddHost> cut)
+    {
+        var instance = cut.Find(".ns-table").ClassList.Single(name => name.StartsWith("ns-table-", StringComparison.Ordinal)
+            && name.Length == "ns-table-".Length + 32);
+
+        return $".{instance}";
     }
 }

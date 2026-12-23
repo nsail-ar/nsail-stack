@@ -79,6 +79,13 @@ public sealed class NsTableRunnerTests : BunitContext, IAsyncLifetime
             Assert.True(IsDisabled(cut, ".ns-cells-add"));
         });
 
+        // A page's own Add() is inert while the Runner answers, cursor included.
+        var table = cut.FindComponent<NSail.Components.NsTable<NSail.Testing.Models.TestModel>>();
+
+        await cut.InvokeAsync(() => table.Instance.Add());
+
+        Assert.Empty(JSInterop.Invocations["nsapp.placeOpenRow"]);
+
         gate.SetResult();
         await running;
 

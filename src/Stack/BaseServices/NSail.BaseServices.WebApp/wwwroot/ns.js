@@ -618,8 +618,11 @@
 
             const field = await until(() => cellField(grid, rowsOf(grid).length - 1, -1));
 
+            // The host places the cursor in the row it opened too (placeOpenRow), and whichever
+            // of the two gets there second finds it already there: the box takes one focus.
             if (field) {
-                place(field);
+                if (document.activeElement !== field)
+                    place(field);
                 return;
             }
         }
@@ -642,6 +645,23 @@
 
         if (row)
             advanceCells(grid, from, row, 1, true);
+    }
+
+    // The row a host just opened, asked for by the host after the render that drew it: the
+    // pointer's Agregar and a page's own Add() open a row the person is about to type into, so
+    // the cursor goes to its first box whatever held it before -- the same box Enter's add
+    // reaches. The open row is the one carrying its own Confirmar, which a host draws on one row
+    // at a time.
+    async function placeOpenRow(selector) {
+        const field = await until(() => {
+            const grid = document.querySelector(selector);
+            const row = grid ? rowsOf(grid).find(r => r.querySelector(".ns-row-commit")) : null;
+
+            return row ? typable(row) : null;
+        });
+
+        if (field && document.activeElement !== field)
+            place(field);
     }
 
     // Where the cursor comes to rest when the move was not made -- the arrows ran out of grid,
@@ -2376,5 +2396,5 @@
         scans.delete(id);
     }
 
-    window.nsapp = { appReady, onAppReady, onBootFailed, canBoot, refuseBoot, onBootRefused, scrollToFraction, scrollToId, fractionAt, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, lineEntries };
+    window.nsapp = { appReady, onAppReady, onBootFailed, canBoot, refuseBoot, onBootRefused, scrollToFraction, scrollToId, fractionAt, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, placeOpenRow, lineEntries };
 })();
