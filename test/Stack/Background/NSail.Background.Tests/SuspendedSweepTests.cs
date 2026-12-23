@@ -109,7 +109,10 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
 
     // The gauge is the sweep's own count and not the roster's, because a suspended tenant is on
     // the roster and is not swept: an alert reading "late" against a job doing exactly what the
-    // install told it to is the false alarm this number exists to avoid.
+    // install told it to is the false alarm this number exists to avoid. The wait is for the
+    // reading and not for the pass: the sweep reports the roster as it starts and the tenants it
+    // entered only once it ends, so a stop between beta's counted pass and that end reads the
+    // roster.
     [Fact]
     public async Task The_roster_gauge_counts_the_tenants_the_sweep_entered()
     {
@@ -120,7 +123,13 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
 
         await using var provider = Build(new Swept(), signal);
 
-        await Harness.Run(provider, meters, nameof(SuspendableJob), passes: 1);
+        await Harness.Run(provider, () =>
+        {
+            meters.Poll();
+
+            return meters.Passes(nameof(SuspendableJob), BackgroundJobMetrics.Succeeded) >= 1
+                && meters.Gauge(BackgroundJobMetrics.Roster, nameof(SuspendableJob)) == 1d;
+        });
 
         meters.Poll();
 
@@ -131,7 +140,8 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
 
     // A job doing exactly what the install told it to is current: a sweep over a roster the
     // install suspended whole puts the overdue clock back. Read after twenty of its cadences,
-    // where a clock nothing put back reads past three.
+    // where a clock nothing put back reads past three. A tick lands every fifty milliseconds and
+    // reports the roster as it starts, so the reading is retaken until it falls between sweeps.
     [Fact]
     public async Task A_job_whose_every_tenant_is_suspended_reads_current()
     {
@@ -150,10 +160,21 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
         await runner.StartAsync(CancellationToken.None);
         await Task.Delay(TimeSpan.FromSeconds(1));
 
-        meters.Poll();
+        double? roster = null;
+        double? overdue = null;
 
-        var roster = meters.Gauge(BackgroundJobMetrics.Roster, nameof(PausedJob));
-        var overdue = meters.Gauge(BackgroundJobMetrics.Overdue, nameof(PausedJob));
+        for (var reading = 0; reading < 1000 && roster != 0d; reading++)
+        {
+            if (reading > 0)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(10));
+            }
+
+            meters.Poll();
+
+            roster = meters.Gauge(BackgroundJobMetrics.Roster, nameof(PausedJob));
+            overdue = meters.Gauge(BackgroundJobMetrics.Overdue, nameof(PausedJob));
+        }
 
         await runner.StopAsync(CancellationToken.None);
 
