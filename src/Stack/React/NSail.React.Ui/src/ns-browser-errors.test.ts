@@ -177,6 +177,19 @@ describe("ns.js's boot failure", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it("says the runtime's startup assert on a WebAssembly feature, and the reporter still posts it with its type and frames", () => {
+    const handler = watched();
+    const frames = "    at dt (http://localhost:3000/_framework/dotnet.runtime.js:3:19348)\n"
+      + "    at Object.Nc [as configureEmscriptenStartup] (http://localhost:3000/_framework/dotnet.runtime.js:3:181345)";
+
+    rejected(Object.assign(new Error("Assert failed: This browser/engine doesn't support WASM exception handling. Please use a modern version."), {
+      stack: "Error: Assert failed: This browser/engine doesn't support WASM exception handling.\n" + frames,
+    }));
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "Error", stack: frames }]);
+  });
+
   it("answers a handler that arrives after the failure at once", () => {
     rejected(compileError());
 
@@ -188,6 +201,7 @@ describe("ns.js's boot failure", () => {
 
     rejected(Object.assign(new TypeError("x"), { stack: "TypeError: x\n" + runtime }));
     rejected("a plain string");
+    rejected(new Error("Assert failed: Invalid state"));
 
     expect(handler).not.toHaveBeenCalled();
   });

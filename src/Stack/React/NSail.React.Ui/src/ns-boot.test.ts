@@ -19,6 +19,7 @@ const splash = readFileSync(resolve(stack, "Components/NSail.Components.Mud/NsSp
 // The host's inline script, with the culture Razor writes into it.
 const boot = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)![1].replace(/'@[^']*'/, "'es-AR'");
 const refusal = splash.slice(splash.indexOf("window.nsapp.onBootRefused("), splash.indexOf("window.nsapp.onAppReady("));
+const failure = splash.slice(splash.indexOf("window.nsapp.onBootFailed("), splash.lastIndexOf("</script>"));
 
 const notice = "Este navegador no puede abrir la aplicación. Actualizalo o abrila en otro navegador más nuevo.";
 const realWasm = WebAssembly;
@@ -69,6 +70,7 @@ function rows() {
     track: document.querySelector<HTMLElement>(".ns-splash-track")!,
     loading: document.getElementById("ns-splash-loading")!,
     refused: document.getElementById("ns-splash-refused")!,
+    failed: document.getElementById("ns-splash-failed")!,
   };
 }
 
@@ -88,6 +90,7 @@ beforeEach(() => {
       <div class="ns-splash-track"></div>
       <div id="ns-splash-loading">Cargando</div>
       <div id="ns-splash-refused" role="alert" data-notice="${notice}" hidden></div>
+      <div id="ns-splash-failed" role="alert" hidden><button type="button">Recargar</button></div>
     </div></div>`;
 });
 
@@ -178,6 +181,37 @@ describe("NsApp's boot", () => {
       expect(name.style.display).toBe("");
     },
   );
+
+  // The runtime runs its loader's probes again when it starts, while it compiles
+  // dotnet.native.wasm and downloads the assemblies: a browser can answer canBoot yes and the
+  // runtime no, and its start then rejects with the startup assert.
+  it("on a browser that passes canBoot and fails the runtime's startup assert shows the failure line and «Recargar» in place of the bar and «Cargando»", () => {
+    run(nsJs);
+    run(refusal);
+    run(failure);
+    run(boot);
+
+    const event = new Event("unhandledrejection");
+
+    Object.assign(event, {
+      reason: Object.assign(new Error("Assert failed: This browser/engine doesn't support WASM SIMD. Please use a modern version."), {
+        stack: "Error: Assert failed\n    at dt (http://localhost:3000/_framework/dotnet.runtime.js:3:19348)",
+      }),
+    });
+    window.dispatchEvent(event);
+    vi.advanceTimersByTime(60_000);
+
+    const { mark, name, track, loading, refused, failed } = rows();
+
+    expect(start).toHaveBeenCalledOnce();
+    expect(posted).toHaveLength(1);
+    expect(track.style.display).toBe("none");
+    expect(loading.style.display).toBe("none");
+    expect(failed.hidden).toBe(false);
+    expect(refused.hidden).toBe(true);
+    expect(mark.style.display).toBe("");
+    expect(name.style.display).toBe("");
+  });
 
   it("throws nothing and starts nothing where ns.js never defined nsapp", () => {
     expect(() => run(boot)).not.toThrow();
