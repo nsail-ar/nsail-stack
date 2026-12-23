@@ -834,12 +834,14 @@
         return typable(cell) ?? typable(row);
     }
 
+    // A row's tick (NsTable's selection cell, drawn first on every row, the open one included)
+    // is an input nobody types into: a scan sent there lands nowhere.
     function typable(scope) {
         if (!scope)
             return null;
 
         for (const candidate of scope.querySelectorAll(TYPABLE)) {
-            if (candidate.offsetParent !== null)
+            if (candidate.offsetParent !== null && !candidate.closest(".ns-select"))
                 return candidate;
         }
 
