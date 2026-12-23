@@ -2196,10 +2196,10 @@
     // while the Breakpoint rungs (which measure the container, not the row) still show every
     // column. This sheds columns until the row fits: the widest Breakpoint first, rightmost
     // among equals, marking the header and every cell of the column data-ns-shed (ns-mud.css).
-    // A column with no Breakpoint, the action column and the Whole column are never candidates,
-    // and a table with no Whole cell, one drawn stacked as cards, or with a row open for editing
-    // (which frees every column) is left exactly as drawn. A column whose cells are Whole never
-    // sheds, whatever Breakpoint it also declares.
+    // A Whole column with a Breakpoint is a candidate only after every other one, so a table
+    // that fits without it keeps it. A column with no Breakpoint and the action column are never
+    // candidates, and a table with no Whole cell, one drawn stacked as cards, or with a row open
+    // for editing (which frees every column) is left exactly as drawn.
     var shedRungs = ["sm", "md", "lg", "xl"];
     var shedWatched = new WeakSet();
     var shedQueued = false;
@@ -2245,11 +2245,11 @@
         var candidates = [];
         Array.prototype.forEach.call(head.children, function (cell, index) {
             var rung = shedRung(cell);
-            if (rung >= 0 && !whole[index] && getComputedStyle(cell).display !== "none")
-                candidates.push({ index: index, rung: rung });
+            if (rung >= 0 && getComputedStyle(cell).display !== "none")
+                candidates.push({ index: index, rung: rung, whole: whole[index] ? 1 : 0 });
         });
         candidates.sort(function (a, b) {
-            return b.rung - a.rung || b.index - a.index;
+            return a.whole - b.whole || b.rung - a.rung || b.index - a.index;
         });
         for (var i = 0; i < candidates.length && scroller.scrollWidth > scroller.clientWidth; i++)
             shedMark(table, columns, candidates[i].index, true);
