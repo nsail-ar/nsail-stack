@@ -105,7 +105,9 @@
     // Whether this browser can start the WebAssembly runtime: the runtime's startup asserts
     // WebAssembly SIMD and the final (exnref) exception handling, and these are the two probes its
     // own loader (_framework/dotnet.js) answers them with, byte for byte. A browser either one
-    // fails would die on that assert, so it is never handed the runtime.
+    // fails would die on that assert, so it is never handed the runtime. The runtime asks them
+    // again as it starts, while it compiles dotnet.native.wasm, and a browser can answer no then:
+    // that start dies on the assert, which isBootFailure counts as the boot failing.
     function canBoot() {
         try {
             const simd = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
@@ -139,8 +141,8 @@
 
     // Blazor starts the WebAssembly runtime without awaiting it, so a boot that fails reaches the
     // page only as an unhandled rejection. Before the app answers, one that is a WebAssembly error,
-    // the loader's failed download of a framework file, or Blazor's own failed start is the boot
-    // failing. The rejection is only observed, never handled: the reporter above still sends it.
+    // the loader's failed download of a framework file, the runtime's startup assert on a
+    // WebAssembly feature, or Blazor's own failed start is the boot failing. The rejection is only observed, never handled: the reporter above still sends it.
     // Its message is read here to recognise it and never leaves the page.
     let bootFailed = false;
 
@@ -151,7 +153,8 @@
 
         var message = reason && typeof reason.message === "string" ? reason.message : "";
 
-        return /\/_framework\//.test(message) || /^Failed to start platform\./.test(message);
+        return /\/_framework\//.test(message) || /^Failed to start platform\./.test(message)
+            || /^Assert failed: This browser\/engine doesn't support WASM /.test(message);
     }
 
     window.addEventListener("unhandledrejection", function (e) {
