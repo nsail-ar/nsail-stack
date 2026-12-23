@@ -395,11 +395,10 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   features its startup asserts (WebAssembly SIMD, final exception handling); otherwise it calls
   `nsapp.refuseBoot()`, and the splash keeps its mark and name and shows `Common.BrowserUnsupported`
   in place of the bar and «Cargando» (`#ns-splash-refused`, drawn hidden, so the block keeps four
-  rows). A boot that would die on the assert leaves the person on
-  «Cargando» forever and posts a `Browser error` nobody can act on. The runtime runs those probes
-  again as it starts, while it compiles `dotnet.native.wasm`, so a browser can pass the gate and
-  still fail the assert: `ns.js` counts that assert as the boot failing, and the splash shows its
-  failure line and «Recargar».
+  rows): handed the runtime, it would die on the assert and be told only that the boot failed,
+  never why. The runtime runs those probes again as it starts, while it compiles
+  `dotnet.native.wasm`, so a browser can pass the gate and still fail the assert: `ns.js` counts
+  that assert as the boot failing, and the splash shows its failure line and «Recargar».
   The first-frame `<picture>`/`<img>` and the inlined `<svg>` are all `display:block`, so no baseline
   band sits under the mark and the swap moves nothing; the `<img>` fills the square with
   `object-fit:contain`, since an SVG with only a `viewBox` has no size of its own.

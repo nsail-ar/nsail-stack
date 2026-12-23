@@ -142,8 +142,9 @@
     // Blazor starts the WebAssembly runtime without awaiting it, so a boot that fails reaches the
     // page only as an unhandled rejection. Before the app answers, one that is a WebAssembly error,
     // the loader's failed download of a framework file, the runtime's startup assert on a
-    // WebAssembly feature, or Blazor's own failed start is the boot failing. The rejection is only observed, never handled: the reporter above still sends it.
-    // Its message is read here to recognise it and never leaves the page.
+    // WebAssembly feature, or Blazor's own failed start is the boot failing. The rejection is
+    // only observed, never handled: the reporter above still sends it. Its message is read here
+    // to recognise it and never leaves the page.
     let bootFailed = false;
 
     function isBootFailure(reason) {
