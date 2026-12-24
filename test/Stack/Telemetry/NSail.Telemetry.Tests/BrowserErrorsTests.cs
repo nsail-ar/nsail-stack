@@ -52,10 +52,16 @@ public sealed class BrowserErrorsTests
         Assert.DoesNotContain("secret-token", stack, StringComparison.Ordinal);
     }
 
+    const string Evaluated = "    at eval (eval at evaluate (:370:30), <anonymous>:4:50)\n    at UtilityScript.evaluate (<anonymous>:372:16)";
+
+    const string Wrapped = "    at ServiceWorkerContainer.<anonymous> (<anonymous>:573:453)\n    at ServiceWorkerContainer.register (<anonymous>:364:195)\n    at https://app.test/iam/sign-in:65:45";
+
     [Theory]
-    [InlineData(BrowserErrorSource.Window)]
-    [InlineData(BrowserErrorSource.Promise)]
-    public async Task A_page_error_whose_frames_name_no_script_url_leaves_no_record(BrowserErrorSource source)
+    [InlineData(BrowserErrorSource.Window, Evaluated)]
+    [InlineData(BrowserErrorSource.Promise, Evaluated)]
+    [InlineData(BrowserErrorSource.Window, Wrapped)]
+    [InlineData(BrowserErrorSource.Promise, Wrapped)]
+    public async Task A_page_error_whose_first_frame_names_no_script_url_leaves_no_record(BrowserErrorSource source, string stack)
     {
         var records = new Recorder();
 
@@ -71,7 +77,7 @@ public sealed class BrowserErrorsTests
                     Source = source,
                     Category = "Script",
                     Type = "RangeError",
-                    Stack = "    at eval (eval at evaluate (:370:30), <anonymous>:4:50)\n    at UtilityScript.evaluate (<anonymous>:372:16)",
+                    Stack = stack,
                 },
             ],
         });
@@ -81,6 +87,7 @@ public sealed class BrowserErrorsTests
 
     [Theory]
     [InlineData(BrowserErrorSource.Window, "    at load (https://app.test/_content/x.js:1:2)")]
+    [InlineData(BrowserErrorSource.Window, "    at https://app.test/iam/sign-in:65:45")]
     [InlineData(BrowserErrorSource.Window, "    at eval (eval at start (https://app.test/_framework/blazor.web.js:1:2), <anonymous>:1:5)")]
     [InlineData(BrowserErrorSource.Promise, "load@https://cdn.vendor.test/lib.js:3:4")]
     [InlineData(BrowserErrorSource.Promise, "")]
