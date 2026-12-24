@@ -122,7 +122,27 @@ public static class Shell
             psi.FileName = "setsid";
         }
 
+        psi.FileName = OnPath(psi.FileName);
         return await Execute(psi, stdin, timeout, log, ct, lowPriority, seat ? runAs : null, scoped, tailChars, keep, stdoutOnly);
+    }
+
+    // A bare name's full path on the PATH. .NET looks for a bare name in the process's current directory
+    // first, and that lookup throws once the directory is removed under a running harness. A name on no
+    // PATH entry stays bare and fails to start like any missing program.
+    static string OnPath(string file)
+    {
+        if (OperatingSystem.IsWindows() || file.Contains('/')) return file;
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!Path.IsPathRooted(dir)) continue;
+            var candidate = Path.Combine(dir, file);
+            if (File.Exists(candidate) && (File.GetUnixFileMode(candidate) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
+            {
+                return candidate;
+            }
+        }
+        return file;
     }
 
     // Removes a folder through the account that wrote in it, when there is one: a folder the account made for
@@ -450,7 +470,7 @@ public static class Shell
             try
             {
                 using var drain = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                using var kill = Process.Start(new ProcessStartInfo("sudo", ["-n", "-u", runAs, "pkill", "-KILL", "-s", sid.ToString(System.Globalization.CultureInfo.InvariantCulture)]) { UseShellExecute = false });
+                using var kill = Process.Start(new ProcessStartInfo(OnPath("sudo"), ["-n", "-u", runAs, "pkill", "-KILL", "-s", sid.ToString(System.Globalization.CultureInfo.InvariantCulture)]) { UseShellExecute = false });
                 if (kill is not null)
                 {
                     await kill.WaitForExitAsync(drain.Token);
