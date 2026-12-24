@@ -27,6 +27,10 @@ const driver = "TypeError: Cannot read properties of null\n"
 const extension = "TypeError: x is undefined\n"
   + "    at run (chrome-extension://abcdef/content.js:10:5)\n"
   + "    at moz-extension://1234/inject.js:2:1";
+const wrapped = "Error\n"
+  + "    at ServiceWorkerContainer.<anonymous> (<anonymous>:573:453)\n"
+  + "    at ServiceWorkerContainer.register (<anonymous>:364:195)\n"
+  + "    at http://localhost:3000/iam/sign-in:65:45";
 const own = "TypeError: the typed text, never sent\n"
   + "    at render (http://localhost:3000/_content/app.js?v=7#top:12:9)\n"
   + "    at chrome-extension://abcdef/content.js:10:5";
@@ -87,10 +91,12 @@ afterEach(() => {
 });
 
 describe("ns.js's error reporter", () => {
-  it("posts nothing for an error whose every frame is a driver's or an extension's", () => {
+  it("posts nothing for an error whose first frame is a driver's or an extension's", () => {
     thrown(driver);
     thrown(extension);
     rejected(Object.assign(new Error("x"), { stack: driver }));
+    thrown(wrapped, "Error");
+    rejected(Object.assign(new Error("x"), { stack: wrapped }));
 
     expect(sent()).toEqual([]);
   });
@@ -98,6 +104,7 @@ describe("ns.js's error reporter", () => {
   it("spends none of the page's allowance on a foreign error", () => {
     for (let i = 0; i < 30; i++) {
       thrown(driver);
+      thrown(wrapped, "Error");
     }
 
     for (let i = 0; i < 25; i++) {
@@ -107,7 +114,7 @@ describe("ns.js's error reporter", () => {
     const posted = sent();
 
     expect(posted).toHaveLength(20);
-    expect(posted.every((error) => error.stack.includes("http://localhost:3000/"))).toBe(true);
+    expect(posted.every((error) => error.stack.includes("http://localhost:3000/_content/app.js"))).toBe(true);
   });
 
   it("posts an error with one frame of the page's own, type and frames without query or message", () => {

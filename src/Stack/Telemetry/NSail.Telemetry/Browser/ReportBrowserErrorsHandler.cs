@@ -83,7 +83,8 @@ public sealed partial class ReportBrowserErrorsHandler : IHandler<ReportBrowserE
     // no script URL either. An error with no frames at all says nothing of where it came from.
     static bool Injected(BrowserErrorModel error)
     {
-        if (error.Source is not (BrowserErrorSource.Window or BrowserErrorSource.Promise) || string.IsNullOrWhiteSpace(error.Stack))
+        if (error.Source is not (BrowserErrorSource.Window or BrowserErrorSource.Promise)
+            || string.IsNullOrWhiteSpace(error.Stack))
         {
             return false;
         }
