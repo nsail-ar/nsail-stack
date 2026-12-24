@@ -211,6 +211,8 @@
             }
         </text>;
 
+    RenderFragment heldPager = @<MudTablePager />;
+
     @* Null is what keeps the tfoot off a table that declared no footer row: the vendor renders
        the element from the mere presence of this fragment. *@
     RenderFragment? footerContent = FooterRow is null ? null : footerCells;
@@ -372,6 +374,9 @@ else
 {
     <MudTable T="TRow"
               Items="HeldRows"
+              @ref="_heldTable"
+              RowsPerPage="HeldPageSize"
+              PagerContent="@(PagesHeld ? heldPager : null)"
               Class="@GetClasses()"
               Style="@GetBoundStyle()"
               RowClassFunc="@((row, _) => GetRowClasses(row))"
@@ -435,6 +440,7 @@ else
     const int ScrollPageSize = 25;
 
     MudTable<TRow>? _table;
+    MudTable<TRow>? _heldTable;
     readonly TableColumns _columns = new();
     TRow? _editing;
     bool _editingIsNew;
@@ -592,12 +598,12 @@ else
     // grid is a field of (ns.js, the Enter policy). A grid offering no way into a row is read,
     // not filled in, so its Enter is the document's.
     //
-    // ns-table-pages says this grid drew a PAGER, which is the one branch whose rows are safe to
-    // hand to the surface's own scroll once they stack as cards (ns-mud.css): the branch under it
-    // reads the container's own scroll to fetch the next page, and there is no third answer a
-    // class could be read as. Said in C# because only this component knows which branch rendered
-    // — whether the grid STACKED is a query's call (the window's or the container's), which is
-    // why the CSS rule needs both.
+    // ns-table-pages says this grid drew a PAGER — a query's Page mode, or a held list long enough
+    // to page — which is the kind whose rows are safe to hand to the surface's own scroll once
+    // they stack as cards (ns-mud.css): Scroll mode reads the container's own scroll to fetch the
+    // next page, and a held list never starts that listener. Said in C# because only this
+    // component knows which branch rendered — whether the grid STACKED is a query's call (the
+    // window's or the container's), which is why the CSS rule needs both.
     //
     // ns-table-compact says this grid opted into the compact phone form: in a container under
     // the tablet's width the stacked card becomes one line per row (ns-mud.css, the compact block).
@@ -607,7 +613,7 @@ else
             .Add("flex-grow-1", Grow)
             .Add("ns-cells", Editable)
             .Add("ns-table-editing", _editing is not null)
-            .Add("ns-table-pages", OnQuery.HasDelegate && !Scrolls)
+            .Add("ns-table-pages", (OnQuery.HasDelegate && !Scrolls) || PagesHeld)
             .Add("ns-table-compact", Compact)
             .Add("ns-table-bounded", Bounded)
             .Add(_instance)
@@ -717,7 +723,7 @@ else
     [Parameter, EditorRequired]
     public DataPage<TRow> Rows { get; set; } = DataPage<TRow>.Empty();
 
-    /// <summary>Server-side paging callback. Fires once on init and on every page/size change; without it the pager is hidden.</summary>
+    /// <summary>Server-side paging callback. Fires once on init and on every page/size change; without it the rows in hand page client-side above 50, unless a RowEditor holds them.</summary>
     [Parameter]
     public EventCallback<QueryEventArgs> OnQuery { get; set; }
 
@@ -893,7 +899,8 @@ else
     // Auto asks the device, not the size: the request carries it, and a WebAssembly client the
     // prerender's hand-off never reached reads the same facts off the browser synchronously, so
     // it is in hand on the first render and no window has to be measured for it. A phone therefore
-    // never renders a pager at all, and a narrow desktop window still pages — the infinite
+    // never renders a server-paged pager (a held list above 50 rows still does: Mode does not
+    // reach it), and a narrow desktop window still pages — the infinite
     // scroll is a touch gesture, not a consequence of narrow columns.
     bool Scrolls
     {
@@ -1627,6 +1634,13 @@ else
         }
     }
 
+    // A list a person reads whole never grows a pager; a longer one is drawn a page at a time.
+    // Never a table typed into: a row being edited must not move to another page under the person
+    // editing it. Selection, export and ordering keep reading HeldRows, so only the drawing pages.
+    const int HeldPageSize = 50;
+
+    bool PagesHeld => !OnQuery.HasDelegate && RowEditor is null && Rows.Items.Count > HeldPageSize;
+
     IReadOnlyList<TRow>? _sorted;
     IReadOnlyList<TRow>? _sortedFrom;
     int _sortedCount;
@@ -1650,6 +1664,7 @@ else
     // dispatcher, and the redraw belongs to the batch it is in.
     void OnOrderChanged()
     {
+        _heldTable?.NavigateTo(0);
         StateHasChanged();
     }
 

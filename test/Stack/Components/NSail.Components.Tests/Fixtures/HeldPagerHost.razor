@@ -1,0 +1,45 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using MudBlazor
+@using NSail.Components
+@using NSail.Paging
+
+@* A list held in hand, Count rows long, each numbered by its own Count and named so that the
+   name's order is the reverse of the arrival order. Editable swaps the plain row for a row editor. *@
+
+<MudPopoverProvider />
+
+<NsTable TRow="ExportRowModel" Rows="_rows" RowEditor="@(Editable ? Editor : null)">
+    <HeaderContent>
+        <NsTh For="() => context.Count" />
+        <NsTh For="() => context.Name" Sortable />
+    </HeaderContent>
+    <RowTemplate Context="row">
+        <NsTd For="() => row.Count">@row.Count</NsTd>
+        <NsTd For="() => row.Name">@row.Name</NsTd>
+    </RowTemplate>
+</NsTable>
+
+@code {
+
+    DataPage<ExportRowModel> _rows = DataPage<ExportRowModel>.Empty();
+
+    [Parameter]
+    public int Total { get; set; }
+
+    [Parameter]
+    public bool Editable { get; set; }
+
+    RenderFragment<ExportRowModel> Editor => row => @<td colspan="2">@row.Name</td>;
+
+    protected override void OnParametersSet()
+    {
+        if (_rows.Items.Count != Total)
+        {
+            _rows = DataPage<ExportRowModel>.From([.. Enumerable.Range(0, Total).Select(i => new ExportRowModel { Count = i, Name = "n" + (9000 - i) })]);
+        }
+    }
+}
