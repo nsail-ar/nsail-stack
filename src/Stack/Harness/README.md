@@ -484,7 +484,7 @@ the files it leaves.
   - `Variables` for every lane, and a worker's own: literal, or `${vars:NAME}`, `${env:NAME}`, `${file:PATH}`.
   - What a process the harness starts sees: the machine's own names (PATH, home, temp, locale, the docker daemon a rootless install names in `DOCKER_HOST`; `Shell.Inherited`) plus
     the lane's `Variables` (a proxy or CA name — `HTTPS_PROXY`, `SSL_CERT_FILE` — is declared there too) and the node
-    Playwright drives through (`PLAYWRIGHT_NODEJS_PATH`, under the browser check below) — never the harness's credentials. A Gate (PR or main) or Release step, which runs a PR's or a branch's
+    Playwright drives through (`PLAYWRIGHT_NODEJS_PATH`, under the browser check below) — never the harness's credentials. Off Windows the program is found on the harness's PATH, never in its process's current directory (a directory removed under a running service fails every start .NET would make by a bare name); a name on no PATH entry is left bare and fails to start like any missing program. A Gate (PR or main) or Release step, which runs a PR's or a branch's
     code, gets `GH_TOKEN` only where its `Variables` list it; any other lane step keeps it. With `RunCodeAs` set (a Linux
     account), that step — its `Command` or the builder's own `dotnet` — starts as the account through `sudo -n -H -u`,
     so the code reads neither the harness user's files nor the harness process's environment; it needs what `RunAs` below
