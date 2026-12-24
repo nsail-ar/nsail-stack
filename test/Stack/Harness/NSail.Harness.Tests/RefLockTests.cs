@@ -35,6 +35,146 @@ public class RefLockTests
 
     static readonly LockHolder Mine = new("box", "job1", "Dev", DateTimeOffset.UtcNow, "aaaa");
 
+    // GitHub as one lock ref: its tags, a REST write taken as GitHub takes it (unconditional), and
+    // `updateRefs`, refused with a GraphQL error when its beforeOid is not where the ref points. Tag shas
+    // are this model's own: RefLock keeps a tag's holder for the process.
+    sealed class Refs
+    {
+        readonly string _prefix = Guid.NewGuid().ToString("N")[..8];
+        readonly Dictionary<string, LockHolder> _tags = [];
+        int _written;
+
+        public string? At { get; set; }
+
+        // Runs once, after the first read of the lock's ref has been answered.
+        public Action<Refs>? AfterRead { get; set; }
+
+        public List<JsonElement> Updates { get; } = [];
+
+        public string Tag(LockHolder holder)
+        {
+            var sha = $"{_prefix}{++_written}";
+            _tags[sha] = holder;
+            return sha;
+        }
+
+        public LockHolder HolderAt(string sha)
+        {
+            return _tags[sha];
+        }
+
+        public (HttpStatusCode, string) Answer(HttpRequestMessage r)
+        {
+            var path = r.RequestUri!.AbsolutePath;
+            var body = r.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+            if (r.Method == HttpMethod.Get && path.Contains("/git/ref/heads/")) return (HttpStatusCode.OK, """{"object":{"sha":"abc"}}""");
+            if (r.Method == HttpMethod.Get && path.Contains("/git/ref/locks/"))
+            {
+                var answer = At is null ? (HttpStatusCode.NotFound, """{"message":"Not Found"}""") : (HttpStatusCode.OK, JsonSerializer.Serialize(new { @object = new { sha = At, type = "tag" } }));
+                var then = AfterRead;
+                AfterRead = null;
+                then?.Invoke(this);
+                return answer;
+            }
+            if (r.Method == HttpMethod.Get && path.Contains("/git/tags/")) return (HttpStatusCode.OK, RefLockTests.Tag(_tags[path.Split('/')[^1]]));
+            if (r.Method == HttpMethod.Get && path == "/repos/o/r") return (HttpStatusCode.OK, """{"node_id":"R_1"}""");
+            if (r.Method == HttpMethod.Post && path.EndsWith("/git/tags"))
+            {
+                var holder = RefLock.Parse(JsonDocument.Parse(body!).RootElement.GetProperty("message").GetString());
+                return (HttpStatusCode.Created, JsonSerializer.Serialize(new { sha = Tag(holder) }));
+            }
+            if (r.Method == HttpMethod.Patch && path.Contains("/git/refs/locks/"))
+            {
+                At = JsonDocument.Parse(body!).RootElement.GetProperty("sha").GetString();
+                return (HttpStatusCode.OK, "{}");
+            }
+            if (r.Method == HttpMethod.Delete && path.Contains("/git/refs/locks/"))
+            {
+                At = null;
+                return (HttpStatusCode.NoContent, "");
+            }
+            if (r.Method == HttpMethod.Post && path == "/graphql")
+            {
+                var update = JsonDocument.Parse(body!).RootElement.GetProperty("variables").GetProperty("u")[0].Clone();
+                Updates.Add(update);
+                if (update.GetProperty("beforeOid").GetString() != At) return (HttpStatusCode.OK, """{"data":{"updateRefs":null},"errors":[{"type":"UNPROCESSABLE","message":"reference moved"}]}""");
+                var after = update.GetProperty("afterOid").GetString();
+                At = after == new string('0', 40) ? null : after;
+                return (HttpStatusCode.OK, """{"data":{"updateRefs":{"clientMutationId":null}}}""");
+            }
+            throw new InvalidOperationException($"no answer for {r.Method} {path}");
+        }
+    }
+
+    static readonly LockHolder Other = new("far", "job9", "Dev", DateTimeOffset.UtcNow, "zzzz");
+
+    // job1 reads its own lock; before its write, another harness sweeps it and takes the story.
+    static Refs TakenAfterTheRead()
+    {
+        var refs = new Refs();
+        refs.At = refs.Tag(Mine);
+        refs.AfterRead = r => r.At = r.Tag(Other);
+        return refs;
+    }
+
+    [Fact]
+    public async Task RenewOfALockThatChangedHandsAfterItsReadWritesNothing()
+    {
+        var refs = TakenAfterTheRead();
+
+        Assert.False(await Lock(new Fake(refs.Answer)).Renew(7, Mine));
+
+        Assert.Equal(Other, refs.HolderAt(refs.At!));
+    }
+
+    [Fact]
+    public async Task ReleaseOfALockThatChangedHandsAfterItsReadDeletesNothing()
+    {
+        var refs = TakenAfterTheRead();
+
+        Assert.False(await Lock(new Fake(refs.Answer)).Release(7, Mine));
+
+        Assert.Equal(Other, refs.HolderAt(refs.At!));
+    }
+
+    [Fact]
+    public async Task ReleaseOfACutLockThatChangedHandsAfterItsReadDeletesNothing()
+    {
+        var refs = TakenAfterTheRead();
+        var fake = new Fake(refs.Answer);
+
+        Assert.False(await Lock(fake).Release("release-acme", Mine));
+
+        Assert.Equal(Other, refs.HolderAt(refs.At!));
+        Assert.Contains(fake.Calls, c => c == "GET /repos/o/r/git/ref/locks/app-release-acme");
+    }
+
+    [Fact]
+    public async Task RenewOfACutLockThatChangedHandsAfterItsReadWritesNothing()
+    {
+        var refs = TakenAfterTheRead();
+
+        Assert.False(await Lock(new Fake(refs.Answer)).Renew("release-acme", Mine));
+
+        Assert.Equal(Other, refs.HolderAt(refs.At!));
+    }
+
+    // A refusal that is no move of the lock is no answer about who holds it: it is thrown, so a renewal
+    // leaves the job running and the next beat renews it.
+    [Fact]
+    public async Task AnUpdateRefusedWhileTheLockStaysWhereItWasReadIsThrown()
+    {
+        var refs = new Refs();
+        refs.At = refs.Tag(Mine);
+        var fake = new Fake(r => r.RequestUri!.AbsolutePath == "/graphql"
+            ? (HttpStatusCode.OK, """{"data":{"updateRefs":null},"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}""")
+            : refs.Answer(r));
+
+        await Assert.ThrowsAsync<GitHubException>(() => Lock(fake).Renew(7, Mine));
+
+        Assert.Equal(Mine, refs.HolderAt(refs.At!));
+    }
+
     [Fact]
     public async Task ReleaseLeavesALockAnotherHolderTook()
     {
@@ -42,41 +182,46 @@ public class RefLockTests
         var fake = new Fake(r => r.Method == HttpMethod.Delete ? (HttpStatusCode.NoContent, "") :
             r.RequestUri!.AbsolutePath.Contains("/git/ref/") ? (HttpStatusCode.OK, """{"object":{"sha":"t1","type":"tag"}}""") : (HttpStatusCode.OK, Tag(other)));
 
-        await Lock(fake).Release(7, Mine);
+        Assert.False(await Lock(fake).Release(7, Mine));
 
-        Assert.DoesNotContain(fake.Calls, c => c.StartsWith("DELETE"));
+        Assert.DoesNotContain(fake.Calls, c => !c.StartsWith("GET", StringComparison.Ordinal));
     }
 
     [Fact]
     public async Task ReleaseDeletesTheCallersOwnLock()
     {
-        var fake = new Fake(r => r.Method == HttpMethod.Delete ? (HttpStatusCode.NoContent, "") :
-            r.RequestUri!.AbsolutePath.Contains("/git/ref/") ? (HttpStatusCode.OK, """{"object":{"sha":"t2","type":"tag"}}""") : (HttpStatusCode.OK, Tag(Mine)));
+        var refs = new Refs();
+        var read = refs.At = refs.Tag(Mine);
 
-        await Lock(fake).Release(7, Mine);
+        Assert.True(await Lock(new Fake(refs.Answer)).Release(7, Mine));
 
-        Assert.Contains(fake.Calls, c => c.StartsWith("DELETE") && c.Contains("locks/app-7"));
+        Assert.Null(refs.At);
+        var update = Assert.Single(refs.Updates);
+        Assert.Equal("refs/locks/app-7", update.GetProperty("name").GetString());
+        Assert.Equal(read, update.GetProperty("beforeOid").GetString());
     }
 
     [Fact]
     public async Task ReleaseWhoseHolderReadIsRefusedOnceStillDeletesTheLock()
     {
+        var refs = new Refs();
+        refs.At = refs.Tag(Mine);
         var refused = false;
         var fake = new Fake(r =>
         {
-            if (r.Method == HttpMethod.Delete) return (HttpStatusCode.NoContent, "");
             if (!refused && r.RequestUri!.AbsolutePath.Contains("/git/ref/"))
             {
                 refused = true;
                 return (HttpStatusCode.Unauthorized, """{"message":"Bad credentials","status":"401"}""");
             }
-            return r.RequestUri!.AbsolutePath.Contains("/git/ref/") ? (HttpStatusCode.OK, """{"object":{"sha":"t5","type":"tag"}}""") : (HttpStatusCode.OK, Tag(Mine));
+            return refs.Answer(r);
         });
 
         Assert.True(await Lock(fake).Release(7, Mine));
 
         Assert.Equal(2, fake.Calls.Count(c => c.StartsWith("GET") && c.Contains("/git/ref/locks/app-7")));
-        Assert.Single(fake.Calls, c => c.StartsWith("DELETE") && c.Contains("locks/app-7"));
+        Assert.Single(refs.Updates);
+        Assert.Null(refs.At);
     }
 
     [Fact]
@@ -115,28 +260,18 @@ public class RefLockTests
     public async Task RenewMovesTheCallersLockToANewTagShownAliveNow()
     {
         var now = DateTimeOffset.UtcNow;
-        var taken = Mine with { At = now.AddHours(-6) };
-        var bodies = new List<string>();
-        var fake = new Fake(r =>
-        {
-            if (r.Content is not null) bodies.Add(r.Content.ReadAsStringAsync().GetAwaiter().GetResult());
-            var path = r.RequestUri!.AbsolutePath;
-            if (r.Method == HttpMethod.Patch) return (HttpStatusCode.OK, "{}");
-            if (r.Method == HttpMethod.Post) return (HttpStatusCode.Created, """{"sha":"t21"}""");
-            if (path.Contains("/git/ref/heads/")) return (HttpStatusCode.OK, """{"object":{"sha":"abc"}}""");
-            if (path.Contains("/git/ref/")) return (HttpStatusCode.OK, """{"object":{"sha":"t20","type":"tag"}}""");
-            return (HttpStatusCode.OK, Tag(taken));
-        });
+        var refs = new Refs();
+        var read = refs.At = refs.Tag(Mine with { At = now.AddHours(-6) });
+        var fake = new Fake(refs.Answer);
 
         Assert.True(await Lock(fake).Renew(7, Mine with { At = now }));
 
-        Assert.Single(fake.Calls, c => c == "PATCH /repos/o/r/git/refs/locks/app-7");
+        Assert.NotEqual(read, refs.At);
+        Assert.Equal(Mine with { At = now }, refs.HolderAt(refs.At!));
         Assert.DoesNotContain(fake.Calls, c => c == "POST /repos/o/r/git/refs");
-        var tag = JsonDocument.Parse(bodies[0]).RootElement;
-        Assert.Equal(Mine with { At = now }, RefLock.Parse(tag.GetProperty("message").GetString()));
-        var moved = JsonDocument.Parse(bodies[1]).RootElement;
-        Assert.Equal("t21", moved.GetProperty("sha").GetString());
-        Assert.True(moved.GetProperty("force").GetBoolean());
+        var update = Assert.Single(refs.Updates);
+        Assert.Equal(read, update.GetProperty("beforeOid").GetString());
+        Assert.True(update.GetProperty("force").GetBoolean());
     }
 
     [Fact]

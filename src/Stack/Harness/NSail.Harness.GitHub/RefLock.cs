@@ -11,7 +11,9 @@ namespace NSail.Harness.GitHub;
 
 // One story, one job at a time, across every harness: `refs/locks/{key}-{n}` is created through the
 // API, and GitHub creates a ref atomically — the second creator gets 422 and stands down. The ref
-// points at an annotated tag whose message is the holder.
+// points at an annotated tag whose message is the holder. A renewal or a release writes only while the
+// ref still points at the tag it read (`updateRefs` with its `beforeOid`): a lock another harness swept
+// and took in between is left as that harness wrote it.
 public sealed class RefLock(GitHubClient gh, string repo, string key, string defaultBranch) : IStoryLock
 {
     string Name(int story)
@@ -68,10 +70,9 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
     {
         try
         {
-            if (await Holder(story, ct) is not { } current || !current.Is(owner)) return false;
+            if (await Read(story, ct) is not { } read || !read.Holder.Is(owner)) return false;
             var tag = await TagOf(story, owner, ct);
-            await gh.Send(HttpMethod.Patch, $"repos/{repo}/git/refs/{Name(story)}", new { sha = tag, force = true }, ct);
-            return true;
+            return await Move(story, read.Tag, tag ?? "", ct);
         }
         catch (GitHubException e) when (e.HttpStatus is HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity)
         {
@@ -81,15 +82,7 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
 
     public async Task<LockHolder?> Holder(int story, CancellationToken ct = default)
     {
-        try
-        {
-            var r = await gh.Get($"repos/{repo}/git/ref/{Name(story)}", ct);
-            return await HolderAt(r.GetProperty("object"), ct);
-        }
-        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
-        {
-            return null;
-        }
+        return (await Read(story.ToString(CultureInfo.InvariantCulture), ct))?.Holder;
     }
 
     public Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default)
@@ -97,16 +90,44 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
         return Release(story.ToString(CultureInfo.InvariantCulture), owner, ct);
     }
 
-    async Task<LockHolder?> Holder(string story, CancellationToken ct)
+    // The tag the lock points at and its holder; null when there is no lock.
+    async Task<(string Tag, LockHolder Holder)?> Read(string story, CancellationToken ct)
     {
         try
         {
             var r = await gh.Get($"repos/{repo}/git/ref/{Name(story)}", ct);
-            return await HolderAt(r.GetProperty("object"), ct);
+            var obj = r.GetProperty("object");
+            return (obj.GetProperty("sha").GetString() ?? "", await HolderAt(obj, ct));
         }
         catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
         {
             return null;
+        }
+    }
+
+    const string Gone = "0000000000000000000000000000000000000000";
+
+    const string UpdateRefs = """
+        mutation UpdateRefs($r: ID!, $u: [RefUpdate!]!) { updateRefs(input: {repositoryId: $r, refUpdates: $u}) { clientMutationId } }
+        """;
+
+    string? _repositoryId;
+
+    // The ref moved from `before` to `after` (deleted when `after` is Gone), only while it still points at
+    // `before`. False when it no longer did: GitHub refuses the update with a GraphQL error, and the ref
+    // read again shows it moved. Any other refusal leaves the ref where it was read and is thrown.
+    async Task<bool> Move(string story, string before, string after, CancellationToken ct)
+    {
+        _repositoryId ??= (await gh.Get($"repos/{repo}", ct)).GetProperty("node_id").GetString();
+        try
+        {
+            await gh.GraphQl(UpdateRefs, new { r = _repositoryId, u = new[] { new { name = $"refs/{Name(story)}", beforeOid = before, afterOid = after, force = true } } }, ct);
+            return true;
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.OK && !e.Unavailable && e.RetryAfter is null)
+        {
+            if (await Read(story, ct) is { } now && now.Tag == before) throw;
+            return false;
         }
     }
 
@@ -137,9 +158,8 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
     {
         try
         {
-            if (await Holder(story, ct) is not { } current || !current.Is(owner)) return false;
-            await gh.Send(HttpMethod.Delete, $"repos/{repo}/git/refs/{Name(story)}", ct: ct);
-            return true;
+            if (await Read(story, ct) is not { } read || !read.Holder.Is(owner)) return false;
+            return await Move(story, read.Tag, Gone, ct);
         }
         catch (GitHubException e) when (e.HttpStatus is HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity)
         {
