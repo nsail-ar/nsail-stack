@@ -4,7 +4,11 @@
 @namespace NSail.Components
 @inherits NsComponent
 
+@using System.Reflection
+@using Microsoft.Extensions.DependencyInjection
 @using NSail.Localization
+@using NSail.Messaging
+@using NSail.Messaging.Runtime
 @using NSail.Problems
 
 @inject StringManager Strings
@@ -51,13 +55,65 @@ else if (_loaded)
     [Parameter, EditorRequired]
     public RenderFragment? ChildContent { get; set; }
 
+    /// <summary>The published events that invalidate this read: each publish of one re-reads
+    /// through OnLoad, as Reload does, for as long as the region is mounted. Read once, when the
+    /// region initializes. A handler that must filter the event (only the session's own party)
+    /// subscribes itself and calls Reload instead.</summary>
+    [Parameter]
+    public IReadOnlyList<Type>? ReloadOn { get; set; }
+
+    /// <summary>Declares that no door of the running app can change what this region shows
+    /// during the visit (a legal notice), so it hears no event. The retry still re-reads.</summary>
+    [Parameter]
+    public bool ReadOnce { get; set; }
+
+    [Inject]
+    IServiceProvider Services { get; init; } = default!;
+
+    bool _disposed;
+
+    static readonly MethodInfo ListenMethod = typeof(NsLoad).GetMethod(nameof(Listen), BindingFlags.Instance | BindingFlags.NonPublic)!;
+
     protected override Task OnInitializedAsync()
     {
+        if (ReloadOn is { Count: > 0 } events)
+        {
+            if (ReadOnce)
+            {
+                throw new InvalidOperationException($"An NsLoad region declares either {nameof(ReloadOn)} or {nameof(ReadOnce)}, never both.");
+            }
+
+            // Resolved only here: a region that declares no event must render where no Mediator
+            // is registered.
+            var mediator = Services.GetRequiredService<Mediator>();
+
+            foreach (var type in events)
+            {
+                if (!typeof(IMessage).IsAssignableFrom(type))
+                {
+                    throw new ArgumentException($"{type} is not a message, so it can never be published.", nameof(ReloadOn));
+                }
+
+                Using((IDisposable)ListenMethod.MakeGenericMethod(type).Invoke(this, [mediator])!);
+            }
+        }
+
         return Load();
     }
 
+    IDisposable Listen<TMessage>(Mediator mediator)
+        where TMessage : IMessage
+    {
+        return mediator.Subscribe<TMessage>((_, _) => InvokeAsync(() =>
+        {
+            // A publish already being delivered when the region went away still reaches here.
+            return _disposed ? Task.CompletedTask : Reload();
+        }));
+    }
+
     /// <summary>Reads again — the retry's own act, and the door a screen re-reads through when
-    /// its filters moved or a saved event arrived. A screen keeps a reference to reach it.</summary>
+    /// its filters moved or an event its ReloadOn cannot express arrived. A screen keeps a
+    /// reference to reach it.</summary>
     public Task Reload()
     {
         return Load();
@@ -101,6 +157,7 @@ else if (_loaded)
     {
         if (disposing)
         {
+            _disposed = true;
             _read?.Cancel();
         }
 

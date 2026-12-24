@@ -24,7 +24,8 @@ an endpoint.
 **A UI event** keeps screens independent. The edit form publishes `ProjectSaved`; the list, the
 dashboard card and the counter in the menu subscribe. None of them knows the others exist, and
 a new surface joins by subscribing. In a page, `Subscribe` unsubscribes by itself when the
-component goes away.
+component goes away; a region that reads, `NsLoad`, names the events that re-read it in its own
+`ReloadOn` (hosts.md, *NsLoad*).
 
 **A domain event** keeps modules independent. A scheduling module publishes
 `AppointmentCompleted`; a billing module that wants to react declares an ordinary

@@ -24,9 +24,13 @@ and no `<NsLoad`.
    `NsPartial.Handoff`, never `Send`, still inside `OnLoad`: **pass the token by name**
    (`Handoff(message, cancellationToken: args.CancellationToken)`) — the second positional
    parameter is the scope.
-3. Route the screen's re-reads (a filter moved, a `*Saved` event, a deleted row) through
-   **`Reload()`** on an `@ref`. A paged list keeps its `OnQuery`, which writes the question down
-   and calls `Reload()`.
+3. Declare what invalidates the read: **`ReloadOn="[typeof(PartySaved)]"`** names the published
+   events that re-read the region, or **`ReadOnce="true"`** when no door of the running app can
+   change what it shows during the visit (a legal notice; never a session's avatar, a consent or
+   a card's figures). A handler that must filter the event (only the session's own party) keeps
+   its own `Subscribe` and calls **`Reload()`** on an `@ref`, the same door a moved filter or a
+   deleted row goes through. A paged list keeps its `OnQuery`, which writes the question down and
+   calls `Reload()`.
 4. Keep the empty states honest: nothing found renders the content's own empty state; a read that
    never happened prints no figures (`DailySalesCard`); a failure replaces the content.
 5. A card with no subject reads once on mount; a subject card guards on the subject a read has
