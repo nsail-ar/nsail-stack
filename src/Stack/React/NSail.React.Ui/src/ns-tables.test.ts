@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+// @vitest-environment happy-dom
+/// <reference types="node" />
+
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// ns.js's column shedding (fitColumns), run from its real text. happy-dom lays nothing out, so a
+// header cell is as wide as its data-width and a scroller's row is the sum of the columns it shows;
+// every layout read and every shed mark lands in `log`, in order.
+const stack = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const nsJs = readFileSync(resolve(stack, "BaseServices/NSail.BaseServices.WebApp/wwwroot/ns.js"), "utf8");
+
+type Op = { kind: "read" | "write"; table: Element | null };
+
+let log: Op[] = [];
+let frames: FrameRequestCallback[] = [];
+let resized: Map<Element, ResizeObserverCallback>;
+const restore: (() => void)[] = [];
+
+function owner(el: Element) {
+  return el.closest(".ns-table");
+}
+
+function read(el: Element) {
+  log.push({ kind: "read", table: owner(el) });
+}
+
+function patch<T extends object>(target: T, name: string, value: (this: any, ...args: any[]) => any) {
+  const original = Object.getOwnPropertyDescriptor(target, name);
+  Object.defineProperty(target, name, { configurable: true, writable: true, value });
+  restore.push(() => {
+    if (original)
+      Object.defineProperty(target, name, original);
+    else
+      delete (target as any)[name];
+  });
+}
+
+// A shed column leaves `leftover` pixels behind, so a batch sized by the widths it read can fall short.
+function table(container: number, leftover = 0) {
+  const root = document.createElement("div");
+  root.className = "ns-table";
+  root.innerHTML = `
+    <div class="mud-table-container"><table>
+      <thead><tr>
+        <th data-width="200">Código</th>
+        <th class="d-c-sm-table-cell" data-width="100">Rubro</th>
+        <th class="d-c-lg-table-cell" data-width="150">Proveedor</th>
+        <th class="d-c-md-table-cell" data-width="120">Marca</th>
+        <th class="d-c-xl-table-cell" data-width="80">Alta</th>
+        <th data-width="40"></th>
+      </tr></thead>
+      <tbody>${row()}</tbody>
+    </table></div>`;
+  const scroller = root.querySelector(".mud-table-container")!;
+  const head = root.querySelector("thead tr")!;
+  let width = container;
+
+  Object.defineProperty(scroller, "clientWidth", {
+    get() {
+      read(scroller);
+      return width;
+    },
+  });
+  Object.defineProperty(scroller, "scrollWidth", {
+    get() {
+      read(scroller);
+      const cells = Array.from(head.children);
+      const shown = cells.filter((cell) => !cell.hasAttribute("data-ns-shed"));
+      const row = shown.reduce((sum, cell) => sum + Number(cell.getAttribute("data-width")), 0) + leftover * (cells.length - shown.length);
+      return Math.max(row, width);
+    },
+  });
+
+  return { root, scroller, resize: (to: number) => (width = to) };
+}
+
+function row() {
+  return `<tr>
+    <td class="ns-col-whole">ARM-TEST-01</td>
+    <td class="d-c-sm-table-cell">Tornillos</td>
+    <td class="d-c-lg-table-cell">Acme</td>
+    <td class="d-c-md-table-cell">Bulonera</td>
+    <td class="d-c-xl-table-cell">2026</td>
+    <td><button>Editar</button></td>
+  </tr>`;
+}
+
+function rowElement() {
+  const body = document.createElement("tbody");
+  body.innerHTML = row();
+  return body.firstElementChild!;
+}
+
+function shed(root: Element) {
+  return Array.from(root.querySelectorAll("thead th"))
+    .map((cell, index) => (cell.hasAttribute("data-ns-shed") ? index : -1))
+    .filter((index) => index >= 0);
+}
+
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((done) => setTimeout(done, 0));
+    const due = frames;
+    frames = [];
+    due.forEach((frame) => frame(0));
+  }
+}
+
+// From the first shed mark on, one letter per operation: a read that follows a write forces the
+// browser to lay the page out again.
+function sequence(ops: Op[]) {
+  return ops
+    .slice(ops.findIndex((op) => op.kind === "write"))
+    .map((op) => op.kind[0])
+    .join("");
+}
+
+beforeAll(() => {
+  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => {
+    frames.push(frame);
+    return frames.length;
+  });
+  resized = new Map();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(el: Element) {
+        resized.set(el, this.callback);
+      }
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("getComputedStyle", (el: Element) => {
+    read(el);
+    return { display: "table-cell" };
+  });
+  patch(Element.prototype, "getClientRects", function (this: Element) {
+    read(this);
+    return [{}];
+  });
+  patch(Element.prototype, "getBoundingClientRect", function (this: Element) {
+    read(this);
+    return { width: Number(this.getAttribute("data-width") ?? 0) };
+  });
+  const setAttribute = Element.prototype.setAttribute;
+  const removeAttribute = Element.prototype.removeAttribute;
+  patch(Element.prototype, "setAttribute", function (this: Element, name: string, value: string) {
+    if (name === "data-ns-shed")
+      log.push({ kind: "write", table: owner(this) });
+    return setAttribute.call(this, name, value);
+  });
+  patch(Element.prototype, "removeAttribute", function (this: Element, name: string) {
+    if (name === "data-ns-shed")
+      log.push({ kind: "write", table: owner(this) });
+    return removeAttribute.call(this, name);
+  });
+
+  // Once for the file: every run of ns.js watches the document for tables of its own.
+  new Function(nsJs).call(window);
+});
+
+afterAll(() => {
+  restore.reverse().forEach((undo) => undo());
+  delete (window as any).nsapp;
+  vi.unstubAllGlobals();
+});
+
+beforeEach(() => {
+  log = [];
+  frames = [];
+});
+
+afterEach(async () => {
+  document.body.innerHTML = "";
+  await settle();
+});
+
+describe("ns.js's column shedding", () => {
+  it("re-fits no table for a node added or removed outside every table", async () => {
+    const first = table(400);
+    const second = table(400);
+    document.body.append(first.root, second.root);
+    await settle();
+    log = [];
+
+    const ripple = document.createElement("div");
+    document.body.append(ripple);
+    await settle();
+    ripple.remove();
+    await settle();
+
+    expect(log).toEqual([]);
+    expect(frames).toEqual([]);
+  });
+
+  it("re-fits only the table whose rows changed", async () => {
+    const first = table(400);
+    const second = table(400);
+    document.body.append(first.root, second.root);
+    await settle();
+    log = [];
+
+    const body = first.root.querySelector("tbody")!;
+    body.append(rowElement());
+    await settle();
+
+    expect(log.some((op) => op.table === first.root)).toBe(true);
+    expect(log.some((op) => op.table === second.root)).toBe(false);
+    expect(shed(first.root)).toEqual([2, 3, 4]);
+    expect(body.lastElementChild!.querySelectorAll("[data-ns-shed]")).toHaveLength(3);
+  });
+
+  it("re-fits only the table whose scroller resized", async () => {
+    const first = table(400);
+    const second = table(400);
+    document.body.append(first.root, second.root);
+    await settle();
+    log = [];
+
+    first.resize(700);
+    resized.get(first.scroller)!([], {} as ResizeObserver);
+
+    expect(shed(first.root)).toEqual([]);
+    expect(log.some((op) => op.table === second.root)).toBe(false);
+  });
+
+  it("reads every width before it marks a column, and lays out once after the batch", async () => {
+    const fresh = table(400);
+    document.body.append(fresh.root);
+    await settle();
+
+    expect(shed(fresh.root)).toEqual([2, 3, 4]);
+    expect(sequence(log)).toMatch(/^w+r+$/);
+  });
+
+  it("sheds another batch only while the row still overflows after the first", async () => {
+    const short = table(400, 30);
+    document.body.append(short.root);
+    await settle();
+
+    expect(shed(short.root)).toEqual([1, 2, 3, 4]);
+    expect(sequence(log)).toMatch(/^w+r+w+$/);
+  });
+
+  it("sheds the widest Breakpoint first and stops once the row fits", async () => {
+    const narrow = table(560);
+    document.body.append(narrow.root);
+    await settle();
+
+    expect(shed(narrow.root)).toEqual([2, 4]);
+  });
+
+  it("frees every column while a row is open for editing, and sheds again once it closes", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+
+    grid.root.classList.add("ns-table-editing");
+    await settle();
+    expect(shed(grid.root)).toEqual([]);
+
+    grid.root.classList.remove("ns-table-editing");
+    await settle();
+    expect(shed(grid.root)).toEqual([2, 3, 4]);
+  });
+
+  it("fits a table that appears after the page loaded, inside one already drawn", async () => {
+    const dialog = document.createElement("div");
+    document.body.append(dialog);
+    await settle();
+
+    const late = table(400);
+    dialog.append(late.root);
+    await settle();
+
+    expect(shed(late.root)).toEqual([2, 3, 4]);
+  });
+
+  it("re-fits on a window resize", async () => {
+    const wide = table(400);
+    document.body.append(wide.root);
+    await settle();
+
+    wide.resize(800);
+    window.dispatchEvent(new Event("resize"));
+    await settle();
+
+    expect(shed(wide.root)).toEqual([]);
+  });
+});

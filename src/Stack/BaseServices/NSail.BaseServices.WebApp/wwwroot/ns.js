@@ -98,8 +98,9 @@
             return () => { };
         }
 
-        window.addEventListener("nsapp:app-ready", e => handler(e.detail), options);
-        return () => window.removeEventListener("nsapp:app-ready", handler);
+        const listener = e => handler(e.detail);
+        window.addEventListener("nsapp:app-ready", listener, options);
+        return () => window.removeEventListener("nsapp:app-ready", listener, options);
     }
 
     // Whether this browser can start the WebAssembly runtime: the runtime's startup asserts
@@ -2228,7 +2229,8 @@
     // for editing (which frees every column) is left exactly as drawn.
     var shedRungs = ["sm", "md", "lg", "xl"];
     var shedWatched = new WeakSet();
-    var shedQueued = false;
+    var shedQueued = new Set();
+    var shedFrame = false;
 
     function shedRung(cell) {
         for (var i = shedRungs.length - 1; i >= 0; i--) {
@@ -2272,40 +2274,88 @@
         Array.prototype.forEach.call(head.children, function (cell, index) {
             var rung = shedRung(cell);
             if (rung >= 0 && getComputedStyle(cell).display !== "none")
-                candidates.push({ index: index, rung: rung, whole: whole[index] ? 1 : 0 });
+                candidates.push({ index: index, rung: rung, whole: whole[index] ? 1 : 0, cell: cell });
         });
         candidates.sort(function (a, b) {
             return a.whole - b.whole || b.rung - a.rung || b.index - a.index;
         });
-        for (var i = 0; i < candidates.length && scroller.scrollWidth > scroller.clientWidth; i++)
-            shedMark(table, columns, candidates[i].index, true);
+        // Each batch reads every width it sheds by before it marks any, so it costs one layout
+        // instead of one per column; the read that follows checks it, and only a row that still
+        // overflows sheds another batch.
+        var next = 0;
+        while (next < candidates.length && scroller.scrollWidth > scroller.clientWidth) {
+            var excess = scroller.scrollWidth - scroller.clientWidth;
+            var batch = [];
+            for (; next < candidates.length && excess > 0; next++) {
+                excess -= candidates[next].cell.getBoundingClientRect().width;
+                batch.push(candidates[next].index);
+            }
+            batch.forEach(function (index) {
+                shedMark(table, columns, index, true);
+            });
+        }
     }
 
     function fitTables() {
-        shedQueued = false;
-        document.querySelectorAll(".ns-table").forEach(function (root) {
-            if (!shedWatched.has(root)) {
-                var scroller = root.querySelector(".mud-table-container");
-                if (scroller && typeof ResizeObserver === "function") {
-                    shedWatched.add(root);
-                    new ResizeObserver(function () {
-                        fitColumns(root);
-                    }).observe(scroller);
-                }
-            }
-            fitColumns(root);
+        shedFrame = false;
+        var roots = Array.from(shedQueued);
+        shedQueued.clear();
+        roots.forEach(function (root) {
+            if (root.isConnected)
+                fitColumns(root);
         });
     }
 
-    function queueFit() {
-        if (shedQueued)
+    function queueFit(root) {
+        shedQueued.add(root);
+        if (shedFrame)
             return;
-        shedQueued = true;
+        shedFrame = true;
         requestAnimationFrame(fitTables);
     }
 
-    new MutationObserver(queueFit).observe(document.documentElement, { childList: true, subtree: true });
-    window.addEventListener("resize", queueFit);
+    // A table is fitted when its own rows change, its scroller resizes or the window does, never
+    // for a node added elsewhere (a ripple, a popover, a tooltip): the document is watched only to
+    // find the tables that appear after the page loaded.
+    function watchTable(root) {
+        if (shedWatched.has(root))
+            return;
+        var scroller = root.querySelector(".mud-table-container");
+        if (!scroller)
+            return;
+        shedWatched.add(root);
+        if (typeof ResizeObserver === "function") {
+            new ResizeObserver(function () {
+                fitColumns(root);
+            }).observe(scroller);
+        }
+        new MutationObserver(function () {
+            queueFit(root);
+        }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+        queueFit(root);
+    }
+
+    function findTables(node) {
+        if (node.nodeType !== 1)
+            return;
+        var root = node.closest(".ns-table");
+        if (root)
+            watchTable(root);
+        node.querySelectorAll(".ns-table").forEach(watchTable);
+    }
+
+    new MutationObserver(function (records) {
+        records.forEach(function (record) {
+            record.addedNodes.forEach(findTables);
+        });
+    }).observe(document.documentElement, { childList: true, subtree: true });
+    findTables(document.documentElement);
+    window.addEventListener("resize", function () {
+        document.querySelectorAll(".ns-table").forEach(function (root) {
+            watchTable(root);
+            queueFit(root);
+        });
+    });
 
     // A text field's camera (NsTextField.Camera): the browser's own BarcodeDetector over the
     // rear camera, with no decoder of the house's behind it, so a browser without one is
@@ -2344,8 +2394,9 @@
         try {
             var formats = await readableFormats();
             if (formats.length === 0) {
-                scans.delete(id);
-                return "NotSupportedError";
+                var gone = scan.stopped;
+                scanEnd(id, scan);
+                return gone ? null : "NotSupportedError";
             }
             var detector = new window.BarcodeDetector({ formats: formats });
             scan.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
@@ -2359,7 +2410,7 @@
             await video.play();
         } catch (failure) {
             var closed = scan.stopped;
-            scanStop(id);
+            scanEnd(id, scan);
             return closed ? null : (failure && failure.name) || "Error";
         }
 
@@ -2371,8 +2422,9 @@
                     var codes = await detector.detect(video);
                     var hit = codes.find(function (code) { return code.rawValue; });
                     if (hit && !scan.stopped) {
-                        scanStop(id);
-                        reader.invokeMethodAsync("Read", hit.rawValue);
+                        scanEnd(id, scan);
+                        // A circuit or page already gone rejects the call, and nobody is left to tell.
+                        reader.invokeMethodAsync("Read", hit.rawValue).catch(function () { });
                         return;
                     }
                 }
@@ -2394,10 +2446,17 @@
 
     function scanStop(id) {
         var scan = scans.get(id);
-        if (!scan)
-            return;
+        if (scan)
+            scanEnd(id, scan);
+    }
+
+    // Ends this scan only: after a close and a reopen the id and the video belong to the newer
+    // scan, which a late failure of the older one must leave drawing and reading.
+    function scanEnd(id, scan) {
         scan.stopped = true;
         stopTracks(scan);
+        if (scans.get(id) !== scan)
+            return;
         scan.video.srcObject = null;
         scans.delete(id);
     }

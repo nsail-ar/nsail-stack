@@ -149,6 +149,22 @@ describe("nsapp.refuseBoot", () => {
   });
 });
 
+describe("nsapp.onAppReady", () => {
+  it("calls no handler that unsubscribed before the app was ready", () => {
+    run(nsJs);
+
+    const gone = vi.fn();
+    const kept = vi.fn();
+
+    nsapp().onAppReady(gone)();
+    nsapp().onAppReady(kept, { once: true });
+    nsapp().appReady({ culture: "es-AR" });
+
+    expect(gone).not.toHaveBeenCalled();
+    expect(kept).toHaveBeenCalledWith({ culture: "es-AR" });
+  });
+});
+
 describe("NsApp's boot", () => {
   it("starts Blazor with the document's culture on a capable browser and leaves the splash loading", () => {
     run(nsJs);
