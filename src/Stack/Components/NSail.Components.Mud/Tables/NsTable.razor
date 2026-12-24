@@ -213,6 +213,8 @@
 
     @* Null is what keeps the tfoot off a table that declared no footer row: the vendor renders
        the element from the mere presence of this fragment. *@
+    RenderFragment heldPager = @<MudTablePager />;
+
     RenderFragment? footerContent = FooterRow is null ? null : footerCells;
 
     @* The vendor's own Loading row is IN FLOW (.mud-table-loading-row), so drops every row
@@ -372,6 +374,9 @@ else
 {
     <MudTable T="TRow"
               Items="HeldRows"
+              @ref="_heldTable"
+              RowsPerPage="HeldPageSize"
+              PagerContent="@(PagesHeld ? heldPager : null)"
               Class="@GetClasses()"
               Style="@GetBoundStyle()"
               RowClassFunc="@((row, _) => GetRowClasses(row))"
@@ -435,6 +440,7 @@ else
     const int ScrollPageSize = 25;
 
     MudTable<TRow>? _table;
+    MudTable<TRow>? _heldTable;
     readonly TableColumns _columns = new();
     TRow? _editing;
     bool _editingIsNew;
@@ -1627,6 +1633,13 @@ else
         }
     }
 
+    // A list a person reads whole never grows a pager; a longer one is drawn a page at a time.
+    // Never a table typed into: a row being edited must not move to another page under the person
+    // editing it. Selection, export and ordering keep reading HeldRows, so only the drawing pages.
+    const int HeldPageSize = 50;
+
+    bool PagesHeld => !OnQuery.HasDelegate && RowEditor is null && Rows.Items.Count > HeldPageSize;
+
     IReadOnlyList<TRow>? _sorted;
     IReadOnlyList<TRow>? _sortedFrom;
     int _sortedCount;
@@ -1650,6 +1663,7 @@ else
     // dispatcher, and the redraw belongs to the batch it is in.
     void OnOrderChanged()
     {
+        _heldTable?.NavigateTo(0);
         StateHasChanged();
     }
 

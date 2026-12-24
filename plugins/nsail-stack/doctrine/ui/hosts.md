@@ -734,6 +734,11 @@ keeps "no records" an answer about the data instead of an answer about the netwo
   click's dispatch leaves that render queued, and the table waits for it before it reads `Rows`
   — in page mode, scroll mode and the export alike. A page never yields to pay for it
   (`NsTableSynchronousAnswerTests`).
+- **A table holding its rows (no `OnQuery`) pages in the drawing above 50 rows**, with the same
+  pager as a server-paged one, 50 to a page; a pressed heading orders the whole list and returns
+  to the first page. A table with a `RowEditor` never pages — a row being typed into must not
+  move to another page — and selection and export keep reaching every held row, not the page
+  shown (`NsTableHeldPagerTests`).
 - A failed read **replaces** the content rather than sitting above it: a filter that could not
   be applied leaves the previous filter's rows on screen, which is its own lie.
 

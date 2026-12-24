@@ -51,6 +51,23 @@ public sealed class NsTableSelectionTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_header_tick_over_a_paged_held_list_reaches_every_held_row()
+    {
+        var rows = Enumerable.Range(0, 120).Select(i => new SelectableRow(Guid.NewGuid(), "n" + i)).ToList();
+        var selection = new Selection();
+
+        var cut = Render<SelectionTableHost>(p => p
+            .Add(x => x.Rows, rows)
+            .Add(x => x.Selection, selection));
+
+        Assert.Equal(50, cut.FindAll("tbody input[type=checkbox]").Count);
+
+        await cut.InvokeAsync(() => cut.Find("thead input[type=checkbox]").Change(true));
+
+        Assert.Equal(120, selection.Ids.Count);
+    }
+
+    [Fact]
     public void Nothing_ticked_draws_no_bar()
     {
         var cut = Render<SelectionTableHost>(p => p
