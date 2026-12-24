@@ -403,7 +403,9 @@ Something happened and others react: `Mediator.Publish`. The past participle nam
 - A **UI event** ("a party was saved, refresh the list") lives in the **`*.Shared`** project —
   it never leaves the client process. Example: `PartySaved` in `NSail.Directory.Shared`.
   Pages and partials subscribe via `NsPartial.Subscribe<TMessage>(handler)` — it marshals to
-  the renderer and unsubscribes when the component unloads (backed by `NsComponent.Using`).
+  the renderer and unsubscribes when the component unloads (backed by `NsComponent.Using`). A
+  region that only re-reads on the event declares it in `NsLoad`'s `ReloadOn` instead
+  ([hosts.md](ui/hosts.md), *NsLoad*).
 - A **domain event** ("an appointment completed; the app decides whether that bills") lives in
   the **Sdk** — it crosses module boundaries inside the host, not the wire, so another kit or
   the app handles it referencing only the contract. Consumers declare an ordinary

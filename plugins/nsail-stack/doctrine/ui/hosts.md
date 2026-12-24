@@ -654,8 +654,9 @@ painted while the read is in flight is a claim, and a false one — the region b
 that for a card that has one, and the header holds the cell meanwhile. Held by an architecture
 test (`CardHandoffTests`), whose exemption list is one card that defers deliberately (cases).
 
-**A card RE-READS when what it shows is saved somewhere else** — `Subscribe<TEvent>` in
-`OnInitialized`, reloading its own region (`TillCard` is the shape). A card is the surface that
+**A card RE-READS when what it shows is saved somewhere else** — its region's `ReloadOn` names the
+events (*NsLoad*), or, where the handler must filter one, `Subscribe<TEvent>` in `OnInitialized`
+reloading its own region (`TillCard` is the shape). A card is the surface that
 goes stale invisibly: the save happens on another screen, usually an aside or a modal opened
 over the dashboard, which leaves the main route and the card standing with no return trip to
 re-read on. Card by card and never one general `ISaved` on the host: each card hears the events
@@ -722,6 +723,16 @@ keeps "no records" an answer about the data instead of an answer about the netwo
 - **`Reload()` is the same act from the screen's side** — a filter moved, a `*Saved` event
   arrived, a row was deleted. A screen keeps an `@ref` and re-reads through it, so its own
   re-reads and the user's Retry are one path with one failure surface.
+- **A region declares what invalidates its read.** `ReloadOn="[typeof(PartySaved),
+  typeof(ConsentSaved)]"` re-reads through `OnLoad` on each publish of one of them, as `Reload()`
+  does, and lets go of them when it goes away: the subscription is part of declaring the read, so
+  no screen has to remember to write it. `ReadOnce="true"` says instead that no door of the running
+  app can change what the region shows during the visit — a legal notice is read once; a session's
+  avatar, a consent, a card's figures are not. The retry still re-reads either way, and declaring
+  both is refused at render. A handler that must filter the event (only the session's own party)
+  keeps its own `Subscribe` and calls `Reload()`. A region that declares neither reads as before:
+  the Stack does not refuse it, and whether a product does is its own architecture rule
+  (`NsLoadTests`).
 - **Nothing to read is not a failed read.** A load that legitimately finds nothing — an entity
   that does not exist yet, a search nobody matched — returns normally and the content renders
   its own empty state. Only a throw is a failure (the same distinction as the form's
