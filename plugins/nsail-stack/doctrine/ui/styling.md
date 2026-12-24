@@ -518,8 +518,8 @@ the same way, on `ns-button-label`, the span every boxed `NsButton`, `NsSubmit`,
 `NsClose` face draws its word in. `NsLink`'s bare-anchor `Inline` face has no box and no span: it
 is a link in a line of text and wraps with it. The vendor's `.mud-button-label` keeps its
 `inline-flex` and only gives up its min-content floor, and the root is held to its container's width. A face that styles
-its own label (the contact channel, the sign-in tiles, the disclosure) does it scoped under its
-container, on top of that rule, so its case and size hold and a word too long for it is cut like
+its own label (the contact channel, the sign-in providers, the disclosure) does it scoped under its
+container, on top of that rule, so its case holds and a word too long for it is cut like
 any other — the disclosure's sentence included. Two faces are handed back. A pressable column
 heading (`NsTh`'s `ns-th-order`) reads as the plain heading beside it, so it wraps and buys no
 width ([hosts.md](hosts.md)). A worded act in a grid's action cell reads whole and the column
