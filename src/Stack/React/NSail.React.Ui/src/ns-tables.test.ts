@@ -274,6 +274,57 @@ describe("ns.js's column shedding", () => {
     expect(shed(grid.root)).toEqual([2, 3, 4]);
   });
 
+  it("re-fits no table for a comment Blazor adds to a row's menu and removes", async () => {
+    const grid = table(400);
+    grid.root.querySelector("tbody td:last-child")!.innerHTML = `<div class="mud-menu ns-menu"><button type="button"></button></div>`;
+    document.body.append(grid.root);
+    await settle();
+    log = [];
+
+    const marker = document.createComment("!");
+    grid.root.querySelector(".mud-menu")!.append(marker);
+    await settle();
+    marker.remove();
+    await settle();
+
+    expect(log).toEqual([]);
+    expect(frames).toEqual([]);
+    expect(shed(grid.root)).toEqual([2, 3, 4]);
+  });
+
+  it("re-fits a table whose cell gained or lost a text node", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+    log = [];
+
+    const text = document.createTextNode("ARM-TEST-01-LARGO");
+    grid.root.querySelector("tbody td")!.append(text);
+    await new Promise((done) => setTimeout(done, 0));
+    expect(frames).toHaveLength(1);
+    await settle();
+
+    text.remove();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(frames).toHaveLength(1);
+  });
+
+  it("re-fits a table for one record that adds a comment with an element", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+    log = [];
+
+    const nodes = document.createDocumentFragment();
+    nodes.append(document.createComment("!"), rowElement());
+    grid.root.querySelector("tbody")!.append(nodes);
+    await new Promise((done) => setTimeout(done, 0));
+
+    expect(frames).toHaveLength(1);
+    await settle();
+    expect(log.some((op) => op.kind === "write" && op.table === grid.root)).toBe(true);
+  });
+
   it("re-fits a table whose cell's own content changed", async () => {
     const grid = table(400);
     document.body.append(grid.root);

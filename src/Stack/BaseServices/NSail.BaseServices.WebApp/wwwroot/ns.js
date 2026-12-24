@@ -2368,9 +2368,11 @@
     // (an element appended to the control, re-classed and removed) and the empty anchor a popover
     // such as a row's menu is placed from. A menu's opening otherwise only changes aria-*
     // attributes, which are not watched.
+    // A comment draws no box, so it cannot move a column; a text node does and can.
     function shedInert(node) {
-        return node.nodeType === 1
-            && (node.classList.contains("mud-ripple-effect") || node.classList.contains("mud-popover-cascading-value"));
+        return node.nodeType === Node.COMMENT_NODE
+            || (node.nodeType === 1
+                && (node.classList.contains("mud-ripple-effect") || node.classList.contains("mud-popover-cascading-value")));
     }
 
     function shedMoves(record) {
@@ -2381,7 +2383,7 @@
     }
 
     // A table is fitted when its own rows or a cell's content change, its editing state, its
-    // scroller's size or the window's, never for a press (shedInert) nor a node added elsewhere
+    // scroller's size or the window's, never for a press or a comment (shedInert) nor a node added elsewhere
     // (a popover, a tooltip): the document is watched only to find the tables that appear after
     // the page loaded.
     function watchTable(root) {
