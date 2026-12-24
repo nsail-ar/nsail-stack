@@ -143,6 +143,18 @@ string may not set Npgsql `No Reset On Close`; startup refuses it (Npgsql itself
 | `[Personal(PersonalData.X)]` / `[NotPersonal]` | Every text column declares one; the kind is written to the column comment |
 | `HasSearchKey(x => new { x.First, x.Last }, x => new { x.Document, x.Phone })` | In the kit's `IDbContextSetup`: adds the generated columns `SearchKey` (the text columns folded: lowercase, no accents, the stroked letters to their base, ß æ œ expanded) and `SearchNumbers` (each number column's digits), the `pg_trgm` and `btree_gin` extensions and a GIN index the tenant leads. `query.Search(term)` filters by it: a name by every word, a number by its digits as a whole — as typed, a word like any other, where the entity declared no numbers. The numbers argument is optional. The two columns wear no `[Personal]`/`[NotPersonal]`: a personal-data sweep skips them by `SearchKeys.IsKey(property)` |
 
+**Transaction locks** (`TransactionLocks`, on the context, inside its current transaction; held until it ends):
+
+| Call | Takes |
+|---|---|
+| `db.LockRowAsync<T>(id)` / `db.LockRowsAsync<T>(ids)` | `FOR UPDATE` on the rows with those primary keys, in one statement in key order; table, schema and column from the model |
+| `db.LockRowsAsync<T, TKey>(x => x.Prop, values)` | The same over another mapped property |
+| `mode: RowLockMode.Shared` | `FOR SHARE` instead: shared holders proceed together, an exclusive one waits for them |
+| `db.LockKeyAsync(key)` / `db.LockKeysAsync(keys)` | `pg_advisory_xact_lock(hashtextextended(key, 0))`, many in one statement in hash order |
+
+Outside a transaction they throw. `AdvisoryLock` / `AdvisoryLocks` are the session locks, held past
+a transaction on a connection of their own.
+
 **Migrations.** A search key's migration needs no backfill: adding a generated column computes it
 for every existing row. `migrationBuilder.AddTenantPolicies("Table")` walls a tenant-scoped table with a
 Postgres row-level security policy, in the migration that creates it; `DropTenantPolicies` brackets

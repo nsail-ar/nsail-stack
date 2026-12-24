@@ -701,7 +701,7 @@ handler or a job does, and a handler the restart cut fails to its caller.
   database, a bad login, a constraint) is not either.
 - **Opening a connection is always retried** — nothing of the caller's has run on it:
   every EF open (`TransientOpen`), the tenant write's reopen of a session that ended in the pool
-  (data-tenancy.md), the advisory locks and the tenant registry go through `Transient.Open`.
+  (data-tenancy.md), the session advisory locks and the tenant registry go through `Transient.Open`.
 - **An operation is retried only before its handler starts.** A transient failure while the
   outermost send's unit begins (the open, the tenant write, the transaction) runs the operation
   again on a fresh scope and transaction: nothing of the caller's has run. One inside the handler
@@ -889,6 +889,39 @@ changes nothing, the refusal narrates `at`), `NSail.Components.Tests/NsFormConfl
 `NSail.Settings.WebApi.Tests/SettingsUnconditionalWriteConcurrencyTests` (a version-zero save
 wins over a row another writer moved under it, instead of throwing). `NSail.Data.Tests/UniqueRaceTests`
 covers the unique race: two concurrent saves of one key, one wins, the other answers `AlreadyExists`.
+
+---
+
+## Transaction locks
+
+**A check-then-write that a version cannot guard takes a lock inside the send's transaction** —
+a balance read before money moves, a period's state read before a posting, a resource another
+operation may claim. A version guards one row a screen loaded; these guard what the handler
+reads now and writes next. `TransactionLocks` (`NSail.Data`) has one primitive per shape, and a
+handler never writes the SQL itself.
+
+- **`db.LockRowsAsync<T>(ids)`** (`LockRowAsync<T>(id)` for one) takes `SELECT 1 … FOR UPDATE`
+  on the rows with those primary keys; `db.LockRowsAsync<T, TKey>(x => x.SaleId, values)` locks by
+  another property. **Table, schema and column come from the EF model**, so a renamed column
+  moves the lock with it. Lock first, then read: a second transaction waits on the lock and then
+  reads what the first committed.
+- **`RowLockMode.Shared`** is `FOR SHARE`: shared holders proceed together, an exclusive one waits
+  for them and they for it. Postings take it, the close that freezes their period or till session
+  takes it exclusive.
+- **`db.LockKeysAsync(keys)`** (`LockKeyAsync(key)` for one) guards what has no row yet or is not
+  a row — an address being claimed, a session's money as a whole: `pg_advisory_xact_lock` over
+  `hashtextextended(key, 0)`, the very lock a raw statement over the same text takes.
+- **Many are taken in one statement in a stable order** — rows by the locked column, keys by
+  their hash — so two operations over overlapping sets wait for each other and never deadlock.
+- **They hold until the transaction ends**, commit or rollback, and nothing releases them by
+  hand. Outside a transaction they throw: the statement's own commit would free the lock as it
+  is taken. Under `[OutsideUnitOfWork]` that means a transaction the handler opens.
+- **Not the session locks.** `AdvisoryLock` and `AdvisoryLocks` belong to a connection of their
+  own and outlive any transaction — a background pass, a tenant's migration.
+
+Proof: `NSail.Data.Tests/TransactionLockTests` (a second transaction waits and then reads the
+committed row; crossed sets of rows and of keys finish; shared and exclusive; a non-key column;
+the helper's key blocks the raw `hashtextextended` statement and the reverse).
 
 ---
 
