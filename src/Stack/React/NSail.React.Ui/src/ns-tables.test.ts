@@ -216,6 +216,80 @@ describe("ns.js's column shedding", () => {
     expect(body.lastElementChild!.querySelectorAll("[data-ns-shed]")).toHaveLength(3);
   });
 
+  it("re-fits no table for a control's ripple inside a cell", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+    log = [];
+
+    // What MudBlazor 9.10.0's ripple does to the pressed control (MudBlazor.min.js).
+    const ripple = document.createElement("span");
+    ripple.className = "mud-ripple-effect";
+    grid.root.querySelector("tbody button")!.append(ripple);
+    ripple.classList.add("mud-ripple-effect-expanding");
+    await settle();
+    ripple.classList.add("mud-ripple-effect-fading");
+    await settle();
+    ripple.remove();
+    await settle();
+
+    expect(log).toEqual([]);
+    expect(frames).toEqual([]);
+    expect(shed(grid.root)).toEqual([2, 3, 4]);
+  });
+
+  it("re-fits no table for a row's menu opening from its cell", async () => {
+    const grid = table(400);
+    // The closed «Más acciones» as MudBlazor 9.10.0 renders it in the cell (NsMenu over MudMenu).
+    grid.root.querySelector("tbody td:last-child")!.innerHTML = `
+      <span class="ns-action-toolbar"><span class="ns-menu-keys"><div id="mudinputqrutwppf" class="mud-menu ns-menu">
+        <button aria-haspopup="menu" aria-expanded="false" aria-label="Más acciones" type="button"
+                class="mud-button-root mud-icon-button mud-inherit-text hover:mud-inherit-hover mud-ripple mud-ripple-icon mud-menu-icon-button-activator">
+          <span class="mud-icon-button-label"><svg class="mud-icon-root mud-svg-icon mud-icon-size-medium"></svg></span>
+        </button>
+        <div id="popover-07b18382-008a-4f1b-8398-207c83cb51ab" class="mud-popover-cascading-value"></div>
+      </div></span></span>`;
+    document.body.append(grid.root);
+    await settle();
+    log = [];
+
+    // Opening: the press's ripple, then the activator's state; the list itself draws in the
+    // popover provider, outside every table. Should the vendor redraw the anchor, that too.
+    const activator = grid.root.querySelector(".mud-menu button")!;
+    const ripple = document.createElement("span");
+    ripple.className = "mud-ripple-effect";
+    activator.append(ripple);
+    ripple.classList.add("mud-ripple-effect-expanding");
+    activator.setAttribute("aria-expanded", "true");
+    activator.setAttribute("aria-controls", "menu-lista57rf3hy");
+    const anchor = grid.root.querySelector(".mud-popover-cascading-value")!;
+    anchor.replaceWith(anchor.cloneNode());
+    await settle();
+    ripple.classList.add("mud-ripple-effect-fading");
+    ripple.remove();
+    await settle();
+
+    expect(log).toEqual([]);
+    expect(frames).toEqual([]);
+    expect(shed(grid.root)).toEqual([2, 3, 4]);
+  });
+
+  it("re-fits a table whose cell's own content changed", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+    log = [];
+
+    const word = document.createElement("strong");
+    word.textContent = "ARM-TEST-01-LARGO";
+    grid.root.querySelector("tbody td")!.append(word);
+    await new Promise((done) => setTimeout(done, 0));
+
+    expect(frames).toHaveLength(1);
+    await settle();
+    expect(log.some((op) => op.kind === "read" && op.table === grid.root)).toBe(true);
+  });
+
   it("re-fits only the table whose scroller resized", async () => {
     const first = table(400);
     const second = table(400);
