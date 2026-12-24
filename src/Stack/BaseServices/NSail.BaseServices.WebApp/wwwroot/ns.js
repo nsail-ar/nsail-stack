@@ -52,10 +52,11 @@
                 timer = setTimeout(flush, 5000);
         }
 
-        // Frames that name no script URL are a script injected into the page (an automation's
-        // evaluate, an extension's), not one it loaded; the server drops them too.
+        // A first frame, the one that threw, that names no script URL is a script injected into
+        // the page (an automation's evaluate, an extension's), not one it loaded, even when a frame
+        // below names the page that called what it wrapped; the server drops it too.
         function report(source, type, stack) {
-            if (sent >= perPage || (stack && !/https?:\/\//i.test(stack)))
+            if (sent >= perPage || (stack && !/https?:\/\//i.test(stack.split("\n").filter(function (row) { return row.trim(); })[0])))
                 return;
 
             sent++;

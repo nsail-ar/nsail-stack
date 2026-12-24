@@ -95,8 +95,9 @@ session exists; `AddHttpClients` on the Wasm builder registers the sender.
   and an `IErrorBoundaryLogger` takes what an `ErrorBoundary` catches (`BrowserErrorSource.Log`,
   `Boundary`); `ns.js` forwards `error` and `unhandledrejection` (`Window`, `Promise`), so a
   script failure reaches the same door from a circuit host too. A `Window` or `Promise` error
-  whose frames name no http(s) script URL is a script injected into the page (an automation's
-  `evaluate`, an extension's), so neither `ns.js` nor the handler passes it on, and `ns.js` spends
+  whose first frame, the one that threw, names no http(s) script URL is a script injected into the
+  page (an automation's `evaluate`, an extension's), even when a frame below names the page that
+  called the browser API it wrapped, so neither `ns.js` nor the handler passes it on, and `ns.js` spends
   none of the page's allowance on it; one with no frames still is. A batch leaves after two
   seconds (ten at most), is kept once on a failure and then dropped; the export's own HTTP
   failures are never reported again.

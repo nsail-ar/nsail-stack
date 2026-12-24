@@ -14,9 +14,10 @@ namespace NSail.Telemetry.Browser;
 // The browser's errors re-enter the server's own pipeline as log records, so they leave through
 // the exporter and the scrubber like every other line: the type and the frames, the source and
 // the session, and nothing the person could have typed. The page and the tenant are span tags,
-// joined to the records by the traceId. A page's error whose frames name no script URL came from
-// a script injected into the page (an automation's evaluate, an extension's), not one the page
-// loaded, and is not the product's to log.
+// joined to the records by the traceId. A page's error whose first frame, the one that threw,
+// names no script URL came from a script injected into the page (an automation's evaluate, an
+// extension's), not one the page loaded, and is not the product's to log: the frames below it may
+// name the page when the injected code wraps a browser API the page calls.
 [Injectable]
 public sealed partial class ReportBrowserErrorsHandler : IHandler<ReportBrowserErrors>
 {
@@ -82,9 +83,14 @@ public sealed partial class ReportBrowserErrorsHandler : IHandler<ReportBrowserE
     // no script URL either. An error with no frames at all says nothing of where it came from.
     static bool Injected(BrowserErrorModel error)
     {
-        return error.Source is BrowserErrorSource.Window or BrowserErrorSource.Promise
-            && !string.IsNullOrWhiteSpace(error.Stack)
-            && !ScriptUrl().IsMatch(error.Stack);
+        if (error.Source is not (BrowserErrorSource.Window or BrowserErrorSource.Promise) || string.IsNullOrWhiteSpace(error.Stack))
+        {
+            return false;
+        }
+
+        var thrower = error.Stack.Split('\n').First(line => !string.IsNullOrWhiteSpace(line));
+
+        return !ScriptUrl().IsMatch(thrower);
     }
 
     [GeneratedRegex(@"https?://", RegexOptions.IgnoreCase)]
