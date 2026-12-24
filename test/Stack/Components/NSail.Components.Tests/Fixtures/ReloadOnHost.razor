@@ -1,0 +1,72 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using NSail.Components
+@using NSail.Problems
+
+@* A region declaring what invalidates its read, held by a component a test can take away
+   (Shown) to prove the region lets go of its events with it. *@
+@if (Shown)
+{
+    <NsLoad @ref="_load" OnLoad="Load" ReloadOn="ReloadOn" ReadOnce="ReadOnce">
+        <div id="ns-reload-on">@_value</div>
+    </NsLoad>
+}
+
+@code {
+
+    NsLoad? _load;
+    string? _value;
+
+    [Parameter]
+    public IReadOnlyList<Type>? ReloadOn { get; set; }
+
+    [Parameter]
+    public bool ReadOnce { get; set; }
+
+    [Parameter]
+    public bool Shown { get; set; } = true;
+
+    /// <summary>What the next read answers with, or null for a read that succeeds.</summary>
+    [Parameter]
+    public Problem? Refusal { get; set; }
+
+    /// <summary>Holds the next read open until released.</summary>
+    [Parameter]
+    public TaskCompletionSource? Gate { get; set; }
+
+    public int Reads { get; private set; }
+
+    public int Refusals { get; private set; }
+
+    public Task Reload()
+    {
+        return _load?.Reload() ?? Task.CompletedTask;
+    }
+
+    async Task Load(ReadEventArgs args)
+    {
+        var read = ++Reads;
+
+        // Fixed when the read starts, as LoadProbePage does: a test that supersedes it changes
+        // what the NEXT read answers with.
+        var gate = Gate;
+        var refusal = Refusal;
+
+        if (gate is not null)
+        {
+            await gate.Task;
+        }
+
+        if (refusal is not null)
+        {
+            Refusals++;
+
+            throw new BusinessException(refusal);
+        }
+
+        _value = $"read {read}";
+    }
+}

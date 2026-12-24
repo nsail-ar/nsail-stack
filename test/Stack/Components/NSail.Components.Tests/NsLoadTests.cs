@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using MudBlazor.Services;
 using NSail.Components.Tests.Fixtures;
 using NSail.Localization;
+using NSail.Messaging;
 using NSail.Messaging.Runtime;
 using NSail.Messaging.Runtime.Context;
 using NSail.Metadata;
@@ -350,5 +351,133 @@ public sealed class NsLoadTests : BunitContext, IAsyncLifetime
         gate.SetResult();
 
         host.WaitForAssertion(() => Assert.Empty(host.FindAll("#ns-page-error")));
+    }
+
+    IRenderedComponent<ReloadOnHost> ReloadOnHost(
+        IReadOnlyList<Type>? reloadOn = null,
+        bool readOnce = false,
+        Problem? refusal = null,
+        TaskCompletionSource? gate = null)
+    {
+        return Render<ReloadOnHost>(p => p
+            .Add(x => x.ReloadOn, reloadOn)
+            .Add(x => x.ReadOnce, readOnce)
+            .Add(x => x.Refusal, refusal)
+            .Add(x => x.Gate, gate));
+    }
+
+    Task Publish(IMessage message)
+    {
+        return Services.GetRequiredService<Mediator>().Publish(message);
+    }
+
+    [Fact]
+    public async Task AReloadOnRegionReadsAgainOnADeclaredEvent()
+    {
+        var host = ReloadOnHost([typeof(ProbeSaved), typeof(ProbeConsentSaved)]);
+
+        host.WaitForAssertion(() => Assert.Contains("read 1", host.Find("#ns-reload-on").TextContent));
+
+        await Publish(new ProbeSaved());
+
+        host.WaitForAssertion(() => Assert.Contains("read 2", host.Find("#ns-reload-on").TextContent));
+
+        await Publish(new ProbeConsentSaved());
+
+        host.WaitForAssertion(() => Assert.Contains("read 3", host.Find("#ns-reload-on").TextContent));
+        Assert.Equal(3, host.Instance.Reads);
+    }
+
+    [Fact]
+    public async Task AReloadOnRegionReadsNotOnAnUndeclaredOne()
+    {
+        var host = ReloadOnHost([typeof(ProbeSaved), typeof(ProbeConsentSaved)]);
+
+        host.WaitForAssertion(() => Assert.Contains("read 1", host.Find("#ns-reload-on").TextContent));
+
+        await Publish(new ProbeIntakeSaved());
+
+        Assert.Equal(1, host.Instance.Reads);
+    }
+
+    [Fact]
+    public async Task ADisposedRegionHearsNothing()
+    {
+        var host = ReloadOnHost([typeof(ProbeSaved)]);
+
+        host.WaitForAssertion(() => Assert.Equal(1, host.Instance.Reads));
+
+        host.Render(p => p.Add(x => x.Shown, false));
+
+        Assert.Empty(host.FindAll("#ns-reload-on"));
+
+        await Publish(new ProbeSaved());
+
+        Assert.Equal(1, host.Instance.Reads);
+    }
+
+    [Fact]
+    public async Task AReadOnceRegionReadsOnceAndStillRetries()
+    {
+        var host = ReloadOnHost(readOnce: true, refusal: Unreachable());
+
+        host.WaitForAssertion(() => Assert.NotEmpty(host.FindAll(".ns-load-retry")));
+
+        await Publish(new ProbeSaved());
+
+        Assert.Equal(1, host.Instance.Reads);
+
+        host.Render(p => p.Add(x => x.Refusal, (Problem?)null));
+
+        await host.InvokeAsync(() => host.Find(".ns-load-retry").Click());
+
+        host.WaitForAssertion(() => Assert.Contains("read 2", host.Find("#ns-reload-on").TextContent));
+    }
+
+    [Fact]
+    public void AReadOnceRegionWithReloadOnIsRefused()
+    {
+        var thrown = Assert.ThrowsAny<Exception>(() => ReloadOnHost([typeof(ProbeSaved)], readOnce: true));
+
+        Assert.Contains(nameof(NsLoad.ReloadOn), thrown.Message);
+        Assert.Contains(nameof(NsLoad.ReadOnce), thrown.Message);
+    }
+
+    /// <summary>A declared event landing mid-read supersedes it the way a moved filter does:
+    /// the refusal the superseded read ends with is drawn by nobody.</summary>
+    [Fact]
+    public void AReadSupersededByADeclaredEvent_CannotLandItsRefusalOnTheReadThatReplacedIt()
+    {
+        var superseded = new TaskCompletionSource();
+        var replacement = new TaskCompletionSource();
+
+        var host = ReloadOnHost([typeof(ProbeSaved)], refusal: Unreachable(), gate: superseded);
+
+        host.WaitForAssertion(() => Assert.Equal(1, host.Instance.Reads));
+
+        host.Render(p => p
+            .Add(x => x.Refusal, (Problem?)null)
+            .Add(x => x.Gate, replacement));
+
+        // Discarded: the publish completes only once `replacement` is released below.
+        _ = Publish(new ProbeSaved());
+
+        host.WaitForAssertion(() => Assert.Equal(2, host.Instance.Reads));
+
+        superseded.SetResult();
+
+        host.WaitForAssertion(() => Assert.Equal(1, host.Instance.Refusals));
+
+        replacement.SetResult();
+
+        host.WaitForAssertion(() => Assert.Contains("read 2", host.Find("#ns-reload-on").TextContent));
+
+        Assert.Empty(host.FindAll(".ns-load-problem"));
+        Assert.Empty(Dialogs.Notices);
+
+        // And the screen's own door still reaches the region.
+        _ = host.InvokeAsync(() => host.Instance.Reload());
+
+        host.WaitForAssertion(() => Assert.Contains("read 3", host.Find("#ns-reload-on").TextContent));
     }
 }
