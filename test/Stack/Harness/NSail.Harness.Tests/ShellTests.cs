@@ -68,6 +68,25 @@ public class ShellTests
     }
 
     [Fact]
+    public async Task AProgramOnNoPathEntryStillFailsToStart()
+    {
+        const string missing = "nsail-no-such-program";
+
+        if (OperatingSystem.IsLinux())
+        {
+            // On Linux the start is setsid's, which reports the missing program in its exit.
+            var result = await Shell.Run(missing, [], Path.GetTempPath());
+
+            Assert.Equal(127, result.ExitCode);
+            Assert.Contains(missing, result.Output, StringComparison.Ordinal);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<System.ComponentModel.Win32Exception>(() => Shell.Run(missing, [], Path.GetTempPath()));
+        }
+    }
+
+    [Fact]
     public void StreamSignalsAreRecognisedWhole()
     {
         Assert.True(NSail.Harness.Claude.StreamSignals.IsSignal("{\"type\":\"rate_limit_event\"}"));
@@ -97,5 +116,40 @@ public class ShellTests
         var result = await Shell.Run("cat", [], Path.GetTempPath(), stdin: "hello");
 
         Assert.Contains("hello", result.Output);
+    }
+}
+
+// The process's current directory is the whole process's: nothing else runs while one is removed.
+[CollectionDefinition(nameof(CurrentDirectory), DisableParallelization = true)]
+public sealed class CurrentDirectory;
+
+[Collection(nameof(CurrentDirectory))]
+public class ShellWithoutCurrentDirectoryTests
+{
+    [FactOn("unix")]
+    public async Task AChildStartsInItsWorkDirWhenTheProcessCurrentDirectoryIsGone()
+    {
+        var repo = Directory.CreateTempSubdirectory("nsail-shell-repo-").FullName;
+        var gone = Directory.CreateTempSubdirectory("nsail-shell-cwd-").FullName;
+        var before = Directory.GetCurrentDirectory();
+        try
+        {
+            await Shell.Git(repo, "init", "-q");
+            var expected = (await Shell.Run("pwd", [], repo)).Output.Trim();
+            Directory.SetCurrentDirectory(gone);
+            Directory.Delete(gone);
+
+            var inside = await Shell.Run("git", ["rev-parse", "--is-inside-work-tree"], repo);
+            var pwd = await Shell.Run("pwd", [], repo);
+
+            Assert.Equal(0, inside.ExitCode);
+            Assert.Equal("true", inside.Output.Trim());
+            Assert.Equal(expected, pwd.Output.Trim());
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(before);
+            Directory.Delete(repo, recursive: true);
+        }
     }
 }
