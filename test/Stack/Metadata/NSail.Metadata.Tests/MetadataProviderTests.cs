@@ -23,6 +23,11 @@ public sealed class MetadataProviderTests
         {
             Parse(template);
         }
+
+        public static string ComposeKey(TypeMetadata metadata, string typeName, string? member)
+        {
+            return Compose(metadata, typeName, member);
+        }
     }
 
     [Fact]
@@ -97,6 +102,19 @@ public sealed class MetadataProviderTests
 
         Assert.Equal("Metadata.MetadataProviderTests", provider.KeyFor(typeof(MetadataProviderTests)));
         Assert.Equal("Metadata.MetadataProviderTests.Title", provider.KeyFor(typeof(MetadataProviderTests), "Title"));
+    }
+
+    [Fact]
+    public void Compose_is_the_one_key_format()
+    {
+        var invoice = new TypeMetadata { Area = "Acme", Object = "Invoice" };
+
+        Assert.Equal("Acme.Invoice", OwnImplementation.ComposeKey(invoice, "InvoiceModel", null));
+        Assert.Equal("Acme.Invoice.Number", OwnImplementation.ComposeKey(invoice, "InvoiceModel", "Number"));
+
+        // No area: the object alone. No object bound: the type's own name stands in.
+        Assert.Equal("Invoice.Number", OwnImplementation.ComposeKey(invoice with { Area = null }, "InvoiceModel", "Number"));
+        Assert.Equal("Acme.InvoiceModel", OwnImplementation.ComposeKey(invoice with { Object = null }, "InvoiceModel", null));
     }
 
     [Fact]
