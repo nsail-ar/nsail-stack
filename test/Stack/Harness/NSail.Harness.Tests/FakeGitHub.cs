@@ -149,9 +149,10 @@ sealed class FakeGitHub : HttpMessageHandler
     }
 
     // A lock's ref moved or deleted only while it points at the tag its writer read, as GitHub's
-    // `updateRefs` does with a beforeOid.
+    // `updateRefs` does with a beforeOid; a mutation it knows only under its preview's media type.
     HttpResponseMessage UpdateRefs(HttpRequestMessage request, string query)
     {
+        if (!request.Headers.Accept.Any(a => a.MediaType == RefLockTests.UpdateRefsPreview)) return Json(request, HttpStatusCode.OK, RefLockTests.NotInTheSchema);
         var update = JsonDocument.Parse(query).RootElement.GetProperty("variables").GetProperty("u")[0];
         var name = update.GetProperty("name").GetString() ?? "";
         var deletes = update.GetProperty("afterOid").GetString() == new string('0', 40);

@@ -35,8 +35,14 @@ public class RefLockTests
 
     static readonly LockHolder Mine = new("box", "job1", "Dev", DateTimeOffset.UtcNow, "aaaa");
 
+    internal const string UpdateRefsPreview = "application/vnd.github.update-refs-preview+json";
+
+    // GitHub's answer to `updateRefs` sent without its schema preview's media type.
+    internal const string NotInTheSchema = """{"errors":[{"path":["mutation UpdateRefs","updateRefs"],"extensions":{"code":"undefinedField","typeName":"Mutation","fieldName":"updateRefs"},"message":"Field 'updateRefs' doesn't exist on type 'Mutation'"}]}""";
+
     // GitHub as one lock ref: its tags, a REST write taken as GitHub takes it (unconditional), and
-    // `updateRefs`, refused with a GraphQL error when its beforeOid is not where the ref points. Tag shas
+    // `updateRefs`, known only under its preview's media type and refused with a GraphQL error when its
+    // beforeOid is not where the ref points. Tag shas
     // are this model's own: RefLock keeps a tag's holder for the process.
     sealed class Refs
     {
@@ -95,6 +101,7 @@ public class RefLockTests
             }
             if (r.Method == HttpMethod.Post && path == "/graphql")
             {
+                if (!r.Headers.Accept.Any(a => a.MediaType == UpdateRefsPreview)) return (HttpStatusCode.OK, NotInTheSchema);
                 var update = JsonDocument.Parse(body!).RootElement.GetProperty("variables").GetProperty("u")[0].Clone();
                 Updates.Add(update);
                 if (update.GetProperty("beforeOid").GetString() != At) return (HttpStatusCode.OK, """{"data":{"updateRefs":null},"errors":[{"type":"UNPROCESSABLE","message":"reference moved"}]}""");
@@ -175,6 +182,28 @@ public class RefLockTests
         Assert.True(e.Unavailable);
         Assert.Equal(Mine, refs.HolderAt(refs.At!));
         Assert.Equal(["GET /repos/o/r/git/ref/locks/app-7", $"GET /repos/o/r/git/tags/{refs.At}", "GET /repos/o/r", "POST /graphql", "GET /repos/o/r/git/ref/locks/app-7"], fake.Calls);
+    }
+
+    // The preview's media type rides on the mutation alone, in place of the client's: no read carries it.
+    [Fact]
+    public async Task OnlyTheUpdateCarriesThePreviewsMediaType()
+    {
+        var refs = new Refs();
+        refs.At = refs.Tag(Mine);
+        var accepts = new List<string>();
+        var fake = new Fake(r =>
+        {
+            accepts.Add($"{r.Method} {r.RequestUri!.AbsolutePath} {r.Headers.Accept}");
+            return refs.Answer(r);
+        });
+        using var http = new HttpClient(fake);
+        GitHubClient.Configure(http, "t");
+        var gh = new GitHubClient(http) { Delay = (_, _) => Task.CompletedTask };
+
+        Assert.True(await new RefLock(gh, "o/r", "app", "trunk").Release(7, Mine));
+
+        Assert.Equal($"POST /graphql {UpdateRefsPreview}", Assert.Single(accepts, a => a.Contains("preview", StringComparison.Ordinal)));
+        Assert.All(accepts.Where(a => a.StartsWith("GET", StringComparison.Ordinal)), a => Assert.EndsWith(" application/vnd.github+json", a));
     }
 
     [Fact]

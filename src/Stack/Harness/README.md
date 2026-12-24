@@ -791,8 +791,8 @@ the files it leaves.
   holds, and another machine's once it went `Markers.ClaimLapse` (three beats) unrenewed, the lapse a cut's claim
   has (`HarnessLoop.Lapsed`): that machine's harness stopped, crashed or slept, and its story returns to the queue.
   A renewal or a release writes only while the lock still points at what it read (GitHub's `updateRefs` with a
-  `beforeOid`, `RefLock`): one another harness swept and took between the read and the write is left as it is, and
-  the call answers false. A refusal that leaves the lock where it was read is held as the provider's failure,
+  `beforeOid`, sent under its schema preview's media type, `RefLock`): one another harness swept and took between the
+  read and the write is left as it is, and the call answers false. A refusal that leaves the lock where it was read is held as the provider's failure,
   as a 5xx is: the renewal is tried at the next beat and the sweep's release at the next pass.
   A renewal that finds the lock no longer its job's stops that job (`JobContext.Lost`): it pushes nothing, rescue
   ref included, puts nothing back on the board and lets go of no lock, as the story or the cut is another

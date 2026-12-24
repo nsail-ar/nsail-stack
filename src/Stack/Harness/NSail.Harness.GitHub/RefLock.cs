@@ -111,6 +111,10 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
         mutation UpdateRefs($r: ID!, $u: [RefUpdate!]!) { updateRefs(input: {repositoryId: $r, refUpdates: $u}) { clientMutationId } }
         """;
 
+    // `updateRefs` is in GitHub's "Update refs" schema preview: without its media type the mutation is not
+    // in the schema the query is checked against.
+    const string UpdateRefsPreview = "application/vnd.github.update-refs-preview+json";
+
     string? _repositoryId;
 
     // The ref moved from `before` to `after` (deleted when `after` is Gone), only while it still points at
@@ -123,7 +127,7 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
         _repositoryId ??= (await gh.Get($"repos/{repo}", ct)).GetProperty("node_id").GetString();
         try
         {
-            await gh.GraphQl(UpdateRefs, new { r = _repositoryId, u = new[] { new { name = $"refs/{Name(story)}", beforeOid = before, afterOid = after, force = true } } }, ct);
+            await gh.GraphQl(UpdateRefs, new { r = _repositoryId, u = new[] { new { name = $"refs/{Name(story)}", beforeOid = before, afterOid = after, force = true } } }, ct, UpdateRefsPreview);
             return true;
         }
         catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.OK && !e.Unavailable && e.RetryAfter is null)

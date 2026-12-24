@@ -106,6 +106,7 @@ public class LockSweepTests
         var left = Assert.Single(log.Seen, r => r.Level == LogLevel.Warning);
         Assert.Equal("#{Story}: lock left for the next pass — the provider answered {ProviderStatus}", left.Template);
         Assert.Equal(1, left.Value("Story"));
+        Assert.DoesNotContain("Resource not accessible", left.Flattened, StringComparison.Ordinal);
 
         harness.Loop.Wake();
         var next = await harness.NextPass(pass);
