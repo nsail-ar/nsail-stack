@@ -357,9 +357,11 @@ public sealed class NsLoadTests : BunitContext, IAsyncLifetime
         IReadOnlyList<Type>? reloadOn = null,
         bool readOnce = false,
         Problem? refusal = null,
-        TaskCompletionSource? gate = null)
+        TaskCompletionSource? gate = null,
+        bool declared = false)
     {
         return Render<ReloadOnHost>(p => p
+            .Add(x => x.Declared, declared)
             .Add(x => x.ReloadOn, reloadOn)
             .Add(x => x.ReadOnce, readOnce)
             .Add(x => x.Refusal, refusal)
@@ -374,7 +376,7 @@ public sealed class NsLoadTests : BunitContext, IAsyncLifetime
     [Fact]
     public async Task AReloadOnRegionReadsAgainOnADeclaredEvent()
     {
-        var host = ReloadOnHost([typeof(ProbeSaved), typeof(ProbeConsentSaved)]);
+        var host = ReloadOnHost(declared: true);
 
         host.WaitForAssertion(() => Assert.Contains("read 1", host.Find("#ns-reload-on").TextContent));
 
@@ -391,7 +393,7 @@ public sealed class NsLoadTests : BunitContext, IAsyncLifetime
     [Fact]
     public async Task AReloadOnRegionReadsNotOnAnUndeclaredOne()
     {
-        var host = ReloadOnHost([typeof(ProbeSaved), typeof(ProbeConsentSaved)]);
+        var host = ReloadOnHost(declared: true);
 
         host.WaitForAssertion(() => Assert.Contains("read 1", host.Find("#ns-reload-on").TextContent));
 
