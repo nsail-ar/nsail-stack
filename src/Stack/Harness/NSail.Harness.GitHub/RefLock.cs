@@ -115,7 +115,9 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
 
     // The ref moved from `before` to `after` (deleted when `after` is Gone), only while it still points at
     // `before`. False when it no longer did: GitHub refuses the update with a GraphQL error, and the ref
-    // read again shows it moved. Any other refusal leaves the ref where it was read and is thrown.
+    // read again shows it moved. Any other refusal leaves the ref where it was read and is thrown as the
+    // provider's failure (Unavailable): a renewal keeps its job and a sweep leaves the lock for the next
+    // pass, as on a 5xx, rather than a live job lost or a pass failed.
     async Task<bool> Move(string story, string before, string after, CancellationToken ct)
     {
         _repositoryId ??= (await gh.Get($"repos/{repo}", ct)).GetProperty("node_id").GetString();
@@ -126,8 +128,21 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
         }
         catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.OK && !e.Unavailable && e.RetryAfter is null)
         {
-            if (await Read(story, ct) is { } now && now.Tag == before) throw;
-            return false;
+            if (await TagAt(story, ct) != before) return false;
+            throw new GitHubException(e.HttpStatus, e.Message, e.RateLimitRemaining) { Unavailable = true, Answered = e.Answered };
+        }
+    }
+
+    // The tag the lock points at, without its holder; null when there is no lock.
+    async Task<string?> TagAt(string story, CancellationToken ct)
+    {
+        try
+        {
+            return (await gh.Get($"repos/{repo}/git/ref/{Name(story)}", ct)).GetProperty("object").GetProperty("sha").GetString();
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
+        {
+            return null;
         }
     }
 

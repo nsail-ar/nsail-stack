@@ -159,10 +159,10 @@ public class RefLockTests
         Assert.Equal(Other, refs.HolderAt(refs.At!));
     }
 
-    // A refusal that is no move of the lock is no answer about who holds it: it is thrown, so a renewal
-    // leaves the job running and the next beat renews it.
+    // A refusal that is no move of the lock is no answer about who holds it: it is thrown as the
+    // provider's failure, so a renewal leaves the job running and a sweep leaves the lock for the next pass.
     [Fact]
-    public async Task AnUpdateRefusedWhileTheLockStaysWhereItWasReadIsThrown()
+    public async Task AnUpdateRefusedWhileTheLockStaysWhereItWasReadIsThrownAsTheProvidersFailure()
     {
         var refs = new Refs();
         refs.At = refs.Tag(Mine);
@@ -170,9 +170,11 @@ public class RefLockTests
             ? (HttpStatusCode.OK, """{"data":{"updateRefs":null},"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}""")
             : refs.Answer(r));
 
-        await Assert.ThrowsAsync<GitHubException>(() => Lock(fake).Renew(7, Mine));
+        var e = await Assert.ThrowsAsync<GitHubException>(() => Lock(fake).Release(7, Mine));
 
+        Assert.True(e.Unavailable);
         Assert.Equal(Mine, refs.HolderAt(refs.At!));
+        Assert.Equal(["GET /repos/o/r/git/ref/locks/app-7", $"GET /repos/o/r/git/tags/{refs.At}", "GET /repos/o/r", "POST /graphql", "GET /repos/o/r/git/ref/locks/app-7"], fake.Calls);
     }
 
     [Fact]

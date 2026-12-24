@@ -62,7 +62,8 @@ sealed class FakeGitHub : HttpMessageHandler
     int _lockLists;
 
     // What the first lock deletes (an `updateRefs` to nothing) answer, one a delete, null a connection lost
-    // before the answer; the rest delete the lock while it is still the one read.
+    // before the answer, 200 a GraphQL refusal that leaves the ref where it was; the rest delete the lock
+    // while it is still the one read.
     public Queue<HttpStatusCode?> LockDeletes { get; init; } = new();
 
     // When set, every lock delete answers 403 with no calls left and the quota's reset this far ahead.
@@ -159,6 +160,7 @@ sealed class FakeGitHub : HttpMessageHandler
         if (deletes && LockDeletes.TryDequeue(out var answer))
         {
             if (answer is not { } status) throw new HttpRequestException("The response ended prematurely.");
+            if (status == HttpStatusCode.OK) return Json(request, status, """{"data":{"updateRefs":null},"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}""");
             return Json(request, status, """{"message":"Server Error"}""");
         }
         var held = name.StartsWith(LockRefs, StringComparison.Ordinal) ? name[LockRefs.Length..] : "";
