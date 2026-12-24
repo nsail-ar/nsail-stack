@@ -28,7 +28,8 @@ sealed class FakeGitHub : HttpMessageHandler
     public const string Repo = "acme/app";
     const string Api = $"/repos/{Repo}/";
     const string Key = "app";
-    const string LockRefs = $"{Api}git/refs/locks/{Key}-";
+    const string LockRefs = $"refs/locks/{Key}-";
+    const string LockDelete = $"POST /graphql UpdateRefs delete {LockRefs}";
 
     static int _instances;
 
@@ -60,8 +61,9 @@ sealed class FakeGitHub : HttpMessageHandler
 
     int _lockLists;
 
-    // What the first lock deletes answer, one a delete, null a connection lost before the answer; the
-    // rest answer 204 and the lock is gone.
+    // What the first lock deletes (an `updateRefs` to nothing) answer, one a delete, null a connection lost
+    // before the answer, 200 a GraphQL refusal that leaves the ref where it was; the rest delete the lock
+    // while it is still the one read.
     public Queue<HttpStatusCode?> LockDeletes { get; init; } = new();
 
     // When set, every lock delete answers 403 with no calls left and the quota's reset this far ahead.
@@ -69,7 +71,7 @@ sealed class FakeGitHub : HttpMessageHandler
 
     readonly HashSet<string> _released = [];
 
-    public int Deletes => Calls.Count(c => c.Call.StartsWith($"DELETE {LockRefs}", StringComparison.Ordinal));
+    public int Deletes => Calls.Count(c => c.Call.StartsWith(LockDelete, StringComparison.Ordinal));
     public string Main { get; set; } = "m1";
 
     // When set, every REST read answers 403 with no calls left and the quota's reset this far ahead.
@@ -100,6 +102,7 @@ sealed class FakeGitHub : HttpMessageHandler
         if (request.Method == HttpMethod.Post && path == "/graphql")
         {
             var query = await request.Content!.ReadAsStringAsync(ct);
+            if (Name(query) == "UpdateRefs") return UpdateRefs(request, query);
             Record($"POST /graphql {Name(query)}", true);
             if (Name(query) == "Merged" && MergedRefused > 0)
             {
@@ -116,18 +119,6 @@ sealed class FakeGitHub : HttpMessageHandler
         {
             Record($"{request.Method} {path}", true);
             return Limited(request, wait);
-        }
-        if (request.Method == HttpMethod.Delete && path.StartsWith(LockRefs, StringComparison.Ordinal))
-        {
-            Record($"{request.Method} {path}", true);
-            if (LockDeleteLimitedFor is { } limit) return Limited(request, limit);
-            if (LockDeletes.TryDequeue(out var answer))
-            {
-                if (answer is not { } status) throw new HttpRequestException("The response ended prematurely.");
-                return Json(request, status, """{"message":"Server Error","documentation_url":"https://docs.github.com/rest/git/refs#delete-a-reference"}""");
-            }
-            lock (_gate) _released.Add(path[LockRefs.Length..]);
-            return new HttpResponseMessage(HttpStatusCode.NoContent) { RequestMessage = request };
         }
         if (LockReadAnswer is { } refused && path.StartsWith($"{Api}git/ref/locks/", StringComparison.Ordinal))
         {
@@ -155,6 +146,31 @@ sealed class FakeGitHub : HttpMessageHandler
         var response = Json(request, HttpStatusCode.OK, body);
         response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue(tag);
         return response;
+    }
+
+    // A lock's ref moved or deleted only while it points at the tag its writer read, as GitHub's
+    // `updateRefs` does with a beforeOid; a mutation it knows only under its preview's media type.
+    HttpResponseMessage UpdateRefs(HttpRequestMessage request, string query)
+    {
+        if (!request.Headers.Accept.Any(a => a.MediaType == RefLockTests.UpdateRefsPreview)) return Json(request, HttpStatusCode.OK, RefLockTests.NotInTheSchema);
+        var update = JsonDocument.Parse(query).RootElement.GetProperty("variables").GetProperty("u")[0];
+        var name = update.GetProperty("name").GetString() ?? "";
+        var deletes = update.GetProperty("afterOid").GetString() == new string('0', 40);
+        Record($"POST /graphql UpdateRefs {(deletes ? "delete" : "move")} {name}", true);
+        if (deletes && LockDeleteLimitedFor is { } limit) return Limited(request, limit);
+        if (deletes && LockDeletes.TryDequeue(out var answer))
+        {
+            if (answer is not { } status) throw new HttpRequestException("The response ended prematurely.");
+            if (status == HttpStatusCode.OK) return Json(request, status, """{"data":{"updateRefs":null},"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}""");
+            return Json(request, status, """{"message":"Server Error"}""");
+        }
+        var held = name.StartsWith(LockRefs, StringComparison.Ordinal) ? name[LockRefs.Length..] : "";
+        if (!Held.Contains(held) || update.GetProperty("beforeOid").GetString() != $"{Tags}{held}")
+        {
+            return Json(request, HttpStatusCode.OK, """{"data":{"updateRefs":null},"errors":[{"type":"UNPROCESSABLE","message":"reference moved"}]}""");
+        }
+        if (deletes) lock (_gate) _released.Add(held);
+        return Json(request, HttpStatusCode.OK, """{"data":{"updateRefs":{"clientMutationId":null}}}""");
     }
 
     void Record(string call, bool billed)
@@ -186,7 +202,8 @@ sealed class FakeGitHub : HttpMessageHandler
 
     static string Name(string query)
     {
-        return query.Contains("states:MERGED", StringComparison.Ordinal) ? "Merged"
+        return query.Contains("updateRefs(", StringComparison.Ordinal) ? "UpdateRefs"
+            : query.Contains("states:MERGED", StringComparison.Ordinal) ? "Merged"
             : query.Contains("pullRequests(", StringComparison.Ordinal) ? "OpenPrs"
             : query.Contains("defaultBranchRef", StringComparison.Ordinal) ? "Statuses"
             : query.Contains("states:CLOSED", StringComparison.Ordinal) ? "ClosedSince"
@@ -252,6 +269,7 @@ sealed class FakeGitHub : HttpMessageHandler
             _ when path.Contains("/events", StringComparison.Ordinal) => """[{"event":"labeled","label":{"name":"claimed"},"created_at":"2026-11-08T00:00:00Z"}]""",
             _ when path.Contains("/reviews", StringComparison.Ordinal) || path.Contains("/comments", StringComparison.Ordinal) => "[]",
             "/user" => """{"login":"bot"}""",
+            $"/repos/{Repo}" => """{"node_id":"R_app"}""",
             _ => throw new InvalidOperationException($"the fake GitHub has no answer for {path}"),
         };
     }

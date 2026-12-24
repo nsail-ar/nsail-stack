@@ -8,8 +8,9 @@ using NSail.Harness.Planning;
 
 namespace NSail.Harness.Tests;
 
-// A pass's lock sweep over a GitHub that fails one lock: a 5xx or a lost connection leaves that lock for
-// the next pass's sweep and the pass plans on; a limit still fails the pass and holds the next ones.
+// A pass's lock sweep over a GitHub that fails one lock: a 5xx, a lost connection or an update refused
+// with the lock where it was read leaves that lock for the next pass's sweep and the pass plans on; a
+// limit still fails the pass and holds the next ones.
 [Collection(nameof(PassFailureTests))]
 public class LockSweepTests
 {
@@ -85,6 +86,52 @@ public class LockSweepTests
         Assert.Equal(1, left.Value("Story"));
         Assert.Equal(500, left.Value("ProviderStatus"));
         Assert.DoesNotContain(log.Seen, r => r.Level == LogLevel.Error);
+    }
+
+    // GitHub refuses the update without the ref having moved (a scope, a ref it will not write): the lock
+    // is left for the next pass as on a 5xx, and the pass plans on.
+    [Fact]
+    public async Task AStaleLockWhoseUpdateGitHubRefusesInPlaceStaysForTheNextPassAndThePassPlansOn()
+    {
+        var hub = new FakeGitHub { Locked = [1], LockAge = Stale, LockDeletes = new([HttpStatusCode.OK]) };
+        var log = new Records();
+        using var harness = new FakeGitHub.Harness(hub, log: log);
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.NotNull(pass.Plan);
+        Assert.Equal(1, hub.Deletes);
+        Assert.DoesNotContain(log.Seen, r => r.Level == LogLevel.Error);
+        var left = Assert.Single(log.Seen, r => r.Level == LogLevel.Warning);
+        Assert.Equal("#{Story}: lock left for the next pass — the provider answered {ProviderStatus}", left.Template);
+        Assert.Equal(1, left.Value("Story"));
+        Assert.DoesNotContain("Resource not accessible", left.Flattened, StringComparison.Ordinal);
+
+        harness.Loop.Wake();
+        var next = await harness.NextPass(pass);
+
+        Assert.Null(next.Error);
+        Assert.Equal(2, hub.Deletes);
+        Assert.Contains(log.Seen, r => r.Template == "#{Story}: lock released — {Why}" && Equals(r.Value("Story"), 1));
+    }
+
+    [Fact]
+    public async Task ACutLockWhoseUpdateGitHubRefusesInPlaceStaysForTheNextPassAndThePassPlansOn()
+    {
+        var hub = new FakeGitHub { Cuts = ["release-acme"], LockAge = Stale, LockDeletes = new([HttpStatusCode.OK]) };
+        var log = new Records();
+        using var harness = new FakeGitHub.Harness(hub, log: log);
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.NotNull(pass.Plan);
+        Assert.Equal(1, hub.Deletes);
+        Assert.DoesNotContain(log.Seen, r => r.Level == LogLevel.Error);
+        var left = Assert.Single(log.Seen, r => r.Level == LogLevel.Warning);
+        Assert.Equal("{Lock}: lock left for the next pass — the provider answered {ProviderStatus}", left.Template);
+        Assert.Equal("release-acme", left.Value("Lock"));
     }
 
     [Fact]
