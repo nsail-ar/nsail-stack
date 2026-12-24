@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using NSail.Components.Tests.Fixtures;
+using NSail.Exporting;
 using NSail.Localization;
 using NSail.Metadata;
 
@@ -15,6 +16,8 @@ namespace NSail.Components.Tests;
 /// server-paged tables wear; below that, or under a row editor, it draws them all.</summary>
 public sealed class NsTableHeldPagerTests : BunitContext, IAsyncLifetime
 {
+    readonly RecordingExportWriter _csv = new(ExportKind.Csv);
+
     public NsTableHeldPagerTests()
     {
         var metadata = new MetadataProvider();
@@ -23,6 +26,8 @@ public sealed class NsTableHeldPagerTests : BunitContext, IAsyncLifetime
         Services.AddScoped<MudBlazor.IKeyInterceptorService, NoopKeyInterceptorService>();
         Services.AddSingleton(new StringCatalog([new FixedStrings(new Dictionary<string, string>
         {
+            ["Actions.Export"] = "Exportar",
+            ["Actions.ExportCsv"] = "CSV",
             [metadata.KeyFor(typeof(ExportRowModel), nameof(ExportRowModel.Name))] = "Nombre"
         })]));
         Services.AddSingleton(new LanguageProvider { Current = "es" });
@@ -50,6 +55,7 @@ public sealed class NsTableHeldPagerTests : BunitContext, IAsyncLifetime
         var cut = Render<HeldPagerHost>(parameters => parameters.Add(p => p.Total, 120));
 
         Assert.Single(cut.FindAll(".mud-table-pagination"));
+        Assert.Single(cut.FindAll(".ns-table.ns-table-pages"));
         Assert.Equal(Enumerable.Range(0, 50), Counts(cut));
 
         await Next(cut);
@@ -65,6 +71,7 @@ public sealed class NsTableHeldPagerTests : BunitContext, IAsyncLifetime
         var cut = Render<HeldPagerHost>(parameters => parameters.Add(p => p.Total, 50));
 
         Assert.Empty(cut.FindAll(".mud-table-pagination"));
+        Assert.Empty(cut.FindAll(".ns-table-pages"));
         Assert.Equal(50, Counts(cut).Length);
     }
 
@@ -100,6 +107,23 @@ public sealed class NsTableHeldPagerTests : BunitContext, IAsyncLifetime
 
         Assert.Empty(cut.FindAll(".mud-table-pagination"));
         Assert.Equal(120, cut.FindAll(".ns-table .mud-table-body tr").Count);
+    }
+
+    [Fact]
+    public async Task The_export_writes_every_held_row_of_a_paged_table()
+    {
+        Services.AddSingleton(new ExportWriters([_csv]));
+
+        var cut = Render<HeldPagerHost>(parameters => parameters.Add(p => p.Total, 120));
+
+        await cut.InvokeAsync(() => cut.Find(".ns-table-export button").ClickAsync(new MouseEventArgs()));
+        await cut.InvokeAsync(() => cut
+            .Find(".ns-menu-list")
+            .QuerySelectorAll(".ns-menu-item")
+            .First(item => item.TextContent.Contains("CSV", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs()));
+
+        Assert.Equal(Enumerable.Range(0, 120), _csv.Rows.Select(row => Convert.ToInt32(row.Values[0])));
     }
 
     static int[] Counts(IRenderedComponent<HeldPagerHost> cut)
