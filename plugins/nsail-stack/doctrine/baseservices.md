@@ -294,7 +294,8 @@ line. The WebAssembly side is wired by `AddHttpClients` with no line of the prod
 `NSail.BaseServices.Wasm`; the circuit host's pages report through `ns.js`'s `error` and
 `unhandledrejection` listeners to the same door. A failed WebAssembly boot is one of those
 rejections: the splash's failure answer only observes it (intentional-ui.md), so it is reported
-like any other and never handled away. Four rules keep it a telemetry door and not a
+like any other and never handled away, and the one failure that loads the document afresh posts
+what the boot met before it leaves. Four rules keep it a telemetry door and not a
 second log:
 
 - **The browser sends the type and the frames, never the message or the template.** A message

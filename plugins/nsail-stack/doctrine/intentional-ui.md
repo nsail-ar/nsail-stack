@@ -191,8 +191,12 @@ download reaches the page only as an unhandled rejection. `ns.js` recognises it 
 runtime's startup assert on a WebAssembly feature, Blazor's failed start) and raises
 `window.nsapp.onBootFailed`. `NsSplash` answers by swapping the bar and «Cargando» for
 «No se pudo iniciar la aplicación en este navegador.» (`Common.BootFailed`) and a «Recargar»
-that reloads the document when pressed. Nothing reloads on its own: a boot that fails once
-fails again, and a loop hides the failure.
+that reloads the document when pressed. One failure reloads on its own: a failed download of a
+`_framework/` file is a document a retired release rendered, naming fingerprints the current
+release answers with 404, and the document is sent `no-cache`, so `ns.js` posts the errors the
+boot met and loads the document afresh — once per tab until a boot succeeds, the way a bundler's
+client answers a chunk a deploy retired. Every other failure, and a second download failure,
+waits for the press: a boot that fails so fails again, and a loop hides the failure.
 
 **Icons are chosen, never defaulted.** A glyph is the entry's one-word name in pictures: it says
 what the thing IS — an envelope for messaging, never the catch-all gear. **No two siblings share
