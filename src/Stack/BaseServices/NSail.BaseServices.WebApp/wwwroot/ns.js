@@ -7,7 +7,7 @@
     // server's telemetry receives is the error's type and frames, never its message, which is
     // free to quote what the person typed, and never a URL's query or fragment. A failed post is
     // dropped: a page that cannot reach the server has nowhere to say so.
-    (function () {
+    var flushErrors = (function () {
         var url = new URL("api/telemetry/browser-errors", document.baseURI).href;
         var session = window.crypto && crypto.randomUUID
             ? crypto.randomUUID()
@@ -16,6 +16,7 @@
         var timer = null;
         var sent = 0;
         var perPage = 20;
+        var leaving = false;
 
         function name(value) {
             return String(value || "").replace(/[^A-Za-z0-9_.`+<>\-]/g, "_").slice(0, 200);
@@ -62,8 +63,21 @@
             sent++;
             pending.push({ source: source, category: "Script", type: name(type) || "Error", stack: stack });
 
-            if (!timer)
+            if (leaving)
+                drain();
+            else if (!timer)
                 timer = setTimeout(flush, 1000);
+        }
+
+        function drain() {
+            clearTimeout(timer);
+
+            while (pending.length > 0) {
+                flush();
+                clearTimeout(timer);
+            }
+
+            timer = null;
         }
 
         window.addEventListener("error", function (e) {
@@ -78,10 +92,19 @@
 
             report("Promise", reason && reason.name ? reason.name : "UnhandledRejection", frames(reason));
         });
+
+        // Posts everything held now and each error after it at once, for a page about to leave:
+        // the document keeps running until the navigation commits, and keepalive carries each post
+        // past the unload.
+        return function () {
+            leaving = true;
+            drain();
+        };
     })();
 
     let ready = false;
     let lastDetail = null;
+    const freshLoadKey = "nsapp:fresh-load";
 
     function appReady(detail) {
         if (ready)
@@ -89,6 +112,10 @@
 
         ready = true;
         lastDetail = detail ?? null;
+
+        try {
+            sessionStorage.removeItem(freshLoadKey);
+        } catch (e) { }
 
         window.dispatchEvent(new CustomEvent("nsapp:app-ready", { detail: lastDetail }));
     }
@@ -147,6 +174,12 @@
     // WebAssembly feature, or Blazor's own failed start is the boot failing. The rejection is
     // only observed, never handled: the reporter above still sends it. Its message is read here
     // to recognise it and never leaves the page.
+    //
+    // A failed download is the one failure a fresh document can cure: a document a retired
+    // release rendered names that release's fingerprinted files, which the current one answers
+    // with 404, and the document itself is sent no-cache. So that failure loads the document
+    // afresh, once per tab until a boot succeeds, after posting what the boot met; a second one
+    // is said on the splash like every other failure.
     let bootFailed = false;
 
     function isBootFailure(reason) {
@@ -154,10 +187,35 @@
             || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
             return true;
 
-        var message = reason && typeof reason.message === "string" ? reason.message : "";
+        return isDownloadFailure(reason) || /^Failed to start platform\./.test(messageOf(reason))
+            || /^Assert failed: This browser\/engine doesn't support WASM /.test(messageOf(reason));
+    }
 
-        return /\/_framework\//.test(message) || /^Failed to start platform\./.test(message)
-            || /^Assert failed: This browser\/engine doesn't support WASM /.test(message);
+    function messageOf(reason) {
+        return reason && typeof reason.message === "string" ? reason.message : "";
+    }
+
+    function isDownloadFailure(reason) {
+        if (typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
+            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
+            return false;
+
+        return /\/_framework\//.test(messageOf(reason));
+    }
+
+    function loadAfresh() {
+        try {
+            if (sessionStorage.getItem(freshLoadKey))
+                return false;
+
+            sessionStorage.setItem(freshLoadKey, "1");
+        } catch (e) {
+            return false;
+        }
+
+        flushErrors();
+        location.reload();
+        return true;
     }
 
     window.addEventListener("unhandledrejection", function (e) {
@@ -165,6 +223,10 @@
             return;
 
         bootFailed = true;
+
+        if (isDownloadFailure(e.reason) && loadAfresh())
+            return;
+
         window.dispatchEvent(new CustomEvent("nsapp:boot-failed"));
     });
 

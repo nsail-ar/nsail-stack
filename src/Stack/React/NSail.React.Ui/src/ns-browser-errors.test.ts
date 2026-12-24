@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 // ns.js is the Blazor host's script (NSail.BaseServices.WebApp); this workspace is the Stack's one
 // DOM test runner, so its error reporter is proven here by loading the file into a page.
@@ -168,12 +168,117 @@ describe("ns.js's boot failure", () => {
     ]);
   });
 
-  it("says a framework file that does not download", () => {
-    const handler = watched();
+  describe("on a framework file that does not download", () => {
+    const loader = "    at loadResource (http://localhost:3000/_framework/dotnet.js:4:200)";
+    let reload: Mock<() => void>;
 
-    rejected(new Error("download 'http://localhost:3000/_framework/dotnet.native.wasm' for dotnet.native.wasm failed 404 Not Found"));
+    function downloadFailed() {
+      rejected(Object.assign(new Error("download 'http://localhost:3000/_framework/dotnet.native.wasm' for dotnet.native.wasm failed 404 Not Found"), {
+        stack: "Error: download failed\n" + loader,
+      }));
+    }
 
-    expect(handler).toHaveBeenCalledTimes(1);
+    // The same tab's next document: sessionStorage stays, the page's listeners and state do not.
+    function reloaded() {
+      added.forEach(([target, type, listener, options]) => target.removeEventListener(type, listener, options));
+      added = [];
+      delete (window as any).nsapp;
+      load();
+    }
+
+    beforeEach(() => {
+      reload = vi.fn();
+      vi.spyOn(window.location, "reload").mockImplementation(reload);
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      sessionStorage.clear();
+      vi.restoreAllMocks();
+    });
+
+    it("posts what the boot met, then loads the document afresh without saying the failure", () => {
+      const handler = watched();
+      const order: string[] = [];
+
+      reload.mockImplementation(() => order.push("reload"));
+      (fetch as any).mockImplementation((_: string, init: { body: string }) => {
+        order.push("post");
+        posts.push(JSON.parse(init.body).errors);
+        return Promise.resolve(new Response(null, { status: 204 }));
+      });
+
+      rejected(Object.assign(new TypeError("Failed to fetch"), { stack: "TypeError: Failed to fetch" }));
+      downloadFailed();
+
+      expect(order).toEqual(["post", "reload"]);
+      expect(posts.flat()).toEqual([
+        { source: "Promise", category: "Script", type: "TypeError", stack: "" },
+        { source: "Promise", category: "Script", type: "Error", stack: loader },
+      ]);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("posts at once what the leaving page meets after the fresh load is asked", () => {
+      downloadFailed();
+      posts = [];
+
+      const blazor = "    at start (http://localhost:3000/_framework/blazor.web.js:1:900)";
+
+      rejected(Object.assign(new Error("Failed to start platform. Reason: Error: download failed"), {
+        stack: "Error: Failed to start platform.\n" + blazor,
+      }));
+
+      expect(posts.flat()).toEqual([{ source: "Promise", category: "Script", type: "Error", stack: blazor }]);
+    });
+
+    it("says the failure and stays when the boot after the fresh load fails the same way", () => {
+      downloadFailed();
+      reloaded();
+      posts = [];
+
+      const handler = watched();
+
+      downloadFailed();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "Error", stack: loader }]);
+    });
+
+    it("loads afresh again only after a boot has succeeded", () => {
+      downloadFailed();
+      reloaded();
+      (window as any).nsapp.appReady();
+      reloaded();
+
+      downloadFailed();
+
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it("says a WebAssembly error that names a framework file instead of loading afresh", () => {
+      const handler = watched();
+
+      rejected(new WebAssembly.CompileError("WebAssembly.instantiateStreaming(): http://localhost:3000/_framework/dotnet.native.wasm"));
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    it("says the failure when the tab cannot remember a fresh load", () => {
+      vi.stubGlobal("sessionStorage", {
+        getItem() {
+          throw new Error("denied");
+        },
+      });
+      const handler = watched();
+
+      downloadFailed();
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("says Blazor's own failed start", () => {
