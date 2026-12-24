@@ -32,6 +32,14 @@ static class Books
         return ExportBook.Of(name, new ExportTable { Columns = Columns, Rows = Rows(Values) });
     }
 
+    /// <summary>One column of moments, the shape a "Fecha y hora" list exports.</summary>
+    public static ExportBook Moments(params object?[] values)
+    {
+        var column = new ExportColumn { Key = "At", Title = "Alta", Format = ExportFormat.DateTime };
+
+        return ExportBook.Of("Lista", new ExportTable { Columns = [column], Rows = Rows(values.Select(value => new[] { value })) });
+    }
+
     public static async IAsyncEnumerable<ExportRow> Rows(IEnumerable<object?[]> values)
     {
         foreach (var row in values)
