@@ -444,8 +444,9 @@
    hidden instead of scrolling sideways inside the container, which is what that hidden was
    written to leave it doing.
 
-   Scoped to the PAGED branch (ns-table-pages, NsTable.GetClasses) and not to every stacked
-   grid: in Scroll mode — Auto's answer on a real phone — that same container IS the surface the
+   Scoped to the grids that drew a PAGER (ns-table-pages, NsTable.GetClasses: a paged OnQuery
+   or a held list above 50 rows) and not to every stacked grid: in Scroll mode — Auto's answer
+   on a real phone — that same container IS the surface the
    vendor's scroll listener reads to ask for the next page (NsTable.StartScrollListener), and a
    grid whose box stops ending where the viewport does stops producing the scroll it listens to.
 

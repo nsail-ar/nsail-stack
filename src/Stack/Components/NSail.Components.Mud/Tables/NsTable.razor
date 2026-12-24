@@ -601,9 +601,9 @@ else
     // ns-table-pages says this grid drew a PAGER — a query's Page mode, or a held list long enough
     // to page — which is the kind whose rows are safe to hand to the surface's own scroll once
     // they stack as cards (ns-mud.css): Scroll mode reads the container's own scroll to fetch the
-    // next page, and a held list never starts that listener. Said in C# because only this component knows which branch rendered
-    // — whether the grid STACKED is a query's call (the window's or the container's), which is
-    // why the CSS rule needs both.
+    // next page, and a held list never starts that listener. Said in C# because only this
+    // component knows which branch rendered — whether the grid STACKED is a query's call (the
+    // window's or the container's), which is why the CSS rule needs both.
     //
     // ns-table-compact says this grid opted into the compact phone form: in a container under
     // the tablet's width the stacked card becomes one line per row (ns-mud.css, the compact block).
@@ -723,7 +723,7 @@ else
     [Parameter, EditorRequired]
     public DataPage<TRow> Rows { get; set; } = DataPage<TRow>.Empty();
 
-    /// <summary>Server-side paging callback. Fires once on init and on every page/size change; without it the pager is hidden.</summary>
+    /// <summary>Server-side paging callback. Fires once on init and on every page/size change; without it the rows in hand page client-side above 50, unless a RowEditor holds them.</summary>
     [Parameter]
     public EventCallback<QueryEventArgs> OnQuery { get; set; }
 
@@ -899,7 +899,8 @@ else
     // Auto asks the device, not the size: the request carries it, and a WebAssembly client the
     // prerender's hand-off never reached reads the same facts off the browser synchronously, so
     // it is in hand on the first render and no window has to be measured for it. A phone therefore
-    // never renders a pager at all, and a narrow desktop window still pages — the infinite
+    // never renders a server-paged pager (a held list above 50 rows still does: Mode does not
+    // reach it), and a narrow desktop window still pages — the infinite
     // scroll is a touch gesture, not a consequence of narrow columns.
     bool Scrolls
     {

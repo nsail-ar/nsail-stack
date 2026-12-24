@@ -374,6 +374,11 @@ are asked in that same breath, for the reason and through the walk the list's ar
   desktop window dragged small pages, and a list stacked in an aside keeps its pager. **Nothing
   about the server contract moves**: the same `OnQuery`, the same page asked for and answered,
   so no grid is edited to get any of it.
+- **A table holding its rows (no `OnQuery`) pages in the drawing above 50 rows**, with the same
+  pager as a server-paged one, 50 to a page; a pressed heading orders the whole list and returns
+  to the first page. A table with a `RowEditor` never pages — a row being typed into must not
+  move to another page — and selection and export keep reaching every held row, not the page
+  shown (`NsTableHeldPagerTests`).
 - **`Auto`'s answer is in hand on the first render.** The device rides in on the request and
   is handed from the prerender to the WebAssembly client (`DeviceProvider`), so no grid swaps
   branches after it paints. A client the hand-off never reached — a screen reached by navigating
@@ -734,11 +739,6 @@ keeps "no records" an answer about the data instead of an answer about the netwo
   click's dispatch leaves that render queued, and the table waits for it before it reads `Rows`
   — in page mode, scroll mode and the export alike. A page never yields to pay for it
   (`NsTableSynchronousAnswerTests`).
-- **A table holding its rows (no `OnQuery`) pages in the drawing above 50 rows**, with the same
-  pager as a server-paged one, 50 to a page; a pressed heading orders the whole list and returns
-  to the first page. A table with a `RowEditor` never pages — a row being typed into must not
-  move to another page — and selection and export keep reaching every held row, not the page
-  shown (`NsTableHeldPagerTests`).
 - A failed read **replaces** the content rather than sitting above it: a filter that could not
   be applied leaves the previous filter's rows on screen, which is its own lie.
 

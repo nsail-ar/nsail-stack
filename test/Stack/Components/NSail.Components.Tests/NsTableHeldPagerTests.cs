@@ -101,6 +101,20 @@ public sealed class NsTableHeldPagerTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_reread_that_leaves_one_page_draws_every_row_with_no_pager()
+    {
+        var cut = Render<HeldPagerHost>(parameters => parameters.Add(p => p.Total, 120));
+
+        await Next(cut);
+        await Next(cut);
+
+        cut.Render(parameters => parameters.Add(p => p.Total, 30));
+
+        Assert.Empty(cut.FindAll(".mud-table-pagination"));
+        Assert.Equal(Enumerable.Range(0, 30), Counts(cut));
+    }
+
+    [Fact]
     public void An_editable_table_never_pages()
     {
         var cut = Render<HeldPagerHost>(parameters => parameters.Add(p => p.Total, 120).Add(p => p.Editable, true));

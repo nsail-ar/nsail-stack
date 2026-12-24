@@ -281,8 +281,8 @@ marked *(cases)* has its story there.
     wider than the row gets clipped instead of scrolled. Nothing else is released either: in
     `Scroll` mode that container IS what the next page is asked from. A grid holding its own
     rows draws a pager above 50 of them and wears the class like a `Page` grid. Scoped by the
-    branch in C# (`.ns-table-pages`, `NsTable`) **and** by the vendor's own stacking query in the stylesheet — `.mud-sm-table`
-    rides the root at every width, so a rule keyed off it alone reaches the desktop grid too.
+    branch in C# (`.ns-table-pages`, `NsTable`) **and** by the vendor's own stacking query in
+    the stylesheet — `.mud-sm-table` rides the root at every width, so a rule keyed off it alone reaches the desktop grid too.
 - **The house draws one scrollbar, on every scroller, in dark and in light** (`ns-mud.css`): thin,
   no track, the thumb a low-alpha mix of the lit palette's secondary ink — on the nav rail, of the
   band's own ink, since the chrome is a free pick that can sit light under a dark scheme
