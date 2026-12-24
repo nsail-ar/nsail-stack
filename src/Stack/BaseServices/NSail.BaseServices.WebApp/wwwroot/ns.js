@@ -16,6 +16,7 @@
         var timer = null;
         var sent = 0;
         var perPage = 20;
+        var leaving = false;
 
         function name(value) {
             return String(value || "").replace(/[^A-Za-z0-9_.`+<>\-]/g, "_").slice(0, 200);
@@ -62,8 +63,21 @@
             sent++;
             pending.push({ source: source, category: "Script", type: name(type) || "Error", stack: stack });
 
-            if (!timer)
+            if (leaving)
+                drain();
+            else if (!timer)
                 timer = setTimeout(flush, 1000);
+        }
+
+        function drain() {
+            clearTimeout(timer);
+
+            while (pending.length > 0) {
+                flush();
+                clearTimeout(timer);
+            }
+
+            timer = null;
         }
 
         window.addEventListener("error", function (e) {
@@ -79,17 +93,12 @@
             report("Promise", reason && reason.name ? reason.name : "UnhandledRejection", frames(reason));
         });
 
-        // Posts everything held now, for a page about to leave: keepalive carries each post past
-        // the unload.
+        // Posts everything held now and each error after it at once, for a page about to leave:
+        // the document keeps running until the navigation commits, and keepalive carries each post
+        // past the unload.
         return function () {
-            clearTimeout(timer);
-
-            while (pending.length > 0) {
-                flush();
-                clearTimeout(timer);
-            }
-
-            timer = null;
+            leaving = true;
+            drain();
         };
     })();
 
@@ -187,6 +196,10 @@
     }
 
     function isDownloadFailure(reason) {
+        if (typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
+            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
+            return false;
+
         return /\/_framework\//.test(messageOf(reason));
     }
 

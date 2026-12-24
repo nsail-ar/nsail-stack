@@ -178,6 +178,14 @@ describe("ns.js's boot failure", () => {
       }));
     }
 
+    // The same tab's next document: sessionStorage stays, the page's listeners and state do not.
+    function reloaded() {
+      added.forEach(([target, type, listener, options]) => target.removeEventListener(type, listener, options));
+      added = [];
+      delete (window as any).nsapp;
+      load();
+    }
+
     beforeEach(() => {
       reload = vi.fn();
       vi.spyOn(window.location, "reload").mockImplementation(reload);
@@ -211,12 +219,22 @@ describe("ns.js's boot failure", () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
+    it("posts at once what the leaving page meets after the fresh load is asked", () => {
+      downloadFailed();
+      posts = [];
+
+      const blazor = "    at start (http://localhost:3000/_framework/blazor.web.js:1:900)";
+
+      rejected(Object.assign(new Error("Failed to start platform. Reason: Error: download failed"), {
+        stack: "Error: Failed to start platform.\n" + blazor,
+      }));
+
+      expect(posts.flat()).toEqual([{ source: "Promise", category: "Script", type: "Error", stack: blazor }]);
+    });
+
     it("says the failure and stays when the boot after the fresh load fails the same way", () => {
       downloadFailed();
-      added.forEach(([target, type, listener, options]) => target.removeEventListener(type, listener, options));
-      added = [];
-      delete (window as any).nsapp;
-      load();
+      reloaded();
       posts = [];
 
       const handler = watched();
@@ -229,10 +247,23 @@ describe("ns.js's boot failure", () => {
     });
 
     it("loads afresh again only after a boot has succeeded", () => {
-      sessionStorage.setItem("nsapp:fresh-load", "1");
+      downloadFailed();
+      reloaded();
       (window as any).nsapp.appReady();
+      reloaded();
 
-      expect(sessionStorage.getItem("nsapp:fresh-load")).toBeNull();
+      downloadFailed();
+
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it("says a WebAssembly error that names a framework file instead of loading afresh", () => {
+      const handler = watched();
+
+      rejected(new WebAssembly.CompileError("WebAssembly.instantiateStreaming(): http://localhost:3000/_framework/dotnet.native.wasm"));
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(handler).toHaveBeenCalledTimes(1);
     });
 
     it("says the failure when the tab cannot remember a fresh load", () => {
