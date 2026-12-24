@@ -307,6 +307,11 @@ screen may spend is `Main`'s, one per screen. The vendor has no soft-accent vari
 a page still names only an `As`. A command and a link at that intention must look identical,
 which is why both write the same class rather than each deciding.
 
+**The one exception is the sign-in providers' block** (`.ns-sign-in-providers`): the ways in beside
+the sign-in button are `Default` links redrawn outlined — transparent, a 1px input-line border,
+no shadow — so they read as alternatives to the filled act above them rather than a rank of
+their own. No other container does this, and a page still names only `As="Default"`.
+
 **A REFUSED act is not a rank, and nothing about it is the accent.** Built from the accent's own
 disabled tone under the vendor's fill, it read as `Important` — and louder than the live
 `Default` beside it. Both halves are the scheme's instead, and neither can reach a pick: the ink
