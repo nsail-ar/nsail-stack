@@ -2315,9 +2315,26 @@
         requestAnimationFrame(fitTables);
     }
 
-    // A table is fitted when its own rows change, its scroller resizes or the window does, never
-    // for a node added elsewhere (a ripple, a popover, a tooltip): the document is watched only to
-    // find the tables that appear after the page loaded.
+    // What a press writes inside a cell, none of it able to move a column: the vendor's ripple
+    // (an element appended to the control, re-classed and removed) and the empty anchor a popover
+    // such as a row's menu is placed from. A menu's opening otherwise only changes aria-*
+    // attributes, which are not watched.
+    function shedInert(node) {
+        return node.nodeType === 1
+            && (node.classList.contains("mud-ripple-effect") || node.classList.contains("mud-popover-cascading-value"));
+    }
+
+    function shedMoves(record) {
+        if (record.type === "attributes")
+            return !shedInert(record.target);
+        return Array.prototype.some.call(record.addedNodes, function (node) { return !shedInert(node); })
+            || Array.prototype.some.call(record.removedNodes, function (node) { return !shedInert(node); });
+    }
+
+    // A table is fitted when its own rows or a cell's content change, its editing state, its
+    // scroller's size or the window's, never for a press (shedInert) nor a node added elsewhere
+    // (a popover, a tooltip): the document is watched only to find the tables that appear after
+    // the page loaded.
     function watchTable(root) {
         if (shedWatched.has(root))
             return;
@@ -2330,8 +2347,9 @@
                 fitColumns(root);
             }).observe(scroller);
         }
-        new MutationObserver(function () {
-            queueFit(root);
+        new MutationObserver(function (records) {
+            if (records.some(shedMoves))
+                queueFit(root);
         }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
         queueFit(root);
     }

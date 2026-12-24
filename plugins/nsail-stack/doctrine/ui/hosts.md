@@ -141,8 +141,9 @@ priority to shed, and `Whole` only keeps its value on one line. A `Whole` column
 `Breakpoint`, any column with no `Breakpoint` and the action column never hide this way, and a
 table with no `Whole` column, one drawn stacked, or with a row open for editing is laid out by the
 rungs alone (`ns-mud.css`, `data-ns-shed`). A hidden column comes back once the container grows
-enough for the row to fit with it. A table is measured again only when its own rows change, its
-container resizes or the window does, never for a node added elsewhere on the page (a ripple, a
+enough for the row to fit with it. A table is measured again only when its own rows, a cell's
+content or its editing state change, its container resizes or the window does, never for a press
+inside it (a control's ripple, a row's menu opening) nor a node added elsewhere on the page (a
 popover), and it reads every width before it hides a batch: measuring costs a layout, and a list
 page must not pay one per column on every click.
 
