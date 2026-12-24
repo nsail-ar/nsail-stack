@@ -49,6 +49,28 @@ public class ExcelExportWriterTests
         Assert.Equal(1234.56, (await Sheet(Books.States)).Cell(2, 3).Value.GetNumber(), 5);
     }
 
+    [Theory]
+    [InlineData("es-AR")]
+    [InlineData("en-US")]
+    [InlineData("es-ES")]
+    public async Task A_moment_column_carries_the_time_in_the_readers_pattern(string name)
+    {
+        var culture = System.Globalization.CultureInfo.GetCultureInfo(name);
+        var at = new DateTime(2026, 3, 5, 14, 30, 0);
+        var cell = (await Moments(culture, at)).Cell(2, 1);
+        var format = cell.Style.NumberFormat.Format;
+
+        // A pattern the vendor refused would leave the cell as printed text, with no format.
+        Assert.Equal(XLDataType.DateTime, cell.Value.Type);
+        Assert.Equal(at, cell.Value.GetDateTime());
+        Assert.StartsWith(culture.DateTimeFormat.ShortDatePattern + " ", format, StringComparison.Ordinal);
+        Assert.Contains("mm", format, StringComparison.Ordinal);
+
+        // .NET's tt is no Excel code: a sheet showing it would print the letters.
+        Assert.DoesNotContain("t", format, StringComparison.Ordinal);
+        Assert.Equal(culture.DateTimeFormat.ShortTimePattern.Contains("tt", StringComparison.Ordinal), format.EndsWith("AM/PM", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task An_empty_row_writes_no_values()
     {
@@ -112,6 +134,13 @@ public class ExcelExportWriterTests
 
         Assert.Equal("'-x", sheet.Cell(2, 1).GetString());
         Assert.Equal(XLDataType.Number, sheet.Cell(3, 1).Value.Type);
+    }
+
+    static async Task<IXLWorksheet> Moments(System.Globalization.CultureInfo culture, DateTime at)
+    {
+        var stream = new MemoryStream(await Books.Write(new ExcelExportWriter(), Books.Moments(at), culture));
+
+        return new XLWorkbook(stream).Worksheet(1);
     }
 
     static async Task<IXLWorksheet> Sheet(System.Globalization.CultureInfo culture)

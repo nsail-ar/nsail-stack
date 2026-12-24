@@ -29,7 +29,7 @@ public static class ExportText
             ExportFormat.Number when IsFigure(value, format) => Figure(value, "0.##########", culture),
             ExportFormat.Money when IsFigure(value, format) => Figure(value, "0.00", culture),
             ExportFormat.Percent when IsFigure(value, format) => Figure(value, "0.00%", culture),
-            ExportFormat.Date => Moment(value, culture, zone),
+            ExportFormat.Date or ExportFormat.DateTime => Moment(value, culture, zone),
             _ => Word(value, culture)
         };
     }

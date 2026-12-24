@@ -10,7 +10,7 @@ holds domain models or DTOs; those belong to a kit's or an app's Sdk.
 | Package | What it is | Referenced by |
 |---|---|---|
 | `NSail.Types` | Problems, paging, serialization, text, privacy, builds, icons, tones. Depends only on `NSail.Metadata`. | Sdk, Web and client projects |
-| `NSail.BclExtensions` | `DelegateDisposable`, `CompositeDisposable`, `Type` helpers (`IsScalar`, `IsCollection`, `IsNullableScalar`). No dependencies. | Anything that needs them |
+| `NSail.BclExtensions` | `DelegateDisposable`. No dependencies. | Anything that needs them |
 
 ```xml
 <PackageReference Include="NSail.Types" Version="$(NSailStackVersion)" />

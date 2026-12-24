@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Globalization;
+using System.Text;
 using MiniExcelLibs;
 using MiniExcelLibs.Attributes;
 using MiniExcelLibs.OpenXml;
@@ -142,8 +143,60 @@ public sealed class ExcelExportWriter : IExportWriter
             ExportFormat.Money => "#,##0.00",
             ExportFormat.Percent => "0.00%",
             ExportFormat.Date => culture.DateTimeFormat.ShortDatePattern,
+            ExportFormat.DateTime => Moment(culture.DateTimeFormat),
             _ => null
         };
+    }
+
+    // A column has one pattern, so a midnight in a moment column reads 00:00 here while the CSV
+    // prints it date-only.
+    static string Moment(DateTimeFormatInfo patterns)
+    {
+        return Excel($"{patterns.ShortDatePattern} {patterns.ShortTimePattern}");
+    }
+
+    // A .NET pattern spelled in Excel's codes. Excel has no tt (its designator is AM/PM, shown in
+    // the opener's language), quotes a literal with " where .NET uses ', and the vendor refuses a
+    // pattern holding a bare character outside its set — ICU puts U+202F before tt — so that one
+    // is escaped and the cell keeps the CSV's spacing.
+    static string Excel(string pattern)
+    {
+        var excel = new StringBuilder(pattern.Length + 8);
+
+        for (var index = 0; index < pattern.Length; index++)
+        {
+            var character = pattern[index];
+
+            if (character == 't')
+            {
+                var twice = index + 1 < pattern.Length && pattern[index + 1] == 't';
+
+                excel.Append(twice ? "AM/PM" : "A/P");
+                index += twice ? 1 : 0;
+            }
+            else if (character == '\\' && index + 1 < pattern.Length)
+            {
+                excel.Append(character).Append(pattern[++index]);
+            }
+            else if (character is '\'' or '"')
+            {
+                var end = pattern.IndexOf(character, index + 1);
+                var literal = end < 0 ? pattern[(index + 1)..] : pattern[(index + 1)..end];
+
+                excel.Append('"').Append(literal.Replace("\"", string.Empty, StringComparison.Ordinal)).Append('"');
+                index = end < 0 ? pattern.Length : end;
+            }
+            else if (character > '\u007F')
+            {
+                excel.Append('\\').Append(character);
+            }
+            else
+            {
+                excel.Append(character);
+            }
+        }
+
+        return excel.ToString();
     }
 
     const int SheetNameLimit = 31;
