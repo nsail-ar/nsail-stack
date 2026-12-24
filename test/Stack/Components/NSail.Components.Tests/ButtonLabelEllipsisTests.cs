@@ -98,8 +98,6 @@ public sealed class ButtonLabelEllipsisTests : BunitContext, IAsyncLifetime
         Assert.Matches(@"vertical-align:\s*bottom;", channel);
 
         var tile = Body(css, @"\.ns-sign-in-providers \.ns-button-label");
-        Assert.Matches(@"font-size:\s*0\.6875rem;", tile);
-        Assert.Matches(@"line-height:\s*1\.1;", tile);
         Assert.Matches(@"text-transform:\s*none;", tile);
 
         Assert.Matches(@"text-transform:\s*none;", Body(css, @"\.ns-disclosure \.ns-button-label"));

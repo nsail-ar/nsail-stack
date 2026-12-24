@@ -2571,29 +2571,32 @@ div.mud-input-slot.mud-input-root::placeholder {
     }
 }
 
-/* A sign-in page's contributed provider buttons (whatever each sign-in provider adds)
-   render as square icon tiles rather than stacked full-width rows. Each vendor still renders
-   one ordinary NsLink As="NsAs.Default" (icon + label) — nothing per vendor changes beyond
-   which string its Label carries (the bare provider name) — this class is what turns that
-   chromed button into a tile: mud-button-label's own display/align/justify already read
-   "inherit" from the button root (MudBlazor.css), so pointing the root's flex-direction at
-   column is enough to stack the icon above the label without a second component.
-   .ns-button-label is NsResponsive's own hook for the label span (Breakpoint="Always" on every
-   vendor's NsLink keeps it always rendered, never collapsed to the icon alone), which is what
-   the caption's own smaller size below is scoped to. */
+/* A sign-in page's contributed provider buttons (whatever each sign-in provider adds) sit
+   inside the card, two to a row at equal widths; one alone, or an odd last, takes its whole row.
+   Each vendor renders one ordinary NsLink As="NsAs.Default" (icon + label): this class only
+   lays them out and sizes them as outlined full-width buttons, icon beside name, never shorter
+   than the sign-in button. A provider may also draw a refusal text beside its link, so the
+   children are not only buttons. */
+.ns-sign-in-providers {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    width: 100%;
+}
+
+.ns-sign-in-providers > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+}
+
 .ns-sign-in-providers .mud-button-root {
-    flex-direction: column;
-    gap: 4px;
-    width: 4.5rem;
-    height: 4.5rem;
-    min-width: 4.5rem;
-    padding: 8px 4px;
-    border-radius: 12px;
+    width: 100%;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 8px 12px;
 }
 
 .ns-sign-in-providers .mud-button-label {
-    flex-direction: inherit;
-    gap: 4px;
+    gap: 8px;
 }
 
 .ns-sign-in-providers .mud-button-icon-start {
@@ -2601,8 +2604,6 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 .ns-sign-in-providers .ns-button-label {
-    font-size: 0.6875rem;
-    line-height: 1.1;
     white-space: nowrap;
     text-transform: none;
 }
