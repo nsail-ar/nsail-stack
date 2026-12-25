@@ -51,7 +51,7 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
             Directory.CreateDirectory(env["GATE_WORK"]);
             string[] args = green is null ? [] : [green];
             result = Step.Command is { } command
-                ? await ctx.Run(command, args, dir, env, Timeout(Step), w, ct, keep: GateJob.IsFailureLine, runsCode: true)
+                ? await ctx.Run(command, args, dir, env, Timeout(Step), w, ct, keep: GateJob.Keeper(GateJob.IsFailureLine), runsCode: true)
                 : await ctx.Builder!.Gate(dir, green, env, Timeout(Step), w, ct, ctx.Options.RunCodeAs);
         }
         finally
@@ -66,7 +66,7 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         var why = result.TimedOut ? "timed out" : "red";
         var found = result.TimedOut ? new HashSet<string>() : GateJob.FailureSet(result.Output, dir);
         FoundRed(head, found);
-        await ReportRed(head, dir, green, why, GateJob.Failures(result.Output), found, logPath, ct);
+        await ReportRed(head, dir, green, why, GateJob.Failures(result.Output), found, logPath, ct, GateJob.DetailOf(ctx.Texts, result.Output, dir));
         return new JobOutcome($"main {why} at {head[..8]}", Failed: true);
     }
 
@@ -162,11 +162,11 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         Reds[sha] = failed;
     }
 
-    internal async Task ReportRed(string head, string dir, string? since, string why, string failed, IReadOnlySet<string> found, string logPath, CancellationToken ct)
+    internal async Task ReportRed(string head, string dir, string? since, string why, string failed, IReadOnlySet<string> found, string logPath, CancellationToken ct, string detail = "")
     {
         var title = ctx.Texts.MainRedTitle;
         var range = since is null ? $"`{head}`" : $"`{since[..8]}..{head[..8]}`";
-        var report = HarnessTexts.Fill(ctx.Texts.MainRed, ("why", why), ("sha", head), ("range", range), ("failed", failed), ("log", logPath), ("machine", ctx.Options.Machine))
+        var report = HarnessTexts.Fill(ctx.Texts.MainRed, ("why", why), ("sha", head), ("range", range), ("failed", failed), ("log", logPath), ("machine", ctx.Options.Machine), ("detail", detail))
             + (Markers.MainRed(head, found) is { } marker ? $"\n{marker}" : "");
         var body = $"{report}\n\n{ctx.Texts.Signature}";
         if ((await OwnReds(ct)).FirstOrDefault() is { Number: var n })

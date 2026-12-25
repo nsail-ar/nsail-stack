@@ -125,9 +125,11 @@ public sealed class HarnessTexts
     public string MergeBackNotOpened { get; set; } = "Merged onto `{branch}`, but its merge-back PR did not open ({error}): a hand opens it, from `{branch}` onto the default branch.";
 
     public string SuiteRedTitle { get; set; } = "Regression red on main ({product})";
-    public string SuiteRed { get; set; } = "**{product}**'s suite went {why} on `{sha}` ({where}).\n\n**What went red:**\n```\n{failed}\n```\n\nThe run's log and evidence: `{log}` on {machine}.";
+    public string SuiteRed { get; set; } = "**{product}**'s suite went {why} on `{sha}` ({where}).\n\n**What went red:**\n```\n{failed}\n```{detail}\n\nThe run's log and evidence: `{log}` on {machine}.";
+    // Under a red's names, what each failed test said (GateJob.Detail); `{detail}` in SuiteRed and MainRed is where it goes.
+    public string RedDetail { get; set; } = "**What each failed test said:**\n{entries}";
     public string MainRedTitle { get; set; } = "CI red on main";
-    public string MainRed { get; set; } = "`main`'s gate went {why} at `{sha}` — the commits in {range} are the suspects.\n\n**What went red:**\n```\n{failed}\n```\n\nThe gate's log: `{log}` on {machine}.";
+    public string MainRed { get; set; } = "`main`'s gate went {why} at `{sha}` — the commits in {range} are the suspects.\n\n**What went red:**\n```\n{failed}\n```{detail}\n\nThe gate's log: `{log}` on {machine}.";
     public string MainRedWithoutFix { get; set; } = "`{sha}` does not hold this story's merge `{merge}`: its red is no news about the fix, and the story stays in {stage}.";
     public string RedQuestion { get; set; } = "A release red waits for no hand: the crew rules its question by doctrine, and the work goes on.";
     public string RedRulingRefused { get; set; } = "An analysis of a release red ends `ready` or `done`, never `ruling`: its questions are the analyst's to rule by doctrine. Sent again.";

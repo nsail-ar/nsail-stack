@@ -182,7 +182,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             Directory.CreateDirectory(env["GATE_WORK"]);
             // A worker's Command is the default repository's gate; a gated one's is its own Build.
             result = command is not null
-                ? await ctx.Run(command, [onStack ?? main], dir, env, Timeout(Step), w, ct, keep: IsKeptLine, runsCode: true)
+                ? await ctx.Run(command, [onStack ?? main], dir, env, Timeout(Step), w, ct, keep: Keeper(IsKeptLine), runsCode: true)
                 : await Builder!.Gate(dir, onStack ?? main, env, clock, w, ct, ctx.Options.RunCodeAs, await Suites(env, clock, pin, ct));
         }
         finally
@@ -298,7 +298,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         var why = ctx.Texts.GateRedTests;
         return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateRed, ("why", why)), Failures(result.Output),
-            "red", new JobOutcome($"red — {why}", Failed: true), log, ct, marker: Markers.GateFailed(sha, main, failures), failed: failures);
+            "red", new JobOutcome($"red — {why}", Failed: true), log, ct, marker: Markers.GateFailed(sha, main, failures), failed: failures, said: DetailOf(ctx.Texts, result.Output, dir));
     }
 
     // Red by time alone: the clock ran out with nothing red. The verdict says what was green and fires
@@ -343,7 +343,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // The verdict, unless the head already carries one: then the run's outcome is the drop. The verdict of
     // the gate a round's words bought (DevJob.Rerun) is said on the story too: a green names the tests red at
     // the first gate, a red stalls the story with both reds named, and no round is planned on it.
-    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? marker = null, IReadOnlySet<string>? failed = null)
+    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? marker = null, IReadOnlySet<string>? failed = null, string said = "")
     {
         var bodies = await Bodies(pr, ct);
         if (Dropped(bodies, pr, sha, word, log) is { } dropped) return dropped;
@@ -354,6 +354,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         if (rerun is not null && green) text = $"{text} {rerun}";
         var body = HarnessTexts.Fill(ctx.Texts.GateVerdict, ("word", green ? "green" : "red"), ("sha", sha[..8]), ("text", text))
             + (detail is null ? "" : $"\n\n```\n{detail}\n```")
+            + said
             + $"\n\n{ctx.Texts.Signature}\n{Markers.Gate(green, sha, main)}"
             + (marker is null ? "" : $"\n{marker}");
         await Repo.Comment(pr, body);
