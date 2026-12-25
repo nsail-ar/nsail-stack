@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSail.Harness.Agents;
+using NSail.Harness.Api;
 using NSail.Harness.Board;
 using NSail.Harness.GitHub;
 using NSail.Harness.Jobs;
@@ -923,34 +924,40 @@ public sealed class JobLimitTests : IDisposable
         Assert.Empty(_locks.Released);
     }
 
+    // A hand's stop of a Dev: released as any stop is, its record and one comment say who, when and why, and the
+    // story keeps `hand` so no harness takes it again. Nothing is counted; every other job runs on.
     [Fact]
-    public async Task AHandStopsOneDevJobAndItsStoryGoesBackWithNothingSaidOrCounted()
+    public async Task AHandStopsOneDevJobAndItsStoryWaitsForTheHandWithWhoAndWhySaid()
     {
         var other = await Running(new Waits(new WorkItem(WorkKind.Dev, 7, null, "rest", "rest", Worker: "dev")));
         _board.Add(7, stage: Stages.InProgress, labels: [Labels.Claimed]);
         var (ended, id) = await Running(new Waits(Dev()));
 
-        Assert.True(_loop.Stop(id));
+        Assert.True(_loop.Stop(id, "emma", "ya lo terminó una mano"));
         var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(HarnessLoop.StoppedResult, record.Result);
-        Assert.StartsWith("stopped by a hand at ", record.Outcome);
-        Assert.EndsWith(" UTC", record.Outcome);
-        Assert.Empty(_board.Cards[Story].Comments);
+        Assert.Matches(@"^stopped by emma at \d\d:\d\d UTC: ya lo terminó una mano$", record.Outcome);
+        var comment = Assert.Single(_board.Cards[Story].Comments);
+        Assert.Matches(@"^emma stopped the harness's dev job on box at \d\d:\d\d UTC: ya lo terminó una mano\. ", comment.Body);
+        Assert.DoesNotContain(Markers.Broke, comment.Body);
+        Assert.Contains(Labels.Hand, _board.Cards[Story].Labels);
         Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
         Assert.DoesNotContain(Labels.Claimed, _board.Cards[Story].Labels);
         Assert.Equal(Stages.Ready, _board.Cards[Story].Stage);
         Assert.Equal(new[] { Story }, _locks.Released);
+        Assert.Contains(Labels.Hand, Planner.Holds);
         Assert.False(_loop.Stop(id));
         Assert.False(_loop.Stop("no-such-job"));
         Assert.Contains(other.Id, Running().Keys);
         Assert.False(other.Ended.IsCompleted);
+        Assert.Empty(_board.Cards[7].Comments);
         Assert.True(_loop.Stop(other.Id));
         await other.Ended.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
-    public async Task AHandStopsAGateJobAndItsLockIsReleased()
+    public async Task AHandStopsAGateJobAndItsStoryWaitsForTheHandWithNoWhySaidAsAHand()
     {
         var (ended, id) = await Running(new Waits(new WorkItem(WorkKind.Gate, Story, 9, "gate", "no gate at this head", Worker: "verify-pr")));
 
@@ -958,7 +965,40 @@ public sealed class JobLimitTests : IDisposable
         var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(HarnessLoop.StoppedResult, record.Result);
+        Assert.Matches(@"^stopped by a hand at \d\d:\d\d UTC$", record.Outcome);
+        var comment = Assert.Single(_board.Cards[Story].Comments);
+        Assert.Matches(@"^a hand stopped the harness's gate job on box at \d\d:\d\d UTC\. ", comment.Body);
+        Assert.Contains(Labels.Hand, _board.Cards[Story].Labels);
+        Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
         Assert.Equal(new[] { Story }, _locks.Released);
+    }
+
+    [Fact]
+    public async Task AHandStopsAJobWithNoStoryAndNoBoardIsTouched()
+    {
+        var (ended, id) = await Running(new Waits(new WorkItem(WorkKind.Release, null, null, "manual", "by hand", ProductName: "shop")));
+
+        Assert.True(_loop.Stop(id, "emma"));
+        var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HarnessLoop.StoppedResult, record.Result);
+        Assert.Matches(@"^stopped by emma at \d\d:\d\d UTC$", record.Outcome);
+        Assert.All(_board.Cards.Values, c => Assert.Empty(c.Comments));
+        Assert.All(_board.Cards.Values, c => Assert.DoesNotContain(Labels.Hand, c.Labels));
+    }
+
+    // StopJob's By and Why reach the record; an empty By is "a hand", and an id not running is not found.
+    [Fact]
+    public async Task StopJobsByAndWhyReachTheRecord()
+    {
+        var handler = new HarnessHandler(_loop, new HarnessOptions(), null!, null!, null!, null!, null!, null!, null!, null!);
+        var (ended, id) = await Running(new Waits(Dev()));
+
+        await handler.Handle(new StopJob { Id = id, By = " ", Why = "ya lo terminó una mano" });
+        var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Matches(@"^stopped by a hand at \d\d:\d\d UTC: ya lo terminó una mano$", record.Outcome);
+        await Assert.ThrowsAsync<NSail.Problems.BusinessException>(() => handler.Handle(new StopJob { Id = id, By = "emma" }));
     }
 
     // A QA walk's hold is when the planner walks the story again, a quiet ending's included: not sooner nor

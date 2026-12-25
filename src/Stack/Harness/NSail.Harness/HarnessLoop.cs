@@ -96,9 +96,9 @@ public sealed class HarnessLoop(
     // The board's clock against this machine's: a touch this close after the ending is the ending's own actions.
     internal static readonly TimeSpan SettleSkew = TimeSpan.FromMinutes(1);
     readonly CancellationTokenSource _jobsStop = new();
-    // Each running job's own stop, linked to the host's, and the jobs a hand stopped with the moment it did.
+    // Each running job's own stop, linked to the host's, and the jobs a hand stopped with who, when and why.
     readonly ConcurrentDictionary<string, CancellationTokenSource> _stops = new();
-    readonly ConcurrentDictionary<string, DateTimeOffset> _handStopped = new();
+    readonly ConcurrentDictionary<string, HandStop> _handStopped = new();
     Pass? _last;
     string? _paused = state.Paused;
     DateTimeOffset? _quotaUntil = state.QuotaUntil;
@@ -268,13 +268,13 @@ public sealed class HarnessLoop(
     }
 
     // A hand's stop of one running job: it is cancelled as the host's stop cancels it, and ends as `stopped`
-    // with the moment said. False where no running job has that id.
-    public bool Stop(string id)
+    // with who, when and why said; its story takes `hand` (HandStopped). False where no running job has that id.
+    public bool Stop(string id, string by = "a hand", string? why = null)
     {
         if (!_running.TryGetValue(id, out var running)) return false;
-        var now = DateTimeOffset.UtcNow;
-        _handStopped.TryAdd(id, now);
-        log.LogWarning("{Item} [{Id}] stopped by a hand at {At:HH:mm} UTC", running.Item, id, now);
+        var stop = new HandStop(by, DateTimeOffset.UtcNow, why);
+        _handStopped.TryAdd(id, stop);
+        log.LogWarning("{Item} [{Id}] {Outcome}", running.Item, id, stop.Outcome);
         try
         {
             _stops.GetOrAdd(id, _ => CancellationTokenSource.CreateLinkedTokenSource(_jobsStop.Token)).Cancel();
@@ -1911,7 +1911,7 @@ public sealed class HarnessLoop(
             if (stop.IsCancellationRequested)
             {
                 stopped = true;
-                outcome = StopOutcome(running);
+                outcome = await Stopped(running, story);
             }
             else
             {
@@ -1929,7 +1929,7 @@ public sealed class HarnessLoop(
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             stopped = true;
-            outcome = StopOutcome(running);
+            outcome = await Stopped(running, story);
             log.LogInformation("{Item} {Outcome}", running.Item, outcome);
             if (story is { } n)
             {
@@ -2054,10 +2054,25 @@ public sealed class HarnessLoop(
         Wake();
     }
 
-    string StopOutcome(RunningJob running)
+    // A stopped job's outcome. A hand's stop of a job with a story leaves `hand` on it and says so once, before
+    // its lock is released, so no harness takes it again until a hand lifts the label.
+    async Task<string> Stopped(RunningJob running, int? story)
     {
         if (jobs.Lost(running.Item)) return LostOutcome;
-        return _handStopped.TryRemove(running.Id, out var at) ? $"stopped by a hand at {at:HH:mm} UTC" : "stopped with the host";
+        if (!_handStopped.TryRemove(running.Id, out var hand)) return "stopped with the host";
+        if (story is { } n)
+        {
+            var o = options.Value;
+            await Quietly(() => board.AddLabels(n, Labels.Hand), $"#{n} {Labels.Hand} on");
+            var said = HarnessTexts.Fill(o.Texts.HandStopped, ("by", hand.By), ("kind", running.Item.Kind.ToString().ToLowerInvariant()), ("machine", o.Machine), ("at", $"{hand.At:HH:mm}"), ("why", hand.Why is null ? "" : $": {hand.Why}"));
+            await Quietly(() => board.Comment(n, $"{said} {o.Texts.Signature}"), $"#{n} hand stop said");
+        }
+        return hand.Outcome;
+    }
+
+    sealed record HandStop(string By, DateTimeOffset At, string? Why)
+    {
+        public string Outcome => $"stopped by {By} at {At:HH:mm} UTC{(Why is null ? "" : $": {Why}")}";
     }
 
     internal const string LostOutcome = "stopped — its lock went to another harness";
