@@ -73,7 +73,7 @@ public class GateOnceTests
     }
 
     // The open red-main story as main's gate on another harness left it: its report carries main's red at `main`.
-    static MemoryBoard RedOnTheBoard(string main, string author = "harness", params string[] failed)
+    internal static MemoryBoard RedOnTheBoard(string main, string author = "harness", params string[] failed)
     {
         var board = new MemoryBoard();
         var card = board.Add(9001, "CI red on main: NSail.A.T.One", stage: Stages.Ready);

@@ -86,6 +86,31 @@ public sealed class JobContext(
     internal void Forget(WorkItem item)
     {
         _lost.TryRemove(item, out _);
+        _freed.TryRemove(item, out _);
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, byte> _freed = new();
+
+    // Whether the item's job let its story go while it ran (a gate past its verdict, running its selected
+    // run beside the review): the story's lock is no longer its own, and the loop neither renews nor
+    // releases it, nor puts the story back on a break.
+    public bool Freed(WorkItem item)
+    {
+        return _freed.ContainsKey(item);
+    }
+
+    // What lets a running job's story lock go: the loop, once it runs. Without it the job keeps it.
+    internal Func<WorkItem, Task<bool>>? Release { get; set; }
+
+    // The job's story lock let go, so a review can take the story while the job goes on; false when
+    // it could not be, and the job keeps it.
+    public async Task<bool> LetGo(WorkItem item)
+    {
+        // Freed before the release: the renewal beat must not read the lock as lost meanwhile.
+        _freed.TryAdd(item, 0);
+        if (Release is not null && await Release(item)) return true;
+        _freed.TryRemove(item, out _);
+        return false;
     }
 
     // How the default repository builds and tests, when it says (Repositories[].Build).

@@ -132,6 +132,64 @@ public sealed class GateLapseTests : IDisposable
         Assert.Equal(!stands, repo.Said.Any(s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal)));
     }
 
+    // The read runs beside the selected run its green owes: a clean read lands only once that run said
+    // green; while it goes on the head is approved and waits; one owed past its clock with nothing said
+    // takes the green back, and the head is gated again. A read that ends after the run's red, its wait
+    // on main's own red, or its red by time — each of which took the green back — lands nothing.
+    [Theory]
+    [InlineData("going", "Approved", false, false)]
+    [InlineData("green", "Clean", true, false)]
+    [InlineData("lost", "Approved", false, true)]
+    [InlineData("red", "Approved", false, false)]
+    [InlineData("waits", "Approved", false, false)]
+    [InlineData("late", "Approved", false, false)]
+    public async Task ACleanReadLandsOnlyOnceItsSelectedRunIsGreen(string selected, string ended, bool lands, bool lapses)
+    {
+        var origin = await Origin();
+        var gated = await Head(origin);
+        var sha = await Work(origin, "src/Kit/Thing.cs");
+        var tree = (await Shell.Git(origin, "rev-parse", $"{sha}^{{tree}}")).Trim();
+        var (job, repo, _, workspace) = Arrange(origin, sha, gated);
+        var until = selected == "lost" ? DateTimeOffset.UtcNow.AddMinutes(-1) : DateTimeOffset.UtcNow.AddMinutes(30);
+        repo.Before.Clear();
+        repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, tree, [])}\n{Markers.SelectedOwed(sha, until)}"));
+        if (selected == "green") repo.Before.Add(Note(Markers.Selected(true, sha)));
+        var red = $"{Markers.GateLapsed(sha, gated)}\n{Markers.Gate(false, sha, gated)}";
+        if (selected == "red") repo.Before.Add(Note($"{red}\n{Markers.GateFailed(sha, gated, new HashSet<string> { "Failed NSail.Optical.Web.Tests.HomeSchedulingCardsTests.ListsTheCards" })}\n{Markers.Selected(false, sha)}"));
+        if (selected == "waits") repo.Before.Add(Note($"{Markers.GateLapsed(sha, gated)}\n{Markers.GateWaits(sha, gated)}"));
+        if (selected == "late") repo.Before.Add(Note(red));
+
+        var ending = await Decide(job, workspace, sha);
+
+        Assert.Equal(ended, ending.Event);
+        Assert.Equal(lands ? [7] : [], repo.Merges);
+        Assert.Equal(!lands, repo.Said.Any(s => s.Body.Contains($"harness:review:approved:{sha}", StringComparison.Ordinal)));
+        Assert.Equal(lapses, repo.Said.Any(s => s.Body.Contains(Markers.GateLapsed(sha, gated), StringComparison.Ordinal)));
+    }
+
+    // A head read clean before its selected run's clock ran out finds the lost run on its own path: the
+    // green is taken back, and the review status and the story say it is gated again, as a read would.
+    [Fact]
+    public async Task AnApprovedHeadWhoseSelectedRunWasLostSaysItIsGatedAgain()
+    {
+        var origin = await Origin();
+        var gated = await Head(origin);
+        var sha = await Work(origin, "src/Kit/Thing.cs");
+        var tree = (await Shell.Git(origin, "rev-parse", $"{sha}^{{tree}}")).Trim();
+        var (job, repo, board, _) = Arrange(origin, sha, gated);
+        repo.Before.Clear();
+        repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, tree, [])}\n{Markers.SelectedOwed(sha, DateTimeOffset.UtcNow.AddMinutes(-1))}"));
+        repo.Before.Add(Note($"read\n\n<!-- harness:review:approved:{sha} -->"));
+
+        var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.True(outcome.Idle);
+        Assert.Empty(repo.Merges);
+        Assert.Contains(repo.Said, s => s.Body.Contains(Markers.GateLapsed(sha, gated), StringComparison.Ordinal));
+        Assert.Contains((sha, Markers.ReviewContext, "success"), repo.Statuses);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("said nothing by its clock", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AnApprovedHeadLandsWithNoSecondReadOnceItsNewGreenStands()
     {

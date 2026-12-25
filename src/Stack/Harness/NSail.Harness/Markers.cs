@@ -391,6 +391,47 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return bodies.Any(b => b.Contains(GateWhole(sha), StringComparison.Ordinal) && b.Contains($"<!-- harness:gate:green:{sha}", StringComparison.Ordinal));
     }
 
+    // Beside a green whose selected run goes on in its gate's job, beside the review: the head lands only
+    // once that run says green, and by `until` it has said, or its job is gone. No verdict.
+    public static string SelectedOwed(string sha, DateTimeOffset until)
+    {
+        return $"<!-- harness:gate:selected:owed:{sha}:{until.ToUnixTimeSeconds()} -->";
+    }
+
+    // The selected run's own word at the head, beside its green; a red one also takes the green back
+    // (GateLapsed) and is the gate's red.
+    public static string Selected(bool green, string sha)
+    {
+        return $"<!-- harness:gate:selected:{(green ? "green" : "red")}:{sha} -->";
+    }
+
+    // The head's selected run: pending while owed and unsaid, with the time it is owed by; green or red
+    // once said; null when none is owed. A lapse takes it with the green.
+    public static (CiState State, DateTimeOffset Until)? SelectedAt(IEnumerable<string> bodies, string sha)
+    {
+        (CiState, DateTimeOffset)? at = null;
+        foreach (var body in bodies)
+        {
+            foreach (Match m in Regex.Matches(body, @"^<!-- harness:gate:(?:selected:(owed|green|red)|(lapsed)):([0-9a-f]+)(?::(\d+))?(?::[0-9a-f]+)? -->[ \t]*\r?$", RegexOptions.Multiline))
+            {
+                if (m.Groups[3].Value != sha) continue;
+                if (m.Groups[2].Success)
+                {
+                    at = null;
+                    continue;
+                }
+                var until = m.Groups[4].Success && long.TryParse(m.Groups[4].Value, out var epoch) ? DateTimeOffset.FromUnixTimeSeconds(epoch) : at?.Item2 ?? DateTimeOffset.MinValue;
+                at = m.Groups[1].Value switch
+                {
+                    "owed" => (CiState.Pending, until),
+                    "green" => (CiState.Green, until),
+                    _ => (CiState.Red, until),
+                };
+            }
+        }
+        return at;
+    }
+
     // A head red only where main is red: no round owes it, and it is gated again once main moves.
     public static string GateWaits(string sha, string main)
     {

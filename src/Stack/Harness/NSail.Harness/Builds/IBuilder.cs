@@ -26,8 +26,10 @@ public interface IBuilder
 
     // Restore, build what the change affects, test the affected test projects, and as the repository's
     // Build asks, its affected integration projects and the browser suites' classes the change can
-    // break (BuildOptions.GateIntegration, GateSuiteMinutes); as runAs when it is set.
-    Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null, GateSuites? suites = null);
+    // break under one budget (BuildOptions.GateIntegration, GateMinutes); as runAs when it is set. With
+    // a selected run to make, `owed` is asked first with what it will run, once the build and unit tests
+    // are green: false ends the gate there, green.
+    Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null, GateSuites? suites = null, Func<IReadOnlyList<SelectedPiece>, Task<bool>>? owed = null);
 
     // Every integration test project of the repository (BuildOptions.Integration) built and run, its
     // tests narrowed by the filter: the suite a gate leaves out.

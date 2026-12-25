@@ -41,12 +41,14 @@ public sealed class BuildOptions
     // The parts of the repository (folder patterns, as "src/Kits/*"; a part is named by the folder
     // the pattern matches): the gate's integration projects and browser classes run for the parts a
     // change touches — a test project of a touched part's name, a class that opened a page of one —
-    // rather than for everything that builds on them. Empty: for every project the change affects.
+    // rather than for everything that builds on them; a project in no part (an app's tests, which
+    // compose what they reference) whenever the change affects it. Empty: for every project the change affects.
     public List<string> Parts { get; set; } = [];
 
-    // The gate also runs the classes of each browser suite a change can break (SuiteRecords.Select),
-    // read off the map the suite's last whole run left, its reds left out, while the cut took no more
-    // than these minutes for them; past them, or with the whole solution affected, the cut runs them.
-    // Zero: the gate runs no browser suite.
-    public int GateSuiteMinutes { get; set; }
+    // The one budget, in minutes, of a PR's selected run: the affected integration projects and the
+    // classes of each browser suite a change can break (SuiteRecords.Select), together, at the minutes
+    // their last cut took; what does not fit, or has no time recorded on the machine, the cut runs, and
+    // with the whole solution affected so does all of it. Zero: no browser class runs, and the
+    // integration projects run with no budget.
+    public int GateMinutes { get; set; }
 }

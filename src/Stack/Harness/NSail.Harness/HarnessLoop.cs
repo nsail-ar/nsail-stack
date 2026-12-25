@@ -420,6 +420,7 @@ public sealed class HarnessLoop(
     {
         var o = options.Value;
         jobs.Verbs = this;
+        jobs.Release = LetGo;
         metrics.PausedFor(() => { lock (_gate) return _pausedSince is { } at ? (DateTimeOffset.UtcNow - at).TotalSeconds : 0; });
         log.LogInformation("harness on {Machine}, mode {Mode}, limits {Agents} agents / {Builds} builds / {Browsers} browsers, gate {Gate}, work in {Root}",
             o.Machine, o.Mode, o.Agents, o.Builds, o.Browsers, o.Gate ? "on" : "off", o.WorkRoot);
@@ -492,7 +493,7 @@ public sealed class HarnessLoop(
                 if (HeldFor(LimitedUntil, DateTimeOffset.UtcNow) is not null) continue;
                 try
                 {
-                    foreach (var lost in await RenewLocks(locks, _running.Values.ToList(), options.Value.Machine, _instance, DateTimeOffset.UtcNow, log, stop)) Lose(lost);
+                    foreach (var lost in await RenewLocks(locks, _running.Values.ToList(), options.Value.Machine, _instance, DateTimeOffset.UtcNow, log, stop, jobs.Freed)) Lose(lost);
                 }
                 catch (Exception e) when (!stop.IsCancellationRequested)
                 {
@@ -508,6 +509,22 @@ public sealed class HarnessLoop(
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
+        }
+    }
+
+    // A running gate's story lock let go (JobContext.LetGo): the story is free for its review while the
+    // gate runs its selected run, and the gate holds only its slot and its build turn.
+    async Task<bool> LetGo(WorkItem item)
+    {
+        if (item.Story is not { } n || _running.Values.FirstOrDefault(r => ReferenceEquals(r.Item, item)) is not { } running) return false;
+        try
+        {
+            return await locks.Release(n, new LockHolder(options.Value.Machine, running.Id, item.Kind.ToString(), running.Started, _instance), CancellationToken.None);
+        }
+        catch (Exception e) when (e is ProviderException or IOException)
+        {
+            log.LogWarning("{Item}: #{Story}'s lock was not let go ({Error}) — the gate keeps it", item, n, e.Message);
+            return false;
         }
     }
 
@@ -538,7 +555,7 @@ public sealed class HarnessLoop(
     // limit is renewed at the next beat: the lapse holds two more. The jobs returned hold a lock no
     // longer theirs: it lapsed while they ran, and another harness may be building the story or
     // cutting the product now.
-    internal static async Task<IReadOnlyList<RunningJob>> RenewLocks(IStoryLock locks, IReadOnlyList<RunningJob> running, string machine, string instance, DateTimeOffset now, ILogger log, CancellationToken ct)
+    internal static async Task<IReadOnlyList<RunningJob>> RenewLocks(IStoryLock locks, IReadOnlyList<RunningJob> running, string machine, string instance, DateTimeOffset now, ILogger log, CancellationToken ct, Func<WorkItem, bool>? freed = null)
     {
         var lost = new List<RunningJob>();
         foreach (var r in running)
@@ -546,7 +563,7 @@ public sealed class HarnessLoop(
             var holder = new LockHolder(machine, r.Id, r.Item.Kind.ToString(), now, instance);
             try
             {
-                if (r.Item.Story is { } n && !await locks.Renew(n, holder, ct))
+                if (r.Item.Story is { } n && !(freed?.Invoke(r.Item) ?? false) && !await locks.Renew(n, holder, ct))
                 {
                     log.LogWarning("{Item}: #{Story}'s lock is no longer this job's — another harness may be building the story", r.Item, n);
                     lost.Add(r);
@@ -590,7 +607,7 @@ public sealed class HarnessLoop(
             try
             {
                 if (await locks.Holder(n, ct) is not { } h) continue;
-                var owned = _starting.ContainsKey(n) || _running.Values.Any(r => r.Item.Story == n);
+                var owned = _starting.ContainsKey(n) || _running.Values.Any(r => r.Item.Story == n && !jobs.Freed(r.Item));
                 if (SweepReason(h, options.Value.Machine, _instance, owned, DateTimeOffset.UtcNow) is not { } why) continue;
                 if (await locks.Release(n, h, ct))
                 {
@@ -800,12 +817,12 @@ public sealed class HarnessLoop(
         var items = _running.Values.Select(r => r.Item).ToList();
         return new Flight(
             items.Where(i => i.Kind == WorkKind.Dev).Select(i => i.Story!.Value).ToHashSet(),
-            items.Where(i => i.Kind is WorkKind.Review or WorkKind.Gate && jobs.Repos.IsDefault(jobs.RepoOf(i).Name)).Select(i => i.Pr!.Value).ToHashSet(),
+            items.Where(i => i.Kind is WorkKind.Review or WorkKind.Gate && !jobs.Freed(i) && jobs.Repos.IsDefault(jobs.RepoOf(i).Name)).Select(i => i.Pr!.Value).ToHashSet(),
             items.Where(i => i.Kind == WorkKind.Analyze).Select(i => i.Story!.Value).ToHashSet(),
             items.Any(i => i.Kind == WorkKind.Qa),
             items.Where(i => i.Kind == WorkKind.Release).Select(i => i.Workflow!).ToHashSet())
         {
-            ReviewElsewhere = items.Where(i => i.Kind is WorkKind.Review or WorkKind.Gate && !jobs.Repos.IsDefault(jobs.RepoOf(i).Name)).Select(i => (jobs.RepoOf(i).Name, i.Pr!.Value)).ToHashSet(),
+            ReviewElsewhere = items.Where(i => i.Kind is WorkKind.Review or WorkKind.Gate && !jobs.Freed(i) && !jobs.Repos.IsDefault(jobs.RepoOf(i).Name)).Select(i => (jobs.RepoOf(i).Name, i.Pr!.Value)).ToHashSet(),
             MainGating = items.Any(i => i.Kind == WorkKind.Main),
             TestStories = items.Where(i => i.Kind == WorkKind.Qa && i.Story is not null).Select(i => i.Story!.Value).ToHashSet(),
             ShipTags = items.Where(i => i.Kind == WorkKind.Ship).Select(i => i.Tag!).ToHashSet(),
@@ -1904,7 +1921,7 @@ public sealed class HarnessLoop(
                 lock (_gate) _limitedUntil = LaterWall(_limitedUntil, until);
             }
             log.LogWarning(e, "{Item} ended on the provider: {Outcome}", running.Item, outcome);
-            if (story is { } n)
+            if (story is { } n && !jobs.Freed(running.Item))
             {
                 await LockLabelOff(running.Item, n);
                 await BackToReady(running.Item, n);
@@ -1925,7 +1942,7 @@ public sealed class HarnessLoop(
                 outcome = $"paused — {e.Message}";
                 PauseShared(e);
             }
-            if (story is { } n)
+            if (story is { } n && !jobs.Freed(running.Item))
             {
                 await LockLabelOff(running.Item, n);
                 await BackToReady(running.Item, n);
@@ -1937,7 +1954,7 @@ public sealed class HarnessLoop(
             stopped = true;
             outcome = await Stopped(running, story);
             log.LogInformation("{Item} {Outcome}", running.Item, outcome);
-            if (story is { } n)
+            if (story is { } n && !jobs.Freed(running.Item))
             {
                 await LockLabelOff(running.Item, n);
                 await BackToReady(running.Item, n);
@@ -1956,7 +1973,7 @@ public sealed class HarnessLoop(
                 log.LogError(e, "machine fault on {Machine}: worker {Worker} cannot prepare its workspace ({Step}) — no job of it starts here for {Minutes} minutes", options.Value.Machine, running.Item.Worker ?? running.Item.Kind.ToString().ToLowerInvariant(), e.Step, Backoff.TotalMinutes);
             }
             _backoff[key] = DateTimeOffset.UtcNow + Backoff;
-            if (story is { } n)
+            if (story is { } n && !jobs.Freed(running.Item))
             {
                 await LockLabelOff(running.Item, n);
                 await BackToReady(running.Item, n);
@@ -1970,7 +1987,7 @@ public sealed class HarnessLoop(
             outcome = $"machine saturated — {e.Reading}";
             _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
             log.LogError("machine saturated on {Machine}: the gate of PR #{Pr} ran out its clock ({Reading}) — gated again in {Minutes} minutes", options.Value.Machine, running.Item.Pr, e.Reading, Backoff.TotalMinutes);
-            if (story is { } n)
+            if (story is { } n && !jobs.Freed(running.Item))
             {
                 await LockLabelOff(running.Item, n);
                 await BackToReady(running.Item, n);
@@ -1982,7 +1999,7 @@ public sealed class HarnessLoop(
             // A job that broke is not sent again on the next pass: it would break the same way, every pass.
             _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
             LogBreak(log, e, running.Item);
-            if (story is { } n)
+            if (story is { } n && !jobs.Freed(running.Item))
             {
                 await LockLabelOff(running.Item, n);
                 // Every break is said on the story with its marker; the second in a row is not backed
@@ -2015,7 +2032,7 @@ public sealed class HarnessLoop(
         {
             // A lost job's locks are another harness's or gone; one of them still this machine's is its sweep's (SweepReason).
             var lost = jobs.Lost(running.Item);
-            if (story is { } n && !lost) await Quietly(() => locks.Release(n, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"#{n} lock release");
+            if (story is { } n && !lost && !jobs.Freed(running.Item)) await Quietly(() => locks.Release(n, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"#{n} lock release");
             if (CutOf(running.Item) is { } cut && !lost) await Quietly(() => locks.Release(cut, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"{cut} lock release");
             leases.ReleaseHolder(JobContext.HolderOf(running.Item));
             workspace.Give(running.Slot);

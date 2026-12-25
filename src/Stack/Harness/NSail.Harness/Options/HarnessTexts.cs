@@ -47,6 +47,8 @@ public sealed class HarnessTexts
     public string Merged { get; set; } = "Merged: PR #{pr} — {title}";
     public string Approved { get; set; } = "Clean read: PR #{pr} waits for a hand's merge";
     public string ApprovedLapsed { get; set; } = "Clean read: PR #{pr} is gated again on today's main";
+    public string ApprovedRed { get; set; } = "Clean read: PR #{pr}'s gate is not green at this head, so it does not land";
+    public string MergeSelectedLost { get; set; } = "PR #{pr} read clean. Its selected run said nothing by its clock: it is gated again and lands by itself when green.";
     public string MergeLapsed { get; set; } = "PR #{pr} read clean. `main` moved under its gate, in what the PR changes or builds on: it is gated again on today's `main` and lands by itself when green.";
     public string StillOpen { get; set; } = "Still open for this story: {prs}. Back to **Ready** instead of Merged: the story rides main only when none is left.";
 
@@ -85,6 +87,18 @@ public sealed class HarnessTexts
     public string GateVerdict { get; set; } = "**Gate (harness), {word} at `{sha}`** — {text}";
     public string GateGreen { get; set; } = "build and affected tests green.";
     public string GateSuitesRun { get; set; } = "Browser suites run: {suites}.";
+    public string GateSelectedRan { get; set; } = "Selected run, {minutes} min: {ran}.";
+    public string GateSelectedNone { get; set; } = "Selected run: nothing was selected, 0 min.";
+    public string GateSelectedNoneRan { get; set; } = "Selected run: nothing ran, 0 min.";
+    public string GateSelectedLeft { get; set; } = "Left to the cut: {left}.";
+    public string GateLeftBudget { get; set; } = "past the PR's {minutes} min";
+    public string GateLeftWhole { get; set; } = "the whole solution is affected";
+    public string GateLeftNoRecord { get; set; } = "no record of its last cut on this machine";
+    public string GateLeftClock { get; set; } = "past the gate's clock";
+    public string GateSelectedOwed { get; set; } = "Its selected run goes on beside the review ({ran}, {minutes} min at the last cut), and it lands only once that run is green too.";
+    public string GateSelectedVerdict { get; set; } = "**Selected run (harness), {word} at `{sha}`** — {text}";
+    public string GateSelectedRed { get; set; } = "the selected run is red, which takes this head's green back. That is the next round's work:";
+    public string GateSelectedLost { get; set; } = "the selected run owed at `{sha}` said nothing by its clock: its job is gone, so the head is gated again.";
     public string GateRed { get; set; } = "{why}. That is the next round's work:";
     public string GateRedTests { get; set; } = "build or tests red";
     public string GateUnreadable { get; set; } = "a project or the solution of this PR could not be read, so nothing was built or tested";

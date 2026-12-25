@@ -4,7 +4,8 @@
 namespace NSail.Harness.Planning;
 
 // What is running already: this harness's own jobs, and the release workflows the code host runs.
-// ReviewPrs: the default repository's PRs a Review or a Gate is on.
+// ReviewPrs: the default repository's PRs a Review or a Gate is on, but a gate that let its story go
+// to run its selected run beside the review (JobContext.Freed).
 public sealed record Flight(
     IReadOnlySet<int> DevStories,
     IReadOnlySet<int> ReviewPrs,

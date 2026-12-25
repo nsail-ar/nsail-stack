@@ -53,6 +53,15 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             && ctx.Markers.ReviewAt(ctx.Markers.Bodies(await Repo.Thread(prNumber, ct), await Repo.Login(ct)), sha) == "approved"
             && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
+            if (await Selecting(prNumber, sha, ct) is { } running)
+            {
+                if (running.Story is { } lost)
+                {
+                    await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(running.Status, ("pr", prNumber)), ct);
+                    await board.Comment(approved, JobContext.Signed(HarnessTexts.Fill(lost, ("pr", prNumber)), Seat));
+                }
+                return new JobOutcome($"approved — {running.Why}", Idle: true);
+            }
             if (await Behind(prNumber, approved, ct) is { } ahead) return new JobOutcome($"approved — waits for #{ahead}, ahead in the merge queue", Idle: true);
             if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"approved — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
             return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct, pr.Base)).Outcome(null);
@@ -178,9 +187,10 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
         // A green that lapsed stands as an approval: the head is gated again and lands with no second read.
         // One with an approved head still open before it waits for it the same way, gated on nothing new.
-        var behind = kind == "clean" && Step.Worker.Merge && n is { } landing ? await Behind(prNumber, landing, ct) : null;
-        var moved = behind is null && kind == "clean" && Step.Worker.Merge && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
-        moved ??= behind is { } b ? $"#{b}" : null;
+        var selecting = kind == "clean" && Step.Worker.Merge && n is not null ? await Selecting(prNumber, sha, ct) : null;
+        var behind = selecting is null && kind == "clean" && Step.Worker.Merge && n is { } landing ? await Behind(prNumber, landing, ct) : null;
+        var moved = selecting is null && behind is null && kind == "clean" && Step.Worker.Merge && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
+        moved ??= behind is { } b ? $"#{b}" : selecting?.Why;
         // The marker counts rounds; the body is what people read.
         var body = JobContext.Stamped(ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd(), Seat) + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || moved is not null) ? "approved" : kind, sha);
         await Repo.Comment(prNumber, body);
@@ -224,6 +234,12 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         {
             await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
             return new Ending("clean — approved, a hand merges", "Approved");
+        }
+        if (selecting is { } wait)
+        {
+            await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(wait.Status, ("pr", prNumber)), ct);
+            if (wait.Story is { } said) await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(said, ("pr", prNumber)), Seat));
+            return new Ending($"clean — approved, {wait.Why}", "Approved");
         }
         if (behind is { } queuedAhead)
         {
@@ -337,6 +353,33 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
         await board.Comment(story, JobContext.Signed(what, Seat));
         return new Ending("landed", "Clean");
+    }
+
+    // Why a clean read cannot land on its head's gate as the thread holds it after the read: the read ran
+    // beside the selected run its green owes (GateJob), which may have taken that green back meanwhile —
+    // a red, a wait on main's own red, or a lapse — or goes on still. Null when the green stands and no
+    // selected run is owed or it said green. One owed past its clock with nothing said lost its job: the
+    // green is taken back, so the head is gated again, and it lands after with no second read. Status is
+    // the review status's words; Story, what the story is told, if anything.
+    async Task<(string Why, string Status, string? Story)?> Selecting(int pr, string sha, CancellationToken ct)
+    {
+        if (!Gated) return null;
+        var bodies = ctx.Markers.Bodies(await Repo.Thread(pr, ct), await Repo.Login(ct));
+        switch (Markers.GateAt(bodies, sha))
+        {
+            case CiState.Green:
+                break;
+            case CiState.Red:
+                return ("its gate went red during the read", ctx.Texts.ApprovedRed, null);
+            case CiState.Pending:
+                return ("its gate waits for main's own red to move", ctx.Texts.ApprovedRed, null);
+            default:
+                return ("its green was taken back during the read: gated again", ctx.Texts.ApprovedRed, null);
+        }
+        if (Markers.SelectedAt(bodies, sha) is not { State: CiState.Pending } owed) return null;
+        if (owed.Until > DateTimeOffset.UtcNow) return ("waits for its selected run", ctx.Texts.Approved, null);
+        await Repo.Comment(pr, $"{HarnessTexts.Fill(ctx.Texts.GateSelectedLost, ("sha", sha[..8]))}\n\n{ctx.Texts.Signature}\n{Markers.GateLapsed(sha, Markers.GatedOn(bodies, sha))}");
+        return ("its selected run said nothing by its clock: gated again", ctx.Texts.ApprovedLapsed, ctx.Texts.MergeSelectedLost);
     }
 
     // The oldest head before this one that holds a place in the merge queue (MergeQueue): this one lands

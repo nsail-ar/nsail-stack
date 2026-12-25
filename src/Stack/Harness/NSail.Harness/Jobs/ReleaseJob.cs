@@ -888,6 +888,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             At = DateTimeOffset.UtcNow,
             Red = red,
             Classes = classes ?? kept?.Classes ?? new Dictionary<string, SuiteClass>(),
+            Projects = SuiteRecords.Durations(result.Output) is { Count: > 0 } took ? took : kept?.Projects ?? new Dictionary<string, double>(),
         });
     }
 
