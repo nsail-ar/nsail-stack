@@ -58,8 +58,10 @@ public sealed class SignInDividerTests
 
         var selectors = Regex.Matches(css, @"(?:^|\})\s*(?<selectors>[^{}]*\.ns-sign-in-divider[^{}]*)\{")
             .SelectMany(x => x.Groups["selectors"].Value.Split(','))
-            .Select(x => x.Trim());
+            .Select(x => x.Trim())
+            .ToList();
 
+        Assert.NotEmpty(selectors);
         Assert.All(selectors, x => Assert.Matches(@"^\.ns-sign-in-divider(::before|::after)?$", x));
 
         var wearers = Directory

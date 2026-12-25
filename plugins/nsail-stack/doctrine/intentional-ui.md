@@ -573,7 +573,10 @@ host that mints it, never a target a card names ([ui/hosts.md](ui/hosts.md)). Fo
     derived from the chrome, never borrowed from the content's
     ([ui/branding.md](ui/branding.md), Chrome). **A line in the drawer is an item somebody
     placed** (`NavMenuItem.Separator`), drawn in the rail's own hairline and never deduced
-    between groups; nothing is divided inside a card, where spacing already says it. **The
+    between groups; nothing is divided inside a card, where spacing already says it — save a
+    line that carries words, which says what spacing cannot: that what follows is an
+    alternative to what came before (the sign-in card's «or continue with»,
+    [ui/styling.md](ui/styling.md), A button's fill). **The
     active entry wears the brand's own hue** — Secondary/Tertiary were refused: where the user
     *is* is the brand's business, and those stay accents for data (states, badges). It wears it
     as the band's INK (`--ns-rail-accent`) and not at full strength: a free pick painted as a
