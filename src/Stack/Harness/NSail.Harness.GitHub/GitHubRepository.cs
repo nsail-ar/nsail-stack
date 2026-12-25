@@ -187,7 +187,10 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             pr.TryGetProperty("mergeable_state", out var ms) && ms.GetString() == "dirty",
             pr.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString()! : "",
             head.TryGetProperty("repo", out var hr) && hr.ValueKind == JsonValueKind.Object ? hr.GetProperty("full_name").GetString() ?? "" : "",
-            pr.TryGetProperty("base", out var bs) && bs.ValueKind == JsonValueKind.Object ? bs.GetProperty("ref").GetString() ?? "" : "");
+            pr.TryGetProperty("base", out var bs) && bs.ValueKind == JsonValueKind.Object ? bs.GetProperty("ref").GetString() ?? "" : "")
+        {
+            Merged = pr.TryGetProperty("merged", out var merged) && merged.ValueKind == JsonValueKind.True,
+        };
     }
 
     public async Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)

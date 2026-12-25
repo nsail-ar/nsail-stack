@@ -48,6 +48,11 @@ public sealed record PlannerOptions(bool Gate = false)
     // release's work goes first on every harness, the ones that cut nothing included.
     public IReadOnlyCollection<string> ReleaseProducts { get; init; } = [];
 
+    // The products whose browser suite every pin's gate runs (PinSuites.Fleet), and those of them whose
+    // worker this machine turns off: a machine that lacks one plans no pin's first gate.
+    public IReadOnlyList<string> PinSuites { get; init; } = [];
+    public IReadOnlyList<string> PinSuitesOff { get; init; } = [];
+
     public string SuiteRedTitleOf(string product)
     {
         return HarnessTexts.Fill(SuiteRedTitle, ("product", product));

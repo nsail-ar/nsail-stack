@@ -84,6 +84,7 @@ public sealed class HarnessTexts
 
     public string GateVerdict { get; set; } = "**Gate (harness), {word} at `{sha}`** — {text}";
     public string GateGreen { get; set; } = "build and affected tests green.";
+    public string GateSuitesRun { get; set; } = "Browser suites run: {suites}.";
     public string GateRed { get; set; } = "{why}. That is the next round's work:";
     public string GateRedTests { get; set; } = "build or tests red";
     public string GateUnreadable { get; set; } = "a project or the solution of this PR could not be read, so nothing was built or tested";
@@ -108,6 +109,7 @@ public sealed class HarnessTexts
     public string BumpTestsRedStory { get; set; } = "The pin's PR waits on this story: its gate, which runs every product's browser suite, is red at a {repo} release. This story is built on the pin's branch, and each comment names a gate's failed tests. Each one is sorted against {repo}'s release notes: a test the release made stale is fixed on that branch, test files only, and the pin is gated again; a rule the release breaks goes to a {repo} story that names the test, and the pin waits for the next {repo} release.";
     public string BumpTestsRed { get; set; } = "{repo} `{ref}`: the gate of PR #{pr} (`{branch}`) is red at `{sha}`, so the pin waits open.\n\n```\n{failed}\n```";
     public string BumpHeld { get; set; } = "Red at `{sha}`: the pin waits open, and its failed tests went to #{story}, built on this branch.";
+    public string PinRedAfter { get; set; } = "the whole run of pin PR #{pr} (to {version}), which ended after the pin landed";
     public string PinPr { get; set; } = "{repo} `{ref}` is released: this moves the pin from `{from}` to `{version}`. The gate judges the default branch at it, every product's browser suite included; green lands it, a red test holds it open for the story built on its branch.";
     public string PinStory { get; set; } = "Story: {story}.";
     public string PinSuperseded { get; set; } = "Superseded by the pin to `{ref}` (#{pr}).";

@@ -1693,6 +1693,8 @@ public sealed class HarnessLoop(
             MergeBackRedTitle = o.Texts.MergeBackRedTitle,
             ReleaseProducts = o.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null && w.Repository is null)
                 .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            PinSuites = [.. Builds.PinSuites.Fleet(o).Select(s => s.Product)],
+            PinSuitesOff = [.. Builds.PinSuites.Off(o).Select(s => s.Product)],
         };
     }
 

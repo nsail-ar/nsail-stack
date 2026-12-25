@@ -379,6 +379,18 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:gate:lapsed:{sha}{(main is null ? "" : $":{main}")} -->";
     }
 
+    // Beside a pin's green: its gate ran every browser suite of the fleet (PinSuites). A whole run's red
+    // over a green without it replaces that green; over one with it, it is dropped as any second word is.
+    public static string GateWhole(string sha)
+    {
+        return $"<!-- harness:gate:whole:{sha} -->";
+    }
+
+    public static bool WholeGreenAt(IEnumerable<string> bodies, string sha)
+    {
+        return bodies.Any(b => b.Contains(GateWhole(sha), StringComparison.Ordinal) && b.Contains($"<!-- harness:gate:green:{sha}", StringComparison.Ordinal));
+    }
+
     // A head red only where main is red: no round owes it, and it is gated again once main moves.
     public static string GateWaits(string sha, string main)
     {
