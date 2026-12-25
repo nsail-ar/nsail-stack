@@ -24,6 +24,10 @@ public sealed record SelectedPiece(string Name, double Seconds, int Classes = 0)
 // minutes each took, and each piece it left to the cut and why. Empty: nothing was selected.
 public sealed class SelectedRun
 {
+    // The selection was made: false when the build or the unit tests ended the gate first, and nothing
+    // can be said of what the change selects.
+    public bool Made { get; set; }
+
     public List<(SelectedPiece Piece, TimeSpan Took)> Ran { get; } = [];
 
     public List<(SelectedPiece Piece, LeftWhy Why)> Left { get; } = [];

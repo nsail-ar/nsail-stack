@@ -224,7 +224,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         {
             ctx.Leases.Release(lease.Id);
         }
-        var covered = extra is null || pin ? null : Covered(extra.Selected, ctx.Texts, ctx.Repos.OptionsOf(Repo).Build?.GateMinutes ?? 0);
+        var covered = extra is null || pin || !extra.Selected.Made ? null : Covered(extra.Selected, ctx.Texts, ctx.Repos.OptionsOf(Repo).Build?.GateMinutes ?? 0);
         if (early) return await SelectedVerdict(prNumber, sha, main, dir, result, covered!, log, ct);
         return await Judge(prNumber, sha, main, dir, result, log, ct, stackMarker, whole, covered);
     }

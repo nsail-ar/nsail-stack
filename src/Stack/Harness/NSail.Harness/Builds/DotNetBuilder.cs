@@ -350,6 +350,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             if (result.ExitCode != 0) return result;
         }
         if (suites is null) return result;
+        suites.Selected.Made = true;
 
         var changed = affected is null ? [] : await Changed(dir, [baseSha!, "HEAD"], ct) ?? [];
         var seeds = affected is null || options.Parts.Count == 0 ? null : Seeds(changed, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, baseSha!, changed, ct));
@@ -363,10 +364,24 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         {
             var gated = integration.Where(reaches).ToList();
             if (gated.Count < integration.Count) run.Say($"Integration: {integration.Count - gated.Count} affected project(s) of parts this change does not touch: the integration suite runs them.");
-            if (affected is null) selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.Whole)));
-            else if (budget <= 0) planned.AddRange(gated.Select(p => new SelectedPiece(p, 0)));
-            else if (SelectedRun.Integration(gated, suites.Integration) is { } timed) planned.AddRange(timed);
-            else selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.NoRecord)));
+            if (affected is null)
+            {
+                selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.Whole)));
+                if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, the whole solution is affected: the integration suite runs them.");
+            }
+            else if (budget <= 0)
+            {
+                planned.AddRange(gated.Select(p => new SelectedPiece(p, 0)));
+            }
+            else if (SelectedRun.Integration(gated, suites.Integration) is { } timed)
+            {
+                planned.AddRange(timed);
+            }
+            else
+            {
+                selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.NoRecord)));
+                if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, no record of their last run on this machine: the integration suite runs them.");
+            }
         }
 
         if (budget > 0 && !suites.Whole)
@@ -380,6 +395,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 if (affected is null)
                 {
                     selected.Left.Add((new SelectedPiece(suitePath, record.Classes.Values.Sum(c => c.Seconds), record.Classes.Count), LeftWhy.Whole));
+                    run.Say($"{record.Suite}: not run here, the whole solution is affected: the cut runs it.");
                     continue;
                 }
                 var selection = SuiteRecords.Select(record, name => named[name].Any(reaches), changed, file => File.Exists(Path.Combine(dir, file)) ? File.ReadAllText(Path.Combine(dir, file)) : null);
@@ -406,6 +422,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         if (postgres.Count > 0 && postgres.Sum(p => p.Seconds) > run.Left.TotalSeconds)
         {
             selected.Left.AddRange(postgres.Select(p => (p, LeftWhy.Clock)));
+            run.Say($"Integration: {postgres.Count} project(s) past what is left on the gate's clock: the integration suite runs them.");
         }
         else if (postgres.Count > 0)
         {
@@ -428,6 +445,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             if (piece.Seconds > run.Left.TotalSeconds)
             {
                 selected.Left.Add((piece, LeftWhy.Clock));
+                run.Say($"{record.Suite}: past what is left on the gate's clock: the cut runs it.");
                 continue;
             }
             if (record.Red.Count > 0) run.Say($"{record.Suite}: leaving out the {record.Red.Count} test(s) red at the cut's {record.Sha[..Math.Min(8, record.Sha.Length)]}.");
