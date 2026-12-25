@@ -134,11 +134,15 @@ public sealed class GateLapseTests : IDisposable
 
     // The read runs beside the selected run its green owes: a clean read lands only once that run said
     // green; while it goes on the head is approved and waits; one owed past its clock with nothing said
-    // takes the green back, and the head is gated again.
+    // takes the green back, and the head is gated again. A read that ends after the run's red, its wait
+    // on main's own red, or its red by time — each of which took the green back — lands nothing.
     [Theory]
     [InlineData("going", "Approved", false, false)]
     [InlineData("green", "Clean", true, false)]
     [InlineData("lost", "Approved", false, true)]
+    [InlineData("red", "Approved", false, false)]
+    [InlineData("waits", "Approved", false, false)]
+    [InlineData("late", "Approved", false, false)]
     public async Task ACleanReadLandsOnlyOnceItsSelectedRunIsGreen(string selected, string ended, bool lands, bool lapses)
     {
         var origin = await Origin();
@@ -150,6 +154,10 @@ public sealed class GateLapseTests : IDisposable
         repo.Before.Clear();
         repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, tree, [])}\n{Markers.SelectedOwed(sha, until)}"));
         if (selected == "green") repo.Before.Add(Note(Markers.Selected(true, sha)));
+        var red = $"{Markers.GateLapsed(sha, gated)}\n{Markers.Gate(false, sha, gated)}";
+        if (selected == "red") repo.Before.Add(Note($"{red}\n{Markers.GateFailed(sha, gated, new HashSet<string> { "Failed NSail.Optical.Web.Tests.HomeSchedulingCardsTests.ListsTheCards" })}\n{Markers.Selected(false, sha)}"));
+        if (selected == "waits") repo.Before.Add(Note($"{Markers.GateLapsed(sha, gated)}\n{Markers.GateWaits(sha, gated)}"));
+        if (selected == "late") repo.Before.Add(Note(red));
 
         var ending = await Decide(job, workspace, sha);
 
