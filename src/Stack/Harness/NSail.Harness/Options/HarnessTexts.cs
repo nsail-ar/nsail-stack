@@ -92,6 +92,10 @@ public sealed class HarnessTexts
     public string GateLeftWhole { get; set; } = "the whole solution is affected";
     public string GateLeftNoRecord { get; set; } = "no record of its last cut on this machine";
     public string GateLeftClock { get; set; } = "past the gate's clock";
+    public string GateSelectedOwed { get; set; } = "Its selected run goes on beside the review ({ran}, {minutes} min at the last cut), and it lands only once that run is green too.";
+    public string GateSelectedVerdict { get; set; } = "**Selected run (harness), {word} at `{sha}`** — {text}";
+    public string GateSelectedRed { get; set; } = "the selected run is red, which takes this head's green back. That is the next round's work:";
+    public string GateSelectedLost { get; set; } = "the selected run owed at `{sha}` said nothing by its clock: its job is gone, so the head is gated again.";
     public string GateRed { get; set; } = "{why}. That is the next round's work:";
     public string GateRedTests { get; set; } = "build or tests red";
     public string GateUnreadable { get; set; } = "a project or the solution of this PR could not be read, so nothing was built or tested";

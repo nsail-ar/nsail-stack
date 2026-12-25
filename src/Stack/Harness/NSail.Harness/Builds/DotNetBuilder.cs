@@ -320,7 +320,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         return string.Join('/', parts);
     }
 
-    public async Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null, GateSuites? suites = null)
+    public async Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null, GateSuites? suites = null, Func<IReadOnlyList<SelectedPiece>, Task<bool>>? owed = null)
     {
         var run = new Run(dir, env, DateTimeOffset.UtcNow + timeout, log, ct, runAs);
         var affected = await Affected(dir, baseSha, ct);
@@ -398,6 +398,8 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         var (fit, past) = SelectedRun.Within(planned, budget);
         selected.Left.AddRange(past.Select(p => (p, LeftWhy.Budget)));
         if (past.Count > 0) run.Say($"Past the PR's {options.GateMinutes} min: {string.Join(", ", past.Select(p => p.Name))}: the cut runs them.");
+        // The build and unit tests are the gate's verdict; the selected run is said apart, beside the review.
+        if (fit.Count > 0 && !suites.Whole && owed is not null && !await owed(fit)) return result;
         ShellResult? red = null;
 
         var postgres = fit.Where(p => !browser.ContainsKey(p)).ToList();

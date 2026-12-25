@@ -11,5 +11,6 @@ namespace NSail.Harness.Planning;
 // at Sha whose every failure the default branch's newest completed CI shares. Queued: a head of the
 // default repository headed for its default branch, gated on the merge queue; Approved: its reviewer read
 // Sha clean and it has not merged yet, green or gated again — a place in that queue while it can still
-// land as it stands (MergeQueue).
-public sealed record StoryPr(int Story, int Number, string Sha, CiState Ci, string Repo, string? Word, CiState? Gate = null, DateTimeOffset? GreenAt = null, bool Shared = false, bool Queued = false, bool Approved = false);
+// land as it stands (MergeQueue). Selecting: its green's selected run goes on still (Markers.SelectedAt),
+// so a clean read of it waits to land.
+public sealed record StoryPr(int Story, int Number, string Sha, CiState Ci, string Repo, string? Word, CiState? Gate = null, DateTimeOffset? GreenAt = null, bool Shared = false, bool Queued = false, bool Approved = false, bool Selecting = false);
