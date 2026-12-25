@@ -185,6 +185,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         _clock = clock;
         ShellResult result;
         WholeRun? whole = null;
+        GateSuites? extra = null;
         try
         {
             // The log moves as the turn comes: its silence while in line is not the build's (JobActivity).
@@ -201,7 +202,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             }
             else
             {
-                var extra = await Suites(env, clock, pin, ct);
+                extra = await Suites(env, clock, pin, ct);
                 // The suites a green names: those the tree has, which the builder runs.
                 if (pin && extra is not null)
                 {
@@ -214,7 +215,8 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         {
             ctx.Leases.Release(lease.Id);
         }
-        return await Judge(prNumber, sha, main, dir, result, log, ct, Markers.GateStack(sha, tree, stacked), whole);
+        var covered = extra is null || pin ? null : Covered(extra.Selected, ctx.Texts, ctx.Repos.OptionsOf(Repo).Build?.GateMinutes ?? 0);
+        return await Judge(prNumber, sha, main, dir, result, log, ct, Markers.GateStack(sha, tree, stacked), whole, covered);
     }
 
     // What the release workers' last whole runs left for this repository (SuiteRecord): the integration
@@ -224,7 +226,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // and comes here only with one for each suite of the fleet (PinSuites.Skipped).
     async Task<GateSuites?> Suites(IDictionary<string, string> env, TimeSpan clock, bool pin, CancellationToken ct)
     {
-        if (ctx.Repos.OptionsOf(Repo).Build is not { } build || (!pin && !build.GateIntegration && build.GateSuiteMinutes <= 0)) return null;
+        if (ctx.Repos.OptionsOf(Repo).Build is not { } build || (!pin && !build.GateIntegration && build.GateMinutes <= 0)) return null;
         SuiteRecord? integration = null;
         var browser = new List<GateSuite>();
         foreach (var record in SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name))
@@ -235,7 +237,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
                 integration = record;
                 continue;
             }
-            if (!pin && build.GateSuiteMinutes <= 0) continue;
+            if (!pin && build.GateMinutes <= 0) continue;
             var variables = new Dictionary<string, string>(Step.Variables);
             foreach (var (name, value) in worker.Variables) variables[name] = value;
             var own = await ctx.LaneEnv(DateTimeOffset.UtcNow + clock, Item, Step with { Variables = variables }, ct, runsCode: true);
@@ -301,7 +303,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // the backoff — but a whole run's over a green that ran less, which would let that green land. Any
     // other run out of time with nothing red is red by time alone (OutOfTime). A run that ran no browser
     // suite is no whole run, whatever the gate asked of it.
-    internal async Task<JobOutcome> Judge(int prNumber, string sha, string main, string dir, ShellResult result, ILogger log, CancellationToken ct, string? stack = null, WholeRun? whole = null)
+    internal async Task<JobOutcome> Judge(int prNumber, string sha, string main, string dir, ShellResult result, ILogger log, CancellationToken ct, string? stack = null, WholeRun? whole = null, string? covered = null)
     {
         if (whole is { Ran.Count: 0 }) whole = null;
         if (result.TimedOut && ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading
@@ -316,6 +318,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         {
             // A pin's green names each browser suite it ran, and says it ran them all.
             var text = whole is null ? ctx.Texts.GateGreen : $"{ctx.Texts.GateGreen} {HarnessTexts.Fill(ctx.Texts.GateSuitesRun, ("suites", string.Join(", ", whole.Ran)))}";
+            if (covered is not null) text = $"{text} {covered}";
             var marker = whole is null ? stack : stack is null ? Markers.GateWhole(sha) : $"{stack}\n{Markers.GateWhole(sha)}";
             return await Verdict(prNumber, sha, green: true, text, null, "green", new JobOutcome("green"), log, ct, main, marker: marker);
         }
@@ -329,8 +332,49 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             return await Waits(prNumber, sha, main, log, ct);
         }
         var why = ctx.Texts.GateRedTests;
-        return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateRed, ("why", why)), Failures(result.Output),
+        var red = HarnessTexts.Fill(ctx.Texts.GateRed, ("why", why));
+        return await Verdict(prNumber, sha, green: false, covered is null ? red : $"{covered} {red}", Failures(result.Output),
             "red", new JobOutcome($"red — {why}", Failed: true), log, ct, marker: Markers.GateFailed(sha, main, failures), failed: failures, said: DetailOf(ctx.Texts, result.Output, dir), whole: whole is null ? null : whole with { Output = result.Output, Dir = dir });
+    }
+
+    // What a selected run covered, as a verdict says it: each piece it ran and the minutes it took, and
+    // each it left to the cut and why.
+    internal static string Covered(SelectedRun run, HarnessTexts texts, int budget)
+    {
+        if (run.Ran.Count == 0 && run.Left.Count == 0) return texts.GateSelectedNone;
+        var said = new List<string>();
+        if (run.Ran.Count > 0)
+        {
+            var ran = string.Join(", ", run.Ran.Select(r => $"{Piece(r.Piece)} ({Minutes(r.Took)} min)"));
+            said.Add(HarnessTexts.Fill(texts.GateSelectedRan, ("minutes", Minutes(TimeSpan.FromTicks(run.Ran.Sum(r => r.Took.Ticks)))), ("ran", ran)));
+        }
+        else
+        {
+            said.Add(texts.GateSelectedNone);
+        }
+        if (run.Left.Count > 0)
+        {
+            var left = string.Join(", ", run.Left.Select(l => $"{Piece(l.Piece)} ({l.Why switch
+            {
+                LeftWhy.Budget => HarnessTexts.Fill(texts.GateLeftBudget, ("minutes", budget)),
+                LeftWhy.Whole => texts.GateLeftWhole,
+                LeftWhy.NoRecord => texts.GateLeftNoRecord,
+                _ => texts.GateLeftClock,
+            }})"));
+            said.Add(HarnessTexts.Fill(texts.GateSelectedLeft, ("left", left)));
+        }
+        return string.Join(' ', said);
+
+        static string Piece(SelectedPiece p)
+        {
+            var name = $"`{Path.GetFileNameWithoutExtension(p.Name)}`";
+            return p.Classes > 0 ? $"{name} {p.Classes} class(es)" : name;
+        }
+
+        static string Minutes(TimeSpan t)
+        {
+            return t.TotalMinutes.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 
     // Red by time alone: the clock ran out with nothing red. The verdict says what was green and fires
@@ -484,7 +528,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // What the gate reads off its output, kept through the cut: the failures, and what went green.
     internal static bool IsKeptLine(string line)
     {
-        return IsFailureLine(line) || PassedSuite().IsMatch(line) || BuildSucceeded().IsMatch(line);
+        return IsFailureLine(line) || PassedSuite().IsMatch(line) || FailedSuite().IsMatch(line) || BuildSucceeded().IsMatch(line);
     }
 
     // What a builder needs to start: the failed test names, else the build errors, else the tail.
@@ -508,5 +552,6 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     [GeneratedRegex(@": error [A-Z]+\d+:")] private static partial Regex BuildError();
     [GeneratedRegex(@"\s*\[[\d.,]+ m?s\]$")] private static partial Regex TestTime();
     [GeneratedRegex(@"^\s*Passed!\s+-.*\s-\s+(\S+?)\.dll\b")] private static partial Regex PassedSuite();
+    [GeneratedRegex(@"^\s*Failed!\s+-")] private static partial Regex FailedSuite();
     [GeneratedRegex(@"^\s*Build succeeded\b")] private static partial Regex BuildSucceeded();
 }

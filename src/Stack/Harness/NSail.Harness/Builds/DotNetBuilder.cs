@@ -341,7 +341,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         var integration = IntegrationOf(affectedTests, p => Named(dir, p));
         var tests = affectedTests.Except(integration, StringComparer.OrdinalIgnoreCase).ToList();
         // Main's gate is handed no suites: what the cut found red is the cut's, and the cut is main's net.
-        var runsIntegration = options.GateIntegration && suites is not null && affected is not null && integration.Count > 0;
+        var runsIntegration = options.GateIntegration && suites is not null && integration.Count > 0;
         if (integration.Count > 0 && !runsIntegration) run.Say($"Built and not run here, {integration.Count} integration test project(s) (they reference {string.Join(", ", options.Integration)}): the integration suite runs them.");
         var result = run.Say(tests.Count == 0 ? "No unit test project is affected by this change." : $"Unit tests: {tests.Count} project(s).");
         if (tests.Count > 0)
@@ -349,69 +349,113 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             result = await run.Dotnet(UnitTestArgs(Filter(dir, TestFilterName, tests)));
             if (result.ExitCode != 0) return result;
         }
+        if (suites is null) return result;
 
-        // What the change touches, for the suites past the unit tests: with Parts, the parts its own
-        // projects sit in; without, everything it affects.
         var changed = affected is null ? [] : await Changed(dir, [baseSha!, "HEAD"], ct) ?? [];
         var seeds = affected is null || options.Parts.Count == 0 ? null : Seeds(changed, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, baseSha!, changed, ct));
-        var touched = seeds?.Select(PartOf).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        bool Reaches(string project)
-        {
-            if (seeds is null || touched is null) return projects.Contains(project, StringComparer.OrdinalIgnoreCase);
-            return seeds.Contains(project) || (PartOf(project) is { } part && touched.Contains(part));
-        }
+        var reaches = Reaching(projects, seeds);
+        var selected = suites.Selected;
+        var budget = options.GateMinutes * 60d;
+        var planned = new List<SelectedPiece>();
+        var browser = new Dictionary<SelectedPiece, (GateSuite Suite, SuiteSelection Selection)>();
 
         if (runsIntegration)
         {
-            var gated = integration.Where(Reaches).ToList();
-            if (gated.Count < integration.Count) run.Say($"Integration: {integration.Count - gated.Count} affected project(s) of parts this change does not touch ({string.Join(", ", touched ?? [])} touched): the integration suite runs them.");
-            integration = gated;
+            var gated = integration.Where(reaches).ToList();
+            if (gated.Count < integration.Count) run.Say($"Integration: {integration.Count - gated.Count} affected project(s) of parts this change does not touch: the integration suite runs them.");
+            if (affected is null) selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.Whole)));
+            else if (budget <= 0) planned.AddRange(gated.Select(p => new SelectedPiece(p, 0)));
+            else if (SelectedRun.Integration(gated, suites.Integration) is { } timed) planned.AddRange(timed);
+            else selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.NoRecord)));
         }
 
-        if (runsIntegration && integration.Count > 0)
+        if (budget > 0 && !suites.Whole)
         {
-            run.Say($"Integration: {integration.Count} project(s){(suites?.Integration is { Red.Count: > 0 } r ? $", leaving out the {r.Red.Count} test(s) red at the integration suite's {r.Sha[..Math.Min(8, r.Sha.Length)]}" : "")}.");
-            var only = SuiteRecords.Filter([], suites?.Integration?.Red ?? [], options.TestFilter);
+            var named = solution.ToLookup(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase);
+            foreach (var suite in suites.Browser)
+            {
+                var record = suite.Record;
+                var suitePath = Normalize(record.Suite!);
+                if (!projects.Contains(suitePath, StringComparer.OrdinalIgnoreCase)) continue;
+                if (affected is null)
+                {
+                    selected.Left.Add((new SelectedPiece(suitePath, record.Classes.Values.Sum(c => c.Seconds), record.Classes.Count), LeftWhy.Whole));
+                    continue;
+                }
+                var selection = SuiteRecords.Select(record, name => named[name].Any(reaches), changed, file => File.Exists(Path.Combine(dir, file)) ? File.ReadAllText(Path.Combine(dir, file)) : null);
+                if (selection is null)
+                {
+                    run.Say($"{record.Suite}: no class opens a page this change reaches.");
+                    continue;
+                }
+                var piece = new SelectedPiece(suitePath, selection.Seconds, selection.Terms.Count);
+                run.Say($"{record.Suite}: {selection.Terms.Count} class(es), {selection.Why}.");
+                browser[piece] = (suite, selection);
+                planned.Add(piece);
+            }
+        }
+
+        var (fit, past) = SelectedRun.Within(planned, budget);
+        selected.Left.AddRange(past.Select(p => (p, LeftWhy.Budget)));
+        if (past.Count > 0) run.Say($"Past the PR's {options.GateMinutes} min: {string.Join(", ", past.Select(p => p.Name))}: the cut runs them.");
+        ShellResult? red = null;
+
+        var postgres = fit.Where(p => !browser.ContainsKey(p)).ToList();
+        if (postgres.Count > 0 && postgres.Sum(p => p.Seconds) > run.Left.TotalSeconds)
+        {
+            selected.Left.AddRange(postgres.Select(p => (p, LeftWhy.Clock)));
+        }
+        else if (postgres.Count > 0)
+        {
+            run.Say($"Integration: {postgres.Count} project(s){(suites.Integration is { Red.Count: > 0 } r ? $", leaving out the {r.Red.Count} test(s) red at the integration suite's {r.Sha[..Math.Min(8, r.Sha.Length)]}" : "")}.");
+            var only = SuiteRecords.Filter([], suites.Integration?.Red ?? [], options.TestFilter);
             string[] narrowed = only.Length > 0 ? ["--filter", only] : [];
             var at = run.Mark;
-            result = await run.Dotnet(["test", Filter(dir, IntegrationFilterName, integration), "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. narrowed]);
-            if (NoneMatched(result, run.Since(at))) result = run.Say("Integration: no test left to run once the cut's reds are out.");
-            else if (result.ExitCode != 0) return result;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var ran = await run.Dotnet(["test", Filter(dir, IntegrationFilterName, postgres.Select(p => p.Name).ToList()), "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. narrowed]);
+            var took = SuiteRecords.Durations(run.Since(at));
+            selected.Ran.AddRange(postgres.Select(p => (p, took.TryGetValue(Path.GetFileNameWithoutExtension(p.Name), out var s) ? TimeSpan.FromSeconds(s) : clock.Elapsed / postgres.Count)));
+            if (NoneMatched(ran, run.Since(at))) result = run.Say("Integration: no test left to run once the cut's reds are out.");
+            else if (ran.ExitCode != 0) red ??= ran;
+            else result = ran;
         }
 
-        if (suites is { Whole: true }) return await EverySuite(run, dir, projects, suites.Browser);
-        if (options.GateSuiteMinutes <= 0 || suites is not { Browser.Count: > 0 }) return result;
-        if (affected is null) return run.Say("The whole solution is affected: the browser suites are the cut's.");
-        var named = solution.ToLookup(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase);
-        foreach (var (record, suiteEnv) in suites.Browser)
+        foreach (var piece in fit.Where(browser.ContainsKey))
         {
-            var suitePath = record.Suite!.Replace('\\', '/');
-            if (suitePath.StartsWith("./", StringComparison.Ordinal)) suitePath = suitePath[2..];
-            if (!projects.Contains(suitePath, StringComparer.OrdinalIgnoreCase)) continue;
-            var selection = SuiteRecords.Select(record, name => named[name].Any(Reaches), changed, file => File.Exists(Path.Combine(dir, file)) ? File.ReadAllText(Path.Combine(dir, file)) : null);
-            if (selection is null)
+            var ((record, suiteEnv), selection) = browser[piece];
+            if (piece.Seconds > run.Left.TotalSeconds)
             {
-                run.Say($"{record.Suite}: no class opens a page this change reaches.");
+                selected.Left.Add((piece, LeftWhy.Clock));
                 continue;
             }
-            if (selection.Seconds > options.GateSuiteMinutes * 60)
-            {
-                run.Say($"{record.Suite}: {selection.Terms.Count} class(es) ({selection.Why}) took {selection.Seconds / 60:0} min at the cut, past the gate's {options.GateSuiteMinutes}: the cut runs them.");
-                continue;
-            }
-            if (selection.Seconds > run.Left.TotalSeconds)
-            {
-                run.Say($"{record.Suite}: {selection.Terms.Count} class(es) ({selection.Why}) took {selection.Seconds / 60:0} min at the cut, past the {run.Left.TotalMinutes:0} min left on the gate's clock: the cut runs them.");
-                continue;
-            }
-            run.Say($"{record.Suite}: {selection.Terms.Count} class(es), {selection.Why}{(record.Red.Count > 0 ? $", leaving out the {record.Red.Count} test(s) red at the cut's {record.Sha[..Math.Min(8, record.Sha.Length)]}" : "")}.");
+            if (record.Red.Count > 0) run.Say($"{record.Suite}: leaving out the {record.Red.Count} test(s) red at the cut's {record.Sha[..Math.Min(8, record.Sha.Length)]}.");
             var from = run.Mark;
-            result = await run.Dotnet(["test", record.Suite!, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--filter", SuiteRecords.Filter(selection.Terms, record.Red)], suiteEnv);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var ran = await run.Dotnet(["test", record.Suite!, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--filter", SuiteRecords.Filter(selection.Terms, record.Red)], suiteEnv);
+            selected.Ran.Add((piece, clock.Elapsed));
             // The map is older than the tree: a class it names may be gone, or hold only the cut's reds.
-            if (NoneMatched(result, run.Since(from))) result = run.Say($"{record.Suite}: no test of those classes left to run (gone, or only the cut's reds).");
-            else if (result.ExitCode != 0) return result;
+            if (NoneMatched(ran, run.Since(from))) result = run.Say($"{record.Suite}: no test of those classes left to run (gone, or only the cut's reds).");
+            else if (ran.ExitCode != 0) red ??= ran;
+            else result = ran;
         }
+        if (red is not null) return red with { Output = run.Output };
+
+        if (suites.Whole) return await EverySuite(run, dir, projects, suites.Browser);
         return result;
+    }
+
+    // Whether a project is one the change touches, for the suites past the unit tests. With Parts, a
+    // project of a part is touched when the change's own projects sit in that part, and a project of no
+    // part (an app's tests, which compose what they reference) when the change affects it; without
+    // Parts, or with a change no narrower than everything, every project the change affects.
+    internal Func<string, bool> Reaching(IReadOnlyList<string> affected, IReadOnlySet<string>? seeds)
+    {
+        var touched = seeds?.Select(PartOf).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return project =>
+        {
+            if (seeds is null || touched is null || PartOf(project) is not { } part) return affected.Contains(project, StringComparer.OrdinalIgnoreCase);
+            return seeds.Contains(project) || touched.Contains(part);
+        };
     }
 
     // A pin's gate (GateSuites.Whole): every browser suite whole, as its cut runs it and in its worker's
@@ -683,6 +727,8 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         public int Mark => _output.Length;
 
         public TimeSpan Left => until - DateTimeOffset.UtcNow;
+
+        public string Output => _output.ToString();
 
         public string Since(int mark)
         {

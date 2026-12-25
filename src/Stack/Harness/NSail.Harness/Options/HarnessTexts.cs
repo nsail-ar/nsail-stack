@@ -85,6 +85,13 @@ public sealed class HarnessTexts
     public string GateVerdict { get; set; } = "**Gate (harness), {word} at `{sha}`** — {text}";
     public string GateGreen { get; set; } = "build and affected tests green.";
     public string GateSuitesRun { get; set; } = "Browser suites run: {suites}.";
+    public string GateSelectedRan { get; set; } = "Selected run, {minutes} min: {ran}.";
+    public string GateSelectedNone { get; set; } = "Selected run: nothing was selected, 0 min.";
+    public string GateSelectedLeft { get; set; } = "Left to the cut: {left}.";
+    public string GateLeftBudget { get; set; } = "past the PR's {minutes} min";
+    public string GateLeftWhole { get; set; } = "the whole solution is affected";
+    public string GateLeftNoRecord { get; set; } = "no record of its last cut on this machine";
+    public string GateLeftClock { get; set; } = "past the gate's clock";
     public string GateRed { get; set; } = "{why}. That is the next round's work:";
     public string GateRedTests { get; set; } = "build or tests red";
     public string GateUnreadable { get; set; } = "a project or the solution of this PR could not be read, so nothing was built or tested";

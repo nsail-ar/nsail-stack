@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace NSail.Harness.Builds;
 
@@ -23,6 +25,10 @@ public sealed record SuiteRecord
     public IReadOnlyList<string> Red { get; init; } = [];
 
     public IReadOnlyDictionary<string, SuiteClass> Classes { get; init; } = new Dictionary<string, SuiteClass>();
+
+    // The seconds each test project of the run took, by file name without extension: what the gate's
+    // budget plans an integration project by.
+    public IReadOnlyDictionary<string, double> Projects { get; init; } = new Dictionary<string, double>();
 }
 
 public sealed record SuiteClass
@@ -39,13 +45,17 @@ public sealed record GateSuite(SuiteRecord Record, IDictionary<string, string> E
 // The suites a gate runs past its own tests (BuildOptions.GateIntegration, GateSuiteMinutes): the
 // integration suite's record, for its reds, and the browser suites. Whole: a pin's gate, which runs
 // every browser suite whole, whatever the change reaches and whatever GateSuiteMinutes says.
-public sealed record GateSuites(SuiteRecord? Integration, IReadOnlyList<GateSuite> Browser, bool Whole = false);
+public sealed record GateSuites(SuiteRecord? Integration, IReadOnlyList<GateSuite> Browser, bool Whole = false)
+{
+    // What the gate's selected run covered, as the builder fills it.
+    public SelectedRun Selected { get; } = new();
+}
 
 // The classes of a browser suite a gate runs: as vstest filter terms, and the seconds the cut took for them.
 public sealed record SuiteSelection(IReadOnlyList<string> Terms, double Seconds, string Why);
 
 // The records on disk, one per repository and worker, under the work root; and the map a suite run writes.
-public static class SuiteRecords
+public static partial class SuiteRecords
 {
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -99,6 +109,24 @@ public static class SuiteRecords
             .Select(f => f.IndexOf('(') is var at and > 0 ? f[..at] : f)
             .Where(f => f.Length > 0)
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+    }
+
+    // The seconds each test project took, off the summary line `dotnet test` writes for it
+    // ("Passed!  - Failed: 0, … Duration: 1 m 2 s - Name.dll (net11.0)").
+    public static IReadOnlyDictionary<string, double> Durations(string output)
+    {
+        var took = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match m in Summary().Matches(output))
+        {
+            var seconds = 0d;
+            foreach (Match unit in Unit().Matches(m.Groups[1].Value))
+            {
+                var n = double.Parse(unit.Groups[1].Value, CultureInfo.InvariantCulture);
+                seconds += unit.Groups[2].Value switch { "h" => n * 3600, "m" => n * 60, "s" => n, _ => n / 1000 };
+            }
+            took[m.Groups[2].Value] = took.GetValueOrDefault(m.Groups[2].Value) + seconds;
+        }
+        return took;
     }
 
     // A suite's classes a change can break: those that opened a page of a project it reaches (by the
@@ -161,6 +189,12 @@ public static class SuiteRecords
         return source is not null && source.Contains("class " + stem, StringComparison.Ordinal)
             && (source.Contains("[Fact", StringComparison.Ordinal) || source.Contains("[Theory", StringComparison.Ordinal));
     }
+
+    [GeneratedRegex(@"^\s*(?:Passed|Failed)!\s+-.*Duration:\s*([^-\r\n]+?)\s+-\s+(\S+?)\.dll\b", RegexOptions.Multiline)]
+    private static partial Regex Summary();
+
+    [GeneratedRegex(@"([\d.]+)\s*(ms|h|m|s)\b")]
+    private static partial Regex Unit();
 
     sealed class WrittenMap
     {
