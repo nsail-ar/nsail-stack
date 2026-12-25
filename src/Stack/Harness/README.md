@@ -44,7 +44,9 @@ the files it leaves.
     not the default (`gate nsail-stack#618`), and `harness.jobs` carries a `repository` tag: the one
     the job's PR is in, else the default.
     `Board:RetryDelay` (default one second) spaces the three attempts at a column write, which together end within a fixed ceiling (a wait the provider asks inside it counts): when they
-    all fail, the project item that call added is removed, so no story reads as columnless.
+    all fail, the project item that call added is removed, so no story reads as columnless. The project's and its columns' ids are read
+    on every write, since a column recreated on the board takes a new id; a board with no column by the stage's name fails
+    `SetStage`, and `TrySetStage` answers it `false` with a warning, as it does a provider's failure.
     A story the harness files is born with its labels and found again by its title among the open
     issues (the list API, never the search index), so labels stay free to edit.
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository

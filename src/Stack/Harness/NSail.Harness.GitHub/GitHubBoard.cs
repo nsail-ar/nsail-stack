@@ -174,20 +174,16 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         query($o:String!,$p:Int!,$sf:String!){repositoryOwner(login:$o){... on Organization{projectV2(number:$p){id field(name:$sf){... on ProjectV2SingleSelectField{id options{id name}}}}} ... on User{projectV2(number:$p){id field(name:$sf){... on ProjectV2SingleSelectField{id options{id name}}}}}}}
         """;
 
-    // The project's id, its status field's id and each column's option id: read once, they do not move.
-    (string Project, string Field, IReadOnlyDictionary<string, string> Options)? _project;
-
+    // The project's id, its status field's id and each column's option id, read on every write: a column's
+    // option id moves when the board's columns are edited, and GitHub refuses a write by the old one.
     async Task<(string Project, string Field, IReadOnlyDictionary<string, string> Options)> ProjectIds(int number, CancellationToken ct)
     {
-        if (_project is { } known) return known;
         var data = await gh.GraphQl(ProjectQuery, new { o = Owner, p = number, sf = options.StatusField }, ct);
         var project = data.GetProperty("repositoryOwner").GetProperty("projectV2");
         var field = project.GetProperty("field");
         if (field.ValueKind != JsonValueKind.Object) throw new InvalidOperationException($"project {number} of {Owner} has no single-select field {options.StatusField}");
-        var ids = (project.GetProperty("id").GetString()!, field.GetProperty("id").GetString()!,
-            (IReadOnlyDictionary<string, string>)field.GetProperty("options").EnumerateArray().ToDictionary(o => o.GetProperty("name").GetString()!, o => o.GetProperty("id").GetString()!));
-        _project = ids;
-        return ids;
+        return (project.GetProperty("id").GetString()!, field.GetProperty("id").GetString()!,
+            field.GetProperty("options").EnumerateArray().ToDictionary(o => o.GetProperty("name").GetString()!, o => o.GetProperty("id").GetString()!));
     }
 
     public async Task<string> StageOf(int story, CancellationToken ct = default)
@@ -212,7 +208,7 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         var ids = await ProjectIds(number, ct);
         if (!ids.Options.TryGetValue(stage, out var option))
         {
-            throw new InvalidOperationException($"project {number}'s {options.StatusField} has no column {stage} ({string.Join(", ", ids.Options.Keys)})");
+            throw new GitHubMissingColumnException(number, options.StatusField, stage, ids.Options.Keys);
         }
         var (issue, item) = await ItemOf(story, number, ct);
         var addedHere = false;
@@ -308,7 +304,7 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
             await SetStage(story, stage, ct);
             return true;
         }
-        catch (ProviderException e)
+        catch (Exception e) when (e is ProviderException or GitHubMissingColumnException)
         {
             log.LogWarning("#{Issue}: stage write ({Stage}) failed: {Error}", story, stage, e.Message);
             return false;

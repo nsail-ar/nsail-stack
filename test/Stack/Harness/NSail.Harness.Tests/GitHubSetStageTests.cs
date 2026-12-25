@@ -12,6 +12,10 @@ namespace NSail.Harness.Tests;
 public class GitHubSetStageTests
 {
     const string Project = """{"data":{"repositoryOwner":{"projectV2":{"id":"P","field":{"id":"F","options":[{"id":"oReady","name":"Ready"},{"id":"oAnalyze","name":"Analyze"}]}}}}}""";
+    // The same board after its Ready column was recreated: the column keeps its name under a new option id.
+    const string ProjectRecreatedReady = """{"data":{"repositoryOwner":{"projectV2":{"id":"P","field":{"id":"F","options":[{"id":"oReady2","name":"Ready"},{"id":"oAnalyze","name":"Analyze"}]}}}}}""";
+    // The same board after its Ready column was removed.
+    const string NoReady = """{"data":{"repositoryOwner":{"projectV2":{"id":"P","field":{"id":"F","options":[{"id":"oAnalyze","name":"Analyze"}]}}}}}""";
     const string NoItem = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[]}}}}}""";
     const string OnBoard = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[{"id":"existing","project":{"number":1},"fieldValueByName":null}]}}}}}""";
     const string OnAnotherBoard = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[{"id":"other","project":{"number":7},"fieldValueByName":null}]}}}}}""";
@@ -140,6 +144,44 @@ public class GitHubSetStageTests
         await Board(handler).SetStage(42, "Ready");
 
         Assert.Equal(2, handler.Sent.Count(s => s.Operation == "updateProjectV2ItemFieldValue"));
+    }
+
+    [Fact]
+    public async Task AColumnRecreatedSinceAnEarlierWriteIsWrittenByItsNewId()
+    {
+        var handler = new Scripted(("projectV2(number", Project), ("projectItems", OnBoard), ("updateProjectV2ItemFieldValue", Written),
+            ("projectV2(number", ProjectRecreatedReady), ("projectItems", OnBoard), ("updateProjectV2ItemFieldValue", Written));
+        var board = Board(handler);
+        await board.SetStage(41, "Ready");
+
+        await board.SetStage(42, "Ready");
+
+        Assert.Equal("oReady2", handler.Sent.Last(s => s.Operation == "updateProjectV2ItemFieldValue").Variables.GetProperty("o").GetString());
+    }
+
+    [Fact]
+    public async Task AColumnRemovedSinceAnEarlierWriteFailsTheCallBeforeAnythingIsAdded()
+    {
+        var handler = new Scripted(("projectV2(number", Project), ("projectItems", OnBoard), ("updateProjectV2ItemFieldValue", Written),
+            ("projectV2(number", NoReady));
+        var board = Board(handler);
+        await board.SetStage(41, "Ready");
+
+        await Assert.ThrowsAsync<GitHubMissingColumnException>(() => board.SetStage(42, "Ready"));
+
+        Assert.Single(handler.Sent, s => s.Operation == "projectItems");
+        Assert.DoesNotContain(handler.Sent, s => s.Operation == "addProjectV2ItemById");
+    }
+
+    [Fact]
+    public async Task TrySetStageAnswersFalseOnAColumnTheBoardNoLongerHas()
+    {
+        var handler = new Scripted(("projectV2(number", Project), ("projectItems", OnBoard), ("updateProjectV2ItemFieldValue", Written),
+            ("projectV2(number", NoReady));
+        var board = Board(handler);
+        await board.SetStage(41, "Ready");
+
+        Assert.False(await board.TrySetStage(42, "Ready", NullLogger.Instance));
     }
 
     [Fact]
