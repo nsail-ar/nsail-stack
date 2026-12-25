@@ -439,8 +439,10 @@ the files it leaves.
     `AnalysisProviderEnded`, `VoyageProviderEnded`), with no marker, so the review does not stall, the analysis is no death
     toward `stalled` and `ruling`, and the round is no dead voyage. What the round committed goes up first,
     through the protected-path screen, as every round's does. A seat that dies on its own, its API answering, counts as before. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
-    (`harness.jobs{outcome=stopped}`), nothing is said on its story, and the story goes back as a
-    break's does. Nor is a job whose workspace this machine cannot prepare (`Workspace.Prepare`: the
+    (`harness.jobs{outcome=stopped}`), nothing is counted against its story, and the story goes back as a
+    break's does. The host's stop and a lost lock say nothing on it; a hand's stop puts `hand` on the story before
+    its lock is released and says who, when and why once (`HarnessTexts.HandStopped`), so no harness takes it
+    again until a hand lifts the label. Nor is a job whose workspace this machine cannot prepare (`Workspace.Prepare`: the
     shared clone's branch sweep or `worktree add`, the slot's checkout, reset or clean, and the reset of
     a job's dossier, out folder or run folder, `reset <folder>`; a `Harness:Prepare` command, which runs without `GH_TOKEN`, as `RunCodeAs`, and for a story's branch from main's copy of its script when `Run` is a relative `.sh`/`.ps1` (any other program runs as it is, and reads the branch), that exits
     non-zero or times out, `prepare <command>`, before any seat or plugin install; the mirror's
@@ -890,7 +892,7 @@ is read last, so it outranks the command line.
 
 The API is the Sdk's messages, under `/api/harness/` — browsable at `/scalar`, described at
 `/openapi/v1.json`: the status and last pass, the jobs and build turns, pause/resume/wake,
-new stories on or off (`status` also says what runs: `Version`, the harness's build, and `HostVersion`, its host's), a job sent by hand (`POST runs {"kind":"Dev","story":N}`), one running job stopped by hand (`POST runs/{id}/stop`: cancelled as the host's stop cancels it, result `stopped`, outcome `stopped by a hand at HH:mm UTC`, its story back as a break puts it with no `stalled` and no round counted, its lock released, what it committed pushed; an id not running is a 404 and nothing else is touched), the build
+new stories on or off (`status` also says what runs: `Version`, the harness's build, and `HostVersion`, its host's), a job sent by hand (`POST runs {"kind":"Dev","story":N}`), one running job stopped by hand (`POST runs/{id}/stop {"by":"…","why":"…"}`, both optional: cancelled as the host's stop cancels it, result `stopped`, outcome `stopped by <by> at HH:mm UTC[: <why>]` with `by` `a hand` when empty, its story back as a break puts it with no `stalled` and no round counted but wearing `hand` and one comment saying who, when and why (`HarnessTexts.HandStopped`), its lock released, what it committed pushed; a job with no story touches no board; an id not running is a 404 and nothing else is touched), the build
 turns the lanes' shim takes and gives back, and the crew's count (`stats?range=`). For a browser:
 `GET /` is the status page (`?range=24h|7d|30d`: the crew's jobs by role as plain SVG, their
 outcomes and times, the agent's quota and the rework, then what runs, ten rows of the plan and of

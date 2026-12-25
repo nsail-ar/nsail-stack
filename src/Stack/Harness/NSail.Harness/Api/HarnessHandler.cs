@@ -142,7 +142,7 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
 
     public Task Handle(StopJob message, CancellationToken cancellationToken = default)
     {
-        if (!loop.Stop(message.Id)) throw (BusinessException)BusinessProblem.NotFound("RunningJob", message.Id);
+        if (!loop.Stop(message.Id, string.IsNullOrWhiteSpace(message.By) ? "a hand" : message.By, string.IsNullOrWhiteSpace(message.Why) ? null : message.Why)) throw (BusinessException)BusinessProblem.NotFound("RunningJob", message.Id);
         return Task.CompletedTask;
     }
 
