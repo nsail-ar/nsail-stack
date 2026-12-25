@@ -28,12 +28,13 @@ public static class PinSuites
     }
 
     // The fleet's suites a pin's gate on this machine would skip: every one when its gate is a worker's
-    // Command (which runs none), else each whose worker is off or whose cut left no record here.
-    public static IReadOnlyList<FleetSuite> Skipped(HarnessOptions o, string repo, bool command)
+    // Command (which runs none), else each whose worker is off or whose cut left no record here. The
+    // records are the default repository's unless `repo` names one.
+    public static IReadOnlyList<FleetSuite> Skipped(HarnessOptions o, string? repo, bool command)
     {
         var fleet = Fleet(o);
-        if (command) return fleet;
-        var recorded = SuiteRecords.Load(o.WorkRoot, repo).Where(r => r.Suite is not null).Select(r => r.Worker).ToHashSet(StringComparer.Ordinal);
+        if (command || fleet.Count == 0) return fleet;
+        var recorded = SuiteRecords.Load(o.WorkRoot, repo ?? o.DefaultRepository.Name).Where(r => r.Suite is not null).Select(r => r.Worker).ToHashSet(StringComparer.Ordinal);
         return fleet.Where(s => !o.Workers[s.Worker].Enabled || !recorded.Contains(s.Worker)).ToList();
     }
 

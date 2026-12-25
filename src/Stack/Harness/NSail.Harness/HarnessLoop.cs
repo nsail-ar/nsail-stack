@@ -1697,7 +1697,7 @@ public sealed class HarnessLoop(
             ReleaseProducts = o.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null && w.Repository is null)
                 .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             PinSuites = [.. Builds.PinSuites.Fleet(o).Select(s => s.Product)],
-            PinSuitesLacked = [.. Builds.PinSuites.Skipped(o, o.DefaultRepository.Name, command: false).Select(s => s.Product)],
+            PinSuitesLacked = [.. Builds.PinSuites.Skipped(o, null, command: false).Select(s => s.Product)],
         };
     }
 
