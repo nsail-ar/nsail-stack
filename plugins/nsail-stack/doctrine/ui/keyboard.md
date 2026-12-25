@@ -38,6 +38,7 @@ number, in the product that walks; nothing is silenced.
 | Toggles (`NsCheckBox`) | Space toggles |
 | `NsPasswordField` | the eye is a button in the tab order and Enter / Space reveal |
 | `NsTimeGrid`, `NsTimeBlock` | a block with a click is a native button, so Tab reaches it and Enter / Space press it; a column's bare time is time, not a control: it takes no tab stop and no key reports a time on it, so a screen listening to `OnClickAt` offers the same action through a control of its own ([hosts.md](hosts.md)) |
+| `NsTimeline` | an item with a click is a native button, so Tab reaches it and Enter / Space press it; the drag that moves a bar takes no tab stop and no key reports a day, so a screen listening to `OnMove` offers the same move through a control of its own ([hosts.md](hosts.md)) |
 
 An interactive element is a native button, link or field. A `div` with a click handler is not
 reached by Tab and does not answer Enter.
@@ -57,7 +58,7 @@ structure a Tab stop needs — a native element, no `tabindex="-1"`, not disable
 `NsDateFieldTests`, a menu's trigger in `NsMenuTests`, the toggle in
 `NsCheckBoxDirtyTrackingTests`). The controls that lack that structure are the Known reds below,
 each pinned as it is. A time grid's listening column is pinned without one, being no control
-(`NsTimeGridClickTests`). A key the vendor reads through its key interceptor has two halves: the browser half (its JS listener, and ns.js taking a key from
+(`NsTimeGridClickTests`), and so is a timeline's track (`NsTimelineTests`). A key the vendor reads through its key interceptor has two halves: the browser half (its JS listener, and ns.js taking a key from
 it) never runs in bUnit; the C# half answers a key handed to the interceptor service in process
 ([testing.md](../testing.md), *bUnit*). The browser half, the visible ring and the whole-page
 order are the browser walk's, in each product.
