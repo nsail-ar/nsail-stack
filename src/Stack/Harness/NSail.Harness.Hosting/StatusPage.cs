@@ -71,7 +71,7 @@ static partial class StatusPage
             if (pass.Error is not null) html.Append($"<p style=\"color:var(--bad)\">The pass failed: {Esc(pass.Error)}</p>");
             if (pass.Plan is { Andon.Count: > 0 } lit) PlanPage.Banner(html, o, lit.Andon, loop.AndonStillSince, now);
             if (pass.Plan is { HeldPins.Count: > 0 } pins) PlanPage.HeldPins(html, o, pins.HeldPins, now);
-            if (pass.Plan is { } plan) PlanPage.Summary(html, o, plan);
+            if (pass.Plan is { } plan) PlanPage.Summary(html, o, plan, pass.Board);
         }
 
         var ended = history.Jobs().Where(j => j.Ended is not null).ToList();

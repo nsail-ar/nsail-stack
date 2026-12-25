@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Board;
+using NSail.Harness.Locks;
 
 namespace NSail.Harness.Tests;
 
@@ -15,7 +16,7 @@ sealed class Fixture
     readonly List<StoryPr> _prs = [];
     readonly List<ReleaseCandidate> _releases = [];
     readonly Dictionary<(int, string), TimeSpan> _ages = [];
-    readonly Dictionary<int, string> _holders = [];
+    readonly Dictionary<int, LockHolder> _holders = [];
     Flight _flight = Flight.Empty;
     readonly List<string> _due = [];
     DateTimeOffset? _lastQa;
@@ -114,9 +115,9 @@ sealed class Fixture
         return this;
     }
 
-    public Fixture HeldBy(int story, string machine)
+    public Fixture HeldBy(int story, string machine, string job = "job", DateTimeOffset? at = null)
     {
-        _holders[story] = machine;
+        _holders[story] = new LockHolder(machine, job, "Dev", at ?? DateTimeOffset.UnixEpoch);
         return this;
     }
 

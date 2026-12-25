@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Board;
+using NSail.Harness.Locks;
 
 namespace NSail.Harness.Planning;
 
@@ -16,8 +17,8 @@ public sealed record BoardSnapshot(
     DateTimeOffset ReadAt,
     string Repo)
 {
-    // The holder of each story's lock: a harness's machine.
-    public IReadOnlyDictionary<int, string> LockHolders { get; init; } = new Dictionary<int, string>();
+    // The holder of each story's lock: a harness's job.
+    public IReadOnlyDictionary<int, LockHolder> LockHolders { get; init; } = new Dictionary<int, LockHolder>();
 
     // The release buttons whose day's cut is due on this machine's clock (Steps.Release).
     public IReadOnlyList<string> DueReleases { get; init; } = [];

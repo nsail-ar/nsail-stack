@@ -1205,9 +1205,9 @@ public sealed class JobLimitTests : IDisposable
             return Task.FromResult<IReadOnlyDictionary<string, LockHolder>>(new Dictionary<string, LockHolder>());
         }
 
-        public Task<IReadOnlyDictionary<int, string>> Holders(CancellationToken ct = default)
+        public Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default)
         {
-            return Task.FromResult<IReadOnlyDictionary<int, string>>(new Dictionary<int, string>());
+            return Task.FromResult<IReadOnlyDictionary<int, LockHolder>>(new Dictionary<int, LockHolder>());
         }
     }
 
