@@ -190,9 +190,9 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
     // the map grows by one small entry per running job and beat for the life of the process.
     static readonly ConcurrentDictionary<string, LockHolder> HolderByTag = new();
 
-    public async Task<IReadOnlyDictionary<int, string>> Holders(CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default)
     {
-        var holders = new Dictionary<int, string>();
+        var holders = new Dictionary<int, LockHolder>();
         List<JsonElement> refs;
         try
         {
@@ -207,7 +207,7 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
             var name = r.GetProperty("ref").GetString() ?? "";
             var prefix = $"refs/locks/{key}-";
             if (!name.StartsWith(prefix, StringComparison.Ordinal) || !int.TryParse(name[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var n)) continue;
-            holders[n] = (await HolderAt(r.GetProperty("object"), ct)).Machine;
+            holders[n] = await HolderAt(r.GetProperty("object"), ct);
         }
         return holders;
     }

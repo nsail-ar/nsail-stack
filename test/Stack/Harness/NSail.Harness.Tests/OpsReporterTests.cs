@@ -188,6 +188,40 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Contains("\"hold\":\"ruling\"", ops.Bodies[0]);
     }
 
+    // nsail#6441: gated on another machine while it wore `ruling` + `screened`, it read as held by the ruling.
+    static readonly DateTimeOffset Renewed = new(2026, 12, 23, 14, 2, 0, TimeSpan.Zero);
+
+    static BoardView LockedOnRuling()
+    {
+        return BoardViews.Of(new Fixture()
+            .Story(6441, "Review", labels: "ruling,screened,allow-protected", title: "the gate runs elsewhere")
+            .HeldBy(6441, "box2", "gate-6441", Renewed)
+            .Story(6442, "In-Progress", labels: "claimed")
+            .HeldBy(6442, "box2", "dev-6442", Renewed)
+            .Story(6443, "Ready", labels: "ruling")
+            .Build());
+    }
+
+    [Fact]
+    public async Task AStoryAnotherMachineLockedReadsItsLockFirstThenItsRulingAndStillReachesTheRulings()
+    {
+        var ops = new Ops();
+        var board = new MemoryBoard();
+        board.Add(6441, "the gate runs elsewhere", stage: "Review", labels: "ruling,screened,allow-protected")
+            .Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "lift the screen?", "harness", 21));
+
+        await Reporter(History(), _root, ops, board: board).Tick(_ => Read(last: Passed(LockedOnRuling())), default);
+
+        Assert.Equal(
+            [
+                new HeldStory(6441, "the gate runs elsewhere", "Review", BoardViews.Locked) { Lock = new HeldLock("box2", "gate-6441", Renewed) },
+                new HeldStory(6441, "the gate runs elsewhere", "Review", "ruling"),
+                new HeldStory(6443, "story 6443", "Ready", "ruling"),
+            ],
+            Body(ops, 0).Status.Last!.Board!.Held);
+        Assert.Contains(Body(ops, 0).Rulings!, r => r.Story == 6441);
+    }
+
     [Fact]
     public async Task BeforeAnyPassOrAfterAFailedReadTheReportCarriesNoBoard()
     {

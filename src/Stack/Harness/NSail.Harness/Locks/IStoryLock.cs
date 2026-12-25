@@ -21,8 +21,8 @@ public interface IStoryLock
     // read is left as its new holder wrote it.
     Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default);
 
-    // Every story held, with the machine that holds it.
-    Task<IReadOnlyDictionary<int, string>> Holders(CancellationToken ct = default);
+    // Every story held, with who holds it.
+    Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default);
 
     // A lock that is no story's, by name: a product's cut (`release-web`), one harness's at a time
     // across the fleet. Taken, released and listed as a story's is.

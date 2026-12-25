@@ -574,7 +574,7 @@ public sealed class HarnessLoop(
     // listing reads each holder, so one that fails that way skips the sweep for the pass.
     async Task SweepLocks(CancellationToken ct)
     {
-        IReadOnlyDictionary<int, string> held;
+        IReadOnlyDictionary<int, LockHolder> held;
         try
         {
             held = await locks.Holders(ct);

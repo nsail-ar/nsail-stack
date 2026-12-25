@@ -940,7 +940,11 @@ The last pass (`Pass`, in the status, and in the report to Ops with its plan cut
 (`Pass.Board`, a `BoardView`, from the pass's own read, never a second one): the repository, when it
 was read, the open stories in each stage of `Stages.Open` (a stage with none reads 0), and the held
 ones, an entry per hold — `ruling`, `stalled`, `unwalkable`, or `gate` when the PR's gate is red at its
-head. A pass whose read failed carries none, and neither does a status before the first pass.
+head. A held story whose lock a job holds, on this machine or another, reads first a `lock` entry
+(`HeldStory.Lock`: the machine, the job and its last renewal), then its holds, which wait for that
+job to end: a pass skips a locked story before any rule that lifts a hold. The status page's held
+lines name the lock the same way, ahead of the plan's notes. A pass whose read failed carries none,
+and neither does a status before the first pass.
 
 A running job (`RunningJob`, in the status, the jobs and the report to Ops) says what it is doing
 and when its log last moved, read off the log at each look (`JobActivity`): an agent's job (dev,

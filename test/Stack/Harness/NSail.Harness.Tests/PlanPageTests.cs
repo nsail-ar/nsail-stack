@@ -68,6 +68,26 @@ public class PlanPageTests
     }
 
     [Fact]
+    public void AHeldStoryAnotherMachineLockedReadsTheMachineTheJobAndTheRenewalBeforeItsRuling()
+    {
+        var renewed = new DateTimeOffset(2026, 12, 23, 14, 2, 0, TimeSpan.Zero);
+        var board = BoardViews.Of(new Fixture()
+            .Story(6441, "Review", labels: "ruling,screened")
+            .HeldBy(6441, "box2", "gate-6441", renewed)
+            .Story(6443, "Ready", labels: "ruling")
+            .Build());
+        var html = new System.Text.StringBuilder();
+
+        PlanPage.Summary(html, _options, PlanOf(0, "#7: stalled in QA, not Analyze — a hand moves it"), board);
+
+        var page = html.ToString();
+        Assert.Contains("Held (2)", page);
+        Assert.Contains($"#6441</a>: locked by box2&#39;s gate-6441, renewed {StatusPage.Local(renewed):HH:mm} — then `ruling`", page);
+        Assert.True(page.IndexOf("locked by", StringComparison.Ordinal) < page.IndexOf("stalled in QA", StringComparison.Ordinal));
+        Assert.DoesNotContain("/issues/6443", page);
+    }
+
+    [Fact]
     public void ThePlanPagePagesTwentyFiveAtATimeAndClampsThePage()
     {
         var plan = PlanOf(60);

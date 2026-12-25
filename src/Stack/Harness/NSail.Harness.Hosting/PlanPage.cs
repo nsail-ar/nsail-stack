@@ -55,8 +55,9 @@ static partial class PlanPage
     // How long a pin PR waits open on a red before the status page says so.
     internal static readonly TimeSpan HeldPinAge = TimeSpan.FromDays(1);
 
-    // The status page's plan: the first rows, what is left counted by tier, and the way to the rest.
-    internal static void Summary(StringBuilder html, HarnessOptions o, Plan plan)
+    // The status page's plan: the first rows, what is left counted by tier, and the way to the rest; under
+    // Held, the locked held stories first, then the plan's notes.
+    internal static void Summary(StringBuilder html, HarnessOptions o, Plan plan, BoardView? board = null)
     {
         html.Append($"<div class=logbar><h2>Plan ({plan.Items.Count})</h2><a href=\"/plan\" style=\"font-size:13px\">All {plan.Items.Count}, with search ›</a></div>");
         if (plan.Items.Count > 0)
@@ -69,13 +70,14 @@ static partial class PlanPage
             }
         }
 
-        var held = Held(plan.Notes);
+        var locked = Locked(o, board);
+        var held = locked.Concat(Held(plan.Notes)).ToList();
         if (held.Count == 0)
         {
             return;
         }
 
-        html.Append($"<div class=logbar><h2>Held ({plan.Notes.Count})</h2><a href=\"/plan\" style=\"font-size:13px\">All, with search ›</a></div>");
+        html.Append($"<div class=logbar><h2>Held ({locked.Count + plan.Notes.Count})</h2><a href=\"/plan\" style=\"font-size:13px\">All, with search ›</a></div>");
         foreach (var line in held.Take(Glance))
         {
             html.Append($"<p class=muted style=\"font-size:12px\">{line}</p>");
@@ -85,6 +87,20 @@ static partial class PlanPage
         {
             html.Append($"<p class=muted style=\"font-size:12px\">and {held.Count - Glance} more lines</p>");
         }
+    }
+
+    // A held story some harness's job has locked: the lock first (machine, job, last renewal), then the
+    // holds it wears, which wait for the job to end.
+    internal static List<string> Locked(HarnessOptions o, BoardView? board)
+    {
+        var lines = new List<string>();
+        foreach (var story in (board?.Held ?? []).GroupBy(h => h.Story))
+        {
+            if (story.FirstOrDefault(h => h.Lock is not null)?.Lock is not { } l) continue;
+            var holds = story.Where(h => h.Lock is null).Select(h => $"`{h.Hold}`");
+            lines.Add(StatusPage.Linked(o, $"#{story.Key}: locked by {l.Machine}'s {l.Job}, renewed {StatusPage.Local(l.Renewed):HH:mm} — then {string.Join(", ", holds)}"));
+        }
+        return lines;
     }
 
     // A stalled story is one note each; they read as one line per stage, the first few named. Any other
