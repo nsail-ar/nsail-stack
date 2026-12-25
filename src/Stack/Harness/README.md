@@ -767,6 +767,15 @@ the files it leaves.
   temp file moved over the original, and a write the disk refuses deletes its temp file and leaves the
   original as it was, while the harness keeps in memory what it meant to write (a job's end still ends) and
   drops a start it released. At the first board read the log names each In-Progress story no job holds.
+- **A red says what each failed test said** (`Jobs/GateJob.Detail.cs`). Under its names, the red of a release suite,
+  of a PR's gate and of main's gate carries one entry per failed test: its error message (Playwright's call log
+  included) and the stack lines inside the checkout, with the checkout's path taken out — at most 20 message lines
+  and 5 frames a test, 10 tests (the rest counted on one line, named above) and 12,000 characters, in a fence longer
+  than any backtick run inside. A run cut to its tail keeps those of the first tests that failed from the evicted head
+  (`GateJob.Keeper`), as it keeps their names. No entry line reads as a runner's `Failed <name>` or opens a
+  harness marker, so the names the fix's run, the triage and main's comparison read back stay the names block's.
+  The heading is `HarnessTexts.RedDetail`; `{detail}` in `SuiteRed` and `MainRed` places it, and a machine's
+  override of either without it carries no entries.
 - **main's red** files, or comments on, the one open red-main story of its own, its report carrying every failure the
   gate found (`harness:main-red:<sha>:<set>`, packed; none when the set is empty (a run that timed out, or a red
   no failure line names) or too long for a comment, and then a PR's red is its own): titled
