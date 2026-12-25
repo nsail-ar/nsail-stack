@@ -201,6 +201,21 @@ public class LockSweepTests
         Assert.DoesNotContain("Server Error", skipped.Flattened, StringComparison.Ordinal);
     }
 
+    // A pin's gate's lock (HarnessLoop.CutOf) is the cuts' sweep's: one a dead harness left unrenewed is released.
+    [Fact]
+    public async Task APinsLockItsHolderLeftUnrenewedIsSweptAsACutsIs()
+    {
+        var hub = new FakeGitHub { Cuts = ["pin-6552"], LockAge = Markers.ClaimLapse + TimeSpan.FromMinutes(1) };
+        var log = new Records();
+        using var harness = new FakeGitHub.Harness(hub, log: log);
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.Equal(1, hub.Deletes);
+        Assert.Contains(log.Seen, r => r.Template == "{Lock}: lock released — {Why}" && Equals(r.Value("Lock"), "pin-6552"));
+    }
+
     [Fact]
     public async Task AStaleLockWhoseDeleteSucceedsIsReleased()
     {

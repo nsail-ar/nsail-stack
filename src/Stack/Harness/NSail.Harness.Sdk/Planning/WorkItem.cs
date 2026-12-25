@@ -15,7 +15,8 @@ namespace NSail.Harness.Planning;
 // Ahead: for a Gate of a head for the default branch, the approved heads before it in the merge queue (`pr-sha,pr-sha`), which
 // its gate merges first, so the head's green stands once they land.
 // Suites: a Gate that runs every browser suite whole (a pin's with no verdict at its head, its worker
-// running no Command), so it holds a browser and a suite's build turn as a cut's suite does.
+// running no Command, on a machine that runs every browser suite of the fleet), so it holds a browser,
+// a suite's build turn and a fleet-wide lock of its own (`pin-<pr>`) as a cut's suite does.
 public sealed record WorkItem(WorkKind Kind, int? Story, int? Pr, string Tier, string Why, string? Workflow = null, string? Sha = null, string? PrRepo = null, string? Worker = null, string? ProductName = null, string? Tag = null, bool Browserless = false, string? Ahead = null, bool Suites = false)
 {
     // What a Release's rehearsal says of itself (its Why): its suite on main's head, stopping at the verdict.
