@@ -694,7 +694,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             var left = until - DateTimeOffset.UtcNow;
             if (left <= TimeSpan.Zero) return new ShellResult(124, _output.ToString(), TimedOut: true);
             await log.WriteLineAsync($"> dotnet {string.Join(' ', args)}");
-            var r = await Shell.Run(DotnetCli, args, dir, with ?? env, left, log, ct: ct, lowPriority: true, runAs: runAs, keep: Jobs.GateJob.IsKeptLine);
+            var r = await Shell.Run(DotnetCli, args, dir, with ?? env, left, log, ct: ct, lowPriority: true, runAs: runAs, keep: Jobs.GateJob.Keeper(Jobs.GateJob.IsKeptLine));
             _output.Append(r.Output);
             return r with { Output = _output.ToString() };
         }
@@ -704,7 +704,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             var left = until - DateTimeOffset.UtcNow;
             if (left <= TimeSpan.Zero) return new ShellResult(124, _output.ToString(), TimedOut: true);
             await log.WriteLineAsync($"> npm {string.Join(' ', args)}");
-            var r = await Shell.Run(NpmCli, args, dir, env, left, log, ct: ct, lowPriority: true, runAs: runAs, keep: Jobs.GateJob.IsKeptLine);
+            var r = await Shell.Run(NpmCli, args, dir, env, left, log, ct: ct, lowPriority: true, runAs: runAs, keep: Jobs.GateJob.Keeper(Jobs.GateJob.IsKeptLine));
             _output.Append(r.Output);
             return r with { Output = _output.ToString() };
         }

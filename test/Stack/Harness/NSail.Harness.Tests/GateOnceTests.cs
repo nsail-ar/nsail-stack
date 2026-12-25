@@ -19,7 +19,7 @@ public class GateOnceTests
     static readonly ShellResult TimedOut = new(-1, "Build succeeded.\n", TimedOut: true);
 
     // The PR's one thread, shared by every harness that reads it, and the statuses set on its head.
-    sealed class OneThread() : DevJobRunTests.FileRepository("unused")
+    internal sealed class OneThread() : DevJobRunTests.FileRepository("unused")
     {
         public List<(string Sha, string State)> Statuses { get; } = [];
 
@@ -41,13 +41,13 @@ public class GateOnceTests
     }
 
     // One harness's gate job on the shared thread. Its machine has no workspace: a job that builds throws.
-    static (GateJob Job, DevJobRunTests.Lines Log) Gate(OneThread repo, string machine, string title = "a story", MemoryBoard? board = null)
+    internal static (GateJob Job, DevJobRunTests.Lines Log) Gate(OneThread repo, string machine, string title = "a story", MemoryBoard? board = null)
     {
         var (ctx, log) = Context(repo, machine, title, board);
         return (new GateJob(new WorkItem(WorkKind.Gate, 4237, Pr, "gate", "no gate at this head", Worker: "verify-pr"), ctx), log);
     }
 
-    static (JobContext Ctx, DevJobRunTests.Lines Log) Context(OneThread repo, string machine, string title = "a story", MemoryBoard? board = null)
+    internal static (JobContext Ctx, DevJobRunTests.Lines Log) Context(OneThread repo, string machine, string title = "a story", MemoryBoard? board = null)
     {
         var options = new HarnessOptions
         {
@@ -67,7 +67,7 @@ public class GateOnceTests
     }
 
     // A main no process of this test run has gated: its red is known only from what a gate wrote.
-    static string UngatedMain()
+    internal static string UngatedMain()
     {
         return Guid.NewGuid().ToString("N")[..16];
     }

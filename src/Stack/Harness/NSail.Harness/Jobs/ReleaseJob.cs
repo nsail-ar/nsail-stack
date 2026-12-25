@@ -271,7 +271,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on {ctx.Options.Machine}", ct);
             if (result.ExitCode != 0)
             {
-                await ReportRed(product, head, where, why, result.Output, logPath);
+                await ReportRed(product, head, where, why, result.Output, logPath, dir: dir);
                 // A cut no workflow takes up has no last green to send: what it ships next is a green head.
                 if (check || step.Worker.Workflow is null) return new JobOutcome($"suite {why} at {head[..8]}", Failed: true);
                 return await CutLastGreen(p, dir, last, StatusMark.Newest(marks, Markers.SuiteContext(p), ok: true)?.Sha, $"suite {why} at {head[..8]}", ct);
@@ -328,7 +328,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on main, {(fixOf is null ? "rehearsed" : "with the fix")} on {ctx.Options.Machine}", ct);
         if (result.ExitCode != 0)
         {
-            await ReportRed(product, head, fixOf is null ? "main's head, rehearsed" : "main's head, with the fix", why, result.Output, logPath, rehearsal: true);
+            await ReportRed(product, head, fixOf is null ? "main's head, rehearsed" : "main's head, with the fix", why, result.Output, logPath, rehearsal: true, dir: dir);
             return new JobOutcome(fixOf is { } still ? $"the fix of #{still}: suite {why} on main at {head[..8]}" : $"rehearsal: suite {why} at {head[..8]}", Failed: true);
         }
         if (fixOf is not { } red) return new JobOutcome($"rehearsal: suite green at {head[..8]}");
@@ -360,7 +360,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             return new JobOutcome($"the fix of #{red} green on main at {head[..8]}{(open is { } n ? $"; could not close #{n}" : $" — #{red} closed")}", Failed: open is not null);
         }
         await Repo.SetStatus(head, Markers.SuiteContext(p), "failure", $"{product}'s failed tests red again on main, on {ctx.Options.Machine}", ct);
-        await ReportRed(product, head, "main's head, with the fix", result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath, rehearsal: true);
+        await ReportRed(product, head, "main's head, with the fix", result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath, rehearsal: true, dir: dir);
         return new JobOutcome($"the fix of #{red} is still red on main at {head[..8]}", Failed: true);
     }
 
@@ -840,7 +840,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             if (step.Command is { } command)
             {
                 string[] args = filter is null ? [product] : [product, filter];
-                return await ctx.Run(command, args, dir, env, TimeSpan.FromMinutes(step.Minutes), w, ct, keep: GateJob.IsFailureLine, runsCode: true);
+                return await ctx.Run(command, args, dir, env, TimeSpan.FromMinutes(step.Minutes), w, ct, keep: GateJob.Keeper(GateJob.IsFailureLine), runsCode: true);
             }
             if (step.Worker.Integration)
             {
@@ -971,7 +971,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         await Repo.SetStatus(tip, Markers.SuiteContext(p), green ? "success" : "failure", $"{product}'s failed tests {(green ? "green" : "red")} again on {branch}, on {ctx.Options.Machine}", ct);
         if (!green)
         {
-            await ReportRed(product, tip, where, result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath);
+            await ReportRed(product, tip, where, result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath, dir: dir);
             return new JobOutcome($"{what} is still red on {branch}", Failed: true);
         }
         if (version is not null) return await Publish(p, product, version, tip, dir, step, w, $"{what} green on {branch} at {tip[..8]}", ct);
@@ -998,12 +998,13 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     // rehearsal's wears Labels.Rehearsal beside them. Either way the analyst sorts its failed tests
     // (RedTriage) before any fix is built. Either wears the area of the QA product of that name, so QA reads the red's product from it; a check
     // no product names wears none. The comment carries the failed tests' names, which the fix's run
-    // reads back.
-    internal async Task ReportRed(string product, string sha, string where, string why, string output, string logPath, bool rehearsal = false)
+    // reads back, and under them what each said (GateJob.Detail), with `dir`, the run's checkout, taken out.
+    internal async Task ReportRed(string product, string sha, string where, string why, string output, string logPath, bool rehearsal = false, string dir = "")
     {
         var failed = GateJob.Failures(output);
         var title = HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", product));
-        var body = HarnessTexts.Fill(ctx.Texts.SuiteRed, ("product", product), ("why", why), ("sha", sha), ("where", where), ("failed", failed), ("log", logPath), ("machine", ctx.Options.Machine))
+        var body = HarnessTexts.Fill(ctx.Texts.SuiteRed, ("product", product), ("why", why), ("sha", sha), ("where", where), ("failed", failed), ("log", logPath), ("machine", ctx.Options.Machine),
+                ("detail", GateJob.DetailOf(ctx.Texts, output, dir)))
             + $"\n\n{ctx.Texts.Signature}";
         // Every red carries the marker, named tests or not: it dates the red (LitAt).
         body += $"\n{FailedMarker} {string.Join('|', FailedIn(failed))} -->";
