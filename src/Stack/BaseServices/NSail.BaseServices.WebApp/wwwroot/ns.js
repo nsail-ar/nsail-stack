@@ -291,6 +291,28 @@
         return Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
     }
 
+    // fractionAt's other axis, read in the element's own direction: 0 at its inline start, so a
+    // right-to-left timeline counts its days from the right as its grid lays them.
+    function fractionAcross(target, clientX) {
+        var el = typeof target === "string" ? document.querySelector(target) : target;
+        if (!el)
+            return 0;
+        var rect = el.getBoundingClientRect();
+        if (!(rect.width > 0))
+            return 0;
+        var fraction = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+        return getComputedStyle(el).direction === "rtl" ? 1 - fraction : fraction;
+    }
+
+    // Firefox starts no drag that carries no data, and Blazor's dragstart sets none: a
+    // timeline's movable bar is handed an empty payload so its drag begins everywhere.
+    document.addEventListener("dragstart", e => {
+        if (e.target instanceof Element && e.target.closest(".ns-timeline-movable") && e.dataTransfer) {
+            e.dataTransfer.setData("text/plain", "");
+            e.dataTransfer.effectAllowed = "move";
+        }
+    });
+
     // Draws an inlined SVG mark to its artwork instead of its viewBox: a logo's file often
     // carries an unpainted margin (a square viewBox around a wide drawing) that the box then
     // draws as space. The ink is measured, not estimated: the union of the rendered
@@ -2578,5 +2600,5 @@
         scans.delete(id);
     }
 
-    window.nsapp = { appReady, onAppReady, onBootFailed, canBoot, refuseBoot, onBootRefused, scrollToFraction, scrollToId, fractionAt, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, placeOpenRow, lineEntries };
+    window.nsapp = { appReady, onAppReady, onBootFailed, canBoot, refuseBoot, onBootRefused, scrollToFraction, scrollToId, fractionAt, fractionAcross, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, placeOpenRow, lineEntries };
 })();

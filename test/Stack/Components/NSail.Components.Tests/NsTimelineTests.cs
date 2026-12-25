@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using Bunit;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
+using MudBlazor.Services;
+using NSail.Localization;
+
+namespace NSail.Components.Tests;
+
+/// <summary>Rows of bars over days: every position is a grid line counted in days and rows, a
+/// drop is reported and never applied, and a colour reaches a style only through NsColorText.</summary>
+public sealed class NsTimelineTests : BunitContext
+{
+    // Ten days, the 1st to the 10th: the track's tenths are its days.
+    static readonly DateOnly First = new(2026, 12, 1);
+    static readonly DateOnly Last = new(2026, 12, 10);
+
+    readonly List<NsTimelineMove> _moved = [];
+
+    public NsTimelineTests()
+    {
+        Services.AddMudServices();
+        Services.AddSingleton<LanguageProvider>();
+        JSInterop.Mode = JSRuntimeMode.Loose;
+    }
+
+    static NsTimelineItem Item(string id, int from, int to)
+    {
+        return new NsTimelineItem(id, id.ToUpperInvariant(), First.AddDays(from), First.AddDays(to));
+    }
+
+    IRenderedComponent<NsTimeline> Timeline(
+        IReadOnlyList<NsTimelineGroup> groups,
+        IReadOnlyList<NsTimelineLink>? links = null,
+        DateOnly? now = null,
+        bool clicks = false,
+        bool moves = false)
+    {
+        return Render<NsTimeline>(p =>
+        {
+            p.Add(x => x.From, First)
+                .Add(x => x.To, Last)
+                .Add(x => x.Groups, groups)
+                .Add(x => x.Links, links)
+                .Add(x => x.Now, now);
+
+            if (clicks)
+            {
+                p.Add(x => x.OnClick, (NsTimelineItem _) => { });
+            }
+
+            if (moves)
+            {
+                p.Add(x => x.OnMove, (NsTimelineMove move) => _moved.Add(move));
+            }
+        });
+    }
+
+    // The day under a pointer at clientX, as the browser would measure it against a track ten
+    // days wide.
+    void Measures(double clientX, double fraction)
+    {
+        JSInterop.Setup<double>("nsapp.fractionAcross", i => Equals(i.Arguments[1], clientX)).SetResult(fraction);
+    }
+
+    [Fact]
+    public void EachItem_DrawsInItsOwnRow_FromItsFirstDayToItsLastInclusive_UnderItsHeader()
+    {
+        var cut = Timeline(
+        [
+            new("Diseño", [Item("a", 0, 2), Item("b", 3, 3)]),
+            new("Obra", [Item("c", 5, 9)]),
+        ]);
+
+        var groups = cut.FindAll(".ns-timeline-group");
+        Assert.Equal(["Diseño", "Obra"], groups.Select(g => g.TextContent.Trim()));
+        Assert.Equal(["grid-row: 3", "grid-row: 6"], groups.Select(g => g.GetAttribute("style")));
+
+        Assert.Equal(["A", "B", "C"], cut.FindAll(".ns-timeline-label").Select(l => l.TextContent));
+
+        // Day i starts at grid line i + 2; a bar through day j ends at line j + 3.
+        Assert.Equal(
+            ["grid-column: 2 / 5; grid-row: 4", "grid-column: 5 / 6; grid-row: 5", "grid-column: 7 / 12; grid-row: 7"],
+            cut.FindAll(".ns-timeline-bar").Select(b => b.GetAttribute("style")));
+    }
+
+    [Fact]
+    public void TheScale_NamesEveryDayAndItsMonth()
+    {
+        var cut = Timeline([]);
+
+        Assert.Equal(
+            Enumerable.Range(1, 10).Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            cut.FindAll(".ns-timeline-day").Select(d => d.TextContent));
+        Assert.Equal("grid-column: 2 / 12", cut.Find(".ns-timeline-month").GetAttribute("style"));
+    }
+
+    [Fact]
+    public void TheScroller_IsTheTimelinesOwn_AndNoPositionIsAPixel()
+    {
+        var cut = Timeline([new(null, [Item("a", 0, 2)])], [new("a", "a")], now: First);
+
+        Assert.Equal("ns-timeline", cut.Find("div").ClassName);
+        Assert.Equal("--ns-timeline-days: 10; --ns-timeline-rows: 1", cut.Find(".ns-timeline-grid").GetAttribute("style"));
+        Assert.DoesNotContain("px", cut.Markup);
+    }
+
+    [Fact]
+    public void AGroupWithNoLabel_DrawsNoHeader()
+    {
+        var cut = Timeline([new(" ", [Item("a", 0, 2)])]);
+
+        Assert.Empty(cut.FindAll(".ns-timeline-group"));
+        Assert.Equal("grid-column: 2 / 5; grid-row: 3", cut.Find(".ns-timeline-bar").GetAttribute("style"));
+    }
+
+    [Fact]
+    public void AnItemOutsideTheRange_KeepsItsRowAndDrawsNothing_AndOnePastAnEdgeIsCut()
+    {
+        var cut = Timeline([new(null, [Item("gone", -5, -1), Item("cut", -2, 12)])]);
+
+        Assert.Equal(2, cut.FindAll(".ns-timeline-label").Count);
+
+        var bar = Assert.Single(cut.FindAll(".ns-timeline-bar"));
+        Assert.Equal("grid-column: 2 / 12; grid-row: 4", bar.GetAttribute("style"));
+        Assert.Contains("ns-timeline-cut-start", bar.ClassList);
+        Assert.Contains("ns-timeline-cut-end", bar.ClassList);
+    }
+
+    [Fact]
+    public void AMark_DrawsOnItsDayAndNoBar()
+    {
+        var cut = Timeline([new(null, [Item("m", 4, 8) with { Mark = true }])]);
+
+        Assert.Empty(cut.FindAll(".ns-timeline-bar"));
+        Assert.Equal("grid-column: 6 / 7; grid-row: 3", cut.Find(".ns-timeline-mark").GetAttribute("style"));
+    }
+
+    [Fact]
+    public void ASolidAndADashedLink_DrawApart_FromOneEndToTheOtherStart()
+    {
+        var cut = Timeline(
+            [new(null, [Item("a", 0, 2), Item("b", 4, 6), Item("m", 8, 8) with { Mark = true }])],
+            [new("a", "b"), new("b", "m", NsTimelineLinkStyle.Dashed)]);
+
+        var links = cut.FindAll(".ns-timeline-link");
+
+        Assert.Equal(2, links.Count);
+        Assert.DoesNotContain("ns-timeline-link-dashed", links[0].ClassList);
+        Assert.Contains("ns-timeline-link-dashed", links[1].ClassList);
+
+        // In the links' units: a's end is day 2's far edge (3), b's start day 4's near edge (4);
+        // a mark is joined at its middle.
+        Assert.Equal("M 3 0.5 H 3.7 V 1.5 H 4", links[0].GetAttribute("d"));
+        Assert.Equal("M 7 1.5 H 8.2 V 2.5 H 8.5", links[1].GetAttribute("d"));
+        Assert.Equal("0 0 10 3", cut.Find(".ns-timeline-links").GetAttribute("viewBox"));
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("gone")]
+    [InlineData("before")]
+    public void ALinkWhoseEitherEndIsNotDrawn_DrawsNothing(string other)
+    {
+        var cut = Timeline(
+            [new(null, [Item("a", 3, 4), Item("gone", -4, -2), Item("before", -3, 1)])],
+            [new("a", other), new(other, "a")]);
+
+        // "before" starts outside the range, so a link INTO it has no start to reach; one out of
+        // it still leaves from its drawn end.
+        var expected = other == "before" ? 1 : 0;
+
+        Assert.Equal(expected, cut.FindAll(".ns-timeline-link").Count);
+    }
+
+    [Fact]
+    public void Now_DrawsTheTodayLineOnItsDay_AndNullDrawsNone()
+    {
+        var cut = Timeline([new(null, [Item("a", 0, 2)])], now: First.AddDays(3));
+
+        Assert.Equal("grid-column: 5", cut.Find(".ns-timeline-now").GetAttribute("style"));
+
+        cut.Render(p => p.Add(x => x.Now, null));
+
+        Assert.Empty(cut.FindAll(".ns-timeline-now"));
+
+        cut.Render(p => p.Add(x => x.Now, Last.AddDays(1)));
+
+        Assert.Empty(cut.FindAll(".ns-timeline-now"));
+    }
+
+    async Task Drag(IRenderedComponent<NsTimeline> cut, double grabX, double dropX, string drop = ".ns-timeline-track")
+    {
+        var bar = cut.Find(".ns-timeline-bar");
+        await cut.InvokeAsync(() => bar.DragStart(new DragEventArgs { ClientX = grabX }));
+
+        var target = cut.Find(drop);
+        await cut.InvokeAsync(() => target.Drop(new DragEventArgs { ClientX = dropX }));
+    }
+
+    /// <summary>Grabbed on its second day (day 3), dropped on day 6: its first day moves three
+    /// days, from the 3rd to the 6th. The timeline itself draws it where it was.</summary>
+    [Fact]
+    public async Task ADrop_ReportsTheItemAndTheDayItsFirstDayFallsOn()
+    {
+        Measures(100, 0.35);
+        Measures(200, 0.65);
+
+        var item = Item("a", 2, 4) with { Movable = true };
+        var cut = Timeline([new(null, [item])], moves: true);
+
+        await Drag(cut, 100, 200);
+
+        Assert.Equal([new NsTimelineMove(item, First.AddDays(5))], _moved);
+        Assert.Equal("grid-column: 4 / 7; grid-row: 3", cut.Find(".ns-timeline-bar").GetAttribute("style"));
+    }
+
+    [Fact]
+    public async Task ADropOnTheBarItself_IsADropOnItsRow()
+    {
+        Measures(100, 0.25);
+        Measures(200, 0.45);
+
+        var cut = Timeline([new(null, [Item("a", 2, 4) with { Movable = true }])], moves: true);
+
+        await Drag(cut, 100, 200, ".ns-timeline-bar");
+
+        Assert.Equal(First.AddDays(4), Assert.Single(_moved).Day);
+    }
+
+    [Fact]
+    public async Task ADropOnItsOwnDay_ReportsNothing()
+    {
+        Measures(100, 0.35);
+        Measures(200, 0.39);
+
+        var cut = Timeline([new(null, [Item("a", 2, 4) with { Movable = true }])], moves: true);
+
+        await Drag(cut, 100, 200);
+
+        Assert.Empty(_moved);
+    }
+
+    [Fact]
+    public async Task ADropOnAnotherRow_ReportsNothing()
+    {
+        Measures(100, 0.35);
+        Measures(200, 0.65);
+
+        var cut = Timeline([new(null, [Item("a", 2, 4) with { Movable = true }, Item("b", 0, 1) with { Movable = true }])], moves: true);
+
+        var bar = cut.Find(".ns-timeline-bar");
+        await cut.InvokeAsync(() => bar.DragStart(new DragEventArgs { ClientX = 100 }));
+
+        var other = cut.FindAll(".ns-timeline-track")[1];
+        await cut.InvokeAsync(() => other.Drop(new DragEventArgs { ClientX = 200 }));
+
+        Assert.Empty(_moved);
+    }
+
+    [Fact]
+    public async Task AMeasureThatThrows_ReportsNothing()
+    {
+        JSInterop.Setup<double>("nsapp.fractionAcross", _ => true).SetException(new JSException("gone"));
+
+        var cut = Timeline([new(null, [Item("a", 2, 4) with { Movable = true }])], moves: true);
+
+        await Drag(cut, 100, 200);
+
+        Assert.Empty(_moved);
+    }
+
+    [Fact]
+    public void AnItemNotMovable_DoesNotDrag()
+    {
+        var cut = Timeline([new(null, [Item("a", 2, 4)])], moves: true);
+
+        var bar = cut.Find(".ns-timeline-bar");
+
+        Assert.Null(bar.GetAttribute("draggable"));
+        Assert.Throws<MissingEventHandlerException>(() => bar.DragStart());
+        Assert.Throws<MissingEventHandlerException>(() => cut.Find(".ns-timeline-track").Drop());
+    }
+
+    [Fact]
+    public void AMovableItemNobodyListensTo_DoesNotDrag()
+    {
+        var cut = Timeline([new(null, [Item("a", 2, 4) with { Movable = true }])]);
+
+        Assert.Null(cut.Find(".ns-timeline-bar").GetAttribute("draggable"));
+    }
+
+    [Fact]
+    public void AClickableItem_IsANativeButton_AndTheDragTakesNoTabStop()
+    {
+        var cut = Timeline([new(null, [Item("a", 2, 4) with { Movable = true }, Item("m", 6, 6) with { Mark = true }])], clicks: true, moves: true);
+
+        var bar = cut.Find(".ns-timeline-bar");
+        Assert.Equal("BUTTON", bar.TagName);
+        Assert.Equal("button", bar.GetAttribute("type"));
+        Assert.Equal("A", bar.GetAttribute("aria-label"));
+        Assert.Equal("true", bar.GetAttribute("draggable"));
+        Assert.Null(bar.GetAttribute("tabindex"));
+
+        Assert.Equal("BUTTON", cut.Find(".ns-timeline-mark").TagName);
+
+        foreach (var track in cut.FindAll(".ns-timeline-track"))
+        {
+            Assert.Equal("DIV", track.TagName);
+            Assert.Null(track.GetAttribute("tabindex"));
+        }
+    }
+
+    [Fact]
+    public void AClick_ReportsItsItem()
+    {
+        NsTimelineItem? clicked = null;
+        var item = Item("a", 2, 4);
+
+        var cut = Render<NsTimeline>(p => p
+            .Add(x => x.From, First)
+            .Add(x => x.To, Last)
+            .Add(x => x.Groups, [new NsTimelineGroup(null, [item])])
+            .Add(x => x.OnClick, (NsTimelineItem i) => clicked = i));
+
+        cut.Find(".ns-timeline-bar").Click();
+
+        Assert.Same(item, clicked);
+    }
+
+    [Fact]
+    public void AnItemWithNoClick_IsNoButton()
+    {
+        var cut = Timeline([new(null, [Item("a", 2, 4)])]);
+
+        Assert.Equal("DIV", cut.Find(".ns-timeline-bar").TagName);
+        Assert.Empty(cut.FindAll("button"));
+    }
+
+    [Fact]
+    public void AColour_ReachesTheStyleOnlyThroughNsColorText()
+    {
+        var cut = Timeline(
+        [
+            new(null,
+            [
+                Item("hex", 0, 1) with { Color = "#7986cb" },
+                Item("var", 2, 3) with { Color = "var(--x)" },
+                Item("bad", 4, 5) with { Color = "red;background:url(//x)" },
+                Item("none", 6, 7),
+            ]),
+        ]);
+
+        var styles = cut.FindAll(".ns-timeline-bar").Select(b => b.GetAttribute("style")!).ToList();
+
+        Assert.EndsWith("; --ns-timeline-color: #7986cb", styles[0]);
+        Assert.All(styles.Skip(1), s => Assert.DoesNotContain("--ns-timeline-color", s));
+        Assert.DoesNotContain("url(", cut.Markup);
+    }
+}
