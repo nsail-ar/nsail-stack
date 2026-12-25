@@ -4,6 +4,8 @@
 using NSail.Harness.Builds;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+using NSail.Harness.Workers;
 
 namespace NSail.Harness.Tests;
 
@@ -166,5 +168,103 @@ public class SelectedRunTests
         var body = Assert.Single(red.Said).Body;
         Assert.Contains(covered, body);
         Assert.Contains("HomeSchedulingCardsTests.ListsTheCards", body);
+    }
+
+    // The green said before the selected run owes that run's word: pending until said, green or red once
+    // said, and a lapse takes it with the green.
+    [Fact]
+    public void ASelectedRunIsPendingUntilItSaysAndALapseTakesIt()
+    {
+        var until = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        string[] owed = [$"{Markers.Gate(true, Sha, Main)}\n{Markers.SelectedOwed(Sha, until)}"];
+
+        Assert.Equal((CiState.Pending, until), Markers.SelectedAt(owed, Sha));
+        Assert.Equal(CiState.Green, Markers.SelectedAt([.. owed, Markers.Selected(true, Sha)], Sha)?.State);
+        Assert.Null(Markers.SelectedAt([.. owed, Markers.GateLapsed(Sha, Main)], Sha));
+        Assert.Null(Markers.SelectedAt([Markers.Gate(true, Sha, Main)], Sha));
+        Assert.Null(Markers.SelectedAt(owed, Main));
+        Assert.Equal(CiState.Green, Markers.GateAt(owed, Sha));
+    }
+
+    // A green head's read starts while its selected run goes on; a clean read of it waits for that run.
+    [Fact]
+    public void AGreenHeadIsReadWhileItsSelectedRunGoesOnAndItsCleanReadWaitsForIt()
+    {
+        var board = new Fixture().Build();
+        var options = new PlannerOptions(Gate: true);
+
+        Assert.Equal("unread", WorkerPlanner.StateOf(new StoryPr(4237, Pr, Sha, CiState.Green, "acme/app", null, CiState.Green, Selecting: true), board, options));
+        Assert.Equal("pending", WorkerPlanner.StateOf(new StoryPr(4237, Pr, Sha, CiState.Green, "acme/app", "approved", CiState.Green, Approved: true, Selecting: true), board, options));
+        Assert.Equal("approved", WorkerPlanner.StateOf(new StoryPr(4237, Pr, Sha, CiState.Green, "acme/app", "approved", CiState.Green, Approved: true), board, options));
+    }
+
+    [Fact]
+    public async Task ASelectedRunsGreenIsSaidBesideTheGreenItWasOwedBy()
+    {
+        var repo = new GateOnceTests.OneThread();
+        await repo.Comment(Pr, $"{Markers.Gate(true, Sha, Main)}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}");
+        var (job, log) = GateOnceTests.Gate(repo, "emma-i9");
+
+        var outcome = await job.SelectedVerdict(Pr, Sha, Main, "/w/slots/slot-1", new ShellResult(0, "Passed!\n", TimedOut: false), "Selected run, 2.5 min: `NSail.Optical.Web.Tests` (2.5 min).", log, CancellationToken.None);
+
+        Assert.False(outcome.Failed);
+        var bodies = repo.Said.Select(s => s.Body).ToList();
+        Assert.Contains("NSail.Optical.Web.Tests", bodies[^1]);
+        Assert.Equal(CiState.Green, Markers.SelectedAt(bodies, Sha)?.State);
+        Assert.Equal(CiState.Green, Markers.GateAt(bodies, Sha));
+    }
+
+    // A red in the selected run takes the head's green back, whatever the read said: the head is red, and
+    // its round's work order names each failed test and its message.
+    [Fact]
+    public async Task ASelectedRunsRedTakesTheGreenBackAndNamesEachFailedTestAndItsMessage()
+    {
+        var repo = new GateOnceTests.OneThread();
+        await repo.Comment(Pr, $"{Markers.Gate(true, Sha, Main)}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}");
+        await repo.Comment(Pr, $"clean\n\n<!-- harness:review:approved:{Sha} -->");
+        var (job, log) = GateOnceTests.Gate(repo, "emma-i9");
+        const string output = "  Failed NSail.Optical.Web.Tests.HomeSchedulingCardsTests.ListsTheCards [3 s]\n  Error Message:\n   Assert.Equal() Failure: the Accounting card is not listed\n  Stack Trace:\n     at X\n";
+
+        var outcome = await job.SelectedVerdict(Pr, Sha, Main, "/w/slots/slot-1", new ShellResult(1, output, TimedOut: false), "Selected run, 0.1 min: `NSail.Optical.Web.Tests` (0.1 min).", log, CancellationToken.None);
+
+        Assert.True(outcome.Failed);
+        var bodies = repo.Said.Select(s => s.Body).ToList();
+        Assert.Equal(CiState.Red, Markers.GateAt(bodies, Sha));
+        Assert.Equal(CiState.Red, Markers.VerdictAt(bodies, Sha));
+        Assert.Contains("Failed NSail.Optical.Web.Tests.HomeSchedulingCardsTests.ListsTheCards", Markers.FailedAt(bodies, Sha)!.Value.Failed);
+        Assert.Contains("the Accounting card is not listed", bodies[^1]);
+        Assert.Contains((Sha, "failure"), repo.Statuses);
+    }
+
+    // A selected red that is all main's own waits for main to move and owes no round, as a gate's does.
+    [Fact]
+    public async Task ASelectedRedOnlyWhereMainIsRedWaitsForMain()
+    {
+        var main = GateOnceTests.UngatedMain();
+        var repo = new GateOnceTests.OneThread();
+        await repo.Comment(Pr, $"{Markers.Gate(true, Sha, main)}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}");
+        var (job, log) = GateOnceTests.Gate(repo, "emma-i9", board: GateOnceTests.RedOnTheBoard(main, failed: ["Failed NSail.A.T.One"]));
+
+        var outcome = await job.SelectedVerdict(Pr, Sha, main, "/w/slots/slot-1", new ShellResult(1, "  Failed NSail.A.T.One [57 ms]\n", TimedOut: false), "Selected run.", log, CancellationToken.None);
+
+        Assert.True(outcome.Idle);
+        Assert.False(outcome.Failed);
+        Assert.Equal(CiState.Pending, Markers.GateAt(repo.Said.Select(s => s.Body), Sha, main));
+    }
+
+    // The gate lets its story go for the review only when the loop released the lock; else it keeps it.
+    [Fact]
+    public async Task AGateLetsItsStoryGoOnlyWhenTheLoopReleasedItsLock()
+    {
+        var (ctx, _) = GateOnceTests.Context(new GateOnceTests.OneThread(), "emma-i9");
+        var item = new WorkItem(WorkKind.Gate, 4237, Pr, "gate", "no gate at this head", Worker: "verify-pr");
+
+        Assert.False(await ctx.LetGo(item));
+        ctx.Release = _ => Task.FromResult(false);
+        Assert.False(await ctx.LetGo(item));
+        Assert.False(ctx.Freed(item));
+        ctx.Release = _ => Task.FromResult(true);
+        Assert.True(await ctx.LetGo(item));
+        Assert.True(ctx.Freed(item));
     }
 }

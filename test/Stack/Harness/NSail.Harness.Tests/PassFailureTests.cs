@@ -84,6 +84,22 @@ public class PassFailureTests
         Assert.All(locks.Renewed, r => Assert.Null(HarnessLoop.SweepReason(r.Holder with { Machine = "other" }, "box", "aaaa", false, now.Add(Markers.ClaimLapse))));
     }
 
+    // A gate past its verdict let its story go for the review beside its selected run: the beat renews
+    // that lock no more, and does not read it as lost.
+    [Fact]
+    public async Task ABeatLeavesTheLockAGateLetGo()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var locks = new JobLimitTests.Locks { Renews = false };
+        var gate = new WorkItem(WorkKind.Gate, 4441, 12, "rest", "rest");
+        RunningJob[] running = [new("j1", gate, 1, now.AddHours(-1), "j1.log")];
+
+        var lost = await HarnessLoop.RenewLocks(locks, running, "box", "aaaa", now, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None, item => ReferenceEquals(item, gate));
+
+        Assert.Empty(lost);
+        Assert.Empty(locks.Renewed);
+    }
+
     // A lock a sweep took while its job ran is not this job's to renew: the machine that lost it says so,
     // and the job is returned to be stopped.
     [Fact]

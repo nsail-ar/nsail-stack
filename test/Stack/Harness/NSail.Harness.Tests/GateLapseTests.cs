@@ -132,6 +132,33 @@ public sealed class GateLapseTests : IDisposable
         Assert.Equal(!stands, repo.Said.Any(s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal)));
     }
 
+    // The read runs beside the selected run its green owes: a clean read lands only once that run said
+    // green; while it goes on the head is approved and waits; one owed past its clock with nothing said
+    // takes the green back, and the head is gated again.
+    [Theory]
+    [InlineData("going", "Approved", false, false)]
+    [InlineData("green", "Clean", true, false)]
+    [InlineData("lost", "Approved", false, true)]
+    public async Task ACleanReadLandsOnlyOnceItsSelectedRunIsGreen(string selected, string ended, bool lands, bool lapses)
+    {
+        var origin = await Origin();
+        var gated = await Head(origin);
+        var sha = await Work(origin, "src/Kit/Thing.cs");
+        var tree = (await Shell.Git(origin, "rev-parse", $"{sha}^{{tree}}")).Trim();
+        var (job, repo, _, workspace) = Arrange(origin, sha, gated);
+        var until = selected == "lost" ? DateTimeOffset.UtcNow.AddMinutes(-1) : DateTimeOffset.UtcNow.AddMinutes(30);
+        repo.Before.Clear();
+        repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, tree, [])}\n{Markers.SelectedOwed(sha, until)}"));
+        if (selected == "green") repo.Before.Add(Note(Markers.Selected(true, sha)));
+
+        var ending = await Decide(job, workspace, sha);
+
+        Assert.Equal(ended, ending.Event);
+        Assert.Equal(lands ? [7] : [], repo.Merges);
+        Assert.Equal(!lands, repo.Said.Any(s => s.Body.Contains($"harness:review:approved:{sha}", StringComparison.Ordinal)));
+        Assert.Equal(lapses, repo.Said.Any(s => s.Body.Contains(Markers.GateLapsed(sha, gated), StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task AnApprovedHeadLandsWithNoSecondReadOnceItsNewGreenStands()
     {
