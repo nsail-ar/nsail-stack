@@ -188,7 +188,7 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Contains("\"hold\":\"ruling\"", ops.Bodies[0]);
     }
 
-    // nsail#6441: gated on another machine while it wore `ruling` + `screened`, it read as held by the ruling.
+    // A story gated on another machine while it wears `ruling` + `screened`.
     static readonly DateTimeOffset Renewed = new(2026, 12, 23, 14, 2, 0, TimeSpan.Zero);
 
     static BoardView LockedOnRuling()
