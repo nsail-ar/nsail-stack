@@ -89,6 +89,7 @@ public sealed class HarnessTexts
     public string GateSuitesRun { get; set; } = "Browser suites run: {suites}.";
     public string GateSelectedRan { get; set; } = "Selected run, {minutes} min: {ran}.";
     public string GateSelectedNone { get; set; } = "Selected run: nothing was selected, 0 min.";
+    public string GateSelectedNoneRan { get; set; } = "Selected run: nothing ran, 0 min.";
     public string GateSelectedLeft { get; set; } = "Left to the cut: {left}.";
     public string GateLeftBudget { get; set; } = "past the PR's {minutes} min";
     public string GateLeftWhole { get; set; } = "the whole solution is affected";

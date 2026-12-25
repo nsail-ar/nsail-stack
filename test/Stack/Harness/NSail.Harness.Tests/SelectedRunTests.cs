@@ -149,6 +149,16 @@ public class SelectedRunTests
         Assert.Equal("Selected run: nothing was selected, 0 min.", GateJob.Covered(new SelectedRun(), new HarnessTexts(), 10));
     }
 
+    // A selection all left to the cut ran nothing; it does not say nothing was selected.
+    [Fact]
+    public void ASelectionAllLeftToTheCutSaysNothingRan()
+    {
+        var run = new SelectedRun();
+        run.Left.Add((new SelectedPiece(OpticalTests, 0), LeftWhy.NoRecord));
+
+        Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `NSail.Optical.Web.Tests` (no record of its last cut on this machine).", GateJob.Covered(run, new HarnessTexts(), 10));
+    }
+
     [Fact]
     public async Task AGreenAndARedVerdictCarryWhatTheSelectedRunCovered()
     {

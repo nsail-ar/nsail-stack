@@ -324,7 +324,11 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     {
         var run = new Run(dir, env, DateTimeOffset.UtcNow + timeout, log, ct, runAs);
         var affected = await Affected(dir, baseSha, ct);
-        if (affected is { Count: 0 }) return run.Say("Nothing a project builds changed: green by construction.");
+        if (affected is { Count: 0 })
+        {
+            if (suites is not null) suites.Selected.Made = true;
+            return run.Say("Nothing a project builds changed: green by construction.");
+        }
 
         if (await NpmInstall(run) is { } npm) return npm;
         if (await run.Dotnet(["restore", options.Solution, .. options.RestoreArgs]) is { ExitCode: not 0 } restore) return restore;
