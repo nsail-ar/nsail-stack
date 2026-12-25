@@ -2420,9 +2420,14 @@
     }
 
     // A table is fitted when its own rows or a cell's content change, its editing state, its
-    // scroller's size or the window's, never for a press or a comment (shedInert) nor a node added elsewhere
+    // scroller's width or the window's, never for a press or a comment (shedInert) nor a node added elsewhere
     // (a popover, a tooltip): the document is watched only to find the tables that appear after
     // the page loaded.
+    //
+    // The width is read off a gauge, a box of no height beside the scroller, and fitted inside the
+    // ResizeObserver's callback so it lands in the frame that paints that width. Never off the
+    // scroller itself: shedding a column re-wraps the rows and so resizes the scroller within its
+    // own callback, which the browser answers with its ResizeObserver loop error.
     function watchTable(root) {
         if (shedWatched.has(root))
             return;
@@ -2431,9 +2436,14 @@
             return;
         shedWatched.add(root);
         if (typeof ResizeObserver === "function") {
+            var gauge = document.createElement("div");
+            gauge.className = "ns-table-gauge";
+            gauge.setAttribute("aria-hidden", "true");
+            gauge.style.cssText = "height:0;flex:none;margin:0;padding:0;border:0";
+            root.appendChild(gauge);
             new ResizeObserver(function () {
                 fitColumns(root);
-            }).observe(scroller);
+            }).observe(gauge);
         }
         new MutationObserver(function (records) {
             if (records.some(shedMoves))

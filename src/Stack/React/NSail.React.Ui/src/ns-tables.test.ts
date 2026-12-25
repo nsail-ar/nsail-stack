@@ -90,6 +90,10 @@ function row() {
   </tr>`;
 }
 
+function gauge(root: Element) {
+  return root.querySelector(":scope > .ns-table-gauge")!;
+}
+
 function rowElement() {
   const body = document.createElement("tbody");
   body.innerHTML = row();
@@ -349,10 +353,25 @@ describe("ns.js's column shedding", () => {
     log = [];
 
     first.resize(700);
-    resized.get(first.scroller)!([], {} as ResizeObserver);
+    resized.get(gauge(first.root))!([], {} as ResizeObserver);
 
     expect(shed(first.root)).toEqual([]);
     expect(log.some((op) => op.table === second.root)).toBe(false);
+  });
+
+  // The browser raises its loop error when a callback resizes a box its own observer watches, and
+  // a shed re-wraps the rows, so it resizes the scroller and the table inside it: the box watched
+  // is one no shed can move, a root's child of no height that holds neither.
+  it("watches a box the fit cannot resize, never the scroller it sheds inside", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+
+    const watched = Array.from(resized.keys()).filter((el) => owner(el) === grid.root);
+    expect(watched).toEqual([gauge(grid.root)]);
+    expect(watched[0].parentElement).toBe(grid.root);
+    expect(watched[0].contains(grid.scroller)).toBe(false);
+    expect((watched[0] as HTMLElement).style.height).toBe("0px");
   });
 
   it("reads every width before it marks a column, and lays out once after the batch", async () => {
