@@ -174,7 +174,8 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         query($o:String!,$p:Int!,$sf:String!){repositoryOwner(login:$o){... on Organization{projectV2(number:$p){id field(name:$sf){... on ProjectV2SingleSelectField{id options{id name}}}}} ... on User{projectV2(number:$p){id field(name:$sf){... on ProjectV2SingleSelectField{id options{id name}}}}}}}
         """;
 
-    // The project's id, its status field's id and each column's option id: read once, they do not move.
+    // The project's id, its status field's id and each column's option id, read once per process. A
+    // column's option id moves when the board's columns are edited, so a refused write reads them again.
     (string Project, string Field, IReadOnlyDictionary<string, string> Options)? _project;
 
     async Task<(string Project, string Field, IReadOnlyDictionary<string, string> Options)> ProjectIds(int number, CancellationToken ct)
@@ -209,11 +210,9 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
     public async Task SetStage(int story, string stage, CancellationToken ct = default)
     {
         var number = options.Project;
+        var cached = _project is not null;
         var ids = await ProjectIds(number, ct);
-        if (!ids.Options.TryGetValue(stage, out var option))
-        {
-            throw new InvalidOperationException($"project {number}'s {options.StatusField} has no column {stage} ({string.Join(", ", ids.Options.Keys)})");
-        }
+        var option = ColumnOf(ids, number, stage);
         var (issue, item) = await ItemOf(story, number, ct);
         var addedHere = false;
         if (item is null)
@@ -235,9 +234,21 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         }
         try
         {
-            await WriteColumn(ids, item!, option, ct);
+            try
+            {
+                await WriteColumn(ids, item!, option, ct);
+            }
+            // Ids an earlier call read go stale when the column is recreated on the board, and GitHub
+            // refuses every attempt by the old id: read them again and write by the current one.
+            catch (GitHubException e) when (cached && Refused(e))
+            {
+                _project = null;
+                ids = await ProjectIds(number, ct);
+                option = ColumnOf(ids, number, stage);
+                await WriteColumn(ids, item!, option, ct);
+            }
         }
-        catch (ProviderException) when (addedHere)
+        catch (Exception e) when (addedHere && e is ProviderException or InvalidOperationException)
         {
             // An item with no column reads as lost: take back the one this call added.
             try
@@ -250,6 +261,22 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
             }
             throw;
         }
+    }
+
+    string ColumnOf((string Project, string Field, IReadOnlyDictionary<string, string> Options) ids, int number, string stage)
+    {
+        if (!ids.Options.TryGetValue(stage, out var option))
+        {
+            throw new InvalidOperationException($"project {number}'s {options.StatusField} has no column {stage} ({string.Join(", ", ids.Options.Keys)})");
+        }
+        return option;
+    }
+
+    // A GraphQL `errors` answer that is neither GitHub's limit nor its own failure: the write itself was refused.
+    static bool Refused(GitHubException e)
+    {
+        return !e.Unavailable && e.RetryAfter is null
+            && e.Answered.Any(a => a.Key == nameof(GraphQlFailure) && Equals(a.Value, GraphQlFailure.Errors));
     }
 
     const int ColumnWriteAttempts = 3;

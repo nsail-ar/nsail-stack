@@ -44,7 +44,9 @@ the files it leaves.
     not the default (`gate nsail-stack#618`), and `harness.jobs` carries a `repository` tag: the one
     the job's PR is in, else the default.
     `Board:RetryDelay` (default one second) spaces the three attempts at a column write, which together end within a fixed ceiling (a wait the provider asks inside it counts): when they
-    all fail, the project item that call added is removed, so no story reads as columnless.
+    all fail, the project item that call added is removed, so no story reads as columnless. The project's and its columns' ids are read
+    once per process; a write GitHub refuses by ids an earlier call read (a column recreated on the board since) reads them again and
+    writes once more by the current ones.
     A story the harness files is born with its labels and found again by its title among the open
     issues (the list API, never the search index), so labels stay free to edit.
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository

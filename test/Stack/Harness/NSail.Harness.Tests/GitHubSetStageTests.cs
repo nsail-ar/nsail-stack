@@ -12,6 +12,8 @@ namespace NSail.Harness.Tests;
 public class GitHubSetStageTests
 {
     const string Project = """{"data":{"repositoryOwner":{"projectV2":{"id":"P","field":{"id":"F","options":[{"id":"oReady","name":"Ready"},{"id":"oAnalyze","name":"Analyze"}]}}}}}""";
+    // The same board after its Ready column was recreated: the column keeps its name under a new option id.
+    const string ProjectRecreatedReady = """{"data":{"repositoryOwner":{"projectV2":{"id":"P","field":{"id":"F","options":[{"id":"oReady2","name":"Ready"},{"id":"oAnalyze","name":"Analyze"}]}}}}}""";
     const string NoItem = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[]}}}}}""";
     const string OnBoard = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[{"id":"existing","project":{"number":1},"fieldValueByName":null}]}}}}}""";
     const string OnAnotherBoard = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[{"id":"other","project":{"number":7},"fieldValueByName":null}]}}}}}""";
@@ -19,6 +21,7 @@ public class GitHubSetStageTests
     const string OnlyUnreadable = """{"data":{"repository":{"issue":{"id":"I","projectItems":{"nodes":[null,{"id":"hidden","project":null,"fieldValueByName":null}]}}}}}""";
     const string Added = """{"data":{"addProjectV2ItemById":{"item":{"id":"added"}}}}""";
     const string AlreadyThere = """{"errors":[{"type":"UNPROCESSABLE","message":"Content already exists in this project"}]}""";
+    const string StaleOption = """{"errors":[{"type":"NOT_FOUND","message":"Could not resolve to a node with the global id of 'oReady'"}]}""";
     const string Forbidden = """{"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}""";
     // An answer that never comes, as a call GitHub does not answer within the client's timeout.
     const string Silent = "";
@@ -140,6 +143,36 @@ public class GitHubSetStageTests
         await Board(handler).SetStage(42, "Ready");
 
         Assert.Equal(2, handler.Sent.Count(s => s.Operation == "updateProjectV2ItemFieldValue"));
+    }
+
+    [Fact]
+    public async Task AColumnRecreatedSinceTheIdsWereReadIsWrittenByItsNewId()
+    {
+        var handler = new Scripted(("projectV2(number", Project), ("projectItems", OnBoard), ("updateProjectV2ItemFieldValue", Written),
+            ("projectItems", OnBoard), ("updateProjectV2ItemFieldValue", StaleOption), ("updateProjectV2ItemFieldValue", StaleOption),
+            ("updateProjectV2ItemFieldValue", StaleOption), ("projectV2(number", ProjectRecreatedReady), ("updateProjectV2ItemFieldValue", Written));
+        var board = Board(handler);
+        await board.SetStage(41, "Ready");
+
+        await board.SetStage(42, "Ready");
+
+        Assert.Equal("oReady2", handler.Sent.Last(s => s.Operation == "updateProjectV2ItemFieldValue").Variables.GetProperty("o").GetString());
+    }
+
+    [Fact]
+    public async Task AnItemAddedByThisCallIsRemovedWhenItsRecreatedColumnIsGone()
+    {
+        const string NoReady = """{"data":{"repositoryOwner":{"projectV2":{"id":"P","field":{"id":"F","options":[{"id":"oAnalyze","name":"Analyze"}]}}}}}""";
+        var handler = new Scripted(("projectV2(number", Project), ("projectItems", OnBoard), ("updateProjectV2ItemFieldValue", Written),
+            ("projectItems", NoItem), ("addProjectV2ItemById", Added), ("updateProjectV2ItemFieldValue", StaleOption),
+            ("updateProjectV2ItemFieldValue", StaleOption), ("updateProjectV2ItemFieldValue", StaleOption), ("projectV2(number", NoReady),
+            ("deleteProjectV2Item", """{"data":{"deleteProjectV2Item":{"deletedItemId":"added"}}}"""));
+        var board = Board(handler);
+        await board.SetStage(41, "Ready");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => board.SetStage(42, "Ready"));
+
+        Assert.Equal("added", handler.Sent.Single(s => s.Operation == "deleteProjectV2Item").Variables.GetProperty("i").GetString());
     }
 
     [Fact]
