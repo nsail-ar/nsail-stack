@@ -47,8 +47,7 @@ public sealed partial class PassBudgetTests
     }
 
     // The first pass reads everything once, and each call site is pinned by its count: a read added to
-    // the pass turns this red, even one whose ETag would leave the passes after it unbilled. Its locks are
-    // live, so the reads of a release or a renewal (`RefLock`) are outside it.
+    // the pass turns this red, even one whose ETag would leave the passes after it unbilled.
     [Fact]
     public async Task TheFirstPassReadsEachCallSiteOnce()
     {

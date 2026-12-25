@@ -121,17 +121,10 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
         return match.Success && int.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var size) ? size : 30;
     }
 
-    // `accept` replaces the client's Accept for this call alone: a schema preview's media type, which
-    // GitHub needs to know a field it has not graduated and which no other call should carry.
-    public async Task<JsonElement> GraphQl(string query, object? variables = null, CancellationToken ct = default, string? accept = null)
+    public async Task<JsonElement> GraphQl(string query, object? variables = null, CancellationToken ct = default)
     {
         var payload = JsonSerializer.Serialize(new { query, variables });
-        using var response = await Dispatch(() =>
-        {
-            var request = new HttpRequestMessage(HttpMethod.Post, "graphql") { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
-            if (accept is not null) request.Headers.Accept.ParseAdd(accept);
-            return request;
-        }, !query.TrimStart().StartsWith("mutation", StringComparison.Ordinal), ct, malformed: text => GraphQlAnswer(text) is not { } answer || GraphQlFailures.CutOnTime(answer));
+        using var response = await Dispatch(() => new HttpRequestMessage(HttpMethod.Post, "graphql") { Content = new StringContent(payload, Encoding.UTF8, "application/json") }, !query.TrimStart().StartsWith("mutation", StringComparison.Ordinal), ct, malformed: text => GraphQlAnswer(text) is not { } answer || GraphQlFailures.CutOnTime(answer));
         if (!response.IsSuccessStatusCode)
         {
             await Read(response, ct);
