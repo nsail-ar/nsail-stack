@@ -67,20 +67,20 @@ public class PinBumpTests
 
     // The job a pass plans for the bump: no story, the PR alone. Its machine has no workspace, so a job
     // that would build throws.
-    static GateJob Gate(BumpRepo repo, MemoryBoard board, Action<HarnessOptions>? fleet = null)
+    static GateJob Gate(BumpRepo repo, MemoryBoard board, Action<HarnessOptions>? fleet = null, PressureReading? pressure = null)
     {
-        var ctx = Context(repo, board, fleet);
+        var ctx = Context(repo, board, fleet, pressure);
         return new GateJob(new WorkItem(WorkKind.Gate, null, Pr, "gate", $"pin to {Version}, no gate at this head", Worker: "verify-pr"), ctx);
     }
 
-    static JobContext Context(BumpRepo repo, MemoryBoard board, Action<HarnessOptions>? fleet = null)
+    static JobContext Context(BumpRepo repo, MemoryBoard board, Action<HarnessOptions>? fleet = null, PressureReading? pressure = null)
     {
         var options = Options();
         fleet?.Invoke(options);
         var repos = new RepositorySet([(repo, options.Repositories[0]), (new BumpRepo(Version, name: "acme/stack"), options.Repositories[1])]);
         return new JobContext(board, repos, new Dictionary<string, Workspace>(), new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
         {
-            Pressure = new FixedPressure(null),
+            Pressure = new FixedPressure(pressure),
         };
     }
 
@@ -399,10 +399,12 @@ public class PinBumpTests
         };
     }
 
+    // The fleet with every suite's record of its cut on this machine, under a fresh work root.
     static HarnessOptions FleetOptions(params string[] off)
     {
         var o = Options();
         Fleet(off)(o);
+        o.WorkRoot = Record(Directory.CreateTempSubdirectory().FullName, "Optical", "Site", "Therapy");
         return o;
     }
 
@@ -426,6 +428,19 @@ public class PinBumpTests
     }
 
     [Fact]
+    public void AnUngatedPinWaitsOnAMachineWhoseCutsLeftNoRecordOfASuite()
+    {
+        var f = new Fixture().Bump(6552, "0.1.2411");
+        var o = FleetOptions();
+        File.Delete(Directory.GetFiles(o.WorkRoot, "release-site.json", SearchOption.AllDirectories).Single());
+
+        var plan = SampleWorkers.Plan(f.Build(), HarnessLoop.PlannerOptionsOf(o));
+
+        Assert.DoesNotContain(plan.Items, i => i.Pr == 6552);
+        Assert.Contains("pin PR #6552 (to 0.1.2411) waits for a machine that runs Optical's, Site's and Therapy's browser suites; this one lacks Site's", plan.Notes);
+    }
+
+    [Fact]
     public void TheFleetsSuitesAreItsReleaseWorkersWithASuiteWhateverThisMachineEnables()
     {
         var o = FleetOptions("Site");
@@ -433,7 +448,8 @@ public class PinBumpTests
         Assert.Equal(["Optical", "Site", "Therapy"], PinSuites.Fleet(o).Select(s => s.Product));
         Assert.Equal("test/Apps/Site/NSail.Site.E2E.Tests/NSail.Site.E2E.Tests.csproj", PinSuites.Fleet(o)[1].Suite);
         Assert.Equal("NSail.Site.E2E.Tests", PinSuites.Fleet(o)[1].Project);
-        Assert.Equal(["Site"], PinSuites.Off(o).Select(s => s.Product));
+        Assert.Equal(["Site"], PinSuites.Skipped(o, "acme/app", command: false).Select(s => s.Product));
+        Assert.Equal(3, PinSuites.Skipped(o, "acme/app", command: true).Count);
         Assert.Equal("Optical's and Site's", PinSuites.Lacked(["Optical", "Site"], 3));
         Assert.Equal("both", PinSuites.Lacked(["Optical", "Site"], 2));
         Assert.Equal("Optical's browser suite", PinSuites.Owned(["Optical"]));
@@ -645,6 +661,63 @@ public class PinBumpTests
         Assert.Contains("closed unmerged", outcome.Summary);
         Assert.Single(repo.Said);
         Assert.Empty(board.Cards);
+    }
+
+    [Fact]
+    public async Task AWholeRunOutOfTimeWithNothingRedOverAGreenThatRanLessReplacesItAndThePinDoesNotLand()
+    {
+        var repo = Judged(green: true);
+
+        var outcome = await Judge(Gate(repo, new MemoryBoard(), Fleet()), new ShellResult(1, "Passed!  - Failed: 0, Passed: 9 - NSail.Optical.E2E.Tests.dll\n", TimedOut: true));
+        var landed = await Run(Gate(repo, new MemoryBoard(), Fleet()));
+
+        Assert.True(outcome.Failed);
+        var bodies = repo.Said.Select(s => s.Body).ToList();
+        Assert.Equal(CiState.Red, Markers.VerdictAt(bodies, Sha));
+        Assert.Contains(Markers.GateLapsed(Sha, Main), bodies[1]);
+        Assert.Empty(repo.Merges);
+        Assert.False(landed.Idle);
+    }
+
+    [Fact]
+    public async Task AWholeRunOutOfTimeOnASaturatedMachineOverAGreenThatRanLessIsRedByTimeNotDropped()
+    {
+        var repo = Judged(green: true);
+        var job = Gate(repo, new MemoryBoard(), Fleet(), new PressureReading(23.4, 12));
+
+        var outcome = await Judge(job, new ShellResult(1, "", TimedOut: true));
+
+        Assert.True(outcome.Failed);
+        Assert.Equal(CiState.Red, Markers.VerdictAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.Empty(repo.Merges);
+    }
+
+    [Fact]
+    public async Task AWholeRunOutOfTimeOnAMergedPinFilesNothingAndSaysWhy()
+    {
+        var repo = Judged(green: true);
+        repo.IsOpen = false;
+        repo.IsMerged = true;
+        var board = new MemoryBoard();
+
+        var outcome = await Judge(Gate(repo, board, Fleet()), new ShellResult(1, "", TimedOut: true));
+
+        Assert.True(outcome.Idle);
+        Assert.Contains("its clock ran out with no test red", outcome.Summary);
+        Assert.Empty(board.Cards);
+    }
+
+    [Fact]
+    public async Task APinsGreenThatRanNoBrowserSuiteNamesNoneAndIsNoWholeRun()
+    {
+        var repo = new BumpRepo("0.1.1650");
+
+        await Gate(repo, new MemoryBoard(), Fleet()).Judge(Pr, Sha, GateOnceTests.UngatedMain(), "/w/slots/slot-1", new ShellResult(0, "", TimedOut: false), new DevJobRunTests.Lines(), CancellationToken.None, whole: Whole() with { Ran = [] });
+
+        var said = Assert.Single(repo.Said).Body;
+        Assert.DoesNotContain("Browser suites run", said);
+        Assert.Equal(CiState.Green, Markers.VerdictAt([said], Sha));
+        Assert.False(Markers.WholeGreenAt([said], Sha));
     }
 
     // Two whole runs at one head: the first verdict stands (nsail#4344).

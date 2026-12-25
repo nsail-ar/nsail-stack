@@ -298,11 +298,14 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     // What a run says of the head. A clock run out on a machine the kernel reports saturated is the
     // machine's, once per head: said as infrastructure (no verdict, no status) and gated again after
-    // the backoff. Any other run out of time with nothing red is red by time alone (OutOfTime).
+    // the backoff — but a whole run's over a green that ran less, which would let that green land. Any
+    // other run out of time with nothing red is red by time alone (OutOfTime). A run that ran no browser
+    // suite is no whole run, whatever the gate asked of it.
     internal async Task<JobOutcome> Judge(int prNumber, string sha, string main, string dir, ShellResult result, ILogger log, CancellationToken ct, string? stack = null, WholeRun? whole = null)
     {
+        if (whole is { Ran.Count: 0 }) whole = null;
         if (result.TimedOut && ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading
-            && await Bodies(prNumber, ct) is var bodies && !Markers.SaturatedAt(bodies, sha))
+            && await Bodies(prNumber, ct) is var bodies && !Markers.SaturatedAt(bodies, sha) && !(whole is not null && Thin(bodies, sha)))
         {
             if (Dropped(bodies, prNumber, sha, "a run out of time", log) is { } dropped) return dropped;
             var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Minutes), ("reading", reading));
@@ -317,7 +320,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             return await Verdict(prNumber, sha, green: true, text, null, "green", new JobOutcome("green"), log, ct, main, marker: marker);
         }
         var failures = FailureSet(result.Output, dir);
-        if (result.TimedOut && failures.Count == 0) return await OutOfTime(prNumber, sha, result.Output, log, ct);
+        if (result.TimedOut && failures.Count == 0) return await OutOfTime(prNumber, sha, result.Output, log, ct, whole is null ? null : whole with { Output = result.Output, Dir = dir });
         // A red that is all main's own is not the PR's round: it waits for main to move. The red-main
         // story's own PR is the one that moves it: main's red is its work, whatever part of it the PR
         // already carries, so its red is its round.
@@ -333,11 +336,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // Red by time alone: the clock ran out with nothing red. The verdict says what was green and fires
     // OutOfTime (the type's default stalls the story for the analyst) instead of a round: no builder can
     // fix a clock. The story is told with the wake its analyst's verbs are counted by (Verbs).
-    async Task<JobOutcome> OutOfTime(int prNumber, string sha, string output, ILogger log, CancellationToken ct)
+    async Task<JobOutcome> OutOfTime(int prNumber, string sha, string output, ILogger log, CancellationToken ct, WholeRun? whole = null)
     {
         var late = HarnessTexts.Fill(ctx.Texts.GateTimedOut, ("minutes", Minutes));
         var text = HarnessTexts.Fill(ctx.Texts.GateOutOfTime, ("late", late), ("green", GreenOf(output, ctx.Texts)));
-        var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true), log, ct);
+        var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true), log, ct, whole: whole);
         if (outcome.Event == OutOfTimeEvent && Item.Story is { } story)
         {
             await ctx.Board.Comment(story, $"{HarnessTexts.Fill(ctx.Texts.GateOutOfTimeWakes, ("pr", prNumber), ("head", sha[..8]))} {ctx.Texts.Signature}\n{Markers.Wake(OutOfTimeCause)}");
@@ -369,19 +372,25 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return new JobOutcome($"{word} dropped — {said.ToString().ToLowerInvariant()} at {sha[..8]} already", Idle: true);
     }
 
-    // The verdict, unless the head already carries one: then the run's outcome is the drop — but for a pin's
-    // red with failed tests over a green no whole run gave (Markers.WholeGreenAt): on an open PR it takes
-    // that green back and stands, a merged one's reds go to the board (PinBumps.RedAfter). The verdict of
+    // A green at the head that no whole run gave (Markers.WholeGreenAt).
+    static bool Thin(IEnumerable<string> bodies, string sha)
+    {
+        return Markers.VerdictAt(bodies, sha) == CiState.Green && !Markers.WholeGreenAt(bodies, sha);
+    }
+
+    // The verdict, unless the head already carries one: then the run's outcome is the drop — but for a whole
+    // run's red, by its tests or its clock, over a green that ran less (Thin): on an open PR it takes that
+    // green back and stands, a merged one's reds go to the board (PinBumps.RedAfter). The verdict of
     // the gate a round's words bought (DevJob.Rerun) is said on the story too: a green names the tests red at
     // the first gate, a red stalls the story with both reds named, and no round is planned on it.
     async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? marker = null, IReadOnlySet<string>? failed = null, string said = "", WholeRun? whole = null)
     {
         var bodies = await Bodies(pr, ct);
         string? lapse = null;
-        if (whole is not null && !green && failed is { Count: > 0 } && Markers.VerdictAt(bodies, sha) == CiState.Green && !Markers.WholeGreenAt(bodies, sha))
+        if (whole is not null && !green && Thin(bodies, sha))
         {
             var now = await Repo.Pr(pr, ct);
-            if (!now.Open) return await new PinBumps(ctx).RedAfter(now, sha, failed, whole, log, ct);
+            if (!now.Open) return await new PinBumps(ctx).RedAfter(now, sha, failed ?? new HashSet<string>(), whole, log, ct);
             log.LogWarning("PR #{Pr}: the pin's whole run at {Sha} is red over a green that ran less — the red stands", pr, sha[..8]);
             lapse = Markers.GateLapsed(sha, whole.Main);
         }

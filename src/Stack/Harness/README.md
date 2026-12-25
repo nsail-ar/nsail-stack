@@ -103,20 +103,21 @@ the files it leaves.
     machine, the cut's last reds left out, under a suite's build turn and with the minutes those cuts took
     added to the Verify `Minutes`, whatever the change reaches and whatever `GateSuiteMinutes` says (the
     repository's builder runs them; a Verify `Command` runs none). Only a machine that runs them all plans
-    a pin's first gate: on any other (a suite's worker off in its Local, or a Verify `Command`) the pin is
-    not planned and the plan's notes name the suites it lacks, and with no such machine up the pin waits.
+    a pin's first gate: on any other (a suite's worker off in its Local, no record of its cut on the
+    machine, or a Verify `Command`) the pin is not planned and the plan's notes name the suites it lacks, and with no such machine up the pin waits.
     A gate that would still skip one, its record missing on the machine, never says green: it ends idle
     with no verdict, its log and outcome naming the suite. One machine runs it at a time: it holds the
     fleet-wide lock `pin-<pr>` (`HarnessLoop.CutOf`), renewed, released and swept as a cut's is. A record
     naming a project the tree no longer has is older than the tree: its suite is said gone, not red.
     Its log ends naming each suite and its result, any red suite reds the gate, and a green names each
-    suite it ran (`Texts:GateSuitesRun`, beside `harness:gate:whole:<sha>`). A whole run's red with failed
-    tests over a green that ran less at the same head is never dropped: with the PR open it takes that
-    green back (`harness:gate:lapsed:<sha>:<main>`) and stands, so the pin waits open on its tests as
-    below; with it merged, its browser tests go to the board as a red suite's do, one red-suite story per
+    suite it ran (`Texts:GateSuitesRun`, beside `harness:gate:whole:<sha>`); a run whose tree held none of
+    the suites is a plain green. A whole run's red over a green that ran less at the same head — by its
+    tests, its build or its clock, a saturated machine's included — is never dropped: with the PR open it takes that
+    green back (`harness:gate:lapsed:<sha>:<main>`) and stands, and the pin is judged on it as below; with it merged, its browser tests go to the board as a red suite's do, one red-suite story per
     product (`Texts:PinRedAfter` says where it went red) quoting what each of its tests said, each test an
     open story already names left out (that product's red story, or a comment the board's search finds)
-    and a test of no browser suite (its name does not open with a suite project's) left to main's gate; with it closed unmerged (a newer pin superseded it), the log alone. A red over a whole
+    and a test of no browser suite (its name does not open with a suite project's) left to main's gate, so a
+    red by its clock alone files nothing; with it closed unmerged (a newer pin superseded it), the log alone. A red over a whole
     green is dropped, as any second word at a head is.
     Its job lands a green one with no read. A red that failed tests waits open: the tests go, once per head,
     to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is

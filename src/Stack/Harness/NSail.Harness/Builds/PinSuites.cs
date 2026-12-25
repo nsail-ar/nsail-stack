@@ -27,12 +27,6 @@ public static class PinSuites
             .ToList();
     }
 
-    // The fleet's suites whose worker this machine turns off.
-    public static IReadOnlyList<FleetSuite> Off(HarnessOptions o)
-    {
-        return Fleet(o).Where(s => !o.Workers[s.Worker].Enabled).ToList();
-    }
-
     // The fleet's suites a pin's gate on this machine would skip: every one when its gate is a worker's
     // Command (which runs none), else each whose worker is off or whose cut left no record here.
     public static IReadOnlyList<FleetSuite> Skipped(HarnessOptions o, string repo, bool command)
@@ -64,10 +58,8 @@ public static class PinSuites
         {
             1 => "it",
             2 => "both",
-            < 13 => $"all {Words[fleet]}",
+            3 => "all three",
             _ => $"all {fleet}",
         };
     }
-
-    static readonly string[] Words = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 }

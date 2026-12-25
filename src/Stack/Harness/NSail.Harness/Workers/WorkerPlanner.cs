@@ -396,7 +396,7 @@ public static class WorkerPlanner
     static IEnumerable<WorkItem> Bumps(Worker w, BoardSnapshot board, IReadOnlySet<int> release, PlannerOptions options, List<string> notes)
     {
         // A worker's Command gates the default repository by itself and runs no browser suite.
-        var lacks = w.Options.Command is null ? options.PinSuitesOff : options.PinSuites;
+        var lacks = w.Options.Command is null ? options.PinSuitesLacked : options.PinSuites;
         foreach (var b in board.Bumps)
         {
             if (board.Flight.ReviewPrs.Contains(b.Number) || b.Gate == CiState.Pending && !b.Conflict) continue;

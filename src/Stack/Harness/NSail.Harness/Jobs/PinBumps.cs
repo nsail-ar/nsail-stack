@@ -105,7 +105,8 @@ public sealed class PinBumps(JobContext ctx)
     // product, each test an open story already names left out — the product's red story, or one whose
     // comments say it (the board's search, for the first SearchedTests). A test of no fleet suite is
     // main's gate's to find after the merge. Each story's red quotes what its own tests said, out of the
-    // run's output. Closed unmerged (a newer pin superseded it): the log alone. Idle either way: nothing lands.
+    // run's output; a run its clock cut with no test red files nothing. Closed unmerged (a newer pin
+    // superseded it): the log alone. Idle either way: nothing lands.
     internal async Task<JobOutcome> RedAfter(PullRequest pr, string sha, IReadOnlySet<string> failed, GateJob.WholeRun run, ILogger log, CancellationToken ct)
     {
         var version = run.Version;
@@ -139,7 +140,7 @@ public sealed class PinBumps(JobContext ctx)
             await ReleaseJob.ReportRed(ctx, product, sha, where, "red", GateJob.Only(run.Output, fresh.ToHashSet(StringComparer.Ordinal)), run.LogPath, dir: run.Dir);
             filed.Add($"{product} ({fresh.Count})");
         }
-        var said = filed.Count > 0 ? $"reds filed: {string.Join(", ", filed)}" : browser > 0 ? "every red test already named" : "no red test of a browser suite";
+        var said = filed.Count > 0 ? $"reds filed: {string.Join(", ", filed)}" : browser > 0 ? "every red test already named" : failed.Count == 0 ? "its clock ran out with no test red" : "no red test of a browser suite";
         log.LogWarning("pin PR #{Pr}: red at {Sha} after it landed — {Said}", pr.Number, at, said);
         return new JobOutcome($"pin to {version} red at {at} after it landed — {said}", Idle: true);
     }
