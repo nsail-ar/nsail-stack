@@ -2614,6 +2614,26 @@ div.mud-input-slot.mud-input-root::placeholder {
     text-transform: none;
 }
 
+/* The sign-in page's «or continue with» line between its sign-in button and the providers: an
+   NsText wearing this class, its words centred on one line with a rule running out to each
+   edge. The rule is the providers' own outline colour and the words the muted rank, so the
+   line reads as part of the block it introduces. The sign-in page is its only wearer. */
+.ns-sign-in-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    white-space: nowrap;
+    color: var(--mud-palette-text-secondary);
+}
+
+.ns-sign-in-divider::before,
+.ns-sign-in-divider::after {
+    content: "";
+    flex: 1 1 0;
+    border-top: 1px solid var(--mud-palette-lines-inputs);
+}
+
 /* The app's icon scale, in one place: NsIcon maps NsSize onto the vendor's three steps and
    this is what those steps measure. Material's own (20/24/36) are drawn for touch — beside
    14px text they read as illustrations. Set here rather than per control because a nav link,
