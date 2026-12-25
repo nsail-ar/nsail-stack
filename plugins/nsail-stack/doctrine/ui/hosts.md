@@ -576,6 +576,36 @@ never the one dropped.
 
 ---
 
+## `NsTimeline`
+
+Rows of bars over a range of days, `From` through `To`; **knows no domain, computes no pixel in
+C#** — every position is a grid line counted in days and rows, and how wide a day and how tall a
+row is lives in `ns-mud.css`. **A range wider than its surface scrolls sideways inside the
+timeline's own scroller**, never the page's, with the label column pinned. The caller computes
+every date: working days, holidays and scheduling are not the timeline's.
+
+`Groups` is `NsTimelineGroup(Label, Items)`, a header row each (a blank label draws none) over
+one row per `NsTimelineItem(Id, Label, Start, End)`: a bar from its first day to its last
+inclusive, or with `Mark` a single-day mark on `Start`. **An item outside the range keeps its row
+and draws no bar**; one reaching past an edge is cut at it. `Links` are
+`NsTimelineLink(From, To, Style)` by item id, from the end of one to the start of the other,
+`Solid` or `Dashed` — what each kind means is the caller's; **a link whose either end is not drawn
+draws nothing** (an id not handed, an end or a start outside the range). `Now` is the day of the
+today line, handed in like `NsTimeGrid`'s; null draws none.
+
+**`OnClick` makes every bar and mark a native button**, named by the item's `Label`. **`OnMove`
+hears a movable item (`Movable`) dragged along its row and dropped**: the item and the day its
+first day now falls on, in whole days, measured by the browser (`nsapp.fractionAcross`). The
+timeline moves nothing — the caller redraws with the new dates. A drop on the item's own first
+day, on another row or one the browser could not measure reports nothing, and an item not
+movable, or with nobody listening, does not drag. The drag takes no tab stop and no key reports a
+day, so a listener offers its own keyboard path to the same move.
+
+**An item's `Color` reaches a `style` only through `NsColorText`**, as a block's does; an item
+without one wears the house's primary.
+
+---
+
 ## `NsDashboard`
 
 The host rendering the cards each module contributes, gated per card and ordered by weight; the
