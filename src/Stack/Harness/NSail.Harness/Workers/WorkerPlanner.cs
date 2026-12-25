@@ -412,7 +412,7 @@ public static class WorkerPlanner
             }
             if (b.Gate is null && !b.Conflict && lacks.Count > 0)
             {
-                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits for a machine that runs {PinSuites.Possessive(options.PinSuites)} browser suites; this one lacks {PinSuites.Lacked(lacks, options.PinSuites.Count)}");
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits for a machine that runs {PinSuites.Owned(options.PinSuites)}; this one lacks {PinSuites.Lacked(lacks, options.PinSuites.Count)}");
                 continue;
             }
             var why = b.Conflict ? "does not merge with main" : b.Gate switch

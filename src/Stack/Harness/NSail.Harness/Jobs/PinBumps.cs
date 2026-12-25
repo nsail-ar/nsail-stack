@@ -104,10 +104,11 @@ public sealed class PinBumps(JobContext ctx)
     // browser tests go to the board as a red suite's do (ReleaseJob.ReportRed), one red-suite story per
     // product, each test an open story already names left out — the product's red story, or one whose
     // comments say it (the board's search, for the first SearchedTests). A test of no fleet suite is
-    // main's gate's to find after the merge. Closed unmerged (a newer pin superseded it): the log alone.
-    // Idle either way: nothing lands.
-    public async Task<JobOutcome> RedAfter(PullRequest pr, string version, string sha, IReadOnlySet<string> failed, string logPath, ILogger log, CancellationToken ct)
+    // main's gate's to find after the merge. Each story's red quotes what its own tests said, out of the
+    // run's output. Closed unmerged (a newer pin superseded it): the log alone. Idle either way: nothing lands.
+    internal async Task<JobOutcome> RedAfter(PullRequest pr, string sha, IReadOnlySet<string> failed, GateJob.WholeRun run, ILogger log, CancellationToken ct)
     {
+        var version = run.Version;
         var at = sha[..Math.Min(8, sha.Length)];
         if (!pr.Merged)
         {
@@ -116,6 +117,7 @@ public sealed class PinBumps(JobContext ctx)
         }
         var suites = PinSuites.Fleet(ctx.Options);
         var filed = new List<string>();
+        var browser = 0;
         var searched = 0;
         foreach (var group in SuiteRecords.Reds(failed).GroupBy(t => ProductOf(t, suites)))
         {
@@ -124,6 +126,7 @@ public sealed class PinBumps(JobContext ctx)
                 log.LogInformation("pin PR #{Pr}: {Tests} red at {Sha}, of no browser suite — main's gate judges them", pr.Number, string.Join(", ", group), at);
                 continue;
             }
+            browser += group.Count();
             var named = await Named(product, ct);
             var fresh = new List<string>();
             foreach (var test in group.Where(t => !named.Contains(t)))
@@ -133,21 +136,22 @@ public sealed class PinBumps(JobContext ctx)
             }
             if (fresh.Count == 0) continue;
             var where = HarnessTexts.Fill(ctx.Texts.PinRedAfter, ("pr", pr.Number), ("version", version));
-            await ReleaseJob.ReportRed(ctx, product, sha, where, "red", string.Join('\n', fresh.Select(t => $"  Failed {t}")), logPath);
+            await ReleaseJob.ReportRed(ctx, product, sha, where, "red", GateJob.Only(run.Output, fresh.ToHashSet(StringComparer.Ordinal)), run.LogPath, dir: run.Dir);
             filed.Add($"{product} ({fresh.Count})");
         }
-        log.LogWarning("pin PR #{Pr}: red at {Sha} after it landed — {Filed}", pr.Number, at, filed.Count == 0 ? "every red test already named" : string.Join(", ", filed));
-        return new JobOutcome($"pin to {version} red at {at} after it landed — " + (filed.Count == 0 ? "every red test already named" : $"reds filed: {string.Join(", ", filed)}"), Idle: true);
+        var said = filed.Count > 0 ? $"reds filed: {string.Join(", ", filed)}" : browser > 0 ? "every red test already named" : "no red test of a browser suite";
+        log.LogWarning("pin PR #{Pr}: red at {Sha} after it landed — {Said}", pr.Number, at, said);
+        return new JobOutcome($"pin to {version} red at {at} after it landed — {said}", Idle: true);
     }
 
     // How many of a run's red tests the board's search is asked about: its budget is every job's.
     const int SearchedTests = 10;
 
-    // The fleet suite a test is of: its project's name opens the test's, else the product's name is one of its segments.
+    // The product whose fleet suite a test is of: the suite project's name opens the test's. A product's
+    // other tests (NSail.<Product>.Domain.Tests…) are of no browser suite.
     internal static string? ProductOf(string test, IReadOnlyList<FleetSuite> suites)
     {
-        return suites.FirstOrDefault(s => test.StartsWith(s.Project + ".", StringComparison.Ordinal))?.Product
-            ?? suites.FirstOrDefault(s => test.Contains($".{s.Product}.", StringComparison.Ordinal))?.Product;
+        return suites.FirstOrDefault(s => test.StartsWith(s.Project + ".", StringComparison.Ordinal))?.Product;
     }
 
     // Every test the product's open red-suite story names, in its body or any red said on it.

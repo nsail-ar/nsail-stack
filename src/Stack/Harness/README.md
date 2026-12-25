@@ -114,9 +114,9 @@ the files it leaves.
     tests over a green that ran less at the same head is never dropped: with the PR open it takes that
     green back (`harness:gate:lapsed:<sha>:<main>`) and stands, so the pin waits open on its tests as
     below; with it merged, its browser tests go to the board as a red suite's do, one red-suite story per
-    product (`Texts:PinRedAfter` says where it went red), each test an open story already names left out
-    (that product's red story, or a comment the board's search finds) and a test of no browser suite left
-    to main's gate; with it closed unmerged (a newer pin superseded it), the log alone. A red over a whole
+    product (`Texts:PinRedAfter` says where it went red) quoting what each of its tests said, each test an
+    open story already names left out (that product's red story, or a comment the board's search finds)
+    and a test of no browser suite (its name does not open with a suite project's) left to main's gate; with it closed unmerged (a newer pin superseded it), the log alone. A red over a whole
     green is dropped, as any second word at a head is.
     Its job lands a green one with no read. A red that failed tests waits open: the tests go, once per head,
     to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is

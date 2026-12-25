@@ -24,7 +24,6 @@ public sealed class PinLockTests : IDisposable
     readonly string _root = Directory.CreateTempSubdirectory("pin-lock").FullName;
     readonly FleetLocks _locks = new();
     readonly HarnessMetrics _metrics = new();
-    readonly List<HarnessLoop> _loops = [];
 
     public void Dispose()
     {
@@ -94,7 +93,6 @@ public sealed class PinLockTests : IDisposable
         var loop = new HarnessLoop(null!, board, _locks, workspace,
             new JobHistory(Path.Combine(root, "history")), new JobStats(null), jobs, new BuildLeases(1), null!, Options.Create(options), new FakeGitHub.Lifetime(), _metrics,
             new WatchState(null), new HarnessState(Path.Combine(root, "state")), new Logger<HarnessLoop>(log));
-        _loops.Add(loop);
         return (loop, log);
     }
 

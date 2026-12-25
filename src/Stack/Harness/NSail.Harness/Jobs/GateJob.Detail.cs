@@ -151,6 +151,28 @@ public partial class GateJob
         return $"{fence}\n{body}\n{fence}" + (left > 0 ? $"\n{left} more failed test{(left == 1 ? "" : "s")} named above, with no entry here." : "");
     }
 
+    // The blocks of a runner's output whose failed test is one of these (named as SuiteRecords.Reds names
+    // them), and nothing else: what Failures and Detail read of those tests alone.
+    internal static string Only(string output, IReadOnlySet<string> tests)
+    {
+        var reader = new BlockReader();
+        var kept = new List<string>();
+        var keep = false;
+        foreach (var raw in output.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            var part = reader.Read(line);
+            if (part == Part.Name)
+            {
+                var name = reader.Name!;
+                keep = tests.Contains(name.IndexOf('(') is var at and > 0 ? name[..at].Trim() : name.Trim());
+            }
+            if (part == Part.Outside) keep = false;
+            if (keep) kept.Add(line);
+        }
+        return string.Join('\n', kept);
+    }
+
     // The entries as a red comment carries them, after its names block; empty when no test failed.
     internal static string DetailOf(HarnessTexts texts, string output, string dir)
     {

@@ -50,6 +50,12 @@ public static class PinSuites
         return owned.Count <= 1 ? string.Concat(owned) : $"{string.Join(", ", owned[..^1])} and {owned[^1]}";
     }
 
+    // The browser suites of those products, as the planner's note names them: «Optical's browser suite».
+    public static string Owned(IReadOnlyList<string> products)
+    {
+        return $"{Possessive(products)} browser suite{(products.Count == 1 ? "" : "s")}";
+    }
+
     // What a machine lacks of the fleet's suites: «all three» when it lacks every one.
     public static string Lacked(IReadOnlyList<string> lacks, int fleet)
     {

@@ -436,6 +436,8 @@ public class PinBumpTests
         Assert.Equal(["Site"], PinSuites.Off(o).Select(s => s.Product));
         Assert.Equal("Optical's and Site's", PinSuites.Lacked(["Optical", "Site"], 3));
         Assert.Equal("both", PinSuites.Lacked(["Optical", "Site"], 2));
+        Assert.Equal("Optical's browser suite", PinSuites.Owned(["Optical"]));
+        Assert.Equal("Optical's and Site's browser suites", PinSuites.Owned(["Optical", "Site"]));
     }
 
     static string Record(string root, params string[] products)
@@ -492,7 +494,7 @@ public class PinBumpTests
 
     static GateJob.WholeRun Whole()
     {
-        return new GateJob.WholeRun((PinOf, "acme/stack", Version), Main, "/w/gate.log", ["NSail.Optical.E2E.Tests", "NSail.Site.E2E.Tests", "NSail.Therapy.E2E.Tests"]);
+        return new GateJob.WholeRun(Version, Main, "/w/gate.log", ["NSail.Optical.E2E.Tests", "NSail.Site.E2E.Tests", "NSail.Therapy.E2E.Tests"]);
     }
 
     static Task<JobOutcome> Judge(GateJob job, ShellResult result)
@@ -566,6 +568,51 @@ public class PinBumpTests
         Assert.Single(therapy.Comments);
         Assert.Equal(3, board.Cards.Count);
         Assert.DoesNotContain(board.Cards.Values, c => c.Body.Contains("NSail.Kits.Sales.T.One", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AMergedPinsRedCarriesWhatEachFiledTestSaidAndNoOtherTestsWords()
+    {
+        var repo = Judged(green: true);
+        repo.IsOpen = false;
+        repo.IsMerged = true;
+        var board = new MemoryBoard();
+        var output = """
+              Failed NSail.Optical.E2E.Tests.CartTests.AddsALine [30 s]
+              Error Message:
+               System.TimeoutException : Locator.ClickAsync: Timeout 30000ms exceeded.
+              Stack Trace:
+                 at NSail.Optical.E2E.Tests.CartTests.AddsALine() in /w/slots/slot-1/test/Apps/Optical/CartTests.cs:line 42
+              Failed NSail.Site.E2E.Tests.Home.Loads [2 s]
+              Error Message:
+               Assert.Equal() Failure: the site's own words
+            Failed!  - Failed: 2, Passed: 10, Skipped: 0, Total: 12
+            """;
+
+        await Judge(Gate(repo, board, Fleet()), new ShellResult(1, output, TimedOut: false));
+
+        var optical = Assert.Single(board.Cards, c => c.Value.Title == "Regression red on main (Optical)").Value.Body;
+        Assert.Contains("What each failed test said:", optical);
+        Assert.Contains("Locator.ClickAsync: Timeout 30000ms exceeded.", optical);
+        Assert.Contains("test/Apps/Optical/CartTests.cs:line 42", optical);
+        Assert.DoesNotContain("the site's own words", optical);
+        Assert.DoesNotContain("Home.Loads", optical);
+        Assert.Contains("the site's own words", Assert.Single(board.Cards, c => c.Value.Title == "Regression red on main (Site)").Value.Body);
+    }
+
+    [Fact]
+    public async Task AMergedPinsRedOfAProductsOwnTestsNoBrowserSuiteRanFilesNothing()
+    {
+        var repo = Judged(green: true);
+        repo.IsOpen = false;
+        repo.IsMerged = true;
+        var board = new MemoryBoard();
+
+        var outcome = await Judge(Gate(repo, board, Fleet()), RedRun("NSail.Optical.Domain.Tests.Pricing.Rounds", "NSail.Kits.Sales.T.One"));
+
+        Assert.True(outcome.Idle);
+        Assert.Empty(board.Cards);
+        Assert.Contains("no red test of a browser suite", outcome.Summary);
     }
 
     [Fact]

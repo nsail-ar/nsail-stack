@@ -39,9 +39,10 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     int Minutes => (int)Math.Ceiling((_clock ?? Timeout(Step)).TotalMinutes);
 
-    // A pin's gate that ran every browser suite of the fleet: its pin, the main it merged, its log, and
-    // the suites it ran, which its green names.
-    internal sealed record WholeRun((PinOptions Pin, string Repository, string Version) Bump, string Main, string LogPath, IReadOnlyList<string> Ran);
+    // A pin's gate that ran every browser suite of the fleet: its pin's version, the main it merged, its log,
+    // the suites it ran, which its green names, and once judged, the run's output and checkout, which a red
+    // filed after the pin landed quotes.
+    internal sealed record WholeRun(string Version, string Main, string LogPath, IReadOnlyList<string> Ran, string Output = "", string Dir = "");
 
     public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
     {
@@ -204,7 +205,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
                 // The suites a green names: those the tree has, which the builder runs.
                 if (pin && extra is not null)
                 {
-                    whole = new WholeRun(bump!.Value, main, logPath, [.. extra.Browser.Select(b => b.Record.Suite!).Where(s => File.Exists(Path.Combine(dir, s))).Select(s => Path.GetFileNameWithoutExtension(s))]);
+                    whole = new WholeRun(bump!.Value.Version, main, logPath, [.. extra.Browser.Select(b => b.Record.Suite!).Where(s => File.Exists(Path.Combine(dir, s))).Select(s => Path.GetFileNameWithoutExtension(s))]);
                 }
                 result = await Builder!.Gate(dir, onStack ?? main, env, clock, w, ct, ctx.Options.RunCodeAs, extra);
             }
@@ -326,7 +327,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         var why = ctx.Texts.GateRedTests;
         return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateRed, ("why", why)), Failures(result.Output),
-            "red", new JobOutcome($"red — {why}", Failed: true), log, ct, marker: Markers.GateFailed(sha, main, failures), failed: failures, said: DetailOf(ctx.Texts, result.Output, dir), whole: whole);
+            "red", new JobOutcome($"red — {why}", Failed: true), log, ct, marker: Markers.GateFailed(sha, main, failures), failed: failures, said: DetailOf(ctx.Texts, result.Output, dir), whole: whole is null ? null : whole with { Output = result.Output, Dir = dir });
     }
 
     // Red by time alone: the clock ran out with nothing red. The verdict says what was green and fires
@@ -380,7 +381,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         if (whole is not null && !green && failed is { Count: > 0 } && Markers.VerdictAt(bodies, sha) == CiState.Green && !Markers.WholeGreenAt(bodies, sha))
         {
             var now = await Repo.Pr(pr, ct);
-            if (!now.Open) return await new PinBumps(ctx).RedAfter(now, whole.Bump.Version, sha, failed, whole.LogPath, log, ct);
+            if (!now.Open) return await new PinBumps(ctx).RedAfter(now, sha, failed, whole, log, ct);
             log.LogWarning("PR #{Pr}: the pin's whole run at {Sha} is red over a green that ran less — the red stands", pr, sha[..8]);
             lapse = Markers.GateLapsed(sha, whole.Main);
         }
