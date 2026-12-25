@@ -26,7 +26,7 @@ Namespaces are named for a capability, not for the project.
 | `NSail.Paging` | `DataPage<T>`, `PagedMessage` (`PageIndex`, `PageSize`, `KnownTotal`, `DefaultPageSize` = 10, `MaxPageSize` = 1000, `MaxPageIndex`), `Selection` (ids or "all rows the filter answers") |
 | `NSail.Serialization` | `JsonOptions.Wire` (web defaults, enums as names, `long`/`ulong`/`decimal` as strings), `WireSchema.For(type)` (JSON Schema of a wire payload) |
 | `NSail.Text` | `Markdown` (`ToHtml`, `Headings`, `Slug`, `ToText`) with `MarkdownOptions.Prose` / `Document`, `NamedTokens` (`In`, `Fill` for `{name}`), `WebAddress.IsNavigable` |
-| `NSail.Privacy` | `PersonalData` (Name, Document, Email, Phone, Address, WebAddress, FreeText, BirthDate) and `PersonalDataComment` |
+| `NSail.Privacy` | `PersonalData` (Name, Document, Email, Phone, Address, WebAddress, FreeText, BirthDate) and `PersonalDataComment` (`For` writes a kind's comment, `In` reads the kind back, `Declares` says a comment declares one even in a word this version does not know) |
 | `NSail.Builds` | `BuildVersion.Current` (the entry assembly's informational version, `dev` if unstamped), `ServerBuild` (client side of the build handshake) |
 | `NSail.Tones` | `BrandTone`: derives an ink or a state from a picked colour |
 | `NSail.Icons` | `Glyph`, the SVG markup of one catalog icon, serialized as the markup string and sanitized on construction; `SvgSanitizer`, the one allowlist every inlined SVG passes (`Sanitize`; `IsClean` tests raw markup before a `Glyph` exists; `Name` stamps the root `<svg>` with an accessible name, or `aria-hidden` for `""`). A store that refuses instead of cleaning reads `Glyph.Altered`: `Markup` is always clean, so `IsClean` on it never fails |

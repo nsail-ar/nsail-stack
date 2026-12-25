@@ -51,14 +51,29 @@ public sealed class PersonalDataCommentTests
     public void Anything_that_is_not_the_declaration_declares_nothing(string? comment)
     {
         Assert.Null(PersonalDataComment.In(comment));
+        Assert.False(PersonalDataComment.Declares(comment));
     }
 
-    // A word a newer Stack writes reaching an older reader: no declaration, not a throw — a copy
-    // of a tenant must not fall over on a column it does not recognize.
-    [Fact]
-    public void A_word_this_version_does_not_know_reads_as_no_declaration()
+    // A word a newer Stack writes reaching an older reader: no kind, not a throw — a copy of a
+    // tenant must not fall over on a column it does not recognize — yet still declared, so a copy
+    // that fakes never lands it verbatim.
+    [Theory]
+    [InlineData("personal:biometric")]
+    [InlineData("  Personal:Biometric ")]
+    [InlineData("personal:")]
+    public void A_word_this_version_does_not_know_names_no_kind_but_still_declares(string comment)
     {
-        Assert.Null(PersonalDataComment.In("personal:biometric"));
+        Assert.Null(PersonalDataComment.In(comment));
+        Assert.True(PersonalDataComment.Declares(comment));
+    }
+
+    [Fact]
+    public void Every_kind_declares()
+    {
+        foreach (var kind in Enum.GetValues<PersonalData>())
+        {
+            Assert.True(PersonalDataComment.Declares(PersonalDataComment.For(kind)));
+        }
     }
 
     [Fact]

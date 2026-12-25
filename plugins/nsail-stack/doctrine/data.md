@@ -163,6 +163,9 @@ forget, and nobody may forget this one. Deliberate consequences:
   read it. That program is the fleet runner copying a tenant's rows into somewhere people and
   agents walk: it knows no product, kit or entity and reads only the catalog. Both ends spell the
   kind through `NSail.Privacy.PersonalDataComment`, never a literal.
+  A reader older than the writer meets words it does not know: `In` names no kind for them, and
+  `Declares` still says the column is personal, so a copy that fakes fakes it as free text rather
+  than landing it verbatim.
 - **`[NotPersonal]` writes nothing** — a column with no comment holds no personal datum. What
   makes the declaration unforgettable is the sweep that demands one, not a mark on hundreds of
   columns every reader of the schema would have to discount. A column's comment therefore IS this
