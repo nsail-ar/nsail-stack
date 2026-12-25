@@ -197,8 +197,32 @@ describe("ns.js's boot failure", () => {
       vi.restoreAllMocks();
     });
 
-    it("posts what the boot met, then loads the document afresh without saying the failure", () => {
+    const fetchLike = "    at Object.U [as fetch_like] (http://localhost:3000/_framework/dotnet.abc123.js:4:6199)";
+
+    function fetchFailed() {
+      rejected(Object.assign(new TypeError("Failed to fetch"), { stack: "TypeError: Failed to fetch\n" + fetchLike }));
+    }
+
+    it("loads the document afresh and posts nothing of the boot it answers", () => {
       const handler = watched();
+
+      fetchFailed();
+      fetchFailed();
+      fetchFailed();
+      downloadFailed();
+
+      const blazor = "    at start (http://localhost:3000/_framework/blazor.web.js:1:900)";
+
+      rejected(Object.assign(new Error("Failed to start platform. Reason: Error: download failed"), {
+        stack: "Error: Failed to start platform.\n" + blazor,
+      }));
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(posts.flat()).toEqual([]);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("still posts, before the document leaves, an error that is not the boot's", () => {
       const order: string[] = [];
 
       reload.mockImplementation(() => order.push("reload"));
@@ -208,28 +232,12 @@ describe("ns.js's boot failure", () => {
         return Promise.resolve(new Response(null, { status: 204 }));
       });
 
-      rejected(Object.assign(new TypeError("Failed to fetch"), { stack: "TypeError: Failed to fetch" }));
+      thrown("TypeError: own\n    at run (http://localhost:3000/app.js:1:1)");
+      fetchFailed();
       downloadFailed();
 
       expect(order).toEqual(["post", "reload"]);
-      expect(posts.flat()).toEqual([
-        { source: "Promise", category: "Script", type: "TypeError", stack: "" },
-        { source: "Promise", category: "Script", type: "Error", stack: loader },
-      ]);
-      expect(handler).not.toHaveBeenCalled();
-    });
-
-    it("posts at once what the leaving page meets after the fresh load is asked", () => {
-      downloadFailed();
-      posts = [];
-
-      const blazor = "    at start (http://localhost:3000/_framework/blazor.web.js:1:900)";
-
-      rejected(Object.assign(new Error("Failed to start platform. Reason: Error: download failed"), {
-        stack: "Error: Failed to start platform.\n" + blazor,
-      }));
-
-      expect(posts.flat()).toEqual([{ source: "Promise", category: "Script", type: "Error", stack: blazor }]);
+      expect(posts.flat().map(e => e.source)).toEqual(["Window"]);
     });
 
     it("says the failure and stays when the boot after the fresh load fails the same way", () => {
@@ -239,11 +247,15 @@ describe("ns.js's boot failure", () => {
 
       const handler = watched();
 
+      fetchFailed();
       downloadFailed();
 
       expect(reload).toHaveBeenCalledTimes(1);
       expect(handler).toHaveBeenCalledTimes(1);
-      expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "Error", stack: loader }]);
+      expect(sent()).toEqual([
+        { source: "Promise", category: "Script", type: "TypeError", stack: fetchLike },
+        { source: "Promise", category: "Script", type: "Error", stack: loader },
+      ]);
     });
 
     it("loads afresh again only after a boot has succeeded", () => {

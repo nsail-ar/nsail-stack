@@ -193,10 +193,10 @@ runtime's startup assert on a WebAssembly feature, Blazor's failed start) and ra
 «No se pudo iniciar la aplicación en este navegador.» (`Common.BootFailed`) and a «Recargar»
 that reloads the document when pressed. One failure reloads on its own: a failed download of a
 `_framework/` file is a document a retired release rendered, naming fingerprints the current
-release answers with 404, and the document is sent `no-cache`, so `ns.js` posts the errors the
-boot met and loads the document afresh — once per tab until a boot succeeds, the way a bundler's
+release answers with 404, and the document is sent `no-cache`, so `ns.js` loads the document afresh
+and posts nothing of the boot failure it answers (handled, not uncaught) — once per tab until a boot succeeds, the way a bundler's
 client answers a chunk a deploy retired. Every other failure, and a second download failure,
-waits for the press: a boot that fails that way fails again, and a loop hides the failure.
+waits for the press and is posted: a boot that fails that way fails again, and a loop hides the failure.
 
 **Icons are chosen, never defaulted.** A glyph is the entry's one-word name in pictures: it says
 what the thing IS — an envelope for messaging, never the catch-all gear. **No two siblings share

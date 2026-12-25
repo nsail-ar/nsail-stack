@@ -17,6 +17,7 @@
         var sent = 0;
         var perPage = 20;
         var leaving = false;
+        var recovering = false;
 
         function name(value) {
             return String(value || "").replace(/[^A-Za-z0-9_.`+<>\-]/g, "_").slice(0, 200);
@@ -41,7 +42,9 @@
             if (pending.length === 0)
                 return;
 
-            var errors = pending.splice(0, 10);
+            var errors = pending.splice(0, 10).map(function (error) {
+                return { source: error.source, category: error.category, type: error.type, stack: error.stack };
+            });
             var body = JSON.stringify({ session: session, page: location.href.split(/[?#]/)[0].slice(0, 200), errors: errors });
 
             try {
@@ -56,12 +59,15 @@
         // A first frame, the one that threw, that names no script URL is a script injected into
         // the page (an automation's evaluate, an extension's), not one it loaded, even when a frame
         // below names the page that called what it wrapped; the server drops it too.
-        function report(source, type, stack) {
+        function report(source, type, stack, boot) {
+            if (recovering && boot)
+                return;
+
             if (sent >= perPage || (stack && !/https?:\/\//i.test(stack.split("\n").filter(function (row) { return row.trim(); })[0])))
                 return;
 
             sent++;
-            pending.push({ source: source, category: "Script", type: name(type) || "Error", stack: stack });
+            pending.push({ source: source, category: "Script", type: name(type) || "Error", stack: stack, boot: boot });
 
             if (leaving)
                 drain();
@@ -90,16 +96,32 @@
         window.addEventListener("unhandledrejection", function (e) {
             var reason = e.reason;
 
-            report("Promise", reason && reason.name ? reason.name : "UnhandledRejection", frames(reason));
+            var stack = frames(reason);
+            var message = reason && typeof reason.message === "string" ? reason.message : "";
+
+            // What a boot's failed downloads leave: the loader's frames in a framework file, or
+            // Blazor's failed start. Held apart so a boot the fresh load cures can drop them.
+            var boot = !(typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
+                || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
+                && (/\/_framework\//.test(stack) || /^Failed to start platform\./.test(message));
+
+            report("Promise", reason && reason.name ? reason.name : "UnhandledRejection", stack, boot);
         });
 
         // Posts everything held now and each error after it at once, for a page about to leave:
         // the document keeps running until the navigation commits, and keepalive carries each post
         // past the unload.
-        return function () {
+        var leave = function () {
             leaving = true;
             drain();
         };
+
+        leave.recover = function () {
+            recovering = true;
+            pending = pending.filter(function (error) { return !error.boot; });
+        };
+
+        return leave;
     })();
 
     let ready = false;
@@ -172,14 +194,14 @@
     // page only as an unhandled rejection. Before the app answers, one that is a WebAssembly error,
     // the loader's failed download of a framework file, the runtime's startup assert on a
     // WebAssembly feature, or Blazor's own failed start is the boot failing. The rejection is
-    // only observed, never handled: the reporter above still sends it. Its message is read here
-    // to recognise it and never leaves the page.
+    // only observed, never handled: the reporter above still sends it, unless
+    // the fresh load answers it. Its message is read here to recognise it and never leaves the page.
     //
     // A failed download is the one failure a fresh document can cure: a document a retired
     // release rendered names that release's fingerprinted files, which the current one answers
     // with 404, and the document itself is sent no-cache. So that failure loads the document
-    // afresh, once per tab until a boot succeeds, after posting what the boot met; a second one
-    // is said on the splash like every other failure.
+    // afresh, once per tab until a boot succeeds, without posting what the boot met; a second one
+    // is said on the splash like every other failure, and posted.
     let bootFailed = false;
 
     function isBootFailure(reason) {
@@ -213,6 +235,8 @@
             return false;
         }
 
+        // The boot failure the fresh load answers is handled, not posted; anything else waiting is.
+        flushErrors.recover();
         flushErrors();
         location.reload();
         return true;
