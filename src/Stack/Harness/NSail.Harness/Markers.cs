@@ -9,7 +9,7 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness;
 
 // The harness's own protocol on a PR's thread, in HTML comments people do not see: the gate's verdict
-// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>` and `harness:gate:failed:<sha>:<main>:<set>` are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`; `<review marker>:answered:<sha>` is a builder's words answering findings at an unchanged head).
+// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>`, `harness:gate:failed:<sha>:<main>:<set>`, `harness:gate:lapsed:<sha>`, `harness:gate:whole:<sha>` and the stack beside a green are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`; `<review marker>:answered:<sha>` is a builder's words answering findings at an unchanged head).
 // A marker counts only as a whole HTML comment on its own line, written by the harness's own login or
 // by one of the fleet's (`authors`).
 public sealed class Markers(string review, IReadOnlyCollection<string>? authors = null)
@@ -377,6 +377,18 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     public static string GateLapsed(string sha, string? main = null)
     {
         return $"<!-- harness:gate:lapsed:{sha}{(main is null ? "" : $":{main}")} -->";
+    }
+
+    // Beside a pin's green: its gate ran every browser suite of the fleet (PinSuites). A whole run's red
+    // over a green without it replaces that green; over one with it, it is dropped as any second word is.
+    public static string GateWhole(string sha)
+    {
+        return $"<!-- harness:gate:whole:{sha} -->";
+    }
+
+    public static bool WholeGreenAt(IEnumerable<string> bodies, string sha)
+    {
+        return bodies.Any(b => b.Contains(GateWhole(sha), StringComparison.Ordinal) && b.Contains($"<!-- harness:gate:green:{sha}", StringComparison.Ordinal));
     }
 
     // A head red only where main is red: no round owes it, and it is gated again once main moves.

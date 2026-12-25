@@ -999,7 +999,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     // (RedTriage) before any fix is built. Either wears the area of the QA product of that name, so QA reads the red's product from it; a check
     // no product names wears none. The comment carries the failed tests' names, which the fix's run
     // reads back, and under them what each said (GateJob.Detail), with `dir`, the run's checkout, taken out.
-    internal async Task ReportRed(string product, string sha, string where, string why, string output, string logPath, bool rehearsal = false, string dir = "")
+    internal Task ReportRed(string product, string sha, string where, string why, string output, string logPath, bool rehearsal = false, string dir = "")
+    {
+        return ReportRed(ctx, product, sha, where, why, output, logPath, rehearsal, dir);
+    }
+
+    internal static async Task ReportRed(JobContext ctx, string product, string sha, string where, string why, string output, string logPath, bool rehearsal = false, string dir = "")
     {
         var failed = GateJob.Failures(output);
         var title = HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", product));

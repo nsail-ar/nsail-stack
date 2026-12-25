@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Board;
+using NSail.Harness.Builds;
 using NSail.Harness.Jobs;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
@@ -115,7 +116,7 @@ public static class WorkerPlanner
         // lands one or sends its red on.
         if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate)
         {
-            items.AddRange(Bumps(gate, board, release, notes));
+            items.AddRange(Bumps(gate, board, release, options, notes));
             items.AddRange(MergeBacks(gate, board));
         }
         // A red main's, red suite's or merge-back's story is swept with the p1 ones, whatever its labels,
@@ -390,9 +391,12 @@ public static class WorkerPlanner
     }
 
     // Every open pin PR no job here works, but one red only where main is red: it waits for main to move;
-    // and one outside its window (PinOptions.Lands), unless it carries a failed release's fix.
-    static IEnumerable<WorkItem> Bumps(Worker w, BoardSnapshot board, IReadOnlySet<int> release, List<string> notes)
+    // one outside its window (PinOptions.Lands), unless it carries a failed release's fix; and one with no
+    // verdict at its head on a machine that cannot run every browser suite of the fleet (PinSuites).
+    static IEnumerable<WorkItem> Bumps(Worker w, BoardSnapshot board, IReadOnlySet<int> release, PlannerOptions options, List<string> notes)
     {
+        // A worker's Command gates the default repository by itself and runs no browser suite.
+        var lacks = w.Options.Command is null ? options.PinSuitesLacked : options.PinSuites;
         foreach (var b in board.Bumps)
         {
             if (board.Flight.ReviewPrs.Contains(b.Number) || b.Gate == CiState.Pending && !b.Conflict) continue;
@@ -404,6 +408,11 @@ public static class WorkerPlanner
             if (b.Waits && !(b.Story is { } s && release.Contains(s)))
             {
                 notes.Add($"pin PR #{b.Number} (to {b.Version}) waits for its window");
+                continue;
+            }
+            if (b.Gate is null && !b.Conflict && lacks.Count > 0)
+            {
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits for a machine that runs {PinSuites.Owned(options.PinSuites)}; this one lacks {PinSuites.Lacked(lacks, options.PinSuites.Count)}");
                 continue;
             }
             var why = b.Conflict ? "does not merge with main" : b.Gate switch

@@ -97,13 +97,28 @@ the files it leaves.
     not until the pin does: the dependent is often the adaptation the pin cannot move without, so its
     PR moves the pin. A pin's `Branch` (`stack/v{version}`) is the head of the PR that repository's release
     opens to move the pin (`PinBumps`): the first Verify worker gates it like a story's, with no story
-    behind it, and past its own tests it runs every browser suite whole — each one a Release worker's cut
-    left a record of on that machine, in that worker's environment, the cut's last reds left out, under a
-    suite's build turn and with the minutes those cuts took added to the Verify `Minutes` — whatever the
-    change reaches and whatever `GateSuiteMinutes` says (the repository's builder runs them; a Verify
-    `Command` does not). A record naming a project the tree no longer has is older than the tree: its
-    suite is said gone, not red. With no record on the machine the log says so and no suite runs.
-    Its log ends naming each suite and its result, and any red suite reds the gate.
+    behind it, and past its own tests it runs every browser suite of the fleet whole — the `Suite` of each
+    Release worker of the shared configuration for the default repository, whether this machine enables
+    it or not (`PinSuites`) — each in its worker's environment from the record its cut left on that
+    machine, the cut's last reds left out, under a suite's build turn and with the minutes those cuts took
+    added to the Verify `Minutes`, whatever the change reaches and whatever `GateSuiteMinutes` says (the
+    repository's builder runs them; a Verify `Command` runs none). Only a machine that runs them all plans
+    a pin's first gate: on any other (a suite's worker off in its Local, no record of its cut on the
+    machine, or a Verify `Command`) the pin is not planned and the plan's notes name the suites it lacks, and with no such machine up the pin waits.
+    A gate that would still skip one, its record missing on the machine, never says green: it ends idle
+    with no verdict, its log and outcome naming the suite. One machine runs it at a time: it holds the
+    fleet-wide lock `pin-<pr>` (`HarnessLoop.CutOf`), renewed, released and swept as a cut's is. A record
+    naming a project the tree no longer has is older than the tree: its suite is said gone, not red.
+    Its log ends naming each suite and its result, any red suite reds the gate, and a green names each
+    suite it ran (`Texts:GateSuitesRun`, beside `harness:gate:whole:<sha>`); a run whose tree held none of
+    the suites is a plain green. A whole run's red over a green that ran less at the same head — by its
+    tests, its build or its clock, a saturated machine's included — is never dropped: with the PR open it takes that
+    green back (`harness:gate:lapsed:<sha>:<main>`) and stands, and the pin is judged on it as below; with it merged, its browser tests go to the board as a red suite's do, one red-suite story per
+    product (`Texts:PinRedAfter` says where it went red) quoting what each of its tests said, each test an
+    open story already names left out (that product's red story, or a comment the board's search finds)
+    and a test of no browser suite (its name does not open with a suite project's) left to main's gate, so a
+    red by its clock alone files nothing; with it closed unmerged (a newer pin superseded it), the log alone. A red over a whole
+    green is dropped, as any second word at a head is.
     Its job lands a green one with no read. A red that failed tests waits open: the tests go, once per head,
     to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is
     being built; its builder's base is the newest open pin PR's head), which sorts each one — a test the
@@ -737,7 +752,7 @@ the files it leaves.
   names the open red (`Shop's rehearsal red #5 is open; release-shop.yml dispatched on the last green, 3f2a91c0`).
   A cut on a head a rehearsal found green runs no suite again and ships it. A cut's own red is unchanged.
 - **No state of its own.** A verdict lives on what it judged: the gate, a product's suite, the day's
-  cut, a rehearsal tried and the QA drain are commit statuses on main (`harness/gate`, `harness/suite/{product}`, `harness/cut/{product}`, `harness/rehearsal/{product}`, ...); a cut at work is held by `harness/cut/{product}/held`, renewed while it runs and let go with its verdict (or when it throws), and it lapses when a dead harness stops renewing it (`Markers.ClaimLapse`); what makes a cut one harness's across the fleet is a lock taken before it starts, a ref the code host creates atomically (`refs/locks/{key}-release-{product}`, `HarnessLoop.CutOf`): a planned cut, a red fix's and a hand's all take it, so any machine whose Release workers are on may cut, two never cut one product at once, and under the lock a planned cut reads again whether its round was already tried; a lock whose machine no longer runs that cut, or one its harness has not renewed for three beats, is swept;
+  cut, a rehearsal tried and the QA drain are commit statuses on main (`harness/gate`, `harness/suite/{product}`, `harness/cut/{product}`, `harness/rehearsal/{product}`, ...); a cut at work is held by `harness/cut/{product}/held`, renewed while it runs and let go with its verdict (or when it throws), and it lapses when a dead harness stops renewing it (`Markers.ClaimLapse`); what makes a cut one harness's across the fleet is a lock taken before it starts, a ref the code host creates atomically (`refs/locks/{key}-release-{product}`, `HarnessLoop.CutOf`; a pin's first gate takes `{key}-pin-{pr}` the same way): a planned cut, a red fix's and a hand's all take it, so any machine whose Release workers are on may cut, two never cut one product at once, and under the lock a planned cut reads again whether its round was already tried; a lock whose machine no longer runs that cut, or one its harness has not renewed for three beats, is swept;
   a dead voyage, an analysis without a verdict and a broken job are comments with a marker on the
   story. A gate or review marker on a PR, and a voyage, analysis-died, broke, unlinked or QA-bug marker on a story, counts only as a whole HTML comment on its own line, written
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,

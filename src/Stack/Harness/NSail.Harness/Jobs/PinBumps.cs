@@ -3,13 +3,14 @@
 
 using System.Text.RegularExpressions;
 using NSail.Harness.Board;
+using NSail.Harness.Builds;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Jobs;
 
-// A pin's PR (PinOptions.Branch) once the gate has judged its head, every product's browser suite
-// included (GateJob). Green lands with no read: it moves one line, and nothing of it is a builder's. A red
+// A pin's PR (PinOptions.Branch) once the gate has judged its head, every browser suite of the fleet
+// included (GateJob, PinSuites). Green lands with no read: it moves one line, and nothing of it is a builder's. A red
 // with failed tests waits open (Hold): they go to the one story built on the pin's branch, which sorts
 // each one — a test the release made stale is fixed there, a rule it breaks goes to the pinned
 // repository — and the head is not sent again until it moves. Any other red is closed and goes to the
@@ -97,6 +98,70 @@ public sealed class PinBumps(JobContext ctx)
         await ctx.Board.Comment(story.Value, $"{said}\n\n{ctx.Texts.Signature}");
         await ctx.Repo.Comment(pr.Number, $"{HarnessTexts.Fill(ctx.Texts.BumpHeld, ("sha", sha), ("story", story.Value))}\n\n{ctx.Texts.Signature}\n{Markers.PinHeld(pr.HeadSha, story.Value, DateTimeOffset.UtcNow)}");
         return new JobOutcome($"pin to {reference} red — held open, its tests to #{story}", Failed: true);
+    }
+
+    // A whole run's red over a green that ran less, found once the PR is no longer open. Merged: its failed
+    // browser tests go to the board as a red suite's do (ReleaseJob.ReportRed), one red-suite story per
+    // product, each test an open story already names left out — the product's red story, or one whose
+    // comments say it (the board's search, for the first SearchedTests). A test of no fleet suite is
+    // main's gate's to find after the merge. Each story's red quotes what its own tests said, out of the
+    // run's output; a run its clock cut with no test red files nothing. Closed unmerged (a newer pin
+    // superseded it): the log alone. Idle either way: nothing lands.
+    internal async Task<JobOutcome> RedAfter(PullRequest pr, string sha, IReadOnlySet<string> failed, GateJob.WholeRun run, ILogger log, CancellationToken ct)
+    {
+        var version = run.Version;
+        var at = sha[..Math.Min(8, sha.Length)];
+        if (!pr.Merged)
+        {
+            log.LogWarning("pin PR #{Pr}: red at {Sha} over its green, closed unmerged — said here alone", pr.Number, at);
+            return new JobOutcome($"pin to {version} red at {at} over its green — closed unmerged, said in the log alone", Idle: true);
+        }
+        var suites = PinSuites.Fleet(ctx.Options);
+        var filed = new List<string>();
+        var browser = 0;
+        var searched = 0;
+        foreach (var group in SuiteRecords.Reds(failed).GroupBy(t => ProductOf(t, suites)))
+        {
+            if (group.Key is not { } product)
+            {
+                log.LogInformation("pin PR #{Pr}: {Tests} red at {Sha}, of no browser suite — main's gate judges them", pr.Number, string.Join(", ", group), at);
+                continue;
+            }
+            browser += group.Count();
+            var named = await Named(product, ct);
+            var fresh = new List<string>();
+            foreach (var test in group.Where(t => !named.Contains(t)))
+            {
+                if (searched++ < SearchedTests && (await ctx.Board.OpenSaying(test, ct)).Count > 0) continue;
+                fresh.Add(test);
+            }
+            if (fresh.Count == 0) continue;
+            var where = HarnessTexts.Fill(ctx.Texts.PinRedAfter, ("pr", pr.Number), ("version", version));
+            await ReleaseJob.ReportRed(ctx, product, sha, where, "red", GateJob.Only(run.Output, fresh.ToHashSet(StringComparer.Ordinal)), run.LogPath, dir: run.Dir);
+            filed.Add($"{product} ({fresh.Count})");
+        }
+        var said = filed.Count > 0 ? $"reds filed: {string.Join(", ", filed)}" : browser > 0 ? "every red test already named" : failed.Count == 0 ? "its clock ran out with no test red" : "no red test of a browser suite";
+        log.LogWarning("pin PR #{Pr}: red at {Sha} after it landed — {Said}", pr.Number, at, said);
+        return new JobOutcome($"pin to {version} red at {at} after it landed — {said}", Idle: true);
+    }
+
+    // How many of a run's red tests the board's search is asked about: its budget is every job's.
+    const int SearchedTests = 10;
+
+    // The product whose fleet suite a test is of: the suite project's name opens the test's. A product's
+    // other tests (NSail.<Product>.Domain.Tests…) are of no browser suite.
+    internal static string? ProductOf(string test, IReadOnlyList<FleetSuite> suites)
+    {
+        return suites.FirstOrDefault(s => test.StartsWith(s.Project + ".", StringComparison.Ordinal))?.Product;
+    }
+
+    // Every test the product's open red-suite story names, in its body or any red said on it.
+    async Task<IReadOnlySet<string>> Named(string product, CancellationToken ct)
+    {
+        if (await ctx.Board.FindOpen(HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", product)), [], ct: ct) is not { } n) return new HashSet<string>();
+        var named = ReleaseJob.FailedIn((await ctx.Board.Story(n, ct)).Body).ToHashSet(StringComparer.Ordinal);
+        foreach (var c in (await ctx.Board.Comments(n, ct)).Where(c => c.Body.Contains(ReleaseJob.FailedMarker, StringComparison.Ordinal))) named.UnionWith(ReleaseJob.FailedIn(c.Body));
+        return named;
     }
 
     // The failed tests the red verdict at the head packed (Markers.GateFailed); none for a build's red.

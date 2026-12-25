@@ -39,6 +39,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     int Minutes => (int)Math.Ceiling((_clock ?? Timeout(Step)).TotalMinutes);
 
+    // A pin's gate that ran every browser suite of the fleet: its pin's version, the main it merged, its log,
+    // the suites it ran, which its green names, and once judged, the run's output and checkout, which a red
+    // filed after the pin landed quotes.
+    internal sealed record WholeRun(string Version, string Main, string LogPath, IReadOnlyList<string> Ran, string Output = "", string Dir = "");
+
     public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
     {
         var prNumber = Item.Pr!.Value;
@@ -75,7 +80,15 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             return new JobOutcome($"{said.ToString().ToLowerInvariant()} at {sha[..8]} already — no gate", Idle: true);
         }
 
-        var outcome = await Judged(prNumber, sha, OntoOf(pr), bump is not null, slot, logPath, log, ct);
+        // A pin's gate never says green with a browser suite of the fleet skipped: it is not run at all.
+        if (bump is { } owed && PinSuites.Skipped(ctx.Options, Repo.Name, Step.Command is not null) is { Count: > 0 } skipped)
+        {
+            var names = string.Join(", ", skipped.Select(s => s.Project));
+            log.LogWarning("PR #{Pr}: pin to {Version} not gated at {Sha} — it would skip {Suites}", prNumber, owed.Version, sha[..8], names);
+            await File.AppendAllTextAsync(logPath, $"== pin to {owed.Version} not gated at {sha[..8]}: it would skip {names}\n", ct);
+            return new JobOutcome($"pin to {owed.Version} not gated — it would skip {names}", Idle: true);
+        }
+        var outcome = await Judged(prNumber, sha, OntoOf(pr), bump, slot, logPath, log, ct);
         if (bump is { } gated && !outcome.Idle && await Bodies(prNumber, ct) is var now && Markers.VerdictAt(now, sha) is { } verdict)
         {
             return await pins.Land(pr, gated, verdict, now, log, ct);
@@ -94,11 +107,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return pr.Base.Length == 0 || pr.Base == Repo.DefaultBranch ? Repo.DefaultBranch : pr.Base;
     }
 
-    async Task<JobOutcome> Judged(int prNumber, string sha, string onto, bool pin, int slot, string logPath, ILogger log, CancellationToken ct)
+    async Task<JobOutcome> Judged(int prNumber, string sha, string onto, (PinOptions Pin, string Repository, string Version)? bump, int slot, string logPath, ILogger log, CancellationToken ct)
     {
         try
         {
-            return await Gate(prNumber, sha, onto, pin, slot, logPath, log, ct);
+            return await Gate(prNumber, sha, onto, bump, slot, logPath, log, ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested && IsOwnRed(e))
         {
@@ -143,10 +156,10 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // A pin's PR (pin) runs every browser suite whole besides (GateSuites.Whole): under a suite's build
     // turn, as its cut does, and with the minutes its cuts took for them added to its clock. A worker's
     // Command gates the default repository by itself and runs none of them.
-    async Task<JobOutcome> Gate(int prNumber, string sha, string onto, bool pin, int slot, string logPath, ILogger log, CancellationToken ct)
+    async Task<JobOutcome> Gate(int prNumber, string sha, string onto, (PinOptions Pin, string Repository, string Version)? bump, int slot, string logPath, ILogger log, CancellationToken ct)
     {
         var command = Step.Command is { } own && ctx.Repos.IsDefault(Repo.Name) ? own : null;
-        pin &= command is null;
+        var pin = bump is not null && command is null;
         // Straight to the PR's head: in the slot its builder built it in, only what main brought is new.
         var dir = await Workspace.Prepare(slot, sha);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
@@ -171,6 +184,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         var clock = Timeout(Step) + suites;
         _clock = clock;
         ShellResult result;
+        WholeRun? whole = null;
         try
         {
             // The log moves as the turn comes: its silence while in line is not the build's (JobActivity).
@@ -181,21 +195,33 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             env["TEST_OUTPUT"] = Path.Combine(env["GATE_WORK"], "test-output.txt");
             Directory.CreateDirectory(env["GATE_WORK"]);
             // A worker's Command is the default repository's gate; a gated one's is its own Build.
-            result = command is not null
-                ? await ctx.Run(command, [onStack ?? main], dir, env, Timeout(Step), w, ct, keep: Keeper(IsKeptLine), runsCode: true)
-                : await Builder!.Gate(dir, onStack ?? main, env, clock, w, ct, ctx.Options.RunCodeAs, await Suites(env, clock, pin, ct));
+            if (command is not null)
+            {
+                result = await ctx.Run(command, [onStack ?? main], dir, env, Timeout(Step), w, ct, keep: Keeper(IsKeptLine), runsCode: true);
+            }
+            else
+            {
+                var extra = await Suites(env, clock, pin, ct);
+                // The suites a green names: those the tree has, which the builder runs.
+                if (pin && extra is not null)
+                {
+                    whole = new WholeRun(bump!.Value.Version, main, logPath, [.. extra.Browser.Select(b => b.Record.Suite!).Where(s => File.Exists(Path.Combine(dir, s))).Select(s => Path.GetFileNameWithoutExtension(s))]);
+                }
+                result = await Builder!.Gate(dir, onStack ?? main, env, clock, w, ct, ctx.Options.RunCodeAs, extra);
+            }
         }
         finally
         {
             ctx.Leases.Release(lease.Id);
         }
-        return await Judge(prNumber, sha, main, dir, result, log, ct, Markers.GateStack(sha, tree, stacked));
+        return await Judge(prNumber, sha, main, dir, result, log, ct, Markers.GateStack(sha, tree, stacked), whole);
     }
 
     // What the release workers' last whole runs left for this repository (SuiteRecord): the integration
     // suite's, and each browser suite's with the environment its worker runs it in — the gate's own,
     // the worker's variables over it. A record whose worker is gone or off is not read. None when the
-    // repository's Build asks the gate for neither and the PR is no pin's: a pin's reads every browser suite's.
+    // repository's Build asks the gate for neither and the PR is no pin's: a pin's reads every browser suite's,
+    // and comes here only with one for each suite of the fleet (PinSuites.Skipped).
     async Task<GateSuites?> Suites(IDictionary<string, string> env, TimeSpan clock, bool pin, CancellationToken ct)
     {
         if (ctx.Repos.OptionsOf(Repo).Build is not { } build || (!pin && !build.GateIntegration && build.GateSuiteMinutes <= 0)) return null;
@@ -272,11 +298,14 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     // What a run says of the head. A clock run out on a machine the kernel reports saturated is the
     // machine's, once per head: said as infrastructure (no verdict, no status) and gated again after
-    // the backoff. Any other run out of time with nothing red is red by time alone (OutOfTime).
-    internal async Task<JobOutcome> Judge(int prNumber, string sha, string main, string dir, ShellResult result, ILogger log, CancellationToken ct, string? stack = null)
+    // the backoff — but a whole run's over a green that ran less, which would let that green land. Any
+    // other run out of time with nothing red is red by time alone (OutOfTime). A run that ran no browser
+    // suite is no whole run, whatever the gate asked of it.
+    internal async Task<JobOutcome> Judge(int prNumber, string sha, string main, string dir, ShellResult result, ILogger log, CancellationToken ct, string? stack = null, WholeRun? whole = null)
     {
+        if (whole is { Ran.Count: 0 }) whole = null;
         if (result.TimedOut && ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading
-            && await Bodies(prNumber, ct) is var bodies && !Markers.SaturatedAt(bodies, sha))
+            && await Bodies(prNumber, ct) is var bodies && !Markers.SaturatedAt(bodies, sha) && !(whole is not null && Thin(bodies, sha)))
         {
             if (Dropped(bodies, prNumber, sha, "a run out of time", log) is { } dropped) return dropped;
             var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Minutes), ("reading", reading));
@@ -285,10 +314,13 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         if (result.ExitCode == 0)
         {
-            return await Verdict(prNumber, sha, green: true, ctx.Texts.GateGreen, null, "green", new JobOutcome("green"), log, ct, main, marker: stack);
+            // A pin's green names each browser suite it ran, and says it ran them all.
+            var text = whole is null ? ctx.Texts.GateGreen : $"{ctx.Texts.GateGreen} {HarnessTexts.Fill(ctx.Texts.GateSuitesRun, ("suites", string.Join(", ", whole.Ran)))}";
+            var marker = whole is null ? stack : stack is null ? Markers.GateWhole(sha) : $"{stack}\n{Markers.GateWhole(sha)}";
+            return await Verdict(prNumber, sha, green: true, text, null, "green", new JobOutcome("green"), log, ct, main, marker: marker);
         }
         var failures = FailureSet(result.Output, dir);
-        if (result.TimedOut && failures.Count == 0) return await OutOfTime(prNumber, sha, result.Output, log, ct);
+        if (result.TimedOut && failures.Count == 0) return await OutOfTime(prNumber, sha, result.Output, log, ct, whole is null ? null : whole with { Output = result.Output, Dir = dir });
         // A red that is all main's own is not the PR's round: it waits for main to move. The red-main
         // story's own PR is the one that moves it: main's red is its work, whatever part of it the PR
         // already carries, so its red is its round.
@@ -298,17 +330,17 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         var why = ctx.Texts.GateRedTests;
         return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateRed, ("why", why)), Failures(result.Output),
-            "red", new JobOutcome($"red — {why}", Failed: true), log, ct, marker: Markers.GateFailed(sha, main, failures), failed: failures, said: DetailOf(ctx.Texts, result.Output, dir));
+            "red", new JobOutcome($"red — {why}", Failed: true), log, ct, marker: Markers.GateFailed(sha, main, failures), failed: failures, said: DetailOf(ctx.Texts, result.Output, dir), whole: whole is null ? null : whole with { Output = result.Output, Dir = dir });
     }
 
     // Red by time alone: the clock ran out with nothing red. The verdict says what was green and fires
     // OutOfTime (the type's default stalls the story for the analyst) instead of a round: no builder can
     // fix a clock. The story is told with the wake its analyst's verbs are counted by (Verbs).
-    async Task<JobOutcome> OutOfTime(int prNumber, string sha, string output, ILogger log, CancellationToken ct)
+    async Task<JobOutcome> OutOfTime(int prNumber, string sha, string output, ILogger log, CancellationToken ct, WholeRun? whole = null)
     {
         var late = HarnessTexts.Fill(ctx.Texts.GateTimedOut, ("minutes", Minutes));
         var text = HarnessTexts.Fill(ctx.Texts.GateOutOfTime, ("late", late), ("green", GreenOf(output, ctx.Texts)));
-        var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true), log, ct);
+        var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true), log, ct, whole: whole);
         if (outcome.Event == OutOfTimeEvent && Item.Story is { } story)
         {
             await ctx.Board.Comment(story, $"{HarnessTexts.Fill(ctx.Texts.GateOutOfTimeWakes, ("pr", prNumber), ("head", sha[..8]))} {ctx.Texts.Signature}\n{Markers.Wake(OutOfTimeCause)}");
@@ -340,13 +372,32 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return new JobOutcome($"{word} dropped — {said.ToString().ToLowerInvariant()} at {sha[..8]} already", Idle: true);
     }
 
-    // The verdict, unless the head already carries one: then the run's outcome is the drop. The verdict of
+    // A green at the head that no whole run gave (Markers.WholeGreenAt).
+    static bool Thin(IEnumerable<string> bodies, string sha)
+    {
+        return Markers.VerdictAt(bodies, sha) == CiState.Green && !Markers.WholeGreenAt(bodies, sha);
+    }
+
+    // The verdict, unless the head already carries one: then the run's outcome is the drop — but for a whole
+    // run's red, by its tests or its clock, over a green that ran less (Thin): on an open PR it takes that
+    // green back and stands, a merged one's reds go to the board (PinBumps.RedAfter). The verdict of
     // the gate a round's words bought (DevJob.Rerun) is said on the story too: a green names the tests red at
     // the first gate, a red stalls the story with both reds named, and no round is planned on it.
-    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? marker = null, IReadOnlySet<string>? failed = null, string said = "")
+    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? marker = null, IReadOnlySet<string>? failed = null, string said = "", WholeRun? whole = null)
     {
         var bodies = await Bodies(pr, ct);
-        if (Dropped(bodies, pr, sha, word, log) is { } dropped) return dropped;
+        string? lapse = null;
+        if (whole is not null && !green && Thin(bodies, sha))
+        {
+            var now = await Repo.Pr(pr, ct);
+            if (!now.Open) return await new PinBumps(ctx).RedAfter(now, sha, failed ?? new HashSet<string>(), whole, log, ct);
+            log.LogWarning("PR #{Pr}: the pin's whole run at {Sha} is red over a green that ran less — the red stands", pr, sha[..8]);
+            lapse = Markers.GateLapsed(sha, whole.Main);
+        }
+        else if (Dropped(bodies, pr, sha, word, log) is { } dropped)
+        {
+            return dropped;
+        }
         var first = Item.Story is not null && Markers.RerunDue(bodies, sha) ? Markers.FailedAt(bodies, sha)?.Failed : null;
         var rerun = first is null ? null : green
             ? HarnessTexts.Fill(ctx.Texts.RerunGreen, ("pr", pr), ("head", sha[..8]), ("tests", Named(first)))
@@ -355,7 +406,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         var body = HarnessTexts.Fill(ctx.Texts.GateVerdict, ("word", green ? "green" : "red"), ("sha", sha[..8]), ("text", text))
             + (detail is null ? "" : $"\n\n```\n{detail}\n```")
             + said
-            + $"\n\n{ctx.Texts.Signature}\n{Markers.Gate(green, sha, main)}"
+            + $"\n\n{ctx.Texts.Signature}" + (lapse is null ? "" : $"\n{lapse}") + $"\n{Markers.Gate(green, sha, main)}"
             + (marker is null ? "" : $"\n{marker}");
         await Repo.Comment(pr, body);
         try

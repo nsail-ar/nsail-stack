@@ -740,10 +740,13 @@ public sealed class HarnessLoop(
     const string MainSlot = "main";
     const string MainSlot2 = "main-2";
 
-    // The fleet-wide lock a product's cut runs under, whoever planned or sent it.
+    // The fleet-wide lock a product's cut runs under, whoever planned or sent it; and a pin's first
+    // gate's, which runs every browser suite (WorkItem.Suites): two machines that read its head as
+    // ungated do not both run it.
     internal static string? CutOf(WorkItem item)
     {
         return item.Kind == WorkKind.Release && item.Product is { } product ? $"release-{product}"
+            : item is { Kind: WorkKind.Gate, Story: null, Suites: true, Pr: { } pin } ? $"pin-{pin}"
             : IsScheduled(item.Kind) && item.Worker is { } worker ? $"{item.Kind.ToString().ToLowerInvariant()}-{worker}" : null;
     }
 
@@ -1693,6 +1696,8 @@ public sealed class HarnessLoop(
             MergeBackRedTitle = o.Texts.MergeBackRedTitle,
             ReleaseProducts = o.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null && w.Repository is null)
                 .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            PinSuites = [.. Builds.PinSuites.Fleet(o).Select(s => s.Product)],
+            PinSuitesLacked = [.. Builds.PinSuites.Skipped(o, null, command: false).Select(s => s.Product)],
         };
     }
 
@@ -1762,8 +1767,9 @@ public sealed class HarnessLoop(
                 return null;
             }
 
-            // A product's cut is one harness's at a time, a hand's or a plan's: the lock is a ref, which
-            // the code host creates atomically, so two machines that both read the cut as due do not both run it.
+            // A product's cut, and a pin's first gate, is one harness's at a time, a hand's or a plan's: the
+            // lock is a ref, which the code host creates atomically, so two machines that both read it as
+            // due do not both run it.
             if (CutOf(item) is { } cut)
             {
                 _cutting[cut] = id;
@@ -1779,7 +1785,7 @@ public sealed class HarnessLoop(
                 if (!mine)
                 {
                     _cutting.TryRemove(new KeyValuePair<string, string>(cut, id));
-                    log.LogInformation("{Item}: another harness holds this cut — skipped", item);
+                    log.LogInformation("{Item}: another harness holds {Lock} — skipped", item, cut);
                     if (held) await Quietly(() => locks.Release(story!.Value, holder!, CancellationToken.None), "lock release");
                     workspace.Give(slot);
                     return null;
