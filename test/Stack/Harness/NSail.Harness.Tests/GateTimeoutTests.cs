@@ -80,6 +80,35 @@ public class GateTimeoutTests
         await Assert.ThrowsAsync<GateJob.MachineSaturated>(() => Judge(job));
     }
 
+    // A selected run out of its clock on a saturated machine is the machine's too, once per head: it
+    // takes back the green it was owed by, so the head is gated again; the second is red by time.
+    [Fact]
+    public async Task ASelectedRunOutOfTimeUnderPressureTakesItsGreenBackOnceAsTheMachines()
+    {
+        var (job, repo) = Gate(Saturated);
+        await repo.Comment(Pr, $"{Markers.Gate(true, Sha, Main)}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}");
+
+        await Assert.ThrowsAsync<GateJob.MachineSaturated>(() => Selected(job));
+
+        var bodies = repo.Said.Select(s => s.Body).ToList();
+        Assert.Contains("broke at `3be6af53`", bodies[^1]);
+        Assert.Null(Markers.GateAt(bodies, Sha));
+        Assert.Null(Markers.SelectedAt(bodies, Sha));
+        Assert.Empty(repo.Statuses);
+
+        await repo.Comment(Pr, $"{Markers.Gate(true, Sha, Main)}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}");
+        var outcome = await Selected(job);
+
+        Assert.True(outcome.Failed);
+        Assert.Equal(GateJob.OutOfTimeEvent, outcome.Event);
+        Assert.Equal(CiState.Red, Markers.GateAt(repo.Said.Select(s => s.Body), Sha));
+    }
+
+    static Task<JobOutcome> Selected(GateJob job)
+    {
+        return job.SelectedVerdict(Pr, Sha, Main, Path.GetTempPath(), TimedOut, "Selected run.", NullLogger.Instance, CancellationToken.None);
+    }
+
     static Task<JobOutcome> Judge(GateJob job)
     {
         return job.Judge(Pr, Sha, Main, Path.GetTempPath(), TimedOut, NullLogger.Instance, CancellationToken.None);

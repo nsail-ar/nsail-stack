@@ -358,9 +358,18 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     // The selected run's own word, after the green it was owed by: green says what it covered; red takes
     // the green back and is the head's red, its round's work order, unless it is all main's own, which
-    // waits for main to move as a gate's red does; one out of its clock with nothing red is red by time.
+    // waits for main to move as a gate's red does; one out of its clock with nothing red is red by time,
+    // but on a saturated machine it is the machine's once per head, as Judge's is: the green it was owed
+    // by is taken back with the broke comment, so the head is gated again after the backoff.
     internal async Task<JobOutcome> SelectedVerdict(int prNumber, string sha, string main, string dir, ShellResult result, string covered, ILogger log, CancellationToken ct)
     {
+        if (result.TimedOut && ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading
+            && await Bodies(prNumber, ct) is var bodies && !Markers.SaturatedAt(bodies, sha) && Markers.SelectedAt(bodies, sha) is { State: CiState.Pending })
+        {
+            var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Minutes), ("reading", reading));
+            await Broke(prNumber, sha, error, log, $"{Markers.GateLapsed(sha, main)}\n{Markers.GateSaturated(sha)}");
+            throw new MachineSaturated(error, reading);
+        }
         if (result.ExitCode == 0)
         {
             var body = HarnessTexts.Fill(ctx.Texts.GateSelectedVerdict, ("word", "green"), ("sha", sha[..8]), ("text", covered))
@@ -393,7 +402,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         else
         {
-            said.Add(texts.GateSelectedNone);
+            said.Add(texts.GateSelectedNoneRan);
         }
         if (run.Left.Count > 0)
         {
