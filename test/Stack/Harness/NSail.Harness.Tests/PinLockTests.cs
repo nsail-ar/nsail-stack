@@ -86,14 +86,13 @@ public sealed class PinLockTests : IDisposable
             Machine = machine,
             WorkRoot = Path.Combine(root, "work"),
             Repositories = [new RepositoryOptions { Name = "acme/app" }],
-            Workers = { ["verify-pr"] = new WorkerOptions { Type = "Verify", Minutes = 45 } },
         };
         var workspace = new Workspace(Path.Combine(root, "ws"), "https://example.com/acme/app.git", null, 1, "Gru", "gru@example.com");
         var board = new MemoryBoard();
         var jobs = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         var log = new DevJobRunTests.Lines();
         var loop = new HarnessLoop(null!, board, _locks, workspace,
-            new JobHistory(Path.Combine(root, "history")), new JobStats(null), jobs, new BuildLeases(1), null!, Options.Create(options), new Lifetime(), _metrics,
+            new JobHistory(Path.Combine(root, "history")), new JobStats(null), jobs, new BuildLeases(1), null!, Options.Create(options), new FakeGitHub.Lifetime(), _metrics,
             new WatchState(null), new HarnessState(Path.Combine(root, "state")), new Logger<HarnessLoop>(log));
         _loops.Add(loop);
         return (loop, log);
