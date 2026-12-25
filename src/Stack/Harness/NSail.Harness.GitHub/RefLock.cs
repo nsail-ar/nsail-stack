@@ -11,9 +11,11 @@ namespace NSail.Harness.GitHub;
 
 // One story, one job at a time, across every harness: `refs/locks/{key}-{n}` is created through the
 // API, and GitHub creates a ref atomically — the second creator gets 422 and stands down. The ref
-// points at an annotated tag whose message is the holder. A renewal or a release writes only while the
-// ref still points at the tag it read (`updateRefs` with its `beforeOid`): a lock another harness swept
-// and took in between is left as that harness wrote it.
+// points at an annotated tag whose message is the holder; a commit's message is read the same way. A
+// renewal or a release reads the ref again right before its write, and a lock another harness swept and
+// took since the first read is left as that harness wrote it. The write itself is REST's, unconditional:
+// `updateRefs`, which takes a beforeOid, moves and deletes only a ref that points at a commit («Invalid
+// object type tag, expected commit»).
 public sealed class RefLock(GitHubClient gh, string repo, string key, string defaultBranch) : IStoryLock
 {
     string Name(int story)
@@ -72,7 +74,9 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
         {
             if (await Read(story, ct) is not { } read || !read.Holder.Is(owner)) return false;
             var tag = await TagOf(story, owner, ct);
-            return await Move(story, read.Tag, tag ?? "", ct);
+            if (await TagAt(story, ct) != read.Tag) return false;
+            await gh.Send(HttpMethod.Patch, $"repos/{repo}/git/refs/{Name(story)}", new { sha = tag, force = true }, ct);
+            return true;
         }
         catch (GitHubException e) when (e.HttpStatus is HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity)
         {
@@ -102,38 +106,6 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
         catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
         {
             return null;
-        }
-    }
-
-    const string Gone = "0000000000000000000000000000000000000000";
-
-    const string UpdateRefs = """
-        mutation UpdateRefs($r: ID!, $u: [RefUpdate!]!) { updateRefs(input: {repositoryId: $r, refUpdates: $u}) { clientMutationId } }
-        """;
-
-    // `updateRefs` is in GitHub's "Update refs" schema preview: without its media type the mutation is not
-    // in the schema the query is checked against.
-    const string UpdateRefsPreview = "application/vnd.github.update-refs-preview+json";
-
-    string? _repositoryId;
-
-    // The ref moved from `before` to `after` (deleted when `after` is Gone), only while it still points at
-    // `before`. False when it no longer did: GitHub refuses the update with a GraphQL error, and the ref
-    // read again shows it moved. Any other refusal leaves the ref where it was read and is thrown as the
-    // provider's failure (Unavailable): a renewal keeps its job and a sweep leaves the lock for the next
-    // pass, as on a 5xx, rather than a live job lost or a pass failed.
-    async Task<bool> Move(string story, string before, string after, CancellationToken ct)
-    {
-        _repositoryId ??= (await gh.Get($"repos/{repo}", ct)).GetProperty("node_id").GetString();
-        try
-        {
-            await gh.GraphQl(UpdateRefs, new { r = _repositoryId, u = new[] { new { name = $"refs/{Name(story)}", beforeOid = before, afterOid = after, force = true } } }, ct, UpdateRefsPreview);
-            return true;
-        }
-        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.OK && !e.Unavailable && e.RetryAfter is null)
-        {
-            if (await TagAt(story, ct) != before) return false;
-            throw new GitHubException(e.HttpStatus, e.Message, e.RateLimitRemaining) { Unavailable = true, Answered = e.Answered };
         }
     }
 
@@ -178,7 +150,9 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
         try
         {
             if (await Read(story, ct) is not { } read || !read.Holder.Is(owner)) return false;
-            return await Move(story, read.Tag, Gone, ct);
+            if (await TagAt(story, ct) != read.Tag) return false;
+            await gh.Send(HttpMethod.Delete, $"repos/{repo}/git/refs/{Name(story)}", ct: ct);
+            return true;
         }
         catch (GitHubException e) when (e.HttpStatus is HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity)
         {
@@ -215,9 +189,10 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
     async Task<LockHolder> HolderAt(JsonElement obj, CancellationToken ct)
     {
         var sha = obj.GetProperty("sha").GetString() ?? "";
-        if (obj.GetProperty("type").GetString() != "tag") return Unknown;
+        var type = obj.GetProperty("type").GetString();
+        if (type is not ("tag" or "commit")) return Unknown;
         if (HolderByTag.TryGetValue(sha, out var known)) return known;
-        var tag = await gh.Get($"repos/{repo}/git/tags/{sha}", ct);
+        var tag = await gh.Get($"repos/{repo}/git/{type}s/{sha}", ct);
         return HolderByTag[sha] = Parse(tag.GetProperty("message").GetString());
     }
 
