@@ -41,7 +41,8 @@ public sealed class BuildOptions
     // The parts of the repository (folder patterns, as "src/Kits/*"; a part is named by the folder
     // the pattern matches): the gate's integration projects and browser classes run for the parts a
     // change touches — a test project of a touched part's name, a class that opened a page of one —
-    // rather than for everything that builds on them. Empty: for every project the change affects.
+    // rather than for everything that builds on them; a project in no part (an app's tests, which
+    // compose what they reference) whenever the change affects it. Empty: for every project the change affects.
     public List<string> Parts { get; set; } = [];
 
     // The one budget, in minutes, of a PR's selected run: the affected integration projects and the

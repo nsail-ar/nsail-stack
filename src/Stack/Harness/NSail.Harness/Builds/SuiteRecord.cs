@@ -42,9 +42,9 @@ public sealed record SuiteClass
 // A suite a gate runs part of: its record and the environment its release worker runs it in.
 public sealed record GateSuite(SuiteRecord Record, IDictionary<string, string> Env);
 
-// The suites a gate runs past its own tests (BuildOptions.GateIntegration, GateSuiteMinutes): the
-// integration suite's record, for its reds, and the browser suites. Whole: a pin's gate, which runs
-// every browser suite whole, whatever the change reaches and whatever GateSuiteMinutes says.
+// The suites a gate runs past its own tests (BuildOptions.GateIntegration, GateMinutes): the
+// integration suite's record, for its reds and times, and the browser suites. Whole: a pin's gate, which runs
+// every browser suite whole, whatever the change reaches and whatever GateMinutes says.
 public sealed record GateSuites(SuiteRecord? Integration, IReadOnlyList<GateSuite> Browser, bool Whole = false)
 {
     // What the gate's selected run covered, as the builder fills it.
