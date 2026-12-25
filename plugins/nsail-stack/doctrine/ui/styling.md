@@ -307,6 +307,11 @@ screen may spend is `Main`'s, one per screen. The vendor has no soft-accent vari
 a page still names only an `As`. A command and a link at that intention must look identical,
 which is why both write the same class rather than each deciding.
 
+**The one exception is the sign-in providers' block** (`.ns-sign-in-providers`): the ways in beside
+the sign-in button are `Default` links redrawn outlined — transparent, a 1px input-line border,
+no shadow — so they read as alternatives to the filled act above them rather than a rank of
+their own. No other container does this, and a page still names only `As="Default"`.
+
 **A REFUSED act is not a rank, and nothing about it is the accent.** Built from the accent's own
 disabled tone under the vendor's fill, it read as `Important` — and louder than the live
 `Default` beside it. Both halves are the scheme's instead, and neither can reach a pick: the ink
@@ -518,8 +523,8 @@ the same way, on `ns-button-label`, the span every boxed `NsButton`, `NsSubmit`,
 `NsClose` face draws its word in. `NsLink`'s bare-anchor `Inline` face has no box and no span: it
 is a link in a line of text and wraps with it. The vendor's `.mud-button-label` keeps its
 `inline-flex` and only gives up its min-content floor, and the root is held to its container's width. A face that styles
-its own label (the contact channel, the sign-in tiles, the disclosure) does it scoped under its
-container, on top of that rule, so its case and size hold and a word too long for it is cut like
+its own label (the contact channel, the sign-in providers, the disclosure) does it scoped under its
+container, on top of that rule, so its case holds and a word too long for it is cut like
 any other — the disclosure's sentence included. Two faces are handed back. A pressable column
 heading (`NsTh`'s `ns-th-order`) reads as the plain heading beside it, so it wraps and buys no
 width ([hosts.md](hosts.md)). A worded act in a grid's action cell reads whole and the column

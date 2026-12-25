@@ -51,7 +51,7 @@ like is the intention's business:
   rectangle: the vendor's button carries a 64px floor and side padding for a label that is not
   coming. The geometry is [styling.md](styling.md)'s.
 - **`Important` and `Default` are one shape and one shadow; only the fill differs** —
-  accent-soft against grey. **A filled button is never flat.**
+  accent-soft against grey. **A filled button is never flat.** (The sign-in providers' block is the one container that redraws `Default` outlined — [styling.md](styling.md).)
 - **`Disabled` is a STATE and it belongs to no intention**: every rank wears the same refusal —
   the scheme's neutral ink, the inert fill under the filled faces, no lift — and **nothing
   about it is the accent** ([styling.md](styling.md)). A page never asks for it by `As`; it

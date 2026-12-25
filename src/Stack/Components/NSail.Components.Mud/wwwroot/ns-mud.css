@@ -2571,29 +2571,39 @@ div.mud-input-slot.mud-input-root::placeholder {
     }
 }
 
-/* A sign-in page's contributed provider buttons (whatever each sign-in provider adds)
-   render as square icon tiles rather than stacked full-width rows. Each vendor still renders
-   one ordinary NsLink As="NsAs.Default" (icon + label) — nothing per vendor changes beyond
-   which string its Label carries (the bare provider name) — this class is what turns that
-   chromed button into a tile: mud-button-label's own display/align/justify already read
-   "inherit" from the button root (MudBlazor.css), so pointing the root's flex-direction at
-   column is enough to stack the icon above the label without a second component.
-   .ns-button-label is NsResponsive's own hook for the label span (Breakpoint="Always" on every
-   vendor's NsLink keeps it always rendered, never collapsed to the icon alone), which is what
-   the caption's own smaller size below is scoped to. */
-.ns-sign-in-providers .mud-button-root {
-    flex-direction: column;
-    gap: 4px;
-    width: 4.5rem;
-    height: 4.5rem;
-    min-width: 4.5rem;
-    padding: 8px 4px;
-    border-radius: 12px;
+/* A sign-in page's contributed provider buttons (whatever each sign-in provider adds) are laid
+   out two to a row at equal widths; one alone, or an odd last, takes its whole row. Each vendor
+   renders one ordinary NsLink As="NsAs.Default" (icon + label): this class lays them out and
+   redraws the filled face as an outlined, flat, full-width button, icon beside name. A provider
+   may also draw a refusal text beside its link: whatever is not a button takes a whole row, and
+   only buttons are counted for the pairing. display and gap are !important because the
+   container is an NsStack, whose d-flex and gap-N the vendor writes with !important. */
+.ns-sign-in-providers {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px !important;
+    width: 100%;
+}
+
+.ns-sign-in-providers > :not(.mud-button-root) {
+    grid-column: 1 / -1;
+}
+
+.ns-sign-in-providers > .mud-button-root:nth-last-child(1 of .mud-button-root):nth-child(odd of .mud-button-root) {
+    grid-column: 1 / -1;
+}
+
+.ns-sign-in-providers .mud-button-root.mud-button-filled {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 12px;
+    background-color: transparent;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    box-shadow: none;
 }
 
 .ns-sign-in-providers .mud-button-label {
-    flex-direction: inherit;
-    gap: 4px;
+    gap: 8px;
 }
 
 .ns-sign-in-providers .mud-button-icon-start {
@@ -2601,9 +2611,6 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 .ns-sign-in-providers .ns-button-label {
-    font-size: 0.6875rem;
-    line-height: 1.1;
-    white-space: nowrap;
     text-transform: none;
 }
 
