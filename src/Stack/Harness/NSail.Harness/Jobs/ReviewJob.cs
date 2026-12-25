@@ -53,7 +53,15 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             && ctx.Markers.ReviewAt(ctx.Markers.Bodies(await Repo.Thread(prNumber, ct), await Repo.Login(ct)), sha) == "approved"
             && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
-            if (await Selecting(prNumber, sha, ct) is { } running) return new JobOutcome($"approved — {running}", Idle: true);
+            if (await Selecting(prNumber, sha, ct) is { } running)
+            {
+                if (running.Story is { } lost)
+                {
+                    await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(running.Status, ("pr", prNumber)), ct);
+                    await board.Comment(approved, JobContext.Signed(HarnessTexts.Fill(lost, ("pr", prNumber)), Seat));
+                }
+                return new JobOutcome($"approved — {running.Why}", Idle: true);
+            }
             if (await Behind(prNumber, approved, ct) is { } ahead) return new JobOutcome($"approved — waits for #{ahead}, ahead in the merge queue", Idle: true);
             if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"approved — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
             return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct, pr.Base)).Outcome(null);

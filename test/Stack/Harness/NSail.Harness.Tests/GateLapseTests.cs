@@ -167,6 +167,29 @@ public sealed class GateLapseTests : IDisposable
         Assert.Equal(lapses, repo.Said.Any(s => s.Body.Contains(Markers.GateLapsed(sha, gated), StringComparison.Ordinal)));
     }
 
+    // A head read clean before its selected run's clock ran out finds the lost run on its own path: the
+    // green is taken back, and the review status and the story say it is gated again, as a read would.
+    [Fact]
+    public async Task AnApprovedHeadWhoseSelectedRunWasLostSaysItIsGatedAgain()
+    {
+        var origin = await Origin();
+        var gated = await Head(origin);
+        var sha = await Work(origin, "src/Kit/Thing.cs");
+        var tree = (await Shell.Git(origin, "rev-parse", $"{sha}^{{tree}}")).Trim();
+        var (job, repo, board, _) = Arrange(origin, sha, gated);
+        repo.Before.Clear();
+        repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, tree, [])}\n{Markers.SelectedOwed(sha, DateTimeOffset.UtcNow.AddMinutes(-1))}"));
+        repo.Before.Add(Note($"read\n\n<!-- harness:review:approved:{sha} -->"));
+
+        var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.True(outcome.Idle);
+        Assert.Empty(repo.Merges);
+        Assert.Contains(repo.Said, s => s.Body.Contains(Markers.GateLapsed(sha, gated), StringComparison.Ordinal));
+        Assert.Contains((sha, Markers.ReviewContext, "success"), repo.Statuses);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("said nothing by its clock", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AnApprovedHeadLandsWithNoSecondReadOnceItsNewGreenStands()
     {
