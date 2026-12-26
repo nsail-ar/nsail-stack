@@ -135,6 +135,22 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // the one before): no analysis takes it until a hand lifts `stalled`.
     public const string HandHeld = "<!-- harness:hand-held -->";
 
+    // On the comment that says the harness is about to take this hold off by its own rules (Lifts): the
+    // removal it announces is no hand's.
+    public static string Lifting(string label)
+    {
+        return $"<!-- harness:lifting:{label} -->";
+    }
+
+    // The announced lift did not happen and the label is still on: the next one is a hand's.
+    public static string LiftWithdrawn(string label)
+    {
+        return $"<!-- harness:lift-withdrawn:{label} -->";
+    }
+
+    // Beside either, on a comment that says nothing else: it is no word between two others (InARow).
+    public const string LiftOnly = "<!-- harness:lift-only -->";
+
     // On a stall round's `ready`: when that stall was labeled, and the story's blockers landed by then, which the
     // next stall is weighed against.
     public static string StallRead(DateTimeOffset stalled, IEnumerable<int> landed)
@@ -218,7 +234,8 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     static readonly Regex VerbLine = new(@"^<!-- harness:(verb|verb-filed):([a-z0-9-]+):([a-z0-9-]+) -->[ \t]*\r?$", RegexOptions.Multiline);
 
-    bool Mine(string author, string login)
+    // Whether the login is this harness's (`login`) or one of the fleet's.
+    internal bool Mine(string author, string login)
     {
         return string.Equals(author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(author, StringComparer.OrdinalIgnoreCase);
     }
@@ -379,12 +396,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     }
 
     // How many comments carrying the marker close the thread in a row since a hand lifted a hold:
-    // any other word between them (a seat's, a person's) breaks the run.
+    // any other word between them (a seat's, a person's) breaks the run, but not the harness's own lift.
     public int InARow(IEnumerable<Board.StoryComment> comments, string marker, string login, DateTimeOffset? since = null)
     {
         var run = 0;
         foreach (var c in comments.Where(c => since is null || c.At > since).OrderBy(c => c.At))
         {
+            if (Says(c, LiftOnly, login)) continue;
             run = Says(c, marker, login) ? run + 1 : 0;
         }
         return run;

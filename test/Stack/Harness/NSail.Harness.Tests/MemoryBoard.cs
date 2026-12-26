@@ -109,7 +109,7 @@ sealed class MemoryBoard : IBoard
         {
             if (Cards[story].Labels.Add(label))
             {
-                Labeled[(story, label)] = DateTimeOffset.UtcNow;
+                Labeled[(story, label)] = Record(story, label, on: true);
             }
         }
         return Task.CompletedTask;
@@ -117,7 +117,10 @@ sealed class MemoryBoard : IBoard
 
     public Task RemoveLabel(int story, string label)
     {
-        if (Cards[story].Labels.Remove(label)) Lifted[(story, label)] = DateTimeOffset.UtcNow;
+        var refused = NextRemoveLabelThrows;
+        NextRemoveLabelThrows = null;
+        if (refused is not null) throw refused;
+        if (Cards[story].Labels.Remove(label)) Record(story, label, on: false);
         return Task.CompletedTask;
     }
 
@@ -133,21 +136,54 @@ sealed class MemoryBoard : IBoard
 
     public Dictionary<(int Story, string Label), DateTimeOffset> Labeled { get; } = [];
 
-    // A lift of any hold of the story, whichever label is asked.
-    public Dictionary<int, DateTimeOffset> Lifts { get; } = [];
+    // Whose login writes: the harness's own, unless a test acts as a person.
+    public string Actor { get; set; } = "harness";
 
-    // When each label was last taken off, by whoever took it, as the provider's events say it.
-    public Dictionary<(int Story, string Label), DateTimeOffset> Lifted { get; } = [];
+    // When the board dates what is written, for what a test does in the past; null, now.
+    public DateTimeOffset? Clock { get; set; }
 
-    public Task<DateTimeOffset?> LastLift(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
+    // Who put on and took off each label and when, written by the act alone, as the provider's events are.
+    readonly List<(int Story, LabelEvent Event)> _events = [];
+    DateTimeOffset _last;
+
+    // No two writes of the present share an instant, so what came first is told by its date.
+    DateTimeOffset Now()
     {
-        var lifts = Lifted.Where(p => p.Key.Story == story && labels.Contains(p.Key.Label)).Select(p => (DateTimeOffset?)p.Value);
-        return Task.FromResult(lifts.Append(Lifts.TryGetValue(story, out var at) ? at : null).Max());
+        if (Clock is { } at) return at;
+        var now = DateTimeOffset.UtcNow;
+        return _last = now > _last ? now : _last.AddTicks(1);
     }
+
+    DateTimeOffset Record(int story, string label, bool on)
+    {
+        var at = Now();
+        _events.Add((story, new LabelEvent(label, on, Actor, at)));
+        return at;
+    }
+
+    public Task<IReadOnlyList<LabelEvent>> LabelEvents(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
+    {
+        return Task.FromResult<IReadOnlyList<LabelEvent>>([.. _events.Where(e => e.Story == story && labels.Contains(e.Event.Label)).Select(e => e.Event).OrderBy(e => e.At)]);
+    }
+
+    // A hold put on and taken off again: by `by`, at `at`, said first by the harness when it is its own rules' (`own`).
+    public async Task Lift(int story, string label, DateTimeOffset? at = null, string by = "harness", bool own = false)
+    {
+        var (actor, clock) = (Actor, Clock);
+        (Actor, Clock) = (by, at?.AddSeconds(-1));
+        if (!Cards[story].Labels.Contains(label)) await AddLabels(story, label);
+        Clock = at;
+        if (own) await NSail.Harness.Lifts.TakeOff(this, story, label, new HashSet<string>(), "a test", new HarnessTexts());
+        else await RemoveLabel(story, label);
+        (Actor, Clock) = (actor, clock);
+    }
+
+    // The next label removal is refused, once.
+    public Exception? NextRemoveLabelThrows { get; set; }
 
     public Task Comment(int story, string body)
     {
-        Cards[story].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, body, "harness", Cards[story].Comments.Count + 1));
+        Cards[story].Comments.Add(new StoryComment(Now(), body, Actor, Cards[story].Comments.Count + 1));
         return Task.CompletedTask;
     }
 

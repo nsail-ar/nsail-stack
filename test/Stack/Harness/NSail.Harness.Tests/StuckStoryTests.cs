@@ -169,19 +169,20 @@ public class StuckStoryTests
         Assert.Equal(HarnessLoop.StuckCause, new Markers("reviewer").WakeOf(board.Cards[7].Comments, said.Author));
     }
 
-    [Fact]
-    public async Task AStuckStoryLiftedSinceItsWakeIsWokenAgain()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStuckStoryLiftedSinceItsWakeIsWokenAgain(bool own)
     {
         var board = new MemoryBoard();
         board.Add(7, stage: Stages.Review);
         var seven = new StuckStory(7, "a1b2c3d4", "#7: stuck");
         await Wake(board, seven);
-        board.Cards[7].Labels.Remove(Labels.Stalled);
-        board.Lifts[7] = board.Cards[7].Comments[0].At.AddTicks(1);
+        await board.Lift(7, Labels.Stalled, own: own);
 
         await Wake(board, seven);
 
-        Assert.Equal(2, board.Cards[7].Comments.Count);
+        Assert.Equal(2, board.Cards[7].Comments.Count(c => c.Body.Contains(Markers.Wake(HarnessLoop.StuckCause))));
         Assert.Contains(Labels.Stalled, board.Cards[7].Labels);
     }
 

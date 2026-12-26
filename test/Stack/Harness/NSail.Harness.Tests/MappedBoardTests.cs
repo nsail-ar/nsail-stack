@@ -10,6 +10,8 @@ public class MappedBoardTests
     // One story on a board that names things its own way.
     sealed class TeamBoard : IBoard
     {
+        public List<LabelEvent> Dated { get; } = [];
+
         public HashSet<string> Worn { get; } = ["component/sales", "On fire", "bug"];
         public string Column { get; set; } = "Doing";
 
@@ -78,9 +80,9 @@ public class MappedBoardTests
             throw new NotSupportedException();
         }
 
-        public Task<DateTimeOffset?> LastLift(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
+        public Task<IReadOnlyList<LabelEvent>> LabelEvents(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
         {
-            throw new NotSupportedException();
+            return Task.FromResult<IReadOnlyList<LabelEvent>>([.. Dated.Where(e => labels.Contains(e.Label))]);
         }
 
         public Task Comment(int story, string body)
@@ -198,5 +200,16 @@ public class MappedBoardTests
         Assert.DoesNotContain("On fire", team.Worn);
         Assert.Contains("component/stock", team.Worn);
         Assert.Contains("stalled", team.Worn);
+    }
+
+    // A hold the board calls otherwise comes back by the harness's name, which its lift's marker carries.
+    [Fact]
+    public async Task ALabelsEventsAreAskedByTheBoardsNameAndAnsweredByTheHarnesss()
+    {
+        var team = new TeamBoard();
+        team.Dated.Add(new LabelEvent("On fire", false, "ana", DateTimeOffset.UnixEpoch));
+        var mapped = new MappedBoard(team, new Dictionary<string, string>(), new Dictionary<string, string> { [Labels.Stalled] = "On fire" });
+
+        Assert.Equal([new LabelEvent(Labels.Stalled, false, "ana", DateTimeOffset.UnixEpoch)], await mapped.LabelEvents(1, Labels.Lifts));
     }
 }
