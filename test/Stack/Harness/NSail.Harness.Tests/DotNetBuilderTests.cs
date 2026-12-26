@@ -118,13 +118,15 @@ public class DotNetBuilderTests
         Assert.Empty(Links(("src/Kit/Kit.csproj", Item(@"..\..\test\Shared\Ui\KnownReds.cs", "None"))).Of(LinkedFile));
     }
 
+    // A run plans no more than the clock holds past one hang cut, so the cut is never shortened to fit.
     [Theory]
-    [InlineData(45, 600, 10)]
-    [InlineData(17, 600, 7)]
-    [InlineData(8, 600, 5)]
-    public void AHungSuiteTestIsCutInsideTheClockItsRunHasLeft(int left, double planned, int minutes)
+    [InlineData(45, 2100)]
+    [InlineData(17, 420)]
+    [InlineData(10, 0)]
+    [InlineData(8, -120)]
+    public void ASelectedRunLeavesTheClockRoomToCutAHungTest(int left, double seconds)
     {
-        Assert.Equal(minutes, DotNetBuilder.HangOf(TimeSpan.FromMinutes(left), planned));
+        Assert.Equal(seconds, DotNetBuilder.RoomFor(TimeSpan.FromMinutes(left)));
     }
 
     [Fact]

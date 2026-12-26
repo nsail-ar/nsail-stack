@@ -315,13 +315,14 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return new GateSuites(integration, browser, pin);
     }
 
-    // What the cuts' last whole runs of the repository's browser suites took, the time a pin's gate adds.
+    // The time a pin's gate adds to its clock: what the cuts' last whole runs of the repository's browser
+    // suites took, and one hang cut, so a test that hangs in the last of them is named before the clock ends.
     internal static TimeSpan SuitesTime(HarnessOptions options, string repo)
     {
         var seconds = SuiteRecords.Load(options.WorkRoot, repo)
             .Where(r => r.Suite is not null && options.Workers.TryGetValue(r.Worker, out var worker) && worker.Enabled)
             .Sum(r => r.Classes.Values.Sum(c => c.Seconds));
-        return TimeSpan.FromSeconds(seconds);
+        return seconds > 0 ? TimeSpan.FromSeconds(seconds) + TimeSpan.FromMinutes(DotNetBuilder.SuiteHangMinutes) : TimeSpan.Zero;
     }
 
     // The approved heads before this one (WorkItem.Ahead) merged onto main in their order, each one that
@@ -451,7 +452,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
     }
 
-    // How many of main's tests a pin's verdict names one by one.
+    // How many tests or classes a verdict names one by one in one list.
     const int NamedMost = 200;
 
     // A failed test as the failure set holds it, from the name a run's output gave it.
@@ -531,7 +532,8 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         {
             var piece = Piece(pieces[0] with { Classes = pieces.Sum(p => p.Classes) });
             var names = pieces.Select(p => p.Short).OfType<string>().ToList();
-            return names.Count == 0 ? piece : $"{piece}: {string.Join(", ", names.Select(n => $"`{n}`"))}";
+            if (names.Count == 0) return piece;
+            return $"{piece}: {string.Join(", ", names.Take(NamedMost).Select(n => $"`{n}`"))}{(names.Count > NamedMost ? $" and {names.Count - NamedMost} more" : "")}";
         }
 
         static string Piece(SelectedPiece p)

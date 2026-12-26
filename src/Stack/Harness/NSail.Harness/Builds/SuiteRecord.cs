@@ -252,7 +252,7 @@ public static partial class SuiteRecords
         if (every is not null)
         {
             foreach (var name in record.Classes.Keys) Choose(name + ".", PieceRank.Reached);
-            why = [$"{every} changed, which every class may use"];
+            why.Add($"{every} changed, which every class may use");
         }
         if (chosen.Count == 0) return null;
 

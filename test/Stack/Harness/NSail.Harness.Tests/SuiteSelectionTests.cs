@@ -96,6 +96,14 @@ public class SuiteSelectionTests
         return Record with { Classes = Record.Classes.Concat(marked.Select(m => KeyValuePair.Create(m.Name, m.Class))).ToDictionary() };
     }
 
+    [Fact]
+    public void ASharedFileSaysItsReachBesideWhatElseWasChosen()
+    {
+        var chosen = SuiteRecords.Select(Marked(("App.E2E.DrawerTests", new() { Seconds = 90, Always = true })), _ => false, ["test/Shared/Ui/KnownReds.cs", "test/App.E2E/SalesTests.cs"], _ => "public class X { }", f => f == "test/Shared/Ui/KnownReds.cs");
+
+        Assert.Equal("1 it always runs; SalesTests changed; KnownReds.cs changed, which every class may use", chosen!.Why);
+    }
+
     static SuiteClass Walk(double seconds, params (string Project, int Pages)[] pages)
     {
         return new() { Seconds = seconds, Narrows = "pages", Projects = [.. pages.Select(p => p.Project)], Pages = [.. pages.SelectMany(p => Enumerable.Range(0, p.Pages).Select(i => new SuitePage($"/{p.Project}/{i}", p.Project)))] };
@@ -170,6 +178,25 @@ public class SuiteSelectionTests
             Assert.True(read.Always);
             Assert.True(read.NarrowsByPage);
             Assert.Equal([new SuitePage("/a", "A.Shared"), new SuitePage("/b", "B.Shared")], read.Pages);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    // The clock of a pin's gate holds what its suites took and the cut of a test that hangs in the last one.
+    [Fact]
+    public void APinsClockHoldsItsSuitesAndOneHangCut()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var options = new HarnessOptions { WorkRoot = root, Workers = { [Record.Worker] = new WorkerOptions { Type = "Release", Product = "App" } } };
+            Assert.Equal(TimeSpan.Zero, GateJob.SuitesTime(options, "org/repo"));
+            SuiteRecords.Save(root, "org/repo", Record);
+
+            Assert.Equal(TimeSpan.FromSeconds(160) + TimeSpan.FromMinutes(10), GateJob.SuitesTime(options, "org/repo"));
         }
         finally
         {

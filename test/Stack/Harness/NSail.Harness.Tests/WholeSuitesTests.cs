@@ -32,8 +32,8 @@ public sealed class WholeSuitesTests : IDisposable
         Assert.EndsWith($"Browser suites:\n{Red}: red, 2 test(s) failed\n{Unbuilt}: red, it does not build\n{Green}: green", result.Output.TrimEnd());
         var said = Said();
         Assert.DoesNotContain(said, l => l.StartsWith($"test {Unbuilt}", StringComparison.Ordinal));
-        Assert.Contains($"test {Green} --configuration Release --no-build --verbosity minimal --blame-hang-timeout 5m --blame-hang-dump-type none --filter FullyQualifiedName!=Green.E2E.Old.Broken suite={Green} reached=", said);
-        Assert.Contains($"test {Red} --configuration Release --no-build --verbosity minimal --blame-hang-timeout 5m --blame-hang-dump-type none suite={Red} reached=", said);
+        Assert.Contains($"test {Green} --configuration Release --no-build --verbosity minimal --blame-hang-timeout 10m --blame-hang-dump-type none --filter FullyQualifiedName!=Green.E2E.Old.Broken suite={Green} reached=", said);
+        Assert.Contains($"test {Red} --configuration Release --no-build --verbosity minimal --blame-hang-timeout 10m --blame-hang-dump-type none suite={Red} reached=", said);
     }
 
     // The runner names a hung test under its abort and writes no `Failed` line: the gate does, so the
@@ -43,7 +43,7 @@ public sealed class WholeSuitesTests : IDisposable
     {
         const string abort = """
             The active test run was aborted. Reason: Test host process crashed
-            Data collector 'Blame' message: The specified inactivity time of 5 minutes has elapsed. Collecting hang dumps from testhost and its child processes.
+            Data collector 'Blame' message: The specified inactivity time of 10 minutes has elapsed. Collecting hang dumps from testhost and its child processes.
 
             Test Run Aborted.
 

@@ -22,10 +22,10 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     // One test longer than this is hung or starved: the slowest whole unit-test project on a loaded
     // machine runs about twelve minutes. A gate's clock shorter than its build plus this never sees the cut.
     internal const int HangMinutes = 20;
-    // The same for a browser or Postgres test: no one of them takes this long, so the cut comes inside
-    // the clock their run has left (HangOf), but never sooner than a fixture may take to publish its host.
+    // The same for a browser or Postgres test. The cut counts from the run's start until a first test ends,
+    // and a browser fixture first builds its Release host and gives it three minutes to answer (testing.md):
+    // it never shrinks to fit a clock. A run starts only with this much past its planned time (RoomFor).
     internal const int SuiteHangMinutes = 10;
-    internal const int FewestHangMinutes = 5;
 
     public Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, CancellationToken ct = default)
     {
@@ -511,7 +511,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         ShellResult? red = null;
 
         var postgres = fit.Where(p => p.Class is null).ToList();
-        if (postgres.Count > 0 && postgres.Sum(p => p.Seconds) > run.Left.TotalSeconds)
+        if (postgres.Count > 0 && postgres.Sum(p => p.Seconds) > RoomFor(run.Left))
         {
             selected.Left.AddRange(postgres.Select(p => (p, LeftWhy.Clock)));
             run.Say($"Integration: {postgres.Count} project(s) past what is left on the gate's clock: the integration suite runs them.");
@@ -523,7 +523,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             string[] narrowed = only.Length > 0 ? ["--filter", only] : [];
             var at = run.Mark;
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var ran = await run.Test(SuiteTestArgs(Filter(dir, IntegrationFilterName, postgres.Select(p => p.Name).ToList()), HangOf(run.Left, postgres.Sum(p => p.Seconds)), narrowed));
+            var ran = await run.Test(SuiteTestArgs(Filter(dir, IntegrationFilterName, postgres.Select(p => p.Name).ToList()), narrowed));
             var took = SuiteRecords.Durations(run.Since(at));
             selected.Ran.AddRange(postgres.Select(p => (p, took.TryGetValue(Path.GetFileNameWithoutExtension(p.Name), out var s) ? TimeSpan.FromSeconds(s) : clock.Elapsed / postgres.Count)));
             if (NoneMatched(ran, run.Since(at))) result = run.Say("Integration: no test left to run once the cut's reds are out.");
@@ -534,7 +534,8 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         foreach (var classes in fit.Where(p => p.Class is not null).GroupBy(p => p.Name))
         {
             var ((record, suiteEnv), reached) = browser[classes.Key];
-            var (now, late) = run.Left <= TimeSpan.Zero ? ([], classes.ToList()) : SelectedRun.Within(classes.Select(c => c with { Rank = PieceRank.Reached }), run.Left.TotalSeconds);
+            var room = RoomFor(run.Left);
+            var (now, late) = room <= 0 ? ([], classes.ToList()) : SelectedRun.Within(classes.Select(c => c with { Rank = PieceRank.Reached }), room);
             if (late.Count > 0)
             {
                 selected.Left.AddRange(late.Select(p => (p, LeftWhy.Clock)));
@@ -546,7 +547,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             var seconds = now.Sum(p => p.Seconds);
             var from = run.Mark;
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var ran = await run.Test(SuiteTestArgs(record.Suite!, HangOf(run.Left, seconds), ["--filter", SuiteRecords.Filter(now.Select(p => p.Class!).ToList(), record.Red)]), narrowed);
+            var ran = await run.Test(SuiteTestArgs(record.Suite!, ["--filter", SuiteRecords.Filter(now.Select(p => p.Class!).ToList(), record.Red)]), narrowed);
             selected.Ran.Add((new SelectedPiece(record.Suite!, seconds, now.Count), clock.Elapsed));
             // The map is older than the tree: a class it names may be gone, or hold only the cut's reds.
             if (NoneMatched(ran, run.Since(from))) result = run.Say($"{record.Suite}: no test of those classes left to run (gone, or only the cut's reds).");
@@ -605,7 +606,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             var from = run.Mark;
             var only = SuiteRecords.Filter([], record.Red);
             string[] narrowed = only.Length > 0 ? ["--filter", only] : [];
-            var ran = await run.Test(SuiteTestArgs(suite, HangOf(run.Left, record.Classes.Values.Sum(c => c.Seconds)), narrowed), suiteEnv);
+            var ran = await run.Test(SuiteTestArgs(suite, narrowed), suiteEnv);
             every.Ran.Add(name);
             var failed = run.Since(from).Split('\n').Count(l => l.TrimStart().StartsWith("Failed ", StringComparison.Ordinal));
             if (ran.ExitCode == 0 || NoneMatched(ran, run.Since(from)))
@@ -823,16 +824,16 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     }
 
     // A gate's browser and Postgres tests, a hung one cut as UnitTestArgs cuts one.
-    internal string[] SuiteTestArgs(string tests, int hangMinutes, string[] filter)
+    internal string[] SuiteTestArgs(string tests, string[] filter)
     {
-        return ["test", tests, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--blame-hang-timeout", $"{hangMinutes}m", "--blame-hang-dump-type", "none", .. filter];
+        return ["test", tests, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--blame-hang-timeout", $"{SuiteHangMinutes}m", "--blame-hang-dump-type", "none", .. filter];
     }
 
-    // The minutes after which a test of a run planned at these seconds is hung: a test that hangs at the
-    // run's end is still cut before the clock is.
-    internal static int HangOf(TimeSpan left, double planned)
+    // The planned seconds a selected run may take of what is left on the clock: a test that hangs at its
+    // very end is still cut, and named, before the clock is. None left: nothing starts.
+    internal static double RoomFor(TimeSpan left)
     {
-        return (int)Math.Clamp((left.TotalSeconds - planned) / 60, FewestHangMinutes, SuiteHangMinutes);
+        return (left - TimeSpan.FromMinutes(SuiteHangMinutes)).TotalSeconds;
     }
 
     // The tests that were running when their host was cut or died. The runner names them under the

@@ -125,6 +125,19 @@ public class SelectedRunTests
     }
 
     [Fact]
+    public void AVerdictNamesTwoHundredLeftClassesAndCountsTheRest()
+    {
+        var run = new SelectedRun();
+        run.Left.AddRange(Enumerable.Range(0, 203).Select(i => (new SelectedPiece("S.csproj", 1, 1, PieceRank.Reached, $"S.C{i}."), LeftWhy.Whole)));
+
+        var said = GateJob.Covered(run, new HarnessTexts(), 10);
+
+        Assert.Contains("`S` 203 class(es): `C0`, ", said);
+        Assert.Contains("`C199` and 3 more (", said);
+        Assert.DoesNotContain("`C200`", said);
+    }
+
+    [Fact]
     public void WhatAlwaysRunsRunsPastTheBudgetAndThenNothingElseFits()
     {
         SelectedPiece[] pieces = [new("S", 1, 1, PieceRank.Reached, "S.A."), new("S", 700, 1, PieceRank.Always, "S.B.")];

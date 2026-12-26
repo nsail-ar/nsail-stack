@@ -70,6 +70,30 @@ public sealed class SelectedGateTests : IDisposable
         Assert.Equal(["SalesTests", "SlowTests", "WalkTests"], selected.Left.Where(l => l.Why == LeftWhy.Whole).Select(l => l.Piece.Short));
     }
 
+    // 14 minutes left hold the hang cut and four minutes of classes: the drawer and the sales class.
+    [FactOn("unix")]
+    public async Task AClassThatWouldLeaveNoTimeToCutAHungTestIsLeftToTheCut()
+    {
+        var selected = await Gate(() => Write("src/Kits/Sales/Sales.Shared/Quotes/CreateQuotePage.razor", "@page \"/sales/quotes/new\"\n"), clock: 14);
+
+        Assert.Contains("--blame-hang-timeout 10m ", Tested());
+        Assert.Contains("Optical.E2E.DrawerTests.", Tested());
+        Assert.Contains("Optical.E2E.SalesTests.", Tested());
+        Assert.DoesNotContain("WalkTests.|", Tested());
+        Assert.Equal([("WalkTests", LeftWhy.Clock)], selected.Left.Select(l => (l.Piece.Short!, l.Why)));
+    }
+
+    [FactOn("unix")]
+    public async Task WithNoTimeToCutAHungTestNoClassStarts()
+    {
+        var selected = await Gate(() => Write(App, Project(Sales, Uruguay)), clock: 10);
+
+        Assert.DoesNotContain(Said(), l => l.StartsWith($"test {Suite}", StringComparison.Ordinal));
+        Assert.Empty(selected.Ran);
+        Assert.All(selected.Left, l => Assert.Equal(LeftWhy.Clock, l.Why));
+        Assert.Contains(selected.Left, l => l.Piece.Short == "DrawerTests");
+    }
+
     [FactOn("unix")]
     public async Task WithNoMinutesNoBrowserClassRuns()
     {
@@ -80,7 +104,7 @@ public sealed class SelectedGateTests : IDisposable
         Assert.Empty(selected.Left);
     }
 
-    async Task<SelectedRun> Gate(Action change, int minutes = 10)
+    async Task<SelectedRun> Gate(Action change, int minutes = 10, int clock = 45)
     {
         var bin = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
         Executable.Write(Path.Combine(bin, "dotnet"), $"#!/bin/sh\necho \"$* reached=${{HARNESS_SUITE_REACHED-}}\" >> '{Path.Combine(_root, "said")}'\nexit 0\n");
@@ -115,7 +139,7 @@ public sealed class SelectedGateTests : IDisposable
         };
         var suites = new GateSuites(null, [new GateSuite(record, env)]);
         var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx", Roots = ["src", "test"], Parts = ["src/Kits/*", "test/Kits/*", "src/Apps/*"], GateMinutes = minutes }, 1);
-        var result = await builder.Gate(Repo, at, env, TimeSpan.FromMinutes(45), TextWriter.Null, suites: suites);
+        var result = await builder.Gate(Repo, at, env, TimeSpan.FromMinutes(clock), TextWriter.Null, suites: suites);
         Assert.Equal(0, result.ExitCode);
         return suites.Selected;
     }
