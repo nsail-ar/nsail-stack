@@ -30,6 +30,71 @@ public sealed class FleetGateTests : IDisposable
     [FactOn("unix")]
     public async Task WhatThisMachineCannotRunAndWhatNoRecordNamesAreLeftToTheCutOnAGreenGate()
     {
+        var (repo, baseSha, env, said) = await Fixture();
+        var integration = new SuiteRecord { Worker = "integration", Sha = "cafe1234", Projects = new Dictionary<string, double> { ["App.Web.Tests"] = 30 } };
+        var suites = new GateSuites(integration, [new GateSuite(E2ERecord(20), env)]) { Unrecorded = [Other], IntegrationUnable = "localhost:5434 does not answer" };
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx", Integration = ["Data.Testing"], GateIntegration = true, GateMinutes = 10 }, 1);
+
+        var result = await builder.Gate(repo, baseSha, env, TimeSpan.FromMinutes(1), TextWriter.Null, suites: suites);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Empty(suites.Selected.Ran);
+        Assert.Equal([(WebTests, LeftWhy.Machine), (Other, LeftWhy.NoRecord), (E2E, LeftWhy.Machine)], suites.Selected.Left.Select(l => (l.Piece.Name, l.Why)));
+        Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `App.Web.Tests` (this machine cannot run it: localhost:5434 does not answer), "
+            + "`Other.E2E` (no record), "
+            + "`App.E2E` 1 class(es) (this machine cannot run it: the browser does not launch here: exit 1: Error: Executable doesn't exist at /home/gate/chrome).", GateJob.Covered(suites.Selected, new HarnessTexts(), 10));
+        var lines = File.ReadAllLines(said);
+        Assert.Contains(lines, l => l.StartsWith("exec ", StringComparison.Ordinal) && l.Contains("App.E2E.runtimeconfig.json", StringComparison.Ordinal) && l.EndsWith("install chromium", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.StartsWith("test ", StringComparison.Ordinal));
+    }
+
+    // With no record of the integration suite anywhere and no minute budget, the integration projects
+    // would run unplanned: a machine whose database does not answer leaves them to the cut all the same.
+    [FactOn("unix")]
+    public async Task IntegrationProjectsWithNoRecordAndNoBudgetAreLeftByAMachineThatCannotRunThem()
+    {
+        var (repo, baseSha, env, said) = await Fixture();
+        var suites = new GateSuites(null, []) { IntegrationUnable = "localhost:5434 does not answer" };
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx", Integration = ["Data.Testing"], GateIntegration = true }, 1);
+
+        var result = await builder.Gate(repo, baseSha, env, TimeSpan.FromMinutes(1), TextWriter.Null, suites: suites);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal([(WebTests, LeftWhy.Machine)], suites.Selected.Left.Select(l => (l.Piece.Name, l.Why)));
+        Assert.DoesNotContain(File.ReadAllLines(said), l => l.StartsWith("test ", StringComparison.Ordinal));
+    }
+
+    // A browser suite past the PR's minutes is not checked to launch: the cut runs it, and the gate spends
+    // nothing on its browser.
+    [FactOn("unix")]
+    public async Task ABrowserSuitePastTheBudgetIsNotCheckedToLaunch()
+    {
+        var (repo, baseSha, env, said) = await Fixture();
+        var suites = new GateSuites(null, [new GateSuite(E2ERecord(20 * 60), env)]);
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx", GateMinutes = 10 }, 1);
+
+        var result = await builder.Gate(repo, baseSha, env, TimeSpan.FromMinutes(1), TextWriter.Null, suites: suites);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal([(E2E, LeftWhy.Budget)], suites.Selected.Left.Select(l => (l.Piece.Name, l.Why)));
+        Assert.DoesNotContain(File.ReadAllLines(said), l => l.StartsWith("exec ", StringComparison.Ordinal));
+    }
+
+    static SuiteRecord E2ERecord(double seconds)
+    {
+        return new SuiteRecord
+        {
+            Worker = "release-app",
+            Suite = E2E,
+            Sha = "cafe1234",
+            Classes = new Dictionary<string, SuiteClass> { ["App.E2E.Pages"] = new() { Seconds = seconds, Projects = ["App"] } },
+        };
+    }
+
+    // A repository whose one commit changes the app every suite reaches, App.E2E built with Playwright and
+    // its runtime files, and a dotnet whose browser does not launch.
+    async Task<(string Repo, string BaseSha, Dictionary<string, string> Env, string Said)> Fixture()
+    {
         var repo = Directory.CreateDirectory(Path.Combine(_root, "repo")).FullName;
         Project(repo, App);
         Project(repo, Testing);
@@ -45,34 +110,13 @@ public sealed class FleetGateTests : IDisposable
         File.WriteAllText(Path.Combine(repo, "src/App/Page.cs"), "class Page { int Changed; }\n");
         await Shell.Git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "change");
         var bin = Directory.CreateDirectory(Path.Combine(repo, "test/App.E2E/bin/Release/net11.0")).FullName;
-        File.WriteAllText(Path.Combine(bin, "Microsoft.Playwright.dll"), "");
+        foreach (var file in new[] { "Microsoft.Playwright.dll", "App.E2E.dll", "App.E2E.deps.json", "App.E2E.runtimeconfig.json" }) File.WriteAllText(Path.Combine(bin, file), "");
 
         var tools = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
         var said = Path.Combine(_root, "said");
+        File.WriteAllText(said, "");
         Executable.Write(Path.Combine(tools, "dotnet"), $"#!/bin/sh\necho \"$*\" >> '{said}'\ncase \"$*\" in\n  *screenshot*) echo \"Error: Executable doesn't exist at /home/gate/chrome\"; exit 1;;\nesac\nexit 0\n");
-        var env = new Dictionary<string, string> { ["PATH"] = $"{tools}:{Environment.GetEnvironmentVariable("PATH")}" };
-        var integration = new SuiteRecord { Worker = "integration", Sha = "cafe1234", Projects = new Dictionary<string, double> { ["App.Web.Tests"] = 30 } };
-        var e2e = new SuiteRecord
-        {
-            Worker = "release-app",
-            Suite = E2E,
-            Sha = "cafe1234",
-            Classes = new Dictionary<string, SuiteClass> { ["App.E2E.Pages"] = new() { Seconds = 20, Projects = ["App"] } },
-        };
-        var suites = new GateSuites(integration, [new GateSuite(e2e, env)]) { Unrecorded = [Other], IntegrationUnable = "localhost:5434 does not answer" };
-        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx", Integration = ["Data.Testing"], GateIntegration = true, GateMinutes = 10 }, 1);
-
-        var result = await builder.Gate(repo, baseSha, env, TimeSpan.FromMinutes(1), TextWriter.Null, suites: suites);
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.Empty(suites.Selected.Ran);
-        Assert.Equal([(WebTests, LeftWhy.Machine), (E2E, LeftWhy.Machine), (Other, LeftWhy.NoRecord)], suites.Selected.Left.Select(l => (l.Piece.Name, l.Why)));
-        Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `App.Web.Tests` (this machine cannot run it: localhost:5434 does not answer), "
-            + "`App.E2E` 1 class(es) (this machine cannot run it: the browser does not launch here: exit 1: Error: Executable doesn't exist at /home/gate/chrome), "
-            + "`Other.E2E` (no record).", GateJob.Covered(suites.Selected, new HarnessTexts(), 10));
-        var lines = File.ReadAllLines(said);
-        Assert.Contains(lines, l => l.StartsWith("exec ", StringComparison.Ordinal) && l.EndsWith("install chromium", StringComparison.Ordinal));
-        Assert.DoesNotContain(lines, l => l.StartsWith("test ", StringComparison.Ordinal));
+        return (repo, baseSha, new Dictionary<string, string> { ["PATH"] = $"{tools}:{Environment.GetEnvironmentVariable("PATH")}" }, said);
     }
 
     static void Project(string repo, string path, params string[] references)

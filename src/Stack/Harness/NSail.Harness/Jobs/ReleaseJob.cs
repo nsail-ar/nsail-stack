@@ -896,10 +896,14 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         }
         if (result.ExitCode != 0 && red.Count == 0 && classes is null) return null;
         var sha = (await Shell.Git(ct, dir, "rev-parse", "HEAD")).Trim();
-        var (fleet, unread) = await FleetRecords.Read(dir, k.Url, k.Guard, ct);
-        if (unread is not null) await w.WriteLineAsync($"the fleet's suite records do not read ({unread}): the last map and times are this machine's");
-        var known = SuiteRecords.Load(k.WorkRoot, k.Repo).Concat(fleet).Where(r => r.Worker == k.Worker).OrderByDescending(r => r.At).ToList();
         var took = SuiteRecords.Durations(result.Output);
+        IReadOnlyList<SuiteRecord> fleet = [];
+        if (classes is null || took.Count == 0)
+        {
+            (fleet, var unread) = await FleetRecords.Read(dir, k.Url, k.Guard, ct);
+            if (unread is not null) await w.WriteLineAsync($"the fleet's suite records do not read ({unread}): the last map and times are this machine's");
+        }
+        var known = SuiteRecords.Load(k.WorkRoot, k.Repo).Concat(fleet).Where(r => r.Worker == k.Worker).OrderByDescending(r => r.At).ToList();
         var record = new SuiteRecord
         {
             Worker = k.Worker,

@@ -156,6 +156,25 @@ public sealed class FleetRecordsTests : IDisposable
         Assert.Equal($"{silent} does not answer", await GateJob.Unable(options, new WorkerOptions { When = new WhenOptions { Use = ["postgres"] } }, new HarnessTexts(), CancellationToken.None));
     }
 
+    // The integration projects' machine check follows the configured integration worker, whether a record
+    // of its suite was read or not: a machine that never cut them is the one this check is for.
+    [Fact]
+    public async Task IntegrationProjectsWithNoRecordAreCheckedByTheConfiguredWorkersEndpoints()
+    {
+        var closed = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        closed.Start();
+        var silent = $"127.0.0.1:{((System.Net.IPEndPoint)closed.LocalEndpoint).Port}";
+        closed.Stop();
+        var options = Options(Path.Combine(_root, "work"), enabled: true);
+        options.Conditions["postgres"] = new WhenOptions { Reachable = [silent] };
+        options.Workers["integration"].When = new WhenOptions { Use = ["postgres"] };
+
+        Assert.Equal($"{silent} does not answer", await GateJob.IntegrationUnable(options, Repo, null, new HarnessTexts(), CancellationToken.None));
+        Assert.Null(await GateJob.IntegrationUnable(options, "acme/other", null, new HarnessTexts(), CancellationToken.None));
+        options.Workers["integration"].When = new WhenOptions();
+        Assert.Null(await GateJob.IntegrationUnable(options, Repo, null, new HarnessTexts(), CancellationToken.None));
+    }
+
     static readonly ShellResult Green = new(0, "Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4, Duration: 30 s - NSail.Optical.E2E.dll (net11.0)\n", TimedOut: false);
 
     static readonly ShellResult Took = new(0, "Passed!  - Failed:     0, Passed:    12, Skipped:     0, Total:    12, Duration: 3 m 2 s - NSail.Optical.Web.Tests.dll (net11.0)\n", TimedOut: false);

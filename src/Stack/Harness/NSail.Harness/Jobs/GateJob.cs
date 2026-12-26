@@ -285,7 +285,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // the worker's variables over it. A PR's gate reads each suite's newest record, the fleet's or this
     // disk's (the disk's alone when the fleet's do not read), whether its worker runs here or not, and names
     // the fleet's browser suites none records; a suite whose worker's Reachable endpoint does not answer
-    // here is one this machine cannot run. A pin's reads this disk's records of the workers enabled here
+    // here is one this machine cannot run, the integration projects whether a record names them or not. A pin's reads this disk's records of the workers enabled here
     // alone, and comes here only with one for each suite of the fleet (PinSuites.Skipped), run where the
     // fleet names it. None when the repository's Build asks the gate for neither and the PR is no pin's.
     async Task<GateSuites?> Suites(string dir, IDictionary<string, string> env, TimeSpan clock, bool pin, TextWriter w, CancellationToken ct)
@@ -301,7 +301,6 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         var records = Readable(ctx.Options, SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name), fleet);
         var named = pin ? PinSuites.Fleet(ctx.Options).ToDictionary(s => s.Worker, s => s.Suite) : [];
         SuiteRecord? integration = null;
-        string? integrationUnable = null;
         var browser = new List<GateSuite>();
         foreach (var record in records)
         {
@@ -309,7 +308,6 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             if (record.Suite is null)
             {
                 integration = record;
-                integrationUnable = pin || !build.GateIntegration ? null : await Unable(ctx.Options, worker, ctx.Texts, ct);
                 continue;
             }
             if (!pin && build.GateMinutes <= 0) continue;
@@ -320,6 +318,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             foreach (var name in new[] { "HARNESS_LEASE_HELD", "GATE_WORK", "TEST_OUTPUT" }) own[name] = env[name];
             browser.Add(new GateSuite(named.TryGetValue(record.Worker, out var suite) ? record with { Suite = suite } : record, own, unable));
         }
+        var integrationUnable = pin || !build.GateIntegration ? null : await IntegrationUnable(ctx.Options, Repo.Name, integration, ctx.Texts, ct);
         var unrecorded = pin || build.GateMinutes <= 0 ? [] : Unrecorded(ctx.Options, Repo.Name, records);
         return new GateSuites(integration, browser, pin) { Unrecorded = unrecorded, IntegrationUnable = integrationUnable };
     }
@@ -338,6 +337,24 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     {
         var recorded = records.Select(r => r.Worker).ToHashSet(StringComparer.Ordinal);
         return PinSuites.Fleet(options, repo).Where(s => !recorded.Contains(s.Worker)).Select(s => s.Suite).ToList();
+    }
+
+    // Why this machine cannot run the repository's integration projects: the endpoints of the worker that
+    // recorded them, or with no record of them, of each integration worker the configuration names for the
+    // repository, none of which answers here. Null when one can run them, or none is named.
+    internal static async Task<string?> IntegrationUnable(HarnessOptions options, string repo, SuiteRecord? record, HarnessTexts texts, CancellationToken ct)
+    {
+        var workers = record is not null
+            ? [options.Workers[record.Worker]]
+            : options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Integration
+                && (w.Repository == repo || (w.Repository is null && repo == options.DefaultRepository.Name))).ToList();
+        string? first = null;
+        foreach (var worker in workers)
+        {
+            if (await Unable(options, worker, texts, ct) is not { } why) return null;
+            first ??= why;
+        }
+        return first;
     }
 
     // Why this machine cannot run a worker's suite: an endpoint its When names as Reachable, itself or

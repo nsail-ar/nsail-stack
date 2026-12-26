@@ -417,7 +417,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 }
                 var piece = new SelectedPiece(suitePath, selection.Seconds, selection.Terms.Count);
                 run.Say($"{record.Suite}: {selection.Terms.Count} class(es), {selection.Why}.");
-                if ((suite.Unable ?? await Launches(run, suitePath, suite.Env)) is { } unable)
+                if (suite.Unable is { } unable)
                 {
                     selected.LeftByMachine(piece, unable);
                     run.Say($"{record.Suite}: this machine cannot run it ({unable}): the cut runs it.");
@@ -433,7 +433,35 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             }
         }
 
-        var (fit, past) = SelectedRun.Within(planned, budget);
+        // A browser suite is checked to launch once it fits the budget, and one that does not leaves its minutes to the next.
+        var launched = new HashSet<SelectedPiece>();
+        IReadOnlyList<SelectedPiece> fit, past;
+        while (true)
+        {
+            (fit, past) = SelectedRun.Within(planned, budget);
+            var dropped = false;
+            foreach (var piece in fit.Where(p => browser.ContainsKey(p) && launched.Add(p)).ToList())
+            {
+                var suite = browser[piece].Suite.Record.Suite;
+                switch (await Launches(run, piece.Name, browser[piece].Suite.Env))
+                {
+                    case null:
+                        continue;
+                    case { Why: LeftWhy.Clock }:
+                        selected.Left.Add((piece, LeftWhy.Clock));
+                        run.Say($"{suite}: past what is left on the gate's clock: the cut runs it.");
+                        break;
+                    case { Unable: var unable }:
+                        selected.LeftByMachine(piece, unable);
+                        run.Say($"{suite}: this machine cannot run it ({unable}): the cut runs it.");
+                        break;
+                }
+                planned.Remove(piece);
+                browser.Remove(piece);
+                dropped = true;
+            }
+            if (!dropped) break;
+        }
         selected.Left.AddRange(past.Select(p => (p, LeftWhy.Budget)));
         if (past.Count > 0) run.Say($"Past the PR's {options.GateMinutes} min: {string.Join(", ", past.Select(p => p.Name))}: the cut runs them.");
         // The build and unit tests are the gate's verdict; the selected run is said apart, beside the review.
@@ -487,24 +515,27 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     }
 
     // Why a browser suite built here cannot run here: Playwright's Chromium does not launch through the
-    // library the suite built, after its installer brought the revision it wants, as the suite's tests
-    // would launch it (the gate's account and environment). Null when it launches, or the suite carries no
-    // Playwright.
-    async Task<string?> Launches(Run run, string suite, IDictionary<string, string> env)
+    // library the suite built (the newest under its bin, with the suite's runtime files beside it), after its
+    // installer brought the revision it wants, as the suite's tests would launch it (the gate's account and
+    // environment) — LeftWhy.Machine and its words; or the gate's clock ran out on the check, LeftWhy.Clock.
+    // Null when it launches, or the suite carries no Playwright.
+    async Task<(LeftWhy Why, string Unable)?> Launches(Run run, string suite, IDictionary<string, string> env)
     {
         var bin = Path.Combine(run.Dir, Path.GetDirectoryName(suite) ?? "", "bin", options.Configuration);
-        var playwright = Directory.Exists(bin) ? Directory.EnumerateFiles(bin, "Microsoft.Playwright.dll", SearchOption.AllDirectories).FirstOrDefault() : null;
+        var playwright = Directory.Exists(bin)
+            ? Directory.EnumerateFiles(bin, "Microsoft.Playwright.dll", SearchOption.AllDirectories).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+            : null;
         if (playwright is null) return null;
-        var name = Path.GetFileNameWithoutExtension(suite);
         var at = Path.GetDirectoryName(playwright)!;
+        if (Lanes.BrowserCheck.SuiteAt(at) is not { } name) return (LeftWhy.Machine, Fill($"no runtime files of the suite beside {playwright}"));
         var browser = new Dictionary<string, string>(env) { ["PLAYWRIGHT_DRIVER_SEARCH_PATH"] = at };
         string[] exec = ["exec", "--runtimeconfig", Path.Combine(at, $"{name}.runtimeconfig.json"), "--depsfile", Path.Combine(at, $"{name}.deps.json"), playwright];
-        if (await Failed([.. exec, "install", "chromium"]) is { } install) return Fill(install);
+        if (await Failed([.. exec, "install", "chromium"]) is { } install) return install;
         // Playwright picks the image type from the extension: the capture is thrown away, the launch is the check.
         var capture = Path.Combine(Path.GetTempPath(), $"gate-browser-{Guid.NewGuid():N}.png");
         try
         {
-            return await Failed([.. exec, "screenshot", "--browser", "chromium", "about:blank", capture]) is { } launch ? Fill(launch) : null;
+            return await Failed([.. exec, "screenshot", "--browser", "chromium", "about:blank", capture]);
         }
         finally
         {
@@ -517,11 +548,12 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             }
         }
 
-        async Task<string?> Failed(string[] args)
+        async Task<(LeftWhy, string)?> Failed(string[] args)
         {
             var from = run.Mark;
             var r = await run.Dotnet(args, browser);
-            return Lanes.BrowserCheck.ErrorOf(r with { Output = run.Since(from) });
+            if (r.TimedOut) return (LeftWhy.Clock, "");
+            return Lanes.BrowserCheck.ErrorOf(r with { Output = run.Since(from) }) is { } error ? (LeftWhy.Machine, Fill(error)) : null;
         }
 
         static string Fill(string error)
