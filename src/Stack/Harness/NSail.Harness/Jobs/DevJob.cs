@@ -787,7 +787,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var said = voyages.Where(v => (since is null || v.At > since) && (labeled is null || v.From is not null)).ToList();
         if (also is { } now) said.Add((now.From, now.At));
         var pushes = await ctx.Repo.PushTimes(n, ct);
-        return (Count(said, pushes, since), (stall is not null || notice) && (ended is null || new[] { labeled, stall }.Max() > ended));
+        return (Count(said, pushes, since), stall is { } s && (ended is null || s > ended) || notice && (ended is null || labeled > ended));
     }
 
     // A voyage is dead unless a branch of the story moved while it ran (`From`, when its comment says,
