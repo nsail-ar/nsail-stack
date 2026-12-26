@@ -126,7 +126,7 @@ jobs:
         with:
           global-json-file: global.json
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.scope.outputs.docs != 'true'
         with:
           node-version: 24
@@ -420,7 +420,7 @@ jobs:
           --api-key ${{ steps.nuget.outputs.NUGET_API_KEY }}
           --skip-duplicate
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.public.outputs.done != 'true'
         with:
           node-version: 24
