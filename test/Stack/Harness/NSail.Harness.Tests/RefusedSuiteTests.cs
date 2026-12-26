@@ -14,7 +14,8 @@ using NSail.Harness.Watching;
 namespace NSail.Harness.Tests;
 
 // A whole pass that takes a red's culprit job, a suite, with a PR's gate and main's: the gates are set
-// aside only once the suite started. Every job started stands at its first call to the code host.
+// aside only once the suite started. Every job started stands at its first call to the code host, and
+// the loop at its second pass.
 // In JobLimitTests' collection: that class counts the jobs every loop of the process ends.
 [Collection(nameof(JobLimitTests))]
 public sealed class RefusedSuiteTests : IAsyncLifetime
@@ -67,7 +68,7 @@ public sealed class RefusedSuiteTests : IAsyncLifetime
                 ["release-shop"] = new WorkerOptions
                 {
                     Type = "Release", Priority = 10, Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths", Suite = "test/Apps/{Product}/NSail.{Product}.E2E",
-                    When = new WhenOptions { Schedule = new ScheduleOptions { Start = "0 2 * * *" } },
+                    When = new WhenOptions { Schedule = new ScheduleCondition { Start = "0 2 * * *" } },
                 },
                 ["verify-main"] = new WorkerOptions { Type = "Verify", Priority = 20, Target = "main" },
                 ["verify-pr"] = new WorkerOptions { Type = "Verify", Priority = 30, On = { ["Starting"] = [new ActionOptions { AddLabel = Gating }] } },
@@ -101,6 +102,10 @@ public sealed class RefusedSuiteTests : IAsyncLifetime
         jobsAnswers["Pr"] = Stands<PullRequest>;
         jobsAnswers["OpenPrs"] = Stands<IReadOnlyList<OpenPr>>;
         jobsAnswers["SetStatus"] = Stands<bool>;
+        // The loop's first read alone is answered: a wake's second pass would take the place of the one looked at.
+        var statuses = jobsAnswers["Statuses"];
+        var asked = 0;
+        jobsAnswers["Statuses"] = args => Interlocked.Increment(ref asked) == 1 ? statuses(args) : Stands<IReadOnlyList<StatusMark>>(args);
         var reads = new RepositorySet([(Stub<IRepository>.Make(Answers()), options.Repositories[0])]);
         var works = new RepositorySet([(Stub<IRepository>.Make(jobsAnswers), options.Repositories[0])]);
 
