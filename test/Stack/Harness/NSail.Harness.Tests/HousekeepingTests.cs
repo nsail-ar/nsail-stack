@@ -200,7 +200,7 @@ public sealed class HousekeepingTests : IDisposable
         Assert.Contains(log.Said, l => l.Level == LogLevel.Information && l.Text.StartsWith("setup of a done", StringComparison.Ordinal));
     }
 
-    sealed class Lines : ILogger<HarnessLoop>
+    internal sealed class Lines : ILogger<HarnessLoop>
     {
         public System.Collections.Concurrent.ConcurrentQueue<(LogLevel Level, string Text)> Said { get; } = new();
 

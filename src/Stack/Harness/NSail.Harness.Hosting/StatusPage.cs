@@ -134,7 +134,7 @@ static partial class StatusPage
         return html.Append(Esc(text[last..])).ToString();
     }
 
-    static void Badges(StringBuilder html, HarnessLoop loop, int running, JobHistory history, BuildLeases leases, LoadSamples load, DateTimeOffset now)
+    internal static void Badges(StringBuilder html, HarnessLoop loop, int running, JobHistory history, BuildLeases leases, LoadSamples load, DateTimeOffset now)
     {
         html.Append("<div class=badges>");
         if (loop.Paused is { } why) html.Append($"<span class=\"b warn\">paused: {Esc(why)}</span>");
@@ -142,6 +142,7 @@ static partial class StatusPage
         if (loop.AgentsOffUntil is { } wall) html.Append($"<span class=\"b warn\">agents off: out of quota until {HarnessLoop.WallClock(Local(wall), Local(now))}; builds go on</span>");
         if (loop.Browsers.MachineFailure is { } everySlot) html.Append($"<span class=\"b bad\">{Esc(everySlot)}: no build round on this machine</span>");
         else foreach (var failed in loop.Browsers.Slots.Where(s => s.State == SlotBrowser.Failed)) html.Append($"<span class=\"b bad\" title=\"{Esc(failed.Error ?? "")}\">browser failed on slot {failed.Slot}: no build round there</span>");
+        if (loop.LabelsFailing is { } labels) html.Append($"<span class=\"b bad\">{Esc(labels)}</span>");
         html.Append($"<span class=\"b acc\">{running} running</span>");
         if (loop.Last is { Plan: { } plan } pass) html.Append($"<span class=b>{Math.Max(0, plan.Items.Count - pass.Started.Count)} waiting</span>");
         html.Append(loop.Stalled > 0 ? $"<span class=\"b warn\">{loop.Stalled} stalled</span>" : "<span class=b>0 stalled</span>");

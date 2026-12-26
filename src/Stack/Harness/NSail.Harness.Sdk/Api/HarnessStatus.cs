@@ -25,6 +25,9 @@ public sealed record HarnessStatus
     // When the browser check failed on every slot: one line naming the slots and their shared error.
     public string? BrowsersFailing { get; init; }
 
+    // The labels of the harness the board lacks and its start could not create, or that it could not read the board's: one line.
+    public string? LabelsFailing { get; init; }
+
     // Since when a lit release andon has had nothing to start and nothing running.
     public DateTimeOffset? AndonStillSince { get; init; }
     public required IReadOnlyList<RunningJob> Running { get; init; }

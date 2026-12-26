@@ -60,9 +60,17 @@ public class MappedBoardTests
             throw new NotSupportedException();
         }
 
+        public List<string> Known { get; } = ["on fire", "component/sales"];
+
         public Task<IReadOnlyList<string>> KnownLabels(CancellationToken ct = default)
         {
-            throw new NotSupportedException();
+            return Task.FromResult<IReadOnlyList<string>>(Known);
+        }
+
+        public Task CreateLabel(string label, CancellationToken ct = default)
+        {
+            Known.Add(label);
+            return Task.CompletedTask;
         }
 
         public Task<IReadOnlyDictionary<string, DateTimeOffset>> LabeledAt(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
@@ -162,6 +170,18 @@ public class MappedBoardTests
 
         Assert.True(await board.HasVersion("web/v1.2.0"));
         Assert.False(await board.HasVersion("web/v1.2.1"));
+    }
+
+    [Fact]
+    public async Task ALabelIsKnownInAnyCaseOfItsMappedNameAndCreatedByIt()
+    {
+        var team = new TeamBoard();
+        var board = new MappedBoard(team, Columns, new Dictionary<string, string>(Tags) { [NSail.Harness.Labels.Rehearsal] = "Fix on trunk" });
+
+        await board.CreateLabel(NSail.Harness.Labels.Rehearsal);
+
+        Assert.Equal([NSail.Harness.Labels.P1, "area:sales", NSail.Harness.Labels.Rehearsal], await board.KnownLabels());
+        Assert.Equal("Fix on trunk", team.Known[^1]);
     }
 
     [Fact]

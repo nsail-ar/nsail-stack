@@ -65,6 +65,8 @@ public sealed partial class PassBudgetTests
             [$"{api}actions/runs?status=waiting&per_page=#"] = 1,
             [$"{api}actions/runs?status=pending&per_page=#"] = 1,
             [$"{api}commits/main"] = 1,
+            // The start's, before the pass.
+            [$"{api}labels?per_page=#"] = 1,
             [$"{api}actions/runs?event=pull_request&per_page=#"] = 1,
             [$"{api}actions/runs?head_sha=head#&event=pull_request&per_page=#"] = Prs,
             [$"{api}pulls/#/reviews?per_page=#"] = Prs,

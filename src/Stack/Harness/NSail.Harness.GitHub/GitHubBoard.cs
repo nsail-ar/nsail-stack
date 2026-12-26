@@ -339,6 +339,20 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         return all.Select(l => l.GetProperty("name").GetString()!).ToList();
     }
 
+    // The grey GitHub gives a label nobody chose a colour for.
+    const string LabelColor = "ededed";
+
+    public async Task CreateLabel(string label, CancellationToken ct = default)
+    {
+        try
+        {
+            await gh.Send(HttpMethod.Post, $"repos/{repo}/labels", new { name = label, color = LabelColor }, ct);
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("already_exists", StringComparison.Ordinal))
+        {
+        }
+    }
+
     public async Task Comment(int story, string body)
     {
         await gh.Send(HttpMethod.Post, $"repos/{repo}/issues/{story}/comments", new { body });

@@ -49,6 +49,15 @@ the files it leaves.
     `SetStage`, and `TrySetStage` answers it `false` with a warning, as it does a provider's failure.
     A story the harness files is born with its labels and found again by its title among the open
     issues (the list API, never the search index), so labels stay free to edit.
+    The harness creates its own labels: a `Live` start reads the board's and creates each one of `Labels.All`
+    it lacks, through that mapping and ignoring case (`HarnessLoop.EnsureLabels`, `IBoard.CreateLabel`). One the board
+    holds is never written, two harnesses creating the same one at once is no error, and the prefixes (`area:`) and the
+    labels a configuration names (`RedLabels`, `HarnessLabels`, a seat's `RuledLabel`) are not its to create. A token
+    that may not create one (on GitHub it needs to write issues), or a board that does not answer, stops nothing: the
+    log says it, and `/status` (`LabelsFailing`) and the status page name each label left uncreated until the next start.
+    A board that holds one of them in another case maps it in `Labels`, since the harness reads a story's labels by their exact name.
+    `GitHubLabelLiveTests` proves the creation on the real GitHub, by hand: it runs with
+    `HARNESS_TEST_GITHUB_TOKEN` and `HARNESS_TEST_GITHUB_REPOSITORY` (`owner/name`) set, and is skipped without them.
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository
     says its `DefaultBranch`, and its `Build` (`Kind` DotNet: the solution, the `Roots` whose changes
     seed projects (a non-Markdown change outside them builds it all), the `Everything` that builds it all (file names or patterns, matched anywhere, by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`; paths, folders or globs, such as `.claude-plugin` or `src/Web/client/**`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over these, `Owners` and Markdown), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run unless `GateIntegration` (then a PR's gate runs, a project its filter leaves no test in failing nothing, — main's leaves them, as it leaves the browser suites, to the cut, which is its net — the affected ones, the integration suite's last reds left out, and none when the whole solution is affected), `Parts`: folder patterns, as `src/Kits/*`, each naming a part by the folder it matches — with them, the integration projects and browser classes a gate runs are those of the parts the change's own projects sit in (a test project of a touched part, a class that opened a page of one), not of everything built on them, while a project in no part (an app's tests, which compose what they reference) runs whenever the change affects it, so a kit's change runs the tests of each app over it, `GateMinutes`: the one budget of a PR's selected run — the integration projects above and the classes of each browser suite a change can reach (`SuiteRecords.Select`: a class that opened a page of a project the change reaches, a class whose file changed, every class when a file of the suite that declares no test class changed, Markdown aside), the suite's last reds left out, in its release worker's environment — together, each at the minutes its last cut took (an integration project's off its integration suite's record, `SuiteRecord.Projects`, one new to it at the record's average), in that order while they fit and the gate's clock has them left; what does not fit, has no time recorded on the machine, or comes with the whole solution affected, the cut runs (zero, the default: no browser class, and the integration projects with no budget; a filter that matches no test left, the map being older than the tree, runs nothing and fails nothing). A story's PR with a selected run makes it beside the review (*A PR's selected run*, below); a pin's gate and a PR of no story say one verdict, after everything, and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests, because they judge what the whole build writes; so what a script judges — the workspaces' sources, its manifests — goes in `Everything`, or a change to it alone builds narrower and the script does not run): the
@@ -163,7 +172,10 @@ the files it leaves.
     (`ParallelBuild`, `ParallelBuildKept`); a branch that moved under a lock still its machine's is a hand's, and keeps
     `PushRefused`.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
-    board's `area:` and driver labels and `no-walk`. A `ready`'s `labels.txt` is the story's whole routing: a routing
+    board's `area:` and driver labels, `no-walk` and, on a product's red-suite story with no PR open, `rehearsal`: its fix
+    is then built and judged on main, and its `triage.txt` is read against main. `labels-known.txt` lists what that story's may
+    set. A stalled red whose `ready` moves it to main goes to Ready even when nothing else moved since its last stall, and one a
+    rehearsal filed keeps the label when the file does not name it. A `ready`'s `labels.txt` is the story's whole routing: a routing
     label (a repository's `Label`) the story wears and the file does not carry comes off, so `RepositorySet.RoutedBy`
     stops sending its voyages there; a `labels.txt` with no label the board knows removes nothing.
   - An analyst ends a story whose work the default branch already holds with `VERDICT: done`. When no PR of
@@ -672,7 +684,7 @@ the files it leaves.
   states the new value>` (the test is stale), `<test> complex <the culprit's sha>` (the test holds a
   rule the change never dropped) or `<test> none` (no culprit named). A `ready` with a triage that
   names a test the red did not fail, leaves one out, or names a culprit that is no commit of the
-  product's newest release branch is refused and counted as a death (`TriageRefused`); one with no
+  product's newest release branch (of main, when the red wears `rehearsal` or its `labels.txt` sets it) is refused and counted as a death (`TriageRefused`); one with no
   `triage.txt` sorts nothing. The sort goes on the analysis's comment as
   `<!-- harness:triage <test>=obvious:<sentence>|<test>=complex:<sha>|<test>=none -->`, culprits
   written whole and each sentence URI-escaped.
@@ -779,7 +791,7 @@ the files it leaves.
   beside a cut's `release {product} (the day's cut)`.
   Its red is the product's one red story, commented when open (rehearsals go on while it is, a new failure
   added to it), else born as a cut's red is and wearing `rehearsal` (`Labels.Rehearsal`): nothing was cut, so it
-  is fixed on main. It lights the andon as a cut's red does, and its work takes the andon's turn past the
+  is fixed on main. The analysis of a cut's red may set the same label, when its cause is only on main, and what follows holds for it too. It lights the andon as a cut's red does, and its work takes the andon's turn past the
   WIP limit; its voyage checks out main and opens its PR onto main, its analysis sorts culprits against
   main, and its merge runs only the failed tests on main's head at once: green closes the story (and lifts
   the andon), red sends it back with what still fails, and neither marks the day's cut. A release published

@@ -127,6 +127,11 @@ public sealed class HarnessLoop(
     // Each slot's browser check: a slot whose Chromium does not launch gets no build round (Place).
     public BrowserCheck Browsers { get; } = new(slot => [.. jobs.SlotDirs(slot)], ct => jobs.BuilderEnv(ct), () => jobs.Agent.RunsAs, log);
 
+    volatile string? _labelsFailing;
+
+    // The labels the board lacked at this start and the harness could not create, or that it could not read them; null when it holds them all.
+    public string? LabelsFailing => _labelsFailing;
+
     // Workers whose Setup failed at this start.
     readonly ConcurrentDictionary<string, byte> _unready = new();
     static readonly TimeSpan SetupTimeout = TimeSpan.FromMinutes(15);
@@ -439,6 +444,7 @@ public sealed class HarnessLoop(
             try
             {
                 await SetUp(starting.Token);
+                if (o.Mode == HarnessMode.Live) await EnsureLabels(starting.Token);
                 await CheckBrowsers(starting.Token);
             }
             catch (OperationCanceledException) when (starting.IsCancellationRequested)
@@ -660,6 +666,44 @@ public sealed class HarnessLoop(
     static bool Broke(ProviderException e)
     {
         return e.RetryAfter is null && ProviderWait(e) is not null;
+    }
+
+    // Once, at a live start: each of the harness's own labels the board lacks, created. One it holds, in any
+    // case, gets no write. What fails stops nothing: the log and the status say it.
+    internal async Task EnsureLabels(CancellationToken ct)
+    {
+        IReadOnlyList<string> known;
+        try
+        {
+            known = await board.KnownLabels(ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            _labelsFailing = "the board's labels could not be read at the start: none it lacks was created";
+            log.LogWarning(e, "the board's labels could not be read — none it lacks was created");
+            return;
+        }
+        var missing = Labels.All.Except(known, StringComparer.OrdinalIgnoreCase).ToList();
+        var created = new List<string>();
+        foreach (var label in missing)
+        {
+            try
+            {
+                await board.CreateLabel(label, ct);
+                created.Add(label);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                log.LogWarning(e, "label {Label} could not be created on the board", label);
+                // The provider's limit or its failure is every label's: each more would hold the start for its wait.
+                if (ProviderWait(e) is not null) break;
+            }
+        }
+        if (created.Count > 0) log.LogInformation("labels created on the board: {Labels}", string.Join(", ", created));
+        var lacking = string.Join(", ", missing.Except(created));
+        if (lacking.Length == 0) return;
+        _labelsFailing = $"labels the board lacks and the harness could not create: {lacking}";
+        log.LogWarning("labels the board lacks and this harness could not create: {Labels}", lacking);
     }
 
     // Once, at start: every slot's browser, when a worker builds stories here.
