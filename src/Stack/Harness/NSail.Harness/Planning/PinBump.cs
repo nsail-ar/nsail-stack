@@ -6,7 +6,8 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness.Planning;
 
 // An open PR that moves a pin (PinOptions.Branch) as the planner weighs it: Gate is the harness's
-// verdict at Sha (null: none yet, Pending: red only where main is red), Conflict when it does not
+// verdict at Sha (null: none yet, or a green that ran less than the fleet's browser suites, PinBumps.Standing;
+// Pending: red only where main is red), Conflict when it does not
 // merge with main. Waits outside the pin's window (PinOptions.Lands), and Story is the released story
 // its body names, read only then: a failed release's fix goes at once. Held is the story a red head's
 // tests went to (PinBumps.Hold), and HeldSince the PR's first such red.

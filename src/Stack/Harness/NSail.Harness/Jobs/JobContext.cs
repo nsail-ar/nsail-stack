@@ -114,7 +114,7 @@ public sealed class JobContext(
     }
 
     // How the default repository builds and tests, when it says (Repositories[].Build).
-    public IBuilder? Builder { get; } = Builders.For(options.DefaultRepository.Build, options.BuildNodes);
+    public IBuilder? Builder { get; init; } = Builders.For(options.DefaultRepository.Build, options.BuildNodes);
 
     // How a repository builds and tests, when its Build says.
     public IBuilder? BuilderOf(IRepository repository)

@@ -12,7 +12,7 @@ namespace NSail.Harness.Tests;
 // A pinned repository's release moves the pin by a PR the gate judges, every browser suite included:
 // green lands with no read, a red of its tests waits open for the story built on its branch, any other
 // red is closed and goes to the story that owns the adaptation, and main stays as green as it was.
-public class PinBumpTests
+public partial class PinBumpTests
 {
     const int Pr = 4810;
     const string Sha = "5a5a5a5a5a5a5a5a";
@@ -28,8 +28,17 @@ public class PinBumpTests
     };
 
     // The bump PR's one thread, main's pin, and what the job did to the PR.
-    sealed class BumpRepo(string mainPin, bool conflicting = false, string body = "Story: nsail#4787.", string name = "acme/app") : DevJobRunTests.FileRepository("unused")
+    sealed class BumpRepo(string mainPin, bool conflicting = false, string body = "Story: nsail#4787.", string name = "acme/app", string remote = "unused") : DevJobRunTests.FileRepository(remote)
     {
+        // The PR's head, and the PR as the list of open ones holds it.
+        public string Head { get; init; } = Sha;
+        public OpenPr? Listed { get; init; }
+
+        public override Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
+        {
+            return Listed is { } listed ? Task.FromResult<IReadOnlyList<OpenPr>>([listed]) : base.OpenPrs(ct);
+        }
+
         public override string Name => name;
 
         public List<(int Pr, string Sha)> Merges { get; } = [];
@@ -40,7 +49,7 @@ public class PinBumpTests
 
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
-            return Task.FromResult(new PullRequest(number, $"stack: v{Version}", IsOpen, $"stack/v{Version}", Sha, conflicting, body) { Merged = IsMerged });
+            return Task.FromResult(new PullRequest(number, $"stack: v{Version}", IsOpen, $"stack/v{Version}", Head, conflicting, body) { Merged = IsMerged });
         }
 
         public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
@@ -578,6 +587,7 @@ public class PinBumpTests
         Assert.Equal(Stages.Analyze, optical.Stage);
         Assert.Contains("Failed NSail.Optical.E2E.Tests.CartTests.AddsALine", optical.Body);
         Assert.Contains("pin PR #4810", optical.Body);
+        Assert.Contains(Labels.Rehearsal, optical.Labels);
         var red = Assert.Single(site.Comments).Body;
         Assert.Contains("NSail.Site.E2E.Tests.Home.Loads", red);
         Assert.DoesNotContain("Old.Fails", red);
@@ -708,7 +718,7 @@ public class PinBumpTests
     }
 
     [Fact]
-    public async Task APinsGreenThatRanNoBrowserSuiteNamesNoneAndIsNoWholeRun()
+    public async Task APinsGreenWithNoSuiteInTheTreeSaysNoneWasThereAndIsAWholeRuns()
     {
         var repo = new BumpRepo("0.1.1650");
 
@@ -716,8 +726,9 @@ public class PinBumpTests
 
         var said = Assert.Single(repo.Said).Body;
         Assert.DoesNotContain("Browser suites run", said);
+        Assert.Contains("None of the fleet's browser suites is in the tree: none was there to run.", said);
         Assert.Equal(CiState.Green, Markers.VerdictAt([said], Sha));
-        Assert.False(Markers.WholeGreenAt([said], Sha));
+        Assert.True(Markers.WholeGreenAt([said], Sha));
     }
 
     // Two whole runs at one head: the first verdict stands (nsail#4344).

@@ -72,7 +72,7 @@ the files it leaves.
     marked as waiting is gated again, so its red verdict names what failed for the round (`WorkerPlanner.StateOf`); a head carries one verdict, whichever
     harness gates it: a gate re-reads the PR's thread when it starts and again before it writes, and when another harness
     judged the head meanwhile (green or red; waiting on main is none) it stands down with no comment, no status and no
-    event, a line in its log alone, and a green at a head outlasts any later red there (`Markers.GateAt`); a green is of the
+    event, a line in its log alone, and a green at a head outlasts any later red there (`Markers.GateAt`); a verdict of any color, one that waits for main and a selected run's included, names the machine and the Harness version that gave it, in its words (`Texts:GateBy`) and as `harness:gate:by:<sha>:<machine>:<version>`, which no Harness reads as a verdict; a green is of the
     main its gate merged, which its marker names: before a merge, when main has since changed a project the head changes or
     builds on, or the head a project that change builds on (`IBuilder.Meets`; two changes that only share a dependent do not
     meet, and one that cannot be proven narrower than everything does), the green has lapsed — the PR says so
@@ -114,23 +114,31 @@ the files it leaves.
     machine, the cut's last reds left out, under a suite's build turn and with the minutes those cuts took
     added to the Verify `Minutes`, whatever the change reaches and whatever `GateMinutes` says (the
     repository's builder runs them; a Verify `Command` runs none). Only a machine that runs them all plans
-    a pin's first gate: on any other (a suite's worker off in its Local, no record of its cut on the
+    a pin's gate while its head has no verdict to land on, a green that ran less counting as none whichever machine
+    gave it (`PinBumps.Standing`; a fleet that names no suite lands its pin on any green): on any other (a suite's worker off in its Local, no record of its cut on the
     machine, or a Verify `Command`) the pin is not planned and the plan's notes name the suites it lacks, and with no such machine up the pin waits.
     A gate that would still skip one, its record missing on the machine, never says green: it ends idle
     with no verdict, its log and outcome naming the suite. One machine runs it at a time: it holds the
     fleet-wide lock `pin-<pr>` (`HarnessLoop.CutOf`), renewed, released and swept as a cut's is. A record
     naming a project the tree no longer has is older than the tree: its suite is said gone, not red.
-    Its log ends naming each suite and its result, any red suite reds the gate, and a green names each
-    suite it ran (`Texts:GateSuitesRun`, beside `harness:gate:whole:<sha>`); a run whose tree held none of
-    the suites is a plain green. A whole run's red over a green that ran less at the same head — by its
+    Its log ends naming each suite and its result, and a green names each
+    suite it ran (`Texts:GateSuitesRun`, beside `harness:gate:whole:<sha>`), or says none was in the tree to run.
+    A red one's failed tests run once more, by name, on the main it merged, without the pin (`FailedAgain`), in the
+    same slot, under the same turn and on what is left of the clock. One red there too, a theory's case by its arguments, is
+    main's: it goes to the board as a red after the merge does (below, `Texts:PinRedOnMain`) and the pin does not carry it.
+    One that run cannot judge (main or the suite does not build, the run breaks, the test is not there, no time is left) is
+    the pin's, and the verdict says what the check could not say. With every failed test main's the verdict is a whole
+    green that names them — unless a suite did not run to its end (the run ended before it, it does not build, it died, the
+    clock cut it): then it is a red with no failed test. A red main's own gate reported at that main still waits for main to move.
+    A whole run's verdict over a green that ran less at the same head — a red by its
     tests, its build or its clock, a saturated machine's included — is never dropped: with the PR open it takes that
-    green back (`harness:gate:lapsed:<sha>:<main>`) and stands, and the pin is judged on it as below; with it merged, its browser tests go to the board as a red suite's do, one red-suite story per
-    product (`Texts:PinRedAfter` says where it went red) quoting what each of its tests said, each test an
+    green's place (`harness:gate:lapsed:<sha>:<main>` beside it), and the pin is judged on it as below; with it merged, a red's browser tests go to the board as a red suite's do, one red-suite story per
+    product, wearing `rehearsal` since the red is main's and no release branch's (`Texts:PinRedAfter` says where it went red) quoting what each of its tests said, each test an
     open story already names left out (that product's red story, or a comment the board's search finds)
     and a test of no browser suite (its name does not open with a suite project's) left to main's gate, so a
     red by its clock alone files nothing; with it closed unmerged (a newer pin superseded it), the log alone. A red over a whole
     green is dropped, as any second word at a head is.
-    Its job lands a green one with no read. A red that failed tests waits open: the tests go, once per head,
+    Its job lands a whole run's green with no read. A red that failed tests of its own waits open: the tests go, once per head,
     to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is
     being built; its builder's base is the newest open pin PR's head), which sorts each one — a test the
     release made stale is fixed there, test files only, and the pin is gated again; a rule the release

@@ -155,6 +155,11 @@ public partial class GateJob
     // them), and nothing else: what Failures and Detail read of those tests alone.
     internal static string Only(string output, IReadOnlySet<string> tests)
     {
+        return Only(output, name => tests.Contains(name.IndexOf('(') is var at and > 0 ? name[..at].Trim() : name.Trim()));
+    }
+
+    static string Only(string output, Func<string, bool> wanted)
+    {
         var reader = new BlockReader();
         var kept = new List<string>();
         var keep = false;
@@ -164,8 +169,7 @@ public partial class GateJob
             var part = reader.Read(line);
             if (part == Part.Name)
             {
-                var name = reader.Name!;
-                keep = tests.Contains(name.IndexOf('(') is var at and > 0 ? name[..at].Trim() : name.Trim());
+                keep = wanted(reader.Name!);
             }
             if (part == Part.Outside) keep = false;
             if (keep) kept.Add(line);
