@@ -391,6 +391,28 @@ public partial class PinBumpTests
         Assert.Equal(how == "no time" ? 0 : 1, bench.Builder.Again.Count);
     }
 
+    // A hung test would hang on main too, with no cut there: it is the pin's by its name, and only the rest are tried.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AHungTestIsNotTriedOnMain(bool beside)
+    {
+        var red = beside ? RedRun(Home, Cart) : RedRun(Home);
+        var hung = red with { Output = $"{red.Output}\nThe test running when the crash occurred: \n{Home}\n\n" };
+        using var bench = await Bench.Of(new SaidBuilder(hung, every =>
+        {
+            AllRan(every);
+            every.Short.Add("NSail.Site.E2E.Tests: it broke before its end");
+        }, OnMain(Home, Cart)));
+
+        await bench.Run();
+
+        Assert.Empty(bench.Repo.Merges);
+        Assert.Equal(beside ? ["NSail.Optical.E2E.Tests"] : [], bench.Builder.Again.Select(a => a.Project));
+        Assert.Contains($"not tried, for they did not end in the pin's run: `{Home}`", bench.Bodies[0]);
+        Assert.Equal([$"Failed {Home}"], PinBumps.TestsOf(bench.Bodies, bench.Sha));
+    }
+
     // The board's refusal costs the report of main's reds, not the green they came with.
     [Fact]
     public async Task AVerdictStandsThoughMainsRedsCouldNotBeFiled()
