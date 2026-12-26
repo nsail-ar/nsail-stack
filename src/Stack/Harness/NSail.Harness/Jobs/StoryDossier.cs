@@ -3,6 +3,7 @@
 
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
@@ -22,8 +23,13 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
     // comment on it, oldest first.
     public async Task WriteStory(int story, string outDir, CancellationToken ct)
     {
-        var board = ctx.Board;
         var trusted = await Trusted(ct);
+        await LayStory(story, outDir, Thread(await ctx.Board.Comments(story, ct), trusted, Reading()), ct);
+    }
+
+    async Task LayStory(int story, string outDir, string thread, CancellationToken ct)
+    {
+        var board = ctx.Board;
         var (title, body, _) = await board.Story(story, ct);
         var labels = await board.Labels(story, ct);
         var text = new StringBuilder();
@@ -37,44 +43,210 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
         text.AppendLine();
         text.AppendLine("## Thread");
         text.AppendLine();
-        text.AppendLine(Thread(await board.Comments(story, ct), trusted, Reading()));
+        text.AppendLine(thread);
         await Lay(Path.Combine(outDir, "story.md"), text.ToString(), ct);
     }
 
+    // Every PR of the story, open and merged, with its whole thread.
     public async Task WritePrs(int story, string outDir, CancellationToken ct)
     {
         var trusted = await Trusted(ct);
         var reading = Reading();
         var text = new StringBuilder();
+        foreach (var pr in await Prs(story, ct))
+        {
+            await PrHead(text, pr, description: true, ct);
+            foreach (var note in pr.Thread) text.AppendLine(Note(note, trusted, reading)).AppendLine();
+        }
+        await Lay(Path.Combine(outDir, "prs.md"), text.Length == 0 ? "(no PR for this story)\n" : text.ToString(), ct);
+    }
+
+    internal const string Earlier = "earlier.md";
+
+    // A builder's dossier: in full what came since its last turn started and what still binds it, every
+    // other comment as one line, a merged PR as its title, date and files; the whole text of each entry
+    // cut or left out goes in `earlier.md`. A builder with no turn on the story reads every comment whole.
+    public async Task WriteTurn(int story, string outDir, string signature, CancellationToken ct)
+    {
+        var trusted = await Trusted(ct);
+        var reading = Reading();
+        var login = await ctx.Repo.Login(ct);
+        var comments = await ctx.Board.Comments(story, ct);
+        var prs = await Prs(story, ct);
+        var binds = new Binding(ctx, trusted, login, signature);
+        var cut = binds.LastTurn(comments.Select(c => (c.Author, c.Body, c.At)), prs);
+        var earlier = new StringBuilder();
+
+        var qa = comments.LastOrDefault(c => ctx.Markers.Says(c, WorkerTypes.QaBugMarker, login));
+        var qaBinds = qa is not null && !prs.Any(p => p.Ref.MergedAt > qa.At);
+        var builders = comments.LastOrDefault(c => binds.Builders(c.Author, c.Body));
+        var thread = new List<string>();
+        var cutStory = new StringBuilder();
+        foreach (var c in comments)
+        {
+            var whole = $"--- {c.Author} {c.At:O}{(trusted.Contains(c.Author) ? "" : " (untrusted)")}";
+            if (cut is null || c.At >= cut || c == builders || (c == qa && qaBinds) || binds.Holds(c.Author, c.Body))
+            {
+                thread.Add($"{whole}\n{Voice(c.Author, c.Body, trusted, reading)}");
+                continue;
+            }
+            thread.Add($"{whole}\n{OneLine(c.Author, c.Body, trusted, reading)}");
+            cutStory.AppendLine($"{whole}\n{Voice(c.Author, c.Body, trusted, reading)}").AppendLine();
+        }
+        if (cutStory.Length > 0) earlier.AppendLine("## Story thread").AppendLine().Append(cutStory);
+        var laid = string.Join("\n\n", thread);
+        if (cutStory.Length > 0) laid = $"{HarnessTexts.Fill(CutNote, ("at", $"{cut:O}"), ("file", Earlier))}\n\n{laid}";
+        await LayStory(story, outDir, laid, ct);
+
+        var text = new StringBuilder();
+        foreach (var pr in prs)
+        {
+            var merged = pr.Merged;
+            await PrHead(text, pr, description: !merged, ct);
+            if (merged)
+            {
+                var whole = new StringBuilder();
+                await PrHead(whole, pr, description: true, ct);
+                foreach (var note in pr.Thread) whole.AppendLine(Note(note, trusted, reading)).AppendLine();
+                earlier.Append(whole);
+                if (pr.Thread.Count > 0 || pr.Read.Body.Trim().Length > 0) text.AppendLine(HarnessTexts.Fill(MergedNote, ("file", Earlier))).AppendLine();
+                continue;
+            }
+            var mine = pr.Thread.LastOrDefault(n => binds.Builders(n.Author, n.Body));
+            var cutPr = new StringBuilder();
+            foreach (var note in pr.Thread)
+            {
+                if (cut is null || note.At >= cut || note == mine || binds.Holds(note.Author, note.Body) || binds.AtHead(note.Author, note.Body, pr.Read.HeadSha))
+                {
+                    text.AppendLine(Note(note, trusted, reading)).AppendLine();
+                    continue;
+                }
+                text.AppendLine($"{NoteHead(note, trusted)}\n{OneLine(note.Author, note.Body, trusted, reading)}").AppendLine();
+                cutPr.AppendLine(Note(note, trusted, reading)).AppendLine();
+            }
+            if (cutPr.Length > 0)
+            {
+                text.AppendLine(HarnessTexts.Fill(CutNote, ("at", $"{cut:O}"), ("file", Earlier))).AppendLine();
+                earlier.AppendLine($"## PR #{pr.Ref.Number} thread").AppendLine().Append(cutPr);
+            }
+        }
+        await Lay(Path.Combine(outDir, "prs.md"), text.Length == 0 ? "(no PR for this story)\n" : text.ToString(), ct);
+        if (earlier.Length > 0) await Lay(Path.Combine(outDir, Earlier), earlier.ToString(), ct);
+    }
+
+    const string CutNote = "Entries before your last turn (it started {at}) that bind you no longer are one line each; each one's whole text is in `{file}`, beside this file.";
+
+    const string MergedNote = "Merged: its description and thread are in `{file}`, beside this file.";
+
+    internal sealed record Pr(PrRef Ref, bool Merged, IRepository Repo, PullRequest Read, IReadOnlyList<PrNote> Thread);
+
+    // Each PR is read from its own repository: a story built in another repository has its reviews on that repository's PR.
+    async Task<IReadOnlyList<Pr>> Prs(int story, CancellationToken ct)
+    {
+        var all = new List<Pr>();
         foreach (var which in new[] { "open", "merged" })
         {
             foreach (var pr in await ctx.Repos.PrsOf(story, which, ct))
             {
-                text.AppendLine($"## {(pr.Repo == ctx.Repo.Name ? "" : pr.Repo.Split('/')[1] + " ")}PR #{pr.Number} — {which}{(pr.MergedAt is { } m ? $" {m:O}" : "")}");
-                text.AppendLine($"Title: {pr.Title}");
-                text.AppendLine($"Branch: {pr.Head}");
-                // Each PR is read from its own repository: a story built in another repository has its reviews on that repository's PR.
                 var repo = ctx.Repos.Of(pr.Repo);
-                var read = await repo.Pr(pr.Number, ct);
-                var description = read.Body.Trim();
-                if (description.Length > 0)
-                {
-                    text.AppendLine("Description:");
-                    text.AppendLine(description);
-                }
-                if (which == "open" && await Ci(repo, read, ct) is { } ci) text.AppendLine(ci);
-                text.AppendLine("Files:");
-                foreach (var f in await repo.Files(pr.Number, ct)) text.AppendLine($"- {f}");
-                text.AppendLine();
-                foreach (var (at, body, author) in await repo.Thread(pr.Number, ct))
-                {
-                    text.AppendLine($"--- {at:O}{(trusted.Contains(author) ? "" : $" {author} (untrusted)")}");
-                    text.AppendLine(Voice(author, body, trusted, reading));
-                    text.AppendLine();
-                }
+                all.Add(new Pr(pr, which == "merged", repo, await repo.Pr(pr.Number, ct), await repo.Thread(pr.Number, ct)));
             }
         }
-        await Lay(Path.Combine(outDir, "prs.md"), text.Length == 0 ? "(no PR for this story)\n" : text.ToString(), ct);
+        return all;
+    }
+
+    async Task PrHead(StringBuilder text, Pr pr, bool description, CancellationToken ct)
+    {
+        text.AppendLine($"## {(pr.Ref.Repo == ctx.Repo.Name ? "" : pr.Ref.Repo.Split('/')[1] + " ")}PR #{pr.Ref.Number} — {(pr.Merged ? "merged" : "open")}{(pr.Ref.MergedAt is { } m ? $" {m:O}" : "")}");
+        text.AppendLine($"Title: {pr.Ref.Title}");
+        text.AppendLine($"Branch: {pr.Ref.Head}");
+        var words = pr.Read.Body.Trim();
+        if (description && words.Length > 0)
+        {
+            text.AppendLine("Description:");
+            text.AppendLine(words);
+        }
+        if (!pr.Merged && await Ci(pr.Repo, pr.Read, ct) is { } ci) text.AppendLine(ci);
+        text.AppendLine("Files:");
+        foreach (var f in await pr.Repo.Files(pr.Ref.Number, ct)) text.AppendLine($"- {f}");
+        text.AppendLine();
+    }
+
+    static string NoteHead(PrNote note, ISet<string> trusted)
+    {
+        return $"--- {note.At:O}{(trusted.Contains(note.Author) ? "" : $" {note.Author} (untrusted)")}";
+    }
+
+    static string Note(PrNote note, ISet<string> trusted, IReadOnlyList<string> reading)
+    {
+        return $"{NoteHead(note, trusted)}\n{Voice(note.Author, note.Body, trusted, reading)}";
+    }
+
+    // An entry as its first line with words, cut at 200 characters, fenced as its whole text would be.
+    internal static string OneLine(string author, string body, ISet<string> trusted, IReadOnlyList<string>? reading = null)
+    {
+        var words = Regex.Replace(Markers.WithoutPacked(body), "<!--.*?-->", "", RegexOptions.Singleline)
+            .Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Any(char.IsLetterOrDigit)) ?? "";
+        if (words.Length > 200) words = words[..200] + " …";
+        if (!trusted.Contains(author)) return Untrusted.Fence(words);
+        return reading?.Any(s => body.Contains(s, StringComparison.Ordinal)) == true ? Untrusted.FenceSeat(words) : words;
+    }
+
+    // What tells a builder's turn and what still binds it once it is past. A turn is one that left the
+    // builder's signed words, laid by the harness: its mark says when it started; a turn said before the
+    // mark existed is known by its signature on a line of its own, and dated by its comment.
+    internal sealed class Binding(JobContext ctx, ISet<string> trusted, string login, string signature)
+    {
+        readonly IReadOnlyList<string> _seats = [.. ctx.Options.Seats.Values.Select(s => s.Signature).Where(s => s.Length > 0).Distinct()];
+
+        readonly IReadOnlyList<string> _analysts = AnalystSignatures(ctx.Options);
+
+        public bool Builders(string author, string body)
+        {
+            if (!ctx.Markers.Wrote(author, login)) return false;
+            if (ctx.Markers.TurnFromOf(author, body, login) is not null) return true;
+            return Signed(body, signature) && !_seats.Any(s => s != signature && Signed(body, s));
+        }
+
+        // When the newest turn started, across the story and every PR of it; null with none.
+        public DateTimeOffset? LastTurn(IEnumerable<(string Author, string Body, DateTimeOffset At)> comments, IEnumerable<Pr> prs)
+        {
+            var said = comments.Concat(prs.SelectMany(p => p.Thread.Select(n => (n.Author, n.Body, n.At))));
+            var starts = said.Where(c => Builders(c.Author, c.Body)).Select(c => ctx.Markers.TurnFromOf(c.Author, c.Body, login) ?? c.At)
+                .Concat(prs.Select(p => ctx.Markers.TurnFromOf(p.Read.Author, p.Read.Body, login)).OfType<DateTimeOffset>());
+            return starts.Any() ? starts.Max() : null;
+        }
+
+        // Words that bind whenever they were said: a person's own (a trusted author's that neither a seat nor
+        // the harness signed or marked, an answer relayed from Ops among them), the analyst's, a builder's question.
+        public bool Holds(string author, string body)
+        {
+            if (!trusted.Contains(author)) return false;
+            if (_analysts.Any(s => Signed(body, s))) return true;
+            if (ctx.Markers.Says(author, body, Markers.Asked, login)) return true;
+            var harness = ctx.Markers.Wrote(author, login) && (Signed(body, ctx.Texts.Signature) || ctx.Markers.Strip(body) != body);
+            return !harness && !_seats.Any(s => Signed(body, s));
+        }
+
+        // The reviewer's findings or the gate's red at the open PR's head: no push has answered them.
+        public bool AtHead(string author, string body, string head)
+        {
+            if (head.Length == 0 || !ctx.Markers.Wrote(author, login)) return false;
+            return ctx.Markers.ReviewAt([body], head) == "findings" || Markers.VerdictAt([body], head) == CiState.Red;
+        }
+
+        // A signature on a line of its own or closing one, never in a quote.
+        static bool Signed(string body, string signature)
+        {
+            return signature.Length > 0 && body.Split('\n').Select(l => l.Trim()).Any(l => !l.StartsWith('>') && l.EndsWith(signature, StringComparison.Ordinal));
+        }
+    }
+
+    // The signatures of the seats the analysis's workers sit: the analyst's rulings and refinery comment carry one.
+    internal static IReadOnlyList<string> AnalystSignatures(HarnessOptions options)
+    {
+        return [.. options.Workers.Values.Where(w => w.Type == "Analyze" && w.Seat is not null)
+            .Select(w => options.Seats.TryGetValue(w.Seat!, out var s) ? s.Signature : "").Where(s => s.Length > 0).Distinct()];
     }
 
     // Why an open PR's head is not green where no gate verdict says it: it does not merge, or the CI
