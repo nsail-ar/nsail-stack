@@ -497,12 +497,12 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         var at = Path.GetDirectoryName(playwright)!;
         var browser = new Dictionary<string, string>(env) { ["PLAYWRIGHT_DRIVER_SEARCH_PATH"] = at };
         string[] exec = ["exec", "--runtimeconfig", Path.Combine(at, $"{name}.runtimeconfig.json"), "--depsfile", Path.Combine(at, $"{name}.deps.json"), playwright];
-        if (Lanes.BrowserCheck.ErrorOf(await run.Dotnet([.. exec, "install", "chromium"], browser)) is { } install) return Fill(install);
+        if (await Failed([.. exec, "install", "chromium"]) is { } install) return Fill(install);
         // Playwright picks the image type from the extension: the capture is thrown away, the launch is the check.
         var capture = Path.Combine(Path.GetTempPath(), $"gate-browser-{Guid.NewGuid():N}.png");
         try
         {
-            return Lanes.BrowserCheck.ErrorOf(await run.Dotnet([.. exec, "screenshot", "--browser", "chromium", "about:blank", capture], browser)) is { } launch ? Fill(launch) : null;
+            return await Failed([.. exec, "screenshot", "--browser", "chromium", "about:blank", capture]) is { } launch ? Fill(launch) : null;
         }
         finally
         {
@@ -513,6 +513,13 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
             }
+        }
+
+        async Task<string?> Failed(string[] args)
+        {
+            var from = run.Mark;
+            var r = await run.Dotnet(args, browser);
+            return Lanes.BrowserCheck.ErrorOf(r with { Output = run.Since(from) });
         }
 
         static string Fill(string error)

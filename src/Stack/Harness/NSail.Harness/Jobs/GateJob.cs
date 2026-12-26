@@ -254,7 +254,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         foreach (var record in records)
         {
             var worker = ctx.Options.Workers[record.Worker];
-            var unable = pin ? null : await Unable(worker, ct);
+            var unable = pin ? null : await Unable(ctx.Options, worker, ctx.Texts, ct);
             if (record.Suite is null)
             {
                 integration = record;
@@ -290,11 +290,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     // Why this machine cannot run a worker's suite: an endpoint its When names as Reachable, itself or
     // through a condition it uses, that does not answer here. Null when every one answers.
-    async Task<string?> Unable(WorkerOptions worker, CancellationToken ct)
+    internal static async Task<string?> Unable(HarnessOptions options, WorkerOptions worker, HarnessTexts texts, CancellationToken ct)
     {
-        var endpoints = worker.When.Use.Select(u => ctx.Options.Conditions.GetValueOrDefault(u)).OfType<WhenOptions>().Append(worker.When).SelectMany(c => c.Reachable).Distinct().ToList();
+        var endpoints = worker.When.Use.Select(u => options.Conditions.GetValueOrDefault(u)).OfType<WhenOptions>().Append(worker.When).SelectMany(c => c.Reachable).Distinct().ToList();
         var down = await HarnessLoop.Down(endpoints, ct);
-        return down.Count == 0 ? null : HarnessTexts.Fill(ctx.Texts.GateUnreachable, ("endpoint", string.Join(", ", down)));
+        return down.Count == 0 ? null : HarnessTexts.Fill(texts.GateUnreachable, ("endpoint", string.Join(", ", down)));
     }
 
     // What the cuts' last whole runs of the repository's browser suites took, the time a pin's gate adds.
