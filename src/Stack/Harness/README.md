@@ -604,8 +604,10 @@ the files it leaves.
   gate stays in the plan for a machine with no suite running, and the plan's notes say why
   (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back. A pin's gate
   that runs the suites takes a browser as a cut does, so one machine runs no cut's suite beside it;
-  of the suites one pass takes, one starts — a cut's before a pin gate's, else the first pin gate —
-  and holds the gates beside it (`HarnessLoop.BesideSuite`), so two pins' gates never hold each other.
+  of the suites one pass takes, a cut's starts before a pin gate's, else the first pin gate, and the
+  one that starts holds the gates beside it (`HarnessLoop.StartEach`), so two pins' gates never hold
+  each other. One refused at its start (its lock held elsewhere, no free slot, a daily cap, a failed
+  start) holds nothing: the pass's gates start, the next pin's gate among them.
   A freed turn goes to the most urgent waiter (the planner's rank, then arrival), except that one in line
   longer than `BuildLeases.Aged` goes before every waiter that has not, oldest first, so a lane of the
   lowest rank is not starved by a line of gates. A holder's age runs from its first unanswered ask, so a
@@ -725,7 +727,9 @@ the files it leaves.
   (`CapUnfound`). A culprit that does not revert is said by its commit and the files in conflict, or by
   git's first line when it names none. The cap waits for an open PR of the red's own, in any repository a
   story is built in, until its gate says red at its head (its CI, where the harness gates nothing) or it
-  closes: the plan's note and the status page name it (`AwaitsPr` on `/status`). The revert the harness
+  closes: the plan's note and the status page name it (`AwaitsPr` on `/status`). Neither the halving
+  nor the cap is planned while a job holds the red story's lock, on any machine: the plan's note names
+  the machine, and the pass that finds the lock gone plans it. The revert the harness
   opened is no such PR while its head is the one it pushed. One that opens while the culprit is looked
   for, the halving's or the cap's, ends that job before its next probe and before it reverts anything:
   it is said on the red story (`CulpritAwaits`), `halving` comes off, and the cap has not acted. It acts once per red (`<!-- harness:capped -->` after the newest red), and only a
