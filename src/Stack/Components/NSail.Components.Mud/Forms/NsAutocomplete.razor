@@ -61,7 +61,7 @@
    Tab is stopped with the rest, and inside a menu's block it is handed to the block
    (OnSpanKeyDown): the list closes on it, and so does the menu the cursor leaves.
    display:contents keeps the field the box its parent sized (.ns-menu-keys). *@
-<span @ref="_keys" class="@SpanClass" style="@SpanStyle" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)"
+<span @ref="_keys" class="@SpanClass" style="@SpanStyle" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)" @onkeyup="OnSpanKeyUp"
       @onfocusin="OnFocusIn" @onfocusout="OnFocusOut">
     <MudAutocomplete T="TItem"
                      RelativeWidth="DropdownWidth.Adaptive"
@@ -294,7 +294,8 @@
     // chevron, a typed term — and that search drops the mark (Search), so the only open left
     // that can read it is one whose search began BEFORE the pick, which is the one nobody asked
     // for. MinCharacters is 0 and no progress template is set, so OpenMenuAsync never opens
-    // without calling SearchFunc first.
+    // without calling SearchFunc first. Only that search drops it: more than one may have been out,
+    // and a clear, the Escape's own included, asks for nothing.
     bool _reopenIsStale;
 
     // The other half of the same promise, and the one the vendor cannot keep for itself: a pick
@@ -1364,6 +1365,18 @@
         return Block.Dismiss(args);
     }
 
+    // The Escape's mark again, on the key up the vendor closes on: its interval can run out while
+    // the key is held, and the search that starts then drops the keydown's mark for a term typed
+    // before it. Heard on the span because the vendor raises its own OnKeyUp only after awaiting
+    // the close, by when that search may have opened its list.
+    void OnSpanKeyUp(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            _reopenIsStale = true;
+        }
+    }
+
     async Task OnBoxKeyDown(KeyboardEventArgs args)
     {
         // Before the resolve below and before any key filter: the pick this key itself may make
@@ -1776,8 +1789,6 @@
             return;
         }
 
-        _reopenIsStale = false;
-
         await _autocomplete.CloseMenuAsync();
     }
 
@@ -1938,8 +1949,9 @@
 
         // Every pick can be landed on by an open of its own, whichever side of the pick the
         // search under it is: what reaches the vendor is a Value change, and an open already
-        // under way knows nothing of a selection.
-        _reopenIsStale = item is not null;
+        // under way knows nothing of a selection. A clear leaves the mark as it stands: the Escape
+        // that cleared has just taken it.
+        _reopenIsStale |= item is not null;
 
         // Only a pick's refocus is refused. The (x) and the keys that clear raise this with no
         // item at all, and the box they leave is asked for its next term — an empty box that
