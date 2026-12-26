@@ -56,8 +56,7 @@ the files it leaves.
     that may not create one (on GitHub it needs to write issues), or a board that does not answer, stops nothing: the
     log says it, and `/status` (`LabelsFailing`) and the status page name each label left uncreated until the next start.
     A board that holds one of them in another case maps it in `Labels`, since the harness reads a story's labels by their exact name.
-    `GitHubLabelLiveTests` proves the creation on the real GitHub, by hand: it runs with
-    `HARNESS_TEST_GITHUB_TOKEN` and `HARNESS_TEST_GITHUB_REPOSITORY` (`owner/name`) set, and is skipped without them.
+    `GitHubLiveTests` proves the creation on the real GitHub (*The live tests*, below).
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository
     says its `DefaultBranch`, and its `Build` (`Kind` DotNet: the solution, the `Roots` whose changes
     seed projects (a file no project sits above, inside them or not, seeds the projects that compile it by link, `CompileLinks`, unless a `.props` or `.targets` links it, which is every project's; any other non-Markdown change outside them builds it all), the `Everything` that builds it all (file names or patterns, matched anywhere, by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`; paths, folders or globs, such as `.claude-plugin` or `src/Web/client/**`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over these, `Owners` and Markdown), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run unless `GateIntegration` (then a PR's gate runs, a project its filter leaves no test in failing nothing, — main's leaves them, as it leaves the browser suites, to the cut, which is its net — the affected ones, the integration suite's last reds left out, and none when the whole solution is affected), `Parts`: folder patterns, as `src/Kits/*`, each naming a part by the folder it matches — with them, the integration projects and browser classes a gate runs are those of the parts the change's own projects sit in (a test project of a touched part, a class that opened a page of one), not of everything built on them, while a project in no part (an app's tests, which compose what they reference) runs whenever the change affects it, so a kit's change runs the tests of each app over it, `GateMinutes`: the one budget of a PR's selected run — the integration projects above and the classes of each browser suite a change can reach (`SuiteRecords.Select`: a class that opened a page of a project the change reaches, a page of a project the change newly composes into the suite's product counting as reached, a class whose file changed, every class when a file of the suite, or one it links, that declares no test class changed, Markdown aside, and the classes its map marks `always` whenever its project is affected), the suite's last reds left out, in its release worker's environment — together, each at the minutes its last cut took (an integration project's off its integration suite's record, `SuiteRecord.Projects`, one new to it at the record's average; a class its map marks `"narrows": "pages"` at the share of its pages the change reaches, and it runs with those pages' projects in `HARNESS_SUITE_REACHED`, names separated by `;`), class by class: the `always` ones first, which run whatever they take, then those whose own file changed, then the rest and the integration projects, the cheapest first, while they fit and the gate's clock has them left; what does not fit, has no time recorded on the machine, or comes with the whole solution affected (the `always` classes still run), the cut runs, and the verdict names it; a browser or Postgres test that hangs is cut (`DotNetBuilder.SuiteHangMinutes` with no test ending, a suite's cold start included) and is a red by its name, a pin's whole run included; a selected piece starts only while the clock holds its time and that hang cut; otherwise the release's cut runs it (zero, the default: no browser class, and the integration projects with no budget; a filter that matches no test left, the map being older than the tree, runs nothing and fails nothing). A story's PR with a selected run makes it beside the review (*A PR's selected run*, below); a pin's gate and a PR of no story say one verdict, after everything, and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests, because they judge what the whole build writes; so what a script judges — the workspaces' sources, its manifests — goes in `Everything`, or a change to it alone builds narrower and the script does not run): the
@@ -443,7 +442,9 @@ the files it leaves.
     no wait or a farther one, throws. A 429, or a 403 whose body names GitHub's secondary rate limit, that names no
     wait is thrown at once as a limit with none named. A call answered 401, a write or a mutation too, is sent once more after a
     second: GitHub answers "Bad credentials", now and then, to the token it serves the calls around it with,
-    and refuses an unauthenticated request before acting on it. A second 401 throws, its message naming
+    and refuses an unauthenticated request before acting on it. That resend, and every call after it, carries the token read again
+    from the setting it came from, so a rotated `GitHub:TokenFile` needs no restart for the harness's own calls; git and the lanes
+    keep the start's token until one. A second 401 throws, its message naming
     where the token was resolved from (`GitHub:Token`, `GitHub:TokenFile` and its path, `GH_TOKEN`, the `gh`
     login), never the token. A read that gets a 5xx is sent again up to twice, and so is a GraphQL
     query answered 2xx with a body that is not a GraphQL answer (empty, not a JSON object, or `errors` that
@@ -921,6 +922,17 @@ the files it leaves.
   never as root: a push from a slot writes the mirror's remote-tracking
   refs and reflogs, and root-owned files there make every fetch fail.
 - **Modes**: `Debug` reads and plans and starts nothing (the start's `Setup` and browser check still run); `Live` acts. A forced job (`POST runs`) refuses in Debug, while paused, for one that needs an agent inside the quota wall and, for a Develop round, when every free slot fails its browser check, each checked again first.
+
+## The live tests
+
+`GitHubLiveTests` (`test/Stack/Harness/NSail.Harness.Tests`) proves on the real GitHub, through the Harness's own classes, the
+calls it depends on: a story lock, a label, a commit status, a comment, a PR's merge and a PR's conflict. It takes
+`HARNESS_TEST_GITHUB_TOKEN` and `HARNESS_TEST_GITHUB_REPOSITORY` (`owner/name`, with a file at its root), runs with
+`dotnet test test/Stack/Harness/NSail.Harness.Tests --filter "FullyQualifiedName~GitHubLiveTests"`, and is skipped, naming
+what is missing, without either. The token needs to read and write that repository's contents, issues, pull requests and commit
+statuses. Each test creates its objects under a name of its own (`harness-test-…`) and ends by deleting or closing them, pass or
+fail; the commit status, which GitHub never deletes, stays as a `success` under that name. A project's columns stay out: they need
+a token with access to the organization's project.
 
 ## A host
 

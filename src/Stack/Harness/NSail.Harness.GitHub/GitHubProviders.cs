@@ -33,7 +33,7 @@ public sealed class GitHubProviders(GitHubClient gh, GitHubToken token) : IBoard
     }
 }
 
-// The harness's GitHub token, resolved once at the start (GitHubOptions), and the setting it came from.
+// The harness's GitHub token as its setting held it when read (GitHubOptions), and that setting.
 public sealed record GitHubToken(string Value, string Source)
 {
     public override string ToString()

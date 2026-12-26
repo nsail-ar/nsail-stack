@@ -404,16 +404,12 @@ public sealed class JobLimitTests : IDisposable
         return Sail(new DevJob(Dev(), _context, _history));
     }
 
-    const string RateLimited = """{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded for user ID 1."}]}""";
-
-    const string SecondaryLimit = """{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}""";
-
     // What four Develop jobs on one machine read in the same second: GitHub's limit on the token, in a 200.
     [Fact]
     public async Task ADevelopWhoseStageReadGitHubLimitsInA200EndsOnTheProvider()
     {
         using var jobs = new Jobs();
-        var answers = StageAnswers(HttpStatusCode.OK, RateLimited);
+        var answers = StageAnswers(HttpStatusCode.OK, RecordedAnswers.GraphQlLimited);
         var before = DateTimeOffset.UtcNow;
 
         var first = await Develop();
@@ -435,11 +431,11 @@ public sealed class JobLimitTests : IDisposable
 
     public static TheoryData<HttpStatusCode, string, string, bool> ProviderAnswers => new()
     {
-        { HttpStatusCode.OK, RateLimited, "rate limited — GraphQL, retry in 1m", true },
+        { HttpStatusCode.OK, RecordedAnswers.GraphQlLimited, "rate limited — GraphQL, retry in 1m", true },
         { HttpStatusCode.OK, """{"data":null,"errors":[{"type":"INTERNAL","message":"Something went wrong."}]}""", "provider failed — GraphQL", false },
         { HttpStatusCode.OK, """{"data":null,"errors":[{"type":"SERVICE_UNAVAILABLE","message":"Unavailable."}]}""", "provider failed — GraphQL", false },
         { HttpStatusCode.OK, """{"data":null,"errors":[{"type":"TIMEOUT","message":"Took too long."}]}""", "provider failed — GraphQL", false },
-        { HttpStatusCode.Forbidden, SecondaryLimit, "rate limited — 403 POST /graphql, retry in 1m", true },
+        { HttpStatusCode.Forbidden, RecordedAnswers.SecondaryLimit, "rate limited — 403 POST /graphql, retry in 1m", true },
         { HttpStatusCode.TooManyRequests, "{}", "rate limited — 429 POST /graphql, retry in 1m", true },
     };
 
@@ -468,7 +464,7 @@ public sealed class JobLimitTests : IDisposable
     public async Task ALimitInA200WithNoCallsLeftHoldsUntilTheReset()
     {
         var reset = DateTimeOffset.UtcNow.AddMinutes(5);
-        StageAnswers(HttpStatusCode.OK, RateLimited, ("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", reset.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        StageAnswers(HttpStatusCode.OK, RecordedAnswers.GraphQlLimited, ("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", reset.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var before = DateTimeOffset.UtcNow;
 
         var ended = await Develop();
