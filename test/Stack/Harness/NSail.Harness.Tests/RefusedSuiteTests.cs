@@ -61,10 +61,14 @@ public sealed class RefusedSuiteTests : IAsyncLifetime
             Machine = "box",
             Mode = HarnessMode.Live,
             WorkRoot = Path.Combine(_root, "work"),
-            Repositories = [new RepositoryOptions { Name = Fixture.Repo }],
+            Repositories = [new RepositoryOptions { Name = Fixture.Repo, Build = new BuildOptions { Solution = "App.sln" } }],
             Workers =
             {
-                ["release-shop"] = new WorkerOptions { Type = "Release", Priority = 10, Product = "Shop", Workflow = "release-shop.yml", Suite = "test/Apps/{Product}/NSail.{Product}.E2E" },
+                ["release-shop"] = new WorkerOptions
+                {
+                    Type = "Release", Priority = 10, Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths", Suite = "test/Apps/{Product}/NSail.{Product}.E2E",
+                    When = new WhenOptions { Schedule = new ScheduleOptions { Start = "0 2 * * *" } },
+                },
                 ["verify-main"] = new WorkerOptions { Type = "Verify", Priority = 20, Target = "main" },
                 ["verify-pr"] = new WorkerOptions { Type = "Verify", Priority = 30, On = { ["Starting"] = [new ActionOptions { AddLabel = Gating }] } },
             },
@@ -85,7 +89,7 @@ public sealed class RefusedSuiteTests : IAsyncLifetime
                 ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
                 ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
                 ["MainFailure"] = _ => Task.FromResult<CiFailure?>(null),
-                ["Statuses"] = _ => Task.FromResult<IReadOnlyList<StatusMark>>([]),
+                ["Statuses"] = _ => Task.FromResult<IReadOnlyList<StatusMark>>([new(head, Markers.CutContext("shop"), true, DateTimeOffset.UtcNow)]),
             };
         }
         async Task<T> Stands<T>(object?[] args)
