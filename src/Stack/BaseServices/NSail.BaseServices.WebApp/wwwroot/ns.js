@@ -2449,7 +2449,14 @@
     // The width is read off a gauge, a box of no height beside the scroller, and fitted inside the
     // ResizeObserver's callback so it lands in the frame that paints that width. Never off the
     // scroller itself: shedding a column re-wraps the rows and so resizes the scroller within its
-    // own callback, which the browser answers with its ResizeObserver loop error.
+    // own callback.
+    //
+    // The gauge still moves when a shed re-wraps the rows past the height at which an ancestor
+    // draws or drops its scrollbar. The fit is then repeated at the new width while the row
+    // overflows it, so the frame paints a fitted table; and when the gauge ends at a width it did
+    // not report, the observer lets go of it until the next frame, since a box resized inside its
+    // own callback and still observed is answered with the browser's ResizeObserver loop error.
+    // Observed again, it reports the width just fitted, which fits nothing a second time.
     function watchTable(root) {
         if (shedWatched.has(root))
             return;
@@ -2463,9 +2470,27 @@
             gauge.setAttribute("aria-hidden", "true");
             gauge.style.cssText = "height:0;flex:none;margin:0;padding:0;border:0";
             root.appendChild(gauge);
-            new ResizeObserver(function () {
-                fitColumns(root);
-            }).observe(gauge);
+            var fitted = -1;
+            var observer = new ResizeObserver(function () {
+                var width = gauge.getBoundingClientRect().width;
+                if (width === fitted)
+                    return;
+                var reported = width;
+                for (var pass = 0; pass < 3; pass++) {
+                    fitColumns(root);
+                    fitted = gauge.getBoundingClientRect().width;
+                    if (fitted === width || scroller.scrollWidth <= scroller.clientWidth)
+                        break;
+                    width = fitted;
+                }
+                if (fitted !== reported) {
+                    observer.disconnect();
+                    requestAnimationFrame(function () {
+                        observer.observe(gauge);
+                    });
+                }
+            });
+            observer.observe(gauge);
         }
         new MutationObserver(function (records) {
             if (records.some(shedMoves))
