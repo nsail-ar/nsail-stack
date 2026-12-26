@@ -103,6 +103,22 @@ public sealed record GateSuites(SuiteRecord? Integration, IReadOnlyList<GateSuit
 {
     // What the gate's selected run covered, as the builder fills it.
     public SelectedRun Selected { get; } = new();
+
+    // How far the whole suites went, as the builder fills it.
+    public EveryRun Every { get; } = new();
+}
+
+// How far a pin's gate took the browser suites (GateSuites.Whole), as the builder saw it run.
+public sealed class EveryRun
+{
+    // The gate came to the suites: false when the build or a test before them ended it.
+    public bool Reached { get; set; }
+
+    // The suites that ran, green or red, by project name; one the tree no longer has is in neither list.
+    public List<string> Ran { get; } = [];
+
+    // The suites that did not run to their end, each with why.
+    public List<string> Short { get; } = [];
 }
 
 // The classes of a browser suite a gate runs, as pieces whose Class is the vstest filter's term
@@ -292,7 +308,7 @@ public static partial class SuiteRecords
     }
 
     // A name vstest's filter reads as written: no operator or escape inside it.
-    static bool Plain(string name)
+    internal static bool Plain(string name)
     {
         return name.IndexOfAny(['(', ')', '&', '|', '=', '!', '~', '\\', ' ']) < 0;
     }

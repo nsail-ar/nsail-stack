@@ -439,4 +439,102 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     {
         return Held(term).Task;
     }
+
+    // An Escape is the innermost open thing's (ui/menus.md): pressed while an Enter on a text
+    // several rows match is still waiting for its answer, the answer opens no list behind it,
+    // and the next term typed is listed again.
+    [Fact]
+    public async Task AnEscapeBeforeAnEntrysAnswerKeepsItsListClosed()
+    {
+        var cut = Mount(Gate);
+
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" }));
+
+        cut.WaitForAssertion(() => Assert.Contains("Vulk", cut.Instance.Asked));
+
+        var entered = cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
+
+        Held("Vulk").TrySetResult();
+
+        await entered;
+        await StaysClosed(cut);
+
+        Assert.Empty(_picked);
+
+        Held("Armazón").TrySetResult();
+
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Armazón" }));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-popover-open .mud-list-item")));
+    }
+
+    // Every search out when the Escape lands is answered behind it, not only the first to land.
+    [Fact]
+    public async Task AnEscapeOutlivesEverySearchThatWasOut()
+    {
+        var cut = Mount(Gate);
+
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vul" }));
+
+        cut.WaitForAssertion(() => Assert.Contains("Vul", cut.Instance.Asked));
+
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" }));
+
+        cut.WaitForAssertion(() => Assert.Contains("Vulk", cut.Instance.Asked));
+
+        await Escapes(cut);
+
+        Held("Vul").TrySetResult();
+
+        await StaysClosed(cut);
+
+        Held("Vulk").TrySetResult();
+
+        await StaysClosed(cut);
+    }
+
+    // The vendor's interval runs out while the Escape is held down: the search it starts is of the
+    // term typed before the key, not a new ask.
+    [Fact]
+    public async Task AnEscapeOutlivesTheIntervalThatEndsUnderIt()
+    {
+        var clock = new HandWoundClock();
+
+        Services.AddSingleton<TimeProvider>(clock);
+
+        var cut = Mount(Gate);
+
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        cut.WaitForAssertion(() => Assert.Contains("Vulk", cut.Instance.Asked));
+
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
+
+        Held("Vulk").TrySetResult();
+
+        await StaysClosed(cut);
+    }
+
+    static async Task Escapes(IRenderedComponent<SearchLookupHost> cut)
+    {
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
+    }
+
+    static async Task StaysClosed(IRenderedComponent<SearchLookupHost> cut)
+    {
+        await Task.Delay(300);
+
+        Assert.Empty(cut.FindAll(".mud-popover-open .mud-list-item"));
+    }
 }

@@ -132,6 +132,25 @@ public class GateOnceTests
         Assert.True(judged.Failed);
     }
 
+    // Whatever it says of whichever PR, a verdict names who gave it; a gate that broke is no verdict.
+    [Fact]
+    public async Task EveryVerdictNamesItsMachineAndHarnessVersion()
+    {
+        var main = UngatedMain();
+        var by = Markers.GateBy(Sha, "emma i9", HarnessVersion.Current!);
+        foreach (var result in new[] { new ShellResult(0, "", TimedOut: false), new ShellResult(1, "  Failed NSail.A.T.Mine [3 ms]\n", TimedOut: false), new ShellResult(1, "  Failed NSail.A.T.One [3 ms]\n", TimedOut: false), TimedOut })
+        {
+            var repo = new OneThread();
+            var (job, log) = Gate(repo, "emma i9", board: RedOnTheBoard(main, failed: ["Failed NSail.A.T.One"]));
+
+            await job.Judge(Pr, Sha, main, "/w/slots/slot-1", result, log, CancellationToken.None);
+
+            var said = Assert.Single(repo.Said).Body;
+            Assert.Contains($"Gated by emma i9, Harness {HarnessVersion.Current}.", said);
+            Assert.EndsWith(by, said);
+        }
+    }
+
     // What main's gate reports on the red-main story is what a gate on another box reads back.
     [Fact]
     public async Task MainsReportIsTheRedEveryHarnessReads()

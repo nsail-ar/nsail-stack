@@ -9,7 +9,7 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness;
 
 // The harness's own protocol on a PR's thread, in HTML comments people do not see: the gate's verdict
-// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>`, `harness:gate:failed:<sha>:<main>:<set>`, `harness:gate:lapsed:<sha>`, `harness:gate:whole:<sha>` and the stack beside a green are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`; `<review marker>:answered:<sha>` is a builder's words answering findings at an unchanged head).
+// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>`, `harness:gate:failed:<sha>:<main>:<set>`, `harness:gate:lapsed:<sha>`, `harness:gate:whole:<sha>`, `harness:gate:by:<sha>:<machine>:<version>` and the stack beside a verdict are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`; `<review marker>:answered:<sha>` is a builder's words answering findings at an unchanged head).
 // A marker counts only as a whole HTML comment on its own line, written by the harness's own login or
 // by one of the fleet's (`authors`).
 public sealed class Markers(string review, IReadOnlyCollection<string>? authors = null)
@@ -423,16 +423,35 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:gate:lapsed:{sha}{(main is null ? "" : $":{main}")} -->";
     }
 
-    // Beside a pin's green: its gate ran every browser suite of the fleet (PinSuites). A whole run's red
-    // over a green without it replaces that green; over one with it, it is dropped as any second word is.
+    // Beside every verdict: the machine that gave it and the Harness version it runs, escaped. Its own
+    // word, which no older harness reads as a verdict.
+    public static string GateBy(string sha, string machine, string version)
+    {
+        return $"<!-- harness:gate:by:{sha}:{Uri.EscapeDataString(machine)}:{Uri.EscapeDataString(version)} -->";
+    }
+
+    // Beside a pin's green: its gate ran every browser suite of the fleet (PinSuites), which is what lands
+    // it (PinBumps.Standing). A whole run's verdict replaces a green without it; over one with it, it is
+    // dropped as any second word is.
     public static string GateWhole(string sha)
     {
         return $"<!-- harness:gate:whole:{sha} -->";
     }
 
+    // Whether the head's standing green is a whole run's; a lapse takes it with the green.
     public static bool WholeGreenAt(IEnumerable<string> bodies, string sha)
     {
-        return bodies.Any(b => b.Contains(GateWhole(sha), StringComparison.Ordinal) && b.Contains($"<!-- harness:gate:green:{sha}", StringComparison.Ordinal));
+        var whole = false;
+        foreach (var body in bodies)
+        {
+            foreach (Match m in GateMatches(body))
+            {
+                if (m.Groups[2].Value != sha) continue;
+                if (m.Groups[1].Value == "lapsed") whole = false;
+                else if (m.Groups[1].Value == "green") whole |= Regex.IsMatch(body, $@"^{Regex.Escape(GateWhole(sha))}[ \t]*\r?$", RegexOptions.Multiline);
+            }
+        }
+        return whole;
     }
 
     // Beside a green whose selected run goes on in its gate's job, beside the review: the head lands only

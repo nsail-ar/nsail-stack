@@ -25,7 +25,9 @@ which, and which run whatever the change opens — with what the cut found red l
 under one budget of minutes for the whole PR, what did not fit named in the verdict, and beside
 the review rather than before it: the PR lands only once both are green. Main's gate never does: the cut and the rehearsals are its net. A Stack pin's PR is the one gate that
 runs every product's browser suite whole, as the cut would: it moves every project at once, so it
-lands only on a gate that ran them all, and a red that run finds after the pin landed lights the
+lands only on a gate that ran them all to their end. It answers for what it breaks: a test that run finds
+red is tried once more on main without the pin, and one red there too is filed as main's and does not hold
+the pin. A red the run finds after the pin landed lights the
 product's andon as soon as it ends (the Harness README, `PinBumps`).
 
 **A builder runs, before its push, the Postgres suites of the kits and apps its change touches**, as it runs the E2E of what

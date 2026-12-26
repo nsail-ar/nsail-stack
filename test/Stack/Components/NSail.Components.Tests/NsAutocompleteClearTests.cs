@@ -57,13 +57,14 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
 
     readonly List<Guid> _changes = [];
 
-    IRenderedComponent<SearchLookupHost> Mount(bool lazy = true, bool readOnly = false, bool disabled = false)
+    IRenderedComponent<SearchLookupHost> Mount(bool lazy = true, bool readOnly = false, bool disabled = false, Func<string?, Task>? gate = null)
     {
         return Render<SearchLookupHost>(p => p
             .Add(x => x.Rows, [Caja])
             .Add(x => x.Lazy, lazy)
             .Add(x => x.ReadOnly, readOnly)
             .Add(x => x.Disabled, disabled)
+            .Add(x => x.Gate, gate)
             .Add(x => x.Value, _value)
             .Add(x => x.ValueChanged, value =>
             {
@@ -72,11 +73,11 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
             }));
     }
 
-    IRenderedComponent<SearchLookupHost> Holding(bool lazy = true, bool readOnly = false, bool disabled = false)
+    IRenderedComponent<SearchLookupHost> Holding(bool lazy = true, bool readOnly = false, bool disabled = false, Func<string?, Task>? gate = null)
     {
         _value = Caja.Id;
 
-        var cut = Mount(lazy, readOnly, disabled);
+        var cut = Mount(lazy, readOnly, disabled, gate);
 
         cut.WaitForAssertion(() => Assert.Equal(Caja.DisplayName, cut.Find("input").GetAttribute("value")));
 
@@ -171,6 +172,30 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty);
     }
 
+    // A term retyped over the held reading, its search still out: the Escape clears the value, and
+    // the answer that lands behind it opens no list over the emptied box (ui/menus.md).
+    [Fact]
+    public async Task EscapeThatClearsKeepsTheListOfASearchStillOutClosed()
+    {
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = Holding(gate: _ => answer.Task);
+
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Caj" }));
+
+        cut.WaitForAssertion(() => Assert.Contains("Caj", cut.Instance.Asked));
+
+        await Key(cut, "Escape");
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
+
+        cut.WaitForAssertion(() => Assert.Equal(Guid.Empty, _value));
+
+        answer.TrySetResult();
+
+        await Task.Delay(300);
+
+        Assert.Empty(cut.FindAll(".mud-popover-open"));
+    }
+
     [Fact]
     public async Task EscapeOverTheOpenListLeavesTheValue()
     {
@@ -183,6 +208,28 @@ public sealed class NsAutocompleteClearTests : BunitContext, IAsyncLifetime
         await Key(cut, "Escape");
 
         Assert.Equal(Caja.Id, _value);
+        Assert.Empty(_changes);
+    }
+
+    // An Enter on the list an Escape dismissed is the person asking for it again.
+    [Fact]
+    public async Task EnterAfterTheEscapeListsAgain()
+    {
+        var cut = Holding(lazy: false);
+
+        await Enter(cut);
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-popover-open .mud-list-item")));
+
+        await Key(cut, "Escape");
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-popover-open")));
+
+        await Key(cut, "Enter");
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".mud-popover-open .mud-list-item")));
         Assert.Empty(_changes);
     }
 

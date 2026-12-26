@@ -255,6 +255,8 @@ public class SelectedRunTests
         Assert.False(outcome.Failed);
         var bodies = repo.Said.Select(s => s.Body).ToList();
         Assert.Contains("NSail.Optical.Web.Tests", bodies[^1]);
+        Assert.Contains($"Gated by emma-i9, Harness {HarnessVersion.Current}.", bodies[^1]);
+        Assert.Contains(Markers.GateBy(Sha, "emma-i9", HarnessVersion.Current!), bodies[^1]);
         Assert.Equal(CiState.Green, Markers.SelectedAt(bodies, Sha)?.State);
         Assert.Equal(CiState.Green, Markers.GateAt(bodies, Sha));
     }
@@ -278,6 +280,7 @@ public class SelectedRunTests
         Assert.Equal(CiState.Red, Markers.VerdictAt(bodies, Sha));
         Assert.Contains("Failed NSail.Optical.Web.Tests.HomeSchedulingCardsTests.ListsTheCards", Markers.FailedAt(bodies, Sha)!.Value.Failed);
         Assert.Contains("the Accounting card is not listed", bodies[^1]);
+        Assert.Contains(Markers.GateBy(Sha, "emma-i9", HarnessVersion.Current!), bodies[^1]);
         Assert.Contains((Sha, "failure"), repo.Statuses);
     }
 

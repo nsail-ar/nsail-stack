@@ -47,6 +47,40 @@ public sealed class GateLapseTests : IDisposable
         Assert.Equal(CiState.Green, Markers.GateAt([.. green, Markers.Gate(false, "abc")], "abc"));
     }
 
+    // A thread of verdicts that name no machine reads as it did.
+    [Fact]
+    public void AThreadWrittenBeforeVerdictsNamedTheirMachineIsStillRead()
+    {
+        string[] whole = [$"green\n\n— harness\n{Markers.Gate(true, "abc", "111")}\n{Markers.GateWhole("abc")}"];
+
+        Assert.Equal(CiState.Green, Markers.VerdictAt(whole, "abc"));
+        Assert.Equal("111", Markers.GatedOn(whole, "abc"));
+        Assert.True(Markers.WholeGreenAt(whole, "abc"));
+        Assert.False(Markers.WholeGreenAt([Markers.Gate(true, "abc", "111")], "abc"));
+        Assert.False(Markers.WholeGreenAt([.. whole, Markers.GateLapsed("abc", "222")], "abc"));
+        Assert.False(Markers.WholeGreenAt([.. whole, Markers.GateLapsed("abc", "222"), Markers.Gate(true, "abc", "222")], "abc"));
+    }
+
+    // The form a Harness of the version before reads, written out: each verdict of this one matches it, and
+    // who gave it is a line that Harness takes for no verdict.
+    [Fact]
+    public async Task AHarnessOfTheVersionBeforeReadsTheVerdictsThisOneWrites()
+    {
+        const string before = @"^<!-- harness:gate:(green|red|waits|lapsed):([0-9a-f]+)(?::([0-9a-f]+))? -->[ \t]*\r?$";
+        const string sha = "78369e06aaaaaaaa";
+        foreach (var (exit, word) in new[] { (0, "green"), (1, "red") })
+        {
+            var repo = new GateOnceTests.OneThread();
+            var (job, log) = GateOnceTests.Gate(repo, "emma-i9");
+            await job.Judge(4324, sha, GateOnceTests.UngatedMain(), "/w/slots/slot-1", new ShellResult(exit, exit == 0 ? "" : "  Failed NSail.A.T.One [3 ms]\n", TimedOut: false), log, CancellationToken.None);
+
+            var read = System.Text.RegularExpressions.Regex.Matches(Assert.Single(repo.Said).Body, before, System.Text.RegularExpressions.RegexOptions.Multiline);
+            Assert.Equal((word, sha), (Assert.Single(read).Groups[1].Value, read[0].Groups[2].Value));
+        }
+        Assert.DoesNotMatch(before, Markers.GateBy(sha, "emma-i9", "0.1.2446+abc"));
+        Assert.Equal("said", new Markers("harness:review").Strip($"said{Markers.GateBy(sha, "a-->b", "1")}"));
+    }
+
     [Fact]
     public void AGreenThatNamesNoMainNeverLapses()
     {

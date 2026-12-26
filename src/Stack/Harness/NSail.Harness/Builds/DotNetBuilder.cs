@@ -398,6 +398,8 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     {
         var run = new Run(dir, env, DateTimeOffset.UtcNow + timeout, log, ct, runAs);
         var affected = await Affected(dir, baseSha, ct);
+        // A pin's suites run whatever the change reaches, so what they open is built.
+        if (affected is { Count: 0 } && suites is { Whole: true }) affected = null;
         if (affected is { Count: 0 })
         {
             if (suites is not null) suites.Selected.Made = true;
@@ -553,7 +555,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         }
         if (red is not null) return red with { Output = run.Output };
 
-        if (suites.Whole) return await EverySuite(run, dir, projects, suites.Browser);
+        if (suites.Whole) return await EverySuite(run, dir, projects, suites.Browser, suites.Every);
         return result;
     }
 
@@ -575,15 +577,17 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     // environment, the cut's last reds left out; each suite runs whatever the one before it said, and
     // the log ends naming each suite and its result. Red when any suite is. A record naming a project
     // the tree no longer has is older than the tree: its suite is gone, not red.
-    async Task<ShellResult> EverySuite(Run run, string dir, IReadOnlyList<string> built, IReadOnlyList<GateSuite> browser)
+    async Task<ShellResult> EverySuite(Run run, string dir, IReadOnlyList<string> built, IReadOnlyList<GateSuite> browser, EveryRun every)
     {
         if (browser.Count == 0) return run.Say("Browser suites: none has a cut's record on this machine to run as the cut does.");
+        every.Reached = true;
         var said = new List<string>();
         ShellResult? red = null;
         foreach (var (record, suiteEnv) in browser)
         {
             var suite = record.Suite!;
             var path = Normalize(suite);
+            var name = Path.GetFileNameWithoutExtension(path);
             if (!File.Exists(Path.Combine(dir, path)))
             {
                 said.Add($"{suite}: not in the tree, its cut's record is older than it");
@@ -593,6 +597,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 && await run.Dotnet(["build", suite, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } unbuilt)
             {
                 said.Add(unbuilt.TimedOut ? $"{suite}: red, out of the gate's time" : $"{suite}: red, it does not build");
+                every.Short.Add(unbuilt.TimedOut ? $"{name}: out of the gate's time" : $"{name}: it does not build");
                 red ??= unbuilt;
                 continue;
             }
@@ -601,6 +606,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             var only = SuiteRecords.Filter([], record.Red);
             string[] narrowed = only.Length > 0 ? ["--filter", only] : [];
             var ran = await run.Test(SuiteTestArgs(suite, HangOf(run.Left, record.Classes.Values.Sum(c => c.Seconds)), narrowed), suiteEnv);
+            every.Ran.Add(name);
             var failed = run.Since(from).Split('\n').Count(l => l.TrimStart().StartsWith("Failed ", StringComparison.Ordinal));
             if (ran.ExitCode == 0 || NoneMatched(ran, run.Since(from)))
             {
@@ -608,11 +614,23 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 continue;
             }
             said.Add(ran.TimedOut ? $"{suite}: red, out of the gate's time" : $"{suite}: red, {failed} test(s) failed");
+            if (ran.TimedOut) every.Short.Add($"{name}: out of the gate's time");
+            else if (failed == 0) every.Short.Add($"{name}: it ended with no failed test");
+            else if (!Ended(run.Since(from))) every.Short.Add($"{name}: it broke before its end");
             red ??= ran;
         }
         var last = run.Say($"Browser suites:\n{string.Join('\n', said)}");
         return red is null ? last : last with { ExitCode = red.ExitCode == 0 ? 1 : red.ExitCode, TimedOut = red.TimedOut };
     }
+
+    // A red suite that ran every test writes its summary; one whose host died says it was aborted.
+    internal static bool Ended(string output)
+    {
+        return output.Split('\n').Any(l => l.TrimStart().StartsWith("Failed!  - ", StringComparison.Ordinal))
+            && !Aborted.Any(a => output.Contains(a, StringComparison.OrdinalIgnoreCase));
+    }
+
+    static readonly string[] Aborted = ["test run was aborted", "Test Run Aborted", "Test host process crashed"];
 
     // One dotnet test over several projects runs each apart: a project its filter matched nothing in
     // passes only when no other failed, and a run cut by the clock never does.

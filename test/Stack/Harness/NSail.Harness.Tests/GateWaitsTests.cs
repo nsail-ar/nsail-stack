@@ -18,6 +18,16 @@ public class GateWaitsTests
         Assert.Equal(GateJob.FailureSet(main, "/w/slots/slot-1"), GateJob.FailureSet(pr, "/w/slots/slot-3"));
     }
 
+    // A browser test runs past a minute, and its time is no part of its name.
+    [Theory]
+    [InlineData("1 m 5 s")]
+    [InlineData("< 1 ms")]
+    [InlineData("57 ms")]
+    public void AFailedTestReadsAlikeHoweverLongItTook(string took)
+    {
+        Assert.Equal(["Failed NSail.A.T.One(page: \"a\")"], GateJob.FailureSet($"  Failed NSail.A.T.One(page: \"a\") [{took}]", "/w"));
+    }
+
     [Fact]
     public void AHeadWaitingOnMainIsPendingUntilMainMoves()
     {
