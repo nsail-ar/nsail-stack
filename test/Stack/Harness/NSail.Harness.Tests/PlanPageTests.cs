@@ -81,10 +81,37 @@ public class PlanPageTests
         PlanPage.Summary(html, _options, PlanOf(0, "#7: stalled in QA, not Analyze — a hand moves it"), board);
 
         var page = html.ToString();
-        Assert.Contains("Held (2)", page);
+        Assert.Contains("Held (3)", page);
         Assert.Contains($"#6441</a>: locked by box2&#39;s gate-6441, renewed {StatusPage.Local(renewed):HH:mm} — then `ruling`", page);
         Assert.True(page.IndexOf("locked by", StringComparison.Ordinal) < page.IndexOf("stalled in QA", StringComparison.Ordinal));
-        Assert.DoesNotContain("/issues/6443", page);
+        Assert.Contains("`ruling` (1): <a href=", page);
+        Assert.Contains("/issues/6443", page);
+    }
+
+    // Every hold a person owns is a line naming its stories, after the locked ones and before the plan's
+    // notes; a story another line already names for that hold is not named again.
+    [Fact]
+    public void EachHoldIsOneLineOfItsStoriesAheadOfTheNotesAndNoStoryTwice()
+    {
+        var board = BoardViews.Of(new Fixture()
+            .Story(1, "Ready", labels: "hand")
+            .Story(2, "Review", labels: "hand,blocked")
+            .Story(3, "Backlog", labels: "blocked")
+            .Story(4, "QA", labels: "stalled")
+            .Story(5, "QA", labels: "stalled,unwalkable")
+            .Story(6, "Ready", labels: "ruling")
+            .HeldBy(6, "box2", "dev-6")
+            .Story(7, "Ready")
+            .Build());
+
+        var lines = PlanPage.Holds(_options, board, ["#4: stalled in QA, not Analyze — a hand moves it", "#2: PR #20 waits — its story wears `hand`", "#6</a>: locked by box2 — then `ruling`"]);
+
+        Assert.Equal(["`blocked` (2): #2 #3", "`stalled` (1): #5", "`hand` (1): #1", "`unwalkable` (1): #5"], lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l, "<[^>]+>", "")));
+        var html = new System.Text.StringBuilder();
+        PlanPage.Summary(html, _options, PlanOf(0, "a note of the plan"), board);
+        var page = html.ToString();
+        Assert.True(page.IndexOf("`hand` (", StringComparison.Ordinal) < page.IndexOf("a note of the plan", StringComparison.Ordinal));
+        Assert.True(page.IndexOf("locked by", StringComparison.Ordinal) < page.IndexOf("`blocked` (", StringComparison.Ordinal));
     }
 
     [Fact]

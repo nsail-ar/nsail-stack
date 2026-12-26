@@ -399,6 +399,12 @@ public class BuildLeasesTests
         // Yesterday's green is not the day's; a red on a newer commit hides the green under it.
         Assert.False(HarnessLoop.NeedMet([Said("a", true, -600)], "Integration", fired));
         Assert.False(HarnessLoop.NeedMet([Said("b", false, 60), Said("a", true, 30)], "Integration", fired));
+        // Why it waits: red at its commit, no verdict, or a green older than the firing, which reads as none.
+        var zone = TimeZoneInfo.Utc;
+        Assert.Equal("red at bbbbbbbb", HarnessLoop.NeedWaits([Said("bbbbbbbbbbbb", false, 60)], "Integration", fired, zone));
+        Assert.Equal($"no verdict since the firing at {fired:HH:mm}", HarnessLoop.NeedWaits([], "Integration", fired, zone));
+        Assert.Equal($"no verdict since the firing at {fired:HH:mm}", HarnessLoop.NeedWaits([Said("a", true, -600)], "Integration", fired, zone));
+        Assert.Null(HarnessLoop.NeedWaits([Said("b", true, 60)], "Integration", fired, zone));
     }
 
     [Fact]

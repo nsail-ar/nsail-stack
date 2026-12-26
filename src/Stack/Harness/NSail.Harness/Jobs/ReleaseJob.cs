@@ -278,6 +278,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             }
             if (check && step.Worker.Publish is { } publish && await PublishOutput(publish, dir, head, w, ct) is { } notPublished)
             {
+                await Unpublished("its output", notPublished);
                 return new JobOutcome($"suite green at {head[..8]}, its output not published: {notPublished}", Failed: true);
             }
         }
@@ -405,22 +406,26 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 
     // The cut, on this machine: the product published once at the version, each image built and
     // pushed, then the tag and the release's page. The first step that fails ends it and fails the
-    // cut, naming the step. A red's cut that fails so is said on the red, which wears `hand`: its
-    // cut is not planned again until a hand lifts it (SnapshotReader.ReadRedFixes).
+    // cut, naming the step.
     async Task<JobOutcome> Publish(string p, string product, string version, string sha, string dir, JobStep step, TextWriter w, string summary, CancellationToken ct)
     {
         var tag = ReleaseVersion.TagOf(step.Worker.TagPrefixOf(p), version);
         if (await Ship(p, product, version, tag, sha, dir, step, w, ct) is { } failed)
         {
             await w.WriteLineAsync($"{tag} not published: {failed}");
-            if (Item.Story is { } red)
-            {
-                await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.CutUnpublished, ("tag", tag), ("step", failed))} {ctx.Texts.Signature}");
-                await ctx.Board.AddLabels(red, Labels.Hand);
-            }
+            await Unpublished(tag, failed);
             return new JobOutcome($"{summary} — {tag} not published: {failed}", Failed: true);
         }
         return new JobOutcome($"{summary} — {tag} published");
+    }
+
+    // A red's cut green on its tests whose publication failed is said on the red, which wears `hand`:
+    // its cut is not planned again until a hand lifts it (SnapshotReader.ReadRedFixes). The day's cut has no red.
+    async Task Unpublished(string what, string step)
+    {
+        if (Item.Story is not { } red) return;
+        await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.CutUnpublished, ("what", what), ("step", step))} {ctx.Texts.Signature}");
+        await ctx.Board.AddLabels(red, Labels.Hand);
     }
 
     // Null when everything shipped; else what failed.

@@ -118,6 +118,7 @@ public sealed class OpsReporterTests : IDisposable
             .Pr(5, 50, ci: CiState.Red, gate: CiState.Green)
             .Story(6, "QA", labels: "unwalkable,ruling")
             .Story(7, "Closed", labels: "ruling")
+            .Story(8, "Review", labels: "hand,blocked")
             .Build();
         return BoardViews.Of(snapshot);
     }
@@ -178,10 +179,13 @@ public sealed class OpsReporterTests : IDisposable
 
         Assert.Equal(
             [
+                new HeldStory(2, "story 2", "Backlog", "blocked"),
                 new HeldStory(4, "story 4", "In-Progress", "stalled"),
                 new HeldStory(4, "story 4", "In-Progress", "gate"),
                 new HeldStory(6, "story 6", "QA", "ruling"),
                 new HeldStory(6, "story 6", "QA", "unwalkable"),
+                new HeldStory(8, "story 8", "Review", "blocked"),
+                new HeldStory(8, "story 8", "Review", "hand"),
                 new HeldStory(4107, "the report carries the board", "Ready", "ruling"),
             ],
             Body(ops, 0).Status.Last!.Board!.Held.OrderBy(h => h.Story));
@@ -443,6 +447,9 @@ public sealed class OpsReporterTests : IDisposable
         var card = board.Add(4107, "the report carries the board", stage: "Ready", labels: "ruling");
         card.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "first", "harness", 11));
         card.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "which one?", "harness", 12));
+        // Held by a hand and blocked, said on and never asked (K2).
+        board.Add(8, "story 8", stage: "Review", labels: [Labels.Hand, Labels.Blocked]).Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "waits for a hand", "harness", 13));
+        board.Add(2, "story 2", stage: "Backlog", labels: "blocked").Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "blocked by #1", "harness", 14));
         return (board, _ => Read(last: Passed(Board())));
     }
 

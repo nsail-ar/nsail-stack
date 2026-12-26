@@ -41,6 +41,9 @@ sealed class FakeGitHub : HttpMessageHandler
     string PrUpdated => new DateTimeOffset(2026, 11, 8, 0, 0, 0, TimeSpan.Zero).AddSeconds(_instance).ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
 
     public int Prs { get; init; }
+
+    // Open PRs of the crew that name no story, after the stories' ones: `chore: tidy n` on `chore/tidy-n`.
+    public int Unlinked { get; init; }
     public int[] Locked { get; init; } = [];
 
     // The locks that are no story's, a cut's: `release-acme`.
@@ -228,8 +231,12 @@ sealed class FakeGitHub : HttpMessageHandler
                 nodes = Enumerable.Range(1, Prs).Select(n => new
                 {
                     number = 100 + n, title = $"app#{n}: story {n}", headRefName = $"story/app-{n}", headRefOid = Sha(n), isDraft = false,
-                    mergeable = "MERGEABLE", updatedAt = PrUpdated, headRepository = new { nameWithOwner = Repo }, author = new { login = "bot" },
-                }),
+                    mergeable = "MERGEABLE", createdAt = "2026-11-01T00:00:00Z", updatedAt = PrUpdated, headRepository = new { nameWithOwner = Repo }, author = new { login = "bot" },
+                }).Concat(Enumerable.Range(1, Unlinked).Select(n => new
+                {
+                    number = 200 + n, title = $"chore: tidy {n}", headRefName = $"chore/tidy-{n}", headRefOid = Sha(200 + n), isDraft = false,
+                    mergeable = "MERGEABLE", createdAt = "2026-11-01T00:00:00Z", updatedAt = PrUpdated, headRepository = new { nameWithOwner = Repo }, author = new { login = "bot" },
+                })),
             } } } as object,
             "Statuses" => new { repository = new { defaultBranchRef = new { target = new { history = new { nodes = Array.Empty<object>() } } } } },
             "ClosedSince" => new { repository = new { issues = new { pageInfo = new { hasNextPage = false, endCursor = (string?)null }, nodes = Array.Empty<object>() } } },
