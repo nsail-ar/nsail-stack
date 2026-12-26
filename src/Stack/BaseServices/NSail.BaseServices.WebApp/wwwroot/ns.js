@@ -2452,16 +2452,18 @@
     // own callback.
     //
     // The gauge still moves when a shed re-wraps the rows past the height at which an ancestor
-    // draws or drops its scrollbar. The fit is then repeated at the new width while the row
-    // overflows it, so the frame paints a fitted table; and when the gauge ends at a width it did
-    // not report, the observer lets go of it until the next frame, since a box resized inside its
-    // own callback and still observed is answered with the browser's ResizeObserver loop error.
-    // Observed again, it reports the width just fitted, which fits nothing a second time.
+    // draws or drops its scrollbar. fitColumns reads the scroller's width again before each batch,
+    // so a scrollbar drawn mid-fit is fitted in the same call and the frame paints a fitted table;
+    // and when the gauge ends at a width it did not report, the observer lets go of it until the
+    // next frame, since a box resized inside its own callback and still observed is answered with
+    // the browser's ResizeObserver loop error. Observed again, it reports the width just fitted,
+    // which fits nothing a second time: a column the dropped scrollbar's few pixels would free
+    // stays hidden until the next width or content change, so a scrollbar that comes and goes
+    // cannot swing the table.
     function watchTable(root) {
         if (shedWatched.has(root))
             return;
-        var scroller = root.querySelector(".mud-table-container");
-        if (!scroller)
+        if (!root.querySelector(".mud-table-container"))
             return;
         shedWatched.add(root);
         if (typeof ResizeObserver === "function") {
@@ -2475,15 +2477,9 @@
                 var width = gauge.getBoundingClientRect().width;
                 if (width === fitted)
                     return;
-                var reported = width;
-                for (var pass = 0; pass < 3; pass++) {
-                    fitColumns(root);
-                    fitted = gauge.getBoundingClientRect().width;
-                    if (fitted === width || scroller.scrollWidth <= scroller.clientWidth)
-                        break;
-                    width = fitted;
-                }
-                if (fitted !== reported) {
+                fitColumns(root);
+                fitted = gauge.getBoundingClientRect().width;
+                if (fitted !== width) {
                     observer.disconnect();
                     requestAnimationFrame(function () {
                         observer.observe(gauge);
