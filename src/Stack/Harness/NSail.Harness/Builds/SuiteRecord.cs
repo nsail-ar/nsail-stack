@@ -10,7 +10,7 @@ namespace NSail.Harness.Builds;
 
 // What a release worker's whole suite run leaves for the gates after it: the tests it found red,
 // which are the release's and not a change's, and for a suite that writes one (HARNESS_SUITE_MAP)
-// its map — each test class, the seconds it took and the projects whose pages it opened.
+// its map — each test class, the seconds it took, the projects whose pages it opened and how it runs.
 public sealed record SuiteRecord
 {
     public required string Worker { get; init; }
@@ -37,6 +37,60 @@ public sealed record SuiteClass
 
     // The projects whose pages the class opened, by file name without extension.
     public IReadOnlyList<string> Projects { get; init; } = [];
+
+    // Runs in every gate its suite's project is affected in, whatever pages the change reaches.
+    public bool Always { get; init; }
+
+    // "pages": the class walks one row per page, and walks only those of the projects HARNESS_SUITE_REACHED names.
+    public string? Narrows { get; init; }
+
+    // The pages it opened, each with its project.
+    [JsonConverter(typeof(SuitePagesConverter))]
+    public IReadOnlyList<SuitePage> Pages { get; init; } = [];
+
+    [JsonIgnore]
+    public bool NarrowsByPage => string.Equals(Narrows, "pages", StringComparison.OrdinalIgnoreCase);
+}
+
+public sealed record SuitePage(string Page, string Project);
+
+// A suite writes its pages as a list of { "page", "project" } or as an object of page to project, or of
+// page to an object with its project. An entry with no project is left out, never a map that does not read.
+sealed class SuitePagesConverter : JsonConverter<IReadOnlyList<SuitePage>>
+{
+    static readonly string[] PageNames = ["page", "path", "route", "url"];
+
+    public override IReadOnlyList<SuitePage> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var document = JsonDocument.ParseValue(ref reader);
+        var root = document.RootElement;
+        var entries = root.ValueKind switch
+        {
+            JsonValueKind.Array => root.EnumerateArray().Select(e => (Page: Text(e, PageNames), Project: Text(e, "project"))),
+            JsonValueKind.Object => root.EnumerateObject().Select(p => (Page: (string?)p.Name, Project: p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : Text(p.Value, "project"))),
+            _ => [],
+        };
+        return entries.Where(e => !string.IsNullOrEmpty(e.Project)).Select(e => new SuitePage(e.Page ?? "", e.Project!)).ToList();
+    }
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyList<SuitePage> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var (page, project) in value)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("page", page);
+            writer.WriteString("project", project);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+
+    static string? Text(JsonElement entry, params string[] names)
+    {
+        if (entry.ValueKind != JsonValueKind.Object) return null;
+        return entry.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String && names.Contains(p.Name, StringComparer.OrdinalIgnoreCase)).Select(p => p.Value.GetString()).FirstOrDefault();
+    }
 }
 
 // A suite a gate runs part of: its record and the environment its release worker runs it in.
@@ -51,8 +105,15 @@ public sealed record GateSuites(SuiteRecord? Integration, IReadOnlyList<GateSuit
     public SelectedRun Selected { get; } = new();
 }
 
-// The classes of a browser suite a gate runs: as vstest filter terms, and the seconds the cut took for them.
-public sealed record SuiteSelection(IReadOnlyList<string> Terms, double Seconds, string Why);
+// The classes of a browser suite a gate runs, as pieces whose Class is the vstest filter's term
+// (`Name.Space.Class.`), and why. Reached: the projects whose pages a class that narrows walks, as
+// HARNESS_SUITE_REACHED takes them; null when it walks them all.
+public sealed record SuiteSelection(IReadOnlyList<SelectedPiece> Classes, string Why, string? Reached = null)
+{
+    public IReadOnlyList<string> Terms => Classes.Select(c => c.Class!).ToList();
+
+    public double Seconds => Classes.Sum(c => c.Seconds);
+}
 
 // The records on disk, one per repository and worker, under the work root; and the map a suite run writes.
 public static partial class SuiteRecords
@@ -94,7 +155,7 @@ public static partial class SuiteRecords
         }
     }
 
-    // The classes a suite's own run wrote, as `{ "classes": { name: { "seconds", "projects" } } }`.
+    // The classes a suite's own run wrote, as `{ "classes": { name: { "seconds", "projects", "always", "narrows", "pages" } } }`.
     public static IReadOnlyDictionary<string, SuiteClass> ReadMap(string file)
     {
         var map = JsonSerializer.Deserialize<WrittenMap>(File.ReadAllText(file), Json);
@@ -129,22 +190,29 @@ public static partial class SuiteRecords
         return took;
     }
 
-    // A suite's classes a change can break: those that opened a page of a project it reaches (by the
-    // project's file name without extension), and those whose own file it changed. A changed file of
-    // the suite that declares no test class of its own (a fixture, a helper, the project) reaches
-    // every class. Null: nothing selected.
-    public static SuiteSelection? Select(SuiteRecord record, Func<string, bool> reached, IReadOnlyList<string> changed, Func<string, string?> read)
+    // A suite's classes a change can break: those it always runs, those that opened a page of a project
+    // it reaches (by the project's file name without extension), and those whose own file it changed. A
+    // changed file of the suite (under its folder, or one it links) that declares no test class of its
+    // own (a fixture, a helper, the project) reaches every class. Holding: the reached projects of the
+    // suite that hold pages and how many, by their source, for a page the map is older than; composed:
+    // those the change brought into the suite's product. Null: nothing selected.
+    public static SuiteSelection? Select(SuiteRecord record, Func<string, bool> reached, IReadOnlyList<string> changed, Func<string, string?> read, Func<string, bool>? linked = null, IReadOnlyDictionary<string, int>? holding = null, Func<string, bool>? composed = null)
     {
         if (record.Suite is not { } suite || record.Classes.Count == 0) return null;
+        holding ??= new Dictionary<string, int>();
         var folder = (Path.GetDirectoryName(suite) ?? "").Replace('\\', '/') + "/";
-        var chosen = new SortedDictionary<string, double>(StringComparer.Ordinal);
+        var chosen = new SortedDictionary<string, PieceRank>(StringComparer.Ordinal);
         var why = new List<string>();
-        var known = record.Classes.Where(c => c.Value.Projects.Any(reached)).ToList();
-        foreach (var (name, entry) in known) chosen[name + "."] = entry.Seconds;
+        var always = record.Classes.Where(c => c.Value.Always).ToList();
+        foreach (var (name, _) in always) Choose(name + ".", PieceRank.Always);
+        if (always.Count > 0) why.Add($"{always.Count} it always runs");
+        var brings = composed is not null && holding.Keys.Any(composed);
+        var known = record.Classes.Where(c => c.Value.Projects.Any(reached) || c.Value.NarrowsByPage && (brings || c.Value.Pages.Any(p => reached(p.Project)))).ToList();
+        foreach (var (name, _) in known) Choose(name + ".", PieceRank.Reached);
         if (known.Count > 0) why.Add($"{known.Count} opening a page of a project the change reaches");
 
-        var average = record.Classes.Values.Average(c => c.Seconds);
-        foreach (var file in changed.Where(f => f.Replace('\\', '/').StartsWith(folder, StringComparison.OrdinalIgnoreCase)))
+        string? every = null;
+        foreach (var file in changed.Where(f => f.Replace('\\', '/').StartsWith(folder, StringComparison.OrdinalIgnoreCase) || linked?.Invoke(f) == true))
         {
             var stem = Path.GetFileNameWithoutExtension(file);
             var own = record.Classes.Where(c => c.Key.EndsWith("." + stem, StringComparison.Ordinal)).ToList();
@@ -152,21 +220,66 @@ public static partial class SuiteRecords
             if (own.Count > 0 && read(file) is null) continue;
             if (own.Count > 0)
             {
-                foreach (var (name, entry) in own) chosen[name + "."] = entry.Seconds;
+                foreach (var (name, _) in own) Choose(name + ".", PieceRank.Changed);
                 why.Add($"{stem} changed");
             }
             else if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && DeclaresTests(read(file), stem))
             {
-                chosen["." + stem + "."] = average;
+                Choose("." + stem + ".", PieceRank.Changed);
                 why.Add($"{stem} new");
             }
             else if (read(file) is not null || !file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             {
-                return new SuiteSelection(record.Classes.Keys.Order(StringComparer.Ordinal).Select(c => c + ".").ToList(), record.Classes.Values.Sum(c => c.Seconds), $"{Path.GetFileName(file)} changed, which every class may use");
+                every ??= Path.GetFileName(file);
             }
         }
+        if (every is not null)
+        {
+            foreach (var name in record.Classes.Keys) Choose(name + ".", PieceRank.Reached);
+            why = [$"{every} changed, which every class may use"];
+        }
+        if (chosen.Count == 0) return null;
 
-        return chosen.Count == 0 ? null : new SuiteSelection(chosen.Keys.ToList(), chosen.Values.Sum(), string.Join("; ", why));
+        // One run has one HARNESS_SUITE_REACHED: a class that narrows and has no page in it would walk
+        // nothing, so then every one of them walks whole.
+        var walks = chosen.Keys.Select(Entry).OfType<SuiteClass>().Where(c => c.NarrowsByPage).ToList();
+        string? narrowed = null;
+        if (walks.Count > 0 && walks.All(c => brings || c.Projects.Any(reached) || c.Pages.Any(p => reached(p.Project))))
+        {
+            narrowed = string.Join(';', walks.SelectMany(c => c.Projects.Concat(c.Pages.Select(p => p.Project))).Where(reached).Concat(holding.Keys)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal));
+        }
+        var average = record.Classes.Values.Average(c => c.Seconds);
+        return new SuiteSelection(chosen.Select(c => new SelectedPiece(suite, Cost(Entry(c.Key)), 1, c.Value, c.Key)).ToList(), string.Join("; ", why), narrowed);
+
+        void Choose(string term, PieceRank rank)
+        {
+            if (!chosen.TryGetValue(term, out var had) || rank < had) chosen[term] = rank;
+        }
+
+        SuiteClass? Entry(string term)
+        {
+            return record.Classes.GetValueOrDefault(term.TrimEnd('.'));
+        }
+
+        // A walk's seconds by the share of its pages reached; a reached project it never opened adds its
+        // pages by its source. One whose pages the map does not name costs all it took.
+        double Cost(SuiteClass? entry)
+        {
+            if (entry is null) return average;
+            if (narrowed is null || !entry.NarrowsByPage || entry.Pages.Count == 0) return entry.Seconds;
+            var opened = entry.Pages.Select(p => p.Project).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var pages = entry.Pages.Count(p => reached(p.Project)) + holding.Where(h => !opened.Contains(h.Key)).Sum(h => h.Value);
+            return entry.Seconds * pages / entry.Pages.Count;
+        }
+    }
+
+    // What a suite runs of a change to the whole solution: the classes it always runs; and the ones left.
+    public static (IReadOnlyList<SelectedPiece> Always, IReadOnlyList<SelectedPiece> Others) Whole(SuiteRecord record)
+    {
+        var pieces = record.Classes.OrderBy(c => c.Key, StringComparer.Ordinal)
+            .Select(c => new SelectedPiece(record.Suite!, c.Value.Seconds, 1, c.Value.Always ? PieceRank.Always : PieceRank.Reached, c.Key + ".")).ToList();
+        return (pieces.Where(p => p.Rank == PieceRank.Always).ToList(), pieces.Where(p => p.Rank != PieceRank.Always).ToList());
     }
 
     // The vstest filter over a selection's terms, the release's reds left out.

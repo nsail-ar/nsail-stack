@@ -6,7 +6,7 @@ namespace NSail.Harness.Builds;
 // Why a gate left a selected piece to the cut.
 public enum LeftWhy
 {
-    // Past the PR's one minute budget (BuildOptions.GateMinutes).
+    // Past the PR's one budget of minutes (BuildOptions.GateMinutes).
     Budget,
     // The whole solution is affected: the cut runs it all.
     Whole,
@@ -16,9 +16,22 @@ public enum LeftWhy
     Clock,
 }
 
-// A piece of a gate's selected run: an integration test project, or a browser suite's chosen classes,
-// with the seconds its last cut took for it.
-public sealed record SelectedPiece(string Name, double Seconds, int Classes = 0);
+// The order a budget is spent in: a class its suite always runs, then one whose own file changed,
+// then what the change reaches.
+public enum PieceRank
+{
+    Always,
+    Changed,
+    Reached,
+}
+
+// A piece of a gate's selected run: an integration test project, or a browser suite's classes, with
+// the seconds its last cut took for it. Class: the one class it is, as its filter's term names it.
+public sealed record SelectedPiece(string Name, double Seconds, int Classes = 0, PieceRank Rank = PieceRank.Reached, string? Class = null)
+{
+    // The class's own name, its namespace left out.
+    public string? Short => Class?.Trim('.').Split('.')[^1];
+}
 
 // What a gate's selected run covered past its unit tests, filled as it runs: what it ran and the
 // minutes each took, and each piece it left to the cut and why. Empty: nothing was selected.
@@ -32,8 +45,14 @@ public sealed class SelectedRun
 
     public List<(SelectedPiece Piece, LeftWhy Why)> Left { get; } = [];
 
-    // The pieces, in their order, that fit under one budget together; the rest left past it. A budget of
-    // zero is none: every piece fits.
+    // The pieces as a budget is spent on them: by rank, the cheapest first within one.
+    public static IReadOnlyList<SelectedPiece> Ordered(IEnumerable<SelectedPiece> pieces)
+    {
+        return pieces.OrderBy(p => p.Rank).ThenBy(p => p.Seconds).ToList();
+    }
+
+    // The pieces, in their order, that fit under one budget together; the rest left past it. What always
+    // runs fits whatever it takes, and counts. A budget of zero is none: every piece fits.
     public static (IReadOnlyList<SelectedPiece> Fit, IReadOnlyList<SelectedPiece> Past) Within(IEnumerable<SelectedPiece> pieces, double seconds)
     {
         var fit = new List<SelectedPiece>();
@@ -41,7 +60,7 @@ public sealed class SelectedRun
         var spent = 0d;
         foreach (var piece in pieces)
         {
-            if (seconds > 0 && spent + piece.Seconds > seconds)
+            if (seconds > 0 && piece.Rank != PieceRank.Always && spent + piece.Seconds > seconds)
             {
                 past.Add(piece);
                 continue;

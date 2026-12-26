@@ -21,7 +21,8 @@ the fast tests. The gate still builds the integration projects a change touches,
 product's Harness turns it on (`GateIntegration`, `GateMinutes`, `Parts`: the Harness README), a
 PR's gate also runs the integration projects of the kits and apps its change touches — an app's for a
 kit it composes — and the browser classes that open their screens — the map the cut leaves says
-which — with what the cut found red left out, under one minute budget for the whole PR, and beside
+which, and which run whatever the change opens — with what the cut found red left out, class by class
+under one budget of minutes for the whole PR, what did not fit named in the verdict, and beside
 the review rather than before it: the PR lands only once both are green. Main's gate never does: the cut and the rehearsals are its net. A Stack pin's PR is the one gate that
 runs every product's browser suite whole, as the cut would: it moves every project at once, so it
 lands only on a gate that ran them all, and a red that run finds after the pin landed lights the

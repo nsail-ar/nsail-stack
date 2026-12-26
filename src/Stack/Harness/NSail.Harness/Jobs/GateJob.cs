@@ -351,7 +351,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // run and owes its word by `until`. False when the head was judged meanwhile: nothing more runs.
     async Task<bool> Owed(int prNumber, string sha, string main, string stack, IReadOnlyList<SelectedPiece> fit, DateTimeOffset until, ILogger log, CancellationToken ct)
     {
-        var text = $"{ctx.Texts.GateGreen} {HarnessTexts.Fill(ctx.Texts.GateSelectedOwed, ("ran", string.Join(", ", fit.Select(p => Path.GetFileNameWithoutExtension(p.Name)))), ("minutes", (fit.Sum(p => p.Seconds) / 60).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)))}";
+        var text = $"{ctx.Texts.GateGreen} {HarnessTexts.Fill(ctx.Texts.GateSelectedOwed, ("ran", string.Join(", ", fit.Select(p => Path.GetFileNameWithoutExtension(p.Name)).Distinct())), ("minutes", (fit.Sum(p => p.Seconds) / 60).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)))}";
         var outcome = await Verdict(prNumber, sha, green: true, text, null, "green", new JobOutcome("green"), log, ct, main, marker: $"{stack}\n{Markers.SelectedOwed(sha, until)}");
         return !outcome.Idle;
     }
@@ -390,7 +390,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // What a selected run covered, as a verdict says it: each piece it ran and the minutes it took, and
-    // each it left to the cut and why.
+    // each it left to the cut and why, a suite's classes by name.
     internal static string Covered(SelectedRun run, HarnessTexts texts, int budget)
     {
         if (run.Ran.Count == 0 && run.Left.Count == 0) return texts.GateSelectedNone;
@@ -406,7 +406,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         if (run.Left.Count > 0)
         {
-            var left = string.Join(", ", run.Left.Select(l => $"{Piece(l.Piece)} ({l.Why switch
+            var left = string.Join(", ", run.Left.GroupBy(l => (l.Piece.Name, l.Why)).Select(l => $"{Left([.. l.Select(p => p.Piece)])} ({l.Key.Why switch
             {
                 LeftWhy.Budget => HarnessTexts.Fill(texts.GateLeftBudget, ("minutes", budget)),
                 LeftWhy.Whole => texts.GateLeftWhole,
@@ -416,6 +416,13 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             said.Add(HarnessTexts.Fill(texts.GateSelectedLeft, ("left", left)));
         }
         return string.Join(' ', said);
+
+        static string Left(IReadOnlyList<SelectedPiece> pieces)
+        {
+            var piece = Piece(pieces[0] with { Classes = pieces.Sum(p => p.Classes) });
+            var names = pieces.Select(p => p.Short).OfType<string>().ToList();
+            return names.Count == 0 ? piece : $"{piece}: {string.Join(", ", names.Select(n => $"`{n}`"))}";
+        }
 
         static string Piece(SelectedPiece p)
         {

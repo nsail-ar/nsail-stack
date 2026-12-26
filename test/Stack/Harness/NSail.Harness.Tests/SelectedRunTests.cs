@@ -100,6 +100,41 @@ public class SelectedRunTests
         Assert.Equal(pieces.Length, SelectedRun.Within(pieces, 0).Fit.Count);
     }
 
+    // The budget is spent class by class: what always runs, then what changed, then the cheapest, and what
+    // is left is named.
+    [Fact]
+    public void ASuitesClassesSplitAcrossTheBudgetInOrderAndTheVerdictNamesTheLeft()
+    {
+        const string site = "test/Apps/Site/NSail.Site.E2E/NSail.Site.E2E.csproj";
+        SelectedPiece[] pieces =
+        [
+            new(site, 400, 1, PieceRank.Reached, "Site.E2E.SlowTests."),
+            new(site, 200, 1, PieceRank.Reached, "Site.E2E.CartTests."),
+            new(site, 60, 1, PieceRank.Changed, "Site.E2E.MenuTests."),
+            new(OpticalTests, 40),
+            new(site, 90, 1, PieceRank.Always, "Site.E2E.DrawerTests."),
+        ];
+
+        var (fit, past) = SelectedRun.Within(SelectedRun.Ordered(pieces), 600);
+
+        Assert.Equal([90d, 60d, 40d, 200d], fit.Select(p => p.Seconds));
+        Assert.Equal("SlowTests", Assert.Single(past).Short);
+        var run = new SelectedRun();
+        run.Left.AddRange(past.Append(pieces[1]).Select(p => (p, LeftWhy.Budget)));
+        Assert.Contains("`NSail.Site.E2E` 2 class(es): `SlowTests`, `CartTests` (past the PR's 10 min)", GateJob.Covered(run, new HarnessTexts(), 10));
+    }
+
+    [Fact]
+    public void WhatAlwaysRunsRunsPastTheBudgetAndThenNothingElseFits()
+    {
+        SelectedPiece[] pieces = [new("S", 1, 1, PieceRank.Reached, "S.A."), new("S", 700, 1, PieceRank.Always, "S.B.")];
+
+        var (fit, past) = SelectedRun.Within(SelectedRun.Ordered(pieces), 600);
+
+        Assert.Equal("S.B.", Assert.Single(fit).Class);
+        Assert.Equal("S.A.", Assert.Single(past).Class);
+    }
+
     // An integration project is planned at the seconds its last integration run took; one new to the
     // record at the record's average; with no time recorded, nothing can be planned.
     [Fact]

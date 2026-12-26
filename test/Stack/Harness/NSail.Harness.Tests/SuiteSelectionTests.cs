@@ -91,6 +91,92 @@ public class SuiteSelectionTests
         Assert.Equal(160, chosen.Seconds);
     }
 
+    static SuiteRecord Marked(params (string Name, SuiteClass Class)[] marked)
+    {
+        return Record with { Classes = Record.Classes.Concat(marked.Select(m => KeyValuePair.Create(m.Name, m.Class))).ToDictionary() };
+    }
+
+    static SuiteClass Walk(double seconds, params (string Project, int Pages)[] pages)
+    {
+        return new() { Seconds = seconds, Narrows = "pages", Projects = [.. pages.Select(p => p.Project)], Pages = [.. pages.SelectMany(p => Enumerable.Range(0, p.Pages).Select(i => new SuitePage($"/{p.Project}/{i}", p.Project)))] };
+    }
+
+    [Fact]
+    public void AnAlwaysRunClassIsChosenWhateverTheChangeReaches()
+    {
+        var chosen = SuiteRecords.Select(Marked(("App.E2E.DrawerTests", new() { Seconds = 90, Always = true })), _ => false, [], _ => null);
+
+        var piece = Assert.Single(chosen!.Classes);
+        Assert.Equal(("App.E2E.DrawerTests.", PieceRank.Always, 90d), (piece.Class, piece.Rank, piece.Seconds));
+    }
+
+    [Fact]
+    public void AFileTheSuiteLinksReachesEveryClassAndAChangedClassStillGoesBeforeThem()
+    {
+        var chosen = SuiteRecords.Select(Record, _ => false, ["test/Shared/Ui/KnownReds.cs", "test/App.E2E/SalesTests.cs"], _ => "public class X { }", f => f == "test/Shared/Ui/KnownReds.cs");
+
+        Assert.Equal(3, chosen!.Terms.Count);
+        Assert.Equal("App.E2E.SalesTests.", Assert.Single(chosen.Classes, c => c.Rank == PieceRank.Changed).Class);
+        Assert.Null(SuiteRecords.Select(Record, _ => false, ["test/Shared/Ui/KnownReds.cs"], _ => "public class X { }"));
+    }
+
+    [Fact]
+    public void AWalkIsPlannedAtTheShareOfItsPagesReachedAndGoesOverTheirProjects()
+    {
+        var record = Marked(("App.E2E.WalkTests", Walk(300, ("NSail.Accounting.Uruguay.Shared", 4), ("NSail.Accounting.Shared", 8), ("NSail.Sales.Shared", 48))));
+
+        var chosen = SuiteRecords.Select(record, p => p.StartsWith("NSail.Accounting", StringComparison.Ordinal), [], _ => null);
+
+        Assert.Equal(60, Assert.Single(chosen!.Classes).Seconds);
+        Assert.Equal("NSail.Accounting.Shared;NSail.Accounting.Uruguay.Shared", chosen.Reached);
+        Assert.Null(SuiteRecords.Select(record, _ => false, [], _ => null));
+    }
+
+    // With no page of it reached, a walk whose own code changed would walk nothing: it walks them all.
+    [Fact]
+    public void AWalkWithNoPageReachedWalksWhole()
+    {
+        var chosen = SuiteRecords.Select(Marked(("App.E2E.WalkTests", Walk(300, ("Sales.Shared", 60)))), _ => false, ["test/App.E2E/WalkTests.cs"], _ => "class WalkTests { [Fact] }");
+
+        Assert.Equal(300, chosen!.Seconds);
+        Assert.Null(chosen.Reached);
+    }
+
+    [Fact]
+    public void AKitNewToTheProductAddsItsPagesToTheWalk()
+    {
+        var record = Marked(("App.E2E.WalkTests", Walk(300, ("Sales.Shared", 60))));
+
+        var chosen = SuiteRecords.Select(record, p => p == "Uruguay.Shared", [], _ => null, holding: new Dictionary<string, int> { ["Uruguay.Shared"] = 6 }, composed: p => p == "Uruguay.Shared");
+
+        Assert.Equal(("App.E2E.WalkTests.", 30d), (Assert.Single(chosen!.Classes).Class, chosen.Seconds));
+        Assert.Equal("Uruguay.Shared", chosen.Reached);
+    }
+
+    [Theory]
+    [InlineData("""[{ "page": "/a", "project": "A.Shared" }, { "path": "/b", "project": "B.Shared" }, { "page": "/c" }]""")]
+    [InlineData("""{ "/a": "A.Shared", "/b": { "project": "B.Shared" }, "/c": null }""")]
+    public void TheMarksAndThePagesOfAMapAreReadAndKept(string pages)
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var file = Path.Combine(root, "map.json");
+            File.WriteAllText(file, $$"""{ "classes": { "W": { "seconds": 3, "projects": [], "narrows": "pages", "always": true, "pages": {{pages}} } } }""");
+            SuiteRecords.Save(root, "org/repo", Record with { Classes = SuiteRecords.ReadMap(file) });
+
+            var read = Assert.Single(SuiteRecords.Load(root, "org/repo")).Classes["W"];
+
+            Assert.True(read.Always);
+            Assert.True(read.NarrowsByPage);
+            Assert.Equal([new SuitePage("/a", "A.Shared"), new SuitePage("/b", "B.Shared")], read.Pages);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     // A project's part is the folder a pattern matches above it, segment for segment: a kit's test
     // project and its sources share the kit's name.
     [Fact]
@@ -159,6 +245,9 @@ public class SuiteSelectionTests
 
             Assert.Equal(12.5, classes["App.E2E.SignInTests"].Seconds);
             Assert.Equal(["Iam.Web"], classes["App.E2E.SignInTests"].Projects);
+            Assert.False(classes["App.E2E.SignInTests"].Always);
+            Assert.False(classes["App.E2E.SignInTests"].NarrowsByPage);
+            Assert.Empty(classes["App.E2E.SignInTests"].Pages);
         }
         finally
         {
