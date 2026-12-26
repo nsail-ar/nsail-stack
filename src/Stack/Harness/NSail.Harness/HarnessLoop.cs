@@ -875,23 +875,28 @@ public sealed class HarnessLoop(
 
     // A release worker's day's cut is due from its schedule's last firing until a cut is tried after
     // it. Tried means a cut mark on main, whichever harness left it: the default repository's main,
-    // or the main of the repository the worker releases (foreign, by name).
-    IReadOnlyList<string> DueReleases(IReadOnlyList<StatusMark> home, IReadOnlyDictionary<string, IReadOnlyList<StatusMark>> foreign, DateTimeOffset now)
+    // or the main of the repository the worker releases (foreign, by name). One that waits for its
+    // Needs is said in the notes, with why.
+    internal static (IReadOnlyList<string> Due, IReadOnlyList<string> Notes) DueReleases(IReadOnlyList<Worker> workers, IReadOnlyList<StatusMark> home, IReadOnlyDictionary<string, IReadOnlyList<StatusMark>> foreign, DateTimeOffset now)
     {
         var due = new List<string>();
-        foreach (var w in _workers.Where(w => w.Kind == WorkKind.Release && w.Options.When.Schedule is not null))
+        var notes = new List<string>();
+        foreach (var w in workers.Where(w => w.Kind == WorkKind.Release && w.Options.When.Schedule is not null))
         {
             var marks = w.Options.Repository is { } r && foreign.TryGetValue(r, out var f) ? f : home;
             var product = w.Options.Product!.ToLowerInvariant();
-            if (Conditions.LastFiring(w.Options.When.Schedule!, now) is { } fired
-                && (StatusMark.LastAt(marks, Markers.CutContext(product)) is not { } tried || tried < fired)
-                && !CutHeld(marks, product, fired, now)
-                && NeedMet(marks, w.Options.Needs, fired))
+            var schedule = w.Options.When.Schedule!;
+            if (Conditions.LastFiring(schedule, now) is not { } fired
+                || StatusMark.LastAt(marks, Markers.CutContext(product)) is { } tried && tried >= fired
+                || CutHeld(marks, product, fired, now)) continue;
+            if (NeedWaits(marks, w.Options.Needs, fired, NSail.Dates.Zones.Find(schedule.TimeZone)) is { } why)
             {
-                due.Add(w.Options.ReleaseKey!);
+                notes.Add($"{w.Options.Product}'s day's cut waits for its {w.Options.Needs} check: {why}");
+                continue;
             }
+            due.Add(w.Options.ReleaseKey!);
         }
-        return due;
+        return (due, notes);
     }
 
     // A release worker's rehearsal is due from its Rehearse's newest firing until one is tried after it,
@@ -940,8 +945,17 @@ public sealed class HarnessLoop(
     // one green, and said since the firing. A red one holds the cut until its fix's run is green.
     internal static bool NeedMet(IReadOnlyList<StatusMark> marks, string? needs, DateTimeOffset fired)
     {
-        if (needs is null) return true;
-        return StatusMark.Newest(marks, Markers.SuiteContext(needs.ToLowerInvariant())) is { Ok: true } said && said.At >= fired;
+        return NeedWaits(marks, needs, fired, TimeZoneInfo.Utc) is null;
+    }
+
+    // Why the cut still waits for its check, the firing's time in the schedule's zone; null when it waits for nothing.
+    internal static string? NeedWaits(IReadOnlyList<StatusMark> marks, string? needs, DateTimeOffset fired, TimeZoneInfo zone)
+    {
+        if (needs is null) return null;
+        var said = StatusMark.Newest(marks, Markers.SuiteContext(needs.ToLowerInvariant()));
+        if (said is { Ok: false }) return $"red at {said.Sha[..Math.Min(8, said.Sha.Length)]}";
+        if (said is not null && said.At >= fired) return null;
+        return $"no verdict since the firing at {TimeZoneInfo.ConvertTime(fired, zone):HH:mm}";
     }
 
     // A red fix's cut that has nowhere to go where its check last stood green asks for the check on
@@ -1172,6 +1186,28 @@ public sealed class HarnessLoop(
     // its verbs are counted by (Jobs.Verbs). The wake is said before the label, so a stalled story always
     // carries its cause, and not said twice when its last lift already has it. The stories the board
     // refused are returned, to be woken on a later pass.
+    // Says once on each open PR of the crew that names no story what would link it, whichever harness of
+    // the fleet gets there first: under a lock named for the PR, its thread read again before it writes.
+    internal static async Task SayUnlinked(RepositorySet repos, IStoryLock locks, Markers markers, LockHolder holder, IReadOnlyList<UnlinkedPr> unlinked, string words, ILogger log, CancellationToken ct)
+    {
+        foreach (var pr in unlinked.Where(p => !p.Said))
+        {
+            var name = $"unlinked-{pr.Repo.Replace('/', '-')}-{pr.Number}";
+            if (!await locks.TryAcquire(name, holder, ct)) continue;
+            try
+            {
+                var repo = repos.Of(pr.Repo);
+                if (Markers.UnlinkedPrSaid(markers.Bodies(await repo.Thread(pr.Number, ct), await repo.Login(ct)))) continue;
+                await repo.Comment(pr.Number, $"{words}\n{Markers.UnlinkedPr}");
+                log.LogInformation("{Repo} PR #{Pr}: names no story — said on it", pr.Repo, pr.Number);
+            }
+            finally
+            {
+                await locks.Release(name, holder, ct);
+            }
+        }
+    }
+
     internal static async Task<List<StuckStory>> WakeStuck(IBoard board, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<StuckStory> stuck, HarnessTexts texts, ILogger log, CancellationToken ct)
     {
         var unwoken = new List<StuckStory>();
@@ -1347,13 +1383,15 @@ public sealed class HarnessLoop(
             call = PassCall.Planning;
             var (awaited, waiting) = AwaitedChecks(read.Releases, _workers, marks, DateTimeOffset.UtcNow);
             var (rehearsals, rehearsalNotes) = DueRehearsals(_workers, marks, history.Jobs(), DateTimeOffset.UtcNow);
+            var (due, cutNotes) = DueReleases(_workers, marks, await ForeignMarks(stop), DateTimeOffset.UtcNow);
             var snapshot = read with
             {
                 DueRehearsals = rehearsals,
                 RehearsalNotes = rehearsalNotes,
                 Releases = read.Releases.Where(r => !waiting.Contains(r.Story)).ToList(),
                 AwaitedChecks = awaited,
-                DueReleases = DueReleases(marks, await ForeignMarks(stop), DateTimeOffset.UtcNow),
+                DueReleases = due,
+                ReleaseNotes = cutNotes,
                 DueWatches = DueWatches(DateTimeOffset.UtcNow),
                 DueScheduled = DueScheduled(marks, DateTimeOffset.UtcNow),
                 MainGated = MainGatedOf(marks, DateTimeOffset.UtcNow, MainPendingFor(_workers)),
@@ -1415,6 +1453,8 @@ public sealed class HarnessLoop(
                 await BoardChores.Do(board, ChoresToDo(plan, take), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts.Signature, log, stop);
                 if (stood) await SayStill(plan, snapshot, o, stop);
                 _stuckSaid.ExceptWith((await WakeStuck(board, jobs.Markers, jobs.Repo.Login, stuck, o.Texts, log, stop)).Select(w => (w.Story, w.Sha)));
+                await SayUnlinked(jobs.Repos, locks, jobs.Markers, new LockHolder(o.Machine, "unlinked", "Unlinked", DateTimeOffset.UtcNow, _instance), snapshot.Unlinked,
+                    $"{HarnessTexts.Fill(o.Texts.UnlinkedPr, ("links", LinksOf(o)))} {o.Texts.Signature}", log, stop);
                 call = PassCall.Start;
                 if (open)
                 {
@@ -1741,6 +1781,14 @@ public sealed class HarnessLoop(
     }
 
     // The planner's knobs, as this project configured them.
+    // What links a PR to its story, in the fleet's own key and branch prefixes.
+    internal static string LinksOf(HarnessOptions o)
+    {
+        var key = o.Names().Key;
+        var branches = string.Join(" or ", o.Repositories.Select(r => r.BranchPrefix).Distinct().Select(b => $"`{b}/{key}-N`"));
+        return HarnessTexts.Fill(o.Texts.Links, ("key", key), ("branches", branches));
+    }
+
     internal static PlannerOptions PlannerOptionsOf(HarnessOptions o)
     {
         var suite = o.Texts.SuiteRedTitle;
@@ -1749,6 +1797,7 @@ public sealed class HarnessLoop(
         {
             Gated = o.Repositories.Where(r => r.Label is not null && r.Gated).Select(r => r.Name).ToHashSet(StringComparer.Ordinal),
             WipLimit = o.WipLimit,
+            Links = LinksOf(o),
             OrphanGrace = TimeSpan.FromMinutes(o.OrphanGraceMinutes),
             UnrunnableDrivers = o.UnrunnableDrivers,
             SuiteRedTitle = suite,

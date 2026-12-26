@@ -26,7 +26,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var bumps = new List<PinBump>();
         var backs = new List<MergeBackPr>();
         var main = await home.Head(home.DefaultBranch, ct);
-        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, backs));
+        var unlinked = new List<UnlinkedPr>();
+        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, backs, unlinked: unlinked));
         var releases = await home.Releases(ct);
         var lit = new Dictionary<int, DateTimeOffset>();
         var awaited = new Dictionary<int, string>();
@@ -38,6 +39,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             MainSha = main,
             Bumps = bumps,
             MergeBacks = backs,
+            Unlinked = unlinked,
             MergedStories = await ReadMerged(issues, prs, flight, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct),
@@ -161,8 +163,10 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     }
 
     // A pin's PR (PinOptions.Branch) names no story: it goes to bumps, and a release branch's merge-back
-    // to backs, read only where the gate judges. Only, when given, is the one story whose PRs are read.
-    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null, List<MergeBackPr>? backs = null, int? only = null)
+    // to backs, read only where the gate judges. Any other PR of the crew that names no story goes to
+    // unlinked. Only, when given, is the one story whose PRs are read.
+    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null, List<MergeBackPr>? backs = null, int? only = null,
+        List<UnlinkedPr>? unlinked = null)
     {
         var home = repo == repos.Default;
         var gated = options.Gate && repos.Gates(repo.Name);
@@ -181,7 +185,13 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (!IsCrews(pr, repo)) continue;
             if (_names.StoryOf(pr.Title, pr.Head) is not { } story)
             {
-                if (bumps is not null && home && options.Gate && repos.BumpOf(pr.Head) is { } bump)
+                var pin = repos.BumpOf(pr.Head);
+                var back = pin is null && Jobs.ReleaseJob.IsBranch(pr.Head);
+                if (!back && pin is null)
+                {
+                    unlinked?.Add(new UnlinkedPr(repo.Name, pr.Number, pr.Title, pr.Head, pr.CreatedAt, Markers.UnlinkedPrSaid(await Bodies(repo, pr, ct))));
+                }
+                else if (bumps is not null && home && options.Gate && pin is { } bump)
                 {
                     var waits = bump.Pin.Lands is { End.Length: > 0 } window && !Workers.Conditions.IsOpen(window, DateTimeOffset.UtcNow);
                     var released = waits ? Jobs.PinBumps.StoryOf((await repo.Pr(pr.Number, ct)).Body, _names.Key) : null;
@@ -192,7 +202,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                         HeldSince = Markers.PinHeldSince(said),
                     });
                 }
-                else if (backs is not null && home && options.Gate && Jobs.ReleaseJob.IsBranch(pr.Head))
+                else if (backs is not null && home && options.Gate && back)
                 {
                     backs.Add(new MergeBackPr(pr.Number, pr.Sha, pr.Head, Markers.GateAt(await Bodies(repo, pr, ct), pr.Sha, main), pr.Ci == CiState.Conflict));
                 }
@@ -341,7 +351,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                 shipped.Add(i.Number);
                 continue;
             }
-            if (!release.Enabled || flight.ReleaseWorkflows.Contains(wf)) continue;
+            // A cut whose publication failed waits for a hand (ReleaseJob.Publish).
+            if (!release.Enabled || flight.ReleaseWorkflows.Contains(wf) || i.Has(Labels.Hand)) continue;
             // A worker that presses nothing has no runs to count, and a rehearsal's red counts none (its
             // cuts dispatch last greens): its own run moves the story out of Merged either way (closed
             // on green, back to Ready on red).
@@ -363,7 +374,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             lit?.TryAdd(i.Number, since);
             var own = AwaitedOf(i.Number, prs ?? [], comments, login);
             if (own is not null) awaited?.TryAdd(i.Number, Named(own));
-            if (flight.ReleaseWorkflows.Contains(wf) || result.Any(c => c.Workflow == wf)) continue;
+            if (flight.ReleaseWorkflows.Contains(wf) || result.Any(c => c.Workflow == wf) || i.Has(Labels.Hand)) continue;
             if (i.Has(Labels.Halving))
             {
                 result.Add(new ReleaseCandidate(i.Number, wf, null, Jobs.ReleaseJob.Halving));

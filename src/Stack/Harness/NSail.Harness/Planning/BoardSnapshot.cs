@@ -23,6 +23,9 @@ public sealed record BoardSnapshot(
     // The release buttons whose day's cut is due on this machine's clock (Steps.Release).
     public IReadOnlyList<string> DueReleases { get; init; } = [];
 
+    // What the read says of a day's cut that waits for its check (HarnessLoop.DueReleases).
+    public IReadOnlyList<string> ReleaseNotes { get; init; } = [];
+
     // The release keys whose rehearsal's newest firing is due (HarnessLoop.DueRehearsals), and what the
     // read says of a firing it holds back or one already skipped.
     public IReadOnlyList<string> DueRehearsals { get; init; } = [];
@@ -69,6 +72,9 @@ public sealed record BoardSnapshot(
 
     // The open PRs of the default repository that merge a release branch back (SnapshotReader.ReadPrs).
     public IReadOnlyList<MergeBackPr> MergeBacks { get; init; } = [];
+
+    // The open PRs of the crew that name no story and are neither a pin's nor a merge-back (SnapshotReader.ReadPrs).
+    public IReadOnlyList<UnlinkedPr> Unlinked { get; init; } = [];
 
     // Per product (lowercase), its newest published release whose stories are not walked yet.
     public IReadOnlyDictionary<string, string> Unshipped { get; init; } = new Dictionary<string, string>();

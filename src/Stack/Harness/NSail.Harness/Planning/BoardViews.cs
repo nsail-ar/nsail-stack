@@ -15,8 +15,6 @@ public static class BoardViews
     // A job's lock on a held story is what holds it now: a pass skips the story whatever it wears.
     public const string Locked = "lock";
 
-    static readonly string[] HoldLabels = [Labels.Ruling, Labels.Stalled, Labels.Unwalkable];
-
     public static BoardView Of(BoardSnapshot snapshot)
     {
         var open = snapshot.Issues.Where(i => Stages.Open.Contains(i.Stage)).ToList();
@@ -26,7 +24,7 @@ public static class BoardViews
         foreach (var issue in open)
         {
             var holds = held.Count;
-            foreach (var label in HoldLabels.Where(issue.Has)) held.Add(new HeldStory(issue.Number, issue.Title, issue.Stage, label));
+            foreach (var label in Labels.Held.Where(issue.Has)) held.Add(new HeldStory(issue.Number, issue.Title, issue.Stage, label));
             if (red.Contains(issue.Number)) held.Add(new HeldStory(issue.Number, issue.Title, issue.Stage, RedGate));
             if (held.Count > holds && snapshot.LockHolders.TryGetValue(issue.Number, out var holder))
             {

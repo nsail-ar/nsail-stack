@@ -29,8 +29,6 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     internal const string Nobody = "Sin dueño";
     internal const string LogoId = "logo";
 
-    static readonly string[] Holds = [Labels.Ruling, Labels.Blocked, Labels.Stalled, Labels.Hand, Labels.Unwalkable];
-
     static readonly Dictionary<string, string> Why = new()
     {
         [Labels.Ruling] = "espera un ruling",
@@ -85,7 +83,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         var open = (await board.Stories(ct)).Where(i => i.Stage != Stages.Closed).OrderBy(i => i.Number).ToList();
         bool Held(Issue i)
         {
-            return Holds.Any(i.Has);
+            return Labels.Held.Any(i.Has);
         }
 
         var releases = (await ctx.Repo.Releases(ct)).ToList();
@@ -101,7 +99,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             now,
             Stages.Open.Select(s => (s, open.Count(i => i.Stage == s))).ToList(),
             closed,
-            Holds.Select(h => (h, open.Count(i => i.Has(h)))).ToList(),
+            Labels.Held.Select(h => (h, open.Count(i => i.Has(h)))).ToList(),
             HoldersOf(open.Where(Held).ToList(), ctx.Options.People, board.Link),
             releases.GroupBy(r => ProductOf(r.Tag)).Select(g => g.MaxBy(r => r.PublishedAt)!).OrderBy(r => r.Tag, StringComparer.Ordinal).ToList(),
             releases.Where(r => r.PublishedAt >= since).OrderBy(r => r.PublishedAt).Select(r => new StandupRelease(r, Carried(r.Notes, board.Link))).ToList(),
@@ -118,7 +116,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         var groups = new Dictionary<string, List<StandupStory>>();
         foreach (var i in held)
         {
-            var hold = Holds.First(i.Has);
+            var hold = Labels.Held.First(i.Has);
             var waits = i.OpenBlockers.Count > 0 ? "espera " + string.Join(", ", i.OpenBlockers.Select(b => $"#{b}")) : null;
             var owner = i.Assignees.Count > 0 ? string.Join(", ", i.Assignees.Select(a => people.TryGetValue(a, out var n) ? n : a))
                 : waits is not null ? Crew : Nobody;

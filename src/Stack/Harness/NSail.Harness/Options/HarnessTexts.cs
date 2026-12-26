@@ -81,6 +81,10 @@ public sealed class HarnessTexts
 
     public string Unlinked { get; set; } = "A release walked this Merged story and found no merged PR of it to link: a PR links by a title that opens with `{key}#N:` or by a branch named {branches}. Until one does, no release moves it to Released; a hand can move it.";
 
+    // What links a PR to its story; and the word on an open PR of the crew that names none.
+    public string Links { get; set; } = "a title that opens with `{key}#N:` or a branch named {branches}";
+    public string UnlinkedPr { get; set; } = "This PR names no story, so no worker of the harness takes it: {links} links it.";
+
     public string NoWalk { get; set; } = "Not walked: the analysis marked it `no-walk` (nothing of it shows on a screen), so the gate and its tests are its proof. Closed with its release.";
 
     public string DoubtHold { get; set; } = "QA waits until {until} UTC before walking it again.";
@@ -183,6 +187,7 @@ public sealed class HarnessTexts
     public string RaceTitle { get; set; } = "bug: {test} fails under load";
     public string RaceBody { get; set; } = "`{test}` went red in {story} and passes alone on every commit of `{branch}`: it races. It must pass under load — no retry and no longer timeout.";
     public string CapReverted { get; set; } = "The andon's two hours ran out with no fix merged: the harness reverted {shas} on `{branch}` and cuts on the failed tests' green.";
+    public string CutUnpublished { get; set; } = "This red's cut went green on its tests and {tag} was not published: {step}. `hand`: its cut is not tried again until a hand lifts it.";
     public string CapUnfound { get; set; } = "The andon's two hours ran out with no fix merged, and the harness found no culprit to revert: {why}. A hand takes it.";
     public string CulpritAwaits { get; set; } = "{pr} of this red is open: the harness looks for no culprit and reverts nothing while its gate has not said red.";
     public string TriageRefused { get; set; } = "The analysis's sort of this red's failed tests (`triage.txt`) cannot be acted on: {why}. Each failed test is named once, as `<test> obvious <the sentence of the change that states the new value>`, `<test> complex <the culprit's sha on the release branch, or on the default one when the red is fixed there>` or `<test> none`. Sent again.";

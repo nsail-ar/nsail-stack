@@ -76,6 +76,9 @@ public static class Labels
 
     public static readonly string[] Locks = [Claimed, Review, Analyzing, Walking];
 
+    // The holds a person owns, in the order the board, the status page and the standup's mail list them.
+    public static readonly string[] Held = [Ruling, Blocked, Stalled, Hand, Unwalkable];
+
     // What a hand lifts to send a story back to the machine: the counts start again from there.
     public static readonly string[] Lifts = [Stalled, Ruling, Unwalkable];
 }

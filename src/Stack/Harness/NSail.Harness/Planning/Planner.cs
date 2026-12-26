@@ -74,6 +74,9 @@ public sealed record PlannerOptions(bool Gate = false)
     // it for this long: a job's ending (its label off, its PR opening) lands inside it. As long as
     // StaleLock, the age a `claimed` with no job behind it is lifted at.
     public TimeSpan OrphanGrace { get; init; } = TimeSpan.FromMinutes(10);
+
+    // What links a PR to its story, as a note says it (HarnessTexts.Links).
+    public string Links { get; init; } = "a title that opens with `nsail#N:` or a branch named `story/nsail-N`";
 }
 
 // What every planner shares: the urgency of a tier for whoever waits for a turn, the holds that

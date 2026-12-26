@@ -9,7 +9,7 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness;
 
 // The harness's own protocol on a PR's thread, in HTML comments people do not see: the gate's verdict
-// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>`, `harness:gate:failed:<sha>:<main>:<set>`, `harness:gate:lapsed:<sha>`, `harness:gate:whole:<sha>`, `harness:gate:by:<sha>:<machine>:<version>` and the stack beside a verdict are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`; `<review marker>:answered:<sha>` is a builder's words answering findings at an unchanged head).
+// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>`, `harness:gate:failed:<sha>:<main>:<set>`, `harness:gate:lapsed:<sha>`, `harness:gate:whole:<sha>`, `harness:gate:by:<sha>:<machine>:<version>` and the stack beside a verdict are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`; `<review marker>:answered:<sha>` is a builder's words answering findings at an unchanged head), and `harness:unlinked-pr` on a PR that names no story.
 // A marker counts only as a whole HTML comment on its own line, written by the harness's own login or
 // by one of the fleet's (`authors`).
 public sealed class Markers(string review, IReadOnlyCollection<string>? authors = null)
@@ -138,6 +138,15 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     static readonly Regex StallReadLine = new(@"^<!-- harness:stall-read:(\d+):((?:\d+(?:,\d+)*)?) -->[ \t]*\r?$", RegexOptions.Multiline);
     // On the comment that says a Merged story has no PR the harness can link: said once, not on every release.
     public const string Unlinked = "<!-- harness:unlinked -->";
+
+    // On the comment that says an open PR of the crew names no story: said once in the PR's life,
+    // whichever harness of the fleet says it.
+    public const string UnlinkedPr = "<!-- harness:unlinked-pr -->";
+
+    public static bool UnlinkedPrSaid(IEnumerable<string> bodies)
+    {
+        return bodies.Any(b => Regex.IsMatch(b, $@"^{Regex.Escape(UnlinkedPr)}[ \t]*\r?$", RegexOptions.Multiline));
+    }
     public const string Broke = "<!-- harness:broke -->";
 
     // Beside it on the break that put `stalled` on the story: that stall is the machine's, not the story's.
