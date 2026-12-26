@@ -58,12 +58,13 @@ function table(container: number, leftover = 0) {
     </table></div>`;
   const scroller = root.querySelector(".mud-table-container")!;
   const head = root.querySelector("thead tr")!;
-  let width = container;
+  let width: number | (() => number) = container;
+  const current = () => (typeof width === "function" ? width() : width);
 
   Object.defineProperty(scroller, "clientWidth", {
     get() {
       read(scroller);
-      return width;
+      return current();
     },
   });
   Object.defineProperty(scroller, "scrollWidth", {
@@ -72,11 +73,11 @@ function table(container: number, leftover = 0) {
       const cells = Array.from(head.children);
       const shown = cells.filter((cell) => !cell.hasAttribute("data-ns-shed"));
       const row = shown.reduce((sum, cell) => sum + Number(cell.getAttribute("data-width")), 0) + leftover * (cells.length - shown.length);
-      return Math.max(row, width);
+      return Math.max(row, current());
     },
   });
 
-  return { root, scroller, resize: (to: number) => (width = to) };
+  return { root, scroller, resize: (to: number | (() => number)) => (width = to) };
 }
 
 function row() {
@@ -92,6 +93,14 @@ function row() {
 
 function gauge(root: Element) {
   return root.querySelector(":scope > .ns-table-gauge")!;
+}
+
+// The gauge reads `to`, re-read at every measure, the way a shed moves it through an ancestor's scrollbar.
+function measure(root: Element, to: () => number) {
+  Object.defineProperty(gauge(root), "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({ width: to() }),
+  });
 }
 
 function rowElement() {
@@ -137,7 +146,12 @@ beforeAll(() => {
       observe(el: Element) {
         resized.set(el, this.callback);
       }
-      disconnect() {}
+      disconnect() {
+        resized.forEach((callback, el) => {
+          if (callback === this.callback)
+            resized.delete(el);
+        });
+      }
     },
   );
   vi.stubGlobal("getComputedStyle", (el: Element) => {
@@ -359,10 +373,10 @@ describe("ns.js's column shedding", () => {
     expect(log.some((op) => op.table === second.root)).toBe(false);
   });
 
-  // The browser raises its loop error when a callback resizes a box its own observer watches, and
-  // a shed re-wraps the rows, so it resizes the scroller and the table inside it: the box watched
-  // is one no shed can move, a root's child of no height that holds neither.
-  it("watches a box the fit cannot resize, never the scroller it sheds inside", async () => {
+  // A shed re-wraps the rows, so it resizes the scroller and the table inside it: the box watched
+  // is a root's child of no height that holds neither, which a shed moves only through an
+  // ancestor's scrollbar.
+  it("watches a gauge beside the scroller, never the scroller it sheds inside", async () => {
     const grid = table(400);
     document.body.append(grid.root);
     await settle();
@@ -372,6 +386,59 @@ describe("ns.js's column shedding", () => {
     expect(watched[0].parentElement).toBe(grid.root);
     expect(watched[0].contains(grid.scroller)).toBe(false);
     expect((watched[0] as HTMLElement).style.height).toBe("0px");
+  });
+
+  it("fits nothing for a width it last fitted", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+    measure(grid.root, () => 400);
+    resized.get(gauge(grid.root))!([], {} as ResizeObserver);
+    log = [];
+
+    resized.get(gauge(grid.root))!([], {} as ResizeObserver);
+
+    expect(log.some((op) => op.kind === "write")).toBe(false);
+    expect(shed(grid.root)).toEqual([2, 3, 4]);
+  });
+
+  // A box resized inside its own callback and still observed raises the browser's loop error.
+  it("lets go of a gauge its fit moved, and watches it again from the next frame without fitting twice", async () => {
+    const grid = table(800);
+    document.body.append(grid.root);
+    await settle();
+    const width = () => (shed(grid.root).length ? 575 : 560);
+    grid.resize(width);
+    measure(grid.root, width);
+
+    resized.get(gauge(grid.root))!([], {} as ResizeObserver);
+    expect(shed(grid.root)).toEqual([2, 4]);
+    expect(resized.has(gauge(grid.root))).toBe(false);
+
+    log = [];
+    await settle();
+    expect(resized.has(gauge(grid.root))).toBe(true);
+    resized.get(gauge(grid.root))!([], {} as ResizeObserver);
+    expect(log.some((op) => op.kind === "write")).toBe(false);
+    expect(shed(grid.root)).toEqual([2, 4]);
+  });
+
+  it("fits to the width a scrollbar drawn by its own shed leaves, within the same fit", async () => {
+    const grid = table(800);
+    document.body.append(grid.root);
+    await settle();
+    let scrollbar = false;
+    const width = () => {
+      scrollbar ||= shed(grid.root).length > 0;
+      return scrollbar ? 450 : 560;
+    };
+    grid.resize(width);
+    measure(grid.root, width);
+
+    resized.get(gauge(grid.root))!([], {} as ResizeObserver);
+
+    expect(shed(grid.root)).toEqual([2, 3, 4]);
+    expect(grid.scroller.scrollWidth).toBeLessThanOrEqual(grid.scroller.clientWidth);
   });
 
   it("reads every width before it marks a column, and lays out once after the batch", async () => {
