@@ -117,7 +117,7 @@ sealed class MemoryBoard : IBoard
 
     public Task RemoveLabel(int story, string label)
     {
-        Cards[story].Labels.Remove(label);
+        if (Cards[story].Labels.Remove(label)) Lifted[(story, label)] = DateTimeOffset.UtcNow;
         return Task.CompletedTask;
     }
 
@@ -133,11 +133,16 @@ sealed class MemoryBoard : IBoard
 
     public Dictionary<(int Story, string Label), DateTimeOffset> Labeled { get; } = [];
 
+    // A lift of any hold of the story, whichever label is asked.
     public Dictionary<int, DateTimeOffset> Lifts { get; } = [];
+
+    // When each label was last taken off, by whoever took it, as the provider's events say it.
+    public Dictionary<(int Story, string Label), DateTimeOffset> Lifted { get; } = [];
 
     public Task<DateTimeOffset?> LastLift(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
     {
-        return Task.FromResult<DateTimeOffset?>(Lifts.TryGetValue(story, out var at) ? at : null);
+        var lifts = Lifted.Where(p => p.Key.Story == story && labels.Contains(p.Key.Label)).Select(p => (DateTimeOffset?)p.Value);
+        return Task.FromResult(lifts.Append(Lifts.TryGetValue(story, out var at) ? at : null).Max());
     }
 
     public Task Comment(int story, string body)

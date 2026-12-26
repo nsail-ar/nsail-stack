@@ -93,11 +93,55 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     // On the comment that names the parts a story sent to other repositories: one story sends them once.
     public const string Elsewhere = "<!-- harness:elsewhere -->";
+    // Beside it: the parts it filed, so a later `elsewhere` waits until each has landed.
+    public static string ElsewhereParts(IEnumerable<int> parts)
+    {
+        return $"<!-- harness:elsewhere-parts:{string.Join(',', parts)} -->";
+    }
+
+    // The parts an elsewhere comment filed: those its parts marker names, else (a comment said before
+    // the marker existed) every reference in it.
+    public static IReadOnlyList<int> ElsewherePartsOf(string body)
+    {
+        var line = ElsewherePartsLine.Match(body);
+        var refs = line.Success ? line.Groups[1].Value.Split(',') : Regex.Matches(body, @"#(\d+)\b").Select(m => m.Groups[1].Value);
+        return [.. refs.Select(r => int.Parse(r, System.Globalization.CultureInfo.InvariantCulture)).Distinct()];
+    }
+
+    static readonly Regex ElsewherePartsLine = new(@"^<!-- harness:elsewhere-parts:(\d+(?:,\d+)*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
     // On a builder's `elsewhere` said on a story with a PR open, which marks it `stalled` only so the analysis reads it: no death.
     public const string ElsewhereAsked = "<!-- harness:elsewhere-asked -->";
+
+    // On the comment that holds a `stalled` story for a hand (the analyst's `hand`, or a stall nothing moved since
+    // the one before): no analysis takes it until a hand lifts `stalled`.
+    public const string HandHeld = "<!-- harness:hand-held -->";
+
+    // On a stall round's `ready`: when that stall was labeled, and the story's blockers landed by then, which the
+    // next stall is weighed against.
+    public static string StallRead(DateTimeOffset stalled, IEnumerable<int> landed)
+    {
+        return $"<!-- harness:stall-read:{stalled.ToUnixTimeSeconds()}:{string.Join(',', landed)} -->";
+    }
+
+    // The newest stall read said since `since`; null with none.
+    public (DateTimeOffset Stalled, IReadOnlySet<int> Landed)? StallReadOf(IEnumerable<Board.StoryComment> comments, string login, DateTimeOffset? since)
+    {
+        var found = comments.Where(c => (since is null || c.At > since) && Mine(c.Author, login)).OrderBy(c => c.At)
+            .Select(c => StallReadLine.Matches(c.Body).LastOrDefault()).LastOrDefault(m => m is not null);
+        if (found is null) return null;
+        var at = DateTimeOffset.FromUnixTimeSeconds(long.Parse(found.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        var landed = found.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(r => int.Parse(r, System.Globalization.CultureInfo.InvariantCulture)).ToHashSet();
+        return (at, landed);
+    }
+
+    static readonly Regex StallReadLine = new(@"^<!-- harness:stall-read:(\d+):((?:\d+(?:,\d+)*)?) -->[ \t]*\r?$", RegexOptions.Multiline);
     // On the comment that says a Merged story has no PR the harness can link: said once, not on every release.
     public const string Unlinked = "<!-- harness:unlinked -->";
     public const string Broke = "<!-- harness:broke -->";
+
+    // Beside it on the break that put `stalled` on the story: that stall is the machine's, not the story's.
+    public const string BrokeStalled = "<!-- harness:broke-stalled -->";
 
     // On the comment that says a lit andon stands still with nothing of the release to start.
     public const string AndonStill = "<!-- harness:andon-still -->";

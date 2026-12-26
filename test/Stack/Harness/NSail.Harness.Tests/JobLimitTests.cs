@@ -359,6 +359,22 @@ public sealed class JobLimitTests : IDisposable
         Assert.Contains(Labels.Stalled, _board.Cards[7].Labels);
     }
 
+    // The break that puts `stalled` on says the stall is the machine's; one on a story already stalled does not.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASecondBreakMarksTheStallItPutOnAsTheMachines(bool already)
+    {
+        if (already) await _board.AddLabels(Story, Labels.Stalled);
+
+        await End(new InvalidOperationException("boom"));
+        await End(new InvalidOperationException("boom"));
+
+        Assert.Equal(2, Broke());
+        Assert.Equal(already ? 0 : 1, _board.Cards[Story].Comments.Count(c => c.Body.Contains(Markers.BrokeStalled, StringComparison.Ordinal)));
+        Assert.Contains(Labels.Stalled, _board.Cards[Story].Labels);
+    }
+
     // GitHub's answers to a read, the same to every call; each call is counted.
     sealed class GitHubAnswers(HttpStatusCode status, string body, params (string Name, string Value)[] headers) : HttpMessageHandler
     {

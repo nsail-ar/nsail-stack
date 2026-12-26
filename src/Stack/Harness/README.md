@@ -194,8 +194,12 @@ the files it leaves.
     where a split's part goes; the story drops every routing label (its half is the default repository's),
     waits `blocked` on the parts and takes the `Elsewhere` event (Backlog by default), so the keeper that
     lifts `blocked` (`unblock-backlog` in NSail's configuration) sends it back to Analyze once they land —
-    a pinned repository's once the pin holds them — and it is analyzed against that tree. A story sends its
-    parts once: a second `elsewhere` since a hand last lifted a hold counts as a death. Never on a release
+    a pinned repository's once a release holds the merge (`WrittenBlockers.Landed`) — and it is analyzed
+    against that tree. A part is never filed twice: the comment that names the parts carries them
+    (`harness:elsewhere-parts:<n,…>`; one said before it, every reference it makes), and an `elsewhere`
+    while any part the story sent has not landed is refused (`ElsewhereTwice`) and counts as a death — a part
+    whose read the provider failed ends the job on the provider, filing nothing;
+    once every one has landed, the next `elsewhere` files the new parts the same way. Never on a release
     red; a `stalled` story's analysis may end it, and the `Elsewhere` event takes `stalled` off.
   - An analyst whose `telemetry` story is causeless (a one-off error that did not recur since) ends it with
     `VERDICT: closed`: its `comment.md` says what it read — the error's occurrences and that nothing recurred since —
@@ -221,6 +225,19 @@ the files it leaves.
     naming both asks (`harness:verb-filed:<verb>:<cause>`, once in the window); the story waits `blocked` on it (the
     `Repeated` event) and the analysis ends `Acted` otherwise, which lifts `stalled`. Anything else the line needs —
     code, infrastructure, a provider's write — is a story or a PR through the gate, never the seat's.
+  - An analyst whose story needs what only a hand can do (a label the seat never sets, such as `rehearsal`; an
+    act outside the harness's verbs) ends it with `VERDICT: hand`: its `comment.md` is posted as written, its first
+    line the hand's act, with `harness:hand-held`; the story takes `stalled` where it stands (the `Held` event,
+    which moves nothing by default) and neither `ruling` nor `hand`, and no analysis takes it — nor a voyage,
+    which `stalled` holds — until a hand lifts `stalled`: a hold said before the label was last put on, or before
+    a hand last lifted a hold, holds nothing. Open to a release red; a `hand` with no comment counts as a death.
+  - A stall round's `ready` carries the stall it read (`harness:stall-read:<epoch>:<landed blockers>`). A later
+    stall whose `ready` finds nothing moved since that one — no commit on a branch of the story
+    (`IRepository.PushTimes`), no blocker of it landed that had not — is not sent to Ready: the analyst's comment
+    goes up, the harness says so (`StallStill`) and holds it as `hand` does. The mark is spent once a hand acts:
+    it lifts that hold, a `ruling` or an `unwalkable`; the lift of `stalled` that the `Ready` event makes spends
+    nothing. The stall of a job that broke twice (`harness:broke-stalled`) is the machine's: its `ready` goes to
+    Ready and carries no mark; quota and the agent's API put no `stalled` on.
   - `Workers` (by name, ordered by `Priority`): everything the harness takes.
     Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, Standup, Packages, UpdateBoard) whose defaults
     (`Workers/WorkerTypes.cs`: filter, events, what each event does on the board, minutes) it changes only

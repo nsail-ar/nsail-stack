@@ -20,9 +20,12 @@ namespace NSail.Harness.Jobs;
 // and main meets every criterion) -> Merged, so no empty voyage is sent; the story is several that must land
 // apart (a change in one repository and its use in another) -> its parts are filed under it and it is built
 // through them (never a release red or a stalled story: those are one fix); the story needs work in another
-// repository first -> those parts are filed beside it and it waits `blocked` on them (Elsewhere, once per
-// story, never a release red); a stalled story is unstuck by verbs the harness runs (Verbs), each once per
-// cause, or waits blocked on the story the harness files about itself when a cause takes one twice. A
+// repository first -> those parts are filed beside it and it waits `blocked` on them (Elsewhere, never while a
+// part it filed before has not landed, never a release red); a stalled story is unstuck by verbs the harness runs (Verbs), each once per
+// cause, or waits blocked on the story the harness files about itself when a cause takes one twice; what
+// only a hand can do -> held `stalled` where it stands, the hand's act the comment's first line, and no
+// analysis takes it until a hand lifts `stalled` (Held, open to a release red); so is a stall round's ready
+// when nothing moved since the stall read before it. A
 // death with no verdict is sent again on the next pass; the second in a row
 // (or the first of a story that was already stalled) stamps `stalled` and `ruling`, and it is not taken
 // again. One the agent's API ended is no death: the provider's, said on the story and sent again after the
@@ -54,6 +57,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         var why = stage != Stages.Analyze ? $"its stage is {stage}, not Analyze"
             : !open ? "it is closed"
             : labels.Overlaps([Labels.Ruling, Labels.Blocked, Labels.Claimed, Labels.Review, Labels.Walking, Labels.Analyzing, Labels.Hand, Labels.Unwalkable]) ? "it carries a hold or a lock"
+            : labels.Contains(Labels.Stalled) && await HeldForHand(n, ct) ? $"it is held for a hand, until one lifts `{Labels.Stalled}`"
             : await board.Children(n, ct) > 0 ? "it has sub-issues: a spine is built through its children"
             : null;
         if (why is not null) return new JobOutcome($"not analyzed — {why}", Idle: true);
@@ -187,6 +191,13 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 // Counted as a death below: nothing the analyst asked could be run, so the stall is a hand's.
                 break;
             case "VERDICT: ready" when body.Trim().Length > 0 && comment.Trim().Length > 0:
+                var (still, read) = stalled ? await Weighed(n, ct) : (null, null);
+                if (still is { } before)
+                {
+                    await Post();
+                    return await HoldForHand(n, $"{HarnessTexts.Fill(ctx.Texts.StallStill, ("stalled", $"{before:yyyy-MM-dd HH:mm}"))} {ctx.Texts.Signature}", ct);
+                }
+                if (read is not null) comment = $"{comment.TrimEnd()}\n\n{read}";
                 var (triage, unsorted) = await Triaged(n, title, dir, Read("triage.txt"), ct);
                 if (unsorted is not null)
                 {
@@ -218,13 +229,13 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 return new Ending("Ready", "Ready");
             case "VERDICT: split" when !stalled && !ctx.Texts.IsRed(title) && comment.Trim().Length > 0 && StoryParts.Read(outDir) is { } parts:
                 return await Split(n, parts, Post, ct);
-            case "VERDICT: elsewhere" when await SentElsewhere(n, ct):
+            case "VERDICT: elsewhere" when await PartsAway(n, ct) is { Count: > 0 } away:
                 // Counted as a death below: a second batch of parts would file the first one twice.
-                await board.Comment(n, $"{ctx.Texts.ElsewhereTwice} {ctx.Texts.Signature}");
+                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ElsewhereTwice, ("parts", Refs(away)))} {ctx.Texts.Signature}");
                 break;
             case "VERDICT: elsewhere" when !ctx.Texts.IsRed(title) && body.Trim().Length > 0 && comment.Trim().Length > 0
-                && StoryParts.Read(outDir, fewest: 1) is { } away && away.All(p => RepositoryOf(p) is not null):
-                return await SendElsewhere(n, body, Read("labels.txt"), away, Post, ct);
+                && StoryParts.Read(outDir, fewest: 1) is { } elsewhere && elsewhere.All(p => RepositoryOf(p) is not null):
+                return await SendElsewhere(n, body, Read("labels.txt"), elsewhere, Post, ct);
             case "VERDICT: ruling" when ctx.Texts.IsRed(title):
                 // Counted as a death below: a seat that asks twice is stalled, loudly, not obeyed.
                 await board.Comment(n, $"{ctx.Texts.RedRulingRefused} {ctx.Texts.Signature}");
@@ -233,6 +244,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 await Post();
                 await WrittenBlockers.Link(board, n, comment, ctx.Names.Key, ct, ctx.Repos);
                 return new Ending("ruling", "Ruling");
+            case "VERDICT: hand" when comment.Trim().Length > 0:
+                return await HoldForHand(n, JobContext.Stamped(comment, Seat), ct);
             case "VERDICT: unwalkable" when comment.Trim().Length > 0 && !ctx.Texts.IsRed(title):
                 await Post();
                 return new Ending("unwalkable", "Unwalkable");
@@ -485,9 +498,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         foreach (var away in Elsewhere) await board.RemoveLabel(n, away.Label!);
         await post();
         await WrittenBlockers.Link(board, n, $"{own}\nBlocked by {Refs(filed)}", ctx.Names.Key, ct, ctx.Repos);
-        // Lifted here, before the marker: a lift after it would reopen the once-per-story window (LastLift).
         await board.RemoveLabel(n, Labels.Stalled);
-        await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ElsewhereInto, ("parts", Refs(filed)))} {ctx.Texts.Signature}\n{Markers.Elsewhere}");
+        await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ElsewhereInto, ("parts", Refs(filed)))} {ctx.Texts.Signature}\n{Markers.Elsewhere}\n{Markers.ElsewhereParts(filed)}");
         return new Ending($"built first elsewhere: {Refs(filed)}", "Elsewhere");
     }
 
@@ -509,11 +521,63 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         return asked != default && labeled <= asked && !comments.Any(c => c.At > asked && (ctx.Markers.Says(c, Markers.Voyage, login) || ctx.Markers.Says(c, Markers.AnalysisDied, login)));
     }
 
-    async Task<bool> SentElsewhere(int n, CancellationToken ct)
+    // The parts the story sent to other repositories that have not landed: while one stands, no more are filed.
+    async Task<IReadOnlyList<int>> PartsAway(int n, CancellationToken ct)
     {
         var login = await ctx.Repo.Login(ct);
+        var parts = (await ctx.Board.Comments(n, ct)).Where(c => ctx.Markers.Says(c, Markers.Elsewhere, login))
+            .SelectMany(c => Markers.ElsewherePartsOf(c.Body)).Where(p => p != n).Distinct().ToList();
+        var away = new List<int>();
+        foreach (var part in parts)
+        {
+            if (!await WrittenBlockers.Landed(ctx.Board, part, ct, ctx.Repos)) away.Add(part);
+        }
+        return away;
+    }
+
+    // Held for a hand: `stalled` where the story stands, said with the mark no analysis takes it past until a
+    // hand lifts the label. The Held event moves nothing.
+    async Task<Ending> HoldForHand(int n, string said, CancellationToken ct)
+    {
+        if (!(await ctx.Board.Labels(n, ct)).Contains(Labels.Stalled)) await ctx.Board.AddLabels(n, Labels.Stalled);
+        await ctx.Board.Comment(n, $"{said.TrimEnd()}\n{Markers.HandHeld}");
+        return new Ending($"held for a hand until one lifts `{Labels.Stalled}`", "Held");
+    }
+
+    // A `stalled` is held when the hold was said since the label was last put on and since a hand last lifted a hold.
+    async Task<bool> HeldForHand(int n, CancellationToken ct)
+    {
+        var labeled = (await ctx.Board.LabeledAt(n, [Labels.Stalled], ct)).GetValueOrDefault(Labels.Stalled);
         var since = await ctx.Board.LastLift(n, Labels.Lifts, ct);
-        return (await ctx.Board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, Markers.Elsewhere, login) && (since is null || c.At > since));
+        var login = await ctx.Repo.Login(ct);
+        return (await ctx.Board.Comments(n, ct)).Any(c => c.At >= labeled && (since is null || c.At > since) && ctx.Markers.Says(c, Markers.HandHeld, login));
+    }
+
+    // A stall round's ready weighed against the stall read before it since a hand last acted: Still is that
+    // stall's time when this is a later one and nothing moved between — no commit on a branch of the story, no
+    // blocker of it landed —, else null. Read is the mark a ready of this stall carries. A stall a job that
+    // broke put on is the machine's: neither weighed nor marked.
+    async Task<(DateTimeOffset? Still, string? Read)> Weighed(int n, CancellationToken ct)
+    {
+        var board = ctx.Board;
+        var login = await ctx.Repo.Login(ct);
+        var comments = await board.Comments(n, ct);
+        var stalledAt = (await board.LabeledAt(n, [Labels.Stalled], ct)).GetValueOrDefault(Labels.Stalled, DateTimeOffset.UtcNow);
+        if (comments.Any(c => c.At >= stalledAt && ctx.Markers.Says(c, Markers.BrokeStalled, login))) return (null, null);
+        var landed = new List<int>();
+        foreach (var blocker in await board.BlockedBy(n, ct))
+        {
+            if (await WrittenBlockers.Landed(board, blocker, ct, ctx.Repos)) landed.Add(blocker);
+        }
+        var read = Markers.StallRead(stalledAt, landed);
+        // The lift of `stalled` is no sign of a hand: the Ready event lifts it after every mark. A hand acted where
+        // a hold said for one is no longer worn (the guard in Run), or where another hold was lifted.
+        var held = comments.Where(c => ctx.Markers.Says(c, Markers.HandHeld, login)).Select(c => (DateTimeOffset?)c.At).Max();
+        var since = new[] { held, await board.LastLift(n, [Labels.Ruling, Labels.Unwalkable], ct) }.Max();
+        if (ctx.Markers.StallReadOf(comments, login, since) is not { } before) return (null, read);
+        if (stalledAt.ToUnixTimeSeconds() <= before.Stalled.ToUnixTimeSeconds()) return (null, read);
+        var moved = (await ctx.Repo.PushTimes(n, ct)).Any(p => p > before.Stalled) || landed.Except(before.Landed).Any();
+        return (moved ? null : before.Stalled, read);
     }
 
     // Each part filed in order, so a later one can name an earlier one: a part that waits on another

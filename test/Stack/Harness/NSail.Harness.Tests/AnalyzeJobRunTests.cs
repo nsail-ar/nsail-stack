@@ -44,7 +44,7 @@ public class AnalyzeJobRunTests : IDisposable
 
     // A seat that writes a Ready verdict and, when given, the paths its story's change must touch; with
     // no verdict it writes nothing and ends as `ended` says.
-    sealed class Analyst(string? protectedPaths, string? verdict = "ready", string? labels = null, AgentResult? ended = null, string body = "The shaped body.") : IAgent
+    sealed class Analyst(string? protectedPaths, string? verdict = "ready", string? labels = null, AgentResult? ended = null, string body = "The shaped body.", string comment = "Claim, Done, Readers.") : IAgent
     {
         public string Prompt { get; private set; } = "";
 
@@ -71,7 +71,7 @@ public class AnalyzeJobRunTests : IDisposable
             if (verdict is null) return ended ?? new AgentResult(1, false, null, false, null);
             await File.WriteAllTextAsync(Path.Combine(dir, "verdict.txt"), $"VERDICT: {verdict}\n", ct);
             await File.WriteAllTextAsync(Path.Combine(dir, "body.md"), body, ct);
-            await File.WriteAllTextAsync(Path.Combine(dir, "comment.md"), "Claim, Done, Readers.", ct);
+            await File.WriteAllTextAsync(Path.Combine(dir, "comment.md"), comment, ct);
             if (protectedPaths is not null) await File.WriteAllTextAsync(Path.Combine(dir, "protected.txt"), protectedPaths, ct);
             if (labels is not null) await File.WriteAllTextAsync(Path.Combine(dir, "labels.txt"), labels, ct);
             for (var i = 0; i < Parts.Count; i++)
@@ -626,18 +626,265 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.DoesNotContain(100, board.Cards.Keys);
     }
 
-    [Fact]
-    public async Task AStoryThatAlreadySentItsPartsElsewhereSendsNoMoreAndTheAskCountsAsADeath()
+    // K1: a part it filed before still open — named by the parts marker, or by the comment of one said before it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStoryThatAlreadySentItsPartsElsewhereSendsNoMoreAndTheAskCountsAsADeath(bool marked)
     {
         var (board, outcome) = await Run(Sender(), "a story", b =>
         {
             Known(b);
-            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-1), $"Built first elsewhere: #90.\n{Markers.Elsewhere}", "harness"));
+            b.Add(90, stage: Stages.Review, labels: ["area:framework"]);
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-1), $"Built first elsewhere: #90.\n{Markers.Elsewhere}{(marked ? $"\n{Markers.ElsewhereParts([90])}" : "")}", "harness"));
         });
 
         Assert.True(outcome.Failed);
         Assert.DoesNotContain(100, board.Cards.Keys);
-        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("already sent its parts"));
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("have not all landed (#90)"));
+    }
+
+    // K1: a part whose read the provider failed is not taken for landed: the job ends on the provider and
+    // nothing is filed twice. A number the provider answers names no story (a pull request) has nothing to land.
+    [Theory]
+    [InlineData(502, false)]
+    [InlineData(200, true)]
+    public async Task APartTheProviderFailedToReadIsNotTakenForLanded(int status, bool files)
+    {
+        MemoryBoard? board = null;
+        var thrown = await Record.ExceptionAsync(() => Run(Sender(), "a story", b =>
+        {
+            board = b;
+            Known(b);
+            b.Add(90, stage: Stages.Review, labels: ["area:framework"]);
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-1), $"Built first elsewhere: #90.\n{Markers.Elsewhere}\n{Markers.ElsewhereParts([90])}", "harness"));
+            b.StageRead = (n, _) => n == 90 ? throw new ProviderException("the read failed", status) : Task.FromResult(b.Cards[n].Stage);
+        }));
+
+        Assert.Equal(files, thrown is null);
+        Assert.Equal(files, board!.Cards.ContainsKey(100));
+    }
+
+    // AC1: every part it sent before has landed (closed, or out of the stages that build), so the next is filed
+    // and the story waits on it, a stall round's too.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task AStoryWhoseEarlierPartsLandedSendsItsNextPartElsewhere(bool stalled, bool marked)
+    {
+        var (board, outcome) = await Run(Sender(), "a story", b =>
+        {
+            Known(b);
+            b.Add(90, stage: Stages.Released, labels: ["area:framework"]);
+            b.Add(91, stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow.AddHours(-2), labels: ["area:framework"]);
+            b.Cards[1].Blockers.AddRange([90, 91]);
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-1), $"Built first elsewhere: #90, #91.\n{Markers.Elsewhere}{(marked ? $"\n{Markers.ElsewhereParts([90, 91])}" : "")}", "harness"));
+        }, stalled ? [Labels.Stalled] : []);
+
+        Assert.Equal("Elsewhere", outcome.Event);
+        Assert.False(outcome.Failed);
+        Assert.Equal("The framework's seam", board.Cards[100].Title);
+        Assert.Contains(100, board.Cards[1].Blockers);
+        Assert.Contains(Labels.Blocked, board.Cards[1].Labels);
+        Assert.Contains(Markers.ElsewhereParts([100]), board.Cards[1].Comments[^1].Body);
+    }
+
+    // AC2: what only a hand can do holds the story where it stands, the analyst's words posted as written.
+    [Fact]
+    public async Task AHandVerdictPostsItsCommentAndHoldsTheStoryStalledWithNoRuling()
+    {
+        var said = "Para una mano: agregar `rehearsal` a esta historia — su arreglo va en main\n\nWhy.";
+        var (board, outcome) = await Run(new Analyst(null, "hand", comment: said), "a story");
+
+        Assert.Equal("Held", outcome.Event);
+        Assert.False(outcome.Failed);
+        var story = board.Cards[1];
+        Assert.Equal(Stages.Analyze, story.Stage);
+        Assert.Contains(Labels.Stalled, story.Labels);
+        Assert.DoesNotContain(Labels.Ruling, story.Labels);
+        Assert.DoesNotContain(Labels.Hand, story.Labels);
+        Assert.NotEqual("The shaped body.", story.Body);
+        var posted = Assert.Single(story.Comments).Body;
+        Assert.StartsWith("Para una mano: agregar `rehearsal` a esta historia — su arreglo va en main\n", posted);
+        Assert.Contains(Markers.HandHeld, posted);
+        Assert.Empty(WorkerTypes.All["Analyze"].Defaults["Held"]);
+    }
+
+    [Fact]
+    public async Task AHandVerdictWithNoCommentIsNoVerdict()
+    {
+        var (board, outcome) = await Run(new Analyst(null, "hand", comment: ""), "a story");
+
+        Assert.True(outcome.Failed);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.HandHeld));
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(Markers.AnalysisDied));
+    }
+
+    // K3: a release red, which never ends `ruling`, may end `hand`.
+    [Fact]
+    public async Task AReleaseRedsHandIsHonoured()
+    {
+        var (board, outcome) = await Run(new Analyst(null, "hand"), "Regression red on main (Acme)");
+
+        Assert.Equal("Held", outcome.Event);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.DoesNotContain(Labels.Ruling, board.Cards[1].Labels);
+    }
+
+    static void HeldBefore(MemoryBoard board)
+    {
+        board.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddMinutes(-10);
+        board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"Para una mano: algo.\n\n— Timo\n{Markers.HandHeld}", "harness"));
+    }
+
+    [Fact]
+    public async Task AStoryHeldForAHandIsNotAnalyzedWhileItWearsStalled()
+    {
+        var seat = new Analyst(null);
+
+        var (board, outcome) = await Run(seat, "a story", HeldBefore, Labels.Stalled);
+
+        Assert.True(outcome.Idle);
+        Assert.Null(seat.Ran);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Single(board.Cards[1].Comments);
+    }
+
+    // Once a hand lifted `stalled`, the hold said before is spent: a story stalled again after it is read anew.
+    [Fact]
+    public async Task AStoryStalledAgainAfterAHandLiftedTheHoldIsAnalyzed()
+    {
+        var seat = new Analyst(null);
+
+        var (_, outcome) = await Run(seat, "a story", b =>
+        {
+            HeldBefore(b);
+            b.Lifts[1] = DateTimeOffset.UtcNow.AddMinutes(-3);
+            b.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddMinutes(-1);
+        }, Labels.Stalled);
+
+        Assert.NotNull(seat.Ran);
+        Assert.Equal("Ready", outcome.Event);
+    }
+
+    // AC3: the stall read before this one, three hours ago, with nothing landed then; its Ready lifted `stalled`.
+    static void StalledTwice(MemoryBoard board)
+    {
+        board.Lifted[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddHours(-2).AddSeconds(5);
+        board.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddMinutes(-10);
+        board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddHours(-2), $"Claim.\n\n{Markers.StallRead(DateTimeOffset.UtcNow.AddHours(-3), [])}\n\n— Timo", "harness"));
+    }
+
+    [Fact]
+    public async Task ASecondStallNothingMovedSinceIsHeldForAHandAndNotSentToReady()
+    {
+        var (board, outcome) = await Run(new Analyst(null), "a story", StalledTwice, Labels.Stalled);
+
+        Assert.Equal("Held", outcome.Event);
+        var story = board.Cards[1];
+        Assert.Equal(Stages.Analyze, story.Stage);
+        Assert.Contains(Labels.Stalled, story.Labels);
+        Assert.DoesNotContain(Labels.Ruling, story.Labels);
+        Assert.NotEqual("The shaped body.", story.Body);
+        Assert.Contains("Nothing moved since the stall before this one", story.Comments[^1].Body);
+        Assert.Contains(Markers.HandHeld, story.Comments[^1].Body);
+    }
+
+    [Fact]
+    public async Task ASecondStallAfterAPushGoesToReadyAsBefore()
+    {
+        _repo = new DevJobRunTests.FileRepository(Remote);
+        _repo.Pushes.Add(DateTimeOffset.UtcNow.AddHours(-1));
+
+        var (board, outcome) = await Run(new Analyst(null), "a story", StalledTwice, Labels.Stalled);
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.HandHeld));
+    }
+
+    [Fact]
+    public async Task ASecondStallAfterABlockerLandedGoesToReadyAsBefore()
+    {
+        var (_, outcome) = await Run(new Analyst(null), "a story", b =>
+        {
+            StalledTwice(b);
+            b.Add(90, stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow.AddHours(-1));
+            b.Cards[1].Blockers.Add(90);
+        }, Labels.Stalled);
+
+        Assert.Equal("Ready", outcome.Event);
+    }
+
+    // The first round's own ready, with what its event does on the board, leaves the second stall weighed.
+    [Fact]
+    public async Task AStallAfterTheReadyEventLiftedTheLabelIsWeighedAgainstTheRoundBefore()
+    {
+        var (first, ready) = await Run(new Analyst(null), "a story", b => b.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddHours(-3), Labels.Stalled);
+        Assert.Equal("Ready", ready.Event);
+        await first.RemoveLabel(1, Labels.Stalled);
+        await first.AddLabels(1, Labels.Stalled);
+
+        var (board, outcome) = await Run(new Analyst(null), "a story", b =>
+        {
+            b.Cards[1] = first.Cards[1];
+            b.Lifted[(1, Labels.Stalled)] = first.Lifted[(1, Labels.Stalled)];
+            b.Labeled[(1, Labels.Stalled)] = first.Labeled[(1, Labels.Stalled)];
+        }, Labels.Stalled);
+
+        Assert.Equal("Held", outcome.Event);
+        Assert.Contains("Nothing moved since the stall before this one", board.Cards[1].Comments[^1].Body);
+    }
+
+    // A hand acted since: it lifted the hold said for it, or a ruling.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASecondStallAfterAHandLiftedAHoldGoesToReadyAsBefore(bool held)
+    {
+        var (_, outcome) = await Run(new Analyst(null), "a story", b =>
+        {
+            StalledTwice(b);
+            var at = DateTimeOffset.UtcNow.AddHours(-1);
+            if (held) b.Cards[1].Comments.Add(new StoryComment(at.AddMinutes(-5), $"Nothing moved.\n{Markers.HandHeld}", "harness"));
+            b.Lifted[(1, held ? Labels.Stalled : Labels.Ruling)] = at;
+        }, Labels.Stalled);
+
+        Assert.Equal("Ready", outcome.Event);
+    }
+
+    // K2: the stall of a job that broke is the machine's: sent again, and no later stall is weighed against it.
+    // One said before this stall was put on says nothing of it.
+    [Theory]
+    [InlineData(-9, "Ready")]
+    [InlineData(-60, "Held")]
+    public async Task AStallAJobThatBrokePutOnIsSentAgainAsBefore(int minutes, string ending)
+    {
+        var (board, outcome) = await Run(new Analyst(null), "a story", b =>
+        {
+            StalledTwice(b);
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(minutes), $"The job broke twice.\n{Markers.Broke}\n{Markers.BrokeStalled}", "harness"));
+        }, Labels.Stalled);
+
+        Assert.Equal(ending, outcome.Event);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("harness:stall-read:"));
+    }
+
+    // A stall round's ready marks what the next stall is weighed against: that stall's time and the blockers landed.
+    [Fact]
+    public async Task AFirstStallsReadyCarriesTheStallItRead()
+    {
+        var stalledAt = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var (board, outcome) = await Run(new Analyst(null), "a story", b =>
+        {
+            b.Labeled[(1, Labels.Stalled)] = stalledAt;
+            b.Add(90, stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow.AddHours(-1));
+            b.Cards[1].Blockers.Add(90);
+        }, Labels.Stalled);
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(Markers.StallRead(stalledAt, [90])));
     }
 
     [Fact]
