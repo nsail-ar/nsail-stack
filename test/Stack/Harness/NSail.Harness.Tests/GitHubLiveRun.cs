@@ -79,8 +79,8 @@ sealed class GitHubLiveRun
 
     public string Branch(string what)
     {
-        Ref($"heads/{Name}/{what}");
-        return $"{Name}/{what}";
+        Ref($"heads/{Name}-{what}");
+        return $"{Name}-{what}";
     }
 
     public void Status(string sha)
@@ -123,7 +123,7 @@ sealed class GitHubLiveRun
     {
         // The listing finds one whose create lost its answer, and may miss one just created: both are closed.
         await Try(failures, async () => _numbers.UnionWith(await Listed()));
-        foreach (var number in _numbers) await Try(failures, () => Client.Send(HttpMethod.Patch, $"repos/{Repo}/issues/{number}", new { state = "closed" }));
+        foreach (var number in _numbers) await Try(failures, () => Close(number));
         foreach (var name in _refs) await Try(failures, () => Delete($"git/refs/{name}"));
         await Try(failures, () => Delete($"labels/{Name}"));
         if (_status is { } sha) await Try(failures, () => Repository("").SetStatus(sha, Name, "success", "a harness live test, over"));
@@ -151,6 +151,11 @@ sealed class GitHubLiveRun
     {
         return (await Client.Get($"repos/{Repo}/issues?state=open&per_page=100")).EnumerateArray()
             .Where(i => i.GetProperty("title").GetString() == Name).Select(i => i.GetProperty("number").GetInt32()).ToList();
+    }
+
+    async Task Close(int number)
+    {
+        if (!await Closed(number)) await Client.Send(HttpMethod.Patch, $"repos/{Repo}/issues/{number}", new { state = "closed" });
     }
 
     async Task<bool> Closed(int number)
