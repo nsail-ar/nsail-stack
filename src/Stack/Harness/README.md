@@ -194,10 +194,11 @@ the files it leaves.
     where a split's part goes; the story drops every routing label (its half is the default repository's),
     waits `blocked` on the parts and takes the `Elsewhere` event (Backlog by default), so the keeper that
     lifts `blocked` (`unblock-backlog` in NSail's configuration) sends it back to Analyze once they land —
-    a pinned repository's once the pin holds them — and it is analyzed against that tree. A part is never
-    filed twice: the comment that names the parts carries them (`harness:elsewhere-parts:<n,…>`; one said
-    before it, every reference it makes), and an `elsewhere` while any part the story sent has not landed —
-    as `blocked` is lifted (`WrittenBlockers.Landed`) — is refused (`ElsewhereTwice`) and counts as a death;
+    a pinned repository's once a release holds the merge (`WrittenBlockers.Landed`) — and it is analyzed
+    against that tree. A part is never filed twice: the comment that names the parts carries them
+    (`harness:elsewhere-parts:<n,…>`; one said before it, every reference it makes), and an `elsewhere`
+    while any part the story sent has not landed is refused (`ElsewhereTwice`) and counts as a death — a part
+    whose read the provider failed ends the job on the provider, filing nothing;
     once every one has landed, the next `elsewhere` files the new parts the same way. Never on a release
     red; a `stalled` story's analysis may end it, and the `Elsewhere` event takes `stalled` off.
   - An analyst whose `telemetry` story is causeless (a one-off error that did not recur since) ends it with

@@ -644,12 +644,34 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("have not all landed (#90)"));
     }
 
+    // K1: a part whose read the provider failed is not taken for landed: the job ends on the provider and
+    // nothing is filed twice. A number the provider answers names no story (a pull request) has nothing to land.
+    [Theory]
+    [InlineData(502, false)]
+    [InlineData(200, true)]
+    public async Task APartTheProviderFailedToReadIsNotTakenForLanded(int status, bool files)
+    {
+        MemoryBoard? board = null;
+        var thrown = await Record.ExceptionAsync(() => Run(Sender(), "a story", b =>
+        {
+            board = b;
+            Known(b);
+            b.Add(90, stage: Stages.Review, labels: ["area:framework"]);
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-1), $"Built first elsewhere: #90.\n{Markers.Elsewhere}\n{Markers.ElsewhereParts([90])}", "harness"));
+            b.StageRead = (n, _) => n == 90 ? throw new ProviderException("the read failed", status) : Task.FromResult(b.Cards[n].Stage);
+        }));
+
+        Assert.Equal(files, thrown is null);
+        Assert.Equal(files, board!.Cards.ContainsKey(100));
+    }
+
     // AC1: every part it sent before has landed (closed, or out of the stages that build), so the next is filed
     // and the story waits on it, a stall round's too.
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(false, false)]
+    [InlineData(true, false)]
     public async Task AStoryWhoseEarlierPartsLandedSendsItsNextPartElsewhere(bool stalled, bool marked)
     {
         var (board, outcome) = await Run(Sender(), "a story", b =>

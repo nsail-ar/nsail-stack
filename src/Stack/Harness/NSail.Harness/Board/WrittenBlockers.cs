@@ -67,15 +67,24 @@ public static partial class WrittenBlockers
             {
                 continue;
             }
-            if (!await Landed(board, n, ct, repos)) open.Add(n);
+            try
+            {
+                if (!await Landed(board, n, ct, repos)) open.Add(n);
+            }
+            // A blocker the provider failed to read does not hold the story.
+            catch (ProviderException)
+            {
+                continue;
+            }
         }
         if (open.Count > 0) await board.AddLabels(story, Labels.Blocked);
         return open;
     }
 
     // Whether a story another waits on has landed, as `blocked` is lifted: closed, or out of the stages that
-    // build — one merged in a pinned repository once a release of it holds the merge (`repos`). A number that
-    // names no story has nothing to land.
+    // build — one merged in a pinned repository once a release of it holds the merge (`repos`). A number the
+    // provider answers names no story (a 404, a pull request) has nothing to land; a read the provider failed
+    // (a limit, a 5xx, a lost call: HarnessLoop.ProviderWait) says nothing of the story and throws.
     public static async Task<bool> Landed(IBoard board, int n, CancellationToken ct = default, RepositorySet? repos = null)
     {
         string stage;
@@ -84,7 +93,7 @@ public static partial class WrittenBlockers
             if (!(await board.Story(n, ct)).Open) return true;
             stage = await board.StageOf(n, ct);
         }
-        catch (ProviderException)
+        catch (ProviderException e) when (HarnessLoop.ProviderWait(e) is null)
         {
             return true;
         }
