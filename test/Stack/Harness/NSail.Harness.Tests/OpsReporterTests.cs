@@ -118,9 +118,15 @@ public sealed class OpsReporterTests : IDisposable
             .Pr(5, 50, ci: CiState.Red, gate: CiState.Green)
             .Story(6, "QA", labels: "unwalkable,ruling")
             .Story(7, "Closed", labels: "ruling")
-            .Story(8, "Review", labels: "hand,blocked")
             .Build();
         return BoardViews.Of(snapshot);
+    }
+
+    // The board with a story held by a hand and blocked besides.
+    static BoardView Held()
+    {
+        var view = Board();
+        return view with { Held = [.. view.Held, new HeldStory(8, "story 8", "Review", Labels.Blocked), new HeldStory(8, "story 8", "Review", Labels.Hand)] };
     }
 
     static HarnessReport Body(Ops ops, int post)
@@ -184,8 +190,6 @@ public sealed class OpsReporterTests : IDisposable
                 new HeldStory(4, "story 4", "In-Progress", "gate"),
                 new HeldStory(6, "story 6", "QA", "ruling"),
                 new HeldStory(6, "story 6", "QA", "unwalkable"),
-                new HeldStory(8, "story 8", "Review", "blocked"),
-                new HeldStory(8, "story 8", "Review", "hand"),
                 new HeldStory(4107, "the report carries the board", "Ready", "ruling"),
             ],
             Body(ops, 0).Status.Last!.Board!.Held.OrderBy(h => h.Story));
@@ -324,7 +328,7 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Equal(Enumerable.Range(0, 400).Select(n => $"job-{n}"), accepted);
         Assert.True(ops.Jobs(2).Count < 400, "the first accepted report is one piece, not all of them");
         Assert.Empty(ops.Jobs(ops.Bodies.Count - 1));
-        Assert.All(ops.Bodies, b => Assert.Equal(5, JsonSerializer.Deserialize<HarnessReport>(b, JsonSerializerOptions.Web)!.Status.Last!.Board!.Held.Count));
+        Assert.All(ops.Bodies, b => Assert.Equal(6, JsonSerializer.Deserialize<HarnessReport>(b, JsonSerializerOptions.Web)!.Status.Last!.Board!.Held.Count));
     }
 
     [Fact]
@@ -450,7 +454,7 @@ public sealed class OpsReporterTests : IDisposable
         // Held by a hand and blocked, said on and never asked (K2).
         board.Add(8, "story 8", stage: "Review", labels: [Labels.Hand, Labels.Blocked]).Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "waits for a hand", "harness", 13));
         board.Add(2, "story 2", stage: "Backlog", labels: "blocked").Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "blocked by #1", "harness", 14));
-        return (board, _ => Read(last: Passed(Board())));
+        return (board, _ => Read(last: Passed(Held())));
     }
 
     static string Reply(params RulingAnswer[] answers)
