@@ -234,7 +234,7 @@ public sealed class RedCulpritTests
         {
             "being gated" => [$"<!-- harness:gate:waits:{Head}:{Main} -->"],
             "green" => [Markers.Gate(true, Head, Main)],
-            "approved" => [Markers.Gate(true, Head, Main), $"<!-- {new HarnessOptions().ReviewMarker}:clean:{Head} -->"],
+            "approved" => [Markers.Gate(true, Head, Main), $"<!-- harness:review:approved:{Head} -->"],
             _ => [],
         };
 
