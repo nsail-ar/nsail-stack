@@ -63,10 +63,10 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         var live = new List<(string Key, ProductOptions Product, string? Tag, string Answer)>();
         foreach (var (key, p) in ctx.Options.Products)
         {
-            var (tag, why) = await LiveTag(dir, p, env, ct);
+            var (tag, why) = await LiveBuilds.Tag(dir, p, env, tenants, ct);
             if (why is not null) await w.WriteLineAsync($"{p.Name} says no build: {why}");
             if (p.Live.TagOnly) await w.WriteLineAsync($"{p.Name} read at newest tag (no header)");
-            live.Add((key, p, tag, await LiveIn(dir, merge, tag)));
+            live.Add((key, p, tag, await LiveBuilds.LiveIn(dir, merge, tag)));
         }
         // A story of two products is live when both run it: the walker would find the other one missing and spend the walk saying so.
         var behind = Behind(live.Select(l => (l.Product, l.Answer)), product, labels);
@@ -78,7 +78,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         }
         // The check above reads the product the board names; a walker goes where the story's thread sends it, and
         // one that found that tenant behind said so of these builds. Until one of them changes the answer is the same.
-        var builds = string.Join(' ', live.Select(l => l.Tag ?? "-"));
+        var builds = LiveBuilds.Builds(ctx.Options, p => live.First(l => l.Product == p).Tag);
         if (StoodNotLive(history.Jobs(), n, builds))
         {
             await w.WriteLineAsync($"{ctx.Names.Ref(n)} — a walker found it not live on these builds ({builds}) and none has changed, not walked");
@@ -268,12 +268,6 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         }
     }
 
-    // The product a story is walked on: the one its labels name, else the default.
-    // A walk that found the tenant not running the story yet is asked again on a short clock, not
-    // at the next cut: a deploy lands after its cut (a ring follows the registry, a hand installs),
-    // so the cut that made the story live has always already passed when the tenant takes it.
-    public static readonly TimeSpan NotLiveRecheck = TimeSpan.FromMinutes(15);
-
     // A walk that could not be made (the tenant down, the tools failed) is tried again on its own,
     // longer clock: each try spends a walker.
     public static readonly TimeSpan DoubtRecheck = TimeSpan.FromHours(1);
@@ -286,12 +280,17 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     // What follows a walker's own NotLive in its job's outcome: the builds it was said of.
     const string At = " at ";
 
-    // Whether the last walk of the story a walker made here ended NotLive of exactly these builds.
+    // Whether the last walk of the story a walker made here ended NotLive of these builds; a tenant that says
+    // none now has not changed the one it said then.
     internal static bool StoodNotLive(IEnumerable<JobRecord> jobs, int story, string builds)
     {
         var last = jobs.Where(j => j.Story == story && j is { Seated: true, Ended: not null, Outcome: not null } && j.Outcome.StartsWith(Walked, StringComparison.Ordinal))
             .MaxBy(j => j.Ended);
-        return last?.Outcome == $"{Walked}NotLive{At}{builds}";
+        const string notLive = $"{Walked}NotLive{At}";
+        if (last?.Outcome is not { } outcome || !outcome.StartsWith(notLive, StringComparison.Ordinal)) return false;
+        var then = outcome[notLive.Length..].Split(' ');
+        var now = builds.Split(' ');
+        return then.Length == now.Length && then.Zip(now).All(b => b.First == b.Second || b.Second == LiveBuilds.Unsaid);
     }
 
     // The event a walk's outcome names: its first word.
@@ -303,28 +302,34 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     }
 
     // What this machine's own record says of its walks, for a harness that just started: the stories
-    // it walked and when, and the ones a walk left to be tried again and until when. Without it a
-    // restart forgets both clocks and walks everything again at once.
-    internal static (Dictionary<int, DateTimeOffset> Walked, Dictionary<int, DateTimeOffset> Again) Remembered(IEnumerable<JobRecord> jobs)
+    // it walked and when, and the ones a doubt or a NotLive left to be tried again and until when. Without
+    // it a restart forgets the clocks and walks everything again at once.
+    internal static (Dictionary<int, DateTimeOffset> Walked, Dictionary<int, DateTimeOffset> Again, Dictionary<int, DateTimeOffset> NotLive) Remembered(IEnumerable<JobRecord> jobs)
     {
         var walked = new Dictionary<int, DateTimeOffset>();
         var again = new Dictionary<int, DateTimeOffset>();
+        var notLive = new Dictionary<int, DateTimeOffset>();
         foreach (var job in jobs.Where(j => j is { Story: not null, Ended: not null, Outcome: not null } && j.Outcome.StartsWith(Walked, StringComparison.Ordinal)).OrderBy(j => j.Ended))
         {
             var n = job.Story!.Value;
             var outcome = new JobOutcome(job.Outcome!, Event: EventOf(job.Outcome!));
             walked.Remove(n);
             again.Remove(n);
+            notLive.Remove(n);
             if (WaitsForTheCut(outcome))
             {
                 walked[n] = job.Ended!.Value;
             }
+            else if (outcome.Event == "NotLive")
+            {
+                notLive[n] = job.Ended!.Value + DoubtRecheck;
+            }
             else
             {
-                again[n] = HeldIn(job.Outcome!) ?? job.Ended!.Value + RecheckOf(outcome);
+                again[n] = HeldIn(job.Outcome!) ?? job.Ended!.Value + DoubtRecheck;
             }
         }
-        return (walked, again);
+        return (walked, again, notLive);
     }
 
     // Whether a walk keeps its story until the next cut: every verdict but NotLive and Doubt does.
@@ -339,12 +344,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         return outcome?.Event is "Ok" or "NotApplicable" or "Bug" or "BugAgain";
     }
 
-    // The check before the walk writes no report; a walker that found its tenant behind wrote one, and spent a walk.
-    internal static TimeSpan RecheckOf(JobOutcome outcome)
-    {
-        return outcome.Event == "Doubt" || outcome.Report is { Length: > 0 } ? DoubtRecheck : NotLiveRecheck;
-    }
-
+    // The product a story is walked on: the one its labels name, else the default.
     internal static ProductOptions? ProductOf(IReadOnlySet<string> labels, IReadOnlyDictionary<string, ProductOptions> products)
     {
         return products.Values.FirstOrDefault(p => p.Labels.Any(labels.Contains)) ?? products.Values.FirstOrDefault(p => p.Default);
@@ -359,19 +359,6 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
             .FirstOrDefault(l => l.Answer == "no" || (l.Answer == "unknown" && !l.Product.Live.TagOnly)).Product;
     }
 
-    // The tag naming the build a tenant runs: the one its header names (what it serves), else, a
-    // product declared tag-only, the newest of its prefix; with none, why the tenant said none.
-    async Task<(string? Tag, string? Why)> LiveTag(string dir, ProductOptions p, IReadOnlyDictionary<string, string> env, CancellationToken ct)
-    {
-        if (p.Live.TagOnly)
-        {
-            var tags = await Shell.Run("git", ["tag", "-l", $"{p.Live.Tag}*", "--sort=-v:refname"], dir, ct: ct);
-            return (tags.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault(), null);
-        }
-        var (build, why) = await TenantBuild.Read(p, env, tenants, ct);
-        return build is null ? (null, why) : BuildRef(build, p.Live.Tag) is { } tag ? (tag, null) : (null, $"it serves a local build ({build})");
-    }
-
     // What a build a tenant names is in git: the commit its build metadata carries (`1.0.0+<sha>`),
     // else its version's tag; none for a local build.
     internal static string? BuildRef(string? build, string tagPrefix)
@@ -379,23 +366,6 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         if (string.IsNullOrWhiteSpace(build) || build == "dev") return null;
         var plus = build.IndexOf('+');
         return plus >= 0 && build.Length > plus + 7 ? build[(plus + 1)..] : $"{tagPrefix}{build}";
-    }
-
-    // "yes" when the story's last merge is inside the tag, or carried into it by a cherry-pick naming it (a cut
-    // from a release branch); "no" when neither; "unknown" when either is missing (no merge the default branch
-    // holds: a pinned repository's merge waits for its pin).
-    static async Task<string> LiveIn(string dir, string? merge, string? tag)
-    {
-        if (merge is null || tag is null) return "unknown";
-        var r = await Shell.Run("git", ["merge-base", "--is-ancestor", merge, $"{tag}^{{commit}}"], dir);
-        return r.ExitCode switch { 0 => "yes", 1 => await PickedIn(dir, merge, tag), _ => "unknown" };
-    }
-
-    // Only the build's commits past the merge are read: the history it shares with main cannot hold the pick.
-    static async Task<string> PickedIn(string dir, string merge, string tag)
-    {
-        var picks = await Shell.Run("git", ["log", "-1", "--format=%H", "-F", $"--grep=cherry picked from commit {merge}", $"{merge}..{tag}^{{commit}}"], dir, stdoutOnly: true);
-        return picks.ExitCode != 0 ? "unknown" : picks.Output.Trim().Length > 0 ? "yes" : "no";
     }
 
     static string Value(IReadOnlyDictionary<string, string> env, string? name)

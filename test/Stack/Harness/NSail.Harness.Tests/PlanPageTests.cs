@@ -41,6 +41,25 @@ public class PlanPageTests
         Assert.DoesNotContain("0.1.1700", page);
     }
 
+    // AC4: a tenant that has not taken a build its walks need for a day is among what waits for a person.
+    [Fact]
+    public void ATenantLatePastADayIsShownAndAYoungerOneIsNot()
+    {
+        var now = DateTimeOffset.Parse("2026-12-26T12:00:00Z");
+        var html = new System.Text.StringBuilder();
+
+        PlanPage.AwaitedBuilds(html,
+        [
+            new AwaitedBuild("Optical", "test.optical.example", "optical/v0.9.2", null, "optical/v0.9.4", now.AddHours(-38), 4, 0),
+            new AwaitedBuild("Clinic", "test.clinic.example", null, "it did not answer", "clinic/v2.0.0", now.AddHours(-3), 1, 0),
+        ], now);
+
+        var page = html.ToString();
+        Assert.Contains("test.optical.example has not taken optical/v0.9.4", page);
+        Assert.Contains("It runs optical/v0.9.2; 4 stories wait for its walk.", page);
+        Assert.DoesNotContain("clinic", page);
+    }
+
     [Fact]
     public void TheStatusPageShowsTenPlanRowsAndCountsTheRest()
     {

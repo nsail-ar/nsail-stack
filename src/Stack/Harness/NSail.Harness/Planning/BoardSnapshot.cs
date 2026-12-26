@@ -70,6 +70,9 @@ public sealed record BoardSnapshot(
     // The open PRs of the default repository that merge a release branch back (SnapshotReader.ReadPrs).
     public IReadOnlyList<MergeBackPr> MergeBacks { get; init; } = [];
 
+    // The default repository's newest published releases, newest first (IRepository.Releases).
+    public IReadOnlyList<Repositories.Release> Published { get; init; } = [];
+
     // Per product (lowercase), its newest published release whose stories are not walked yet.
     public IReadOnlyDictionary<string, string> Unshipped { get; init; } = new Dictionary<string, string>();
 }

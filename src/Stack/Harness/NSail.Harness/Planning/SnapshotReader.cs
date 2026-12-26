@@ -41,6 +41,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             MergedStories = await ReadMerged(issues, prs, flight, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct),
+            Published = releases,
             ShippedFixes = shipped,
             RedsLit = lit,
             RedsAwaited = awaited,

@@ -54,6 +54,18 @@ static partial class PlanPage
         }
     }
 
+    // A test tenant that has not taken, for longer than a day, a published build its waiting walks need.
+    // A younger one is a line of the plan's notes.
+    internal static void AwaitedBuilds(StringBuilder html, IReadOnlyList<AwaitedBuild> awaited, DateTimeOffset now)
+    {
+        foreach (var b in awaited.Where(b => b.IsLate(now)))
+        {
+            var since = $" since {StatusPage.Local(b.Since!.Value):yyyy-MM-dd HH:mm} ({StatusPage.Time((now - b.Since.Value).TotalSeconds)})";
+            var runs = b.Runs is { } tag ? $"runs {tag}" : $"says no build ({b.Why})";
+            html.Append($"<div style=\"background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 14px;margin:10px 0\"><b>{StatusPage.Esc(b.Tenant)} has not taken {StatusPage.Esc(b.Needs ?? "")}</b>{StatusPage.Esc(since)}<br>{StatusPage.Esc($"It {runs}; {b.Stories} {(b.Stories == 1 ? "story waits" : "stories wait")} for its walk. A person updates the tenant.")}</div>");
+        }
+    }
+
     // How long a pin PR waits open on a red before the status page says so.
     internal static readonly TimeSpan HeldPinAge = TimeSpan.FromDays(1);
 

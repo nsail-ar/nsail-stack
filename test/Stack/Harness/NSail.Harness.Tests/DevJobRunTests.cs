@@ -142,9 +142,12 @@ public class DevJobRunTests : IDisposable
 
         public Merge? Landed { get; set; }
 
+        // A story's own merge, where it differs from Landed.
+        public Dictionary<int, Merge?> Merges { get; } = [];
+
         public Task<Merge?> MergeOf(int story, CancellationToken ct = default)
         {
-            return Task.FromResult(Landed);
+            return Task.FromResult(Merges.TryGetValue(story, out var merge) ? merge : Landed);
         }
 
         // No CI runs outside the harness here.

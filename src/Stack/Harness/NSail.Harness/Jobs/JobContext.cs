@@ -279,7 +279,7 @@ public sealed class JobContext(
     public async Task<Dictionary<string, string>> LaneEnv(DateTimeOffset axe, WorkItem item, JobStep? step = null, CancellationToken ct = default, bool runsCode = false)
     {
         var shims = Path.Combine(AppContext.BaseDirectory, "shims");
-        var env = await VariableReferences.Resolve(Options.Variables.Concat(step?.Variables ?? new Dictionary<string, string>()), RepositoryVariable, ct);
+        var env = await Variables(step, ct);
         env["PATH"] = shims + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
         // The doorman first on the PATH: build-heavy commands wait for a turn (shims/).
         env["HARNESS_URL"] = Options.PublicUrl;
@@ -301,6 +301,12 @@ public sealed class JobContext(
         var credentials = !runsCode || step?.Variables.ContainsKey("GH_TOKEN") == true;
         foreach (var e in environments) e.Lane(env, credentials);
         return env;
+    }
+
+    // The project's variables (HarnessOptions.Variables, then the step's own) with their references resolved.
+    public Task<Dictionary<string, string>> Variables(JobStep? step, CancellationToken ct = default)
+    {
+        return VariableReferences.Resolve(Options.Variables.Concat(step?.Variables ?? new Dictionary<string, string>()), RepositoryVariable, ct);
     }
 
     // The host's own configuration by key (`Telemetry:Authorization`), for a value that hands the

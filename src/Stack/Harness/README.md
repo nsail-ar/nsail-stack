@@ -343,11 +343,21 @@ the files it leaves.
     `{product} read at newest tag (no header)`; the start refuses a product that does neither, or both, naming it,
     rather than guess its build. A build runs the story when its history holds the story's merge on main, or a
     `cherry picked from commit <that merge>` (a cut from a release branch, which carries the fix as a pick). A tenant
-    that names a header and says no build (a failed sign-in, no answer) is not live, and the walk's log says why
-    — a story its tenant does not run yet is not walked, and is asked again
-    after `QaJob.NotLiveRecheck` rather than at the next cut, because a deploy lands after its cut; a walker
-    that found the tenant it was sent to behind (the thread's, not the board's) is not seated again on that
-    story until one of the builds changes — and attaches
+    that names a header and says no build (a failed sign-in, no answer) is not live, and says why. Whether a story
+    is live is read by the pass, not by a job (`LiveBuilds`): a pass that plans walks reads each tenant once, side
+    by side, on a machine whose Test worker may run (the sign-in's variables are resolved there at most hourly), and
+    plans a walk only for a story every product it names runs; one waiting for a build starts no job, takes no lock
+    and says nothing, and is planned the pass its tenant takes the build, with no clock. The plan's notes say it
+    in one line per product — how many stories wait, the tenant, the build it runs (or why it says none), and the
+    newest among the first release of the product that holds each of them, or that no release holds them yet (a
+    pinned merge waiting for its pin) — and past `AwaitedBuild.Late` since the oldest of those releases was published,
+    since when, which the status page shows among what waits for a person; the harness updates no tenant. A walker
+    that found the tenant it was sent to behind (the thread's, not the board's) is not seated again on that story
+    until one of the builds changes. A walk whose worker names a `Command` is not read for: its command says by its
+    verdict whether the story is live, and a `not-live` is tried again after `QaJob.DoubtRecheck`, as is a walk whose
+    job found behind a tenant the pass had read live, unless a later pass reads that tenant on a build that lacks
+    the story and holds the walk itself. A walk a hand sends goes round the plan, so the job checks its tenants again
+    before a walker sits down. A walk attaches
     the walk's shots to the board (on GitHub, the attachments a pasted file becomes). A walk that could
     not be made for a reason outside the story (a doubt: the tenant is down, the tools failed) puts its
     report on the story, moves nothing and is tried once more after `QaJob.DoubtRecheck`; a second doubt
@@ -377,8 +387,7 @@ the files it leaves.
     walked asks nobody one — a hand provides what is missing, proves it by hand or closes it. The QA column is what is being walked: a story enters it when its walk
     starts (after the check that every product it names runs it) and leaves it by its verdict; a walk that gave none (a
     doubt, an unwalkable, a dead walker, a tenant the walker found behind, the quota wall) puts it back in Released, where what waits its
-    turn or its cut stands. A story a dead harness left in QA is walked again. A walker that found its tenant behind spent
-    a walk, so it is tried again on the doubt's clock, not the check's. A Watch reads its `Source` (a log source by name) every `Every` minutes, from where it
+    turn or its cut stands. A story a dead harness left in QA is walked again. A Watch reads its `Source` (a log source by name) every `Every` minutes, from where it
     last read (`Lookback` hours the first time) up to `IngestLag` minutes (default five) short of now, for a
     line the source ingests late. A pass reads at most 5000 lines, oldest first, and the next takes up after the
     last one read. A Watch groups the error lines by service, logger, message
