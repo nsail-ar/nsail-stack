@@ -46,9 +46,11 @@ public sealed class BuildOptions
     public List<string> Parts { get; set; } = [];
 
     // The one budget, in minutes, of a PR's selected run: the affected integration projects and the
-    // classes of each browser suite a change can break (SuiteRecords.Select), together, at the minutes
-    // their last cut took; what does not fit, or has no time recorded on the machine, the cut runs, and
-    // with the whole solution affected so does all of it. Zero: no browser class runs, and the
-    // integration projects run with no budget.
+    // classes of each browser suite a change can break (SuiteRecords.Select), class by class, at the
+    // minutes their last cut took. The classes a suite always runs go first and run whatever they take,
+    // then those whose own file changed, then the rest and the integration projects, the cheapest first;
+    // what does not fit, or has no time recorded on the machine, the cut runs, and with the whole
+    // solution affected so does all but the classes a suite always runs. Zero: no browser class runs,
+    // and the integration projects run with no budget.
     public int GateMinutes { get; set; }
 }

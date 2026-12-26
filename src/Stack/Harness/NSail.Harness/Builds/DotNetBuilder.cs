@@ -22,6 +22,10 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     // One test longer than this is hung or starved: the slowest whole unit-test project on a loaded
     // machine runs about twelve minutes. A gate's clock shorter than its build plus this never sees the cut.
     internal const int HangMinutes = 20;
+    // The same for a browser or Postgres test. The cut counts from the run's start until a first test ends,
+    // and a browser fixture first builds its Release host and gives it three minutes to answer (testing.md):
+    // it never shrinks to fit a clock. A run starts only with this much past its planned time (RoomFor).
+    internal const int SuiteHangMinutes = 10;
 
     public Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, CancellationToken ct = default)
     {
@@ -44,7 +48,30 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             if (changed.Count == 0) return [];
         }
         if (changed.Count == 0) return null;
-        return Closure(changed, Projects(dir), p => File.Exists(Path.Combine(dir, p)), p => References(dir, p), await Added(dir, baseSha, changed, ct));
+        return Closure(changed, Projects(dir), p => File.Exists(Path.Combine(dir, p)), p => References(dir, p), await Added(dir, baseSha, changed, ct), await Linked(dir, changed, ct));
+    }
+
+    // The projects that compile a file by link, read only when a changed file has no project above it;
+    // null when none has, git cannot say what the projects import, or one of those files does not read.
+    async Task<Func<string, IReadOnlyList<string>>?> Linked(string dir, IReadOnlyList<string> changed, CancellationToken ct)
+    {
+        if (changed.All(f => f.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || OwnerOf(f, p => File.Exists(Path.Combine(dir, p))) is not null)) return null;
+        var shared = await Shell.Run("git", ["ls-files", "--", "*.props", "*.targets", "*.projitems"], dir, ct: ct, stdoutOnly: true);
+        if (shared.ExitCode != 0) return null;
+        try
+        {
+            return new CompileLinks(Projects(dir), Files(shared.Output).ToList(), f => TextOf(dir, f)).Of;
+        }
+        catch (System.Xml.XmlException)
+        {
+            return null;
+        }
+    }
+
+    static string? TextOf(string dir, string file)
+    {
+        var full = Path.Combine(dir, file);
+        return File.Exists(full) ? File.ReadAllText(full) : null;
     }
 
     // The files a diff names; null when git cannot say.
@@ -69,8 +96,8 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         if (await Changed(dir, [to, "HEAD"], ct) is not { } own || await Changed(dir, [from, to], ct) is not { } mains) return null;
         if (own.Count == 0 || mains.Count == 0) return false;
         var solution = Projects(dir);
-        var ownSeeds = Seeds(own, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, to, own, ct));
-        var mainSeeds = Seeds(mains, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, from, mains, ct));
+        var ownSeeds = Seeds(own, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, to, own, ct), await Linked(dir, own, ct));
+        var mainSeeds = Seeds(mains, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, from, mains, ct), await Linked(dir, mains, ct));
         if (ownSeeds is { Count: 0 } || mainSeeds is { Count: 0 }) return false;
         if (ownSeeds is null || mainSeeds is null) return null;
         var dependents = Dependents(solution, p => References(dir, p));
@@ -96,19 +123,19 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 
     // The pure walk over a change: Everything builds all (null); Unbuilt seeds nothing; under an Owners folder seeds its
     // project (null when the solution does not list it); outside Roots seeds nothing when it is Markdown, else is unprovable (null); a file
-    // with no owning project is prose when it is Markdown, else unprovable (null); an owner the
-    // solution does not list is unprovable too. The solution itself, when its change only adds projects
+    // with no owning project seeds those that compile it by link (`linked`), else is prose when it is Markdown,
+    // else unprovable (null); an owner the solution does not list is unprovable too. The solution itself, when its change only adds projects
     // (`added`), seeds those projects: a new kit builds itself and what references it, not the whole solution.
-    internal IReadOnlyList<string>? Closure(IReadOnlyList<string> changed, IReadOnlyList<string> solution, Func<string, bool> exists, Func<string, IEnumerable<string>> references, IReadOnlyList<string>? added = null)
+    internal IReadOnlyList<string>? Closure(IReadOnlyList<string> changed, IReadOnlyList<string> solution, Func<string, bool> exists, Func<string, IEnumerable<string>> references, IReadOnlyList<string>? added = null, Func<string, IReadOnlyList<string>>? linked = null)
     {
-        if (Seeds(changed, solution, exists, added) is not { } seeds) return null;
+        if (Seeds(changed, solution, exists, added, linked) is not { } seeds) return null;
         if (seeds.Count == 0) return [];
         return Reach(seeds, Dependents(solution, references)).Order(StringComparer.Ordinal).ToList();
     }
 
     // The projects a change touches itself, before what builds on them; null when it cannot be
     // proven narrower than everything.
-    HashSet<string>? Seeds(IReadOnlyList<string> changed, IReadOnlyList<string> solution, Func<string, bool> exists, IReadOnlyList<string>? added)
+    HashSet<string>? Seeds(IReadOnlyList<string> changed, IReadOnlyList<string> solution, Func<string, bool> exists, IReadOnlyList<string>? added, Func<string, IReadOnlyList<string>>? linked = null)
     {
         var inSolution = solution.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var seeds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -131,12 +158,17 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 continue;
             }
             var documentation = file.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
+            var owner = OwnerOf(file, exists);
+            if (owner is null && !documentation && linked?.Invoke(file) is { Count: > 0 } links)
+            {
+                seeds.UnionWith(links);
+                continue;
+            }
             if (options.Roots.Count > 0 && !options.Roots.Any(r => file.StartsWith(r.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase)))
             {
                 if (documentation) continue;
                 return null;
             }
-            var owner = OwnerOf(file, exists);
             if (owner is null)
             {
                 if (documentation) continue;
@@ -298,13 +330,55 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     // A project's ProjectReferences, repository-relative.
     static IEnumerable<string> References(string dir, string project)
     {
-        var full = Path.Combine(dir, project);
-        if (!File.Exists(full)) return [];
+        return TextOf(dir, project) is { } xml ? ReferencesIn(xml, project) : [];
+    }
+
+    static IEnumerable<string> ReferencesIn(string xml, string project)
+    {
         var folder = Path.GetDirectoryName(project) ?? "";
-        return XDocument.Load(full).Descendants().Where(e => e.Name.LocalName == "ProjectReference")
+        return XDocument.Parse(xml.TrimStart('\uFEFF')).Descendants().Where(e => e.Name.LocalName == "ProjectReference")
             .Select(e => (string?)e.Attribute("Include")).OfType<string>()
             .Select(r => Normalize(Path.Combine(folder, r.Replace('\\', '/'))))
             .ToList();
+    }
+
+    // What a project builds on, itself or through what it references.
+    static HashSet<string> Under(string project, Func<string, IEnumerable<string>> references)
+    {
+        var under = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<string>(references(project));
+        while (queue.TryDequeue(out var p))
+        {
+            if (!under.Add(p)) continue;
+            foreach (var r in references(p)) queue.Enqueue(r);
+        }
+        return under;
+    }
+
+    // What each suite builds on that it did not at base: the projects a change composes into its product.
+    internal static async Task<Func<string, IReadOnlySet<string>>> Composed(string dir, string baseSha, IReadOnlyList<string> changed, CancellationToken ct)
+    {
+        var before = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var project in changed.Where(f => f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
+        {
+            var was = await Shell.Run("git", ["show", $"{baseSha}:{project}"], dir, ct: ct, stdoutOnly: true);
+            before[Normalize(project)] = was.ExitCode == 0 ? ReferencesIn(was.Output, project).ToList() : [];
+        }
+        if (before.Count == 0) return _ => new HashSet<string>();
+        return suite =>
+        {
+            var now = Under(suite, p => References(dir, p));
+            now.ExceptWith(Under(suite, p => before.TryGetValue(p, out var was) ? was : References(dir, p)));
+            return now;
+        };
+    }
+
+    // How many pages a project's source declares.
+    internal static int PagesIn(string dir, string project)
+    {
+        var folder = Path.Combine(dir, Path.GetDirectoryName(project) ?? "");
+        if (!Directory.Exists(folder)) return 0;
+        return Directory.EnumerateFiles(folder, "*.razor", SearchOption.AllDirectories).Sum(f => PageRoute().Count(File.ReadAllText(f)));
     }
 
     // `a/b/../c` as `a/c`, forward slashes, no leading `./`.
@@ -359,12 +433,13 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         suites.Selected.Made = true;
 
         var changed = affected is null ? [] : await Changed(dir, [baseSha!, "HEAD"], ct) ?? [];
-        var seeds = affected is null || options.Parts.Count == 0 ? null : Seeds(changed, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, baseSha!, changed, ct));
+        var linked = await Linked(dir, changed, ct);
+        var seeds = affected is null || options.Parts.Count == 0 ? null : Seeds(changed, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, baseSha!, changed, ct), linked);
         var reaches = Reaching(projects, seeds);
         var selected = suites.Selected;
         var budget = options.GateMinutes * 60d;
         var planned = new List<SelectedPiece>();
-        var browser = new Dictionary<SelectedPiece, (GateSuite Suite, SuiteSelection Selection)>();
+        var browser = new Dictionary<string, (GateSuite Suite, string? Reached)>(StringComparer.OrdinalIgnoreCase);
 
         if (runsIntegration)
         {
@@ -392,40 +467,51 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 
         if (budget > 0 && !suites.Whole)
         {
-            var named = solution.ToLookup(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase);
+            var composes = affected is null ? null : await Composed(dir, baseSha!, changed, ct);
             foreach (var suite in suites.Browser)
             {
                 var record = suite.Record;
                 var suitePath = Normalize(record.Suite!);
                 if (!projects.Contains(suitePath, StringComparer.OrdinalIgnoreCase)) continue;
-                if (affected is null)
+                if (composes is null)
                 {
-                    selected.Left.Add((new SelectedPiece(suitePath, record.Classes.Values.Sum(c => c.Seconds), record.Classes.Count), LeftWhy.Whole));
-                    run.Say($"{record.Suite}: not run here, the whole solution is affected: the cut runs it.");
+                    var (always, rest) = SuiteRecords.Whole(record);
+                    browser[record.Suite!] = (suite, null);
+                    planned.AddRange(always);
+                    selected.Left.AddRange(rest.Select(p => (p, LeftWhy.Whole)));
+                    run.Say(always.Count == 0
+                        ? $"{record.Suite}: not run here, the whole solution is affected: the cut runs it."
+                        : $"{record.Suite}: the whole solution is affected: the {always.Count} class(es) it always runs, and the cut runs the other {rest.Count}.");
                     continue;
                 }
-                var selection = SuiteRecords.Select(record, name => named[name].Any(reaches), changed, file => File.Exists(Path.Combine(dir, file)) ? File.ReadAllText(Path.Combine(dir, file)) : null);
+                var composed = composes(suitePath);
+                var product = Under(suitePath, p => References(dir, p)).Where(p => reaches(p) || composed.Contains(p)).ToList();
+                var brought = composed.Select(p => Path.GetFileNameWithoutExtension(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var holding = product.Select(p => (Name: Path.GetFileNameWithoutExtension(p), Pages: PagesIn(dir, p))).Where(p => p.Pages > 0)
+                    .DistinctBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(p => p.Name, p => p.Pages, StringComparer.OrdinalIgnoreCase);
+                var named = solution.Where(p => reaches(p) || composed.Contains(p)).Select(p => Path.GetFileNameWithoutExtension(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var selection = SuiteRecords.Select(record, named.Contains, changed, file => TextOf(dir, file),
+                    file => linked?.Invoke(file).Contains(suitePath, StringComparer.OrdinalIgnoreCase) == true, holding, brought.Contains);
                 if (selection is null)
                 {
                     run.Say($"{record.Suite}: no class opens a page this change reaches.");
                     continue;
                 }
-                var piece = new SelectedPiece(suitePath, selection.Seconds, selection.Terms.Count);
-                run.Say($"{record.Suite}: {selection.Terms.Count} class(es), {selection.Why}.");
-                browser[piece] = (suite, selection);
-                planned.Add(piece);
+                run.Say($"{record.Suite}: {selection.Terms.Count} class(es), {selection.Why}{(selection.Reached is { } walked ? $"; page by page only over {walked}" : "")}.");
+                browser[record.Suite!] = (suite, selection.Reached);
+                planned.AddRange(selection.Classes);
             }
         }
 
-        var (fit, past) = SelectedRun.Within(planned, budget);
+        var (fit, past) = SelectedRun.Within(SelectedRun.Ordered(planned), budget);
         selected.Left.AddRange(past.Select(p => (p, LeftWhy.Budget)));
-        if (past.Count > 0) run.Say($"Past the PR's {options.GateMinutes} min: {string.Join(", ", past.Select(p => p.Name))}: the cut runs them.");
+        if (past.Count > 0) run.Say($"Past the PR's {options.GateMinutes} min: {string.Join(", ", past.Select(p => p.Short is { } c ? $"{p.Name} {c}" : p.Name))}: the cut runs them.");
         // The build and unit tests are the gate's verdict; the selected run is said apart, beside the review.
         if (fit.Count > 0 && !suites.Whole && owed is not null && !await owed(fit)) return result;
         ShellResult? red = null;
 
-        var postgres = fit.Where(p => !browser.ContainsKey(p)).ToList();
-        if (postgres.Count > 0 && postgres.Sum(p => p.Seconds) > run.Left.TotalSeconds)
+        var postgres = fit.Where(p => p.Class is null).ToList();
+        if (postgres.Count > 0 && postgres.Sum(p => p.Seconds) > RoomFor(run.Left))
         {
             selected.Left.AddRange(postgres.Select(p => (p, LeftWhy.Clock)));
             run.Say($"Integration: {postgres.Count} project(s) past what is left on the gate's clock: the integration suite runs them.");
@@ -437,7 +523,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             string[] narrowed = only.Length > 0 ? ["--filter", only] : [];
             var at = run.Mark;
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var ran = await run.Dotnet(["test", Filter(dir, IntegrationFilterName, postgres.Select(p => p.Name).ToList()), "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. narrowed]);
+            var ran = await run.Test(SuiteTestArgs(Filter(dir, IntegrationFilterName, postgres.Select(p => p.Name).ToList()), narrowed));
             var took = SuiteRecords.Durations(run.Since(at));
             selected.Ran.AddRange(postgres.Select(p => (p, took.TryGetValue(Path.GetFileNameWithoutExtension(p.Name), out var s) ? TimeSpan.FromSeconds(s) : clock.Elapsed / postgres.Count)));
             if (NoneMatched(ran, run.Since(at))) result = run.Say("Integration: no test left to run once the cut's reds are out.");
@@ -445,20 +531,24 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             else result = ran;
         }
 
-        foreach (var piece in fit.Where(browser.ContainsKey))
+        foreach (var classes in fit.Where(p => p.Class is not null).GroupBy(p => p.Name))
         {
-            var ((record, suiteEnv), selection) = browser[piece];
-            if (piece.Seconds > run.Left.TotalSeconds)
+            var ((record, suiteEnv), reached) = browser[classes.Key];
+            var room = RoomFor(run.Left);
+            var (now, late) = room <= 0 ? ([], classes.ToList()) : SelectedRun.Within(classes.Select(c => c with { Rank = PieceRank.Reached }), room);
+            if (late.Count > 0)
             {
-                selected.Left.Add((piece, LeftWhy.Clock));
-                run.Say($"{record.Suite}: past what is left on the gate's clock: the cut runs it.");
-                continue;
+                selected.Left.AddRange(late.Select(p => (p, LeftWhy.Clock)));
+                run.Say($"{record.Suite}: {string.Join(", ", late.Select(p => p.Short))} past what is left on the gate's clock: the cut runs them.");
             }
+            if (now.Count == 0) continue;
             if (record.Red.Count > 0) run.Say($"{record.Suite}: leaving out the {record.Red.Count} test(s) red at the cut's {record.Sha[..Math.Min(8, record.Sha.Length)]}.");
+            var narrowed = reached is null ? suiteEnv : new Dictionary<string, string>(suiteEnv) { ["HARNESS_SUITE_REACHED"] = reached };
+            var seconds = now.Sum(p => p.Seconds);
             var from = run.Mark;
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var ran = await run.Dotnet(["test", record.Suite!, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--filter", SuiteRecords.Filter(selection.Terms, record.Red)], suiteEnv);
-            selected.Ran.Add((piece, clock.Elapsed));
+            var ran = await run.Test(SuiteTestArgs(record.Suite!, ["--filter", SuiteRecords.Filter(now.Select(p => p.Class!).ToList(), record.Red)]), narrowed);
+            selected.Ran.Add((new SelectedPiece(record.Suite!, seconds, now.Count), clock.Elapsed));
             // The map is older than the tree: a class it names may be gone, or hold only the cut's reds.
             if (NoneMatched(ran, run.Since(from))) result = run.Say($"{record.Suite}: no test of those classes left to run (gone, or only the cut's reds).");
             else if (ran.ExitCode != 0) red ??= ran;
@@ -516,7 +606,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             var from = run.Mark;
             var only = SuiteRecords.Filter([], record.Red);
             string[] narrowed = only.Length > 0 ? ["--filter", only] : [];
-            var ran = await run.Dotnet(["test", suite, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", .. narrowed], suiteEnv);
+            var ran = await run.Test(SuiteTestArgs(suite, narrowed), suiteEnv);
             every.Ran.Add(name);
             var failed = run.Since(from).Split('\n').Count(l => l.TrimStart().StartsWith("Failed ", StringComparison.Ordinal));
             if (ran.ExitCode == 0 || NoneMatched(ran, run.Since(from)))
@@ -733,6 +823,27 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         return ["test", testFilter, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--blame-hang-timeout", $"{HangMinutes}m", "--blame-hang-dump-type", "none", .. filter];
     }
 
+    // A gate's browser and Postgres tests, a hung one cut as UnitTestArgs cuts one.
+    internal string[] SuiteTestArgs(string tests, string[] filter)
+    {
+        return ["test", tests, "--configuration", options.Configuration, "--no-build", "--verbosity", "minimal", "--blame-hang-timeout", $"{SuiteHangMinutes}m", "--blame-hang-dump-type", "none", .. filter];
+    }
+
+    // The planned seconds a selected run may take of what is left on the clock: a test that hangs at its
+    // very end is still cut, and named, before the clock is. None left: nothing starts.
+    internal static double RoomFor(TimeSpan left)
+    {
+        return (left - TimeSpan.FromMinutes(SuiteHangMinutes)).TotalSeconds;
+    }
+
+    // The tests that were running when their host was cut or died. The runner names them under the
+    // abort and writes no `Failed` line for them.
+    internal static IReadOnlyList<string> Unended(string output)
+    {
+        return RunningAtAbort().Matches(output).SelectMany(m => m.Groups[1].Value.Split('\n')).Select(l => l.Trim()).Where(l => l.Length > 0)
+            .Distinct(StringComparer.Ordinal).ToList();
+    }
+
     // The version is given as a property, which outranks whatever the project or its environment says.
     internal string[] PublishArgs(string project, string version, string output)
     {
@@ -787,6 +898,20 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             return r with { Output = _output.ToString() };
         }
 
+        // A test run whose unended tests are red by their names, in the words a failed test has.
+        public async Task<ShellResult> Test(string[] args, IDictionary<string, string>? with = null)
+        {
+            var from = Mark;
+            var r = await Dotnet(args, with);
+            if (r.ExitCode == 0) return r;
+            var output = Since(from);
+            var why = output.Contains("The specified inactivity time of", StringComparison.Ordinal)
+                ? $"Hung: it was running when the gate cut its run, no test having ended for {args[Array.IndexOf(args, "--blame-hang-timeout") + 1]}."
+                : "Its test host died while it was running.";
+            foreach (var test in Unended(output)) Say($"  Failed {test}\n  Error Message:\n   {why}\n");
+            return r with { Output = Output };
+        }
+
         public async Task<ShellResult> Npm(string[] args)
         {
             var left = until - DateTimeOffset.UtcNow;
@@ -818,6 +943,12 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     // Any .sln entry, a project or a solution folder: its path and its GUID.
     [GeneratedRegex(@"^Project\(""\{[^}]+\}""\) = ""[^""]+"", ""([^""]+)"", ""(\{[^}]+\})""", RegexOptions.Multiline)]
     private static partial Regex SlnEntry();
+
+    [GeneratedRegex(@"^\s*(?:@page\s+""|@attribute\s+\[Route\()", RegexOptions.Multiline)]
+    private static partial Regex PageRoute();
+
+    [GeneratedRegex(@"^The tests? running when the crash occurred:[ \t]*\r?\n((?:[ \t]*\S.*\n?)+)", RegexOptions.Multiline)]
+    private static partial Regex RunningAtAbort();
 
     [GeneratedRegex(@"^(# Visual Studio Version |VisualStudioVersion = |MinimumVisualStudioVersion = )")]
     private static partial Regex EditorVersion();
