@@ -427,7 +427,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             foreach (var suitePath in suites.Unrecorded.Select(Normalize).Where(s => projects.Contains(s, StringComparer.OrdinalIgnoreCase)))
             {
                 selected.Left.Add((new SelectedPiece(suitePath, 0), affected is null ? LeftWhy.Whole : LeftWhy.NoRecord));
-                run.Say($"{suitePath}: no record of its last cut to select by: the cut runs it.");
+                run.Say(affected is null ? $"{suitePath}: not run here, the whole solution is affected: the cut runs it." : $"{suitePath}: no record of its last cut to select by: the cut runs it.");
             }
         }
 

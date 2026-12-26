@@ -254,14 +254,14 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         foreach (var record in records)
         {
             var worker = ctx.Options.Workers[record.Worker];
-            var unable = pin ? null : await Unable(ctx.Options, worker, ctx.Texts, ct);
             if (record.Suite is null)
             {
                 integration = record;
-                integrationUnable = unable;
+                integrationUnable = pin || !build.GateIntegration ? null : await Unable(ctx.Options, worker, ctx.Texts, ct);
                 continue;
             }
             if (!pin && build.GateMinutes <= 0) continue;
+            var unable = pin ? null : await Unable(ctx.Options, worker, ctx.Texts, ct);
             var variables = new Dictionary<string, string>(Step.Variables);
             foreach (var (name, value) in worker.Variables) variables[name] = value;
             var own = await ctx.LaneEnv(DateTimeOffset.UtcNow + clock, Item, Step with { Variables = variables }, ct, runsCode: true);
