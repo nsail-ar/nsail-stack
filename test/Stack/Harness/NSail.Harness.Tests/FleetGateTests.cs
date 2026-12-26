@@ -42,7 +42,7 @@ public sealed class FleetGateTests : IDisposable
         Assert.Equal([(WebTests, LeftWhy.Machine), (Other, LeftWhy.NoRecord), (E2E, LeftWhy.Machine)], suites.Selected.Left.Select(l => (l.Piece.Name, l.Why)));
         Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `App.Web.Tests` (this machine cannot run it: localhost:5434 does not answer), "
             + "`Other.E2E` (no record), "
-            + "`App.E2E` 1 class(es) (this machine cannot run it: the browser does not launch here: exit 1: Error: Executable doesn't exist at /home/gate/chrome).", GateJob.Covered(suites.Selected, new HarnessTexts(), 10));
+            + "`App.E2E` 1 class(es): `Pages` (this machine cannot run it: the browser does not launch here: exit 1: Error: Executable doesn't exist at /home/gate/chrome).", GateJob.Covered(suites.Selected, new HarnessTexts(), 10));
         var lines = File.ReadAllLines(said);
         Assert.Contains(lines, l => l.StartsWith("exec ", StringComparison.Ordinal) && l.Contains("App.E2E.runtimeconfig.json", StringComparison.Ordinal) && l.EndsWith("install chromium", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.StartsWith("test ", StringComparison.Ordinal));
@@ -78,6 +78,53 @@ public sealed class FleetGateTests : IDisposable
         Assert.Equal(0, result.ExitCode);
         Assert.Equal([(E2E, LeftWhy.Budget)], suites.Selected.Left.Select(l => (l.Piece.Name, l.Why)));
         Assert.DoesNotContain(File.ReadAllLines(said), l => l.StartsWith("exec ", StringComparison.Ordinal));
+    }
+
+    // One class of the suite fits and one does not: the browser is asked once, neither class runs, and the
+    // minutes the first would have taken go to the integration project that was past them.
+    [FactOn("unix")]
+    public async Task ABrowserThatDoesNotLaunchLeavesEveryClassOfItsSuiteAndItsMinutesToTheNext()
+    {
+        var (repo, baseSha, env, said) = await Fixture();
+        var classes = new Dictionary<string, SuiteClass>
+        {
+            ["App.E2E.Pages"] = new() { Seconds = 400, Projects = ["App"] },
+            ["App.E2E.Slow"] = new() { Seconds = 550, Projects = ["App"] },
+        };
+        var integration = new SuiteRecord { Worker = "integration", Sha = "cafe1234", Projects = new Dictionary<string, double> { ["App.Web.Tests"] = 500 } };
+        var suites = new GateSuites(integration, [new GateSuite(E2ERecord(0) with { Classes = classes }, env)]);
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx", Integration = ["Data.Testing"], GateIntegration = true, GateMinutes = 10 }, 1);
+
+        var result = await builder.Gate(repo, baseSha, env, TimeSpan.FromMinutes(45), TextWriter.Null, suites: suites);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal([WebTests], suites.Selected.Ran.Select(r => r.Piece.Name));
+        Assert.Equal([("Pages", LeftWhy.Machine), ("Slow", LeftWhy.Machine)], suites.Selected.Left.Select(l => (l.Piece.Short!, l.Why)));
+        var lines = File.ReadAllLines(said);
+        Assert.Single(lines, l => l.Contains("screenshot", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.StartsWith($"test {E2E}", StringComparison.Ordinal));
+    }
+
+    // A change to the whole solution still runs what a suite always runs: not where its endpoint does not
+    // answer, and not for a suite no record names, whose classes are unknown.
+    [FactOn("unix")]
+    public async Task AWholeSolutionChangeLeavesWhatAlwaysRunsWhereThisMachineCannotRunIt()
+    {
+        var (repo, _, env, said) = await Fixture();
+        var classes = new Dictionary<string, SuiteClass>
+        {
+            ["App.E2E.Drawer"] = new() { Seconds = 20, Always = true },
+            ["App.E2E.Pages"] = new() { Seconds = 20, Projects = ["App"] },
+        };
+        var suites = new GateSuites(null, [new GateSuite(E2ERecord(0) with { Classes = classes }, env, "localhost:5434 does not answer")]) { Unrecorded = [Other] };
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx", GateMinutes = 10 }, 1);
+
+        var result = await builder.Gate(repo, null, env, TimeSpan.FromMinutes(45), TextWriter.Null, suites: suites);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Empty(suites.Selected.Ran);
+        Assert.Equal([("Pages", LeftWhy.Whole), ("Drawer", LeftWhy.Machine), (Other, LeftWhy.NoRecord)], suites.Selected.Left.Select(l => (l.Piece.Short ?? l.Piece.Name, l.Why)));
+        Assert.DoesNotContain(File.ReadAllLines(said), l => l.StartsWith($"test {E2E}", StringComparison.Ordinal));
     }
 
     static SuiteRecord E2ERecord(double seconds)

@@ -32,8 +32,34 @@ public sealed class WholeSuitesTests : IDisposable
         Assert.EndsWith($"Browser suites:\n{Red}: red, 2 test(s) failed\n{Unbuilt}: red, it does not build\n{Green}: green", result.Output.TrimEnd());
         var said = Said();
         Assert.DoesNotContain(said, l => l.StartsWith($"test {Unbuilt}", StringComparison.Ordinal));
-        Assert.Contains($"test {Green} --configuration Release --no-build --verbosity minimal --filter FullyQualifiedName!=Green.E2E.Old.Broken suite={Green}", said);
-        Assert.Contains($"test {Red} --configuration Release --no-build --verbosity minimal suite={Red}", said);
+        Assert.Contains($"test {Green} --configuration Release --no-build --verbosity minimal --blame-hang-timeout 10m --blame-hang-dump-type none --filter FullyQualifiedName!=Green.E2E.Old.Broken suite={Green} reached=", said);
+        Assert.Contains($"test {Red} --configuration Release --no-build --verbosity minimal --blame-hang-timeout 10m --blame-hang-dump-type none suite={Red} reached=", said);
+    }
+
+    // The runner names a hung test under its abort and writes no `Failed` line: the gate does, so the
+    // red is that test's and not the clock's.
+    [FactOn("unix")]
+    public async Task AHungTestIsARedByItsName()
+    {
+        const string abort = """
+            The active test run was aborted. Reason: Test host process crashed
+            Data collector 'Blame' message: The specified inactivity time of 10 minutes has elapsed. Collecting hang dumps from testhost and its child processes.
+
+            Test Run Aborted.
+
+            The test running when the crash occurred: 
+            Red.E2E.Pages.Hangs
+
+            This test may, or may not be the source of the crash.
+            """;
+        var result = await Gate($"\"test {Red}\") cat <<'ABORT'\n{abort}\nABORT\n  exit 1;;", Red, Green);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.False(result.TimedOut);
+        Assert.EndsWith($"Browser suites:\n{Red}: red, 1 test(s) failed\n{Green}: green", result.Output.TrimEnd());
+        Assert.Equal("Failed Red.E2E.Pages.Hangs", Assert.Single(GateJob.FailureSet(result.Output, _root)));
+        Assert.Contains("Hung: ", GateJob.Detail(result.Output, _root));
+        Assert.Equal(["Red.E2E: it broke before its end"], _every.Short);
     }
 
     [FactOn("unix")]
@@ -79,7 +105,7 @@ public sealed class WholeSuitesTests : IDisposable
     {
         var bin = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
         var said = Path.Combine(_root, "said");
-        Executable.Write(Path.Combine(bin, "dotnet"), $"#!/bin/sh\necho \"$* suite=${{SUITE-}}\" >> '{said}'\ncase \"$1 $2\" in\n  {fails}\nesac\nexit 0\n");
+        Executable.Write(Path.Combine(bin, "dotnet"), $"#!/bin/sh\necho \"$* suite=${{SUITE-}} reached=${{HARNESS_SUITE_REACHED-}}\" >> '{said}'\ncase \"$1 $2\" in\n  {fails}\nesac\nexit 0\n");
         var repo = Directory.CreateDirectory(Path.Combine(_root, "repo")).FullName;
         foreach (var suite in suites.Where(s => s != Gone))
         {

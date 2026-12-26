@@ -252,7 +252,8 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     // A pin's failed tests once more on the main it merged, without it, under the turn and on the clock the
     // whole run left; null with no failed test, or when main's own gate reported them all. A check that
-    // breaks says nothing of any test: the whole run's hours stand, and every red is the pin's.
+    // breaks says nothing of any test: the whole run's hours stand, and every red is the pin's. A test that
+    // did not end is not tried: its suite is short whatever main says, and hung again it would spend the clock.
     async Task<FailedAgain?> Again(ShellResult result, string main, string dir, GateSuites suites, IDictionary<string, string> env, DateTimeOffset until, TextWriter w, CancellationToken ct)
     {
         var failed = FailureSet(result.Output, dir);
@@ -261,10 +262,15 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         try
         {
             if (await AllMains(failed, main, ct)) return null;
+            var unended = DotNetBuilder.Unended(result.Output).Select(t => $"Failed {t}").Where(failed.Contains).ToHashSet();
+            var why = $"not tried, for they did not end in the pin's run: {Named(unended, NamedMost)}";
+            failed = failed.Except(unended).ToHashSet();
+            if (!failed.Any(IsTest)) return FailedAgain.NotRun(why);
             await w.WriteLineAsync($"== the {failed.Count} failed test(s) once more on main at {main[..8]}, without the pin");
             await Shell.Git(ct, dir, "checkout", "-q", "--detach", "-f", main);
             await Shell.Git(ct, dir, "clean", "-ffd", "-q");
             var again = await FailedAgain.Run(Builder!, dir, failed, suites.Browser, env, until, w, ct, ctx.Options.RunCodeAs);
+            if (unended.Count > 0) again = again with { Unsaid = [.. again.Unsaid, why] };
             await w.WriteLineAsync($"== red on main too: {again.Red.Count} of {failed.Count}{string.Concat(again.Unsaid.Select(u => $"; {u}"))}");
             return again;
         }
@@ -285,9 +291,9 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // the worker's variables over it. A PR's gate reads each suite's newest record, the fleet's or this
     // disk's (the disk's alone when the fleet's do not read), whether its worker runs here or not, and names
     // the fleet's browser suites none records; a suite whose worker's Reachable endpoint does not answer
-    // here is one this machine cannot run, the integration projects whether a record names them or not. A pin's reads this disk's records of the workers enabled here
-    // alone, and comes here only with one for each suite of the fleet (PinSuites.Skipped), run where the
-    // fleet names it. None when the repository's Build asks the gate for neither and the PR is no pin's.
+    // here is one this machine cannot run, the integration projects whether a record names them or not. A
+    // pin's reads this disk's records of the workers enabled here alone, and comes here only with one for
+    // each suite of the fleet (PinSuites.Skipped), run where the fleet names it. None when the repository's Build asks the gate for neither and the PR is no pin's.
     async Task<GateSuites?> Suites(string dir, IDictionary<string, string> env, TimeSpan clock, bool pin, TextWriter w, CancellationToken ct)
     {
         if (ctx.Repos.OptionsOf(Repo).Build is not { } build || (!pin && !build.GateIntegration && build.GateMinutes <= 0)) return null;
@@ -366,13 +372,14 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return down.Count == 0 ? null : HarnessTexts.Fill(texts.GateUnreachable, ("endpoint", string.Join(", ", down)));
     }
 
-    // What the cuts' last whole runs of the repository's browser suites took, the time a pin's gate adds.
+    // The time a pin's gate adds to its clock: what the cuts' last whole runs of the repository's browser
+    // suites took, and one hang cut, so a test that hangs in the last of them is named before the clock ends.
     internal static TimeSpan SuitesTime(HarnessOptions options, string repo)
     {
         var seconds = SuiteRecords.Load(options.WorkRoot, repo)
             .Where(r => r.Suite is not null && options.Workers.TryGetValue(r.Worker, out var worker) && worker.Enabled)
             .Sum(r => r.Classes.Values.Sum(c => c.Seconds));
-        return TimeSpan.FromSeconds(seconds);
+        return seconds > 0 ? TimeSpan.FromSeconds(seconds) + TimeSpan.FromMinutes(DotNetBuilder.SuiteHangMinutes) : TimeSpan.Zero;
     }
 
     // The approved heads before this one (WorkItem.Ahead) merged onto main in their order, each one that
@@ -502,7 +509,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
     }
 
-    // How many of main's tests a pin's verdict names one by one.
+    // How many tests or classes a verdict names one by one in one list.
     const int NamedMost = 200;
 
     // A failed test as the failure set holds it, from the name a run's output gave it.
@@ -515,7 +522,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // run and owes its word by `until`. False when the head was judged meanwhile: nothing more runs.
     async Task<bool> Owed(int prNumber, string sha, string main, string stack, IReadOnlyList<SelectedPiece> fit, DateTimeOffset until, ILogger log, CancellationToken ct)
     {
-        var text = $"{ctx.Texts.GateGreen} {HarnessTexts.Fill(ctx.Texts.GateSelectedOwed, ("ran", string.Join(", ", fit.Select(p => Path.GetFileNameWithoutExtension(p.Name)))), ("minutes", (fit.Sum(p => p.Seconds) / 60).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)))}";
+        var text = $"{ctx.Texts.GateGreen} {HarnessTexts.Fill(ctx.Texts.GateSelectedOwed, ("ran", string.Join(", ", fit.Select(p => Path.GetFileNameWithoutExtension(p.Name)).Distinct())), ("minutes", (fit.Sum(p => p.Seconds) / 60).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)))}";
         var outcome = await Verdict(prNumber, sha, green: true, text, null, "green", new JobOutcome("green"), log, ct, main, marker: $"{stack}\n{Markers.SelectedOwed(sha, until)}");
         return !outcome.Idle;
     }
@@ -551,7 +558,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // What a selected run covered, as a verdict says it: each piece it ran and the minutes it took, and
-    // each it left to the cut and why.
+    // each it left to the cut and why, a suite's classes by name.
     internal static string Covered(SelectedRun run, HarnessTexts texts, int budget)
     {
         if (run.Ran.Count == 0 && run.Left.Count == 0) return texts.GateSelectedNone;
@@ -567,17 +574,25 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         if (run.Left.Count > 0)
         {
-            var left = string.Join(", ", run.Left.Select(l => $"{Piece(l.Piece)} ({l.Why switch
+            var left = string.Join(", ", run.Left.GroupBy(l => (l.Piece.Name, l.Why)).Select(l => $"{Left([.. l.Select(p => p.Piece)])} ({l.Key.Why switch
             {
                 LeftWhy.Budget => HarnessTexts.Fill(texts.GateLeftBudget, ("minutes", budget)),
                 LeftWhy.Whole => texts.GateLeftWhole,
                 LeftWhy.NoRecord => texts.GateLeftNoRecord,
-                LeftWhy.Machine => HarnessTexts.Fill(texts.GateLeftMachine, ("why", run.Unable.GetValueOrDefault(l.Piece) ?? "")),
+                LeftWhy.Machine => HarnessTexts.Fill(texts.GateLeftMachine, ("why", run.Unable.GetValueOrDefault(l.First().Piece) ?? "")),
                 _ => texts.GateLeftClock,
             }})"));
             said.Add(HarnessTexts.Fill(texts.GateSelectedLeft, ("left", left)));
         }
         return string.Join(' ', said);
+
+        static string Left(IReadOnlyList<SelectedPiece> pieces)
+        {
+            var piece = Piece(pieces[0] with { Classes = pieces.Sum(p => p.Classes) });
+            var names = pieces.Select(p => p.Short).OfType<string>().ToList();
+            if (names.Count == 0) return piece;
+            return $"{piece}: {string.Join(", ", names.Take(NamedMost).Select(n => $"`{n}`"))}{(names.Count > NamedMost ? $" and {names.Count - NamedMost} more" : "")}";
+        }
 
         static string Piece(SelectedPiece p)
         {
