@@ -868,12 +868,21 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         }
     }
 
+    async Task Keep(string dir, string? suite, string? map, ShellResult result, TextWriter w, CancellationToken ct)
+    {
+        await Keep(dir, new Keeping(Item.Worker!, ctx.Options.WorkRoot, Repo.Name, Workspace.Url, Workspace.Guard, ctx.Options.CommitName, ctx.Options.CommitEmail), suite, map, result, w, ct);
+    }
+
+    // Where a whole run's record goes: its worker, this machine's records of the repository, the remote
+    // by address and who commits.
+    internal sealed record Keeping(string Worker, string WorkRoot, string Repo, string Url, IReadOnlyList<string> Guard, string Name, string Email);
+
     // A whole run's record for the gates after it (SuiteRecord), on this machine's disk and the fleet's
     // (FleetRecords): its reds, and the map the suite wrote. A run that ended before its tests wrote
     // nothing to judge by, and leaves the last record standing. A run with no map, or no times, carries the
     // newest ones the fleet or this disk knows of the suite. A record the fleet does not take leaves the
-    // cut as it was, and its log says so.
-    async Task Keep(string dir, string? suite, string? map, ShellResult result, TextWriter w, CancellationToken ct)
+    // cut as it was, and its log says so. Null: nothing was kept.
+    internal static async Task<SuiteRecord?> Keep(string dir, Keeping k, string? suite, string? map, ShellResult result, TextWriter w, CancellationToken ct)
     {
         var red = SuiteRecords.Reds(GateJob.FailureSet(result.Output, dir));
         IReadOnlyDictionary<string, SuiteClass>? classes = null;
@@ -885,15 +894,15 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         {
             await w.WriteLineAsync($"the suite's map at {map} does not read ({e.Message}): the last one stands");
         }
-        if (result.ExitCode != 0 && red.Count == 0 && classes is null) return;
+        if (result.ExitCode != 0 && red.Count == 0 && classes is null) return null;
         var sha = (await Shell.Git(ct, dir, "rev-parse", "HEAD")).Trim();
-        var (fleet, unread) = await FleetRecords.Read(dir, Workspace.Url, Workspace.Guard, ct);
+        var (fleet, unread) = await FleetRecords.Read(dir, k.Url, k.Guard, ct);
         if (unread is not null) await w.WriteLineAsync($"the fleet's suite records do not read ({unread}): the last map and times are this machine's");
-        var known = SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name).Concat(fleet).Where(r => r.Worker == Item.Worker).OrderByDescending(r => r.At).ToList();
+        var known = SuiteRecords.Load(k.WorkRoot, k.Repo).Concat(fleet).Where(r => r.Worker == k.Worker).OrderByDescending(r => r.At).ToList();
         var took = SuiteRecords.Durations(result.Output);
         var record = new SuiteRecord
         {
-            Worker = Item.Worker!,
+            Worker = k.Worker,
             Suite = suite,
             Sha = sha,
             At = DateTimeOffset.UtcNow,
@@ -901,11 +910,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             Classes = classes ?? known.FirstOrDefault(r => r.Classes.Count > 0)?.Classes ?? new Dictionary<string, SuiteClass>(),
             Projects = took.Count > 0 ? took : known.FirstOrDefault(r => r.Projects.Count > 0)?.Projects ?? new Dictionary<string, double>(),
         };
-        SuiteRecords.Save(ctx.Options.WorkRoot, Repo.Name, record);
-        var unpublished = await FleetRecords.Publish(Workspace.Url, Workspace.Guard, record, ctx.Options.CommitName, ctx.Options.CommitEmail, ct);
+        SuiteRecords.Save(k.WorkRoot, k.Repo, record);
+        var unpublished = await FleetRecords.Publish(k.Url, k.Guard, record, k.Name, k.Email, ct);
         await w.WriteLineAsync(unpublished is null
-            ? $"published {Item.Worker}'s record at {sha[..8]} for every machine's gates"
-            : $"{Item.Worker}'s record was not published ({unpublished}): the other machines' gates select by the last one published");
+            ? $"published {k.Worker}'s record at {sha[..Math.Min(8, sha.Length)]} for every machine's gates"
+            : $"{k.Worker}'s record was not published ({unpublished}): the other machines' gates select by the last one published");
+        return record;
     }
 
     // The red story's fix on the newest release branch, merged there by its own PR or carried there

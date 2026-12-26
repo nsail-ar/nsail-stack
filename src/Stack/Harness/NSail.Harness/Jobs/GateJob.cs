@@ -240,19 +240,20 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     async Task<GateSuites?> Suites(string dir, IDictionary<string, string> env, TimeSpan clock, bool pin, TextWriter w, CancellationToken ct)
     {
         if (ctx.Repos.OptionsOf(Repo).Build is not { } build || (!pin && !build.GateIntegration && build.GateMinutes <= 0)) return null;
-        var records = SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name);
+        IReadOnlyList<SuiteRecord>? fleet = null;
         if (!pin)
         {
-            var (fleet, unread) = await FleetRecords.Read(dir, Workspace.Url, Workspace.Guard, ct);
+            var (read, unread) = await FleetRecords.Read(dir, Workspace.Url, Workspace.Guard, ct);
             if (unread is not null) await w.WriteLineAsync($"== the fleet's suite records do not read ({unread}): the gate selects by this machine's");
-            records = SuiteRecords.Newest(records, fleet);
+            fleet = read;
         }
+        var records = Readable(ctx.Options, SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name), fleet);
         SuiteRecord? integration = null;
         string? integrationUnable = null;
         var browser = new List<GateSuite>();
         foreach (var record in records)
         {
-            if (!ctx.Options.Workers.TryGetValue(record.Worker, out var worker) || (pin && !worker.Enabled)) continue;
+            var worker = ctx.Options.Workers[record.Worker];
             var unable = pin ? null : await Unable(worker, ct);
             if (record.Suite is null)
             {
@@ -267,9 +268,24 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             foreach (var name in new[] { "HARNESS_LEASE_HELD", "GATE_WORK", "TEST_OUTPUT" }) own[name] = env[name];
             browser.Add(new GateSuite(record, own, unable));
         }
-        var recorded = records.Select(r => r.Worker).ToHashSet(StringComparer.Ordinal);
-        var unrecorded = pin || build.GateMinutes <= 0 ? [] : PinSuites.Fleet(ctx.Options, Repo.Name).Where(s => !recorded.Contains(s.Worker)).Select(s => s.Suite).ToList();
+        var unrecorded = pin || build.GateMinutes <= 0 ? [] : Unrecorded(ctx.Options, Repo.Name, records);
         return new GateSuites(integration, browser, pin) { Unrecorded = unrecorded, IntegrationUnable = integrationUnable };
+    }
+
+    // The records a gate selects by: a PR's (fleet given) each worker's newest of this disk's and the
+    // fleet's, its worker enabled here or not; a pin's (no fleet) this disk's of the workers enabled here.
+    // A record whose worker the configuration no longer names is not read.
+    internal static IReadOnlyList<SuiteRecord> Readable(HarnessOptions options, IReadOnlyList<SuiteRecord> disk, IReadOnlyList<SuiteRecord>? fleet)
+    {
+        var records = fleet is null ? disk : SuiteRecords.Newest(disk, fleet);
+        return records.Where(r => options.Workers.TryGetValue(r.Worker, out var worker) && (fleet is not null || worker.Enabled)).ToList();
+    }
+
+    // The repository's browser suites of the fleet that no record names.
+    internal static IReadOnlyList<string> Unrecorded(HarnessOptions options, string repo, IReadOnlyList<SuiteRecord> records)
+    {
+        var recorded = records.Select(r => r.Worker).ToHashSet(StringComparer.Ordinal);
+        return PinSuites.Fleet(options, repo).Where(s => !recorded.Contains(s.Worker)).Select(s => s.Suite).ToList();
     }
 
     // Why this machine cannot run a worker's suite: an endpoint its When names as Reachable, itself or
