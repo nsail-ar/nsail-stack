@@ -769,13 +769,14 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     }
 
     // Dead voyages in a row since a hand last lifted a hold or the story was stalled, with `also` (a
-    // voyage ending now) after them, and whether it was stalled for dead voyages since the lift. The stall
+    // voyage ending now) after them, and whether it was stalled for dead voyages since anyone's last lift. The stall
     // is read from its label and its comment, not from the lift: the events a lift is read from lag the
     // clear that follows the stall. A stall said before its comment carried `DeadStalled` is known by its
     // notice, which is no voyage: at or after the label, only that notice does not say when its voyage started.
     async Task<(int Tries, bool Stamped)> DeadVoyages(int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
     {
-        var lift = await ctx.Board.LastLift(n, Labels.Lifts, ct);
+        var lift = await ctx.LastLift(n, ct);
+        var ended = await ctx.Board.LastLiftByAnyone(n, ct);
         var labeled = (await ctx.Board.LabeledAt(n, [Labels.Stalled], ct)).TryGetValue(Labels.Stalled, out var at) && (lift is null || at > lift) ? at : (DateTimeOffset?)null;
         var login = await ctx.Repo.Login(ct);
         var thread = (await ctx.Board.Comments(n, ct)).Where(c => lift is null || c.At > lift).OrderBy(c => c.At).ToList();
@@ -786,7 +787,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var said = voyages.Where(v => (since is null || v.At > since) && (labeled is null || v.From is not null)).ToList();
         if (also is { } now) said.Add((now.From, now.At));
         var pushes = await ctx.Repo.PushTimes(n, ct);
-        return (Count(said, pushes, since), stall is not null || notice);
+        return (Count(said, pushes, since), stall is { } s && (ended is null || s > ended) || notice && (ended is null || labeled > ended));
     }
 
     // A voyage is dead unless a branch of the story moved while it ran (`From`, when its comment says,

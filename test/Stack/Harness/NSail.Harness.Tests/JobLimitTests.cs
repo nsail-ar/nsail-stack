@@ -359,6 +359,48 @@ public sealed class JobLimitTests : IDisposable
         Assert.Contains(Labels.Stalled, _board.Cards[7].Labels);
     }
 
+    // The harness's own lift between two breaks is no fresh start, nor its words a word between them; a hand's is.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABreakBeforeALiftCountsOnlyWhenTheLiftIsTheHarnesss(bool own)
+    {
+        await End(new InvalidOperationException("boom"));
+        await _board.Lift(Story, Labels.Unwalkable, by: own ? "harness" : "ana", own: own);
+
+        await End(new InvalidOperationException("boom"));
+
+        Assert.Equal(2, Broke());
+        Assert.Equal(own, _board.Cards[Story].Labels.Contains(Labels.Stalled));
+    }
+
+    // A job that said it lifts the stall and broke before its ending did: the label is still on, so what it
+    // said is taken back and the next lift is a hand's.
+    [Fact]
+    public async Task ALiftAJobAnnouncedAndNeverMadeIsWithdrawnWhenItEnds()
+    {
+        await _board.AddLabels(Story, Labels.Stalled);
+
+        await Sail(new Announces(Dev(), _context, _board));
+
+        Assert.Contains(Labels.Stalled, _board.Cards[Story].Labels);
+        Assert.Contains(_board.Cards[Story].Comments, c => c.Body.Contains(Markers.LiftWithdrawn(Labels.Stalled)));
+        await _board.RemoveLabel(Story, Labels.Stalled);
+        Assert.NotNull(await _context.LastLift(Story));
+    }
+
+    sealed class Announces(WorkItem item, JobContext jobs, MemoryBoard board) : IJob
+    {
+        public WorkItem Item => item;
+
+        public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
+        {
+            await board.Comment(Story, $"Claim.\n\n{Markers.Lifting(Labels.Stalled)}");
+            jobs.Announced(item).Add(Labels.Stalled);
+            throw new InvalidOperationException("boom");
+        }
+    }
+
     // The break that puts `stalled` on says the stall is the machine's; one on a story already stalled does not.
     [Theory]
     [InlineData(false)]

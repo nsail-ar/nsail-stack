@@ -477,7 +477,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
 
     async Task<IReadOnlyList<SaidDoubt>> Doubts(int n, CancellationToken ct)
     {
-        var since = await ctx.Board.LastLift(n, Labels.Lifts, ct);
+        var since = await ctx.LastLift(n, ct);
         var login = await ctx.Repo.Login(ct);
         return [.. (await ctx.Board.Comments(n, ct))
             .Where(c => (since is null || c.At > since) && ctx.Markers.Says(c, WorkerTypes.QaDoubtMarker, login))
@@ -519,7 +519,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     // Whether an earlier walk already said the same on this story, since a hand last lifted a hold.
     async Task<bool> Before(int n, string marker, CancellationToken ct)
     {
-        var since = await ctx.Board.LastLift(n, Labels.Lifts, ct);
+        var since = await ctx.LastLift(n, ct);
         var login = await ctx.Repo.Login(ct);
         return (await ctx.Board.Comments(n, ct)).Any(c => (since is null || c.At > since) && ctx.Markers.Says(c, marker, login));
     }

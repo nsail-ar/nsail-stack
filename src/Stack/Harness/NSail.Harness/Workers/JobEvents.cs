@@ -41,13 +41,15 @@ public static class JobEvents
         return on.TryGetValue(evt, out var actions) && actions.Any(a => a.MoveTo is not null);
     }
 
-    public static async Task Apply(IBoard board, int story, ActionOptions a, string signature, string? report, CancellationToken ct)
+    // `announced` are the holds a comment of the job already said it lifts (JobContext.Lifting); one it did
+    // not is said here, before it comes off.
+    public static async Task Apply(IBoard board, int story, string evt, ActionOptions a, string signature, string? report, ICollection<string> announced, HarnessTexts texts, CancellationToken ct)
     {
         if (a.MoveTo is { } stage) await board.SetStage(story, stage, ct);
         if (a.AddLabel is { } add) await board.AddLabels(story, [.. ActionOptions.Names(add)]);
         if (a.RemoveLabel is { } remove)
         {
-            foreach (var l in ActionOptions.Names(remove)) await board.RemoveLabel(story, l);
+            foreach (var l in ActionOptions.Names(remove)) await Lifts.TakeOff(board, story, l, announced, evt, texts);
         }
         if (a.Comment is { } comment) await board.Comment(story, Said(comment, signature, report));
         if (a.Close is true) await board.Close(story, ct);

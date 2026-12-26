@@ -70,13 +70,19 @@ public sealed class HarnessTexts
     public string VerbRepeatBody { get; set; } = "The analyst of {story} asked the harness for `{verb}` ({cause}) on {first} UTC and again on {second} UTC. A cause that keeps taking the same verb is something the harness does not do by itself: make it, so no analyst has to ask.";
 
     public string AnalysisDiedTwice { get; set; } = "The analysis died twice in a row without a verdict — `stalled` and `ruling`: it is not taken again until a hand looks. The log is in the harness ({machine}).";
+    // What follows a refused verdict's own words, in the same comment: the first in a row, and the second.
+    public string AnalysisRefused { get; set; } = "It counts as an analysis without a verdict and is sent again. A second in a row goes to `stalled` and `ruling`.";
+    public string AnalysisRefusedTwice { get; set; } = "The second analysis in a row that ends without a verdict the harness takes — `stalled` and `ruling`: it is not taken again until a hand looks. The log is in the harness ({machine}).";
+    // A hold the harness lifts by its own rules, where no other comment of the job says it, and one it announced and did not lift.
+    public string Lifting { get; set; } = "The harness takes `{label}` off by its own rules ({why}): nothing it counts on this story starts over.";
+    public string LiftWithdrawn { get; set; } = "The harness did not take {labels} off after saying it would: it is still on.";
 
     public string AnalysisProviderEnded { get; set; } = "The analysis ended on the provider on {machine}: the agent's API {why}. It does not count toward `stalled` nor `ruling`; it is sent again on a later pass.";
 
     public string SplitInto { get; set; } = "Split into {parts}: the story is built through them from here on.";
     public string SplitHalfMade { get; set; } = "The split broke after filing {parts} ({error}) — `stalled` and `ruling`: a hand files what is missing, or closes what was filed and lifts both.";
     public string ElsewhereInto { get; set; } = "Built first in its other repositories: {parts}. The story waits `blocked` for them and is analyzed again against the tree that holds them.";
-    public string ElsewhereTwice { get; set; } = "This story's parts in other repositories have not all landed ({parts}): more would file them twice, so an analysis of it waits for them. Sent again.";
+    public string ElsewhereTwice { get; set; } = "This story's parts in other repositories have not all landed ({parts}): more would file them twice, so an analysis of it waits for them.";
     public string StallStill { get; set; } = "Nothing moved since the stall before this one ({stalled} UTC): no commit on its branch, no part or blocker landed. It is not sent to Ready again: `stalled` holds it until a hand lifts the label.";
 
     public string Unlinked { get; set; } = "A release walked this Merged story and found no merged PR of it to link: a PR links by a title that opens with `{key}#N:` or by a branch named {branches}. Until one does, no release moves it to Released; a hand can move it.";
@@ -160,11 +166,11 @@ public sealed class HarnessTexts
     public string MainRed { get; set; } = "`main`'s gate went {why} at `{sha}` — the commits in {range} are the suspects.\n\n**What went red:**\n```\n{failed}\n```{detail}\n\nThe gate's log: `{log}` on {machine}.";
     public string MainRedWithoutFix { get; set; } = "`{sha}` does not hold this story's merge `{merge}`: its red is no news about the fix, and the story stays in {stage}.";
     public string RedQuestion { get; set; } = "A release red waits for no hand: the crew rules its question by doctrine, and the work goes on.";
-    public string RedRulingRefused { get; set; } = "An analysis of a release red ends `ready` or `done`, never `ruling`: its questions are the analyst's to rule by doctrine. Sent again.";
+    public string RedRulingRefused { get; set; } = "An analysis of a release red ends `ready` or `done`, never `ruling`: its questions are the analyst's to rule by doctrine.";
 
     public string AndonStill { get; set; } = "The release andon ({product}) has nothing of the release to start and nothing of it running since {since} UTC: it waits for {waits}. The line runs behind it, and the release's work goes first the moment there is any.";
-    public string ClosedNotTelemetry { get; set; } = "Only a `telemetry` story is closed by its analysis: the watch files it again if the error recurs, and nothing else would. Sent again.";
-    public string DoneNamesNoFix { get; set; } = "An analysis of a release red that ends `done` with no PR of the story merged names the commits of the default branch that fix it (`fix.txt`, one sha per line): with none the release has nothing to carry. Sent again.";
+    public string ClosedNotTelemetry { get; set; } = "Only a `telemetry` story is closed by its analysis: the watch files it again if the error recurs, and nothing else would.";
+    public string DoneNamesNoFix { get; set; } = "An analysis of a release red that ends `done` with no PR of the story merged names the commits of the default branch that fix it (`fix.txt`, one sha per line): with none the release has nothing to carry.";
     public string ObviousMerged { get; set; } = "Merged with no read: PR #{pr} — {title}. Every failed test was stale, as the change that broke it says:\n\n{said}";
     public string ObviousRefused { get; set; } = "PR #{pr} is no obvious fix: an obvious one touches only test projects, and this one touches {files}. It is read as any other.";
     public string ObviousReviewTitle { get; set; } = "review: PR #{pr}, an obvious red fix merged with no read";
@@ -185,8 +191,8 @@ public sealed class HarnessTexts
     public string CapReverted { get; set; } = "The andon's two hours ran out with no fix merged: the harness reverted {shas} on `{branch}` and cuts on the failed tests' green.";
     public string CapUnfound { get; set; } = "The andon's two hours ran out with no fix merged, and the harness found no culprit to revert: {why}. A hand takes it.";
     public string CulpritAwaits { get; set; } = "{pr} of this red is open: the harness looks for no culprit and reverts nothing while its gate has not said red.";
-    public string TriageRefused { get; set; } = "The analysis's sort of this red's failed tests (`triage.txt`) cannot be acted on: {why}. Each failed test is named once, as `<test> obvious <the sentence of the change that states the new value>`, `<test> complex <the culprit's sha on the release branch, or on the default one when the red is fixed there>` or `<test> none`. Sent again.";
-    public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit. Sent again.";
+    public string TriageRefused { get; set; } = "The analysis's sort of this red's failed tests (`triage.txt`) cannot be acted on: {why}. Each failed test is named once, as `<test> obvious <the sentence of the change that states the new value>`, `<test> complex <the culprit's sha on the release branch, or on the default one when the red is fixed there>` or `<test> none`.";
+    public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit.";
 
     // A story the harness filed for a red suite or a red main: the release's work, which no hand rules.
     public bool IsRed(string title)
