@@ -286,7 +286,12 @@ the files it leaves.
     an earlier release branch reached main inside that branch's squashed merge-back, so no later tag holds its merge — and
     the closed version says it was walked. A Merged story it would take with no merged PR it can link (no `{key}#N:`
     title, no branch with a repository's `BranchPrefix`) and no named commits is said in the walk's log, and once on its
-    thread (`HarnessTexts.Unlinked`, `harness:unlinked`): what links a PR, and that a hand can move it. A tag never
+    thread (`HarnessTexts.Unlinked`, `harness:unlinked`): what links a PR, and that a hand can move it. An open PR
+    of the crew that names no story and is neither a pin's nor a merge-back is in the plan's notes with its age
+    and what would link it (`HarnessTexts.Links`), and told so once in its life by whichever harness of the fleet
+    gets there first (`HarnessTexts.UnlinkedPr`, `harness:unlinked-pr`, under a named lock); a Debug machine
+    only lists it. An open PR whose story stands in a column no gate or review takes, is closed or off the
+    board, or wears a hold a person owns, is a note too, unless another note already names the story. A tag never
     published is no release, so a cut that died never reads as the last one. A Release that names its `Image` cuts by itself
     where the machine's `Registry` (`Host`, `User`, `TokenFile`: a file holding the token that may push) is set and the file
     is there and not empty; anywhere else its `Workflow` is pressed as with no `Image`, and the job's log says why. The
@@ -759,7 +764,10 @@ the files it leaves.
   A check (a Release with a suite and no `Workflow`) lights it the same way under its own `Product`; it ships
   nothing, so its story is closed by its own first green run on a head that holds the fix's merge, and its
   run goes again when that fix merges. While its newest verdict is red or older than the day's firing, no cut
-  that `Needs` it is due.
+  that `Needs` it is due, and the plan's notes say so: red at which commit, or no verdict since the firing
+  (its time in the schedule's `TimeZone`). A red's cut green on its tests whose publication then fails says
+  the failed step on the red (`HarnessTexts.CutUnpublished`) and puts `hand` on it: no cut of that red is
+  planned until a hand lifts `hand`. The day's cut goes on by its schedule meanwhile.
   Its items carry the `andon` tier, above `bug`: a customer's bug still waits behind the release
   because the release is the line's one way back to a shipped day. `take-new` off still holds the
   start of a story the andon would take — it is the operator's switch. The status page shows the
@@ -1024,11 +1032,14 @@ GitHub and no Harness; the token never leaves the machine.
 The last pass (`Pass`, in the status, and in the report to Ops with its plan cut as above) carries the board it planned from
 (`Pass.Board`, a `BoardView`, from the pass's own read, never a second one): the repository, when it
 was read, the open stories in each stage of `Stages.Open` (a stage with none reads 0), and the held
-ones, an entry per hold — `ruling`, `stalled`, `unwalkable`, or `gate` when the PR's gate is red at its
+ones, an entry per hold — each hold a person owns (`Labels.Held`: `ruling`, `blocked`, `stalled`, `hand`,
+`unwalkable`, the list the standup's mail reads too), or `gate` when the PR's gate is red at its
 head. A held story whose lock a job holds, on this machine or another, reads first a `lock` entry
 (`HeldStory.Lock`: the machine, the job and its last renewal), then its holds, which wait for that
 job to end: a pass skips a locked story before any rule that lifts a hold. The status page's held
-lines name the lock the same way, ahead of the plan's notes. A pass whose read failed carries none,
+lines name the lock the same way, then one line per hold a person owns naming its stories (a story
+another line already names for that hold is not named again), ahead of the plan's notes; only `ruling`
+asks Ops for an answer. A pass whose read failed carries none,
 and neither does a status before the first pass.
 
 A running job (`RunningJob`, in the status, the jobs and the report to Ops) says what it is doing
