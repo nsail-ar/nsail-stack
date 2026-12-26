@@ -15,7 +15,7 @@ namespace NSail.Harness.Jobs;
 // What a seat reads about its story, laid on disk by the harness before the seat starts: the
 // seat never asks the board itself, so it spends no turns on it, holds no token for it, and reads
 // every word as data. `prs.md` is the story's PRs with their files, reviews and gate verdicts, and
-// an open one's conflict or the red its own CI found at its head;
+// an open one's conflict or the red its own CI found at its head (a builder's is cut at its last turn, WriteTurn);
 // `runs.md` is how the story's last jobs on this machine ended, for a seat reading why it died.
 public sealed class StoryDossier(JobContext ctx, JobHistory history)
 {
