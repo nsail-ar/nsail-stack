@@ -23,7 +23,8 @@ public static class ReleaseAndon
     public const string Tier = "andon";
 
     // How long an andon stands before the harness, with no fix merged on the release branch, reverts
-    // the culprit and cuts: one test of one story holds every story the cut carries.
+    // the culprit and cuts: one test of one story holds every story the cut carries. It waits past them
+    // for an open PR of the red's own that is not red (SnapshotReader.AwaitedOf).
     public static readonly TimeSpan Cap = TimeSpan.FromHours(2);
 
     // A story out of these has shipped (or is past it): its red no longer holds the line.
@@ -31,8 +32,10 @@ public static class ReleaseAndon
 
     // The products lit now, one per product a Release worker names (here or on another machine of
     // the fleet) that has an open red story that has not shipped. Lit: when each red story's newest red
-    // was reported (BoardSnapshot.RedsLit), which its two hours run from.
-    public static IReadOnlyList<Andon> Read(IReadOnlyList<Issue> issues, IReadOnlySet<int> shipped, IReadOnlyList<Worker> workers, PlannerOptions options, IReadOnlyDictionary<int, DateTimeOffset>? lit = null)
+    // was reported (BoardSnapshot.RedsLit), which its two hours run from. Awaited: the PR of its own each
+    // waits for past them (BoardSnapshot.RedsAwaited).
+    public static IReadOnlyList<Andon> Read(IReadOnlyList<Issue> issues, IReadOnlySet<int> shipped, IReadOnlyList<Worker> workers, PlannerOptions options, IReadOnlyDictionary<int, DateTimeOffset>? lit = null,
+        IReadOnlyDictionary<int, string>? awaited = null)
     {
         var andons = new List<Andon>();
         foreach (var product in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null && w.Options.Repository is null).Select(w => w.Options.Product!)
@@ -41,7 +44,7 @@ public static class ReleaseAndon
             var title = options.SuiteRedTitleOf(product);
             if (issues.Where(i => i.Title == title && !Shipped.Contains(i.Stage) && !shipped.Contains(i.Number)).OrderBy(i => i.Number).FirstOrDefault() is { } story)
             {
-                andons.Add(Of(product, story, lit is not null && lit.TryGetValue(story.Number, out var at) ? at : null));
+                andons.Add(Of(product, story, lit is not null && lit.TryGetValue(story.Number, out var at) ? at : null, awaited?.GetValueOrDefault(story.Number)));
             }
         }
         return andons;
@@ -70,10 +73,10 @@ public static class ReleaseAndon
 
     // The product's andon, its wait read off where its red story stands: a hold label first, then its
     // stage. Its cap counts down from its newest red (lit) while no fix is merged; unread, it says none.
-    internal static Andon Of(string product, Issue story, DateTimeOffset? lit = null)
+    internal static Andon Of(string product, Issue story, DateTimeOffset? lit = null, string? awaited = null)
     {
         var andon = new Andon(product, story.Number, story.CreatedAt, "", story.Title, Stage: story.Stage,
-            RevertsAt: lit is { } at && story.Stage != Stages.Merged ? at + Cap : null);
+            RevertsAt: lit is { } at && story.Stage != Stages.Merged ? at + Cap : null, AwaitsPr: story.Stage != Stages.Merged ? awaited : null);
         foreach (var hold in new[] { Labels.Ruling, Labels.Hand, Labels.Blocked, Labels.Stalled, Labels.Unwalkable })
         {
             if (story.Has(hold)) return andon with { Waits = $"a hand: #{story.Number} wears `{hold}`", Wait = Andon.Hand, Hold = hold };

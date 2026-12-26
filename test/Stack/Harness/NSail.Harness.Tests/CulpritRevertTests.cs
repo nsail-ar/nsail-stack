@@ -77,4 +77,53 @@ public sealed class CulpritRevertTests : IDisposable
         Assert.Equal(Stages.Ready, sent.Stage);
         Assert.Contains(sent.Comments, c => c.Body.Contains(Test, StringComparison.Ordinal) && c.Body.Contains("PR #101", StringComparison.Ordinal));
     }
+
+    // A commit this branch cannot revert, and why Open says so: what a halving's comment and an analysis's quote.
+    async Task<(string Sha, string Refused, string Dir)> Refused(bool merge)
+    {
+        Directory.CreateDirectory(_root);
+        await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(_root, "clone", "-q", Remote, seed);
+        await Shell.Git(seed, "checkout", "-q", "-b", Release);
+        await Commit(seed, "título.txt", "the app's name", "the start");
+        string culprit;
+        if (merge)
+        {
+            await Shell.Git(seed, "checkout", "-q", "-b", "side");
+            await Commit(seed, "side.txt", "side", "a side");
+            await Shell.Git(seed, "checkout", "-q", Release);
+            await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "--no-ff", "-m", "the side in", "side");
+            culprit = (await Shell.Git(seed, "rev-parse", "HEAD")).Trim();
+        }
+        else
+        {
+            culprit = await Commit(seed, "título.txt", "the router's title", "the router writes the tab's title");
+            await Commit(seed, "título.txt", "a later title", "a later change");
+        }
+        await Shell.Git(seed, "push", "-q", "origin", Release);
+        var dir = Path.Combine(_root, "work");
+        await Shell.Git(_root, "clone", "-q", "-b", Release, Remote, dir);
+        var options = new HarnessOptions { CommitName = "harness", CommitEmail = "harness@example.com" };
+
+        return (culprit, (await CulpritRevert.Revert(options, culprit, Release, dir))!, dir);
+    }
+
+    [Fact]
+    public async Task ACulpritThatConflictsIsSaidByItsCommitAndItsFiles()
+    {
+        var (sha, refused, dir) = await Refused(merge: false);
+
+        Assert.Equal($"`{sha[..8]}` does not revert cleanly on `{Release}`: it conflicts in `título.txt`", refused);
+        Assert.Equal("", (await Shell.Git(dir, "status", "--porcelain")).Trim());
+    }
+
+    [Fact]
+    public async Task ACulpritGitRefusesWithNoFileInConflictIsSaidByGitsFirstLine()
+    {
+        var (sha, refused, _) = await Refused(merge: true);
+
+        Assert.Equal($"`{sha[..8]}` does not revert cleanly on `{Release}`: error: commit {sha} is a merge but no -m option was given.", refused);
+        Assert.Equal("nothing to commit, working tree clean", CulpritRevert.Reason("HEAD detached at abc\nnothing to commit, working tree clean\n"));
+    }
 }

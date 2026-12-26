@@ -42,11 +42,12 @@ public static class WorkerPlanner
         var issues = Planner.ReleaseStaleLocks(board, options, chores, notes);
         // A failed cut holds nothing: the release's own work goes first below, and its fix is built on
         // the release branch (DevJob; a rehearsal's red on main), so the default branch never waits for it.
-        var andon = ReleaseAndon.Read(issues, board.ShippedFixes, workers, options, board.RedsLit);
+        var andon = ReleaseAndon.Read(issues, board.ShippedFixes, workers, options, board.RedsLit, board.RedsAwaited);
         var release = ReleaseAndon.Stories(issues, andon, options);
         foreach (var a in andon)
         {
             notes.Add($"release andon ({a.Product}): its work goes first until its cut ships — waits for {a.Waits}");
+            if (a is { AwaitsPr: { } own, RevertsAt: { } reverts } && reverts <= board.ReadAt) notes.Add($"#{a.Story}: past its two hours, waits for its own {own} — no culprit is looked for while it is open and not red");
         }
         var lookup = new StoryLookup(issues, board.Prs, board.MergedStories, board.AwaitingRelease);
         var flight = board.Flight;

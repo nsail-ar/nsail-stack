@@ -29,7 +29,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, backs));
         var releases = await home.Releases(ct);
         var lit = new Dictionary<int, DateTimeOffset>();
-        var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, lit: lit);
+        var awaited = new Dictionary<int, string>();
+        var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited);
         return new BoardSnapshot(issues, prs, flight, candidates, null, releases.FirstOrDefault()?.PublishedAt,
             await ReadLockAges(issues, flight, now, ct), now, home.Name)
         {
@@ -42,6 +43,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Unshipped = await ReadUnshipped(releases, ct),
             ShippedFixes = shipped,
             RedsLit = lit,
+            RedsAwaited = awaited,
         };
     }
 
@@ -128,14 +130,39 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return null;
     }
 
+    // The open PR of a red's own that its two hours wait for, among those read: any whose head no verdict
+    // stands red at (the gate's; its CI's where the harness gates nothing), a conflict with its base
+    // included. The revert the harness opened is none while its head is the one it pushed (Markers.Revert).
+    StoryPr? AwaitedOf(int red, IEnumerable<StoryPr> prs, IReadOnlyList<StoryComment> comments, string login)
+    {
+        return prs.FirstOrDefault(p => p.Story == red
+            && (options.Gate && repos.Gates(p.Repo) ? p.Gate : p.Ci) != CiState.Red
+            && !comments.Any(c => _markers.Says(c, Markers.Revert(p.Sha), login)));
+    }
+
+    // The same PR read now, for the job that halves or reverts, named as a person reads it; null with none.
+    internal async Task<string?> AwaitedNow(int red, CancellationToken ct = default)
+    {
+        var prs = new List<StoryPr>();
+        // main's head only tells a head that waits on it from an ungated one: neither is red.
+        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, "", ct, only: red));
+        return prs.Count > 0 && AwaitedOf(red, prs, await board.Comments(red, ct), await repos.Default.Login(ct)) is { } pr ? Named(pr) : null;
+    }
+
+    // `PR #n`, after its repository's short name when it is not the default one.
+    string Named(StoryPr pr)
+    {
+        return repos.IsDefault(pr.Repo) ? $"PR #{pr.Number}" : $"{pr.Repo.Split('/')[^1]} PR #{pr.Number}";
+    }
+
     bool Release(string workflow)
     {
         return options.Releases.Any(r => r.Workflow == workflow);
     }
 
     // A pin's PR (PinOptions.Branch) names no story: it goes to bumps, and a release branch's merge-back
-    // to backs, read only where the gate judges.
-    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null, List<MergeBackPr>? backs = null)
+    // to backs, read only where the gate judges. Only, when given, is the one story whose PRs are read.
+    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null, List<MergeBackPr>? backs = null, int? only = null)
     {
         var home = repo == repos.Default;
         var gated = options.Gate && repos.Gates(repo.Name);
@@ -171,6 +198,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                 }
                 continue;
             }
+            if (only is { } one && story != one) continue;
             // A red the CI decides (no gate judges this repository) that main's own newest CI shares is no round.
             var shared = false;
             if (pr.Ci == CiState.Red && !gated)
@@ -283,9 +311,11 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // is lit (ReleaseAndon.Read); a candidate only for one this machine cuts.
     // A red with no fix merged is a candidate too, the release job's own to act on: one wearing
     // `halving` (its culprit halved for), and one past the andon's two hours that the harness has not
-    // acted on yet (ReleaseJob.Capped). Lit, when given, takes when each open red's newest red was
-    // reported (ReleaseJob.LitAt): the andon's two hours run from it.
-    internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct, DateTimeOffset? at = null, Dictionary<int, DateTimeOffset>? lit = null)
+    // acted on yet (ReleaseJob.Capped) and that waits for no open PR of its own (AwaitedOf, among prs).
+    // Lit, when given, takes when each open red's newest red was reported (ReleaseJob.LitAt): the andon's
+    // two hours run from it. Awaited takes the PR each of those reds waits for.
+    internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct, DateTimeOffset? at = null, Dictionary<int, DateTimeOffset>? lit = null,
+        IReadOnlyList<StoryPr>? prs = null, Dictionary<int, string>? awaited = null)
     {
         var result = new List<ReleaseCandidate>();
         var shipped = new HashSet<int>();
@@ -331,6 +361,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var release = ofTitle.FirstOrDefault(r => r.Enabled && r.CarriesFixes);
             if (release?.ReleaseKey is not { } wf) continue;
             lit?.TryAdd(i.Number, since);
+            var own = AwaitedOf(i.Number, prs ?? [], comments, login);
+            if (own is not null) awaited?.TryAdd(i.Number, Named(own));
             if (flight.ReleaseWorkflows.Contains(wf) || result.Any(c => c.Workflow == wf)) continue;
             if (i.Has(Labels.Halving))
             {
@@ -338,7 +370,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                 continue;
             }
             // The two hours, and the cap's acting once, are the newest red's: a red after it starts them again.
-            if (now - since < ReleaseAndon.Cap || comments.Any(c => c.At >= since && _markers.Says(c, Markers.Capped, login))) continue;
+            if (own is not null || now - since < ReleaseAndon.Cap || comments.Any(c => c.At >= since && _markers.Says(c, Markers.Capped, login))) continue;
             result.Add(new ReleaseCandidate(i.Number, wf, null, Jobs.ReleaseJob.Capped));
         }
         return (result, shipped);

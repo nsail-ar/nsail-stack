@@ -60,6 +60,10 @@ public sealed record BoardSnapshot(
     // (SnapshotReader.ReadRedFixes).
     public IReadOnlyDictionary<int, DateTimeOffset> RedsLit { get; init; } = new Dictionary<int, DateTimeOffset>();
 
+    // Per open red-suite story, the open PR of its own its two hours wait for, as a person reads it
+    // (SnapshotReader.ReadRedFixes).
+    public IReadOnlyDictionary<int, string> RedsAwaited { get; init; } = new Dictionary<int, string>();
+
     // The open PRs of the default repository that move a pin (SnapshotReader.ReadPrs).
     public IReadOnlyList<PinBump> Bumps { get; init; } = [];
 

@@ -121,5 +121,6 @@ public sealed class HarnessReportContractTests
         var andon = JsonSerializer.Deserialize<Andon>(body, JsonSerializerOptions.Web)!;
 
         Assert.Equal(new Andon("Shop", 77, null, "the fix of #77: its PR, then its merge"), andon);
+        Assert.Null(andon.AwaitsPr);
     }
 }

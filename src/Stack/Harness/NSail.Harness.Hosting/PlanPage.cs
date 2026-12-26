@@ -27,14 +27,16 @@ static partial class PlanPage
         foreach (var a in lit)
         {
             var since = a.Since is { } at ? $" since {StatusPage.Local(at):yyyy-MM-dd HH:mm} ({StatusPage.Time((now - at).TotalSeconds)})" : "";
-            html.Append($"<div style=\"background:var(--badbg);color:var(--bad);border-radius:8px;padding:10px 14px;margin:10px 0\"><b>Release andon — {StatusPage.Esc(a.Product)}</b>{StatusPage.Esc(since)}<br>Only its fix and its cut start; everything else waits behind them.<br>Waits for: {StatusPage.Linked(o, a.Waits)}{Cap(a, now)}{still}</div>");
+            html.Append($"<div style=\"background:var(--badbg);color:var(--bad);border-radius:8px;padding:10px 14px;margin:10px 0\"><b>Release andon — {StatusPage.Esc(a.Product)}</b>{StatusPage.Esc(since)}<br>Only its fix and its cut start; everything else waits behind them.<br>Waits for: {StatusPage.Linked(o, a.Waits)}{Cap(o, a, now)}{still}</div>");
         }
     }
 
-    // The andon's countdown to its cap (ReleaseAndon.Cap): past it, the harness reverts the culprit and cuts.
-    internal static string Cap(Andon a, DateTimeOffset now)
+    // The andon's countdown to its cap (ReleaseAndon.Cap): past it, the harness reverts the culprit
+    // and cuts, unless the red waits for a PR of its own.
+    internal static string Cap(HarnessOptions o, Andon a, DateTimeOffset now)
     {
         if (a.RevertsAt is not { } at) return "";
+        if (at <= now && a.AwaitsPr is { } pr) return $"<br><b>Past its two hours since {StatusPage.Local(at):HH:mm}: it waits for {StatusPage.Linked(o, pr)}.</b>";
         return at > now
             ? $"<br>With no fix merged, the harness reverts the culprit and cuts in {StatusPage.Time((at - now).TotalSeconds)} ({StatusPage.Local(at):HH:mm})."
             : $"<br><b>Past its two hours since {StatusPage.Local(at):HH:mm}: the harness reverts the culprit and cuts.</b>";
