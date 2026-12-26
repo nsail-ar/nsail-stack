@@ -9,7 +9,7 @@ using NSail.Harness.Watching;
 namespace NSail.Harness.Tests;
 
 // How a dead job reads back to Analyst: its last words and the plain lines around its end.
-public class StoryDossierTests
+public partial class StoryDossierTests
 {
     [Fact]
     public void ATailKeepsTheAgentsLastWordsAndTheHarnesssOwnLines()

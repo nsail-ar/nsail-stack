@@ -218,13 +218,13 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
         }
 
         // Words that bind whenever they were said: a person's own (a trusted author's that neither a seat nor
-        // the harness signed or marked, an answer relayed from Ops among them), the analyst's, a builder's question.
+        // the harness signed, nor the harness marked: an answer relayed from Ops is one), the analyst's, a builder's question.
         public bool Holds(string author, string body)
         {
             if (!trusted.Contains(author)) return false;
             if (_analysts.Any(s => Signed(body, s))) return true;
             if (ctx.Markers.Says(author, body, Markers.Asked, login)) return true;
-            var harness = ctx.Markers.Wrote(author, login) && (Signed(body, ctx.Texts.Signature) || ctx.Markers.Strip(body) != body);
+            var harness = ctx.Markers.Wrote(author, login) && (Signed(body, ctx.Texts.Signature) || Marked.IsMatch(body));
             return !harness && !_seats.Any(s => Signed(body, s));
         }
 
@@ -234,6 +234,8 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
             if (head.Length == 0 || !ctx.Markers.Wrote(author, login)) return false;
             return ctx.Markers.ReviewAt([body], head) == "findings" || Markers.VerdictAt([body], head) == CiState.Red;
         }
+
+        static readonly Regex Marked = new(@"^<!--.*-->[ \t]*\r?$", RegexOptions.Multiline);
 
         // A signature on a line of its own or closing one, never in a quote.
         static bool Signed(string body, string signature)
