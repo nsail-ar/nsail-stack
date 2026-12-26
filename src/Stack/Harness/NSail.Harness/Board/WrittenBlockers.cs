@@ -56,31 +56,39 @@ public static partial class WrittenBlockers
         if (named.Count == 0) return [];
         var linked = (await board.BlockedBy(story, ct)).ToHashSet();
         var open = new List<int>();
-        var merged = new List<int>();
         foreach (var n in named)
         {
             try
             {
                 if (!linked.Contains(n)) await board.Block(story, n, ct);
-                var blocker = await board.Story(n, ct);
-                if (!blocker.Open) continue;
-                var stage = await board.StageOf(n, ct);
-                if (!Stages.Landed.Contains(stage)) open.Add(n);
-                else if (stage == Stages.Merged) merged.Add(n);
             }
             // A number that names no story (a PR, a typo) blocks nothing.
             catch (ProviderException)
             {
+                continue;
             }
-        }
-        if (repos is not null)
-        {
-            foreach (var n in merged)
-            {
-                if (await repos.AwaitsRelease(n, ct)) open.Add(n);
-            }
+            if (!await Landed(board, n, ct, repos)) open.Add(n);
         }
         if (open.Count > 0) await board.AddLabels(story, Labels.Blocked);
         return open;
+    }
+
+    // Whether a story another waits on has landed, as `blocked` is lifted: closed, or out of the stages that
+    // build — one merged in a pinned repository once a release of it holds the merge (`repos`). A number that
+    // names no story has nothing to land.
+    public static async Task<bool> Landed(IBoard board, int n, CancellationToken ct = default, RepositorySet? repos = null)
+    {
+        string stage;
+        try
+        {
+            if (!(await board.Story(n, ct)).Open) return true;
+            stage = await board.StageOf(n, ct);
+        }
+        catch (ProviderException)
+        {
+            return true;
+        }
+        if (!Stages.Landed.Contains(stage)) return false;
+        return stage != Stages.Merged || repos is null || !await repos.AwaitsRelease(n, ct);
     }
 }

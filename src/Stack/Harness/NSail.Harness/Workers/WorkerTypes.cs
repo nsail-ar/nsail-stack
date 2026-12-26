@@ -85,9 +85,11 @@ public static class WorkerTypes
         // Closed: a `telemetry` story whose error did not recur, closed as completed — the watch files it again.
         // Acted: a stalled story's verbs ran (Jobs.Verbs), which end the stall. Repeated: a cause took the same
         // verb a second time in a week, so the harness filed a story about itself and this one waits on it.
+        // Held: what moves it is a hand's (the analyst's `hand`, or a stall nothing moved since the one before):
+        // it waits `stalled` where it stands, which the job put on, until a hand lifts the label.
         ["Analyze"] = new("Analyze", WorkKind.Analyze, true, true,
             new FilterOptions { Status = Stages.Analyze, SubIssues = "0", Pr = "none", Labels = Holds },
-            [.. WorkerType.BaseEvents, "Ready", "Reverted", "Halve", "Ruling", "Unwalkable", "Done", "Closed", "Split", "Elsewhere", "Acted", "Repeated"],
+            [.. WorkerType.BaseEvents, "Ready", "Reverted", "Halve", "Ruling", "Unwalkable", "Done", "Closed", "Split", "Elsewhere", "Acted", "Repeated", "Held"],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 ["Ready"] = [MoveTo(Stages.Ready), Remove(Labels.Stalled)],
@@ -101,6 +103,7 @@ public static class WorkerTypes
                 ["Elsewhere"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
                 ["Acted"] = [Remove(Labels.Stalled)],
                 ["Repeated"] = [Add(Labels.Blocked), Remove(Labels.Stalled)],
+                ["Held"] = [],
             }, Minutes: 45),
         // Started: a builder took it. Opened, Pushed: to Review, where the gate decides what follows. Answered:
         // the builder answered its review's findings in words, with nothing to push: to Review, where the

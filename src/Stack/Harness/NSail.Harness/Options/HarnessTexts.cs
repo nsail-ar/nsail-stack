@@ -76,7 +76,8 @@ public sealed class HarnessTexts
     public string SplitInto { get; set; } = "Split into {parts}: the story is built through them from here on.";
     public string SplitHalfMade { get; set; } = "The split broke after filing {parts} ({error}) — `stalled` and `ruling`: a hand files what is missing, or closes what was filed and lifts both.";
     public string ElsewhereInto { get; set; } = "Built first in its other repositories: {parts}. The story waits `blocked` for them and is analyzed again against the tree that holds them.";
-    public string ElsewhereTwice { get; set; } = "This story already sent its parts to other repositories: an analysis of it ends `ready`, `ruling` or `done` against the tree that holds them. Sent again.";
+    public string ElsewhereTwice { get; set; } = "This story's parts in other repositories have not all landed ({parts}): more would file them twice, so an analysis of it waits for them. Sent again.";
+    public string StallStill { get; set; } = "Nothing moved since the stall before this one ({stalled} UTC): no commit on its branch, no part or blocker landed. It is not sent to Ready again: `stalled` holds it until a hand lifts the label.";
 
     public string Unlinked { get; set; } = "A release walked this Merged story and found no merged PR of it to link: a PR links by a title that opens with `{key}#N:` or by a branch named {branches}. Until one does, no release moves it to Released; a hand can move it.";
 
