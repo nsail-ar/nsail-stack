@@ -350,10 +350,13 @@ the files it leaves.
     and says nothing, and is planned the pass its tenant takes the build, with no clock. The plan's notes say it
     in one line per product — how many stories wait, the tenant, the build it runs (or why it says none), and the
     newest among the first release of the product that holds each of them, or that no release holds them yet (a
-    pinned merge waiting for its pin) — and past `LiveBuilds.Late` since the oldest of those releases was published,
+    pinned merge waiting for its pin) — and past `AwaitedBuild.Late` since the oldest of those releases was published,
     since when, which the status page shows among what waits for a person; the harness updates no tenant. A walker
     that found the tenant it was sent to behind (the thread's, not the board's) is not seated again on that story
-    until one of the builds changes. A walk a hand sends goes round the plan, so the job checks its tenants again
+    until one of the builds changes. A walk whose worker names a `Command` is not read for: its command says by its
+    verdict whether the story is live, and a `not-live` is tried again after `QaJob.DoubtRecheck`, as is a walk whose
+    job found behind a tenant the pass had read live, unless a later pass reads that tenant on a build that lacks
+    the story and holds the walk itself. A walk a hand sends goes round the plan, so the job checks its tenants again
     before a walker sits down. A walk attaches
     the walk's shots to the board (on GitHub, the attachments a pasted file becomes). A walk that could
     not be made for a reason outside the story (a doubt: the tenant is down, the tools failed) puts its

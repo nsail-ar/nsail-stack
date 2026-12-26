@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Net;
 using System.Text.RegularExpressions;
+using NSail.Harness.Lanes;
 
 namespace NSail.Harness.Tests;
 
@@ -29,6 +31,87 @@ public sealed partial class PassBudgetTests
 
         Assert.Null(second.Error);
         Assert.Empty(hub.Billed(warm));
+    }
+
+    // K7: stories wait for a build their tenant does not run, and its sign-in is a variable of the code host.
+    [Fact]
+    public async Task APassWithStoriesWaitingForABuildBillsNoRestCall()
+    {
+        var root = Directory.CreateTempSubdirectory("pass-budget").FullName;
+        try
+        {
+            await Shell.Git(root, "init", "-q", "-b", "main");
+            await Commit("first");
+            await Shell.Git(root, "tag", "shop/v1.0.0");
+            await Commit("story");
+            await Shell.Git(root, "tag", "shop/v1.1.0");
+            var merge = await Shell.GitOut(root, "rev-parse", "HEAD");
+            var hub = new FakeGitHub { Prs = Prs, Locked = Locked, Shipped = { [30] = merge, [31] = merge } };
+            var tenant = new Behind();
+            using var harness = new FakeGitHub.Harness(hub, new HarnessOptions
+            {
+                Machine = "box", Mode = HarnessMode.Live, WorkRoot = Path.Combine(root, "work"),
+                Repositories = [new RepositoryOptions { Name = FakeGitHub.Repo }],
+                Variables = { ["QA_USER"] = "${vars:QA_USER}" },
+                Seats = { ["qa"] = new AgentOptions { Signature = "— QA", Model = "m", Prompt = "walk" } },
+                Workers = { ["test"] = new WorkerOptions { Type = "Test", Seat = "qa" } },
+                Products =
+                {
+                    ["shop"] = new ProductOptions
+                    {
+                        Name = "Shop", Default = true, Tenant = "https://shop.test", UserVariable = "QA_USER",
+                        Live = new LiveOptions
+                        {
+                            Tag = "shop/v", Header = "X-App-Version", Url = "https://shop.test/",
+                            SignIn = new LiveSignInOptions { Url = "https://shop.test/sign-in", Body = "{\"user\":\"{user}\"}" },
+                        },
+                    },
+                },
+            }, remote: root, tenants: tenant);
+            var first = await harness.Start();
+            Assert.Null(first.Error);
+            Assert.Contains(hub.Billed(), c => c.EndsWith("actions/variables/QA_USER", StringComparison.Ordinal));
+            var warm = hub.Count;
+
+            harness.Loop.Wake();
+            var second = await harness.NextPass(first);
+
+            Assert.Null(second.Error);
+            Assert.Contains("Shop: 2 stories wait, `shop.test` runs `shop/v1.0.0`, they need `shop/v1.1.0`", second.Plan!.Notes);
+            Assert.Empty(second.Started);
+            Assert.Equal(2, tenant.Reads);
+            Assert.Empty(hub.Billed(warm));
+        }
+        finally
+        {
+            foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(root, true);
+        }
+
+        Task Commit(string message)
+        {
+            return Shell.Git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", message);
+        }
+    }
+
+    // A tenant on the build before the stories', which it tells to the user the variable names.
+    sealed class Behind : HttpMessageHandler
+    {
+        public int Reads { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK);
+            if (request.Method == HttpMethod.Post)
+            {
+                Assert.Contains("QA_USER", await request.Content!.ReadAsStringAsync(ct));
+                response.Headers.Add("Set-Cookie", "session=abc; path=/");
+                return response;
+            }
+            Reads++;
+            response.Headers.Add("X-App-Version", "1.0.0");
+            return response;
+        }
     }
 
     [Fact]

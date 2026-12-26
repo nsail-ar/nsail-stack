@@ -81,7 +81,7 @@ public sealed class LiveBuildsTests : IDisposable
 
     // main: `first` (shop/v1.0.0, clinic/v1.0.0), story 1's merge (shop/v1.1.0, clinic/v1.1.0), story 2's
     // merge (shop/v1.2.0). A release branch off shop/v1.0.0 carries story 2's merge as a pick, cut shop/v1.0.1.
-    async Task<LiveBuilds> Live(ProductOptions? shop = null, bool clinic = false)
+    async Task<LiveBuilds> Live(ProductOptions? shop = null, bool clinic = false, Action<HarnessOptions>? configure = null)
     {
         Directory.CreateDirectory(_root);
         await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
@@ -111,6 +111,7 @@ public sealed class LiveBuildsTests : IDisposable
             Products = { ["shop"] = shop ?? Shop() },
         };
         if (clinic) options.Products["clinic"] = Clinic;
+        configure?.Invoke(options);
         _repo = new DevJobRunTests.FileRepository(Remote) { Landed = new Merge(_first, DateTimeOffset.UtcNow.AddHours(-3)) };
         _repo.Merges[2] = new Merge(_second, DateTimeOffset.UtcNow.AddHours(-2));
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "QA", "qa@example.com");
@@ -136,7 +137,7 @@ public sealed class LiveBuildsTests : IDisposable
 
     static Task<LiveBuilds.Read> Pass(LiveBuilds live, IReadOnlyList<Issue> stories, IReadOnlyList<Release>? releases = null, DateTimeOffset? now = null)
     {
-        return live.Of(stories, "test", releases ?? [], null, now ?? DateTimeOffset.UtcNow, CancellationToken.None);
+        return live.Of([.. stories.Select(s => (s, "test"))], releases ?? [], null, now ?? DateTimeOffset.UtcNow, CancellationToken.None);
     }
 
     // AC1, AC2, AC3: three stories, one sign-in and one read; the tenant behind holds them all and the line says it.
@@ -274,6 +275,65 @@ public sealed class LiveBuildsTests : IDisposable
         Assert.Empty((await Pass(live, [Story(1, "area:shop")])).Held);
     }
 
+    // A tenant late for a day is read every pass, and git's history only when a product's tags changed.
+    [Fact]
+    public async Task APassAsksGitsHistoryAgainOnlyOnceATagIsCut()
+    {
+        var live = await Live();
+        _tenants.Serve["shop.test"] = "1.0.0";
+        var stories = new[] { Story(1, "area:shop"), Story(2, "area:shop") };
+        var first = await Pass(live, stories);
+        Assert.Equal(4, live.HistoryReads);
+
+        var second = await Pass(live, stories);
+        Assert.Equal(4, live.HistoryReads);
+        Assert.Equal(first.Notes, second.Notes);
+
+        // A release branch's cut carries story 1 as a pick: a lower version than the one that held it first.
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "-c", "user.name=r", "-c", "user.email=r@example.com", "cherry-pick", "-x", _first);
+        await Shell.Git(seed, "tag", "shop/v1.0.2");
+        await Shell.Git(seed, "push", "-q", "origin", "release/shop/1", "--tags");
+        var third = await Pass(live, stories);
+
+        Assert.Equal(8, live.HistoryReads);
+        Assert.Equal("Shop: 2 stories wait, `shop.test` runs `shop/v1.0.0`, they need `shop/v1.0.2`", Assert.Single(third.Notes));
+    }
+
+    // Two Test workers, each with its own product's sign-in: a tenant is asked with the one that walks it.
+    [Fact]
+    public async Task ATenantIsAskedWithTheSignInOfTheWorkerThatWalksIt()
+    {
+        var live = await Live(clinic: true, configure: o =>
+        {
+            o.Variables.Clear();
+            o.Workers["test"].Variables["QA_USER"] = "nobody";
+            o.Workers["shops"] = new WorkerOptions { Type = "Test", Seat = "qa", Variables = { ["QA_USER"] = "ana", ["QA_PASSWORD_SHOP"] = "p\"w" } };
+        });
+        _tenants.Serve["shop.test"] = "1.1.0";
+        _tenants.Serve["clinic.test"] = "1.1.0";
+
+        var read = await live.Of([(Story(1, "area:clinic"), "test"), (Story(4, "area:shop"), "shops")], [], null, DateTimeOffset.UtcNow, CancellationToken.None);
+
+        Assert.Empty(read.Held);
+    }
+
+    // Said: a build a tenant answered holds the story; a tenant's silence holds it too, and says nothing of it.
+    [Fact]
+    public async Task ATenantsSilenceHoldsAStoryWithoutSayingItsBuildLacksIt()
+    {
+        var live = await Live();
+        Assert.Equal((1, 0), Counts(await Pass(live, [Story(1, "area:shop")])));
+
+        _tenants.Serve["shop.test"] = "1.0.0";
+        Assert.Equal((1, 1), Counts(await Pass(live, [Story(1, "area:shop")])));
+
+        static (int Held, int Said) Counts(LiveBuilds.Read read)
+        {
+            return (read.Held.Count, read.Said.Count);
+        }
+    }
+
     // K5: the first release that holds a story counts a release branch's cut carrying it as a pick.
     [Fact]
     public async Task TheFirstReleaseHoldingAStoryCountsACherryPickOfItsMerge()
@@ -305,7 +365,7 @@ public sealed class LiveBuildsTests : IDisposable
             return new(WorkKind.Qa, n, null, "rest", "released", Worker: worker);
         }
 
-        var plan = new Plan([Walk(1, "test"), Walk(2, "test"), Walk(3, "script"), new WorkItem(WorkKind.Analyze, 1, null, "rest", "rest")], [], ["a note"]);
+        var plan = new Plan([Walk(1, "test"), Walk(2, "test"), Walk(3, "script"), Walk(1, "script"), new WorkItem(WorkKind.Analyze, 1, null, "rest", "rest")], [], ["a note"]);
         Issue[] issues =
         [
             new(1, "t", new HashSet<string>(), Stages.Released, 0, [], -1, true, 0, 0),
@@ -313,14 +373,13 @@ public sealed class LiveBuildsTests : IDisposable
             new(3, "t", new HashSet<string>(), Stages.Released, 0, [], -1, true, 0, 0),
         ];
 
-        var (stories, worker) = HarnessLoop.Walks(plan, issues, options);
-        Assert.Equal([1], stories.Select(s => s.Number));
-        Assert.Equal("test", worker);
+        var walks = HarnessLoop.Walks(plan, issues, options);
+        Assert.Equal([(1, "test")], walks.Select(w => (w.Story.Number, w.Worker)));
 
         var awaited = new AwaitedBuild("Shop", "shop.test", "shop/v1.0.0", null, "shop/v1.1.0", null, 1, 0);
-        var held = HarnessLoop.Held(plan, new LiveBuilds.Read(new HashSet<int> { 1 }, ["Shop: 1 story waits"], [awaited]));
+        var held = HarnessLoop.Held(plan, walks, new LiveBuilds.Read(new HashSet<int> { 1 }, new HashSet<int> { 1 }, ["Shop: 1 story waits"], [awaited]));
 
-        Assert.Equal([(WorkKind.Qa, 2), (WorkKind.Qa, 3), (WorkKind.Analyze, 1)], held.Items.Select(i => (i.Kind, i.Story!.Value)));
+        Assert.Equal([(WorkKind.Qa, 2), (WorkKind.Qa, 3), (WorkKind.Qa, 1), (WorkKind.Analyze, 1)], held.Items.Select(i => (i.Kind, i.Story!.Value)));
         Assert.Equal(["a note", "Shop: 1 story waits"], held.Notes);
         Assert.Same(awaited, Assert.Single(held.AwaitedBuilds));
     }

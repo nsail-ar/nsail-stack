@@ -78,7 +78,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         }
         // The check above reads the product the board names; a walker goes where the story's thread sends it, and
         // one that found that tenant behind said so of these builds. Until one of them changes the answer is the same.
-        var builds = string.Join(' ', live.Select(l => l.Tag ?? "-"));
+        var builds = LiveBuilds.Builds(ctx.Options, p => live.First(l => l.Product == p).Tag);
         if (StoodNotLive(history.Jobs(), n, builds))
         {
             await w.WriteLineAsync($"{ctx.Names.Ref(n)} — a walker found it not live on these builds ({builds}) and none has changed, not walked");
@@ -280,12 +280,17 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     // What follows a walker's own NotLive in its job's outcome: the builds it was said of.
     const string At = " at ";
 
-    // Whether the last walk of the story a walker made here ended NotLive of exactly these builds.
+    // Whether the last walk of the story a walker made here ended NotLive of these builds; a tenant that says
+    // none now has not changed the one it said then.
     internal static bool StoodNotLive(IEnumerable<JobRecord> jobs, int story, string builds)
     {
         var last = jobs.Where(j => j.Story == story && j is { Seated: true, Ended: not null, Outcome: not null } && j.Outcome.StartsWith(Walked, StringComparison.Ordinal))
             .MaxBy(j => j.Ended);
-        return last?.Outcome == $"{Walked}NotLive{At}{builds}";
+        const string notLive = $"{Walked}NotLive{At}";
+        if (last?.Outcome is not { } outcome || !outcome.StartsWith(notLive, StringComparison.Ordinal)) return false;
+        var then = outcome[notLive.Length..].Split(' ');
+        var now = builds.Split(' ');
+        return then.Length == now.Length && then.Zip(now).All(b => b.First == b.Second || b.Second == LiveBuilds.Unsaid);
     }
 
     // The event a walk's outcome names: its first word.
@@ -297,29 +302,34 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     }
 
     // What this machine's own record says of its walks, for a harness that just started: the stories
-    // it walked and when, and the ones a doubt left to be tried again and until when. Without it a
-    // restart forgets both clocks and walks everything again at once. A NotLive sets no clock: the plan
-    // reads the tenants every pass (LiveBuilds).
-    internal static (Dictionary<int, DateTimeOffset> Walked, Dictionary<int, DateTimeOffset> Again) Remembered(IEnumerable<JobRecord> jobs)
+    // it walked and when, and the ones a doubt or a NotLive left to be tried again and until when. Without
+    // it a restart forgets the clocks and walks everything again at once.
+    internal static (Dictionary<int, DateTimeOffset> Walked, Dictionary<int, DateTimeOffset> Again, Dictionary<int, DateTimeOffset> NotLive) Remembered(IEnumerable<JobRecord> jobs)
     {
         var walked = new Dictionary<int, DateTimeOffset>();
         var again = new Dictionary<int, DateTimeOffset>();
+        var notLive = new Dictionary<int, DateTimeOffset>();
         foreach (var job in jobs.Where(j => j is { Story: not null, Ended: not null, Outcome: not null } && j.Outcome.StartsWith(Walked, StringComparison.Ordinal)).OrderBy(j => j.Ended))
         {
             var n = job.Story!.Value;
             var outcome = new JobOutcome(job.Outcome!, Event: EventOf(job.Outcome!));
             walked.Remove(n);
             again.Remove(n);
+            notLive.Remove(n);
             if (WaitsForTheCut(outcome))
             {
                 walked[n] = job.Ended!.Value;
             }
-            else if (outcome.Event != "NotLive")
+            else if (outcome.Event == "NotLive")
+            {
+                notLive[n] = job.Ended!.Value + DoubtRecheck;
+            }
+            else
             {
                 again[n] = HeldIn(job.Outcome!) ?? job.Ended!.Value + DoubtRecheck;
             }
         }
-        return (walked, again);
+        return (walked, again, notLive);
     }
 
     // Whether a walk keeps its story until the next cut: every verdict but NotLive and Doubt does.

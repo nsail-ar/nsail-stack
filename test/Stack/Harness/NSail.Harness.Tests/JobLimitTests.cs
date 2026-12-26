@@ -1120,19 +1120,41 @@ public sealed class JobLimitTests : IDisposable
         Assert.False(_loop.WalksLater(walk));
     }
 
-    // A tenant behind sets no clock: each pass reads it (LiveBuilds), and the walk is planned the pass it runs the build.
+    // A walk that started and ended NotLive (a worker's own command, which no pass reads for; a tenant the pass
+    // read live and the job behind) is not started again on the next pass. A pass that reads the tenant on a
+    // build that lacks the story holds the walk itself: the clock goes, and the walk is planned the pass the tenant takes the build.
     [Fact]
-    public async Task ANotLiveWalkSetsNoClock()
+    public async Task ANotLiveWalkWaitsUntilAPassHoldsItOnWhatItsTenantSaid()
     {
         _board.Add(7, stage: Stages.Released);
-        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest", Worker: "test");
+        var plan = new Plan([walk], [], []);
+        (Issue, string)[] walks = [(Card(7, Stages.Released), "test")];
 
         await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
-        Assert.False(_loop.WalksLater(walk));
-        Assert.False(_loop.BackedOff(walk));
+        Assert.True(_loop.WalksLater(walk));
 
-        await Sail(new Answers(walk, new JobOutcome("walked: NotLive at shop/v1.0.0", Event: "NotLive", Report: "The tenant runs an older build.")));
+        Assert.Equal([walk], _loop.HoldWalks(plan, walks, LiveBuilds.Read.None).Items);
+        Assert.True(_loop.WalksLater(walk));
+
+        Assert.Empty(_loop.HoldWalks(plan, walks, new LiveBuilds.Read(new HashSet<int> { 7 }, new HashSet<int>(), [], [])).Items);
+        Assert.True(_loop.WalksLater(walk));
+
+        Assert.Empty(_loop.HoldWalks(plan, walks, new LiveBuilds.Read(new HashSet<int> { 7 }, new HashSet<int> { 7 }, [], [])).Items);
         Assert.False(_loop.WalksLater(walk));
+    }
+
+    // K2: a doubt's hold is the doubt's, whatever a pass reads of the tenant.
+    [Fact]
+    public async Task ADoubtsHoldOutlastsAPassThatReadsItsTenantBehind()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest", Worker: "test");
+
+        await Sail(new Answers(walk, new JobOutcome("walked: Doubt", Event: "Doubt", Report: "The tenant did not answer.")));
+        _loop.HoldWalks(new Plan([walk], [], []), [(Card(7, Stages.Released), "test")], new LiveBuilds.Read(new HashSet<int> { 7 }, new HashSet<int> { 7 }, [], []));
+
+        Assert.True(_loop.WalksLater(walk));
     }
 
     sealed class Answers(WorkItem item, JobOutcome outcome) : IJob

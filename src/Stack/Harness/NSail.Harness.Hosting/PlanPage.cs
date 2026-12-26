@@ -3,7 +3,6 @@
 
 using System.Text;
 using System.Text.RegularExpressions;
-using NSail.Harness.Jobs;
 using NSail.Harness.Planning;
 
 namespace NSail.Harness.Hosting;
@@ -59,7 +58,7 @@ static partial class PlanPage
     // A younger one is a line of the plan's notes.
     internal static void AwaitedBuilds(StringBuilder html, IReadOnlyList<AwaitedBuild> awaited, DateTimeOffset now)
     {
-        foreach (var b in awaited.Where(b => b.Since is { } at && now - at > LiveBuilds.Late))
+        foreach (var b in awaited.Where(b => b.IsLate(now)))
         {
             var since = $" since {StatusPage.Local(b.Since!.Value):yyyy-MM-dd HH:mm} ({StatusPage.Time((now - b.Since.Value).TotalSeconds)})";
             var runs = b.Runs is { } tag ? $"runs {tag}" : $"says no build ({b.Why})";
