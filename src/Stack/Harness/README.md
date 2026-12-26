@@ -372,11 +372,13 @@ the files it leaves.
     wait that outlived its horizon is a wall. A doubt holds its story on every harness that shares the
     board, one that never walked it or restarted since included: the newest doubt since a hand lifted
     a hold is read off the story's comments before a walk (its hold, or `QaJob.DoubtRecheck` from when
-    it was said). Both clocks — walked, wait for the next cut; left to be tried again, and until when —
-    are read back from the machine's own job record when the harness starts (`QaJob.Remembered`), so a
-    restart walks nothing twice. They hold the walk alone, never the story's other work, and the
-    second goes once the board shows the story out of the walks: another column, or a hold that is no
-    job's lock (a hand's, lifted to have it walked). What a pass plans says nothing of it.
+    it was said). A walk leaves one of three clocks: walked, wait for the next cut; in doubt, tried again
+    and when; not live, tried again and when. All three are read back from the machine's own job record
+    when the harness starts (`QaJob.Remembered`), so a restart walks nothing twice, and they hold the walk
+    alone, never the story's other work. The doubt's and the not-live's go once the board shows the story
+    out of the walks: another column, or a hold that is no job's lock (a hand's, lifted to have it
+    walked). A story missing from a pass's plan lifts neither; the not-live's goes too once a pass holds
+    every walk planned of the story on a build its tenant said, as above.
     A story wearing `no-walk` (the analyst's word that nothing of it shows on a screen; a hand takes
     it off to have it walked) closes as `n/a` with no walker and no browser: its gate and tests are its proof.
     The walker writes `VERDICT: ok|n/a|bug|unwalkable|not-live|doubt` and its report: the verdict is

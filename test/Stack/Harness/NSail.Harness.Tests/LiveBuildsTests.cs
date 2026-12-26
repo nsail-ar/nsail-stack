@@ -158,6 +158,24 @@ public sealed class LiveBuildsTests : IDisposable
         Assert.Equal(("Shop", "shop/v1.0.0", "shop/v1.1.0", 3), (awaited.Product, awaited.Runs, awaited.Needs, awaited.Stories));
     }
 
+    // A work root that refuses the mirror's config holds the walks and says so: the pass goes on.
+    [Fact]
+    public async Task AMirrorThatCannotBeWrittenHoldsTheWalksAndSaysWhy()
+    {
+        var live = await Live();
+        var story = Story(1, "area:shop");
+        _tenants.Serve["shop.test"] = "1.1.0";
+        Assert.Empty((await Pass(live, [story])).Held);
+        var config = Directory.EnumerateFiles(Path.Combine(_root, "ws"), "config", SearchOption.AllDirectories).Single(f => File.ReadAllText(f).Contains("[credential]", StringComparison.Ordinal));
+        Directory.CreateDirectory(config + ".harness");
+
+        var read = await Pass(live, [story]);
+
+        Assert.Equal([1], read.Held);
+        Assert.Empty(read.Said);
+        Assert.StartsWith("1 walk(s) wait: the mirror's tags could not be read (", Assert.Single(read.Notes), StringComparison.Ordinal);
+    }
+
     // AC6: the tenant takes the build between two passes; the second plans the walk, with no clock.
     [Fact]
     public async Task ATenantThatTakesTheBuildHasItsWalkPlannedOnTheNextPass()

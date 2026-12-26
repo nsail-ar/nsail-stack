@@ -55,7 +55,7 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
             dir = await ctx.Workspace.Tags();
             await Remember(dir, products);
         }
-        catch (Exception e) when (e is SharedStepException or WorkspaceFault or InvalidOperationException or IOException)
+        catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             return new Read(stories.Select(s => s.Number).ToHashSet(), new HashSet<int>(), [$"{stories.Count} walk(s) wait: the mirror's tags could not be read ({e.Message})"], []);
         }
@@ -72,7 +72,7 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         var waiting = products.ToDictionary(p => p, _ => new List<string?>());
         foreach (var story in stories)
         {
-            if (QaJob.ProductOf(story.Labels, ctx.Options.Products) is not { } product) continue;
+            if (QaJob.ProductOf(story.Labels, ctx.Options.Products) is null) continue;
             var merge = await MergeOf(story, lastCut, ct);
             var answers = new List<(ProductOptions Product, string Answer)>();
             foreach (var r in runs.Where(r => Names(story, r.Product)))

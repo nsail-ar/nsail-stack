@@ -1144,6 +1144,37 @@ public sealed class JobLimitTests : IDisposable
         Assert.False(_loop.WalksLater(walk));
     }
 
+    // A pass reads for the seated walk alone: the story's scripted one stays planned, and waits its hour.
+    [Fact]
+    public async Task ANotLiveScriptsClockOutlastsAPassThatHoldsOnlyTheStorysSeatedWalk()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var seated = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest", Worker: "test");
+        var script = seated with { Worker = "script" };
+
+        await Sail(new Answers(script, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
+        var held = _loop.HoldWalks(new Plan([seated, script], [], []), [(Card(7, Stages.Released), "test")], new LiveBuilds.Read(new HashSet<int> { 7 }, new HashSet<int> { 7 }, [], []));
+
+        Assert.Equal([script], held.Items);
+        Assert.True(_loop.WalksLater(script));
+    }
+
+    [Theory]
+    [InlineData(Stages.Released, null, true)]
+    [InlineData(Stages.Qa, Labels.Walking, true)]
+    [InlineData(Stages.Ready, null, false)]
+    [InlineData(Stages.Released, Labels.Unwalkable, false)]
+    public async Task ANotLiveWalksClockGoesOnlyWhenTheBoardShowsItsStoryOutOfTheWalks(string stage, string? hold, bool waits)
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+
+        await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
+        _loop.Unwalked([hold is null ? Card(7, stage) : Card(7, stage, hold)]);
+
+        Assert.Equal(waits, _loop.WalksLater(walk));
+    }
+
     // K2: a doubt's hold is the doubt's, whatever a pass reads of the tenant.
     [Fact]
     public async Task ADoubtsHoldOutlastsAPassThatReadsItsTenantBehind()

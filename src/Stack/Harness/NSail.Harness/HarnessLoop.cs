@@ -83,9 +83,10 @@ public sealed class HarnessLoop(
     // again after QaJob.DoubtRecheck instead, or at the hold its doubt names (JobOutcome.HeldUntil, which a
     // doubt on the board sets on every harness). A walk that started and ended NotLive waits that long too,
     // unless a pass reads the tenants on builds that hold it back (LiveBuilds): the plan holds it from then on,
-    // and plans it the pass they run it. All start from what this machine's record says (QaJob.Remembered), so a restart walks nothing twice. The last two
-    // hold only the walk, not the story's other work, and go once the board shows the story out of the
-    // walks (a hand moved it, or put a hold on it, which it lifts to have it walked): the board's doubts are the hold every harness reads.
+    // and plans it the pass they run it. All start from what this machine's record says (QaJob.Remembered),
+    // so a restart walks nothing twice. The last two hold only the walk, not the story's other work, and go
+    // once the board shows the story out of the walks (a hand moved it, or put a hold on it, which it lifts
+    // to have it walked): the board's doubts are the hold every harness reads.
     readonly ConcurrentDictionary<int, DateTimeOffset> _walked = new(QaJob.Remembered(history.Jobs()).Walked);
     readonly ConcurrentDictionary<int, DateTimeOffset> _walkAgain = new(QaJob.Remembered(history.Jobs()).Again);
     readonly ConcurrentDictionary<int, DateTimeOffset> _notLive = new(QaJob.Remembered(history.Jobs()).NotLive);
@@ -1119,10 +1120,13 @@ public sealed class HarnessLoop(
     }
 
     // The plan holds these walks now, on what their tenants said: a NotLive's clock would only outlast it.
+    // A story with a walk still planned (a worker's own command, never read for) keeps its clock.
     internal Plan HoldWalks(Plan plan, IReadOnlyList<(Board.Issue Story, string Worker)> walks, LiveBuilds.Read read)
     {
-        foreach (var n in read.Said) _notLive.TryRemove(n, out _);
-        return Held(plan, walks, read);
+        var held = Held(plan, walks, read);
+        var planned = held.Items.Where(i => i.Kind == WorkKind.Qa).Select(i => i.Story).ToHashSet();
+        foreach (var n in read.Said.Where(n => !planned.Contains(n))) _notLive.TryRemove(n, out _);
+        return held;
     }
 
     // The plan's walks whose tenants the pass reads, each with its worker. A worker's own command says by its
