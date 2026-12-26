@@ -140,6 +140,9 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     public const string Unlinked = "<!-- harness:unlinked -->";
     public const string Broke = "<!-- harness:broke -->";
 
+    // Beside it on the break that put `stalled` on the story: that stall is the machine's, not the story's.
+    public const string BrokeStalled = "<!-- harness:broke-stalled -->";
+
     // On the comment that says a lit andon stands still with nothing of the release to start.
     public const string AndonStill = "<!-- harness:andon-still -->";
 

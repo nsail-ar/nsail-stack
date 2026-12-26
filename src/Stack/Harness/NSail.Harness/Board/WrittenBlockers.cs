@@ -58,24 +58,19 @@ public static partial class WrittenBlockers
         var open = new List<int>();
         foreach (var n in named)
         {
+            string? stage;
             try
             {
                 if (!linked.Contains(n)) await board.Block(story, n, ct);
+                stage = await OpenStage(board, n, ct);
             }
-            // A number that names no story (a PR, a typo) blocks nothing.
+            // A number that names no story (a PR, a typo) blocks nothing, nor does one the provider failed to read.
             catch (ProviderException)
             {
                 continue;
             }
-            try
-            {
-                if (!await Landed(board, n, ct, repos)) open.Add(n);
-            }
-            // A blocker the provider failed to read does not hold the story.
-            catch (ProviderException)
-            {
-                continue;
-            }
+            // Outside the catch: a release the provider failed to read is not one that holds the merge.
+            if (!await LandedAt(stage, n, repos, ct)) open.Add(n);
         }
         if (open.Count > 0) await board.AddLabels(story, Labels.Blocked);
         return open;
@@ -87,16 +82,27 @@ public static partial class WrittenBlockers
     // (a limit, a 5xx, a lost call: HarnessLoop.ProviderWait) says nothing of the story and throws.
     public static async Task<bool> Landed(IBoard board, int n, CancellationToken ct = default, RepositorySet? repos = null)
     {
-        string stage;
+        string? stage;
         try
         {
-            if (!(await board.Story(n, ct)).Open) return true;
-            stage = await board.StageOf(n, ct);
+            stage = await OpenStage(board, n, ct);
         }
         catch (ProviderException e) when (HarnessLoop.ProviderWait(e) is null)
         {
             return true;
         }
+        return await LandedAt(stage, n, repos, ct);
+    }
+
+    // The stage of an open story; null for a closed one.
+    static async Task<string?> OpenStage(IBoard board, int n, CancellationToken ct)
+    {
+        return (await board.Story(n, ct)).Open ? await board.StageOf(n, ct) : null;
+    }
+
+    static async Task<bool> LandedAt(string? stage, int n, RepositorySet? repos, CancellationToken ct)
+    {
+        if (stage is null) return true;
         if (!Stages.Landed.Contains(stage)) return false;
         return stage != Stages.Merged || repos is null || !await repos.AwaitsRelease(n, ct);
     }

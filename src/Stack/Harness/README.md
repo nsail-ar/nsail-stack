@@ -232,10 +232,12 @@ the files it leaves.
     which `stalled` holds — until a hand lifts `stalled`: a hold said before the label was last put on, or before
     a hand last lifted a hold, holds nothing. Open to a release red; a `hand` with no comment counts as a death.
   - A stall round's `ready` carries the stall it read (`harness:stall-read:<epoch>:<landed blockers>`). A later
-    stall since a hand last lifted a hold whose `ready` finds nothing moved since that one — no commit on a branch
-    of the story (`IRepository.PushTimes`), no blocker of it landed that had not — is not sent to Ready: the
-    analyst's comment goes up, the harness says so (`StallStill`) and holds it as `hand` does. A stall a machine
-    or a provider ended (quota, the agent's API, a broken job) is sent again as before.
+    stall whose `ready` finds nothing moved since that one — no commit on a branch of the story
+    (`IRepository.PushTimes`), no blocker of it landed that had not — is not sent to Ready: the analyst's comment
+    goes up, the harness says so (`StallStill`) and holds it as `hand` does. The mark is spent once a hand acts:
+    it lifts that hold, a `ruling` or an `unwalkable`; the lift of `stalled` that the `Ready` event makes spends
+    nothing. The stall of a job that broke twice (`harness:broke-stalled`) is the machine's: its `ready` goes to
+    Ready and carries no mark; quota and the agent's API put no `stalled` on.
   - `Workers` (by name, ordered by `Priority`): everything the harness takes.
     Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, Standup, Packages, UpdateBoard) whose defaults
     (`Workers/WorkerTypes.cs`: filter, events, what each event does on the board, minutes) it changes only

@@ -2014,8 +2014,9 @@ public sealed class HarnessLoop(
                         var since = await board.LastLift(n, Labels.Lifts);
                         twice = jobs.Markers.InARow(await board.Comments(n), Markers.Broke, await jobs.Repo.Login(), since) >= 1;
                         var said = HarnessTexts.Fill(twice ? o.Texts.JobBrokeTwice : o.Texts.JobBroke, ("kind", kind), ("error", e.Message), ("machine", o.Machine));
-                        if (twice) await board.AddLabels(n, Labels.Stalled);
-                        await board.Comment(n, $"{said} {o.Texts.Signature}\n{Markers.Broke}");
+                        var stalls = twice && !(await board.Labels(n)).Contains(Labels.Stalled);
+                        if (stalls) await board.AddLabels(n, Labels.Stalled);
+                        await board.Comment(n, $"{said} {o.Texts.Signature}\n{Markers.Broke}{(stalls ? $"\n{Markers.BrokeStalled}" : "")}");
                     }, $"#{n} break said");
                 }
                 if (twice)

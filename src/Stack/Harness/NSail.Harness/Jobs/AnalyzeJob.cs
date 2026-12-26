@@ -553,21 +553,28 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         return (await ctx.Board.Comments(n, ct)).Any(c => c.At >= labeled && (since is null || c.At > since) && ctx.Markers.Says(c, Markers.HandHeld, login));
     }
 
-    // A stall round's ready weighed against the stall read before it since a hand last lifted a hold: Still is
-    // that stall's time when this is a later one and nothing moved between — no commit on a branch of the
-    // story, no blocker of it landed —, else null. Read is the mark a ready of this stall carries.
-    async Task<(DateTimeOffset? Still, string Read)> Weighed(int n, CancellationToken ct)
+    // A stall round's ready weighed against the stall read before it since a hand last acted: Still is that
+    // stall's time when this is a later one and nothing moved between — no commit on a branch of the story, no
+    // blocker of it landed —, else null. Read is the mark a ready of this stall carries. A stall a job that
+    // broke put on is the machine's: neither weighed nor marked.
+    async Task<(DateTimeOffset? Still, string? Read)> Weighed(int n, CancellationToken ct)
     {
         var board = ctx.Board;
+        var login = await ctx.Repo.Login(ct);
+        var comments = await board.Comments(n, ct);
         var stalledAt = (await board.LabeledAt(n, [Labels.Stalled], ct)).GetValueOrDefault(Labels.Stalled, DateTimeOffset.UtcNow);
+        if (comments.Any(c => c.At >= stalledAt && ctx.Markers.Says(c, Markers.BrokeStalled, login))) return (null, null);
         var landed = new List<int>();
         foreach (var blocker in await board.BlockedBy(n, ct))
         {
             if (await WrittenBlockers.Landed(board, blocker, ct, ctx.Repos)) landed.Add(blocker);
         }
         var read = Markers.StallRead(stalledAt, landed);
-        var since = await board.LastLift(n, Labels.Lifts, ct);
-        if (ctx.Markers.StallReadOf(await board.Comments(n, ct), await ctx.Repo.Login(ct), since) is not { } before) return (null, read);
+        // The lift of `stalled` is no sign of a hand: the Ready event lifts it after every mark. A hand acted where
+        // a hold said for one is no longer worn (the guard in Run), or where another hold was lifted.
+        var held = comments.Where(c => ctx.Markers.Says(c, Markers.HandHeld, login)).Select(c => (DateTimeOffset?)c.At).Max();
+        var since = new[] { held, await board.LastLift(n, [Labels.Ruling, Labels.Unwalkable], ct) }.Max();
+        if (ctx.Markers.StallReadOf(comments, login, since) is not { } before) return (null, read);
         if (stalledAt.ToUnixTimeSeconds() <= before.Stalled.ToUnixTimeSeconds()) return (null, read);
         var moved = (await ctx.Repo.PushTimes(n, ct)).Any(p => p > before.Stalled) || landed.Except(before.Landed).Any();
         return (moved ? null : before.Stalled, read);

@@ -18,7 +18,7 @@ public class PinnedBlockerTests
         public int Merges;
     }
 
-    static (RepositorySet Repos, HarnessOptions Options) Repos(bool released, Calls? calls = null, bool pinned = false)
+    static (RepositorySet Repos, HarnessOptions Options) Repos(bool released, Calls? calls = null, bool pinned = false, bool down = false)
     {
         var lib = new RepositoryOptions { Name = "acme/lib", Label = "area:lib", Pin = new PinOptions { File = "pin.props", Pattern = "<V>([^<]+)</V>", Ref = "v{version}" } };
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }, lib] };
@@ -37,7 +37,7 @@ public class PinnedBlockerTests
                 if (calls is not null) calls.Merges++;
                 return Task.FromResult<Merge?>((int)a[0]! == 2 ? new Merge("fixsha", MergedAt) : null);
             },
-            ["NewestTag"] = _ => Task.FromResult<string?>(released ? "v1.0.1" : "v1.0.0"),
+            ["NewestTag"] = _ => down ? Task.FromException<string?>(new ProviderException("the read failed", 502)) : Task.FromResult<string?>(released ? "v1.0.1" : "v1.0.0"),
             ["Holds"] = a => Task.FromResult((string)a[0]! == "v1.0.1"),
         });
         return (new RepositorySet([(app, options.Repositories[0]), (libRepo, lib)]), options);
@@ -125,6 +125,17 @@ public class PinnedBlockerTests
 
         Assert.Equal([2], open);
         Assert.Contains("blocked", board.Cards[1].Labels);
+    }
+
+    // A release the provider failed to read is not one that holds the merge: the job ends on the provider.
+    [Fact]
+    public async Task ABlockerWhoseReleaseTheProviderFailedToReadIsNotTakenForLanded()
+    {
+        var board = new MemoryBoard();
+        board.Add(1, body: "blocked by #2");
+        board.Add(2, stage: "Merged");
+
+        await Assert.ThrowsAsync<ProviderException>(() => WrittenBlockers.Link(board, 1, board.Cards[1].Body, "app", repos: Repos(released: false, down: true).Repos));
     }
 
     [Fact]

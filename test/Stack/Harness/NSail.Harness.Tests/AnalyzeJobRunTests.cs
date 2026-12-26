@@ -769,9 +769,10 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Equal("Ready", outcome.Event);
     }
 
-    // AC3: the stall read before this one, three hours ago, with nothing landed then.
+    // AC3: the stall read before this one, three hours ago, with nothing landed then; its Ready lifted `stalled`.
     static void StalledTwice(MemoryBoard board)
     {
+        board.Lifted[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddHours(-2).AddSeconds(5);
         board.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddMinutes(-10);
         board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddHours(-2), $"Claim.\n\n{Markers.StallRead(DateTimeOffset.UtcNow.AddHours(-3), [])}\n\n— Timo", "harness"));
     }
@@ -816,16 +817,58 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Equal("Ready", outcome.Event);
     }
 
+    // The first round's own ready, with what its event does on the board, leaves the second stall weighed.
     [Fact]
-    public async Task ASecondStallAfterAHandLiftedAHoldGoesToReadyAsBefore()
+    public async Task AStallAfterTheReadyEventLiftedTheLabelIsWeighedAgainstTheRoundBefore()
+    {
+        var (first, ready) = await Run(new Analyst(null), "a story", b => b.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddHours(-3), Labels.Stalled);
+        Assert.Equal("Ready", ready.Event);
+        await first.RemoveLabel(1, Labels.Stalled);
+        await first.AddLabels(1, Labels.Stalled);
+
+        var (board, outcome) = await Run(new Analyst(null), "a story", b =>
+        {
+            b.Cards[1] = first.Cards[1];
+            b.Lifted[(1, Labels.Stalled)] = first.Lifted[(1, Labels.Stalled)];
+            b.Labeled[(1, Labels.Stalled)] = first.Labeled[(1, Labels.Stalled)];
+        }, Labels.Stalled);
+
+        Assert.Equal("Held", outcome.Event);
+        Assert.Contains("Nothing moved since the stall before this one", board.Cards[1].Comments[^1].Body);
+    }
+
+    // A hand acted since: it lifted the hold said for it, or a ruling.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASecondStallAfterAHandLiftedAHoldGoesToReadyAsBefore(bool held)
     {
         var (_, outcome) = await Run(new Analyst(null), "a story", b =>
         {
             StalledTwice(b);
-            b.Lifts[1] = DateTimeOffset.UtcNow.AddHours(-1);
+            var at = DateTimeOffset.UtcNow.AddHours(-1);
+            if (held) b.Cards[1].Comments.Add(new StoryComment(at.AddMinutes(-5), $"Nothing moved.\n{Markers.HandHeld}", "harness"));
+            b.Lifted[(1, held ? Labels.Stalled : Labels.Ruling)] = at;
         }, Labels.Stalled);
 
         Assert.Equal("Ready", outcome.Event);
+    }
+
+    // K2: the stall of a job that broke is the machine's: sent again, and no later stall is weighed against it.
+    // One said before this stall was put on says nothing of it.
+    [Theory]
+    [InlineData(-9, "Ready")]
+    [InlineData(-60, "Held")]
+    public async Task AStallAJobThatBrokePutOnIsSentAgainAsBefore(int minutes, string ending)
+    {
+        var (board, outcome) = await Run(new Analyst(null), "a story", b =>
+        {
+            StalledTwice(b);
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(minutes), $"The job broke twice.\n{Markers.Broke}\n{Markers.BrokeStalled}", "harness"));
+        }, Labels.Stalled);
+
+        Assert.Equal(ending, outcome.Event);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("harness:stall-read:"));
     }
 
     // A stall round's ready marks what the next stall is weighed against: that stall's time and the blockers landed.
