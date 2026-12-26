@@ -105,22 +105,24 @@ public class AnalyzeJobRunTests : IDisposable
         return Run(seat, title, null, labels);
     }
 
+    async Task SeedRemote()
+    {
+        if (Directory.Exists(Remote)) return;
+        Directory.CreateDirectory(_root);
+        await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(_root, "clone", "-q", Remote, seed);
+        await Shell.Git(seed, "checkout", "-q", "-b", "main");
+        // The repository ignores the analysis's folder, as a product's does: cleaning the slot leaves it.
+        await File.WriteAllTextAsync(Path.Combine(seed, ".gitignore"), ".analysis/\n");
+        await Shell.Git(seed, "add", ".gitignore");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "M");
+        await Shell.Git(seed, "push", "-q", "origin", "main");
+    }
+
     async Task<(MemoryBoard Board, JobOutcome Outcome)> Run(Analyst seat, string title, Action<MemoryBoard>? arrange, params string[] labels)
     {
-        if (!Directory.Exists(Remote))
-        {
-            Directory.CreateDirectory(_root);
-            await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
-            var seed = Path.Combine(_root, "seed");
-            await Shell.Git(_root, "clone", "-q", Remote, seed);
-            await Shell.Git(seed, "checkout", "-q", "-b", "main");
-            // The repository ignores the analysis's folder, as a product's does: cleaning the slot leaves it.
-            await File.WriteAllTextAsync(Path.Combine(seed, ".gitignore"), ".analysis/\n");
-            await Shell.Git(seed, "add", ".gitignore");
-            await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "M");
-            await Shell.Git(seed, "push", "-q", "origin", "main");
-        }
-
+        await SeedRemote();
         var board = new MemoryBoard();
         board.Add(1, title: title, stage: Stages.Analyze, labels: labels);
         board.Add(2, stage: Stages.Closed, labels: [Labels.NoWalk, Labels.P1, "area:shop", "other"]);
@@ -131,7 +133,7 @@ public class AnalyzeJobRunTests : IDisposable
             Repositories = [new RepositoryOptions { Name = "acme/app" }, new RepositoryOptions { Name = "acme/framework", Label = "area:framework" }],
             ProtectedPaths = [".github/workflows/**", "scripts/ci/*.sh"],
             Seats = { ["timo"] = new AgentOptions { Signature = "— Timo", Model = "m", Prompt = "analyze __ISSUE__; the screen holds __PROTECTED__" } },
-            Workers = { ["analyze"] = new WorkerOptions { Type = "Analyze", Seat = "timo" } },
+            Workers = { ["analyze"] = new WorkerOptions { Type = "Analyze", Seat = "timo" }, ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop" } },
             HarnessLabels = ["area:stack"],
         };
         if (_cloudflareToken is not null)
@@ -900,6 +902,162 @@ public class AnalyzeJobRunTests : IDisposable
     }
 
     const string ShopRed = "Regression red on main (Shop)";
+
+    const string ShopFailed = "Shop.Tests.PriceTests.KeepsItsRow";
+
+    // A board that holds `rehearsal`, and the red's failed test on its thread.
+    static void Red(MemoryBoard board)
+    {
+        board.Add(3, stage: Stages.Closed, labels: [Labels.Rehearsal]);
+        board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddHours(-1), $"red\n{ReleaseJob.FailedMarker} {ShopFailed} -->", "harness"));
+    }
+
+    static Analyst Reads(string labels, Action<string> known, string? triage = null)
+    {
+        return new Analyst(null, labels: labels)
+        {
+            Reading = dir =>
+            {
+                known(File.ReadAllText(Path.Combine(dir, "labels-known.txt")));
+                if (triage is not null) File.WriteAllText(Path.Combine(dir, "triage.txt"), triage);
+            },
+        };
+    }
+
+    // A release branch cut at main's first commit, and the commit main took after it.
+    async Task<string> OnlyOnMain()
+    {
+        await SeedRemote();
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "push", "-q", "origin", "main:refs/heads/release/shop/20261225");
+        await File.WriteAllTextAsync(Path.Combine(seed, "price.txt"), "1");
+        await Shell.Git(seed, "add", "price.txt");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "feat: a price");
+        await Shell.Git(seed, "push", "-q", "origin", "main");
+        return Head(seed);
+    }
+
+    [Fact]
+    public async Task AProductsRedTakesRehearsalFromItsAnalysis()
+    {
+        var known = "";
+
+        var (board, outcome) = await Run(Reads("Rehearsal\nno-walk\n", k => known = k), ShopRed, Red);
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains(Labels.Rehearsal, known.Split(' '));
+        Assert.Superset(new HashSet<string> { Labels.Rehearsal, Labels.NoWalk }, board.Cards[1].Labels);
+    }
+
+    [Theory]
+    [InlineData("a story")]
+    [InlineData("CI red on main")]
+    public async Task AnyOtherStoryIsNeitherOfferedRehearsalNorTakesIt(string title)
+    {
+        var known = "";
+
+        var (board, outcome) = await Run(Reads("rehearsal\nno-walk\n", k => known = k), title, Red);
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains(Labels.NoWalk, known.Split(' '));
+        Assert.DoesNotContain(Labels.Rehearsal, known.Split(' '));
+        Assert.Contains(Labels.NoWalk, board.Cards[1].Labels);
+        Assert.DoesNotContain(Labels.Rehearsal, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task ARedWithAPrOpenDoesNotTakeRehearsal()
+    {
+        _repo = new DevJobRunTests.FileRepository(Remote);
+        _repo.Open.Add(new PrRef(10, "a PR", "story/nsail-1", null, "acme/app"));
+        var known = "";
+
+        var (board, outcome) = await Run(Reads("rehearsal\nno-walk\n", k => known = k), ShopRed, Red);
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.DoesNotContain(Labels.Rehearsal, known.Split(' '));
+        Assert.DoesNotContain(Labels.Rehearsal, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task ACulpritOnlyMainHoldsIsTakenWithRehearsalAndRevertedOnMain()
+    {
+        var culprit = await OnlyOnMain();
+        _repo = new DevJobRunTests.FileRepository(Remote);
+
+        var (board, outcome) = await Run(Reads("rehearsal\n", _ => { }, $"{ShopFailed} complex {culprit[..8]}"), ShopRed, Red);
+
+        Assert.Equal("Reverted", outcome.Event);
+        Assert.Equal(["main"], _repo.Onto);
+        Assert.Contains(Labels.Rehearsal, board.Cards[1].Labels);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains($"{ShopFailed}=complex:{culprit}", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ACulpritOnlyMainHoldsIsRefusedWithoutRehearsal()
+    {
+        var culprit = await OnlyOnMain();
+
+        var (board, outcome) = await Run(Reads("no-walk\n", _ => { }, $"{ShopFailed} complex {culprit[..8]}"), ShopRed, Red);
+
+        Assert.True(outcome.Failed);
+        Assert.DoesNotContain(Labels.Rehearsal, board.Cards[1].Labels);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("is no commit of `release/shop/20261225`", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ASortRefusedLeavesTheRedWithoutRehearsal()
+    {
+        await OnlyOnMain();
+
+        var (board, outcome) = await Run(Reads("rehearsal\n", _ => { }, $"{ShopFailed} complex 0123456789"), ShopRed, Red);
+
+        Assert.True(outcome.Failed);
+        Assert.DoesNotContain(Labels.Rehearsal, board.Cards[1].Labels);
+    }
+
+    [Theory]
+    [InlineData("no-walk\n", true)]
+    [InlineData("no-walk\n", false)]
+    public async Task AReadyThatDoesNotNameRehearsalLeavesTheRedAsItWas(string labels, bool filedByARehearsal)
+    {
+        var (board, outcome) = await Run(Reads(labels, _ => { }), ShopRed, Red, filedByARehearsal ? [Labels.Rehearsal] : []);
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Equal(filedByARehearsal, board.Cards[1].Labels.Contains(Labels.Rehearsal));
+    }
+
+    [Fact]
+    public async Task ARehearsalTheBoardRefusesEndsTheJobBeforeTheStoryIsTouched()
+    {
+        MemoryBoard? held = null;
+        var seat = new Analyst(null, labels: "rehearsal\n") { Reading = _ => held!.NextAddLabelsThrows = new ProviderException("no", 403) };
+
+        await Assert.ThrowsAsync<ProviderException>(() => Run(seat, ShopRed, b =>
+        {
+            Red(b);
+            held = b;
+        }));
+
+        Assert.Single(held!.Cards[1].Comments);
+        Assert.NotEqual("The shaped body.", held.Cards[1].Body);
+    }
+
+    // Built on another branch, its next voyage is no repeat; the second time, the red wears the label already.
+    [Theory]
+    [InlineData(false, "Ready")]
+    [InlineData(true, "Held")]
+    public async Task ASecondStallOfARedGoesToReadyOnlyWhenItsAnalysisMovesItToMain(bool worn, string ending)
+    {
+        var (board, outcome) = await Run(new Analyst(null, labels: "rehearsal\n"), ShopRed, b =>
+        {
+            Red(b);
+            StalledTwice(b);
+        }, worn ? [Labels.Stalled, Labels.Rehearsal] : [Labels.Stalled]);
+
+        Assert.Equal(ending, outcome.Event);
+        Assert.Contains(Labels.Rehearsal, board.Cards[1].Labels);
+    }
 
     // A seat that ends done; `names`, given the slot's clone, is what it writes in fix.txt.
     static Analyst Done(Func<string, string>? names = null)

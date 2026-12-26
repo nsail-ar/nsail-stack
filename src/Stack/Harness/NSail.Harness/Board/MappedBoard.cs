@@ -95,7 +95,18 @@ public sealed class MappedBoard(IBoard board, IReadOnlyDictionary<string, string
 
     public async Task<IReadOnlyList<string>> KnownLabels(CancellationToken ct = default)
     {
-        return (await board.KnownLabels(ct)).Select(LabelIn).ToList();
+        return (await board.KnownLabels(ct)).Select(Known).ToList();
+    }
+
+    // The provider holds one label whatever its case, so a mapped name is known in any.
+    string Known(string label)
+    {
+        return _labelsBack.Keys.FirstOrDefault(k => k.Equals(label, StringComparison.OrdinalIgnoreCase)) is { } mapped ? _labelsBack[mapped] : LabelIn(label);
+    }
+
+    public Task CreateLabel(string label, CancellationToken ct = default)
+    {
+        return board.CreateLabel(LabelOut(label), ct);
     }
 
     public async Task<IReadOnlyDictionary<string, DateTimeOffset>> LabeledAt(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)

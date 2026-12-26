@@ -174,7 +174,7 @@ public sealed class HarnessTexts
     public string CapReverted { get; set; } = "The andon's two hours ran out with no fix merged: the harness reverted {shas} on `{branch}` and cuts on the failed tests' green.";
     public string CapUnfound { get; set; } = "The andon's two hours ran out with no fix merged, and the harness found no culprit to revert: {why}. A hand takes it.";
     public string CulpritAwaits { get; set; } = "{pr} of this red is open: the harness looks for no culprit and reverts nothing while its gate has not said red.";
-    public string TriageRefused { get; set; } = "The analysis's sort of this red's failed tests (`triage.txt`) cannot be acted on: {why}. Each failed test is named once, as `<test> obvious <the sentence of the change that states the new value>`, `<test> complex <the culprit's sha on the release branch>` or `<test> none`. Sent again.";
+    public string TriageRefused { get; set; } = "The analysis's sort of this red's failed tests (`triage.txt`) cannot be acted on: {why}. Each failed test is named once, as `<test> obvious <the sentence of the change that states the new value>`, `<test> complex <the culprit's sha on the release branch, or on the default one when the red is fixed there>` or `<test> none`. Sent again.";
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit. Sent again.";
 
     // A story the harness filed for a red suite or a red main: the release's work, which no hand rules.

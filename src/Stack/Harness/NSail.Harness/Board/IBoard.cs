@@ -32,6 +32,13 @@ public interface IBoard
     // Every label the board knows, whether or not a story wears it.
     Task<IReadOnlyList<string>> KnownLabels(CancellationToken ct = default);
 
+    // A label the board lacks, made known to it; one it holds by then (another harness made it) is left as
+    // it is, and is no error. A board that cannot throws, and the start says which labels it lacks.
+    Task CreateLabel(string label, CancellationToken ct = default)
+    {
+        throw new NotSupportedException($"the board {Name} creates no labels");
+    }
+
     // When each of these labels was last put on the story; one never put on it is absent.
     Task<IReadOnlyDictionary<string, DateTimeOffset>> LabeledAt(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default);
 

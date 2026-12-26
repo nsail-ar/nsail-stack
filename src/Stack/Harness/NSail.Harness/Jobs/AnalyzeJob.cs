@@ -14,7 +14,8 @@ namespace NSail.Harness.Jobs;
 // The analyst shapes one story in Analyze into what a cold builder needs, or reads why a `stalled` one died.
 // Four ways out: no question fired a trigger -> Ready; one did -> stays in Analyze wearing `ruling` with only
 // that question on the thread (never a release red's: its ruling is refused and counted as a death, since the
-// release waits for no hand); a Ready story whose change must touch a path the screen holds (its
+// release waits for no hand); a Ready of a product's red may name `rehearsal`, and its fix is built and judged on
+// main (KnownFor); a Ready story whose change must touch a path the screen holds (its
 // protected.txt) -> Ready wearing `ruling` and `screened` until a hand adds `allow-protected`; the story is
 // already built (its PR merged, or another story's merge did its work and its fix.txt names those commits,
 // and main meets every criterion) -> Merged, so no empty voyage is sent; the story is several that must land
@@ -76,7 +77,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             await File.WriteAllTextAsync(Path.Combine(outDir, "original.md"), $"{StoryDossier.Heading(ctx.Names.Ref(n), title, labels, body)}\n\n{StoryDossier.Filed(body, labels)}", ct);
             var dossier = new StoryDossier(ctx, history);
             await File.WriteAllTextAsync(Path.Combine(outDir, "thread.md"), StoryDossier.Thread(await board.Comments(n, ct), await dossier.Trusted(ct), dossier.Reading()), ct);
-            await File.WriteAllTextAsync(Path.Combine(outDir, "labels-known.txt"), string.Join(' ', await KnownLabels(ct)), ct);
+            await File.WriteAllTextAsync(Path.Combine(outDir, "labels-known.txt"), string.Join(' ', await KnownFor(n, title, ct)), ct);
             if (Elsewhere.Count > 0) await File.WriteAllLinesAsync(Path.Combine(outDir, "repositories.txt"), Elsewhere.Select(r => $"{r.Label} {r.Name}"), ct);
             if (stalled) await File.WriteAllTextAsync(Path.Combine(outDir, "stalled.txt"), "stalled", ct);
             // What woke the analyst, which its verbs are counted by.
@@ -191,14 +192,18 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 // Counted as a death below: nothing the analyst asked could be run, so the stall is a hand's.
                 break;
             case "VERDICT: ready" when body.Trim().Length > 0 && comment.Trim().Length > 0:
+                var allowed = SeatOutput.AllowedLabels(Read("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), await KnownFor(n, title, ct));
+                var worn = await board.Labels(n, ct);
+                // The analysis moves the red's fix to main: its next voyage is no repeat of the one before.
+                var toMain = allowed.Contains(Labels.Rehearsal, StringComparer.OrdinalIgnoreCase) && !worn.Contains(Labels.Rehearsal);
                 var (still, read) = stalled ? await Weighed(n, ct) : (null, null);
-                if (still is { } before)
+                if (still is { } before && !toMain)
                 {
                     await Post();
                     return await HoldForHand(n, $"{HarnessTexts.Fill(ctx.Texts.StallStill, ("stalled", $"{before:yyyy-MM-dd HH:mm}"))} {ctx.Texts.Signature}", ct);
                 }
                 if (read is not null) comment = $"{comment.TrimEnd()}\n\n{read}";
-                var (triage, unsorted) = await Triaged(n, title, dir, Read("triage.txt"), ct);
+                var (triage, unsorted) = await Triaged(n, title, dir, Read("triage.txt"), toMain ? [.. worn, Labels.Rehearsal] : worn, ct);
                 if (unsorted is not null)
                 {
                     // Counted as a death below: a sort the harness cannot act on is no verdict.
@@ -206,9 +211,11 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                     break;
                 }
                 if (triage is not null) comment = $"{comment.TrimEnd()}\n\n{RedTriage.Marker(triage)}";
+                // Ahead of every other write, and its refusal ends the job: a red that did not take it would be
+                // built on the release branch with nothing said.
+                if (toMain) await board.AddLabels(n, Labels.Rehearsal);
                 await ctx.Board.UpdateBody(n, body, ct);
-                var allowed = SeatOutput.AllowedLabels(Read("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), await KnownLabels(ct));
-                foreach (var label in allowed)
+                foreach (var label in allowed.Where(l => !l.Equals(Labels.Rehearsal, StringComparison.OrdinalIgnoreCase)))
                 {
                     try
                     {
@@ -437,11 +444,12 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     }
 
     // A release red's sort of its failed tests (triage.txt, RedTriage), read against the story's thread
-    // and the release branch its fix is built on: each culprit is written whole and must be a commit of
-    // that branch. None for any other story, or when the analyst wrote none.
-    async Task<(Triage? Triage, string? Refused)> Triaged(int n, string title, string dir, string written, CancellationToken ct)
+    // and the branch its fix is built on, its release branch or, by the labels it wears or is about to, main:
+    // each culprit is written whole and must be a commit of that branch. None for any other story, or when
+    // the analyst wrote none.
+    async Task<(Triage? Triage, string? Refused)> Triaged(int n, string title, string dir, string written, IReadOnlyCollection<string> labels, CancellationToken ct)
     {
-        if (written.Trim().Length == 0 || await ReleaseJob.CulpritBranch(ctx.Options, title, dir, await ctx.Board.Labels(n, ct), ctx.Repo.DefaultBranch) is not { } branch) return (null, null);
+        if (written.Trim().Length == 0 || await ReleaseJob.CulpritBranch(ctx.Options, title, dir, labels, ctx.Repo.DefaultBranch) is not { } branch) return (null, null);
         var failed = ReleaseJob.FailedOf(await ctx.Board.Comments(n, ct), (await ctx.Board.Story(n, ct)).Body);
         if (failed is null) return (null, null);
         var (triage, refused) = RedTriage.Read(written, failed);
@@ -633,6 +641,16 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     {
         if (ctx.Options.AllowProtectedPaths || (await ctx.Board.Labels(n, ct)).Contains(Labels.AllowProtected)) return [];
         return SeatOutput.Protected(listed.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(p => p.Trim('`')), ctx.Options.ProtectedPaths).Distinct().ToList();
+    }
+
+    // What the story's own labels.txt may set: KnownLabels, and `rehearsal` on a product's red with no PR
+    // open. An open one chose its base already, and its merge would be judged on a main without it.
+    async Task<IReadOnlyList<string>> KnownFor(int n, string title, CancellationToken ct)
+    {
+        var known = (await KnownLabels(ct)).ToList();
+        if (ReleaseJob.IsSuiteRed(ctx.Options, title) && (await ctx.Board.KnownLabels(ct)).Contains(Labels.Rehearsal)
+            && (await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) known.Add(Labels.Rehearsal);
+        return known;
     }
 
     async Task<IEnumerable<string>> KnownLabels(CancellationToken ct)

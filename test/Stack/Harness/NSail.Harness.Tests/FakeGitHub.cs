@@ -72,6 +72,14 @@ sealed class FakeGitHub : HttpMessageHandler
     public int Deletes => Calls.Count(c => c.Call.StartsWith($"DELETE {LockRefs}", StringComparison.Ordinal));
     public string Main { get; set; } = "m1";
 
+    // The labels the repository holds, and what a read of them and a create answer.
+    public List<string> Known { get; init; } = [.. Labels.All];
+    public HttpStatusCode LabelsRead { get; init; } = HttpStatusCode.OK;
+    public HttpStatusCode LabelCreate { get; init; } = HttpStatusCode.Created;
+    public string LabelRefusal { get; init; } = """{"message":"Resource not accessible by personal access token"}""";
+
+    public IReadOnlyList<string> LabelWrites => Calls.Select(c => c.Call).Where(c => !c.StartsWith("GET ", StringComparison.Ordinal) && c.Contains("/labels", StringComparison.Ordinal)).ToList();
+
     // When set, every REST read answers 403 with no calls left and the quota's reset this far ahead.
     public TimeSpan? RestLimitedFor { get; set; }
 
@@ -143,6 +151,14 @@ sealed class FakeGitHub : HttpMessageHandler
         {
             Record($"{request.Method} {path}", true);
             return Json(request, untold, """{"message":"Server Error"}""");
+        }
+        if (path.StartsWith($"{Api}labels", StringComparison.Ordinal))
+        {
+            var sent = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+            Record($"{request.Method} {path}{(sent.Length > 0 ? $" {sent}" : "")}", true);
+            if (request.Method != HttpMethod.Post) return Json(request, LabelsRead, JsonSerializer.Serialize(Known.Select(name => new { name })));
+            if (LabelCreate == HttpStatusCode.Created) lock (_gate) Known.Add(JsonDocument.Parse(sent).RootElement.GetProperty("name").GetString()!);
+            return Json(request, LabelCreate, LabelCreate == HttpStatusCode.Created ? "{}" : LabelRefusal);
         }
         var body = Rest(path);
         var tag = $"\"{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body)))[..16]}\"";

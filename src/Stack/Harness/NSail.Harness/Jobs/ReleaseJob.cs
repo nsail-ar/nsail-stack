@@ -774,8 +774,14 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
     internal static async Task<string?> CulpritBranch(HarnessOptions options, string title, string dir, IReadOnlyCollection<string> labels, string main)
     {
         if (!labels.Contains(Labels.Rehearsal)) return await RedBranch(options, title, dir);
+        return IsSuiteRed(options, title) ? main : null;
+    }
+
+    // Whether the title is the red-suite story of a product a Release worker names.
+    internal static bool IsSuiteRed(HarnessOptions options, string title)
+    {
         var products = options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)).Select(w => w.Product).OfType<string>();
-        return products.Any(p => title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", p))) ? main : null;
+        return products.Any(p => title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", p)));
     }
 
     // A green check's output, as the one commit of its branch: what the command wrote, in a repository

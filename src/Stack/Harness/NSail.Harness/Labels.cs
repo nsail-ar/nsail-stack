@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Reflection;
+
 namespace NSail.Harness;
 
 // The labels that hold or lock a story, and the ones that order it.
@@ -27,8 +29,8 @@ public static class Labels
     // job halves the cut's commits to find the one that turned them red. No builder takes it meanwhile.
     public const string Halving = "halving";
 
-    // The harness's own: a red-suite story a rehearsal filed (ReleaseJob.Rehearse). Nothing was cut, so
-    // its fix is built and judged on main, not on a release branch.
+    // A red-suite story whose fix is built and judged on main, not on a release branch: one a rehearsal
+    // filed (ReleaseJob.Rehearse, nothing was cut), or one its analysis says so of (AnalyzeJob).
     public const string Rehearsal = "rehearsal";
 
     // The analyst's word that nothing of the story shows on a screen: the gate and its tests are its
@@ -63,7 +65,13 @@ public static class Labels
             .FirstOrDefault(l => l.StartsWith(AreaPrefix, StringComparison.Ordinal));
     }
 
-    // What a seat's labels.txt never sets: the machine's locks and holds, and a hand's priority.
+    // Every label the harness acts through, whole names only: what a live start creates where the board
+    // lacks it (HarnessLoop.EnsureLabels). The prefix is no label.
+    public static readonly IReadOnlyList<string> All = [.. typeof(Labels).GetFields(BindingFlags.Public | BindingFlags.Static)
+        .Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!).Where(l => !l.EndsWith(':'))];
+
+    // What a seat's labels.txt never sets on any story: the machine's locks and holds, and a hand's priority.
+    // `rehearsal` is not here: the analysis of a product's red may set it (AnalyzeJob.KnownFor).
     public static readonly string[] SeatForbidden = [Claimed, Review, Analyzing, Walking, Ruling, Stalled, Blocked, Hand, Unwalkable, Halving, P1, AllowProtected, Screened];
 
     public static readonly string[] Locks = [Claimed, Review, Analyzing, Walking];
