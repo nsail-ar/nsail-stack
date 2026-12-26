@@ -1663,7 +1663,7 @@ public sealed class HarnessLoop(
     }
 
     // The required endpoints that refuse a connection within a few seconds.
-    static async Task<List<string>> Down(IEnumerable<string> endpoints, CancellationToken ct)
+    internal static async Task<List<string>> Down(IEnumerable<string> endpoints, CancellationToken ct)
     {
         var down = new List<string>();
         foreach (var endpoint in endpoints)

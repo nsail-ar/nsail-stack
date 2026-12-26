@@ -205,7 +205,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             }
             else
             {
-                extra = await Suites(env, clock, pin, ct);
+                extra = await Suites(dir, env, clock, pin, w, ct);
                 // The suites a green names: those the tree has, which the builder runs.
                 if (pin && extra is not null)
                 {
@@ -231,20 +231,33 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     // What the release workers' last whole runs left for this repository (SuiteRecord): the integration
     // suite's, and each browser suite's with the environment its worker runs it in — the gate's own,
-    // the worker's variables over it. A record whose worker is gone or off is not read. None when the
-    // repository's Build asks the gate for neither and the PR is no pin's: a pin's reads every browser suite's,
-    // and comes here only with one for each suite of the fleet (PinSuites.Skipped).
-    async Task<GateSuites?> Suites(IDictionary<string, string> env, TimeSpan clock, bool pin, CancellationToken ct)
+    // the worker's variables over it. A PR's gate reads each suite's newest record, the fleet's or this
+    // disk's (the disk's alone when the fleet's do not read), whether its worker runs here or not, and names
+    // the fleet's browser suites none records; a suite whose worker's Reachable endpoint does not answer
+    // here is one this machine cannot run. A pin's reads this disk's records of the workers enabled here
+    // alone, and comes here only with one for each suite of the fleet (PinSuites.Skipped). None when the
+    // repository's Build asks the gate for neither and the PR is no pin's.
+    async Task<GateSuites?> Suites(string dir, IDictionary<string, string> env, TimeSpan clock, bool pin, TextWriter w, CancellationToken ct)
     {
         if (ctx.Repos.OptionsOf(Repo).Build is not { } build || (!pin && !build.GateIntegration && build.GateMinutes <= 0)) return null;
-        SuiteRecord? integration = null;
-        var browser = new List<GateSuite>();
-        foreach (var record in SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name))
+        var records = SuiteRecords.Load(ctx.Options.WorkRoot, Repo.Name);
+        if (!pin)
         {
-            if (!ctx.Options.Workers.TryGetValue(record.Worker, out var worker) || !worker.Enabled) continue;
+            var (fleet, unread) = await FleetRecords.Read(dir, Workspace.Url, Workspace.Guard, ct);
+            if (unread is not null) await w.WriteLineAsync($"== the fleet's suite records do not read ({unread}): the gate selects by this machine's");
+            records = SuiteRecords.Newest(records, fleet);
+        }
+        SuiteRecord? integration = null;
+        string? integrationUnable = null;
+        var browser = new List<GateSuite>();
+        foreach (var record in records)
+        {
+            if (!ctx.Options.Workers.TryGetValue(record.Worker, out var worker) || (pin && !worker.Enabled)) continue;
+            var unable = pin ? null : await Unable(worker, ct);
             if (record.Suite is null)
             {
                 integration = record;
+                integrationUnable = unable;
                 continue;
             }
             if (!pin && build.GateMinutes <= 0) continue;
@@ -252,9 +265,20 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             foreach (var (name, value) in worker.Variables) variables[name] = value;
             var own = await ctx.LaneEnv(DateTimeOffset.UtcNow + clock, Item, Step with { Variables = variables }, ct, runsCode: true);
             foreach (var name in new[] { "HARNESS_LEASE_HELD", "GATE_WORK", "TEST_OUTPUT" }) own[name] = env[name];
-            browser.Add(new GateSuite(record, own));
+            browser.Add(new GateSuite(record, own, unable));
         }
-        return new GateSuites(integration, browser, pin);
+        var recorded = records.Select(r => r.Worker).ToHashSet(StringComparer.Ordinal);
+        var unrecorded = pin || build.GateMinutes <= 0 ? [] : PinSuites.Fleet(ctx.Options, Repo.Name).Where(s => !recorded.Contains(s.Worker)).Select(s => s.Suite).ToList();
+        return new GateSuites(integration, browser, pin) { Unrecorded = unrecorded, IntegrationUnable = integrationUnable };
+    }
+
+    // Why this machine cannot run a worker's suite: an endpoint its When names as Reachable, itself or
+    // through a condition it uses, that does not answer here. Null when every one answers.
+    async Task<string?> Unable(WorkerOptions worker, CancellationToken ct)
+    {
+        var endpoints = worker.When.Use.Select(u => ctx.Options.Conditions.GetValueOrDefault(u)).OfType<WhenOptions>().Append(worker.When).SelectMany(c => c.Reachable).Distinct().ToList();
+        var down = await HarnessLoop.Down(endpoints, ct);
+        return down.Count == 0 ? null : HarnessTexts.Fill(ctx.Texts.GateUnreachable, ("endpoint", string.Join(", ", down)));
     }
 
     // What the cuts' last whole runs of the repository's browser suites took, the time a pin's gate adds.
@@ -411,6 +435,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
                 LeftWhy.Budget => HarnessTexts.Fill(texts.GateLeftBudget, ("minutes", budget)),
                 LeftWhy.Whole => texts.GateLeftWhole,
                 LeftWhy.NoRecord => texts.GateLeftNoRecord,
+                LeftWhy.Machine => HarnessTexts.Fill(texts.GateLeftMachine, ("why", run.Unable.GetValueOrDefault(l.Piece) ?? "")),
                 _ => texts.GateLeftClock,
             }})"));
             said.Add(HarnessTexts.Fill(texts.GateSelectedLeft, ("left", left)));

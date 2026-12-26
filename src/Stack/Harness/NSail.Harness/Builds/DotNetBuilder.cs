@@ -373,6 +373,11 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.Whole)));
                 if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, the whole solution is affected: the integration suite runs them.");
             }
+            else if (suites.IntegrationUnable is { } unable)
+            {
+                foreach (var p in gated) selected.LeftByMachine(new SelectedPiece(p, 0), unable);
+                if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, this machine cannot run them ({unable}): the integration suite runs them.");
+            }
             else if (budget <= 0)
             {
                 planned.AddRange(gated.Select(p => new SelectedPiece(p, 0)));
@@ -384,7 +389,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             else
             {
                 selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.NoRecord)));
-                if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, no record of their last run on this machine: the integration suite runs them.");
+                if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, no record of their last run: the integration suite runs them.");
             }
         }
 
@@ -410,8 +415,19 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 }
                 var piece = new SelectedPiece(suitePath, selection.Seconds, selection.Terms.Count);
                 run.Say($"{record.Suite}: {selection.Terms.Count} class(es), {selection.Why}.");
+                if ((suite.Unable ?? await Launches(run, suitePath, suite.Env)) is { } unable)
+                {
+                    selected.LeftByMachine(piece, unable);
+                    run.Say($"{record.Suite}: this machine cannot run it ({unable}): the cut runs it.");
+                    continue;
+                }
                 browser[piece] = (suite, selection);
                 planned.Add(piece);
+            }
+            foreach (var suitePath in suites.Unrecorded.Select(Normalize).Where(s => projects.Contains(s, StringComparer.OrdinalIgnoreCase)))
+            {
+                selected.Left.Add((new SelectedPiece(suitePath, 0), affected is null ? LeftWhy.Whole : LeftWhy.NoRecord));
+                run.Say($"{suitePath}: no record of its last cut to select by: the cut runs it.");
             }
         }
 
@@ -445,7 +461,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 
         foreach (var piece in fit.Where(browser.ContainsKey))
         {
-            var ((record, suiteEnv), selection) = browser[piece];
+            var ((record, suiteEnv, _), selection) = browser[piece];
             if (piece.Seconds > run.Left.TotalSeconds)
             {
                 selected.Left.Add((piece, LeftWhy.Clock));
@@ -466,6 +482,43 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 
         if (suites.Whole) return await EverySuite(run, dir, projects, suites.Browser);
         return result;
+    }
+
+    // Why a browser suite built here cannot run here: Playwright's Chromium does not launch through the
+    // library the suite built, after its installer brought the revision it wants, as the suite's tests
+    // would launch it (the gate's account and environment). Null when it launches, or the suite carries no
+    // Playwright.
+    async Task<string?> Launches(Run run, string suite, IDictionary<string, string> env)
+    {
+        var bin = Path.Combine(run.Dir, Path.GetDirectoryName(suite) ?? "", "bin", options.Configuration);
+        var playwright = Directory.Exists(bin) ? Directory.EnumerateFiles(bin, "Microsoft.Playwright.dll", SearchOption.AllDirectories).FirstOrDefault() : null;
+        if (playwright is null) return null;
+        var name = Path.GetFileNameWithoutExtension(suite);
+        var at = Path.GetDirectoryName(playwright)!;
+        var browser = new Dictionary<string, string>(env) { ["PLAYWRIGHT_DRIVER_SEARCH_PATH"] = at };
+        string[] exec = ["exec", "--runtimeconfig", Path.Combine(at, $"{name}.runtimeconfig.json"), "--depsfile", Path.Combine(at, $"{name}.deps.json"), playwright];
+        if (Lanes.BrowserCheck.ErrorOf(await run.Dotnet([.. exec, "install", "chromium"], browser)) is { } install) return Fill(install);
+        // Playwright picks the image type from the extension: the capture is thrown away, the launch is the check.
+        var capture = Path.Combine(Path.GetTempPath(), $"gate-browser-{Guid.NewGuid():N}.png");
+        try
+        {
+            return Lanes.BrowserCheck.ErrorOf(await run.Dotnet([.. exec, "screenshot", "--browser", "chromium", "about:blank", capture], browser)) is { } launch ? Fill(launch) : null;
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(capture);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        static string Fill(string error)
+        {
+            return $"the browser does not launch here: {error}";
+        }
     }
 
     // Whether a project is one the change touches, for the suites past the unit tests. With Parts, a
@@ -491,7 +544,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         if (browser.Count == 0) return run.Say("Browser suites: none has a cut's record on this machine to run as the cut does.");
         var said = new List<string>();
         ShellResult? red = null;
-        foreach (var (record, suiteEnv) in browser)
+        foreach (var (record, suiteEnv, _) in browser)
         {
             var suite = record.Suite!;
             var path = Normalize(suite);
@@ -746,6 +799,8 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     sealed class Run(string dir, IDictionary<string, string> env, DateTimeOffset until, TextWriter log, CancellationToken ct, string? runAs)
     {
         readonly StringBuilder _output = new();
+
+        public string Dir => dir;
 
         // Where the output stands, and what came after a mark: one step's own output.
         public int Mark => _output.Length;
