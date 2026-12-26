@@ -55,6 +55,14 @@ public sealed class ReleaseRehearsalTests : IDisposable
             return Task.FromResult<IReadOnlyList<Release>>([]);
         }
 
+        // The red's own PR, open from when it answers one.
+        public Func<OpenPr?> Fix { get; set; } = () => null;
+
+        public override Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<OpenPr>>(Fix() is { } pr ? [pr] : []);
+        }
+
         public List<string> Dispatched { get; } = [];
 
         public new Task Dispatch(string workflow, object inputs, CancellationToken ct = default)
@@ -349,19 +357,120 @@ public sealed class ReleaseRehearsalTests : IDisposable
 
     // A rehearsal's red with no culprit named, halved (or at its two hours) over main's commits since the
     // suite's last green: the culprit is reverted by the red story's own PR onto main, never pushed there.
-    async Task<(JobOutcome Outcome, Marked Repo, MemoryBoard Board, string Culprit, string Main)> Halved(string why)
+    // Opens: how many probes ran when the red's own PR opens, its branch already pushed. Named: the
+    // analysis sorted the culprit. Green: no commit turns the test red.
+    async Task<(JobOutcome Outcome, Marked Repo, MemoryBoard Board, string Culprit, string Main)> Halved(string why, int? opens = null, bool named = false, bool green = false)
     {
-        var green = await Start();
+        var stood = await Start();
         await Commit("a price rule", "shop/rule.txt");
         var culprit = await Commit("break the shop", "shop/broken");
         var main = await Commit("a later change", "shop/later.txt");
         var (ctx, repo, board) = Context();
-        Executable.Write(ctx.Options.Workers["release"].Command!, $"#!/bin/sh\necho \"$@\" >> '{Ran}'\nif [ -f shop/broken ]; then echo \"  Failed {Failing} [1 s]\"; exit 1; fi\nexit 0\n");
+        Executable.Write(ctx.Options.Workers["release"].Command!, $"#!/bin/sh\necho \"$@\" >> '{Ran}'\nif [ -f shop/{(green ? "nothing" : "broken")} ]; then echo \"  Failed {Failing} [1 s]\"; exit 1; fi\nexit 0\n");
         board.Add(5, ShopRed, $"red\n{ReleaseJob.FailedMarker} {Failing} -->", Stages.Ready, labels: ["p1", Labels.Rehearsal, Labels.Halving]);
-        repo.Marks = [Mark(main, Markers.SuiteContext("shop"), ok: false), Mark(green, Markers.SuiteContext("shop"))];
+        repo.Marks = [Mark(main, Markers.SuiteContext("shop"), ok: false), Mark(stood, Markers.SuiteContext("shop"))];
+        if (opens is { } probes)
+        {
+            await Shell.Git(Seed, "push", "-q", "origin", $"{main}:refs/heads/story/app-5");
+            repo.Fix = () => Probes() >= probes ? Fix(main) : null;
+        }
+        if (named) await board.Comment(5, $"Sorted.\n{Sorted(culprit)}");
 
-        var outcome = await Run(ctx, new WorkItem(WorkKind.Release, 5, null, "release", why, "release-shop.yml", Worker: "release", ProductName: "Shop"));
+        var outcome = await Run(ctx, Red(why));
         return (outcome, repo, board, culprit, main);
+    }
+
+    int Probes()
+    {
+        return File.Exists(Ran) ? File.ReadAllLines(Ran).Length : 0;
+    }
+
+    static OpenPr Fix(string sha)
+    {
+        return new OpenPr(70, "app#5: the fix", "story/app-5", sha, CiState.Pending, "acme/app", "now", HeadRepo: "acme/app");
+    }
+
+    static string Sorted(string culprit)
+    {
+        return RedTriage.Marker(new Triage([new TriagedTest(Failing, RedTriage.Complex, Culprit: culprit)]));
+    }
+
+    static WorkItem Red(string why)
+    {
+        return new WorkItem(WorkKind.Release, 5, null, "release", why, "release-shop.yml", Worker: "release", ProductName: "Shop");
+    }
+
+    [TheoryOn("linux")]
+    [InlineData(ReleaseJob.Halving, 1, false, false)]
+    [InlineData(ReleaseJob.Capped, 1, false, false)]
+    // During the last probe, whether it names a culprit or a race.
+    [InlineData(ReleaseJob.Halving, 3, false, false)]
+    [InlineData(ReleaseJob.Capped, 3, false, false)]
+    [InlineData(ReleaseJob.Halving, 2, false, true)]
+    // The culprit already named: nothing is probed.
+    [InlineData(ReleaseJob.Capped, 0, true, false)]
+    public async Task TheRedsOwnPrOpenedMeanwhileEndsTheJobBeforeItProbesOrActs(string why, int opens, bool named, bool green)
+    {
+        var (outcome, repo, board, _, main) = await Halved(why, opens, named, green);
+
+        Assert.Equal("#5 waits for its own PR #70 — no culprit looked for", outcome.Summary);
+        // An Idle ending would back the story off, its PR's gate with it.
+        Assert.False(outcome.Idle || outcome.Failed);
+        Assert.Equal(opens, Probes());
+        var card = Assert.Single(board.Cards).Value;
+        Assert.Contains("PR #70", card.Comments[^1].Body);
+        Assert.Equal(named ? 2 : 1, card.Comments.Count);
+        Assert.DoesNotContain(Labels.Hand, card.Labels);
+        Assert.DoesNotContain(Labels.Halving, card.Labels);
+        Assert.False(Holds(board, 5, Markers.Capped));
+        Assert.Equal(Stages.Ready, card.Stage);
+        Assert.Null(card.ClosedAt);
+        Assert.Empty(repo.Opened);
+        Assert.StartsWith(main, await Shell.Git(_root, "ls-remote", Remote, "refs/heads/story/app-5"));
+        Assert.StartsWith(main, await Shell.Git(_root, "ls-remote", Remote, "refs/heads/main"));
+    }
+
+    // A cut's red at its two hours, its culprit named and its file changed again by a later commit of the
+    // release branch.
+    async Task<(JobOutcome Outcome, Marked Repo, MemoryBoard Board, string Culprit, string Tip)> CappedOnBranch(bool open)
+    {
+        await Start();
+        var culprit = await Commit("break the price", "shop/price.txt");
+        var tip = await Commit("a later price", "shop/price.txt");
+        await Shell.Git(Seed, "push", "-q", "origin", $"{tip}:refs/heads/{CutBranch}");
+        var (ctx, repo, board) = Context();
+        board.Add(5, ShopRed, $"red\n{ReleaseJob.FailedMarker} {Failing} -->", Stages.Ready, labels: ["p1"]);
+        await board.Comment(5, $"Sorted.\n{Sorted(culprit)}");
+        if (open) repo.Fix = () => Fix(tip);
+
+        return (await Run(ctx, Red(ReleaseJob.Capped)), repo, board, culprit, tip);
+    }
+
+    const string CutBranch = "release/shop/20261222";
+
+    [FactOn("linux")]
+    public async Task ACulpritTheTwoHoursCannotRevertIsSaidByItsCommitAndTheFilesInConflict()
+    {
+        var (_, _, board, culprit, tip) = await CappedOnBranch(open: false);
+
+        var said = board.Cards[5].Comments[^1].Body;
+        Assert.Contains($"`{culprit[..8]}` does not revert cleanly on `{CutBranch}`: it conflicts in `shop/price.txt`.", said);
+        Assert.DoesNotContain("hint:", said);
+        Assert.DoesNotContain("CONFLICT", said);
+        Assert.Contains(Labels.Hand, board.Cards[5].Labels);
+        Assert.Contains(Markers.Capped, said);
+        Assert.StartsWith(tip, await Shell.Git(_root, "ls-remote", Remote, $"refs/heads/{CutBranch}"));
+    }
+
+    [FactOn("linux")]
+    public async Task ACutsRedThatWaitsForItsOwnPrLeavesTheDaysCutDue()
+    {
+        var (outcome, repo, board, _, tip) = await CappedOnBranch(open: true);
+
+        Assert.Equal("#5 waits for its own PR #70 — no culprit looked for", outcome.Summary);
+        Assert.DoesNotContain(Labels.Hand, board.Cards[5].Labels);
+        Assert.DoesNotContain(repo.Written, m => m.Context == Markers.CutContext("shop"));
+        Assert.StartsWith(tip, await Shell.Git(_root, "ls-remote", Remote, $"refs/heads/{CutBranch}"));
     }
 
     [FactOn("linux")]

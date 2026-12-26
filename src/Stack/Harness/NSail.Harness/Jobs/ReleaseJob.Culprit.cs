@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Jobs;
@@ -17,6 +18,8 @@ namespace NSail.Harness.Jobs;
 // halved are main's since the suite's last green, and both the halving's revert and the two hours' are
 // the red story's own PR onto main — main is never pushed to — whose merge runs the failed tests again
 // (FixOnMain). Its race closes the red and ships nothing.
+// An open PR of the red's own that is not red (SnapshotReader.AwaitedNow) ends either job before its next
+// probe and before it acts on what it found: the PR's gate needs the story this job holds.
 public sealed partial class ReleaseJob
 {
     public const string Halving = "the red's culprit halved";
@@ -25,6 +28,8 @@ public sealed partial class ReleaseJob
     async Task<JobOutcome> Culprit(string p, string product, int red, string? last, JobStep step, string dir, TextWriter w, string logPath, CancellationToken ct)
     {
         var capped = Item.Why == Capped;
+        var reader = new SnapshotReader(ctx.Board, ctx.Repos, ctx.Locks!, ctx.Options);
+        if (await reader.AwaitedNow(red, ct) is { } open) return await Awaits(red, open, ct);
         var comments = await ctx.Board.Comments(red, ct);
         var failed = FailedOf(comments, (await ctx.Board.Story(red, ct)).Body);
         var onMain = await Rehearsed(red, ct);
@@ -47,7 +52,16 @@ public sealed partial class ReleaseJob
         }
         else
         {
-            var halved = await Halve(product, branch, last, failed, step, dir, w, ct);
+            (string? Culprit, bool Race, string? Why) halved;
+            try
+            {
+                halved = await Halve(product, branch, last, failed, step, dir, w, () => Opened(reader, red, w, ct), ct);
+            }
+            catch (FixOpened e)
+            {
+                return await Awaits(red, e.Pr, ct);
+            }
+            if (await reader.AwaitedNow(red, ct) is { } opened) return await Awaits(red, opened, ct);
             if (halved.Race) return await Race(p, product, red, branch, failed, step, dir, w, ct, onMain);
             if (halved.Culprit is not { } found) return await Unfound(red, capped, branch, halved.Why!, ct);
             triage = new Triage(failed.Select(t => new TriagedTest(t, RedTriage.Complex, Culprit: found)).ToList());
@@ -59,8 +73,9 @@ public sealed partial class ReleaseJob
     }
 
     // The first commit of the cut — the branch's commits past the last release — that turns the failed
-    // tests red. The tip is run first: green, it is run once more, and green again is a race.
-    async Task<(string? Culprit, bool Race, string? Why)> Halve(string product, string branch, string? last, IReadOnlyList<string> failed, JobStep step, string dir, TextWriter w, CancellationToken ct)
+    // tests red. The tip is run first: green, it is run once more, and green again is a race. The PR the red
+    // waits for, asked before each probe, ends it (FixOpened).
+    async Task<(string? Culprit, bool Race, string? Why)> Halve(string product, string branch, string? last, IReadOnlyList<string> failed, JobStep step, string dir, TextWriter w, Func<Task<string?>> awaited, CancellationToken ct)
     {
         if (last is null) return (null, false, "the product has no release to halve from");
         await Shell.Git(ct, dir, "checkout", "-q", "--detach", $"origin/{branch}");
@@ -71,6 +86,7 @@ public sealed partial class ReleaseJob
         // Null when no test runs by those names.
         async Task<bool?> RedAt(int i)
         {
+            if (await awaited() is { } pr) throw new FixOpened(pr);
             await Shell.Git(ct, dir, "checkout", "-q", "--detach", "-f", commits[i]);
             var result = await Suite(product, Filter(failed), dir, step, w, ct);
             bool? red = result.Output.Contains("No test matches the given testcase filter", StringComparison.Ordinal) ? null : result.ExitCode != 0;
@@ -83,6 +99,36 @@ public sealed partial class ReleaseJob
             { Race: true } => (null, true, null),
             _ => (null, false, $"no failed test runs by its name at `{branch}`'s tip"),
         };
+    }
+
+    sealed class FixOpened(string pr) : Exception(pr)
+    {
+        public string Pr => pr;
+    }
+
+    // The PR the red waits for, between two probes: a read the provider refuses costs no halving, since it
+    // is read again before the next probe and before anything is reverted.
+    static async Task<string?> Opened(SnapshotReader reader, int red, TextWriter w, CancellationToken ct)
+    {
+        try
+        {
+            return await reader.AwaitedNow(red, ct);
+        }
+        catch (ProviderException e)
+        {
+            await w.WriteLineAsync($"halving: #{red}'s open PRs were not read: {e.Message}");
+            return null;
+        }
+    }
+
+    // The red's own PR is open: said on the red, whose hold comes off so its gate takes it. Nothing was cut
+    // and the two hours did not act, and the outcome is not Idle, which would back the story's gate off too.
+    async Task<JobOutcome> Awaits(int red, string pr, CancellationToken ct)
+    {
+        _waited = true;
+        await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.CulpritAwaits, ("pr", pr))} {ctx.Texts.Signature}");
+        await ctx.Board.RemoveLabel(red, Labels.Halving);
+        return new JobOutcome($"#{red} waits for its own {pr} — no culprit looked for");
     }
 
     // The halving's probes of `count` commits, `red` null where no failed test runs by its name. The tip
@@ -157,10 +203,7 @@ public sealed partial class ReleaseJob
         var culprits = CulpritRevert.Newest(triage.Culprits, history);
         foreach (var sha in culprits)
         {
-            var reverted = await Shell.Run("git", ["-c", $"user.name={ctx.Options.CommitName}", "-c", $"user.email={ctx.Options.CommitEmail}", "revert", "--no-edit", sha], dir);
-            if (reverted.ExitCode == 0) continue;
-            await Shell.Run("git", ["revert", "--abort"], dir);
-            return await Unfound(red, true, branch, $"`{sha[..8]}` does not revert cleanly: {reverted.Output.Trim()}", ct);
+            if (await CulpritRevert.Revert(ctx.Options, sha, branch, dir) is { } refused) return await Unfound(red, true, branch, refused, ct);
         }
         await Shell.Git(ct, dir, [.. Workspace.Guard, "push", "-q", Workspace.Url, $"HEAD:refs/heads/{branch}"]);
         var tip = await Shell.Git(ct, dir, "rev-parse", "HEAD");

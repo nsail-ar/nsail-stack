@@ -113,9 +113,31 @@ public class RedTriageTests
         var andon = ReleaseAndon.Of("Shop", story, filed);
 
         Assert.Equal(filed + TimeSpan.FromHours(2), andon.RevertsAt);
-        Assert.Contains("reverts the culprit and cuts in 1 h", PlanPage.Cap(andon, DateTimeOffset.UtcNow), StringComparison.Ordinal);
-        Assert.Contains("Past its two hours", PlanPage.Cap(andon, filed.AddHours(3)), StringComparison.Ordinal);
-        Assert.Equal("", PlanPage.Cap(andon with { RevertsAt = null }, DateTimeOffset.UtcNow));
+        Assert.Contains("reverts the culprit and cuts in 1 h", PlanPage.Cap(Options, andon, DateTimeOffset.UtcNow), StringComparison.Ordinal);
+        Assert.Contains("Past its two hours", PlanPage.Cap(Options, andon, filed.AddHours(3)), StringComparison.Ordinal);
+        Assert.Equal("", PlanPage.Cap(Options, andon with { RevertsAt = null }, DateTimeOffset.UtcNow));
+    }
+
+    static readonly HarnessOptions Options = new() { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+
+    [Fact]
+    public void PastItsTwoHoursTheAndonSaysThePrItWaitsForAndNoRevert()
+    {
+        var lit = DateTimeOffset.UtcNow.AddHours(-3);
+        Issue Red(string stage)
+        {
+            return new(1, "Regression red on main (Shop)", new HashSet<string>(), stage, 0, [], -1, false, 0, 0) { CreatedAt = lit };
+        }
+
+        var andon = ReleaseAndon.Of("Shop", Red(Stages.Review), lit, "PR #38");
+        var html = new System.Text.StringBuilder();
+        PlanPage.Banner(html, Options, [andon], null, DateTimeOffset.UtcNow);
+
+        Assert.Contains("it waits for PR <a href=\"https://github.com/acme/app/issues/38\">#38</a>", html.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("reverts the culprit", html.ToString(), StringComparison.Ordinal);
+        // Before them the countdown stands: the PR may yet go red.
+        Assert.Contains("reverts the culprit and cuts in", PlanPage.Cap(Options, andon, lit.AddHours(1)), StringComparison.Ordinal);
+        Assert.Null(ReleaseAndon.Of("Shop", Red(Stages.Merged), lit, "PR #38").AwaitsPr);
     }
 
     [Fact]

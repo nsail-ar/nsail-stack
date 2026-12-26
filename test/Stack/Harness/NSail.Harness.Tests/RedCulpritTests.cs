@@ -3,6 +3,7 @@
 
 using NSail.Harness.Board;
 using NSail.Harness.Jobs;
+using NSail.Harness.Locks;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
 using NSail.Harness.Workers;
@@ -147,6 +148,128 @@ public sealed class RedCulpritTests
             Said(TimeSpan.FromHours(3), "Red again.\n<!-- harness:failed Shop.E2E.A -->"));
 
         Assert.Equal(ReleaseJob.Capped, Assert.Single(candidates).Why);
+    }
+
+    const string Head = "abcdef0123456789abcdef0123456789abcdef01";
+    const string Main = "1111111111111111111111111111111111111111";
+
+    // A whole read of a board whose one story is Shop's red, three hours old, with this open PR of its own,
+    // and what the planner makes of it. Where: the PR's repository; the framework's is gated or not.
+    static async Task<(BoardSnapshot Read, Plan Plan)> Pass(OpenPr? pr, bool gated = true, string[]? thread = null, params string[] said)
+    {
+        var options = new HarnessOptions
+        {
+            Repositories =
+            [
+                new RepositoryOptions { Name = Fixture.Repo },
+                new RepositoryOptions { Name = Fixture.Stack, BranchPrefix = "stack", Label = "area:stack", Gated = gated },
+            ],
+            Workers =
+            {
+                ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Suite = "test/Apps/{Product}/NSail.{Product}.E2E" },
+                ["verify-pr"] = new WorkerOptions { Type = "Verify" },
+            },
+        };
+        IRepository Repo(string name)
+        {
+            return Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+            {
+                ["get_Name"] = _ => name,
+                ["get_DefaultBranch"] = _ => "main",
+                ["RunningWorkflows"] = _ => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>()),
+                ["Head"] = _ => Task.FromResult(Main),
+                ["OpenPrs"] = _ => Task.FromResult<IReadOnlyList<OpenPr>>(pr is not null && pr.Repo == name ? [pr] : []),
+                ["Thread"] = _ => Task.FromResult<IReadOnlyList<PrNote>>([.. (thread ?? []).Select(b => new PrNote(DateTimeOffset.UtcNow, b, "harness"))]),
+                ["Login"] = _ => Task.FromResult("harness"),
+                ["Releases"] = _ => Task.FromResult<IReadOnlyList<Release>>([]),
+                ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
+                ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
+                ["MainFailure"] = _ => Task.FromResult<CiFailure?>(null),
+            });
+        }
+        var board = new MemoryBoard();
+        board.Add(1, title: ShopRed, stage: Stages.Review).Comments.AddRange(
+            [Said(TimeSpan.FromHours(3), $"Red.\n{ReleaseJob.FailedMarker} Shop.E2E.A -->"), .. said.Select(b => Said(TimeSpan.FromHours(1), b))]);
+        var locks = Stub<IStoryLock>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["Holders"] = _ => Task.FromResult<IReadOnlyDictionary<int, LockHolder>>(new Dictionary<int, LockHolder>()),
+        });
+        var repos = new RepositorySet([(Repo(Fixture.Repo), options.Repositories[0]), (Repo(Fixture.Stack), options.Repositories[1])]);
+
+        var read = await new SnapshotReader(board, repos, locks, options).Read(Flight.Empty);
+        return (read, SampleWorkers.Plan(read, new PlannerOptions(Gate: true)));
+    }
+
+    // A thread is read again only when its PR's UpdatedAt moves: each PR here is another's.
+    static OpenPr Own(CiState ci = CiState.Pending, string repo = Fixture.Repo)
+    {
+        return new OpenPr(38, "app#1: the fix", repo == Fixture.Repo ? "story/app-1" : "stack/app-1", Head, ci, repo, Guid.NewGuid().ToString(), HeadRepo: repo);
+    }
+
+    static void Waits((BoardSnapshot Read, Plan Plan) pass, string pr)
+    {
+        Assert.Empty(pass.Read.Releases);
+        Assert.DoesNotContain(pass.Plan.Items, i => i.Kind == WorkKind.Release && i.Why == ReleaseJob.Capped);
+        Assert.Contains(pass.Plan.Notes, n => n.StartsWith($"#1: past its two hours, waits for its own {pr} ", StringComparison.Ordinal));
+        Assert.Equal(pr, Assert.Single(pass.Plan.Andon).AwaitsPr);
+    }
+
+    static void Acts((BoardSnapshot Read, Plan Plan) pass)
+    {
+        Assert.Equal(new ReleaseCandidate(1, "release-shop.yml", null, ReleaseJob.Capped), Assert.Single(pass.Read.Releases));
+        Assert.Contains(pass.Plan.Items, i => i.Kind == WorkKind.Release && i.Why == ReleaseJob.Capped);
+        Assert.DoesNotContain(pass.Plan.Notes, n => n.Contains("past its two hours", StringComparison.Ordinal));
+        Assert.Null(Assert.Single(pass.Plan.Andon).AwaitsPr);
+    }
+
+    [Theory]
+    [InlineData("ungated")]
+    [InlineData("being gated")]
+    [InlineData("green")]
+    [InlineData("approved")]
+    [InlineData("in conflict")]
+    public async Task ARedPastTwoHoursWaitsForItsOwnOpenPr(string state)
+    {
+        string[] thread = state switch
+        {
+            "being gated" => [$"<!-- harness:gate:waits:{Head}:{Main} -->"],
+            "green" => [Markers.Gate(true, Head, Main)],
+            "approved" => [Markers.Gate(true, Head, Main), $"<!-- harness:review:approved:{Head} -->"],
+            _ => [],
+        };
+
+        var pass = await Pass(Own(state == "in conflict" ? CiState.Conflict : CiState.Pending), thread: thread);
+
+        var pr = Assert.Single(pass.Read.Prs);
+        Assert.Equal(state switch { "being gated" => CiState.Pending, "green" or "approved" => CiState.Green, _ => null }, pr.Gate);
+        Assert.Equal(state == "approved", pr.Approved);
+        Waits(pass, "PR #38");
+    }
+
+    [Theory]
+    [InlineData(true, CiState.Pending)]
+    [InlineData(false, CiState.Pending)]
+    [InlineData(false, CiState.Green)]
+    public async Task ARedPastTwoHoursWaitsForItsOwnPrInAnotherRepository(bool gated, CiState ci)
+    {
+        Waits(await Pass(Own(ci, Fixture.Stack), gated), "framework PR #38");
+    }
+
+    [Fact]
+    public async Task ARedWhosePrIsGoneOrRedIsCappedOnTheNextPass()
+    {
+        Acts(await Pass(null));
+        Acts(await Pass(Own(), thread: [Markers.Gate(false, Head, Main)]));
+        // Where the harness gates nothing, the CI's red is the gate's; where it does, it decides nothing.
+        Acts(await Pass(Own(CiState.Red, Fixture.Stack), gated: false));
+        Waits(await Pass(Own(CiState.Red)), "PR #38");
+    }
+
+    [Fact]
+    public async Task TheHarnesssOwnRevertIsNoPrToWaitForWhileItsHeadIsTheOneItPushed()
+    {
+        Acts(await Pass(Own(), said: $"Complex.\n{Markers.Revert(Head)}"));
+        Waits(await Pass(Own(), said: $"Complex.\n{Markers.Revert(Main)}"), "PR #38");
     }
 
     [Theory]

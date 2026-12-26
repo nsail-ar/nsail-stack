@@ -701,7 +701,13 @@ the files it leaves.
   Merged), the release job (`ReleaseJob.Capped`) reverts the culprits — the triage's when it is
   complex and sorted this red, else the halving's — on the branch itself, sends their stories back,
   and cuts on the failed tests' green (`CapReverted`); no culprit found puts `hand` on it
-  (`CapUnfound`). It acts once per red (`<!-- harness:capped -->` after the newest red), and only a
+  (`CapUnfound`). A culprit that does not revert is said by its commit and the files in conflict, or by
+  git's first line when it names none. The cap waits for an open PR of the red's own, in any repository a
+  story is built in, until its gate says red at its head (its CI, where the harness gates nothing) or it
+  closes: the plan's note and the status page name it (`AwaitsPr` on `/status`). The revert the harness
+  opened is no such PR while its head is the one it pushed. One that opens while the culprit is looked
+  for, the halving's or the cap's, ends that job before its next probe and before it reverts anything:
+  it is said on the red story (`CulpritAwaits`), `halving` comes off, and the cap has not acted. It acts once per red (`<!-- harness:capped -->` after the newest red), and only a
   Release whose cut carries a fix on the branch (`WorkerOptions.CarriesFixes`: a suite, no check, no
   Packages) halves or caps, or counts down. While that story is out of Released, QA and Closed, the release's work
   goes first and holds no merge: the red is fixed on the release branch (a rehearsal's on main: the
@@ -739,7 +745,7 @@ the files it leaves.
   product, since when and what it waits for (`/status` carries it as `Last.Plan.Andon`). Beside that
   English sentence (`Waits`) the andon carries the same as data a reader translates: the red story's
   `Title`, its `Wait` (`hand`, `cut`, `fix`, `builder`, `analysis`: the `Andon` constants), the
-  `Hold` label it wears when the wait is a hand, and its `Stage`; a report without them reads them
+  `Hold` label it wears when the wait is a hand, its `Stage`, and `AwaitsPr`, the PR its cap waits for; a report without them reads them
   null. A lit andon
   with none of the release's work planned or running waits on something outside the harness (a hand,
   a publication): past `HarnessLoop.AndonStill` it says so once: a warning in the log (it is a call to a person, and nothing of the harness fails), the status page (`AndonStillSince` on
