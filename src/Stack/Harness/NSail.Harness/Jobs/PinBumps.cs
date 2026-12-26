@@ -10,8 +10,8 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness.Jobs;
 
 // A pin's PR (PinOptions.Branch) once the gate has judged its head, every browser suite of the fleet
-// included (GateJob, PinSuites). Green lands with no read: it moves one line, and nothing of it is a builder's. A red
-// with failed tests waits open (Hold): they go to the one story built on the pin's branch, which sorts
+// included (GateJob, PinSuites). A whole run's green (Standing) lands with no read: it moves one line, and nothing of it is a builder's. A red
+// with failed tests main does not have without it waits open (Hold): they go to the one story built on the pin's branch, which sorts
 // each one — a test the release made stale is fixed there, a rule it breaks goes to the pinned
 // repository — and the head is not sent again until it moves. Any other red is closed and goes to the
 // story that owns the adaptation, whose PR moves the pin together with it: the open stories the released
@@ -22,6 +22,13 @@ public sealed class PinBumps(JobContext ctx)
 {
     // The stages a story is still built in: a story past them is no owner of a new red.
     static readonly string[] Building = [Stages.Backlog, Stages.Analyze, Stages.Ready, Stages.InProgress, Stages.Review];
+
+    // A verdict as it judges a pin: a green that did not run the fleet's browser suites is none, whichever
+    // machine gave it. A fleet that names no suite lands on any green.
+    internal static CiState? Standing(HarnessOptions options, CiState? word, IEnumerable<string> bodies, string sha)
+    {
+        return word == CiState.Green && PinSuites.Fleet(options).Count > 0 && !Markers.WholeGreenAt(bodies, sha) ? null : word;
+    }
 
     // The version main pins, when it is at or past this one: nothing left to move.
     public async Task<string?> PinnedAt(PinOptions pin, string version, CancellationToken ct)
@@ -116,6 +123,33 @@ public sealed class PinBumps(JobContext ctx)
             log.LogWarning("pin PR #{Pr}: red at {Sha} over its green, closed unmerged — said here alone", pr.Number, at);
             return new JobOutcome($"pin to {version} red at {at} over its green — closed unmerged, said in the log alone", Idle: true);
         }
+        var where = HarnessTexts.Fill(ctx.Texts.PinRedAfter, ("pr", pr.Number), ("version", version));
+        var (filed, browser) = await File(pr.Number, sha, where, failed, run.Output, run, log, ct);
+        var said = filed.Count > 0 ? $"reds filed: {string.Join(", ", filed)}" : browser > 0 ? "every red test already named" : failed.Count == 0 ? "its clock ran out with no test red" : "no red test of a browser suite";
+        log.LogWarning("pin PR #{Pr}: red at {Sha} after it landed — {Said}", pr.Number, at, said);
+        return new JobOutcome($"pin to {version} red at {at} after it landed — {said}", Idle: true);
+    }
+
+    // The tests a whole run found red on the main it merged without the pin: main's own, filed as above and
+    // quoting what each said there. A board that refuses costs the report, never the verdict they came with.
+    internal async Task MainsReds(int pr, IReadOnlySet<string> failed, GateJob.WholeRun run, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            var where = HarnessTexts.Fill(ctx.Texts.PinRedOnMain, ("pr", pr), ("version", run.Version));
+            var (filed, _) = await File(pr, run.Main, where, failed, run.Again!.Output, run, log, ct);
+            log.LogInformation("pin PR #{Pr}: {Count} test(s) red on main without it — {Filed}", pr, failed.Count, filed.Count > 0 ? $"filed: {string.Join(", ", filed)}" : "nothing new to file");
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            log.LogError(e, "pin PR #{Pr}: main's own reds were not filed: {Tests}", pr, string.Join(", ", failed));
+        }
+    }
+
+    // The browser tests among these no open story names yet, one red-suite story per product, found on main
+    // and so a rehearsal's (Labels.Rehearsal): the products filed, and how many were a browser suite's.
+    async Task<(List<string> Filed, int Browser)> File(int pr, string sha, string where, IReadOnlySet<string> failed, string output, GateJob.WholeRun run, ILogger log, CancellationToken ct)
+    {
         var suites = PinSuites.Fleet(ctx.Options);
         var filed = new List<string>();
         var browser = 0;
@@ -124,7 +158,7 @@ public sealed class PinBumps(JobContext ctx)
         {
             if (group.Key is not { } product)
             {
-                log.LogInformation("pin PR #{Pr}: {Tests} red at {Sha}, of no browser suite — main's gate judges them", pr.Number, string.Join(", ", group), at);
+                log.LogInformation("pin PR #{Pr}: {Tests} red at {Sha}, of no browser suite — main's gate judges them", pr, string.Join(", ", group), sha[..Math.Min(8, sha.Length)]);
                 continue;
             }
             browser += group.Count();
@@ -136,13 +170,10 @@ public sealed class PinBumps(JobContext ctx)
                 fresh.Add(test);
             }
             if (fresh.Count == 0) continue;
-            var where = HarnessTexts.Fill(ctx.Texts.PinRedAfter, ("pr", pr.Number), ("version", version));
-            await ReleaseJob.ReportRed(ctx, product, sha, where, "red", GateJob.Only(run.Output, fresh.ToHashSet(StringComparer.Ordinal)), run.LogPath, dir: run.Dir);
+            await ReleaseJob.ReportRed(ctx, product, sha, where, "red", GateJob.Only(output, fresh.ToHashSet(StringComparer.Ordinal)), run.LogPath, rehearsal: true, dir: run.Dir);
             filed.Add($"{product} ({fresh.Count})");
         }
-        var said = filed.Count > 0 ? $"reds filed: {string.Join(", ", filed)}" : browser > 0 ? "every red test already named" : failed.Count == 0 ? "its clock ran out with no test red" : "no red test of a browser suite";
-        log.LogWarning("pin PR #{Pr}: red at {Sha} after it landed — {Said}", pr.Number, at, said);
-        return new JobOutcome($"pin to {version} red at {at} after it landed — {said}", Idle: true);
+        return (filed, browser);
     }
 
     // How many of a run's red tests the board's search is asked about: its budget is every job's.

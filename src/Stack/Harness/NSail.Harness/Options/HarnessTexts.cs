@@ -88,6 +88,16 @@ public sealed class HarnessTexts
     public string GateVerdict { get; set; } = "**Gate (harness), {word} at `{sha}`** — {text}";
     public string GateGreen { get; set; } = "build and affected tests green.";
     public string GateSuitesRun { get; set; } = "Browser suites run: {suites}.";
+    public string GateSuitesNone { get; set; } = "None of the fleet's browser suites is in the tree: none was there to run.";
+    public string GateBy { get; set; } = "Gated by {machine}, Harness {version}.";
+    // A pin's whole run red only on main's own tests, which lands it.
+    public string GatePinMainsOnly { get; set; } = "every suite ran to its end, and every failed test is red on `main` at `{main}` without this pin too: {tests}. None is the pin's.";
+    public string GatePinMains { get; set; } = "Red on `main` at `{main}` without this pin too, so not the pin's: {tests}.";
+    public string GatePinShort { get; set; } = "Not every suite ran to its end: {suites}.";
+    public string GatePinShortOnly { get; set; } = "no failed test is the pin's, but its whole run did not take every suite to its end, so it does not land:";
+    public string GatePinSuitesUnreached { get; set; } = "the run ended before the browser suites";
+    public string GatePinUnchecked { get; set; } = "The check on `main` without this pin did not run: {why}. Every failed test it did not find red there counts as the pin's.";
+    public string GatePinUncheckedPart { get; set; } = "The check on `main` without this pin could not say it all: {why}. What it did not find red there counts as the pin's.";
     public string GateSelectedRan { get; set; } = "Selected run, {minutes} min: {ran}.";
     public string GateSelectedNone { get; set; } = "Selected run: nothing was selected, 0 min.";
     public string GateSelectedNoneRan { get; set; } = "Selected run: nothing ran, 0 min.";
@@ -127,7 +137,8 @@ public sealed class HarnessTexts
     public string BumpTestsRed { get; set; } = "{repo} `{ref}`: the gate of PR #{pr} (`{branch}`) is red at `{sha}`, so the pin waits open.\n\n```\n{failed}\n```";
     public string BumpHeld { get; set; } = "Red at `{sha}`: the pin waits open, and its failed tests went to #{story}, built on this branch.";
     public string PinRedAfter { get; set; } = "the whole run of pin PR #{pr} (to {version}), which ended after the pin landed";
-    public string PinPr { get; set; } = "{repo} `{ref}` is released: this moves the pin from `{from}` to `{version}`. The gate judges the default branch at it, every product's browser suite included; green lands it, a red test holds it open for the story built on its branch.";
+    public string PinRedOnMain { get; set; } = "`main` without pin PR #{pr} (to {version}), whose whole run found it";
+    public string PinPr { get; set; } = "{repo} `{ref}` is released: this moves the pin from `{from}` to `{version}`. The gate judges the default branch at it, every product's browser suite included; green lands it, a red test `main` does not have without it holds it open for the story built on its branch.";
     public string PinStory { get; set; } = "Story: {story}.";
     public string PinSuperseded { get; set; } = "Superseded by the pin to `{ref}` (#{pr}).";
     public string BumpBehind { get; set; } = "`{file}` on `main` pins `{at}` already, at or past `{version}`: nothing to move.";

@@ -393,7 +393,7 @@ public static class WorkerPlanner
 
     // Every open pin PR no job here works, but one red only where main is red: it waits for main to move;
     // one outside its window (PinOptions.Lands), unless it carries a failed release's fix; and one with no
-    // verdict at its head on a machine that cannot run every browser suite of the fleet (PinSuites).
+    // verdict at its head, a green that ran less included (PinBumps.Standing), on a machine that cannot run every browser suite of the fleet (PinSuites).
     static IEnumerable<WorkItem> Bumps(Worker w, BoardSnapshot board, IReadOnlySet<int> release, PlannerOptions options, List<string> notes)
     {
         // A worker's Command gates the default repository by itself and runs no browser suite.

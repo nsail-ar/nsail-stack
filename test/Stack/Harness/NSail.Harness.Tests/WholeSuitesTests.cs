@@ -55,6 +55,26 @@ public sealed class WholeSuitesTests : IDisposable
         Assert.DoesNotContain(Said(), l => l.Contains(Gone, StringComparison.Ordinal));
     }
 
+    // What the gate reads of the run past its log: the suites that ran, and the ones that did not end.
+    [FactOn("unix")]
+    public async Task TheRunSaysWhichSuitesDidNotReachTheirEndAndWhy()
+    {
+        const string summary = "echo 'Failed!  - Failed: 1, Passed: 3, Skipped: 0, Total: 4, Duration: 1 s - X.dll (net11.0)'";
+        await Gate($"\"test {Red}\") echo '  Failed Red.E2E.Pages.Opens [1 s]'; {summary}; exit 1;;\n  \"build {Unbuilt}\") exit 1;;\n  \"test {Green}\") exit 134;;", Red, Unbuilt, Green, Gone);
+
+        Assert.True(_every.Reached);
+        Assert.Equal(["Red.E2E", "Green.E2E"], _every.Ran);
+        Assert.Equal(["Unbuilt.E2E: it does not build", "Green.E2E: it ended with no failed test"], _every.Short);
+
+        await Gate($"\"test {Red}\") echo '  Failed Red.E2E.Pages.Opens [1 s]'; echo 'The active test run was aborted. Reason: Test host process crashed'; {summary}; exit 1;;", Red);
+        Assert.Equal(["Red.E2E: it broke before its end"], _every.Short);
+
+        await Gate("\"build S.slnx\"|\"build gate.slnf\") exit 1;;\n  build*) exit 1;;", Red);
+        Assert.False(_every.Reached);
+    }
+
+    EveryRun _every = new();
+
     async Task<ShellResult> Gate(string fails, params string[] suites)
     {
         var bin = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
@@ -72,7 +92,9 @@ public sealed class WholeSuitesTests : IDisposable
             new SuiteRecord { Worker = "w", Suite = s, Sha = "cafe1234", Red = s == Green ? ["Green.E2E.Old.Broken"] : [] },
             new Dictionary<string, string> { ["PATH"] = path, ["SUITE"] = s })).ToList();
         var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx" }, 1);
-        return await builder.Gate(repo, null, new Dictionary<string, string> { ["PATH"] = path }, TimeSpan.FromMinutes(1), TextWriter.Null, suites: new GateSuites(null, browser, Whole: true));
+        var asked = new GateSuites(null, browser, Whole: true);
+        _every = asked.Every;
+        return await builder.Gate(repo, null, new Dictionary<string, string> { ["PATH"] = path }, TimeSpan.FromMinutes(1), TextWriter.Null, suites: asked);
     }
 
     List<string> Said()

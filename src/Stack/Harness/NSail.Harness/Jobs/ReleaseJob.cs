@@ -377,7 +377,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         return await ctx.Board.StageOf(n, ct) is Stages.Released or Stages.Qa ? null : n;
     }
 
-    const string NoMatch = "No test matches the given testcase filter";
+    internal const string NoMatch = "No test matches the given testcase filter";
 
     // The paths whose commits reach the product, from the worker's Paths file in the checkout; with
     // no file there, none, and every commit reaches it.
