@@ -13,6 +13,7 @@ namespace NSail.Harness.Tests;
 
 // A live start creates the harness's own labels the board lacks, and what it cannot create stops nothing
 // and is read in the status.
+[Collection(nameof(PassFailureTests))]
 public sealed class OwnLabelsTests : IDisposable
 {
     readonly string _root = Directory.CreateTempSubdirectory("own-labels").FullName;
