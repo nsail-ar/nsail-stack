@@ -110,7 +110,9 @@ public sealed class HarnessTexts
     public string GateSelectedLeft { get; set; } = "Left to the cut: {left}.";
     public string GateLeftBudget { get; set; } = "past the PR's {minutes} min";
     public string GateLeftWhole { get; set; } = "the whole solution is affected";
-    public string GateLeftNoRecord { get; set; } = "no record of its last cut on this machine";
+    public string GateLeftNoRecord { get; set; } = "no record";
+    public string GateLeftMachine { get; set; } = "this machine cannot run it: {why}";
+    public string GateUnreachable { get; set; } = "{endpoint} does not answer";
     public string GateLeftClock { get; set; } = "past the gate's clock";
     public string GateSelectedOwed { get; set; } = "Its selected run goes on beside the review ({ran}, {minutes} min at the last cut), and it lands only once that run is green too.";
     public string GateSelectedVerdict { get; set; } = "**Selected run (harness), {word} at `{sha}`** — {text}";
