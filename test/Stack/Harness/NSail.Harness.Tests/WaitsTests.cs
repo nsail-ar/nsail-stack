@@ -213,13 +213,22 @@ public class WaitsTests
     [Fact]
     public void ADayCutThatWaitsForItsCheckIsSaidWithWhy()
     {
-        var options = Options();
-        options.Workers["release-shop"] = new WorkerOptions
-        {
-            Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Needs = "Integration",
-            When = new WhenOptions { Schedule = new ScheduleCondition { Start = "0 9 * * *", TimeZone = "America/Argentina/Buenos_Aires" } },
-        };
-        var workers = Workers.Worker.Compile(options);
+        var options = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "harness-settings.json"))
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Harness:Repositories:0:Build:Integration:0"] = "Acme.Data.Testing",
+                ["Harness:Workers:integration:Type"] = "Release",
+                ["Harness:Workers:integration:Product"] = "Integration",
+                ["Harness:Workers:integration:Integration"] = "true",
+                ["Harness:Workers:release-shop:Needs"] = "Integration",
+                ["Harness:Workers:release-shop:When:Schedule:Start"] = "0 9 * * *",
+                ["Harness:Workers:release-shop:When:Schedule:End"] = "",
+                ["Harness:Workers:release-shop:When:Schedule:TimeZone"] = "America/Argentina/Buenos_Aires",
+            }).Build()
+            .GetSection(HarnessOptions.Section).Get<HarnessOptions>()!;
+        foreach (var w in options.Workers.Values.Where(w => !w.Enabled)) w.Enabled = true;
+        var workers = Workers.Worker.Compile(options).Where(w => w.Options.Product == "Shop").ToList();
         var now = new DateTimeOffset(2026, 12, 26, 20, 0, 0, TimeSpan.Zero);
         var fired = new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
         StatusMark Said(bool ok, DateTimeOffset at) => new("abcdef1234567890", Markers.SuiteContext("integration"), ok, at);
