@@ -213,9 +213,9 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
         if (kind == "findings")
         {
-            // Counted from the last time a hand lifted a hold: a story sent back gets its rounds anew,
-            // or every rescue would stall again on its first read.
-            var since = await board.LastLift(story, Labels.Lifts, ct);
+            // Counted from the last time a hand lifted a hold. A story the analysis sent back gets no rounds
+            // anew: a loop that renews its own allowance never stops, so its next findings stall it again.
+            var since = await ctx.LastLift(story, ct);
             var rounds = ctx.Markers.Findings(ctx.Markers.Bodies((await Repo.Thread(prNumber, ct)).Where(b => since is null || b.At > since), await Repo.Login(ct))).Count;
             if (rounds >= 4)
             {

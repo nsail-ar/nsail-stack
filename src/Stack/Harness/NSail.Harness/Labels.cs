@@ -76,6 +76,7 @@ public static class Labels
 
     public static readonly string[] Locks = [Claimed, Review, Analyzing, Walking];
 
-    // What a hand lifts to send a story back to the machine: the counts start again from there.
+    // What a hand lifts to send a story back to the machine: the counts start again from there. The
+    // harness lifts them by its own rules too, says so (Lifts), and no count starts again.
     public static readonly string[] Lifts = [Stalled, Ruling, Unwalkable];
 }

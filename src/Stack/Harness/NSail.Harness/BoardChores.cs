@@ -23,7 +23,7 @@ static class BoardChores
     // written only while openPr, read again now, names none. A worker's Starting move is the job's
     // and is written as planned.
     public static async Task Do(IBoard board, IReadOnlyList<Chore> chores, IReadOnlyDictionary<int, string> read,
-        Func<int, CancellationToken, Task<string?>> openPr, string signature, ILogger log, CancellationToken ct)
+        Func<int, CancellationToken, Task<string?>> openPr, HarnessTexts texts, ILogger log, CancellationToken ct)
     {
         var expected = new Dictionary<int, string>(read);
         var dropped = new HashSet<int>();
@@ -37,7 +37,8 @@ static class BoardChores
                     case ChoreKind.Unlock:
                         // A label is read as it is now: one another machine already took off is nobody's to release.
                         if (!(await board.Labels(c.Story, ct)).Contains(c.Value)) continue;
-                        await board.RemoveLabel(c.Story, c.Value);
+                        if (c.Hand) await board.RemoveLabel(c.Story, c.Value);
+                        else await Lifts.TakeOff(board, c.Story, c.Value, new HashSet<string>(), c.Why, texts, log);
                         break;
                     case ChoreKind.MoveStage:
                         if (WorkerPlanner.Kept(c))
@@ -64,7 +65,7 @@ static class BoardChores
                         await board.AddLabels(c.Story, c.Value);
                         break;
                     case ChoreKind.Comment:
-                        await board.Comment(c.Story, $"{c.Value} {signature}");
+                        await board.Comment(c.Story, $"{c.Value} {texts.Signature}");
                         break;
                     case ChoreKind.Close:
                         await board.Close(c.Story, ct);
