@@ -15,12 +15,13 @@ namespace NSail.Harness.Jobs;
 // seat never asks the board itself, so it spends no turns on it, holds no token for it, and reads
 // every word as data. `prs.md` is the story's PRs with their files, reviews and gate verdicts, and
 // an open one's conflict or the red its own CI found at its head;
-// `runs.md` is how the story's last jobs on this machine ended, for a seat reading why it died.
+// `runs.md` is how the story's last jobs on this machine ended, for a seat reading why it died. A
+// builder's `story.md` and an analyst's `thread.md` open with the story's counts (StoryCounts).
 public sealed class StoryDossier(JobContext ctx, JobHistory history)
 {
-    // The story itself: its words as filed or ruled, where it stands, what it wears, and every
-    // comment on it, oldest first.
-    public async Task WriteStory(int story, string outDir, CancellationToken ct)
+    // The story itself: its words as filed or ruled, where it stands, what it wears, its counts when
+    // given, and every comment on it, oldest first.
+    public async Task WriteStory(int story, string outDir, CancellationToken ct, string? counts = null)
     {
         var board = ctx.Board;
         var trusted = await Trusted(ct);
@@ -30,6 +31,7 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
         text.AppendLine(Heading(ctx.Names.Ref(story), title, labels, body));
         text.AppendLine();
         text.AppendLine($"Stage: {await board.StageOf(story, ct)} · Labels: {string.Join(", ", labels.Order(StringComparer.Ordinal))}");
+        if (counts is not null) text.AppendLine(counts);
         text.AppendLine();
         text.AppendLine("## Body");
         text.AppendLine();

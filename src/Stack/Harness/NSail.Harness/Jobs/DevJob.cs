@@ -25,6 +25,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     string? _onto;
     // The story's open PRs when the voyage claimed it: one opened since is another job's (ParallelBuild).
     IReadOnlySet<(string Repo, int Number)> _openAtClaim = new HashSet<(string, int)>();
+    // Whether this voyage's one `Markers.Sailed` comment is settled: said, or owed by no voyage.
+    bool _sailed;
 
     public WorkItem Item { get; } = item;
 
@@ -68,7 +70,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
         // A story another harness stalled for these deaths is the analysis's. The labels are read again
         // after the thread: the stamp labels before it says, and the read above may predate both.
-        var (tries, stamped) = await DeadVoyages(n, ct);
+        var (tries, stamped) = await DeadVoyages(ctx, n, ct);
         if ((stamped || tries >= 2) && (await board.Labels(n, ct)).Contains(Labels.Stalled))
         {
             await board.RemoveLabel(n, Labels.Claimed);
@@ -115,12 +117,14 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if ((await ScreenOf(ctx.Options, board, n)).Count == 0 && await Unkeep(work, branch, startedAt, await MergedOf(repo, n, ct)))
         {
             await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)} {title} — the screen lifted: the kept work is delivered, no seat runs{Environment.NewLine}", ct);
+            // The refused voyage that built this work already said its end.
+            _sailed = true;
             var delivered = await Deliver(n, title, repo, work, branch, startedAt, from, claimedAt, new AgentResult(0, false, null, false, null), log, ct);
             return delivered.Outcome(null);
         }
 
         var dossier = new StoryDossier(ctx, history);
-        await dossier.WriteStory(n, voyage, ct);
+        await dossier.WriteStory(n, voyage, ct, await new StoryCounts(ctx, history).ForBuilder(Item, n, title, tries, ct));
         await dossier.WritePrs(n, voyage, ct);
         var env = await ctx.LaneEnv(axe, Item, Step, ct);
         env["HARNESS_BASE_BRANCH"] = _onto ?? repo.DefaultBranch;
@@ -180,6 +184,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
 
         var ending = await Deliver(n, title, repo, work, branch, startedAt, from, claimedAt, result, log, ct);
+        if (!_sailed) await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VoyageEnded, ("machine", ctx.Options.Machine), ("outcome", ending.Summary))} {ctx.Texts.Signature}\n{Markers.Sailed}");
         return ending.Outcome(quotaUntil);
     }
 
@@ -392,6 +397,14 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     async Task<Ending> Deliver(int n, string title, IRepository repo, string dir, string branch, string? startedAt, string since, DateTimeOffset claimedAt, AgentResult result, ILogger log, CancellationToken ct)
     {
         var board = ctx.Board;
+        // The voyage's first comment on the story carries its end (Markers.Sailed).
+        Task Say(string text)
+        {
+            if (_sailed) return board.Comment(n, text);
+            _sailed = true;
+            return board.Comment(n, $"{text}\n{Markers.Sailed}");
+        }
+
         string Out(string file)
         {
             var path = Path.Combine(dir, Voyage, "out", file);
@@ -424,7 +437,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 var said = kept
                     ? HarnessTexts.Fill(ctx.Texts.ProtectedPaths, ("paths", paths), ("label", Labels.AllowProtected))
                     : HarnessTexts.Fill(ctx.Texts.ProtectedPathsLost, ("paths", paths), ("label", Labels.AllowProtected));
-                await board.Comment(n, $"{said} {ctx.Texts.Signature}");
+                await Say($"{said} {ctx.Texts.Signature}");
                 if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
                 return kept
                     ? new Ending("push refused — protected paths touched, held for a hand", Failed: true)
@@ -449,7 +462,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 }
                 var other = await ParallelBuild(n, dir, branch, startedAt, log, ct);
                 await board.RemoveLabel(n, Labels.Claimed);
-                await board.Comment(n, Said((other, rescue) switch
+                await Say(Said((other, rescue) switch
                 {
                     (null, null) => HarnessTexts.Fill(ctx.Texts.PushRefusedKept, ("branch", branch)),
                     (null, _) => HarnessTexts.Fill(ctx.Texts.PushRefused, ("branch", branch), ("rescue", rescue)),
@@ -479,7 +492,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
         if (result.QuotaRefused)
         {
-            // The usage wall is no story's fault: it does not count as a dead voyage.
+            // The usage wall is no story's fault: it does not count as a dead voyage, nor as a voyage.
+            _sailed = true;
             await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.QuotaWall, ("until", HarnessLoop.WallClock((result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1)).ToUniversalTime(), DateTimeOffset.UtcNow)))} {ctx.Texts.Signature}");
             if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
             return "quota";
@@ -493,8 +507,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             if (pushed) return null;
             var evidence = await Landing.NothingToBuild(ctx.Repos, board, n, await board.Labels(n, ct), WorkerTypes.QaBugMarker, ct, ctx.Markers, await ctx.Repo.Login(ct));
             if (evidence is null) return null;
-            await board.Comment(n, JobContext.Signed(words, Seat));
-            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.LandedNothingToBuild, ("evidence", evidence))} {ctx.Texts.Signature}");
+            await Say(JobContext.Signed(words, Seat));
+            await Say($"{HarnessTexts.Fill(ctx.Texts.LandedNothingToBuild, ("evidence", evidence))} {ctx.Texts.Signature}");
             log.LogInformation("#{Story}: nothing left to build — {Evidence}", n, evidence);
             return new Ending($"nothing left to build — {evidence}", "Landed");
         }
@@ -503,7 +517,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         async Task<Ending?> RedQuestion()
         {
             if (!ctx.Texts.IsRed(title)) return null;
-            await board.Comment(n, $"{ctx.Texts.RedQuestion} {ctx.Texts.Signature}");
+            await Say($"{ctx.Texts.RedQuestion} {ctx.Texts.Signature}");
             return (await repo.PrsOf(n, "open", ct)).Count == 0
                 ? new Ending("a release red's question — to the analyst", "Reanalyze")
                 : new Ending("a release red's question — the next round decides it", "HandedOff");
@@ -552,7 +566,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             {
                 log.LogDebug("no gate status on {Sha}: {Error}", on.Head[..Math.Min(8, on.Head.Length)], e.Message);
             }
-            await board.Comment(n, words is null ? $"{said} {ctx.Texts.Signature}" : $"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
+            await Say(words is null ? $"{said} {ctx.Texts.Signature}" : $"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
             log.LogInformation("#{Story}: nothing pushed on PR #{Pr}, red only where main is red at {Main}", n, on.Pr, on.Main);
             return new Ending($"PR #{on.Pr}: nothing pushed, red only where main is red at {on.Main[..Math.Min(8, on.Main.Length)]} — waits for main to move");
         }
@@ -594,7 +608,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             {
                 log.LogDebug("no gate status on {Sha}: {Error}", at, e.Message);
             }
-            await board.Comment(n, $"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
+            await Say($"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
             log.LogInformation("#{Story}: nothing pushed on PR #{Pr}'s own red, said why — gated once more at {Head}", n, on.Pr, at);
             return new Ending($"PR #{on.Pr}: nothing pushed on its own red, said why — gated once more at {at}");
         }
@@ -621,7 +635,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             var at = read.HeadSha[..Math.Min(8, read.HeadSha.Length)];
             var said = HarnessTexts.Fill(ctx.Texts.CiOnceMore, ("pr", number), ("head", at));
             await repo.Comment(number, $"{JobContext.Signed(ctx.Markers.Strip(words), Seat)}\n\n{said} {ctx.Texts.Signature}");
-            await board.Comment(n, $"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
+            await Say($"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
             log.LogInformation("#{Story}: nothing pushed on PR #{Pr}'s CI red, said why — its failed jobs run once more at {Head}", n, number, at);
             return new Ending($"PR #{number}: nothing pushed on its CI's red, said why — its failed jobs run once more at {at}");
         }
@@ -629,13 +643,13 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         // What follows a dead voyage, as the count will read it once this one's comment is on the story.
         async Task<string> Next()
         {
-            return (await DeadVoyages(n, ct, (claimedAt, DateTimeOffset.UtcNow))).Tries >= 2 ? ctx.Texts.ThisDeadStalls : ctx.Texts.NextDeadStalls;
+            return (await DeadVoyages(ctx, n, ct, (claimedAt, DateTimeOffset.UtcNow))).Tries >= 2 ? ctx.Texts.ThisDeadStalls : ctx.Texts.NextDeadStalls;
         }
 
         if (Out("wall.md") is { Length: > 0 } wall)
         {
             if (await NothingToBuild(wall) is { } landed) return landed;
-            await board.Comment(n, JobContext.Signed(wall, Seat));
+            await Say(JobContext.Signed(wall, Seat));
             if (await RedQuestion() is { } red) return red;
             await WrittenBlockers.Link(board, n, wall, ctx.Names.Key, ct, ctx.Repos);
             return new Ending("a wall — blocked until it is lifted", "Walled");
@@ -650,7 +664,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             var routed = (await ctx.Repos.PrsOf(n, "open", ct)).Count > 0;
             // Labeled before the marker: a `stalled` labeled after it is another stall (RoutedElsewhere).
             if (routed) await board.AddLabels(n, Labels.Stalled);
-            await board.Comment(n, JobContext.Signed(elsewhere, Seat) + (routed ? $"\n{Markers.ElsewhereAsked}" : ""));
+            await Say(JobContext.Signed(elsewhere, Seat) + (routed ? $"\n{Markers.ElsewhereAsked}" : ""));
             return new Ending("needs a change in another repository first — to the analyst", "Reanalyze");
         }
 
@@ -659,14 +673,14 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if (Out("done.md") is { Length: > 0 } done)
         {
             if (await NothingToBuild(done) is { } landed) return landed;
-            await board.Comment(n, JobContext.Signed(done, Seat));
+            await Say(JobContext.Signed(done, Seat));
             return new Ending("its work is already on main — to the analyst", "Reanalyze");
         }
 
         if (Out("ruling.md") is { Length: > 0 } question)
         {
             if (await NothingToBuild(question) is { } landed) return landed;
-            await board.Comment(n, JobContext.Signed(question, Seat));
+            await Say(JobContext.Signed(question, Seat));
             if (await RedQuestion() is { } red) return red;
             return new Ending("ruling", "Ruling");
         }
@@ -676,7 +690,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             if (await NothingToBuild(handoff) is { } landed) return landed;
             if (pushed)
             {
-                await board.Comment(n, JobContext.Signed(handoff, Seat));
+                await Say(JobContext.Signed(handoff, Seat));
                 return new Ending("handed off, work pushed", "HandedOff");
             }
             // A hand-off that pushed nothing moved nothing: one that names what it waits for is a wall,
@@ -684,17 +698,17 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             // of a third builder reading the same note.
             if (!ctx.Texts.IsRed(title) && (await WrittenBlockers.Link(board, n, handoff, ctx.Names.Key, ct, ctx.Repos)).Count > 0)
             {
-                await board.Comment(n, JobContext.Signed(handoff, Seat));
+                await Say(JobContext.Signed(handoff, Seat));
                 return new Ending("handed off with nothing pushed, waiting on a blocker — blocked until it lands", "Walled");
             }
             if (await MovedUnder(null) is { } movedOff)
             {
-                await board.Comment(n, $"{JobContext.Signed(handoff, Seat)}\n\n{HeadMoved(movedOff)}");
+                await Say($"{JobContext.Signed(handoff, Seat)}\n\n{HeadMoved(movedOff)}");
                 return new Ending($"handed off with nothing pushed, PR #{movedOff.Pr} moved under the round — the gate judges its new head");
             }
             if (await OnMainsRed(null) is { } mainsOff) return await WaitsOnMain(mainsOff, handoff);
             if (await CiAgain(null, handoff) is { } ranOff) return ranOff;
-            await board.Comment(n, $"{JobContext.Signed(handoff, Seat)}\n{Markers.Voyage}\n{Markers.VoyageFrom(claimedAt)}");
+            await Say($"{JobContext.Signed(handoff, Seat)}\n{Markers.Voyage}\n{Markers.VoyageFrom(claimedAt)}");
             return new Ending("handed off, nothing pushed", "HandedOff");
         }
 
@@ -714,7 +728,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             {
                 if (await MovedUnder(open.Number) is { } moved)
                 {
-                    await board.Comment(n, HeadMoved(moved));
+                    await Say(HeadMoved(moved));
                     return new Ending($"PR #{moved.Pr} moved under the round, nothing pushed — the gate judges its new head");
                 }
                 if (await OnMainsRed(open.Number) is { } mains) return await WaitsOnMain(mains, null);
@@ -722,12 +736,12 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 {
                     var at = answered[..Math.Min(8, answered.Length)];
                     await repo.Comment(open.Number, $"{JobContext.Signed(ctx.Markers.Strip(words), Seat)}\n{ctx.Markers.Review("answered", answered)}");
-                    await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.AnsweredInWords, ("pr", open.Number), ("head", at))} {ctx.Texts.Signature}");
+                    await Say($"{HarnessTexts.Fill(ctx.Texts.AnsweredInWords, ("pr", open.Number), ("head", at))} {ctx.Texts.Signature}");
                     return new Ending($"PR #{open.Number} answered in words, nothing pushed — read again at {at}", "Answered");
                 }
                 if (await Rerun(open.Number) is { } again) return await GatesAgain(again, words);
                 if (await CiAgain(open.Number, words) is { } ran) return ran;
-                await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.NothingPushed, ("pr", open.Number), ("next", await Next())), claimedAt));
+                await Say(Said(HarnessTexts.Fill(ctx.Texts.NothingPushed, ("pr", open.Number), ("next", await Next())), claimedAt));
                 return new Ending($"PR #{open.Number} open, nothing pushed — dead", Failed: true);
             }
             await repo.Comment(open.Number, JobContext.Signed(ctx.Markers.Strip(words), Seat));
@@ -750,11 +764,11 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var why = result.TimedOut ? "timeout" : $"exit {result.ExitCode}";
         if (await MovedUnder(null) is { } movedDead)
         {
-            await board.Comment(n, HeadMoved(movedDead));
+            await Say(HeadMoved(movedDead));
             return new Ending($"voyage ended ({why}) with nothing pushed, PR #{movedDead.Pr} moved under the round — the gate judges its new head");
         }
         if (await OnMainsRed(null) is { } mainsDead) return await WaitsOnMain(mainsDead, null);
-        await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.DeadVoyage, ("why", why), ("pushed", pushed ? ctx.Texts.WorkPushed : ""), ("next", await Next())), claimedAt));
+        await Say(Said(HarnessTexts.Fill(ctx.Texts.DeadVoyage, ("why", why), ("pushed", pushed ? ctx.Texts.WorkPushed : ""), ("next", await Next())), claimedAt));
         if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
         return new Ending($"dead voyage ({why})", Failed: true);
     }
@@ -773,7 +787,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // is read from its label and its comment, not from the lift: the events a lift is read from lag the
     // clear that follows the stall. A stall said before its comment carried `DeadStalled` is known by its
     // notice, which is no voyage: at or after the label, only that notice does not say when its voyage started.
-    async Task<(int Tries, bool Stamped)> DeadVoyages(int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
+    internal static async Task<(int Tries, bool Stamped)> DeadVoyages(JobContext ctx, int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
     {
         var lift = await ctx.LastLift(n, ct);
         var ended = await ctx.Board.LastLiftByAnyone(n, ct);

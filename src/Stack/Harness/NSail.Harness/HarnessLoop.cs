@@ -2162,12 +2162,11 @@ public sealed class HarnessLoop(
     internal async Task<bool> Capped(WorkItem item, int n, CancellationToken ct = default)
     {
         var o = options.Value;
-        if (item.Tier == "manual" || item.Worker is not { } name || !o.Workers.TryGetValue(name, out var worker) || worker.DailyCap is not { } cap) return false;
+        if (StoryCounts.CapOf(o, item) is not { } cap) return false;
         var holder = JobContext.HolderOf(item);
-        var day = DateTimeOffset.UtcNow - TimeSpan.FromDays(1);
-        if (history.Seated(holder, day) < cap) return false;
-        var lifted = await jobs.LastLift(n, ct);
-        var count = history.Seated(holder, lifted > day ? lifted.Value : day);
+        var now = DateTimeOffset.UtcNow;
+        if (history.Seated(holder, StoryCounts.CapSince(null, now)) < cap) return false;
+        var count = history.Seated(holder, StoryCounts.CapSince(await jobs.LastLift(n, ct), now));
         if (count < cap || o.Texts.IsRed((await board.Story(n, ct)).Title)) return false;
         await board.AddLabels(n, Labels.Ruling);
         var said = HarnessTexts.Fill(o.Texts.DailyCap, ("count", count), ("kind", item.Kind.ToString().ToLowerInvariant()), ("machine", o.Machine));

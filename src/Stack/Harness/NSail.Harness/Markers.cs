@@ -79,6 +79,10 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:voyage-from:{at.ToUnixTimeSeconds()} -->";
     }
 
+    // On the one comment a voyage that ended on its own leaves on the story, however it ended: how many
+    // voyages a story used (StoryCounts). Never the voyage marker, which only a dead one carries.
+    public const string Sailed = "<!-- harness:sailed -->";
+
     // When the voyage whose comment this is started; null on a comment that does not say, or one not the harness's.
     public DateTimeOffset? VoyageFromOf(Board.StoryComment comment, string login)
     {

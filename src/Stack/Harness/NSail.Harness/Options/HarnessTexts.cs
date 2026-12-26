@@ -24,6 +24,7 @@ public sealed class HarnessTexts
     public string HeadMoved { get; set; } = "PR #{pr} moved to `{head}` under this round, past the head it was planned on and built from: nothing was pushed, and the gate judges the new head.";
     public string VoyageProviderEnded { get; set; } = "The voyage ended on the provider on {machine}: the agent's API {why}. It does not count toward `stalled`; the story is sent again on a later pass.";
     public string DeadVoyage { get; set; } = "The voyage ended with no PR and no hand-off ({why}{pushed}). {next}";
+    public string VoyageEnded { get; set; } = "The voyage on {machine} ended: {outcome}.";
     public string PushRefused { get; set; } = "The push to `{branch}` was refused (the branch moved past the head the voyage started from, or the network failed): the builder's commits are on `{rescue}`. A hand reconciles them.";
     public string PushRefusedKept { get; set; } = "The push to `{branch}` was refused and the rescue push failed too: the builder's commits stay on the harness's local branch only. A hand reconciles them before the story's next voyage.";
     public string ParallelBuild { get; set; } = "The push to `{branch}` was refused: another job built this story in parallel ({other}). This voyage's commits are on `{rescue}`; a hand reconciles the two builds.";
