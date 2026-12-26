@@ -439,4 +439,38 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
     {
         return Held(term).Task;
     }
+
+    // An Escape is the innermost open thing's (ui/menus.md): pressed while an Enter on a text
+    // several rows match is still waiting for its answer, the answer opens no list behind it,
+    // and the next term typed is listed again.
+    [Fact]
+    public async Task AnEscapeBeforeAnEntrysAnswerKeepsItsListClosed()
+    {
+        var cut = Mount(Gate);
+
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk" }));
+
+        cut.WaitForAssertion(() => Assert.Contains("Vulk", cut.Instance.Asked));
+
+        var entered = cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Enter" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
+
+        Held("Vulk").TrySetResult();
+
+        await entered;
+        await Task.Delay(300);
+
+        Assert.Empty(cut.FindAll(".mud-popover-open .mud-list-item"));
+        Assert.Empty(_picked);
+
+        Held("Armazón").TrySetResult();
+
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Armazón" }));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".mud-popover-open .mud-list-item")));
+    }
 }
