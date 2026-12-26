@@ -33,9 +33,9 @@ public sealed class BuildOptions
     // files they judge belong in Everything. Empty: npm is not run.
     public List<string> Npm { get; set; } = [];
 
-    // The gate also runs the affected integration test projects (it needs what they need: a worker
-    // whose When brings the database), the integration suite's own reds left out. Not when the whole
-    // solution is affected: the integration suite runs it all.
+    // The gate also runs the affected integration test projects, the integration suite's own reds left
+    // out. A machine where an endpoint the integration worker's When names as Reachable does not answer
+    // leaves them to the integration suite, as it does when the whole solution is affected.
     public bool GateIntegration { get; set; }
 
     // The parts of the repository (folder patterns, as "src/Kits/*"; a part is named by the folder
@@ -47,10 +47,10 @@ public sealed class BuildOptions
 
     // The one budget, in minutes, of a PR's selected run: the affected integration projects and the
     // classes of each browser suite a change can break (SuiteRecords.Select), class by class, at the
-    // minutes their last cut took. The classes a suite always runs go first and run whatever they take,
-    // then those whose own file changed, then the rest and the integration projects, the cheapest first;
-    // what does not fit, or has no time recorded on the machine, the cut runs, and with the whole
-    // solution affected so does all but the classes a suite always runs. Zero: no browser class runs,
-    // and the integration projects run with no budget.
+    // minutes their last cut took, by the fleet's newest record of each suite (FleetRecords). The classes
+    // a suite always runs go first and run whatever they take, then those whose own file changed, then the
+    // rest and the integration projects, the cheapest first; what does not fit, has no record, or this
+    // machine cannot run, the cut runs, and with the whole solution affected so does all but the classes a
+    // suite always runs. Zero: no browser class runs, and the integration projects run with no budget.
     public int GateMinutes { get; set; }
 }

@@ -182,12 +182,16 @@ public class SelectedRunTests
         run.Left.Add((new SelectedPiece(TherapyTests, 900), LeftWhy.Budget));
         run.Left.Add((new SelectedPiece(MarketTests, 0), LeftWhy.NoRecord));
         run.Left.Add((new SelectedPiece("test/Apps/Shop/NSail.Shop.E2E/NSail.Shop.E2E.csproj", 0, 9), LeftWhy.Whole));
+        run.LeftByMachine(new SelectedPiece(BooksTests, 0), "localhost:5434 does not answer");
+        run.LeftByMachine(new SelectedPiece("test/Apps/Books/NSail.Books.E2E/NSail.Books.E2E.csproj", 40, 1), "the browser does not launch here: Executable doesn't exist");
 
         var said = GateJob.Covered(run, new HarnessTexts(), 10);
 
         Assert.Equal("Selected run, 7.0 min: `NSail.Optical.Web.Tests` (2.5 min), `NSail.Site.E2E` 2 class(es) (4.5 min). "
-            + "Left to the cut: `NSail.Therapy.Web.Tests` (past the PR's 10 min), `NSail.Market.Web.Tests` (no record of its last cut on this machine), "
-            + "`NSail.Shop.E2E` 9 class(es) (the whole solution is affected).", said);
+            + "Left to the cut: `NSail.Therapy.Web.Tests` (past the PR's 10 min), `NSail.Market.Web.Tests` (no record), "
+            + "`NSail.Shop.E2E` 9 class(es) (the whole solution is affected), "
+            + "`NSail.Books.Web.Tests` (this machine cannot run it: localhost:5434 does not answer), "
+            + "`NSail.Books.E2E` 1 class(es) (this machine cannot run it: the browser does not launch here: Executable doesn't exist).", said);
     }
 
     // A change that selects nothing adds nothing, and the verdict says so.
@@ -204,7 +208,7 @@ public class SelectedRunTests
         var run = new SelectedRun();
         run.Left.Add((new SelectedPiece(OpticalTests, 0), LeftWhy.NoRecord));
 
-        Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `NSail.Optical.Web.Tests` (no record of its last cut on this machine).", GateJob.Covered(run, new HarnessTexts(), 10));
+        Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `NSail.Optical.Web.Tests` (no record).", GateJob.Covered(run, new HarnessTexts(), 10));
     }
 
     [Fact]

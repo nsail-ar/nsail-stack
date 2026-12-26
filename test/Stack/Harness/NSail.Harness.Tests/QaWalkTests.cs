@@ -72,11 +72,14 @@ public class QaWalkTests
         card.Comments.Add(new StoryComment(now.AddMinutes(-8), $"QA no pudo caminarla.\n{WorkerTypes.QaDoubtMarker}", "harness", 1));
         Assert.Equal(now.AddMinutes(-8) + QaJob.DoubtRecheck, (await run()).HeldUntil);
 
-        board.Lifts[1] = now.AddMinutes(-1);
+        await board.Lift(1, Labels.Stalled, now.AddMinutes(-2), own: true);
+        Assert.True((await run()).Idle);
+        await board.Lift(1, Labels.Stalled, now.AddMinutes(-1), by: "ana");
         Assert.Equal("NotApplicable", (await run()).Event);
 
-        board.Lifts.Clear();
-        card.Comments[0] = card.Comments[0] with { At = now - QaJob.DoubtRecheck - TimeSpan.FromMinutes(1) };
+        (board, run, _) = Walker();
+        card = board.Cards[1];
+        card.Comments.Add(new StoryComment(now - QaJob.DoubtRecheck - TimeSpan.FromMinutes(1), $"QA no pudo caminarla.\n{WorkerTypes.QaDoubtMarker}", "harness", 1));
         Assert.Equal("NotApplicable", (await run()).Event);
 
         card.Comments[0] = new StoryComment(now.AddMinutes(-8), $"QA no pudo caminarla.\n{WorkerTypes.QaDoubtMarker}", "someone", 1);
@@ -96,7 +99,11 @@ public class QaWalkTests
         Assert.Equal("DoubtAgain", (await judge("VERDICT: doubt")).Event);
         Assert.Equal("DoubtAgain", (await judge(horizon)).Event);
 
-        board.Lifts[1] = now.AddMinutes(-1);
+        await board.Lift(1, Labels.Stalled, now.AddMinutes(-2), own: true);
+
+        Assert.Equal("DoubtAgain", (await judge("VERDICT: doubt")).Event);
+
+        await board.Lift(1, Labels.Stalled, now.AddMinutes(-1), by: "ana");
 
         Assert.Equal("Doubt", (await judge("VERDICT: doubt")).Event);
         Assert.Equal("Doubt", (await judge(horizon)).Event);

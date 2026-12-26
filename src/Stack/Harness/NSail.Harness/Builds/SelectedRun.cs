@@ -10,10 +10,12 @@ public enum LeftWhy
     Budget,
     // The whole solution is affected: the cut runs it all.
     Whole,
-    // No cut left a time for it on this machine.
+    // No record of its last whole run, the fleet's or this machine's.
     NoRecord,
     // Past what was left on the gate's clock.
     Clock,
+    // This machine cannot run it (SelectedRun.Unable says why).
+    Machine,
 }
 
 // The order a budget is spent in: a class its suite always runs, then one whose own file changed,
@@ -44,6 +46,15 @@ public sealed class SelectedRun
     public List<(SelectedPiece Piece, TimeSpan Took)> Ran { get; } = [];
 
     public List<(SelectedPiece Piece, LeftWhy Why)> Left { get; } = [];
+
+    // Why this machine cannot run each piece it left as LeftWhy.Machine.
+    public Dictionary<SelectedPiece, string> Unable { get; } = [];
+
+    public void LeftByMachine(SelectedPiece piece, string why)
+    {
+        Left.Add((piece, LeftWhy.Machine));
+        Unable[piece] = why;
+    }
 
     // The pieces as a budget is spent on them: by rank, the cheapest first within one.
     public static IReadOnlyList<SelectedPiece> Ordered(IEnumerable<SelectedPiece> pieces)

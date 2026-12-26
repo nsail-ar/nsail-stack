@@ -182,7 +182,7 @@ public class RefLockTests
             if (!refused && r.RequestUri!.AbsolutePath.Contains("/git/ref/"))
             {
                 refused = true;
-                return (HttpStatusCode.Unauthorized, """{"message":"Bad credentials","status":"401"}""");
+                return (HttpStatusCode.Unauthorized, RecordedAnswers.BadCredentials);
             }
             return refs.Answer(r);
         });

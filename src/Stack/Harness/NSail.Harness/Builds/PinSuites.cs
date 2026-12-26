@@ -16,12 +16,15 @@ public sealed record FleetSuite(string Worker, string Product, string Suite)
 // it runs them all, and a pin lands only on a green that ran them, whichever machine gave it.
 public static class PinSuites
 {
-    public static IReadOnlyList<FleetSuite> Fleet(HarnessOptions o)
+    // The default repository's suites, or those of the repository `repo` names.
+    public static IReadOnlyList<FleetSuite> Fleet(HarnessOptions o, string? repo = null)
     {
         var home = o.Repositories.Count(r => r.Label is null) == 1 ? o.DefaultRepository.Name : null;
         return o.Workers
             .Where(w => string.Equals(w.Value.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Value.Suite is not null && !w.Value.Integration
-                && (w.Value.Repository is null || w.Value.Repository == home))
+                && (repo is null
+                    ? w.Value.Repository is null || w.Value.Repository == home
+                    : w.Value.Repository == repo || (w.Value.Repository is null && repo == o.DefaultRepository.Name)))
             .OrderBy(w => w.Value.Product ?? w.Key, StringComparer.OrdinalIgnoreCase)
             .Select(w => new FleetSuite(w.Key, w.Value.Product ?? w.Key, w.Value.Suite!.Replace("{Product}", w.Value.Product ?? w.Key, StringComparison.Ordinal)))
             .ToList();

@@ -230,7 +230,7 @@ public sealed class BrowserCheck(Func<int, IReadOnlyList<string>> slotDirs, Func
     }
 
     // The suite whose runtime files sit in a library's folder, which `dotnet exec` loads it with.
-    static string? SuiteAt(string at)
+    internal static string? SuiteAt(string at)
     {
         return Directory.EnumerateFiles(at, "*.deps.json").Select(f => Path.GetFileName(f)[..^".deps.json".Length])
             .FirstOrDefault(n => File.Exists(Path.Combine(at, $"{n}.runtimeconfig.json")) && File.Exists(Path.Combine(at, $"{n}.dll")));

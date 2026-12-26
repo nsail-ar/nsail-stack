@@ -79,7 +79,7 @@ public sealed class StaleRoundTests : IDisposable
         _repo.Head = Fix;
 
         await BoardChores.Do(_board, HarnessLoop.ChoresToDo(plan, plan.Items), BoardChores.ReadOf(read.Issues),
-            (_, _) => Task.FromResult<string?>($"PR #{Pr}"), "— harness", _logs, CancellationToken.None);
+            (_, _) => Task.FromResult<string?>($"PR #{Pr}"), new HarnessTexts(), _logs, CancellationToken.None);
         var started = await _loop.Start(round, CancellationToken.None);
 
         Assert.Null(started);

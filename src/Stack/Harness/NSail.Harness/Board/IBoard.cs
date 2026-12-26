@@ -42,8 +42,9 @@ public interface IBoard
     // When each of these labels was last put on the story; one never put on it is absent.
     Task<IReadOnlyDictionary<string, DateTimeOffset>> LabeledAt(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default);
 
-    // The last time a hand took one of these labels off: what the machine counts, it counts from there.
-    Task<DateTimeOffset?> LastLift(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default);
+    // Every time one of these labels was put on the story or taken off it, and by whom, oldest first: a
+    // hand's lift is told from the harness's by them (Lifts).
+    Task<IReadOnlyList<LabelEvent>> LabelEvents(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default);
 
     Task Comment(int story, string body);
 

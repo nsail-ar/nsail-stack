@@ -1200,7 +1200,7 @@ public sealed class HarnessLoop(
 
     // A stuck story waits for nobody: it is stalled for the analyst, where a hand was woken, with the wake
     // its verbs are counted by (Jobs.Verbs). The wake is said before the label, so a stalled story always
-    // carries its cause, and not said twice when its last lift already has it. The stories the board
+    // carries its cause, and not said twice since its last lift, a hand's or the harness's own. The stories the board
     // refused are returned, to be woken on a later pass.
     internal static async Task<List<StuckStory>> WakeStuck(IBoard board, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<StuckStory> stuck, HarnessTexts texts, ILogger log, CancellationToken ct)
     {
@@ -1209,7 +1209,7 @@ public sealed class HarnessLoop(
         {
             try
             {
-                var since = await board.LastLift(s.Story, Labels.Lifts, ct);
+                var since = await board.LastLiftByAnyone(s.Story, ct);
                 if (markers.WakeOf(await board.Comments(s.Story, ct), await login(ct), since) != StuckCause)
                 {
                     await board.Comment(s.Story, $"{HarnessTexts.Fill(texts.StuckWakes, ("note", s.Note))} {texts.Signature}\n{Markers.Wake(StuckCause)}");
@@ -1443,7 +1443,7 @@ public sealed class HarnessLoop(
                 call = PassCall.Closed;
                 await SweepClosed(stop);
                 call = PassCall.Chores;
-                await BoardChores.Do(board, ChoresToDo(plan, take), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts.Signature, log, stop);
+                await BoardChores.Do(board, ChoresToDo(plan, take), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts, log, stop);
                 if (stood) await SayStill(plan, snapshot, o, stop);
                 _stuckSaid.ExceptWith((await WakeStuck(board, jobs.Markers, jobs.Repo.Login, stuck, o.Texts, log, stop)).Select(w => (w.Story, w.Sha)));
                 call = PassCall.Start;
@@ -1694,7 +1694,7 @@ public sealed class HarnessLoop(
     }
 
     // The required endpoints that refuse a connection within a few seconds.
-    static async Task<List<string>> Down(IEnumerable<string> endpoints, CancellationToken ct)
+    internal static async Task<List<string>> Down(IEnumerable<string> endpoints, CancellationToken ct)
     {
         var down = new List<string>();
         foreach (var endpoint in endpoints)
@@ -1975,7 +1975,7 @@ public sealed class HarnessLoop(
             {
                 foreach (var (evt, action) in JobEvents.Actions(on, result))
                 {
-                    await Quietly(() => JobEvents.Apply(board, s, action, signature, result.Report, CancellationToken.None), $"#{s} on {evt}: {action}");
+                    await Quietly(() => JobEvents.Apply(board, s, evt, action, signature, result.Report, jobs.Announced(running.Item), options.Value.Texts, CancellationToken.None), $"#{s} on {evt}: {action}");
                 }
                 if (worker is not null && JobEvents.Settles(worker.Type, on, result))
                 {
@@ -2087,7 +2087,7 @@ public sealed class HarnessLoop(
                 {
                     await Quietly(async () =>
                     {
-                        var since = await board.LastLift(n, Labels.Lifts);
+                        var since = await jobs.LastLift(n);
                         twice = jobs.Markers.InARow(await board.Comments(n), Markers.Broke, await jobs.Repo.Login(), since) >= 1;
                         var said = HarnessTexts.Fill(twice ? o.Texts.JobBrokeTwice : o.Texts.JobBroke, ("kind", kind), ("error", e.Message), ("machine", o.Machine));
                         var stalls = twice && !(await board.Labels(n)).Contains(Labels.Stalled);
@@ -2109,6 +2109,8 @@ public sealed class HarnessLoop(
         {
             // A lost job's locks are another harness's or gone; one of them still this machine's is its sweep's (SweepReason).
             var lost = jobs.Lost(running.Item);
+            // A lift the job announced and its ending never made: said before the lock goes, while nobody else lifts it.
+            if (story is { } held && !lost && jobs.Announced(running.Item) is { Count: > 0 } unmade) await Quietly(() => Lifts.Withdraw(board, held, [.. unmade], options.Value.Texts, log), $"#{held} lift withdrawn");
             if (story is { } n && !lost && !jobs.Freed(running.Item)) await Quietly(() => locks.Release(n, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"#{n} lock release");
             if (CutOf(running.Item) is { } cut && !lost) await Quietly(() => locks.Release(cut, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"{cut} lock release");
             leases.ReleaseHolder(JobContext.HolderOf(running.Item));
@@ -2187,7 +2189,7 @@ public sealed class HarnessLoop(
 
     // A story this machine already spent its worker's DailyCap of agents on, in a day and since a hand
     // last lifted a hold: it takes `ruling` and says why, once — the label holds it until a hand
-    // lifts it, and the lift starts the count again. A red's story waits for no hand, and a job sent
+    // lifts it, and that lift, never one of the harness's own, starts the count again. A red's story waits for no hand, and a job sent
     // by hand is the hand's own call.
     internal async Task<bool> Capped(WorkItem item, int n, CancellationToken ct = default)
     {
@@ -2196,7 +2198,7 @@ public sealed class HarnessLoop(
         var holder = JobContext.HolderOf(item);
         var day = DateTimeOffset.UtcNow - TimeSpan.FromDays(1);
         if (history.Seated(holder, day) < cap) return false;
-        var lifted = await board.LastLift(n, Labels.Lifts, ct);
+        var lifted = await jobs.LastLift(n, ct);
         var count = history.Seated(holder, lifted > day ? lifted.Value : day);
         if (count < cap || o.Texts.IsRed((await board.Story(n, ct)).Title)) return false;
         await board.AddLabels(n, Labels.Ruling);

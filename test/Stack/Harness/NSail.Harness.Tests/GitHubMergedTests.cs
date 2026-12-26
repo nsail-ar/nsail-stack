@@ -42,7 +42,7 @@ public class GitHubMergedTests
             string body;
             if (path == "/graphql" && Listed <= Refused)
             {
-                return new HttpResponseMessage(HttpStatusCode.Unauthorized) { RequestMessage = request, Content = new StringContent(BadCredentials, Encoding.UTF8, "application/json") };
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized) { RequestMessage = request, Content = new StringContent(RecordedAnswers.BadCredentials, Encoding.UTF8, "application/json") };
             }
             if (path == "/graphql")
             {
@@ -64,14 +64,6 @@ public class GitHubMergedTests
             return new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request, Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
     }
-
-    const string BadCredentials = """
-        {
-          "message": "Bad credentials",
-          "documentation_url": "https://docs.github.com/rest",
-          "status": "401"
-        }
-        """;
 
     static GitHubRepository Repo(Hub hub, TimeSpan? fresh = null)
     {
