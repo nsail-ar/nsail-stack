@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using System.Net;
+using NSail.Harness.Agents;
+using NSail.Harness.Board;
+using NSail.Harness.Jobs;
+using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
+
+namespace NSail.Harness.Tests;
+
+// A pass reads each tenant once for all the walks it plans, and plans a walk only on a build that holds its
+// story: one waiting for a build starts no job, and the plan's notes say what each product waits for.
+public sealed class LiveBuildsTests : IDisposable
+{
+    readonly string _root = Path.Combine(Path.GetTempPath(), "harness-livebuilds-" + Guid.NewGuid().ToString("N"));
+    readonly MemoryBoard _board = new();
+    readonly Tenants _tenants = new();
+    DevJobRunTests.FileRepository _repo = null!;
+    JobHistory _history = null!;
+    string _first = "";
+    string _second = "";
+
+    string Remote => Path.Combine(_root, "remote.git");
+
+    public void Dispose()
+    {
+        if (!Directory.Exists(_root)) return;
+        foreach (var f in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+        Directory.Delete(_root, true);
+    }
+
+    // Each tenant by its host: the build it serves, or none when it does not answer. Shop tells it only to
+    // a session its sign-in opened.
+    sealed class Tenants : HttpMessageHandler
+    {
+        public Dictionary<string, string?> Serve { get; } = [];
+        public List<string> Asked { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var host = request.RequestUri!.Host;
+            Asked.Add($"{request.Method} {host}{request.RequestUri.AbsolutePath}");
+            if (Serve.GetValueOrDefault(host) is not { } serves) throw new HttpRequestException("Connection refused");
+            if (request.Method == HttpMethod.Post)
+            {
+                var body = await request.Content!.ReadAsStringAsync(ct);
+                var ok = body.Contains("\"ana\"", StringComparison.Ordinal) && body.Contains("\"p\\u0022w\"", StringComparison.Ordinal);
+                var signedIn = new HttpResponseMessage(ok ? HttpStatusCode.OK : HttpStatusCode.Unauthorized);
+                if (ok) signedIn.Headers.Add("Set-Cookie", "session=abc; path=/");
+                return signedIn;
+            }
+            var response = new HttpResponseMessage(HttpStatusCode.OK);
+            var signed = request.Headers.TryGetValues("Cookie", out var cookies) && cookies.Any(c => c.Contains("session=abc", StringComparison.Ordinal));
+            if (host != "shop.test" || signed) response.Headers.Add("X-App-Version", serves);
+            return response;
+        }
+    }
+
+    static ProductOptions Shop(string credential = "{password}")
+    {
+        return new ProductOptions
+        {
+            Name = "Shop", Labels = ["area:shop"], Default = true, Tenant = "https://shop.test",
+            UserVariable = "QA_USER", PasswordVariable = "QA_PASSWORD_SHOP",
+            Live = new LiveOptions
+            {
+                Tag = "shop/v", Header = "X-App-Version", Url = "https://shop.test/api/session",
+                SignIn = new LiveSignInOptions { Url = "https://shop.test/api/sign-in", Body = $"{{\"identity\":\"{{user}}\",\"credential\":\"{credential}\"}}" },
+            },
+        };
+    }
+
+    static readonly ProductOptions Clinic = new()
+    {
+        Name = "Clinic", Labels = ["area:clinic"], Tenant = "https://clinic.test",
+        Live = new LiveOptions { Tag = "clinic/v", Header = "X-App-Version", Url = "https://clinic.test/" },
+    };
+
+    // main: `first` (shop/v1.0.0, clinic/v1.0.0), story 1's merge (shop/v1.1.0, clinic/v1.1.0), story 2's
+    // merge (shop/v1.2.0). A release branch off shop/v1.0.0 carries story 2's merge as a pick, cut shop/v1.0.1.
+    async Task<LiveBuilds> Live(ProductOptions? shop = null, bool clinic = false)
+    {
+        Directory.CreateDirectory(_root);
+        await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(_root, "clone", "-q", Remote, seed);
+        await Shell.Git(seed, "checkout", "-q", "-b", "main");
+        await Commit(seed, "first", "first");
+        await Shell.Git(seed, "tag", "shop/v1.0.0");
+        await Shell.Git(seed, "tag", "clinic/v1.0.0");
+        _first = await Commit(seed, "one", "nsail#1 (#5)");
+        await Shell.Git(seed, "tag", "shop/v1.1.0");
+        await Shell.Git(seed, "tag", "clinic/v1.1.0");
+        _second = await Commit(seed, "two", "nsail#2 (#6)");
+        await Shell.Git(seed, "tag", "shop/v1.2.0");
+        await Shell.Git(seed, "checkout", "-q", "-b", "release/shop/1", "shop/v1.0.0");
+        await Shell.Git(seed, "-c", "user.name=r", "-c", "user.email=r@example.com", "cherry-pick", "-x", _second);
+        await Shell.Git(seed, "tag", "shop/v1.0.1");
+        await Shell.Git(seed, "push", "-q", "origin", "main", "release/shop/1", "--tags");
+
+        var options = new HarnessOptions
+        {
+            WorkRoot = Path.Combine(_root, "work"),
+            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Variables = { ["QA_USER"] = "ana", ["QA_PASSWORD_SHOP"] = "p\"w" },
+            Seats = { ["qa"] = new AgentOptions { Signature = "— QA", Model = "m", Prompt = "walk" } },
+            Workers = { ["test"] = new WorkerOptions { Type = "Test", Seat = "qa" } },
+            Products = { ["shop"] = shop ?? Shop() },
+        };
+        if (clinic) options.Products["clinic"] = Clinic;
+        _repo = new DevJobRunTests.FileRepository(Remote) { Landed = new Merge(_first, DateTimeOffset.UtcNow.AddHours(-3)) };
+        _repo.Merges[2] = new Merge(_second, DateTimeOffset.UtcNow.AddHours(-2));
+        var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "QA", "qa@example.com");
+        var ctx = new JobContext(_board, new RepositorySet([(_repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [_repo.Name] = workspace },
+            new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
+        _history = new JobHistory(Path.Combine(_root, "history"));
+        return new LiveBuilds(ctx, _history, _tenants);
+    }
+
+    static async Task<string> Commit(string dir, string file, string message)
+    {
+        await File.WriteAllTextAsync(Path.Combine(dir, file + ".txt"), file);
+        await Shell.Git(dir, "add", ".");
+        await Shell.Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", message);
+        return (await Shell.Run("git", ["rev-parse", "HEAD"], dir)).Output.Trim();
+    }
+
+    Issue Story(int n, params string[] labels)
+    {
+        if (!_board.Cards.ContainsKey(n)) _board.Add(n, stage: Stages.Released, labels: labels);
+        return new Issue(n, "t", labels.ToHashSet(), Stages.Released, 0, [], -1, true, 0, 0);
+    }
+
+    static Task<LiveBuilds.Read> Pass(LiveBuilds live, IReadOnlyList<Issue> stories, IReadOnlyList<Release>? releases = null, DateTimeOffset? now = null)
+    {
+        return live.Of(stories, "test", releases ?? [], null, now ?? DateTimeOffset.UtcNow, CancellationToken.None);
+    }
+
+    // AC1, AC2, AC3: three stories, one sign-in and one read; the tenant behind holds them all and the line says it.
+    [Fact]
+    public async Task APassReadsTheTenantOnceForAllItsStoriesAndHoldsTheOnesItsBuildLacks()
+    {
+        var live = await Live();
+        _tenants.Serve["shop.test"] = "1.0.0";
+        var stories = new[] { Story(1, "area:shop"), Story(3, "area:shop"), Story(2, "area:shop") };
+        _repo.Merges[3] = new Merge(_first, DateTimeOffset.UtcNow);
+
+        var read = await Pass(live, stories);
+
+        Assert.Equal(["POST shop.test/api/sign-in", "GET shop.test/api/session"], _tenants.Asked);
+        Assert.Equal([1, 2, 3], read.Held.Order());
+        Assert.Equal("Shop: 3 stories wait, `shop.test` runs `shop/v1.0.0`, they need `shop/v1.1.0`", Assert.Single(read.Notes));
+        var awaited = Assert.Single(read.Awaited);
+        Assert.Equal(("Shop", "shop/v1.0.0", "shop/v1.1.0", 3), (awaited.Product, awaited.Runs, awaited.Needs, awaited.Stories));
+    }
+
+    // AC6: the tenant takes the build between two passes; the second plans the walk, with no clock.
+    [Fact]
+    public async Task ATenantThatTakesTheBuildHasItsWalkPlannedOnTheNextPass()
+    {
+        var live = await Live();
+        var story = Story(1, "area:shop");
+        _tenants.Serve["shop.test"] = "1.0.0";
+        Assert.Contains(1, (await Pass(live, [story])).Held);
+
+        _tenants.Serve["shop.test"] = "1.1.0";
+        var read = await Pass(live, [story]);
+
+        Assert.Empty(read.Held);
+        Assert.Empty(read.Notes);
+        Assert.Empty(read.Awaited);
+    }
+
+    // AC1, AC3, K5: a story of two products waits for both and counts in each line it lacks; a story of one
+    // product is not held by the other's tenant.
+    [Fact]
+    public async Task AStoryOfTwoProductsWaitsUntilBothRunIt()
+    {
+        var live = await Live(clinic: true);
+        _tenants.Serve["shop.test"] = "1.1.0";
+        _tenants.Serve["clinic.test"] = "1.0.0";
+
+        var read = await Pass(live, [Story(1, "area:shop", "area:clinic"), Story(4, "area:shop")]);
+
+        Assert.Equal([1], read.Held);
+        Assert.Equal("Clinic: 1 story waits, `clinic.test` runs `clinic/v1.0.0`, they need `clinic/v1.1.0`", Assert.Single(read.Notes));
+
+        _tenants.Serve["shop.test"] = "1.0.0";
+        read = await Pass(live, [Story(1, "area:shop", "area:clinic")]);
+        Assert.Equal(["Shop", "Clinic"], read.Awaited.Select(a => a.Product));
+    }
+
+    // AC5, K4: a tenant that does not answer, or whose sign-in fails, holds its own product's walks with the
+    // reason, and the other product's walks are planned; no note carries the sign-in's values.
+    [Fact]
+    public async Task ATenantThatSaysNoBuildHoldsItsWalksAloneAndSaysWhy()
+    {
+        var live = await Live(clinic: true);
+        _tenants.Serve["shop.test"] = "1.1.0";
+
+        var read = await Pass(live, [Story(1, "area:clinic"), Story(4, "area:shop")]);
+
+        Assert.Equal([1], read.Held);
+        Assert.StartsWith("Clinic: 1 story waits, `clinic.test` says no build (it did not answer (Connection refused))", Assert.Single(read.Notes));
+    }
+
+    [Fact]
+    public async Task AFailedSignInHoldsTheWalkAndItsNoteNamesNeitherTheUserNorThePassword()
+    {
+        var live = await Live(Shop(credential: "wrong"));
+        _tenants.Serve["shop.test"] = "1.1.0";
+
+        var read = await Pass(live, [Story(1, "area:shop")]);
+
+        Assert.Equal([1], read.Held);
+        var note = Assert.Single(read.Notes);
+        Assert.Contains("says no build (its sign-in answered 401)", note);
+        Assert.DoesNotContain("ana", note);
+        Assert.DoesNotContain("p\"w", note);
+        Assert.DoesNotContain("wrong", note);
+    }
+
+    // AC8: a merge that waits for its pin is in no release: the line counts it and says so.
+    [Fact]
+    public async Task AStoryNoReleaseHoldsIsCountedAndSaidSo()
+    {
+        var live = await Live();
+        _tenants.Serve["shop.test"] = "1.0.0";
+        _repo.Merges[5] = null;
+
+        var read = await Pass(live, [Story(5, "area:shop")]);
+        Assert.Equal("Shop: 1 story waits, `shop.test` runs `shop/v1.0.0`, no release holds them yet", Assert.Single(read.Notes));
+
+        read = await Pass(live, [Story(5, "area:shop"), Story(1, "area:shop")]);
+        Assert.Equal("Shop: 2 stories wait, `shop.test` runs `shop/v1.0.0`, they need `shop/v1.1.0` (1 in no release yet)", Assert.Single(read.Notes));
+    }
+
+    // AC4: past a day the line says since when, from the oldest release a waiting story needs, whatever
+    // newer cut came after it; under a day it says nothing of it. Story 2 first ships in shop/v1.0.1, story 1 in shop/v1.1.0.
+    [Fact]
+    public async Task ATenantLatePastADaySaysSinceTheOldestReleaseItLacks()
+    {
+        var live = await Live();
+        _tenants.Serve["shop.test"] = "1.0.0";
+        var stories = new[] { Story(1, "area:shop"), Story(2, "area:shop") };
+        var at = new DateTimeOffset(2026, 12, 24, 21, 10, 0, TimeSpan.Zero);
+        Release[] releases = [new("shop/v1.2.0", at.AddHours(20)), new("shop/v1.1.0", at.AddHours(14)), new("shop/v1.0.1", at)];
+
+        var young = await Pass(live, stories, releases, at.AddHours(20));
+        var late = await Pass(live, stories, releases, at.AddHours(40));
+
+        Assert.DoesNotContain("since", Assert.Single(young.Notes));
+        Assert.Equal("Shop: 2 stories wait, `shop.test` runs `shop/v1.0.0`, they need `shop/v1.1.0` — not taken since 2026-12-24 21:10 UTC", Assert.Single(late.Notes));
+        Assert.Equal(at, Assert.Single(late.Awaited).Since);
+    }
+
+    // AC7, K1: a walker that found the story not live on these builds is not sent again until one changes.
+    [Fact]
+    public async Task AWalkersNotLiveHoldsTheStoryInThePlanUntilABuildChanges()
+    {
+        var live = await Live();
+        _tenants.Serve["shop.test"] = "1.1.0";
+        var started = DateTimeOffset.UtcNow.AddHours(-1);
+        _history.Record(new JobRecord("qa-1", "qa #1", 1, started, started.AddMinutes(20), "walked: NotLive at shop/v1.1.0", "log", "ok", true));
+
+        var read = await Pass(live, [Story(1, "area:shop")]);
+        Assert.Equal([1], read.Held);
+        Assert.Contains("#1: a walker found it not live on these builds (shop/v1.1.0)", Assert.Single(read.Notes));
+
+        _tenants.Serve["shop.test"] = "1.2.0";
+        Assert.Empty((await Pass(live, [Story(1, "area:shop")])).Held);
+    }
+
+    // K5: the first release that holds a story counts a release branch's cut carrying it as a pick.
+    [Fact]
+    public async Task TheFirstReleaseHoldingAStoryCountsACherryPickOfItsMerge()
+    {
+        await Live();
+        var dir = Path.Combine(_root, "seed");
+
+        Assert.Equal("shop/v1.0.1", await LiveBuilds.FirstHolding(dir, _second, "shop/v"));
+        Assert.Equal("shop/v1.1.0", await LiveBuilds.FirstHolding(dir, _first, "shop/v"));
+        Assert.Null(await LiveBuilds.FirstHolding(dir, _second, "clinic/v"));
+    }
+
+    // AC2: a walk that waits for a build leaves the plan, so no job starts, no lock is taken and nothing is
+    // said; the story's other work stays. K3: a `no-walk` story, and a walk a worker's own command makes, are
+    // not read for: they move as they do.
+    [Fact]
+    public void AHeldWalkLeavesThePlanAndANoWalkOrScriptedOneIsNotRead()
+    {
+        var options = new HarnessOptions
+        {
+            Workers =
+            {
+                ["test"] = new WorkerOptions { Type = "Test", Seat = "qa" },
+                ["script"] = new WorkerOptions { Type = "Test", Command = "walk.sh" },
+            },
+        };
+        WorkItem Walk(int n, string worker)
+        {
+            return new(WorkKind.Qa, n, null, "rest", "released", Worker: worker);
+        }
+
+        var plan = new Plan([Walk(1, "test"), Walk(2, "test"), Walk(3, "script"), new WorkItem(WorkKind.Analyze, 1, null, "rest", "rest")], [], ["a note"]);
+        Issue[] issues =
+        [
+            new(1, "t", new HashSet<string>(), Stages.Released, 0, [], -1, true, 0, 0),
+            new(2, "t", new HashSet<string> { Labels.NoWalk }, Stages.Released, 0, [], -1, true, 0, 0),
+            new(3, "t", new HashSet<string>(), Stages.Released, 0, [], -1, true, 0, 0),
+        ];
+
+        var (stories, worker) = HarnessLoop.Walks(plan, issues, options);
+        Assert.Equal([1], stories.Select(s => s.Number));
+        Assert.Equal("test", worker);
+
+        var awaited = new AwaitedBuild("Shop", "shop.test", "shop/v1.0.0", null, "shop/v1.1.0", null, 1, 0);
+        var held = HarnessLoop.Held(plan, new LiveBuilds.Read(new HashSet<int> { 1 }, ["Shop: 1 story waits"], [awaited]));
+
+        Assert.Equal([(WorkKind.Qa, 2), (WorkKind.Qa, 3), (WorkKind.Analyze, 1)], held.Items.Select(i => (i.Kind, i.Story!.Value)));
+        Assert.Equal(["a note", "Shop: 1 story waits"], held.Notes);
+        Assert.Same(awaited, Assert.Single(held.AwaitedBuilds));
+    }
+}

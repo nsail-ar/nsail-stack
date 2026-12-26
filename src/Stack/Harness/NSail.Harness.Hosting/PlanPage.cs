@@ -3,6 +3,7 @@
 
 using System.Text;
 using System.Text.RegularExpressions;
+using NSail.Harness.Jobs;
 using NSail.Harness.Planning;
 
 namespace NSail.Harness.Hosting;
@@ -51,6 +52,18 @@ static partial class PlanPage
             var since = $" since {StatusPage.Local(p.Since):yyyy-MM-dd HH:mm} ({StatusPage.Time((now - p.Since).TotalSeconds)})";
             var waits = string.Join(", ", p.Stories.Select(s => $"#{s}"));
             html.Append($"<div style=\"background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 14px;margin:10px 0\"><b>Pin to {StatusPage.Esc(p.Version)} red</b>{StatusPage.Esc(since)}<br>{StatusPage.Linked(o, $"PR #{p.Pr} waits open on a red of its tests; it waits for {waits}.")}</div>");
+        }
+    }
+
+    // A test tenant that has not taken, for longer than a day, a published build its waiting walks need.
+    // A younger one is a line of the plan's notes.
+    internal static void AwaitedBuilds(StringBuilder html, IReadOnlyList<AwaitedBuild> awaited, DateTimeOffset now)
+    {
+        foreach (var b in awaited.Where(b => b.Since is { } at && now - at > LiveBuilds.Late))
+        {
+            var since = $" since {StatusPage.Local(b.Since!.Value):yyyy-MM-dd HH:mm} ({StatusPage.Time((now - b.Since.Value).TotalSeconds)})";
+            var runs = b.Runs is { } tag ? $"runs {tag}" : $"says no build ({b.Why})";
+            html.Append($"<div style=\"background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 14px;margin:10px 0\"><b>{StatusPage.Esc(b.Tenant)} has not taken {StatusPage.Esc(b.Needs ?? "")}</b>{StatusPage.Esc(since)}<br>{StatusPage.Esc($"It {runs}; {b.Stories} {(b.Stories == 1 ? "story waits" : "stories wait")} for its walk. A person updates the tenant.")}</div>");
         }
     }
 

@@ -171,7 +171,7 @@ public static class WorkerTypes
         // bug since a hand last lifted a hold — a fix that did not hold waits for a hand. Unwalkable: the
         // story cannot be walked as it stands (it needs something nobody provided: an account, an
         // environment, a person, a payment), so it stays Released wearing `unwalkable` and the report
-        // says what a hand provides; the label off, it is walked again. NotLive: its tenant does not run it yet; nothing moves and it is asked again after QaJob.NotLiveRecheck.
+        // says what a hand provides; the label off, it is walked again. NotLive: its tenant does not run it yet; nothing moves, and the pass plans no walk of it until it does (LiveBuilds).
         // Doubt: the walk could not be made for a reason outside the story (the tenant is down, the
         // tools failed); its report goes on the story, nothing moves and it is tried once more after
         // QaJob.DoubtRecheck, or at the horizon its report names (`Until:`, capped by DoubtHoldHours).

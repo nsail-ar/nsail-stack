@@ -163,7 +163,8 @@ public class QaWalkTests
     }
 
     // A harness that just started reads its own record: a story it walked waits for the next cut as
-    // before the restart, and one a walk left to be tried again keeps the clock that walk set.
+    // before the restart, and one a doubt left to be tried again keeps the clock that walk set. A NotLive
+    // left none: the plan reads the tenants.
     [Fact]
     public void ARestartRemembersWhatItWalkedAndWhatItWasGoingToTryAgain()
     {
@@ -189,14 +190,13 @@ public class QaWalkTests
         Assert.Equal([1, 4], walked.Keys.Order());
 
         Assert.Equal(at.AddMinutes(20) + QaJob.DoubtRecheck, again[2]);
-        Assert.Equal(at.AddMinutes(20) + QaJob.NotLiveRecheck, again[3]);
         Assert.Equal(at.AddHours(2).AddMinutes(20) + QaJob.DoubtRecheck, again[5]);
         Assert.Equal(new DateTimeOffset(2026, 11, 21, 10, 0, 0, TimeSpan.Zero), again[9]);
-        Assert.Equal([2, 3, 5, 9], again.Keys.Order());
+        Assert.Equal([2, 5, 9], again.Keys.Order());
     }
 
     // A walker sent to a tenant the board does not name found it behind: it is not seated again on the
-    // story while every build is the one it was said of, and a restart keeps the short clock.
+    // story while every build is the one it was said of, and a restart sets no clock for it.
     [Fact]
     public void AWalkersNotLiveStandsUntilABuildChanges()
     {
@@ -217,7 +217,7 @@ public class QaWalkTests
 
         var (walked, again) = QaJob.Remembered(jobs);
         Assert.Empty(walked);
-        Assert.Equal(at.AddHours(1).AddSeconds(5) + QaJob.NotLiveRecheck, again[1]);
+        Assert.False(again.ContainsKey(1));
     }
 
     static JobRecord Walk(int story, DateTimeOffset started, string outcome)
@@ -226,7 +226,7 @@ public class QaWalkTests
     }
 
     [Fact]
-    public void ANotLiveOrDoubtedWalkIsTriedAgainOnItsOwnClockAndEveryOtherVerdictWaitsForTheCut()
+    public void ANotLiveOrDoubtedWalkDoesNotWaitForTheCutAndEveryOtherVerdictDoes()
     {
         foreach (var verdict in new[] { "NotLive", "Doubt" })
         {
@@ -237,12 +237,6 @@ public class QaWalkTests
         {
             Assert.True(QaJob.WaitsForTheCut(new JobOutcome($"walked: {verdict}", Event: verdict)));
         }
-
-        Assert.Equal(QaJob.NotLiveRecheck, QaJob.RecheckOf(new JobOutcome("walked: NotLive", Event: "NotLive")));
-        Assert.Equal(QaJob.DoubtRecheck, QaJob.RecheckOf(new JobOutcome("walked: Doubt", Event: "Doubt")));
-        Assert.Equal(QaJob.DoubtRecheck, QaJob.RecheckOf(new JobOutcome("walked: NotLive", Event: "NotLive", Report: "The tenant runs an older build.")));
-        Assert.InRange(QaJob.NotLiveRecheck, TimeSpan.FromMinutes(5), TimeSpan.FromHours(1));
-        Assert.True(QaJob.DoubtRecheck >= QaJob.NotLiveRecheck);
     }
 
     [Fact]

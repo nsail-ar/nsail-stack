@@ -1053,14 +1053,14 @@ public sealed class JobLimitTests : IDisposable
     }
 
     // A pass plans no walk of a story walked, locked, or whose Test worker's conditions do not hold: the clock a
-    // NotLive walk left stays while the board shows it waiting, its lock label included.
+    // doubted walk left stays while the board shows it waiting, its lock label included.
     [Fact]
-    public async Task ANotLiveWalksRecheckStaysWhileTheBoardShowsItsStoryWaiting()
+    public async Task ADoubtedWalksRecheckStaysWhileTheBoardShowsItsStoryWaiting()
     {
         _board.Add(7, stage: Stages.Released);
         var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
 
-        await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
+        await Sail(new Answers(walk, new JobOutcome("walked: Doubt", Event: "Doubt", Report: "The tenant did not answer.")));
         _loop.Unwalked([Card(7, Stages.Released)]);
         _loop.Unwalked([Card(7, Stages.Qa, Labels.Walking)]);
 
@@ -1071,14 +1071,29 @@ public sealed class JobLimitTests : IDisposable
     [Theory]
     [InlineData(Stages.Ready, null)]
     [InlineData(Stages.Released, Labels.Unwalkable)]
-    public async Task ANotLiveWalksRecheckGoesWhenTheBoardShowsItsStoryOutOfTheWalks(string stage, string? hold)
+    public async Task ADoubtedWalksRecheckGoesWhenTheBoardShowsItsStoryOutOfTheWalks(string stage, string? hold)
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+
+        await Sail(new Answers(walk, new JobOutcome("walked: Doubt", Event: "Doubt", Report: "The tenant did not answer.")));
+        _loop.Unwalked([hold is null ? Card(7, stage) : Card(7, stage, hold)]);
+
+        Assert.False(_loop.WalksLater(walk));
+    }
+
+    // A tenant behind sets no clock: each pass reads it (LiveBuilds), and the walk is planned the pass it runs the build.
+    [Fact]
+    public async Task ANotLiveWalkSetsNoClock()
     {
         _board.Add(7, stage: Stages.Released);
         var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
 
         await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
-        _loop.Unwalked([hold is null ? Card(7, stage) : Card(7, stage, hold)]);
+        Assert.False(_loop.WalksLater(walk));
+        Assert.False(_loop.BackedOff(walk));
 
+        await Sail(new Answers(walk, new JobOutcome("walked: NotLive at shop/v1.0.0", Event: "NotLive", Report: "The tenant runs an older build.")));
         Assert.False(_loop.WalksLater(walk));
     }
 
