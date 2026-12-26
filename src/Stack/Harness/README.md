@@ -50,7 +50,7 @@ the files it leaves.
     A story the harness files is born with its labels and found again by its title among the open
     issues (the list API, never the search index), so labels stay free to edit.
     The harness creates its own labels: a `Live` start reads the board's and creates each one of `Labels.All`
-    it lacks, through that mapping and ignoring case (`HarnessLoop.EnsureLabels`, `IBoard.CreateLabel`). One the board
+    it lacks, through the label mapping below and ignoring case (`HarnessLoop.EnsureLabels`, `IBoard.CreateLabel`). One the board
     holds is never written, two harnesses creating the same one at once is no error, and the prefixes (`area:`) and the
     labels a configuration names (`RedLabels`, `HarnessLabels`, a seat's `RuledLabel`) are not its to create. A token
     that may not create one (on GitHub it needs to write issues), or a board that does not answer, stops nothing: the
