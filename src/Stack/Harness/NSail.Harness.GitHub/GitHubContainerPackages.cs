@@ -47,9 +47,14 @@ public sealed class GitHubContainerPackages(IHttpClientFactory clients, HarnessO
 
     GitHubClient Client()
     {
-        var token = options.Packages.ResolveToken() ?? throw new InvalidOperationException("Harness:Packages resolves no token");
+        var token = Token() ?? throw new InvalidOperationException("Harness:Packages resolves no token");
         var http = clients.CreateClient(nameof(GitHubContainerPackages));
-        GitHubClient.Configure(http, token);
-        return new GitHubClient(http, new GitHubToken(token, "Harness:Packages"));
+        GitHubClient.Configure(http, token.Value);
+        return new GitHubClient(http, token) { Reread = Token };
+    }
+
+    GitHubToken? Token()
+    {
+        return options.Packages.ResolveToken() is { } value ? new GitHubToken(value, "Harness:Packages") : null;
     }
 }

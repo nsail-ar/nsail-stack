@@ -109,10 +109,11 @@ sealed class FakeGitHub : HttpMessageHandler
         {
             var query = await request.Content!.ReadAsStringAsync(ct);
             Record($"POST /graphql {Name(query)}", true);
+            if (Name(query) == "UpdateRefs") return Json(request, HttpStatusCode.OK, UpdateRefs(request, query));
             if (Name(query) == "Merged" && MergedRefused > 0)
             {
                 MergedRefused--;
-                return Json(request, HttpStatusCode.Unauthorized, """{"message":"Bad credentials","status":"401"}""");
+                return Json(request, HttpStatusCode.Unauthorized, RecordedAnswers.BadCredentials);
             }
             if (Name(query) == "OpenPrs" && OpenPrsAnswers.TryDequeue(out var answer))
             {
@@ -202,7 +203,8 @@ sealed class FakeGitHub : HttpMessageHandler
 
     static string Name(string query)
     {
-        return query.Contains("states:MERGED", StringComparison.Ordinal) ? "Merged"
+        return query.Contains("updateRefs(", StringComparison.Ordinal) ? "UpdateRefs"
+            : query.Contains("states:MERGED", StringComparison.Ordinal) ? "Merged"
             : query.Contains("pullRequests(", StringComparison.Ordinal) ? "OpenPrs"
             : query.Contains("defaultBranchRef", StringComparison.Ordinal) ? "Statuses"
             : query.Contains("states:CLOSED", StringComparison.Ordinal) ? "ClosedSince"
@@ -216,6 +218,17 @@ sealed class FakeGitHub : HttpMessageHandler
     static string Sha(int pr)
     {
         return $"head{pr}";
+    }
+
+    public const string UpdateRefsPreview = "application/vnd.github.update-refs-preview+json";
+
+    // `updateRefs` is in the schema only under its preview's media type, and refuses the whole update when
+    // one of its refs points at a tag, as every lock's does. The refs that point at a commit are not modelled.
+    string UpdateRefs(HttpRequestMessage request, string query)
+    {
+        if (!request.Headers.Accept.Any(a => a.MediaType == UpdateRefsPreview)) return RecordedAnswers.GraphQlUndefinedField;
+        if (!Held.Any(l => query.Contains($"\"refs/locks/{Key}-{l}\"", StringComparison.Ordinal))) throw new InvalidOperationException($"the fake GitHub has no answer for {query}");
+        return JsonSerializer.Serialize(new { data = new { updateRefs = (object?)null }, errors = new[] { new { path = new[] { "updateRefs" }, message = RecordedAnswers.RefAtATag } } });
     }
 
     string Graph(string query)
@@ -234,7 +247,7 @@ sealed class FakeGitHub : HttpMessageHandler
             "Statuses" => new { repository = new { defaultBranchRef = new { target = new { history = new { nodes = Array.Empty<object>() } } } } },
             "ClosedSince" => new { repository = new { issues = new { pageInfo = new { hasNextPage = false, endCursor = (string?)null }, nodes = Array.Empty<object>() } } },
             "Merged" => new { repository = new { pullRequests = new { pageInfo = new { hasNextPage = false, endCursor = (string?)null }, nodes = Array.Empty<object>() } } },
-            _ => new { repository = new { issues = new
+            "Stories" => new { repository = new { issues = new
             {
                 pageInfo = new { hasNextPage = false, endCursor = (string?)null },
                 nodes = Stories.Select(n => new
@@ -248,6 +261,7 @@ sealed class FakeGitHub : HttpMessageHandler
                     blockedBy = new { nodes = Array.Empty<object>() },
                 }),
             } } },
+            _ => throw new InvalidOperationException($"the fake GitHub has no answer for {query}"),
         };
         return JsonSerializer.Serialize(new { data });
     }
