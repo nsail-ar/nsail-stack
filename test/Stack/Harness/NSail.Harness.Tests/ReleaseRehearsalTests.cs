@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSail.Harness.Builds;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
@@ -96,8 +97,9 @@ public sealed class ReleaseRehearsalTests : IDisposable
     }
 
     // Shop's release worker with a rehearsal schedule, its suite a command that writes its arguments to
-    // `ran` and goes red, naming the failing test, while `red` exists.
-    (JobContext Ctx, Marked Repo, MemoryBoard Board) Context()
+    // `ran` and goes red, naming the failing test, while `red` exists; or, with a dotnet, the browser
+    // project that dotnet runs.
+    (JobContext Ctx, Marked Repo, MemoryBoard Board) Context(ILaneEnvironment? dotnet = null)
     {
         var command = Path.Combine(_root, "suite.sh");
         Executable.Write(command, $"#!/bin/sh\necho \"$@\" >> '{Ran}'\nif [ -f '{Path.Combine(_root, "red")}' ]; then echo \"  Failed {Failing} [1 s]\"; exit 1; fi\nexit 0\n");
@@ -105,13 +107,14 @@ public sealed class ReleaseRehearsalTests : IDisposable
         {
             Machine = "box",
             WorkRoot = Path.Combine(_root, "work"),
-            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Repositories = [new RepositoryOptions { Name = "acme/app", Build = dotnet is null ? null : new BuildOptions { Solution = "S.slnx" } }],
             RedLabels = ["p1"],
             Workers =
             {
                 ["release"] = new WorkerOptions
                 {
-                    Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths", Command = command,
+                    Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths", Command = dotnet is null ? command : null,
+                    Suite = dotnet is null ? null : "test/{Product}.E2E/{Product}.E2E.csproj",
                     When = new WhenOptions { Schedule = new ScheduleCondition { Start = "0 2 * * *" } },
                     Rehearse = new ScheduleCondition { Start = "0 */4 * * *" },
                 },
@@ -121,7 +124,7 @@ public sealed class ReleaseRehearsalTests : IDisposable
         var board = new MemoryBoard();
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
-            new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+            new NoAgent(), options, dotnet is null ? [] : [dotnet], NullLoggerFactory.Instance, new BuildLeases(1));
         return (ctx, repo, board);
     }
 
@@ -622,5 +625,66 @@ public sealed class ReleaseRehearsalTests : IDisposable
     public void ARehearsalHoldsTheProductsCutLock()
     {
         Assert.Equal("release-shop", HarnessLoop.CutOf(Rehearsal() with { ProductName = "Shop" }));
+    }
+
+    // The worker's suite is a browser project the builder runs, its dotnet a script first on the lane's PATH.
+    sealed class FakeDotnet(string bin) : ILaneEnvironment
+    {
+        public void Lane(IDictionary<string, string> env, bool credentials)
+        {
+            env["PATH"] = $"{bin}:{env["PATH"]}";
+        }
+
+        public void Seat(IDictionary<string, string> env)
+        {
+        }
+    }
+
+    async Task<(JobContext Ctx, Marked Repo, MemoryBoard Board)> Built()
+    {
+        await Start();
+        await Commit("<Project Sdk=\"Microsoft.NET.Sdk\" />", "test/Shop.E2E/Shop.E2E.csproj");
+        var bin = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
+        Executable.Write(Path.Combine(bin, "dotnet"), $"#!/bin/sh\necho \"$*\" >> '{Ran}'\nexit 0\n");
+        return Context(new FakeDotnet(bin));
+    }
+
+    async Task<string> Records()
+    {
+        return await Shell.GitOut(_root, "ls-remote", Remote, $"{FleetRecords.Prefix}*");
+    }
+
+    [FactOn("linux")]
+    public async Task ARunNarrowedToTheFailedTestsLeavesTheFleetsRecordOfTheWholeRunStanding()
+    {
+        var (ctx, repo, board) = await Built();
+        await Run(ctx, Rehearsal());
+        var whole = await Records();
+        Assert.EndsWith($"{FleetRecords.Prefix}release", whole);
+        var fix = await Commit("fix the shop's price (#9)", "shop/price.txt");
+        board.Add(5, ShopRed, $"red\n{ReleaseJob.FailedMarker} {Failing} -->", Stages.Merged, labels: ["p1", Labels.Rehearsal]);
+        repo.Landed = new Merge(fix, DateTimeOffset.UtcNow.AddMinutes(-5));
+
+        var outcome = await Run(ctx, new WorkItem(WorkKind.Release, 5, null, "release", "the red fix #5 merged", "release-shop.yml", fix, Worker: "release", ProductName: "Shop"));
+
+        Assert.StartsWith("the fix of #5 green on main", outcome.Summary);
+        Assert.Contains(Failing, (await File.ReadAllLinesAsync(Ran)).Last(l => l.StartsWith("test ", StringComparison.Ordinal)));
+        Assert.Equal(whole, await Records());
+    }
+
+    [FactOn("linux")]
+    public async Task ACutWhoseRecordTheRemoteRefusesStillShipsAndItsLogSaysWhy()
+    {
+        var (ctx, repo, _) = await Built();
+        Executable.Write(Path.Combine(Remote, "hooks", "update"), $"#!/bin/sh\ncase \"$1\" in {FleetRecords.Prefix}*) echo 'no records here'; exit 1;; esac\n");
+
+        var outcome = await Run(ctx, DaysCut());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(["release-shop.yml"], repo.Dispatched);
+        Assert.Empty(await Records());
+        var log = await File.ReadAllTextAsync(Path.Combine(_root, "job.log"));
+        Assert.Contains("release's record was not published (", log);
+        Assert.Contains("no records here", log);
     }
 }
