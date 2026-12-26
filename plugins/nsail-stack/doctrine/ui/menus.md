@@ -180,7 +180,10 @@ opens a list of withheld rows is a button that does nothing.
   whose clear yields the turn the others' close does.
   The lookup's wrapper is a `display: contents` span around its box, bound to the open state the
   vendor reports (`OpenChanged`), and it closes nothing itself: the vendor closes the list on the
-  Escape's key up, after the keydown the surface listens to has been stopped. **The others close
+  Escape's key up, after the keydown the surface listens to has been stopped. A list an Escape
+  dismissed stays dismissed: the answer to a search already out when the key landed — the one an
+  Enter on a text several rows match waits for — opens nothing, and the next term or Enter asks
+  again. **The others close
   on the next turn (`await Task.Yield()`), never in the Escape's own dispatch**: Blazor reads the
   bound stop after the handler returns, so a same-dispatch close reads `false` and the same Escape
   reaches the surface behind. A new surface whose stop is bound to its state and that closes
