@@ -33,8 +33,8 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
         {
             Repository = options.DefaultRepository.Name,
             Machine = options.Machine,
-            Version = VersionOf(typeof(HarnessLoop).Assembly),
-            HostVersion = Assembly.GetEntryAssembly() is { } host ? VersionOf(host) : null,
+            Version = HarnessVersion.Current,
+            HostVersion = Assembly.GetEntryAssembly() is { } host ? HarnessVersion.Of(host) : null,
             Paused = loop.Paused,
             AgentsOffUntil = loop.AgentsOffUntil,
             Readings = Read(),
@@ -46,11 +46,6 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
             Running = [.. loop.Running],
             Last = loop.Last,
         });
-    }
-
-    static string? VersionOf(Assembly assembly)
-    {
-        return assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
     }
 
     MachineReadings Read()

@@ -13,7 +13,7 @@ public sealed record FleetSuite(string Worker, string Product, string Suite)
 // The browser suites every pin's gate runs before it lands: those the fleet's Release workers name for
 // the default repository — every Release worker of the shared configuration with a Suite, enabled on
 // this machine or not, since a machine turns one off only in its Local. A machine gates a pin only when
-// it runs them all.
+// it runs them all, and a pin lands only on a green that ran them, whichever machine gave it.
 public static class PinSuites
 {
     public static IReadOnlyList<FleetSuite> Fleet(HarnessOptions o)

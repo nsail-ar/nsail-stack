@@ -64,7 +64,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         return new HarnessReport
         {
             Machine = options.Machine,
-            Version = typeof(OpsReporter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
+            Version = HarnessVersion.Current,
             Status = await handler.Handle(new GetStatus(), stop),
             Stats = await handler.Handle(new GetStats(), stop),
         };
