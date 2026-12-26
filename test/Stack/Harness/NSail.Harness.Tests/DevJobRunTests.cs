@@ -542,6 +542,60 @@ public class DevJobRunTests : IDisposable
         Assert.Equal("Landed", outcome.Event);
     }
 
+    // Every turn that leaves the builder's words says when it started, where its words go: the next turn's dossier is cut there.
+    static void SaysItsTurn(string body, DateTimeOffset before)
+    {
+        var at = new Markers("harness:review").TurnFromOf("harness", body, "harness");
+        Assert.NotNull(at);
+        Assert.InRange(at.Value, before, DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
+    public async Task ATurnThatOpensAPrSaysWhenItStartedInItsDescription()
+    {
+        await Seed();
+        var before = DateTimeOffset.UtcNow.AddSeconds(-1);
+
+        var outcome = await Run(new Seat("src/fix.txt", null, "feat: a story\n\nWords."), Board(), new Lines());
+
+        Assert.Equal("Opened", outcome.Event);
+        SaysItsTurn(Assert.Single(Repo.Opened).Body, before);
+    }
+
+    [Fact]
+    public async Task ATurnThatPushesToAnOpenPrSaysWhenItStartedOnIt()
+    {
+        await Seed();
+        await Shell.Git(Remote, "update-ref", $"refs/heads/{Story}", "refs/heads/main");
+        Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
+        var before = DateTimeOffset.UtcNow.AddSeconds(-1);
+
+        var outcome = await Run(new Seat("src/fix.txt", null, "Fixed the finding."), Board(), new Lines(), item: Round(await RemoteHead(Story)));
+
+        Assert.Equal("Pushed", outcome.Event);
+        var said = Repo.Said[^1];
+        Assert.Contains("Fixed the finding.", said.Body);
+        SaysItsTurn(said.Body, before);
+    }
+
+    // A question is told from the builder's other words by its mark: it binds every later turn.
+    [Theory]
+    [InlineData("ruling.md")]
+    [InlineData("handoff.md")]
+    [InlineData("wall.md")]
+    public async Task ATurnThatEndsInWordsOnTheStorySaysWhenItStartedAndAQuestionSaysItIsOne(string file)
+    {
+        await Seed();
+        var board = Board();
+        var before = DateTimeOffset.UtcNow.AddSeconds(-1);
+
+        await Run(new Asking(file, "Left at the dossier."), board, new Lines());
+
+        var said = board.Cards[1].Comments.Single(c => c.Body.Contains("Left at the dossier."));
+        SaysItsTurn(said.Body, before);
+        Assert.Equal(file == "ruling.md", new Markers("harness:review").Says(said, Markers.Asked, "harness"));
+    }
+
     [Fact]
     public async Task AnOrdinaryStorysQuestionStillWaitsForAHand()
     {
@@ -1109,6 +1163,7 @@ public class DevJobRunTests : IDisposable
             var said = Repo.Said[^1];
             Assert.Equal(7, said.Pr);
             Assert.Contains($"EXPLAIN ANALYZE, read {i}: Index Scan on orders.\n\n— Gru", said.Body);
+            Assert.NotNull(markers.TurnFromOf("harness", said.Body, "harness"));
             var bodies = Repo.Said.Select(s => s.Body).ToList();
             Assert.Null(markers.ReviewAt(bodies, head));
             Assert.Equal(CiState.Green, Markers.GateAt(bodies, head));

@@ -190,6 +190,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             pr.TryGetProperty("base", out var bs) && bs.ValueKind == JsonValueKind.Object ? bs.GetProperty("ref").GetString() ?? "" : "")
         {
             Merged = pr.TryGetProperty("merged", out var merged) && merged.ValueKind == JsonValueKind.True,
+            Author = NestedString(pr, "user", "login"),
         };
     }
 

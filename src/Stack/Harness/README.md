@@ -831,7 +831,21 @@ the files it leaves.
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,
   the same list on every harness, empty by default). A seat's words never carry a marker of their own: every ending file a
   builder writes, the bodies, comments and rulings an analyst writes (its parts' included), and the report a walker writes lose any story marker
-  (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:dead-stalled`) before they are posted, and the builder's `pr.md` any gate or review marker too.
+  (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:turn-from`, `harness:asked`, `harness:dead-stalled`) before they are posted, and the builder's `pr.md` any gate or review marker too.
+  A builder's dossier is cut at its last turn. Every comment, and the description of a PR it opens, that
+  carries a builder's words says when that turn started (`harness:turn-from:<epoch seconds>`, the harness's
+  own, so a foreign author's text that carries it or the builder's signature is no turn); a builder's
+  question also says `harness:asked`. A turn said before the mark is known by the builder's signature on a
+  line of its own, and dated by its comment; a voyage that died left no words and is no turn. From the newest
+  turn's start on, `story.md` and `prs.md` carry every comment in full, and before it too what still binds the
+  builder: a person's own words (a trusted author's that neither a seat nor the harness signed or marked, an
+  answer relayed from Ops among them), the analyst's, a builder's question, the builder's own last comment on
+  each thread, the newest QA bug report while no PR of the story merged after it, and the reviewer's findings
+  and the gate's red at the open PR's head. Every other comment is one line (its date, its author and its
+  first line with words, cut at 200 characters, fenced as its whole text would be), and a merged PR is its
+  title, number, date and files; their whole text is in `earlier.md`, beside them, which the dossier names. A
+  builder with no turn on the story reads every comment whole. The reviewer's, the walker's and the analyst's
+  dossiers carry every comment whole (`StoryDossier.WriteStory`, `WritePrs`; the builder's, `WriteTurn`).
   The dossier a seat reads lays a comment or PR note by any other login fenced and labelled untrusted; the
   logins whose words reach it as the crew's are the harness's own, `Harness:MarkerAuthors` and `Harness:TrustedAuthors`
   (the owners and the crew, empty by default). A crew post signed by a seat that reads such text (a reviewer, a walker, an analyst) is
