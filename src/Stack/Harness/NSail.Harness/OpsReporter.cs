@@ -191,7 +191,10 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
 
     async Task Handle(HarnessReply? reply, string repository, CancellationToken stop)
     {
-        foreach (var answer in reply?.Answers ?? [])
+        var answers = reply?.Answers ?? [];
+        var nulls = answers.Count(a => a is null);
+        if (nulls > 0) log.LogWarning("{Nulls} of the answers in the reply of {Url} are null; they are skipped", nulls, options.Ops.Url);
+        foreach (var answer in answers.Where(a => a is not null))
         {
             lock (_gate)
             {

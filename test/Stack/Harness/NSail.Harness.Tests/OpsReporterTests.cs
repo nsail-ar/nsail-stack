@@ -729,6 +729,26 @@ public sealed class OpsReporterTests : IDisposable
     }
 
     [Fact]
+    public async Task ANullAmongTheAnswersIsSkippedWithOneWarningAndTheRestOfTheReplyStands()
+    {
+        var root = Path.Combine(_root, "rig");
+        Directory.CreateDirectory(root);
+        await using var rig = new OpsRig(root);
+        rig.Board.Add(4107, "a story", stage: "Ready", labels: "ruling").Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "which one?", "harness", 12));
+        var answer = JsonSerializer.Serialize(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2."), JsonSerializerOptions.Web);
+        rig.Reply = $$"""{ "answers": [null, {{answer}}, null], "settings": { "Builds": 1 }, "act": { "id": "p1", "kind": "pause", "why": "a freeze" } }""";
+
+        await rig.Tick();
+        await rig.Tick();
+
+        Assert.DoesNotContain("ruling", rig.Board.Cards[4107].Labels);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], rig.Reports[^1].Answered);
+        Assert.Equal((1, "a freeze"), (rig.Options.Builds, rig.Loop.Paused));
+        Assert.Equal(2, rig.Logged("of the answers in the reply").Count);
+        Assert.Empty(rig.Logged("the report to"));
+    }
+
+    [Fact]
     public async Task AnAnswerForAnotherRepositoryPostsNothingAndIsReportedFailed()
     {
         var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/other", 4107, 12, "ok")) };
