@@ -68,6 +68,13 @@ public static class WorkerPlanner
             notes.Add($"#{i.Number}: stalled in {i.Stage}, not Analyze — a hand moves it");
         }
 
+        // A PR of the crew that names no story is no worker's: said with its age and what would link it.
+        foreach (var pr in board.Unlinked)
+        {
+            var age = pr.OpenedAt is { } opened ? $", open for {Age(board.ReadAt - opened)}" : "";
+            notes.Add($"{(pr.Repo == board.Repo ? "" : pr.Repo.Split('/')[^1] + " ")}PR #{pr.Number} names no story{age} — {options.Links} links it");
+        }
+
         // Another repository's review is its CI's to start; one that never came is said, not repaired.
         foreach (var i in issues.Where(i => Stages.Building(i.Stage) && Planner.HoldOf(i, options) is null))
         {
@@ -110,6 +117,7 @@ public static class WorkerPlanner
         // and the WIP limit does not hold it.
         Sweep(i => i.Has(Labels.Bug), bug: true);
         notes.AddRange(board.RehearsalNotes);
+        notes.AddRange(board.ReleaseNotes);
         items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w))
             .SelectMany(w => OnItsOwn(w, board, issues, options, notes))
             .Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item).ToList()));
@@ -127,6 +135,7 @@ public static class WorkerPlanner
         if (limit >= 0 && next is { } waiting) notes[limit] += $" — #{waiting} would be next";
         var stuck = Stuck(issues, prsByStory, taken, workers, board, options, lookup);
         notes.AddRange(stuck.Select(s => s.Note));
+        notes.AddRange(Waiting(issues, board, notes));
         return new Plan(items, chores, notes) { Andon = andon, Stuck = stuck, HeldPins = HeldPins(board, issues) };
 
         // The release's own: a lit product's cut or walk, main's gate, and the check a red fix's cut waits for.
@@ -166,6 +175,30 @@ public static class WorkerPlanner
                 }
             }
         }
+    }
+
+    // An open PR whose story no gate or review takes: it stands in another column, is closed or off the
+    // board, or wears a hold a person owns. Said once per story, unless another note already names the story.
+    static List<string> Waiting(IReadOnlyList<Issue> issues, BoardSnapshot board, IReadOnlyList<string> notes)
+    {
+        var lines = new List<string>();
+        foreach (var story in board.Prs.GroupBy(p => p.Story))
+        {
+            if (notes.Any(n => n.StartsWith($"#{story.Key}:", StringComparison.Ordinal))) continue;
+            var prs = string.Join(", ", story.OrderBy(p => p.Number).Select(p => $"{(p.Repo == board.Repo ? "" : p.Repo.Split('/')[^1] + " ")}PR #{p.Number}"));
+            var i = issues.FirstOrDefault(i => i.Number == story.Key);
+            var why = i is null ? "its story is closed or not on the board"
+                : Labels.Held.Where(i.Has).ToList() is { Count: > 0 } holds ? $"its story wears {string.Join(", ", holds.Select(h => $"`{h}`"))}"
+                : !Stages.Judged(i.Stage) ? $"its story stands in {i.Stage}, which no gate or review takes"
+                : null;
+            if (why is not null) lines.Add($"#{story.Key}: {prs} waits — {why}");
+        }
+        return lines;
+    }
+
+    static string Age(TimeSpan age)
+    {
+        return age.TotalDays >= 1 ? $"{(int)age.TotalDays} days" : age.TotalHours >= 1 ? $"{(int)age.TotalHours} hours" : $"{Math.Max(0, (int)age.TotalMinutes)} min";
     }
 
     // A story being built whose open PR stands red or in conflict is a round's: one that nothing holds

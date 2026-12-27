@@ -131,11 +131,11 @@ public class PlannerTests
     }
 
     [Fact]
-    public void AStackPrOfAStoryAHandHoldsIsNotSaid()
+    public void AStackPrOfAStoryAHandHoldsIsSaidByItsHoldNotAsUnread()
     {
         var plan = SampleWorkers.Plan(new Fixture().Story(8, "In-Progress", "hand").Pr(8, 142, repo: Fixture.Stack, greenFor: TimeSpan.FromMinutes(61)).Build());
 
-        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("#8:", StringComparison.Ordinal));
+        Assert.Equal("#8: framework PR #142 waits — its story wears `hand`", Assert.Single(plan.Notes, n => n.StartsWith("#8:", StringComparison.Ordinal)));
     }
 
     [Fact]

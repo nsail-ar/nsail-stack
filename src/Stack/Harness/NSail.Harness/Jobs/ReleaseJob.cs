@@ -278,6 +278,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
             }
             if (check && step.Worker.Publish is { } publish && await PublishOutput(publish, dir, head, w, ct) is { } notPublished)
             {
+                await Unpublished("its output", notPublished);
                 return new JobOutcome($"suite green at {head[..8]}, its output not published: {notPublished}", Failed: true);
             }
         }
@@ -412,9 +413,19 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         if (await Ship(p, product, version, tag, sha, dir, step, w, ct) is { } failed)
         {
             await w.WriteLineAsync($"{tag} not published: {failed}");
+            await Unpublished(tag, failed);
             return new JobOutcome($"{summary} — {tag} not published: {failed}", Failed: true);
         }
         return new JobOutcome($"{summary} — {tag} published");
+    }
+
+    // A red's cut green on its tests whose publication failed is said on the red, which wears `hand`:
+    // its cut is not planned again until a hand lifts it (SnapshotReader.ReadRedFixes). The day's cut has no red.
+    async Task Unpublished(string what, string step)
+    {
+        if (Item.Story is not { } red) return;
+        await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.CutUnpublished, ("what", what), ("step", step))} {ctx.Texts.Signature}");
+        await ctx.Board.AddLabels(red, Labels.Hand);
     }
 
     // Null when everything shipped; else what failed.
