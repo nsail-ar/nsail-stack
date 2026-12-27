@@ -44,7 +44,7 @@ public class DevJobRunTests : IDisposable
         public string CloneUrl => remote;
         public string? CredentialHelper => null;
 
-        public Task Push(string workDir, string branch, string? startedAt, CancellationToken ct = default)
+        public virtual Task Push(string workDir, string branch, string? startedAt, CancellationToken ct = default)
         {
             return _git.Push(workDir, branch, startedAt, ct);
         }
@@ -354,6 +354,9 @@ public class DevJobRunTests : IDisposable
 
     FileRepository? _repo;
 
+    // The waits a job asked for, none of them slept.
+    readonly List<TimeSpan> _waits = [];
+
     FileRepository Repo => _repo ??= new FileRepository(Remote);
 
     async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false)
@@ -376,7 +379,7 @@ public class DevJobRunTests : IDisposable
             ? [(new FileRepository(Remote), options.Repositories[0]), (repo, options.Repositories[1])]
             : [(repo, options.Repositories[0])];
         var ctx = new JobContext(board, new RepositorySet(set), new Dictionary<string, Workspace> { ["acme/app"] = workspace, [repo.Name] = workspace },
-            seat, options, [], logs, new BuildLeases(1)) { Locks = locks };
+            seat, options, [], logs, new BuildLeases(1)) { Locks = locks, Delay = (span, _) => { _waits.Add(span); return Task.CompletedTask; } };
         var job = new DevJob(item ?? new WorkItem(WorkKind.Dev, 1, null, "rest", "rest", Worker: "develop"), ctx, new JobHistory(Path.Combine(_root, "history")));
         if (lost) ctx.Lose(job.Item);
         return await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
@@ -893,6 +896,59 @@ public class DevJobRunTests : IDisposable
         Assert.Null(await RemoteHead(Rescue));
         Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("local branch only", StringComparison.Ordinal));
+    }
+
+    // A remote out of reach for its first pushes: nothing answers, nobody refuses.
+    sealed class Unreachable(string remote, int pushes) : FileRepository(remote)
+    {
+        public int Sent { get; private set; }
+
+        public override Task Push(string workDir, string branch, string? startedAt, CancellationToken ct = default)
+        {
+            if (++Sent <= pushes) throw new ProviderTransportException($"push to {branch} did not reach the remote: Could not resolve host: github.com", new IOException("Could not resolve host: github.com"));
+            return base.Push(workDir, branch, startedAt, ct);
+        }
+    }
+
+    [Fact]
+    public async Task APushThatDidNotReachTheRemoteIsSentAgainAndDelivered()
+    {
+        await Seed();
+        var remote = new Unreachable(Remote, pushes: 2);
+        _repo = remote;
+        var board = Board();
+        var seat = new Seat("work.txt", null, "feat: a story\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines());
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(seat.Committed, await RemoteHead(Story));
+        Assert.Equal(3, remote.Sent);
+        Assert.Equal(2, _waits.Count);
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain("did not reach the remote", c.Body, StringComparison.Ordinal));
+    }
+
+    // The outage outlasts the job's tries: the job ends on the provider, as any call GitHub did not answer, with no
+    // voyage counted, and the story is told the truth about commits nothing holds.
+    [Fact]
+    public async Task APushThatNeverReachesTheRemoteEndsOnTheProviderAndCountsNoVoyage()
+    {
+        await Seed();
+        var remote = new Unreachable(Remote, pushes: int.MaxValue);
+        _repo = remote;
+        var board = Board();
+
+        var ended = await Assert.ThrowsAsync<ProviderTransportException>(() => Run(new Seat("work.txt", null, "feat: a story\n\nWords."), board, new Lines()));
+
+        Assert.NotNull(HarnessLoop.ProviderWait(ended));
+        Assert.Equal(3, remote.Sent);
+        Assert.Null(await RemoteHead(Story));
+        Assert.Null(await RemoteHead(Rescue));
+        Assert.Empty(remote.Opened);
+        var said = Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("did not reach the remote", StringComparison.Ordinal));
+        Assert.Contains("starts from the remote's branch and drops them", said.Body, StringComparison.Ordinal);
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body, StringComparison.Ordinal));
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain("A hand reconciles", c.Body, StringComparison.Ordinal));
     }
 
     // What a hand does on GitHub and the planner then does: `allow-protected` on, the screen's hold lifted.

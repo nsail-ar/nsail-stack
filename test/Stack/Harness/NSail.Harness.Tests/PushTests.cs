@@ -97,6 +97,18 @@ public class PushTests : IDisposable
     }
 
     [Fact]
+    public async Task APushThatDoesNotReachTheRemoteIsTheProvidersFailureNotARefusal()
+    {
+        var (dir, _, start) = await Sailing();
+        await Commit(dir, "B");
+        Directory.Move(Remote, Remote + ".gone");
+
+        var failed = await Assert.ThrowsAsync<ProviderTransportException>(() => _repo.Push(dir, Branch, start));
+
+        Assert.Contains($"push to {Branch} did not reach the remote", failed.Message);
+    }
+
+    [Fact]
     public async Task CommitsOnTopOfTheRemoteHeadGoUp()
     {
         var (dir, _, start) = await Sailing();

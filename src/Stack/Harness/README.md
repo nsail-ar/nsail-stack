@@ -188,7 +188,11 @@ the files it leaves.
     story's branch it found absent now on the remote, or the branch moved while the story's lock is no longer its
     machine's — is said as one, naming that PR, or the story's PR the other build pushed to, or the branch
     (`ParallelBuild`, `ParallelBuildKept`); a branch that moved under a lock still its machine's is a hand's, and keeps
-    `PushRefused`.
+    `PushRefused`. A refusal is the remote's own word on the ref (a lease that did not hold, a protected branch, a hook).
+    A push that did not reach the remote (a name that did not resolve, a lost connection, a time-out, a 5xx, a credential
+    not taken) is none: it is sent again a few times, a short wait apart, and if it still does not go through the job ends
+    on the provider, as a call GitHub did not answer does, with no voyage counted (`PushNotDelivered`). Nothing holds
+    those commits: they stay on the machine's local branch until its next voyage of the story starts from the remote's.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
     board's `area:` and driver labels, `no-walk` and, on a product's red-suite story with no PR open, `rehearsal`: its fix
     is then built and judged on main, and its `triage.txt` is read against main. `labels-known.txt` lists what that story's may

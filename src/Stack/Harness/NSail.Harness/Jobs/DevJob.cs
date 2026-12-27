@@ -389,6 +389,29 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         return null;
     }
 
+    // How often a push that does not reach the remote is sent, and the wait between two.
+    const int PushTries = 3;
+    static readonly TimeSpan PushWait = TimeSpan.FromSeconds(30);
+
+    // The voyage's push, sent again after a short wait while it does not reach the remote: an outage of
+    // seconds does not end an hour's work. A refusal is the remote's answer, and is sent once.
+    async Task Push(IRepository repo, string dir, string branch, string? startedAt, int n, ILogger log, CancellationToken ct)
+    {
+        for (var sent = 1; ; sent++)
+        {
+            try
+            {
+                await repo.Push(dir, branch, startedAt, ct);
+                return;
+            }
+            catch (ProviderException e) when (sent < PushTries)
+            {
+                log.LogWarning("#{Story}: {Failed} — sent again in {Seconds}s ({Sent} of {Tries})", n, e.Message.Split('\n')[0], PushWait.TotalSeconds, sent, PushTries);
+                await ctx.Delay(PushWait, ct);
+            }
+        }
+    }
+
     // What the builder committed goes up first, unless it touches a protected path: work is never lost to the axe.
     // Then its ending, exactly one: a PR's words, a ruling, a hand-off, a wall; none is a dead voyage. Commits the
     // screen refuses are kept on this machine and the story held for a hand's word.
@@ -443,8 +466,15 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             }
             try
             {
-                await repo.Push(dir, branch, startedAt, ct);
+                await Push(repo, dir, branch, startedAt, n, log, ct);
                 pushed = true;
+            }
+            catch (ProviderException)
+            {
+                // Nobody refused the work: the job ends on the provider and counts no voyage. Nothing holds the commits
+                // for a hand, so the story is told what its next voyage here does to them.
+                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.PushNotDelivered, ("branch", branch), ("tries", PushTries), ("machine", ctx.Options.Machine))} {ctx.Texts.Signature}");
+                throw;
             }
             catch (InvalidOperationException refused)
             {
