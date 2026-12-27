@@ -203,7 +203,27 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
 
         // A check presses nothing: no branch carries its fix, no paths make it worth running.
         var check = step.Worker.Workflow is null && !step.Worker.Ships;
-        if (Item is { Story: { } culprit, Why: Halving or Capped } && step.Worker.CarriesFixes) return await Culprit(p, product, culprit, last, step, dir, w, logPath, ct);
+        var merged = Item.Sha;
+        if (Item is { Story: { } culprit, Why: Halving or Capped } && step.Worker.CarriesFixes)
+        {
+            try
+            {
+                return await Culprit(p, product, culprit, last, step, dir, w, logPath, ct);
+            }
+            catch (FixOpened e)
+            {
+                return await Awaits(culprit, e.Pr, ct);
+            }
+            catch (FixMerged e)
+            {
+                merged = e.Fix.Sha;
+                main = await TakeFix(culprit, e.Fix, dir, w, ct);
+            }
+            if (await Rehearsed(culprit, ct)) return await FixOnMain(p, product, culprit, step, dir, main, w, logPath, ct);
+            // A cut that needs a check stays where the check stands green.
+            if (step.Worker.Needs is null) head = main;
+            marks = await Repo.Statuses(ct: ct);
+        }
         if (Item.Story is { } red && step.Worker.CarriesFixes && await FixOnBranch(p, product, red, dir, step, w, logPath, ct) is { } carried) return carried;
         if (_checkRed is { } waits)
         {
@@ -215,7 +235,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx) : IJob
         // A red fix that goes the whole way runs where the check stands green. A green older than the
         // fix would judge a commit without it, and one the suite already went red on has nothing new
         // to say: the cut asks for the check on main's head and waits for it.
-        if (Item is { Story: { } story, Sha: { } fix } && step.Worker.Needs is { } needs && head != main
+        if (Item.Story is { } story && merged is { } fix && step.Worker.Needs is { } needs && head != main
             && (!await Repo.Holds(head, fix, ct) || StatusMark.Newest(marks, Markers.SuiteContext(p)) is { Ok: false } gone && gone.Sha == head))
         {
             await Repo.SetStatus(main, Markers.AskedContext(needs.ToLowerInvariant()), "success", $"asked by {p}'s cut of #{story}'s fix on {ctx.Options.Machine}", ct);

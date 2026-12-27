@@ -51,9 +51,11 @@ public sealed class ReleaseRehearsalTests : IDisposable
             return Task.FromResult(Marks);
         }
 
+        public Release? Newest { get; set; }
+
         public new Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default)
         {
-            return Task.FromResult<IReadOnlyList<Release>>([]);
+            return Task.FromResult<IReadOnlyList<Release>>(Newest is { } newest ? [newest] : []);
         }
 
         // The red's own PR, open from when it answers one.
@@ -62,6 +64,14 @@ public sealed class ReleaseRehearsalTests : IDisposable
         public override Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
         {
             return Task.FromResult<IReadOnlyList<OpenPr>>(Fix() is { } pr ? [pr] : []);
+        }
+
+        // The red's own merge, from when it answers one; unset, Landed.
+        public Func<Task<Merge?>>? Merging { get; set; }
+
+        public new Task<Merge?> MergeOf(int story, CancellationToken ct = default)
+        {
+            return Merging is { } merging ? merging() : base.MergeOf(story, ct);
         }
 
         public List<string> Dispatched { get; } = [];
@@ -501,6 +511,140 @@ public sealed class ReleaseRehearsalTests : IDisposable
         Assert.True(Holds(board, 5, Markers.Capped));
         Assert.Contains(main, await Shell.Git(_root, "ls-remote", Remote, "refs/heads/main"));
         Assert.Empty(repo.Dispatched);
+    }
+
+    // A red taken as a halving or as its two hours whose fix merges on `branch` once `merges` probes ran (0:
+    // before the job starts, after its plan). Its test goes red while shop/broken is there, which the fix
+    // removes; Green: no commit turns it red. StillRed: the fix fixes nothing. Age: how long before now the
+    // fix merged. The red's newest failure was said an hour ago.
+    async Task<(JobOutcome Outcome, Marked Repo, MemoryBoard Board, string Fix, string Log)> MergedMeanwhile(string why, bool rehearsal, int merges, bool green = false, bool stillRed = false, TimeSpan age = default)
+    {
+        var stood = await Start();
+        await Shell.Git(Seed, "tag", "shop/v1.0.0");
+        await Shell.Git(Seed, "push", "-q", "origin", "shop/v1.0.0");
+        await Commit("a price rule", "shop/rule.txt");
+        await Commit("break the shop", "shop/broken");
+        var tip = await Commit("a later change", "shop/later.txt");
+        var branch = rehearsal ? "main" : CutBranch;
+        if (!rehearsal) await Shell.Git(Seed, "push", "-q", "origin", $"{tip}:refs/heads/{CutBranch}");
+        if (!stillRed) await Shell.Git(Seed, "rm", "-q", "shop/broken");
+        await Shell.Git(Seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "fix the shop (#9)");
+        var fix = (await Shell.Git(Seed, "rev-parse", "HEAD")).Trim();
+
+        var (ctx, repo, board) = Context();
+        Executable.Write(ctx.Options.Workers["release"].Command!, $"#!/bin/sh\necho \"$@\" >> '{Ran}'\nif [ -f shop/{(green ? "nothing" : "broken")} ]; then echo \"  Failed {Failing} [1 s]\"; exit 1; fi\nexit 0\n");
+        string[] labels = [.. rehearsal ? new[] { "p1", Labels.Rehearsal } : ["p1"], .. why == ReleaseJob.Halving ? new[] { Labels.Halving } : []];
+        board.Add(5, ShopRed, "red", Stages.Ready, labels: labels);
+        board.Clock = DateTimeOffset.UtcNow.AddHours(-1);
+        await board.Comment(5, $"Red.\n{ReleaseJob.FailedMarker} {Failing} -->");
+        board.Clock = null;
+        repo.Marks = [Mark(tip, Markers.SuiteContext("shop"), ok: false), Mark(stood, Markers.SuiteContext("shop"))];
+        repo.Newest = new Release("shop/v1.0.0", DateTimeOffset.UtcNow.AddDays(-1));
+        Merge? landed = null;
+        repo.Merging = async () =>
+        {
+            if (landed is not null || Probes() < merges) return landed;
+            await Shell.Git(Seed, "push", "-q", "origin", $"{fix}:refs/heads/{branch}");
+            repo.Merged.Add(new PrRef(9, "app#5: the fix", "story/app-5", DateTimeOffset.UtcNow - age, repo.Name));
+            return landed = new Merge(fix, DateTimeOffset.UtcNow - age);
+        };
+
+        var outcome = await Run(ctx, Red(why));
+        return (outcome, repo, board, fix, await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
+    }
+
+    [TheoryOn("linux")]
+    [InlineData(ReleaseJob.Halving, false, 0, false)]
+    [InlineData(ReleaseJob.Capped, false, 0, false)]
+    [InlineData(ReleaseJob.Halving, true, 0, false)]
+    [InlineData(ReleaseJob.Capped, true, 0, false)]
+    // Between two probes, then during the last one, whether it names a culprit or a race.
+    [InlineData(ReleaseJob.Halving, false, 1, false)]
+    [InlineData(ReleaseJob.Capped, false, 1, false)]
+    [InlineData(ReleaseJob.Capped, true, 1, false)]
+    [InlineData(ReleaseJob.Halving, false, 3, false)]
+    [InlineData(ReleaseJob.Capped, false, 3, false)]
+    [InlineData(ReleaseJob.Halving, true, 3, false)]
+    [InlineData(ReleaseJob.Halving, false, 2, true)]
+    [InlineData(ReleaseJob.Capped, false, 2, true)]
+    [InlineData(ReleaseJob.Capped, true, 2, true)]
+    public async Task ARedWhoseFixMergedSinceItsPlanIsCutAsItsFix(string why, bool rehearsal, int merges, bool green)
+    {
+        var (outcome, repo, board, fix, log) = await MergedMeanwhile(why, rehearsal, merges, green);
+
+        Assert.False(outcome.Failed || outcome.Idle);
+        // The probes made before the merge, then the failed tests once.
+        Assert.Equal(merges + 1, Probes());
+        Assert.Equal(merges, log.Split("halving: ").Length - 1);
+        var card = Assert.Single(board.Cards).Value;
+        Assert.DoesNotContain(Labels.Halving, card.Labels);
+        Assert.DoesNotContain(Labels.Hand, card.Labels);
+        Assert.False(Holds(board, 5, Markers.Capped));
+        Assert.False(Holds(board, 5, "<!-- harness:triage"));
+        Assert.Empty(repo.Opened);
+        Assert.StartsWith(fix, await Shell.Git(_root, "ls-remote", Remote, $"refs/heads/{(rehearsal ? "main" : CutBranch)}"));
+        if (rehearsal)
+        {
+            Assert.Equal($"the fix of #5 green on main at {fix[..8]} — #5 closed", outcome.Summary);
+            Assert.Equal(Stages.Closed, card.Stage);
+            Assert.Empty(repo.Dispatched);
+        }
+        else
+        {
+            Assert.Equal($"the fix of #5 green on {CutBranch} at {fix[..8]} — release-shop.yml dispatched", outcome.Summary);
+            Assert.Equal(["release-shop.yml"], repo.Dispatched);
+            // The release that ships it closes it, as any merged red's.
+            Assert.Equal(Stages.Merged, card.Stage);
+            Assert.Null(card.ClosedAt);
+            Assert.Single(card.Comments);
+        }
+    }
+
+    [TheoryOn("linux")]
+    [InlineData(ReleaseJob.Halving, false)]
+    [InlineData(ReleaseJob.Capped, true)]
+    public async Task AFixMergedSinceThePlanThatFixesNothingSendsTheRedBack(string why, bool rehearsal)
+    {
+        var (outcome, repo, board, _, _) = await MergedMeanwhile(why, rehearsal, merges: 0, stillRed: true);
+
+        Assert.True(outcome.Failed);
+        Assert.Equal(1, Probes());
+        var card = Assert.Single(board.Cards).Value;
+        Assert.Equal(Stages.Analyze, card.Stage);
+        Assert.Contains(ReleaseJob.FailedMarker, card.Comments[^1].Body);
+        Assert.Empty(repo.Opened);
+        Assert.Empty(repo.Dispatched);
+    }
+
+    // A product's reds share one story: a fix merged before the newest one is no fix of it.
+    [FactOn("linux")]
+    public async Task AFixMergedBeforeTheNewestRedLeavesItToBeHalved()
+    {
+        var (outcome, repo, board, _, log) = await MergedMeanwhile(ReleaseJob.Halving, rehearsal: false, merges: 0, stillRed: true, age: TimeSpan.FromHours(2));
+
+        Assert.StartsWith("#5 halved to ", outcome.Summary);
+        Assert.Contains("halving: ", log);
+        Assert.Single(repo.Opened);
+        Assert.Equal(Stages.Review, board.Cards[5].Stage);
+    }
+
+    // No fix merged, none open, and the failed tests pass twice at the tip.
+    [TheoryOn("linux")]
+    [InlineData(ReleaseJob.Halving, false)]
+    [InlineData(ReleaseJob.Capped, false)]
+    [InlineData(ReleaseJob.Halving, true)]
+    public async Task ARedWithNoFixWhoseTestsPassTwiceIsARaceFiledAndCut(string why, bool rehearsal)
+    {
+        var (_, repo, board, _, _) = await MergedMeanwhile(why, rehearsal, merges: int.MaxValue, green: true);
+
+        Assert.Equal(2, Probes());
+        var bug = Assert.Single(board.Cards, c => c.Key != 5).Value;
+        Assert.Contains(Labels.Bug, bug.Labels);
+        Assert.Contains(Failing, bug.Title);
+        Assert.Equal(Stages.Ready, bug.Stage);
+        Assert.NotNull(board.Cards[5].ClosedAt);
+        string[] cut = rehearsal ? [] : ["release-shop.yml"];
+        Assert.Equal(cut, repo.Dispatched);
     }
 
     // The red-suite story a rehearsal filed is built on main; a cut's on its product's newest branch.
