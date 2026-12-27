@@ -11,12 +11,14 @@ public sealed class HarnessState
     readonly string? _path;
     readonly ILogger? _log;
     readonly Lock _gate = new();
+    readonly string? _ops;
     StateData _data;
 
-    // No root keeps it in memory only.
-    public HarnessState(string? root, ILogger? log = null)
+    // No root keeps it in memory only. `ops` is the Ops this Harness reports to (Ops:Url), where it has one.
+    public HarnessState(string? root, ILogger? log = null, string? ops = null)
     {
         _log = log;
+        _ops = OpsSettings.Address(ops);
         if (root is null)
         {
             _data = new StateData();
@@ -26,6 +28,31 @@ public sealed class HarnessState
         _path = Path.Combine(root, "state.json");
         _data = StateFile.Read(_path, () => new StateData(), log: log);
         if (_data.QuotaUntil is { } q && q <= DateTimeOffset.UtcNow) _data.QuotaUntil = null;
+        if (_ops is not null) ForgetAnotherOps(_ops);
+    }
+
+    // What another Ops left here does not hold under this one, which made none of it and would never
+    // lift it: its pause, its last act and its word on take-new. A file that names no Ops is this
+    // one's, and names it from here on.
+    void ForgetAnotherOps(string ops)
+    {
+        var was = OpsSettings.Address(_data.Ops);
+        if (was == ops) return;
+        if (was is not null && _data.PausedByOps)
+        {
+            _log?.LogWarning("the pause the Ops at {Was} made is lifted and its last act forgotten: this Harness reports to {Now}", was, ops);
+            (_data.Paused, _data.PausedSince, _data.PausedByOps) = (null, null, false);
+        }
+        else if (was is not null && (_data.OpsAct is not null || _data.OpsTakeNew is not null))
+        {
+            _log?.LogInformation("the last act of the Ops at {Was} is forgotten: this Harness reports to {Now}", was, ops);
+        }
+        if (was is not null) (_data.OpsAct, _data.OpsTakeNew) = (null, null);
+        _data.Ops = ops;
+        lock (_gate)
+        {
+            Write();
+        }
     }
 
     public string? Paused => _data.Paused;
@@ -54,7 +81,7 @@ public sealed class HarnessState
     {
         lock (_gate)
         {
-            _data = new StateData { Paused = paused, PausedSince = pausedSince, QuotaUntil = quotaUntil, TakeNew = takeNew, OpsTakeNew = opsTakeNew, OpsAct = opsAct, PausedByOps = pausedByOps, TakeNewAt = takeNewAt, Settled = _data.Settled };
+            _data = new StateData { Paused = paused, PausedSince = pausedSince, QuotaUntil = quotaUntil, TakeNew = takeNew, OpsTakeNew = opsTakeNew, OpsAct = opsAct, PausedByOps = pausedByOps, TakeNewAt = takeNewAt, Ops = _ops ?? _data.Ops, Settled = _data.Settled };
             Write();
         }
     }
@@ -92,6 +119,9 @@ public sealed class HarnessState
         public bool? OpsTakeNew { get; set; }
         public string? OpsAct { get; set; }
         public bool PausedByOps { get; set; }
+
+        // The Ops whose act, pause and word on take-new these are.
+        public string? Ops { get; set; }
         public Dictionary<string, DateTimeOffset> Settled { get; set; } = [];
     }
 }

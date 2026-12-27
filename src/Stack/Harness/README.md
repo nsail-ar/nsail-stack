@@ -1156,6 +1156,11 @@ off those marks, so Ops keeps no list of its own.
 - *The machine's way out*: `Harness:Ops:TakeSettings` false in its own file, read again at every report.
   Every setting of Ops' returns to the machine's and a hand's stay, no act is taken, the report says it `refuses` and names none;
   `ops-settings.json` stays, and applies again once it is back on. With no `Ops:Url` that file is not read, and a hand's settings apply.
+- *Another Ops*: `ops-settings.json` and `state.json` name the Ops that set what they keep (`Ops:Url`, with no
+  trailing slash and its host in lower case). A start that reports to another drops the kept settings, lifts a pause
+  that Ops made and forgets its last act and its word on `TakeNew`, saying so once in the log with both addresses: the
+  new Ops holds none of it and would never let it go. A file that names no Ops is the configured one's, and names it
+  from that start; a hand's settings and a hand's pause stay.
 
 The last pass (`Pass`, in the status, and in the report to Ops with its plan cut as above) carries the board it planned from
 (`Pass.Board`, a `BoardView`, from the pass's own read, never a second one): the repository, when it
