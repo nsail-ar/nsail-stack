@@ -581,6 +581,20 @@
     display: none;
 }
 
+/* The outer box of a table whose columns ns.js just fitted (fitGauges), for the one frame it keeps
+   the height it had so nothing outside the table moves inside a ResizeObserver's callback. The
+   rows take the difference: a scrollbar of the container's own, drawn for that frame alone, would
+   take width from the row just fitted. */
+[data-ns-held] {
+    height: var(--ns-held) !important;
+    min-height: var(--ns-held) !important;
+    max-height: var(--ns-held) !important;
+}
+
+[data-ns-held] .mud-table-container {
+    overflow-y: hidden !important;
+}
+
 /* NsLink wraps a link it drives itself (a surface move, which replaces its history entry
    instead of pushing one) so it has an element to catch the click on — and a class the
    document listener that decides whether to prevent that click's default answers on (ns.js).
