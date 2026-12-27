@@ -841,6 +841,32 @@ public sealed class JobLimitTests : IDisposable
     }
 
     [Fact]
+    public async Task ARestartAskedUnderAHandsPauseShowsByWhenItRestartsAndThePauseStaysTheHands()
+    {
+        var job = new Ends(Dev());
+        var running = new RunningJob("job-held", job.Item, 1, DateTimeOffset.UtcNow, Path.Combine(_root, "job-held.log"));
+        Running()[running.Id] = running;
+        var sailing = _loop.Sail(job, running);
+        _loop.Pause("a hand");
+        Assert.Null(_loop.RestartsBy);
+
+        _loop.Restart("a deploy");
+
+        Assert.Equal("a hand", _loop.Paused);
+        Assert.Equal(running.Started + TimeSpan.FromMinutes(10), _loop.RestartsBy);
+
+        // A hand's bound before the drain's end is when it restarts.
+        _loop.Restart("a deploy", TimeSpan.FromMinutes(1));
+
+        Assert.Equal("a hand", _loop.Paused);
+        Assert.InRange(_loop.RestartsBy!.Value, running.Started + TimeSpan.FromMinutes(1), running.Started + TimeSpan.FromMinutes(2));
+
+        job.Done.SetResult();
+        await sailing;
+        Environment.ExitCode = 0;
+    }
+
+    [Fact]
     public async Task AResumeDuringARestartsDrainLeavesTheRestartStanding()
     {
         var job = new Ends(Dev());
