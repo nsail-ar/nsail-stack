@@ -89,14 +89,15 @@ public static class PackagePrune
     // The run's one line for the log store, which keeps numbers and drops every string a record carries.
     public static void Summarize(ILogger log, PruneTally tally, bool dryRun)
     {
+        var level = tally.Failed > 0 ? LogLevel.Warning : LogLevel.Information;
         if (dryRun)
         {
-            log.LogInformation("container packages pruned, dry run: {Packages} packages, {Kept} versions kept, {Deleted} would be deleted, {Failed} failed",
+            log.Log(level, "container packages pruned, dry run: {Packages} packages, {Kept} versions kept, {Deleted} would be deleted, {Failed} failed",
                 tally.Packages, tally.Kept, tally.Deleted, tally.Failed);
         }
         else
         {
-            log.LogInformation("container packages pruned: {Packages} packages, {Kept} versions kept, {Deleted} deleted, {Failed} failed",
+            log.Log(level, "container packages pruned: {Packages} packages, {Kept} versions kept, {Deleted} deleted, {Failed} failed",
                 tally.Packages, tally.Kept, tally.Deleted, tally.Failed);
         }
     }

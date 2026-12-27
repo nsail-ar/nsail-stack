@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Microsoft.Extensions.Logging;
+using NSail.Harness.Jobs;
+using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
 using NSail.Harness.Pruning;
 using NSail.Harness.Repositories;
@@ -212,6 +214,44 @@ public class PackagesPruneTests
         Assert.Contains("When.Schedule", refused.Message, StringComparison.Ordinal);
     }
 
+    // A prune that could not prune — a package failed, or there was no token to prune with — ends failed and
+    // says so above the routine line. Its firing is marked all the same: it is tried once, not every pass.
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    public async Task APruneThatCouldNotPruneEndsFailedAndStillMarksItsFiring(bool token, bool listed, bool failed)
+    {
+        var o = new HarnessOptions
+        {
+            Machine = "box",
+            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Packages = new ContainerPackagesOptions { Token = token ? "t" : null },
+            Workers = { ["prune"] = new WorkerOptions { Type = "Packages", When = new WhenOptions { Schedule = new ScheduleCondition { Start = "0 3 * * *" } } } },
+        };
+        var repo = new Marks();
+        var logs = new DevJobRunTests.Lines();
+        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(repo, o.Repositories[0])]), new Dictionary<string, Workspace>(), new NoAgent(), o, [], logs, new BuildLeases(1))
+        {
+            Packages = new Registry { Unlisted = !listed },
+        };
+        var log = Path.Combine(Path.GetTempPath(), $"harness-prune-{Guid.NewGuid():N}.log");
+
+        JobOutcome outcome;
+        try
+        {
+            outcome = await new PackagesJob(new WorkItem(WorkKind.Packages, null, null, "packages", "due", Worker: "prune"), ctx).Run(1, log, CancellationToken.None);
+        }
+        finally
+        {
+            File.Delete(log);
+        }
+
+        Assert.Equal(failed, outcome.Failed);
+        Assert.Equal(failed, logs.Written.Any(l => l.Level == LogLevel.Warning));
+        Assert.Equal(Context, Assert.Single(repo.Written));
+    }
+
     static StatusMark Done(DateTimeOffset at)
     {
         return new StatusMark("abc", Context, true, at);
@@ -240,6 +280,28 @@ public class PackagesPruneTests
         {
             Deleted.Add((package, version));
             return Task.CompletedTask;
+        }
+    }
+
+    // No mark of any firing yet; every status written is kept.
+    sealed class Marks() : DevJobRunTests.FileRepository("unused"), IRepository
+    {
+        public List<string> Written { get; } = [];
+
+        public new Task<string> Head(string branch, CancellationToken ct = default)
+        {
+            return Task.FromResult("abc");
+        }
+
+        public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
+        {
+            Written.Add(context);
+            return Task.CompletedTask;
+        }
+
+        public new Task<IReadOnlyList<StatusMark>> Statuses(int depth = 100, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<StatusMark>>([]);
         }
     }
 
