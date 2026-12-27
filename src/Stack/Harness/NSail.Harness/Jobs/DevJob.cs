@@ -15,13 +15,13 @@ namespace NSail.Harness.Jobs;
 // round's branch and the story's dossier in the slot, the builder codes, builds and commits, and
 // leaves its ending in .voyage/out/ — a PR's words, a ruling, a hand-off, a wall. The builder holds no
 // token and pushes nothing: the harness pushes what it committed and acts on its ending, and the
-// gate decides what follows. A release's red story is built on the release branch its cut failed on,
-// and its PR goes there (ReleaseAndon); a pin's red story, on the pin's branch (PinBumps.Hold).
+// gate decides what follows. A pin's red story is built on the pin's branch (PinBumps.Hold); a release's, on
+// the default branch, by the release job that holds it (ReleaseJob.Mend).
 public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : IJob
 {
     const string Voyage = ".voyage";
 
-    // The branch the story's PR merges into when it is not the default one: a red release's branch, or a red pin's.
+    // The branch the story's PR merges into when it is not the default one: a red pin's.
     string? _onto;
     // The story's open PRs when the voyage claimed it: one opened since is another job's (ParallelBuild).
     IReadOnlySet<(string Repo, int Number)> _openAtClaim = new HashSet<(string, int)>();
@@ -105,7 +105,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var pr = Item.Pr is { } round ? await repo.Pr(round, ct) : null;
         var branch = pr?.HeadRef ?? ctx.Names.Branch(ctx.Repos.OptionsOf(repo).BranchPrefix, n);
         _onto = pr is not null ? (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch ? null : pr.Base)
-            : home ? await ReleaseJob.RedBranch(ctx.Options, title, work, labels) ?? await PinBumps.RedBranch(ctx, title, ct) : null;
+            : home ? await PinBumps.RedBranch(ctx, title, ct) : null;
         var (startedAt, from) = await Checkout(work, branch, _onto is null ? ctx.WorkspaceOf(repo).Tip : $"origin/{_onto}");
         await Exclude(work, Voyage);
         var voyage = Path.Combine(work, Voyage);

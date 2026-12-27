@@ -205,6 +205,47 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:revert:{sha} -->";
     }
 
+    // On a red: the commit it was found at (ReleaseJob.ReportRed).
+    public static string RedAt(string sha)
+    {
+        return $"<!-- harness:red-at:{sha} -->";
+    }
+
+    static readonly Regex RedAtLine = new(@"^<!-- harness:red-at:([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? RedAtOf(string body)
+    {
+        return RedAtLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // On a red: its failed tests that are one case of a theory, by display name, escaped so none ends the marker.
+    public static string RedCases(IEnumerable<string> cases)
+    {
+        return $"<!-- harness:red-cases {string.Join('|', cases.Select(Uri.EscapeDataString))} -->";
+    }
+
+    static readonly Regex RedCasesLine = new(@"^<!-- harness:red-cases ([^>\s]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IReadOnlyList<string> RedCasesOf(string body)
+    {
+        return RedCasesLine.Match(body) is { Success: true } m
+            ? m.Groups[1].Value.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToList() : [];
+    }
+
+    // On the gate verdict of a red's fix at whose head a test the red names is gone by that name: the fix
+    // is read, whatever its triage said (ReviewJob.Unread).
+    public static string NamedGone(string sha)
+    {
+        return $"<!-- harness:named-gone:{sha} -->";
+    }
+
+    // On the comment that names a commit moving a pin as the red's culprit: never reverted, its fix is the
+    // pinned repository's.
+    public static string PinCulprit(string sha)
+    {
+        return $"<!-- harness:pin-culprit:{sha} -->";
+    }
+
     // On the comment that refuses a PR as an obvious fix (ReviewJob.Unread): said once per PR.
     public static string ObviousRefused(int pr)
     {

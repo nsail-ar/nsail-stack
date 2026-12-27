@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using NSail.Harness.Board;
+using NSail.Harness.Repositories;
+
+namespace NSail.Harness.Planning;
+
+// Where the fix of a suite's red stands, for the plan that sends its release job and for the job itself.
+// Fix: the red's landing on the default branch (StoryLanding), or the commit there whose pin holds every
+// part its analysis filed in another repository, newer than the red's newest failure: a product's reds
+// share one story, and an older landing fixed an earlier one, or did not fix this one. Waits: the fix is
+// another repository's and the default branch's pin does not hold it yet, so nothing is done here for it.
+public sealed record RedLanding(Merge? Fix, bool Waits)
+{
+    public static async Task<RedLanding> Of(RepositorySet repos, IBoard board, Markers markers, int story, IReadOnlyList<StoryComment> comments, DateTimeOffset lit, string login, CancellationToken ct = default)
+    {
+        if (await StoryLanding.Of(repos, board, markers, story, ct) is { } own && own.At > lit) return new(own, false);
+        var parts = comments.Where(c => c.At >= lit && markers.Says(c, Markers.Elsewhere, login))
+            .SelectMany(c => Markers.ElsewherePartsOf(c.Body)).Where(p => p != story).Distinct().ToList();
+        if (parts.Count == 0) return new(null, await repos.AwaitsPin(story, ct));
+        Merge? newest = null;
+        foreach (var part in parts)
+        {
+            if (await repos.LandingOf(part, ct) is not { } landed) return new(null, true);
+            if (newest is null || landed.At > newest.At) newest = landed;
+        }
+        return new(newest, false);
+    }
+}

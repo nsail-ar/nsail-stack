@@ -54,6 +54,14 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         public IReadOnlySet<string> Mains { get; init; } = new HashSet<string>();
     }
 
+    // A release job's proof of its red's fix, run as its step under its build turn: this gate asks for none,
+    // and gives one verdict, after its selected run.
+    internal NamedTests? Proof { get; init; }
+
+    // The red's named tests on the merged tree, run before the gate's own: their run, what the verdict says of
+    // them, and whether one is gone by its name.
+    internal delegate Task<(ShellResult Result, string Said, bool Gone)> NamedTests(string dir, TextWriter log, CancellationToken ct);
+
     public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
     {
         var prNumber = Item.Pr!.Value;
@@ -77,15 +85,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
                 return await pins.Close(pr, HarnessTexts.Fill(ctx.Texts.BumpConflict, ("repo", stale.Repository.Split('/')[^1])), "does not merge with main", ct);
             }
         }
-        // A release branch's merge-back: judged the same way, and a conflict goes to a story at once.
-        var back = Item.Story is null && home && bump is null && ReleaseJob.IsBranch(pr.HeadRef) ? new MergeBack(ctx) : null;
-        if (back is not null && pr.Conflicting) return await back.Red(pr, "", ct);
         // The plan read the thread before this job held the story: another harness may have judged the head since.
         var bodies = await Bodies(prNumber, ct);
         if (Standing(bodies) is { } said)
         {
             if (bump is { } judged) return await pins.Land(pr, judged, said, bodies, log, ct);
-            if (back is not null) return await back.Land(pr, said, bodies, log, ct);
             log.LogInformation("PR #{Pr}: {Said} at {Sha} already — no gate", prNumber, said, sha[..8]);
             return new JobOutcome($"{said.ToString().ToLowerInvariant()} at {sha[..8]} already — no gate", Idle: true);
         }
@@ -102,10 +106,6 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         if (bump is { } gated && !outcome.Idle && await Bodies(prNumber, ct) is var now && Standing(now) is { } verdict)
         {
             return await pins.Land(pr, gated, verdict, now, log, ct);
-        }
-        if (back is not null && !outcome.Idle && await Bodies(prNumber, ct) is var after && Markers.VerdictAt(after, sha) is { } word)
-        {
-            return await back.Land(pr, word, after, log, ct);
         }
         return outcome;
 
@@ -197,10 +197,11 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
         // The gate takes its build turn before its clock starts: time waiting in line is not the build's.
         var suites = pin ? SuitesTime(ctx.Options, Repo.Name) : TimeSpan.Zero;
-        var lease = await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), pin ? BuildTurn.Suite : BuildTurn.Gate, ct, beyond: suites);
+        var lease = Proof is not null ? null : await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), pin ? BuildTurn.Suite : BuildTurn.Gate, ct, beyond: suites);
         var clock = Timeout(Step) + suites;
         _clock = clock;
         ShellResult result;
+        var named = "";
         WholeRun? whole = null;
         GateSuites? extra = null;
         var stackMarker = Markers.GateStack(sha, tree, stacked);
@@ -226,6 +227,12 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             env["GATE_WORK"] = Path.Combine(ctx.Options.WorkRoot, "gate", $"slot-{slot}");
             env["TEST_OUTPUT"] = Path.Combine(env["GATE_WORK"], "test-output.txt");
             Directory.CreateDirectory(env["GATE_WORK"]);
+            if (Proof is { } tests)
+            {
+                (result, named, var gone) = await tests(dir, w, ct);
+                if (gone) stackMarker += $"\n{Markers.NamedGone(sha)}";
+                if (result.ExitCode != 0) return await Judge(prNumber, sha, main, dir, result, log, ct, stackMarker, covered: named);
+            }
             // A worker's Command is the default repository's gate; a gated one's is its own Build.
             if (command is not null)
             {
@@ -235,7 +242,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             {
                 extra = await Suites(dir, env, clock, pin, w, cut.Token);
                 var until = DateTimeOffset.UtcNow + clock;
-                Func<IReadOnlyList<SelectedPiece>, Task<bool>>? owed = pin || Item.Story is null ? null : async fit =>
+                Func<IReadOnlyList<SelectedPiece>, Task<bool>>? owed = pin || Item.Story is null || Proof is not null ? null : async fit =>
                 {
                     early = await Owed(prNumber, sha, main, stackMarker, fit, DateTimeOffset.UtcNow + clock, log, ct);
                     if (early && !await ctx.LetGo(Item)) log.LogInformation("PR #{Pr}: the story's lock stays the gate's while its selected run goes on", prNumber);
@@ -261,11 +268,12 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         {
             await cut.CancelAsync();
             await watching;
-            ctx.Leases.Release(lease.Id);
+            if (lease is not null) ctx.Leases.Release(lease.Id);
         }
         // A close since the watch's last read says nothing either.
         if (pin && await Read(prNumber, log, ct) is { Open: false, Merged: false }) return await Ended(bump!.Value.Version, sha, w, log);
         var covered = extra is null || pin || !extra.Selected.Made ? null : Covered(extra.Selected, ctx.Texts, ctx.Repos.OptionsOf(Repo).Build?.GateMinutes ?? 0);
+        if (named.Length > 0) covered = $"{named} {covered}".TrimEnd();
         if (early) return await SelectedVerdict(prNumber, sha, main, dir, result, covered!, log, ct);
         return await Judge(prNumber, sha, main, dir, result, log, ct, stackMarker, whole, covered);
     }

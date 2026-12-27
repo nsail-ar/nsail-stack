@@ -24,10 +24,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var issues = (await board.Stories(ct)).ToList();
         var prs = new List<StoryPr>();
         var bumps = new List<PinBump>();
-        var backs = new List<MergeBackPr>();
         var main = await home.Head(home.DefaultBranch, ct);
         var unlinked = new List<UnlinkedPr>();
-        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, backs, unlinked: unlinked));
+        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, unlinked: unlinked));
         var releases = await home.Releases(ct);
         var lit = new Dictionary<int, DateTimeOffset>();
         var awaited = new Dictionary<int, string>();
@@ -38,7 +37,6 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             LockHolders = await locks.Holders(ct),
             MainSha = main,
             Bumps = bumps,
-            MergeBacks = backs,
             Unlinked = unlinked,
             MergedStories = await ReadMerged(issues, prs, flight, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
@@ -163,10 +161,10 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return options.Releases.Any(r => r.Workflow == workflow);
     }
 
-    // A pin's PR (PinOptions.Branch) names no story: it goes to bumps, and a release branch's merge-back
-    // to backs, read only where the gate judges. Any other PR of the crew that names no story goes to
+    // A pin's PR (PinOptions.Branch) names no story: it goes to bumps, read only
+    // where the gate judges. Any other PR of the crew that names no story goes to
     // unlinked. Only, when given, is the one story whose PRs are read.
-    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null, List<MergeBackPr>? backs = null, int? only = null,
+    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null, int? only = null,
         List<UnlinkedPr>? unlinked = null)
     {
         var home = repo == repos.Default;
@@ -187,8 +185,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (_names.StoryOf(pr.Title, pr.Head) is not { } story)
             {
                 var pin = repos.BumpOf(pr.Head);
-                var back = pin is null && Jobs.ReleaseJob.IsBranch(pr.Head);
-                if (!back && pin is null)
+                if (pin is null)
                 {
                     unlinked?.Add(new UnlinkedPr(repo.Name, pr.Number, pr.Title, pr.Head, pr.CreatedAt, Markers.UnlinkedPrSaid(await Bodies(repo, pr, ct))));
                 }
@@ -202,10 +199,6 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                         Held = Markers.PinHeldAt(said, pr.Sha),
                         HeldSince = Markers.PinHeldSince(said),
                     });
-                }
-                else if (backs is not null && home && options.Gate && back)
-                {
-                    backs.Add(new MergeBackPr(pr.Number, pr.Sha, pr.Head, Markers.GateAt(await Bodies(repo, pr, ct), pr.Sha, main), pr.Ci == CiState.Conflict));
                 }
                 continue;
             }
@@ -312,81 +305,73 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return unjudged;
     }
 
-    // The merged red-suite stories, as two answers. Candidates: a fix merged, nobody cutting its
-    // product, and fewer than two cuts since the merge; the release job runs the suite on main's
-    // head, which holds the fix. Shipped: the product published a release after the merge, so the
-    // fix is out whatever the walk of that release has or has not moved yet (a cut that red-failed
-    // after the merge sends the story back to Ready, so a Merged story has no such cut); a rehearsal's
-    // red never ships so, its fix's run on main is what closes it. Shipped is
+    // The open red-suite stories, as two answers. Candidates: a red no hand holds, nobody cutting its
+    // product, whose worker this machine runs: the product's next release job takes it from wherever the
+    // board and the repository say it stands (ReleaseJob.Mend), a merged fix's twice at most by a workflow
+    // since the merge. One whose fix waits for a pin is none until the default branch holds that pin
+    // (RedLanding), and one blocked on anything else is none until it lifts. Shipped: the product published
+    // a release after the fix merged, whatever the walk of that release has or has not moved yet. Shipped is
     // read for every product a Release worker names, enabled on this machine or not, as the andon
-    // is lit (ReleaseAndon.Read); a candidate only for one this machine cuts.
-    // A red with no fix merged is a candidate too, the release job's own to act on: one wearing
-    // `halving` (its culprit halved for), and one past the andon's two hours that the harness has not
-    // acted on yet (ReleaseJob.Capped) and that waits for no open PR of its own (AwaitedOf, among prs);
-    // the planner holds either while a job holds its story's lock (WorkerPlanner.OnItsOwn). A fix that
-    // merged while its story still says otherwise is the job's to see (ReleaseJob.MergedFix).
+    // is lit (ReleaseAndon.Read).
     // Lit, when given, takes when each open red's newest red was reported (ReleaseJob.LitAt): the andon's
-    // two hours run from it. Awaited takes the PR each of those reds waits for.
+    // two hours run from it. Awaited takes the open PR of its own each red has (AwaitedOf, among prs).
     internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct, DateTimeOffset? at = null, Dictionary<int, DateTimeOffset>? lit = null,
         IReadOnlyList<StoryPr>? prs = null, Dictionary<int, string>? awaited = null)
     {
         var result = new List<ReleaseCandidate>();
         var shipped = new HashSet<int>();
         var named = options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null).ToList();
-        foreach (var i in issues.Where(i => i.Stage == Stages.Merged))
+        // A merged fix first: its product ships soonest.
+        foreach (var i in issues.Where(i => i.Stage is not (Stages.Released or Stages.Qa or Stages.Closed)).OrderBy(i => i.Stage == Stages.Merged ? 0 : 1))
         {
-            // Only a red suite names its product; a red main's fix is cut with the next day's cut.
             var ofTitle = named.Where(r => i.Title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", r.Product!))).ToList();
             var release = ofTitle.FirstOrDefault(r => r.Enabled) ?? ofTitle.FirstOrDefault();
             if (release?.ReleaseKey is not { } wf) continue;
-            if (await StoryLanding.Of(repos, board, _markers, i.Number, ct) is not { } merge) continue;
-            var product = release.Product!;
-            // A release of another repository publishes there, under its own tags.
-            var prefix = $"{release.TagPrefixOf(product)}v";
-            // A check has no tag to ask for.
-            var newest = release.Workflow is null && !release.Ships ? null
-                : await Newest(release.Repository is null ? releases : [], prefix, release.Repository is { } other ? repos.Of(other) : repos.Default, ct);
-            // A rehearsal's red ships with no release: a cut beside it sends a last green that lacks the
-            // fix, and only the fix's run on main's head (ReleaseJob.FixOnMain) closes it or sends it back.
-            var rehearsal = i.Has(Labels.Rehearsal);
-            if (!rehearsal && newest is not null && newest.PublishedAt > merge.At)
+            var takes = release.Enabled && !flight.ReleaseWorkflows.Contains(wf) && !i.Has(Labels.Hand) && result.All(c => c.Workflow != wf);
+            if (i.Stage == Stages.Merged)
             {
-                shipped.Add(i.Number);
+                if (await StoryLanding.Of(repos, board, _markers, i.Number, ct) is not { } merge)
+                {
+                    if (!takes) continue;
+                    var landing = await Landing(i, null);
+                    if (landing.Fix is { } carried) result.Add(new ReleaseCandidate(i.Number, wf, carried.Sha));
+                    continue;
+                }
+                var product = release.Product!;
+                // A release of another repository publishes there, under its own tags.
+                var prefix = $"{release.TagPrefixOf(product)}v";
+                // A check has no tag to ask for.
+                var newest = release.Workflow is null && !release.Ships ? null
+                    : await Newest(release.Repository is null ? releases : [], prefix, release.Repository is { } other ? repos.Of(other) : repos.Default, ct);
+                if (newest is not null && newest.PublishedAt > merge.At)
+                {
+                    shipped.Add(i.Number);
+                    continue;
+                }
+                if (!takes) continue;
+                // A worker that presses nothing has no runs to count.
+                if (release.Workflow is not null && await repos.Default.RunsSince(wf, merge.At, ct) >= 2) continue;
+                result.Add(new ReleaseCandidate(i.Number, wf, merge.Sha));
                 continue;
             }
-            // A cut whose publication failed waits for a hand (ReleaseJob.Publish).
-            if (!release.Enabled || flight.ReleaseWorkflows.Contains(wf) || i.Has(Labels.Hand)) continue;
-            // A worker that presses nothing has no runs to count, and a rehearsal's red counts none (its
-            // cuts dispatch last greens): its own run moves the story out of Merged either way (closed
-            // on green, back to Ready on red).
-            if (release.Workflow is not null && !rehearsal && await repos.Default.RunsSince(wf, merge.At, ct) >= 2) continue;
-            result.Add(new ReleaseCandidate(i.Number, wf, merge.Sha));
-        }
-        var now = at ?? DateTimeOffset.UtcNow;
-        foreach (var i in issues.Where(i => i.Stage is not (Stages.Merged or Stages.Released or Stages.Qa or Stages.Closed)))
-        {
-            var ofTitle = named.Where(r => i.Title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", r.Product!))).ToList();
-            if (ofTitle.Count == 0) continue;
             var login = await repos.Default.Login(ct);
             var comments = await board.Comments(i.Number, ct);
-            if (Jobs.ReleaseJob.LitAt(comments, i.CreatedAt, c => _markers.Wrote(c, login)) is not { } since) continue;
-            // Only a cut that carries a fix on the branch can halve or revert; for any other the candidate
-            // would stand in for its own turn, pass after pass, and the andon counts down to nothing.
-            var release = ofTitle.FirstOrDefault(r => r.Enabled && r.CarriesFixes);
-            if (release?.ReleaseKey is not { } wf) continue;
-            lit?.TryAdd(i.Number, since);
-            var own = AwaitedOf(i.Number, prs ?? [], comments, login);
-            if (own is not null) awaited?.TryAdd(i.Number, Named(own));
-            if (flight.ReleaseWorkflows.Contains(wf) || result.Any(c => c.Workflow == wf) || i.Has(Labels.Hand)) continue;
-            if (i.Has(Labels.Halving))
-            {
-                result.Add(new ReleaseCandidate(i.Number, wf, null, Jobs.ReleaseJob.Halving));
-                continue;
-            }
-            // The two hours, and the cap's acting once, are the newest red's: a red after it starts them again.
-            if (own is not null || now - since < ReleaseAndon.Cap || comments.Any(c => c.At >= since && _markers.Says(c, Markers.Capped, login))) continue;
-            result.Add(new ReleaseCandidate(i.Number, wf, null, Jobs.ReleaseJob.Capped));
+            var since = Jobs.ReleaseJob.LitAt(comments, i.CreatedAt, c => _markers.Wrote(c, login));
+            if (since is { } litAt) lit?.TryAdd(i.Number, litAt);
+            if (AwaitedOf(i.Number, prs ?? [], comments, login) is { } own) awaited?.TryAdd(i.Number, Named(own));
+            if (!takes || i.Has(Labels.Ruling) || i.Has(Labels.Unwalkable)) continue;
+            var fix = await Landing(i, comments);
+            if (fix.Waits || fix.Fix is null && i.Has(Labels.Blocked)) continue;
+            result.Add(new ReleaseCandidate(i.Number, wf, fix.Fix?.Sha));
         }
         return (result, shipped);
+
+        async Task<RedLanding> Landing(Issue i, IReadOnlyList<StoryComment>? comments)
+        {
+            comments ??= await board.Comments(i.Number, ct);
+            var login = await repos.Default.Login(ct);
+            var since = Jobs.ReleaseJob.LitAt(comments, i.CreatedAt, c => _markers.Wrote(c, login)) ?? DateTimeOffset.MinValue;
+            return await RedLanding.Of(repos, board, _markers, i.Number, comments, since, login, ct);
+        }
     }
 }

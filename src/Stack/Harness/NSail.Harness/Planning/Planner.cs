@@ -35,16 +35,6 @@ public sealed record PlannerOptions(bool Gate = false)
     public string SuiteRedPrefix { get; init; } = "Regression red on main (";
     public string MainRedPrefix { get; init; } = "CI red on main";
 
-    // How the story the harness files for a merge-back that did not land is titled (MergeBack.Red),
-    // `{branch}` its slot: it carries a release red's fix to the default branch, so it is a red's fix too.
-    public string MergeBackRedTitle { get; init; } = "fix: carry {branch}'s fixes to the default branch";
-
-    // The release branch a merge-back story carries, read off its title; null for any other story.
-    public string? MergeBackOf(string title)
-    {
-        return HarnessTexts.MergeBackOf(MergeBackRedTitle, title);
-    }
-
     // Every product a Release worker of the fleet names, enabled on this machine or not: a red
     // release's work goes first on every harness, the ones that cut nothing included.
     public IReadOnlyCollection<string> ReleaseProducts { get; init; } = [];

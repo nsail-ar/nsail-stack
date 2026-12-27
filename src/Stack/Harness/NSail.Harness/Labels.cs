@@ -29,10 +29,6 @@ public static class Labels
     // job halves the cut's commits to find the one that turned them red. No builder takes it meanwhile.
     public const string Halving = "halving";
 
-    // A red-suite story whose fix is built and judged on main, not on a release branch: one a rehearsal
-    // filed (ReleaseJob.Rehearse, nothing was cut), or one its analysis says so of (AnalyzeJob).
-    public const string Rehearsal = "rehearsal";
-
     // The analyst's word that nothing of the story shows on a screen: the gate and its tests are its
     // proof, and no walk is spent on it.
     public const string NoWalk = "no-walk";
@@ -71,7 +67,6 @@ public static class Labels
         .Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!).Where(l => !l.EndsWith(':'))];
 
     // What a seat's labels.txt never sets on any story: the machine's locks and holds, and a hand's priority.
-    // `rehearsal` is not here: the analysis of a product's red may set it (AnalyzeJob.KnownFor).
     public static readonly string[] SeatForbidden = [Claimed, Review, Analyzing, Walking, Ruling, Stalled, Blocked, Hand, Unwalkable, Halving, P1, AllowProtected, Screened];
 
     public static readonly string[] Locks = [Claimed, Review, Analyzing, Walking];

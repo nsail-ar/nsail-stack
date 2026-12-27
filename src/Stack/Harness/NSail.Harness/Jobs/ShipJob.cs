@@ -116,8 +116,7 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
     // The product whose red-suite story this title is, among this machine's releases; null for any
     // other story. Another product's waits for its own cut; this one's work is its newest fix
     // (StoryLanding): the one story carries every red of its product while open, and an earlier fix
-    // merged on an earlier release branch reached the default branch inside that branch's squashed
-    // merge-back, so no later tag holds its merge.
+    // shipped with an earlier cut.
     string? RedProductOf(string title)
     {
         return ctx.Options.Releases.Select(r => r.Product).OfType<string>()

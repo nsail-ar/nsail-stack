@@ -70,10 +70,7 @@ public sealed record BoardSnapshot(
     // The open PRs of the default repository that move a pin (SnapshotReader.ReadPrs).
     public IReadOnlyList<PinBump> Bumps { get; init; } = [];
 
-    // The open PRs of the default repository that merge a release branch back (SnapshotReader.ReadPrs).
-    public IReadOnlyList<MergeBackPr> MergeBacks { get; init; } = [];
-
-    // The open PRs of the crew that name no story and are neither a pin's nor a merge-back (SnapshotReader.ReadPrs).
+    // The open PRs of the crew that name no story and are no pin's (SnapshotReader.ReadPrs).
     public IReadOnlyList<UnlinkedPr> Unlinked { get; init; } = [];
 
     // The default repository's newest published releases, newest first (IRepository.Releases).

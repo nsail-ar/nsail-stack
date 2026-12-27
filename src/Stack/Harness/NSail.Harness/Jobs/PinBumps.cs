@@ -146,8 +146,8 @@ public sealed class PinBumps(JobContext ctx)
         }
     }
 
-    // The browser tests among these no open story names yet, one red-suite story per product, found on main
-    // and so a rehearsal's (Labels.Rehearsal): the products filed, and how many were a browser suite's.
+    // The browser tests among these no open story names yet, one red-suite story per product, found on main:
+    // the products filed, and how many were a browser suite's.
     async Task<(List<string> Filed, int Browser)> File(int pr, string sha, string where, IReadOnlySet<string> failed, string output, GateJob.WholeRun run, ILogger log, CancellationToken ct)
     {
         var suites = PinSuites.Fleet(ctx.Options);
@@ -170,7 +170,7 @@ public sealed class PinBumps(JobContext ctx)
                 fresh.Add(test);
             }
             if (fresh.Count == 0) continue;
-            await ReleaseJob.ReportRed(ctx, product, sha, where, "red", GateJob.Only(output, fresh.ToHashSet(StringComparer.Ordinal)), run.LogPath, rehearsal: true, dir: run.Dir);
+            await ReleaseJob.ReportRed(ctx, product, sha, where, "red", GateJob.Only(output, fresh.ToHashSet(StringComparer.Ordinal)), run.LogPath, dir: run.Dir);
             filed.Add($"{product} ({fresh.Count})");
         }
         return (filed, browser);

@@ -3,6 +3,6 @@
 
 namespace NSail.Harness.Planning;
 
-// An open PR of the crew that names no story and is neither a pin's nor a merge-back: no worker takes
+// An open PR of the crew that names no story and is no pin's: no worker takes
 // it. OpenedAt is null when the read had no date; Said, whether a harness of the fleet already said so on it.
 public sealed record UnlinkedPr(string Repo, int Number, string Title, string Head, DateTimeOffset? OpenedAt, bool Said);
