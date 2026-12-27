@@ -16,7 +16,8 @@ namespace NSail.Harness.Jobs;
 // seat never asks the board itself, so it spends no turns on it, holds no token for it, and reads
 // every word as data. `prs.md` is the story's PRs with their files, reviews and gate verdicts, and
 // an open one's conflict or the red its own CI found at its head (a builder's is cut at its last turn, WriteTurn);
-// `runs.md` is how the story's last jobs on this machine ended, for a seat reading why it died.
+// `runs.md` is how the story's last jobs on this machine ended, for a seat reading why it died. A
+// builder's `story.md` and an analyst's `thread.md` open with the story's counts (StoryCounts).
 public sealed class StoryDossier(JobContext ctx, JobHistory history)
 {
     // The story itself: its words as filed or ruled, where it stands, what it wears, and every
@@ -24,10 +25,10 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
     public async Task WriteStory(int story, string outDir, CancellationToken ct)
     {
         var trusted = await Trusted(ct);
-        await LayStory(story, outDir, Thread(await ctx.Board.Comments(story, ct), trusted, Reading()), ct);
+        await LayStory(story, outDir, Thread(await ctx.Board.Comments(story, ct), trusted, Reading()), null, ct);
     }
 
-    async Task LayStory(int story, string outDir, string thread, CancellationToken ct)
+    async Task LayStory(int story, string outDir, string thread, string? counts, CancellationToken ct)
     {
         var board = ctx.Board;
         var (title, body, _) = await board.Story(story, ct);
@@ -36,6 +37,7 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
         text.AppendLine(Heading(ctx.Names.Ref(story), title, labels, body));
         text.AppendLine();
         text.AppendLine($"Stage: {await board.StageOf(story, ct)} · Labels: {string.Join(", ", labels.Order(StringComparer.Ordinal))}");
+        if (counts is not null) text.AppendLine(counts);
         text.AppendLine();
         text.AppendLine("## Body");
         text.AppendLine();
@@ -66,7 +68,8 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
     // A builder's dossier: in full what came since its last turn started and what still binds it, every
     // other comment as one line, a merged PR as its title, date and files; the whole text of each entry
     // cut or left out goes in `earlier.md`. A builder with no turn on the story reads every comment whole.
-    public async Task WriteTurn(int story, string outDir, string signature, CancellationToken ct)
+    // The story's counts, when given, go under its stage.
+    public async Task WriteTurn(int story, string outDir, string signature, CancellationToken ct, string? counts = null)
     {
         var trusted = await Trusted(ct);
         var reading = Reading();
@@ -96,7 +99,7 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
         if (cutStory.Length > 0) earlier.AppendLine("## Story thread").AppendLine().Append(cutStory);
         var laid = string.Join("\n\n", thread);
         if (cutStory.Length > 0) laid = $"{HarnessTexts.Fill(CutNote, ("at", $"{cut:O}"), ("file", Earlier))}\n\n{laid}";
-        await LayStory(story, outDir, laid, ct);
+        await LayStory(story, outDir, laid, counts, ct);
 
         var text = new StringBuilder();
         foreach (var pr in prs)
