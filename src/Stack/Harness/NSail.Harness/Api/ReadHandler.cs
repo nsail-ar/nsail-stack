@@ -23,6 +23,9 @@ public sealed class ReadHandler(IHttpContextAccessor http, IHandler<GetStatus, H
     // Lines of a job log a page holds.
     internal const int PageLines = 200;
 
+    // Characters of a job log's line a page holds: an agent's own log writes a whole tool answer in one line.
+    internal const int LineChars = 1000;
+
     ReadDoor Door => http.HttpContext?.Items[typeof(ReadDoor)] as ReadDoor
         ?? throw (BusinessException)BusinessProblem.InvalidState("no read door: the route is the read door's alone");
 
@@ -50,9 +53,17 @@ public sealed class ReadHandler(IHttpContextAccessor http, IHandler<GetStatus, H
             Work = job.Work,
             Page = message.Page,
             Pages = pages,
-            Lines = end <= 0 ? [] : lines[Math.Max(0, end - PageLines)..end],
+            Lines = end <= 0 ? [] : [.. lines[Math.Max(0, end - PageLines)..end].Select(Cut)],
             Jobs = job.Story is { } story ? [.. all.Where(j => j.Story == story).Reverse()] : [job],
         };
+    }
+
+    static string Cut(string line)
+    {
+        if (line.Length <= LineChars) return line;
+        // Half a surrogate pair is no character and does not survive the JSON.
+        var kept = char.IsHighSurrogate(line[LineChars - 1]) ? LineChars - 1 : LineChars;
+        return $"{line[..kept]}… [{line.Length - kept} characters cut]";
     }
 
     // A running job's log is open for writing: read beside its writer.
@@ -60,7 +71,7 @@ public sealed class ReadHandler(IHttpContextAccessor http, IHandler<GetStatus, H
     {
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(file);
-        return (await reader.ReadToEndAsync(ct)).TrimEnd('\n').Split('\n');
+        return (await reader.ReadToEndAsync(ct)).Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n').Split('\n');
     }
 
     public async Task<TelemetryLines> Handle(ReadTelemetry message, CancellationToken cancellationToken = default)
