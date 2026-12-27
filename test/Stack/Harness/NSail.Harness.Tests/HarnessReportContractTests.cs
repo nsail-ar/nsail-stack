@@ -65,7 +65,28 @@ public sealed class HarnessReportContractTests
 
         Assert.Equal([answer], read.Answers);
         var json = JsonSerializer.Serialize(new HarnessReply { Answers = [answer] }, JsonSerializerOptions.Web);
-        Assert.Equal("{\"answers\":[{\"id\":\"a1\",\"repository\":\"nsail-ar/nsail\",\"story\":4997,\"commentId\":123,\"comment\":\"**Ruling (Ana):** option 2.\",\"by\":\"Ana\",\"signer\":\"ops-1\",\"signature\":\"c2ln\"}]}", json);
+        Assert.Equal("{\"answers\":[{\"id\":\"a1\",\"repository\":\"nsail-ar/nsail\",\"story\":4997,\"commentId\":123,\"comment\":\"**Ruling (Ana):** option 2.\",\"by\":\"Ana\",\"signer\":\"ops-1\",\"signature\":\"c2ln\"}],\"settings\":null,\"act\":null}", json);
+    }
+
+    [Fact]
+    public void AReplyCarriesSettingsAndAnActAndAReportItsSettingsThroughTheWire()
+    {
+        var reply = RoundTrip(JsonSerializer.Deserialize<HarnessReply>("""{ "settings": { "Builds": 1, "Workers.verify-pr.Enabled": false }, "act": { "id": "a7", "kind": "pause", "why": "upgrading" } }""", JsonSerializerOptions.Web)!);
+
+        Assert.Equal(1, reply.Settings!["Builds"].GetInt32());
+        Assert.False(reply.Settings["Workers.verify-pr.Enabled"].GetBoolean());
+        Assert.Equal(new OpsAct("a7", OpsAct.Pause, "upgrading"), reply.Act);
+
+        var settings = new HarnessSettings
+        {
+            Taken = true,
+            Values = JsonSerializer.SerializeToElement(new { Builds = 1 }),
+            FromOps = ["Builds"],
+            Kinds = new Dictionary<string, SettingKind> { ["Builds"] = new("int", 1, 1000) },
+            Refused = [new RefusedSetting("Bash", "the machine's own")],
+        };
+        var json = JsonSerializer.Serialize(settings, JsonSerializerOptions.Web);
+        Assert.Equal("""{"taken":true,"values":{"Builds":1},"fromOps":["Builds"],"kinds":{"Builds":{"type":"int","floor":1,"ceiling":1000}},"refused":[{"path":"Bash","why":"the machine's own"}]}""", json);
     }
 
     [Fact]

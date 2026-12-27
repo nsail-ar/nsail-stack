@@ -247,7 +247,14 @@ public sealed class HarnessLoop(
             _pausedByOps = byOps;
             Persist();
         }
-        log.LogWarning("paused ({Kind}{By}): {Why}", PauseKind.Hand, byOps ? ", from Ops" : "", why);
+        if (byOps)
+        {
+            log.LogWarning("paused ({Kind}) from Ops: {Why}", PauseKind.Hand, why);
+        }
+        else
+        {
+            log.LogWarning("paused ({Kind}): {Why}", PauseKind.Hand, why);
+        }
     }
 
     // Who made the pause in force: Ops, or anything at the machine (a hand, a restart, a shared step).
@@ -462,7 +469,14 @@ public sealed class HarnessLoop(
             _sharedProbe = null;
             Persist();
         }
-        if (lifted is { } kind) log.LogInformation("resumed by {Who}: the {Kind} pause lifted", byOps ? "Ops" : "a hand", kind);
+        if (lifted is { } kind && byOps)
+        {
+            log.LogInformation("resumed from Ops: the {Kind} pause lifted", kind);
+        }
+        else if (lifted is { } hand)
+        {
+            log.LogInformation("resumed by a hand: the {Kind} pause lifted", hand);
+        }
         Wake();
     }
 
