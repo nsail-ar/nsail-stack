@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSail.Harness.Api;
 using NSail.Harness.Lanes;
 using NSail.Harness.Watching;
 
@@ -72,6 +74,91 @@ public sealed class StateFileTests : IDisposable
         first.Restart("a deploy");
         Environment.ExitCode = 0;
         Assert.Equal("by hand", Loop().Paused);
+    }
+
+    HarnessLoop Steered(HarnessOptions o, OpsSettings settings, IHostApplicationLifetime? lifetime = null)
+    {
+        return new HarnessLoop(null!, null!, null!, null!, new JobHistory(Path.Combine(_root, "history")), null!, null!, null!, null!,
+            Options.Create(o), lifetime!, new HarnessMetrics(), new WatchState(null),
+            new HarnessState(_root), NullLogger<HarnessLoop>.Instance, settings);
+    }
+
+    static Dictionary<string, JsonElement> Said(bool takeNew)
+    {
+        return new() { ["TakeNew"] = JsonSerializer.SerializeToElement(takeNew) };
+    }
+
+    [Fact]
+    public void Ops_take_new_holds_over_a_hand_s_earlier_flip_and_a_hand_s_later_flip_holds_until_Ops_says_another()
+    {
+        var o = new HarnessOptions();
+        var settings = new OpsSettings(o, Path.Combine(_root, "ops"));
+        var loop = Steered(o, settings);
+        loop.TakeNew = false;
+
+        settings.Take(Said(true));
+        loop.Refit();
+        Assert.True(loop.TakeNew);
+
+        loop.TakeNew = false;
+        settings.Take(Said(true));
+        loop.Refit();
+        Assert.False(loop.TakeNew);
+
+        settings.Take(Said(false));
+        loop.Refit();
+        loop.TakeNew = true;
+        var o2 = new HarnessOptions();
+        var restarted = Steered(o2, new OpsSettings(o2, Path.Combine(_root, "ops")));
+        Assert.False(o2.TakeNew);
+        Assert.True(restarted.TakeNew);
+    }
+
+    [Fact]
+    public void An_act_of_Ops_applies_once_a_hand_s_act_after_it_holds_and_a_restart_applies_none()
+    {
+        var o = new HarnessOptions();
+        var loop = Steered(o, new OpsSettings(o, null));
+        loop.Pause("by hand");
+        Assert.Equal("machine", loop.PausedBy);
+
+        loop.Act(new OpsAct("a1", OpsAct.Resume));
+        Assert.Null(loop.Paused);
+        loop.Act(new OpsAct("a2", OpsAct.Pause, "the fleet is upgrading"));
+        Assert.Equal("the fleet is upgrading", loop.Paused);
+        Assert.Equal("ops", loop.PausedBy);
+
+        var restarted = Steered(o, new OpsSettings(o, null));
+        Assert.Equal("the fleet is upgrading", restarted.Paused);
+        Assert.Equal("ops", restarted.PausedBy);
+        restarted.Resume();
+        restarted.Act(new OpsAct("a2", OpsAct.Pause, "the fleet is upgrading"));
+        Assert.Null(restarted.Paused);
+        Assert.Null(Loop().Paused);
+    }
+
+    [Fact]
+    public void Ops_resume_lifts_what_a_hand_s_lifts_and_a_pending_restart_keeps_draining()
+    {
+        var o = new HarnessOptions();
+        var loop = Steered(o, new OpsSettings(o, null), new Lifetime());
+        loop.Pause("by hand");
+        loop.Restart("a deploy");
+        loop.Act(new OpsAct("r1", OpsAct.Resume));
+        Environment.ExitCode = 0;
+        Assert.StartsWith("restart:", loop.Paused);
+        Assert.Equal("machine", loop.PausedBy);
+    }
+
+    [Fact]
+    public void With_no_Ops_a_pause_and_a_resume_are_the_machine_s_alone()
+    {
+        var loop = Loop();
+        loop.Pause("by hand");
+        Assert.Equal("machine", loop.PausedBy);
+        loop.Resume();
+        Assert.Null(loop.Paused);
+        Assert.Null(loop.PausedBy);
     }
 
     sealed class Lifetime : IHostApplicationLifetime

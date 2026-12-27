@@ -82,11 +82,31 @@ public sealed class OpsReporterTests : IDisposable
         return new JobHistory(_root);
     }
 
-    static OpsReporter Reporter(JobHistory history, string root, Ops ops, Warnings? log = null, IBoard? board = null, string? signer = null)
+    static OpsReporter Reporter(JobHistory history, string root, Ops ops, Warnings? log = null, IBoard? board = null, string? signer = null, HarnessOptions? options = null, OpsSettings? settings = null)
     {
-        var options = new HarnessOptions { Machine = "box", Ops = new OpsOptions { Url = "https://ops.example.com/", Token = Token } };
+        options ??= new HarnessOptions();
+        options.Machine = "box";
+        options.Ops = new OpsOptions { Url = "https://ops.example.com/", Token = Token };
         if (signer is not null) options.Ops.Signers["ops-1"] = signer;
-        return new OpsReporter(null!, options, new Clients(ops), new OpsLedger(root, history), board ?? new MemoryBoard(), log ?? new Warnings());
+        return new OpsReporter(null!, options, new Clients(ops), new OpsLedger(root, history), board ?? new MemoryBoard(), log ?? new Warnings(), settings);
+    }
+
+    // A machine with this many workers, each its own When over two named conditions.
+    static HarnessOptions Workers(int count)
+    {
+        var o = new HarnessOptions
+        {
+            Conditions =
+            {
+                ["cpu-free"] = new WhenOptions { Cpu = new LoadCondition { Below = 50 } },
+                ["night"] = new WhenOptions { Schedule = new ScheduleCondition { Start = "0 22 * * *", End = "0 6 * * *" } },
+            },
+        };
+        for (var n = 0; n < count; n++)
+        {
+            o.Workers[$"release-product-{n:00}"] = new WorkerOptions { Type = "Verify", Command = "gate.sh", Priority = n, When = new WhenOptions { Use = ["cpu-free", "night"] } };
+        }
+        return o;
     }
 
     static Task<HarnessReport> Read(int running = 0, Pass? last = null)
@@ -417,6 +437,86 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Equal(16, JsonSerializer.Deserialize<HarnessReport>(ops.Bodies[0], JsonSerializerOptions.Web)!.Status.Running.Count);
         Assert.Equal(Token, ops.Tokens[0]);
         Assert.DoesNotContain(Token, ops.Bodies[0]);
+    }
+
+    [Fact]
+    public async Task FortyWorkersSettingsRideAReportUnderTheCeilingBesideItsJobsAndRulings()
+    {
+        var history = History();
+        Ran(history, 500);
+        var ops = new Ops();
+        var (board, read) = Asked();
+        var options = Workers(40);
+        var busy = (await Read(running: 16)).Status;
+
+        await Reporter(history, _root, ops, board: board, options: options, settings: new OpsSettings(options, null))
+            .Tick(async ct => new HarnessReport { Machine = "box", Status = busy with { Last = (await read(ct)).Status.Last } }, default);
+
+        Assert.True(Encoding.UTF8.GetByteCount(ops.Bodies[0]) <= new OpsOptions().MaxBytes);
+        var body = Body(ops, 0);
+        Assert.NotEmpty(body.Jobs!);
+        Assert.Single(body.Rulings!);
+        Assert.Equal(40, body.Settings!.Values!.Value.GetProperty("Workers").EnumerateObject().Count());
+        Assert.Equal(new SettingKind("int?", 0, 1000), body.Settings.Kinds["Workers.*.Max"]);
+    }
+
+    [Fact]
+    public async Task AReportNamesTheSettingsAndTheReplysChangesTakeEffectWithTheRefusedNamedInTheNext()
+    {
+        var options = Workers(1);
+        var settings = new OpsSettings(options, _root);
+        var ops = new Ops { Reply = """{ "settings": { "Builds": 1, "Bash": "/tmp/x" } }""" };
+        var reporter = Reporter(History(), _root, ops, options: options, settings: settings);
+
+        await reporter.Tick(_ => Read(), default);
+        await reporter.Tick(_ => Read(), default);
+
+        Assert.Equal(3, Body(ops, 0).Settings!.Values!.Value.GetProperty("Builds").GetInt32());
+        Assert.Empty(Body(ops, 0).Settings!.FromOps);
+        Assert.Equal(1, options.Builds);
+        var second = Body(ops, 1).Settings!;
+        Assert.Equal(1, second.Values!.Value.GetProperty("Builds").GetInt32());
+        Assert.Equal(["Builds"], second.FromOps);
+        Assert.Equal("Bash", Assert.Single(second.Refused).Path);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "")]
+    [InlineData(HttpStatusCode.OK, "not json")]
+    [InlineData(HttpStatusCode.OK, """{ "answers": [] }""")]
+    [InlineData(HttpStatusCode.InternalServerError, """{ "settings": {} }""")]
+    public async Task AReplyThatSaysNothingOfSettingsChangesNothing(HttpStatusCode status, string reply)
+    {
+        var options = Workers(1);
+        var settings = new OpsSettings(options, _root);
+        settings.Take(new Dictionary<string, JsonElement> { ["Builds"] = JsonSerializer.SerializeToElement(1) });
+        var ops = new Ops { Reply = reply };
+        ops.Answers.Add(status);
+
+        await Reporter(History(), _root, ops, options: options, settings: settings).Tick(_ => Read(), default);
+
+        Assert.Equal(1, options.Builds);
+    }
+
+    [Fact]
+    public async Task AnAnswerBesideRefusedSettingsIsPostedAndItsOutcomeReported()
+    {
+        var options = Workers(1);
+        var reply = JsonSerializer.Serialize(new HarnessReply
+        {
+            Answers = [new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2. — Ana (Ops)")],
+            Settings = new Dictionary<string, JsonElement> { ["Bash"] = JsonSerializer.SerializeToElement("/tmp/x"), ["Workers.nobody.Max"] = JsonSerializer.SerializeToElement(1) },
+        }, JsonSerializerOptions.Web);
+        var ops = new Ops { Reply = reply };
+        var (board, read) = Asked();
+        var reporter = Reporter(History(), _root, ops, board: board, options: options, settings: new OpsSettings(options, _root));
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.Contains("Option 2. — Ana (Ops)", board.Cards[4107].Comments[^1].Body);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 1).Answered);
+        Assert.Equal(2, Body(ops, 1).Settings!.Refused.Count);
     }
 
     [Fact]

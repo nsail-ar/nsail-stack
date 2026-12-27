@@ -546,7 +546,9 @@ the files it leaves.
     its jobs need on the machine and no checkout carries (a Test's browser, which the machine's own
     cache cleaning may collect). Workers naming the same command share one run. One that fails or
     outlasts `HarnessLoop.SetupTimeout` logs an error and its workers are planned as workers whose
-    `When` does not hold, until the next start; every other worker goes on. One the host's stop ends
+    `When` does not hold, until the next start; every other worker goes on. A worker Ops turns on that
+    was off at the start runs its `Setup` then, before its first job, held alone while it runs or if it
+    fails. One the host's stop ends
     (its signal reaches the command too, which may die of it first: exit 143) is cancelled, not failed.
     A reading not taken yet (no CPU samples, no quota read since its reset) stops no worker.
   - `Seats` (signature, model, `Prompt` or `PromptFile`) and `Conditions` (named Whens: a crew's
@@ -849,8 +851,9 @@ the files it leaves.
   (`jobs.json`, each job for `JobHistory.Keep`: what a day's cap and a week's reading need), the logs under the work
   root (a job's and the harness's own, swept on the first line of each day once older than `LogDays`),
   its count of them, the work the protected-paths screen refused (`ProtectedPaths`), and what a hand or
-  the provider set (`state.json`: the pause, take-new when a hand moved it, an unexpired quota wall),
-  which a restart keeps. A state file that is zero-length or torn is
+  the provider set (`state.json`: the pause and whether Ops made it, take-new when a hand moved it, an
+  unexpired quota wall, the id of the last pause or resume of Ops applied), which a restart keeps, and
+  the settings taken from Ops (`ops-settings.json`, below). A state file that is zero-length or torn is
   moved aside as `<name>.bad-<time>` with a log line and the state starts empty; every write goes to a
   temp file moved over the original, and a write the disk refuses deletes its temp file and leaves the
   original as it was, while the harness keeps in memory what it meant to write (a job's end still ends) and
@@ -995,7 +998,8 @@ policies, tunnels, Workers scripts with their deployments and tails —, with th
 systemd credential `Harness:Cloudflare:Credential` names, `cloudflare-harness-read` by default, read under
 `CREDENTIALS_DIRECTORY`, else `TokenFile`: never a variable, so no lane or seat inherits it); `runs` (a story's
 PRs, open and merged, each head's CI and, red, what failed with its log's tail). Machine-local settings go in `appsettings.Local.json` beside the binary (ignored); it
-is read last, so it outranks the command line.
+is read last of the files, so it outranks the command line, and it is watched: `Harness:Ops:TakeSettings` turned
+off there takes effect with no restart. The settings Ops holds for the machine (below) are laid over all of them.
 
 The API is the Sdk's messages, under `/api/harness/` — browsable at `/scalar`, described at
 `/openapi/v1.json`: the status and last pass, the jobs and build turns, pause/resume/wake,
@@ -1044,6 +1048,31 @@ shown outside the fence unless the signature covers it. Its outcome (`AnswerOutc
 id, `posted`, `stale` or `failed`, and the reason) goes in the next reports' `answered` until Ops
 accepts one, and an answer whose outcome is still waiting is not handled again. Ops reaches no
 GitHub and no Harness; the token never leaves the machine.
+
+The report names the settings Ops may change (`settings`, `HarnessSettings`): `values`, each one's value in
+force in the shape of the `Harness` section (a worker's `Minutes` its type's where it sets none, a disabled
+worker's too); `fromOps`, the paths (`Builds`, `Workers.verify-pr.Enabled`) whose value is Ops'; `kinds`,
+each setting's type and, for a number, its floor and ceiling, by its path with `*` for a worker's or a
+condition's name; and `refused`, each change of the last reply or of the kept file not taken and why.
+Which options are Ops' and which the machine's own, with why, is a list in code (`OptionClasses`, its bounds
+beside each), and `OptionClassTests` fails on an option nobody classed: whatever decides what the Harness
+trusts, runs, publishes or holds as a secret, or where it stands, is the machine's. The reply's `settings`
+are Ops' whole set for this machine, path to value: each change is judged alone (a setting the machine owns
+or does not define, a worker or a named condition it does not define, a value its type, bounds or the
+workers' own check refuses is not taken, keeps the value in force and is named in the next report), a list
+replaces the machine's whole, and a setting the set no longer names returns to the machine's value; null
+says nothing and changes nothing, as an empty or unreadable body or a failed report does. What is taken is
+kept in `ops-settings.json` under the work root and laid over the machine's files at every start, its
+refusals named the same way and never failing the start. The live options move in place (each move logged
+once, old value and new): the next pass plans with them, compiles the workers again, gives a slot to every
+lane that may now run, and leaves what runs alone; a job's ending does on the board what its worker's
+`On` says even if Ops turned the worker off meanwhile. Ops saying `TakeNew` is its act over a hand's
+earlier flip; a flip at the machine after it holds until Ops says another value. `Harness:Ops:TakeSettings`
+false on the machine refuses them all, the kept ones included: by the next report every setting is back on
+the machine's value, and the report says `taken: false` and names none. The reply's `act` (`OpsAct`: id,
+`pause` with its why or `resume`) is applied once, the first time its id is seen, as the same act at the
+machine would be: the most recent act wins wherever it was made, and a restart applies none again. The
+status says who made the pause in force (`pausedBy`: `machine` or `ops`).
 
 The last pass (`Pass`, in the status, and in the report to Ops with its plan cut as above) carries the board it planned from
 (`Pass.Board`, a `BoardView`, from the pass's own read, never a second one): the repository, when it

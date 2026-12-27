@@ -131,6 +131,7 @@ public sealed class HarnessLoop(
     readonly ConcurrentDictionary<string, Worker> _known = new(Worker.Compile(options.Value).ToDictionary(w => w.Name));
     int _fitted;
     bool _takeNewFitted = options.Value.TakeNew;
+    string? _takeNewSaid = settings?.OpsValue(nameof(HarnessOptions.TakeNew))?.GetRawText();
     // The workers whose Setup ran since the start, and the ones Ops turned on whose Setup runs now.
     readonly ConcurrentDictionary<string, byte> _setUp = new();
     readonly ConcurrentDictionary<string, byte> _settingUp = new();
@@ -1758,10 +1759,16 @@ public sealed class HarnessLoop(
             return;
         }
         foreach (var w in now) _known[w.Name] = w;
-        foreach (var w in jobs.Workspaces) w.Grow(o.MostLanes);
-        if (_takeNewFitted != o.TakeNew)
+        if (jobs is not null)
+        {
+            foreach (var w in jobs.Workspaces) w.Grow(o.MostLanes);
+        }
+        // Ops saying a take-new, even the one in force, is its act over a hand's earlier flip.
+        var said = settings.OpsValue(nameof(HarnessOptions.TakeNew))?.GetRawText();
+        if (_takeNewFitted != o.TakeNew || said != _takeNewSaid)
         {
             _takeNewFitted = o.TakeNew;
+            _takeNewSaid = said;
             _takeNew = o.TakeNew;
             lock (_gate) Persist();
         }

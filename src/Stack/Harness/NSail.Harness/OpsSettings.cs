@@ -234,8 +234,9 @@ public sealed class OpsSettings
             moved.Add(s.Path);
             _log?.LogInformation("setting {Path}: {Old} → {New} ({Whose})", s.Path, now, target, taken.ContainsKey(s.Path) ? "Ops'" : "the machine's");
         }
+        var said = taken.Count != _taken.Count || taken.Any(t => !_taken.TryGetValue(t.Key, out var was) || was.GetRawText() != t.Value.GetRawText());
         _taken = taken;
-        if (moved.Count > 0) Interlocked.Increment(ref _version);
+        if (moved.Count > 0 || said) Interlocked.Increment(ref _version);
         return moved;
     }
 
