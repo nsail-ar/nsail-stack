@@ -17,11 +17,15 @@ namespace NSail.Harness.Jobs;
 // story that owns the adaptation, whose PR moves the pin together with it: the open stories the released
 // story blocks; else the ones an earlier red pin went to, still being built; else a new p1 in Ready. A green is of
 // the main its gate merged and is not checked for a lapse before it lands: the pin reaches every
-// project, so any later merge would lapse it, and main's own gate judges main after it.
+// project, so any later merge would lapse it, and main's own gate judges main after it. For the same
+// reason its merge, and no other PR's, is sent again when main moved during the call.
 public sealed class PinBumps(JobContext ctx)
 {
     // The stages a story is still built in: a story past them is no owner of a new red.
     static readonly string[] Building = [Stages.Backlog, Stages.Analyze, Stages.Ready, Stages.InProgress, Stages.Review];
+
+    // How many times a green's merge is sent while main moves during each call.
+    const int MergeSends = 3;
 
     // A verdict as it judges a pin: a green that did not run the fleet's browser suites is none, whichever
     // machine gave it. A fleet that names no suite lands on any green.
@@ -55,16 +59,25 @@ public sealed class PinBumps(JobContext ctx)
     {
         if (verdict == CiState.Green)
         {
-            try
+            for (var sent = 1; ; sent++)
             {
-                await ctx.Repo.Merge(pr.Number, pr.HeadSha, ct);
+                try
+                {
+                    await ctx.Repo.Merge(pr.Number, pr.HeadSha, ct);
+                    return new JobOutcome($"pin to {bump.Version} landed");
+                }
+                catch (ProviderException e) when (e.BaseMoved && sent < MergeSends)
+                {
+                    log.LogInformation("pin PR #{Pr}: {Branch} moved during merge {Sent} of {Sends} — sent again", pr.Number, ctx.Repo.DefaultBranch, sent, MergeSends);
+                }
+                catch (ProviderException e)
+                {
+                    log.LogWarning("pin PR #{Pr} green and not merged: {Error}", pr.Number, e.Message);
+                    var why = e.BaseMoved ? $"{ctx.Repo.DefaultBranch} kept moving, tried {sent} times" : e.Message;
+                    return new JobOutcome($"pin to {bump.Version} green, not merged: {why}", Idle: true);
+                }
+                await ctx.Delay(TimeSpan.FromSeconds(sent), ct);
             }
-            catch (ProviderException e)
-            {
-                log.LogWarning("pin PR #{Pr} green and not merged: {Error}", pr.Number, e.Message);
-                return new JobOutcome($"pin to {bump.Version} green, not merged: {e.Message}", Idle: true);
-            }
-            return new JobOutcome($"pin to {bump.Version} landed");
         }
 
         var repo = bump.Repository.Split('/')[^1];

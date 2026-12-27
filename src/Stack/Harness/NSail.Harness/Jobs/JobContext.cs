@@ -62,6 +62,8 @@ public sealed class JobContext(
     // How often a pin's whole run asks whether its PR was closed unmerged.
     public TimeSpan PinWatch { get; init; } = TimeSpan.FromMinutes(1);
 
+    internal Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = (span, ct) => Task.Delay(span, ct);
+
     // The stories' locks, read where a job asks whether its story is still its own.
     public IStoryLock? Locks { get; init; }
 

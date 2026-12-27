@@ -43,6 +43,18 @@ public partial class PinBumpTests
 
         public List<(int Pr, string Sha)> Merges { get; } = [];
 
+        // What the code host does with a merge sent: a refusal throws, and is none of Merges.
+        public Func<int, string, CancellationToken, Task>? Merging { get; set; }
+
+        // The waits its job asked for, none of them slept.
+        public List<TimeSpan> Waits { get; } = [];
+
+        public Task Wait(TimeSpan span, CancellationToken ct)
+        {
+            Waits.Add(span);
+            return Task.CompletedTask;
+        }
+
         // The PR as the code host holds it now: open, else merged or closed unmerged.
         public bool IsOpen { get; set; } = true;
         public bool IsMerged { get; set; }
@@ -71,10 +83,10 @@ public partial class PinBumpTests
             return Task.FromResult<string?>(string.Format(System.Globalization.CultureInfo.InvariantCulture, Pin, mainPin));
         }
 
-        public override Task Merge(int pr, string sha, CancellationToken ct = default)
+        public override async Task Merge(int pr, string sha, CancellationToken ct = default)
         {
+            if (Merging is { } merging) await merging(pr, sha, ct);
             Merges.Add((pr, sha));
-            return Task.CompletedTask;
         }
 
         public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
@@ -99,6 +111,7 @@ public partial class PinBumpTests
         return new JobContext(board, repos, new Dictionary<string, Workspace>(), new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
         {
             Pressure = new FixedPressure(pressure),
+            Delay = repo.Wait,
         };
     }
 
