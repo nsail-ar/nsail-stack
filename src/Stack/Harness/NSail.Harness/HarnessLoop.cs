@@ -947,13 +947,8 @@ public sealed class HarnessLoop(
     }
 
     // A cut that needs another worker's suite waits for that suite's verdict of the day: its newest
-    // one green, and said since the firing. A red one holds the cut until its fix's run is green.
-    internal static bool NeedMet(IReadOnlyList<StatusMark> marks, string? needs, DateTimeOffset fired)
-    {
-        return NeedWaits(marks, needs, fired, TimeZoneInfo.Utc) is null;
-    }
-
-    // Why the cut still waits for its check, the firing's time in the schedule's zone; null when it waits for nothing.
+    // one green, and said since the firing. A red one holds the cut until its fix's run is green. Why it
+    // still waits, the firing's time in the schedule's zone; null when it waits for nothing.
     internal static string? NeedWaits(IReadOnlyList<StatusMark> marks, string? needs, DateTimeOffset fired, TimeZoneInfo zone)
     {
         if (needs is null) return null;
@@ -1241,28 +1236,6 @@ public sealed class HarnessLoop(
     // its verbs are counted by (Jobs.Verbs). The wake is said before the label, so a stalled story always
     // carries its cause, and not said twice since its last lift, a hand's or the harness's own. The stories the board
     // refused are returned, to be woken on a later pass.
-    // Says once on each open PR of the crew that names no story what would link it, whichever harness of
-    // the fleet gets there first: under a lock named for the PR, its thread read again before it writes.
-    internal static async Task SayUnlinked(RepositorySet repos, IStoryLock locks, Markers markers, LockHolder holder, IReadOnlyList<UnlinkedPr> unlinked, string words, ILogger log, CancellationToken ct)
-    {
-        foreach (var pr in unlinked.Where(p => !p.Said))
-        {
-            var name = $"unlinked-{pr.Repo.Replace('/', '-')}-{pr.Number}";
-            if (!await locks.TryAcquire(name, holder, ct)) continue;
-            try
-            {
-                var repo = repos.Of(pr.Repo);
-                if (Markers.UnlinkedPrSaid(markers.Bodies(await repo.Thread(pr.Number, ct), await repo.Login(ct)))) continue;
-                await repo.Comment(pr.Number, $"{words}\n{Markers.UnlinkedPr}");
-                log.LogInformation("{Repo} PR #{Pr}: names no story — said on it", pr.Repo, pr.Number);
-            }
-            finally
-            {
-                await locks.Release(name, holder, ct);
-            }
-        }
-    }
-
     internal static async Task<List<StuckStory>> WakeStuck(IBoard board, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<StuckStory> stuck, HarnessTexts texts, ILogger log, CancellationToken ct)
     {
         var unwoken = new List<StuckStory>();
@@ -1284,6 +1257,36 @@ public sealed class HarnessLoop(
             }
         }
         return unwoken;
+    }
+
+    // Says once on each open PR of the crew that names no story what would link it, whichever harness of
+    // the fleet gets there first: under a lock named for the PR, its thread read again before it writes.
+    // A PR the provider refuses costs neither the pass nor the other PRs: it is tried again on the next.
+    internal static async Task SayUnlinked(RepositorySet repos, IStoryLock locks, Markers markers, LockHolder holder, IReadOnlyList<UnlinkedPr> unlinked, string words, ILogger log, CancellationToken ct)
+    {
+        foreach (var pr in unlinked.Where(p => !p.Said))
+        {
+            var name = $"unlinked-{pr.Repo.Replace('/', '-')}-{pr.Number}";
+            try
+            {
+                if (!await locks.TryAcquire(name, holder, ct)) continue;
+                try
+                {
+                    var repo = repos.Of(pr.Repo);
+                    if (Markers.UnlinkedPrSaid(markers.Bodies(await repo.Thread(pr.Number, ct), await repo.Login(ct)))) continue;
+                    await repo.Comment(pr.Number, $"{words}\n{Markers.UnlinkedPr}");
+                    log.LogInformation("{Repo} PR #{Pr}: names no story — said on it", pr.Repo, pr.Number);
+                }
+                finally
+                {
+                    await locks.Release(name, holder, ct);
+                }
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("{Repo} PR #{Pr} names no story and was not told so: {Error}", pr.Repo, pr.Number, e.Message);
+            }
+        }
     }
 
     // The cause a story that stands where no worker plans it wakes the analyst with.

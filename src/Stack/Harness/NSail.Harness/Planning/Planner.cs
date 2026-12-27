@@ -76,7 +76,7 @@ public sealed record PlannerOptions(bool Gate = false)
     public TimeSpan OrphanGrace { get; init; } = TimeSpan.FromMinutes(10);
 
     // What links a PR to its story, as a note says it (HarnessTexts.Links).
-    public string Links { get; init; } = "a title that opens with `nsail#N:` or a branch named `story/nsail-N`";
+    public string Links { get; init; } = "a title that opens with its story's reference or a branch named for its story";
 }
 
 // What every planner shares: the urgency of a tier for whoever waits for a turn, the holds that

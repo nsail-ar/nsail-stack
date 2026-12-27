@@ -9,8 +9,9 @@ public sealed record BoardView(string Repository, DateTimeOffset ReadAt, IReadOn
 
 public sealed record StageCount(string Stage, int Open);
 
-// Hold: the label that holds the story (`ruling`, `stalled`, `unwalkable`), `gate` when its PR's gate is
-// red, or `lock` when a harness's job holds its lock (Lock), read ahead of the story's other holds.
+// Hold: the label that holds the story (`ruling`, `blocked`, `stalled`, `hand`, `unwalkable`), `gate` when
+// its PR's gate is red, or `lock` when a harness's job holds its lock (Lock), read ahead of the story's
+// other holds.
 public sealed record HeldStory(int Story, string Title, string Stage, string Hold)
 {
     public HeldLock? Lock { get; init; }

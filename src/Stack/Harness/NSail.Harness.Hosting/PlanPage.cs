@@ -86,7 +86,7 @@ static partial class PlanPage
 
         var locked = Locked(o, board);
         var notes = Held(plan.Notes);
-        var holds = Holds(o, board, [.. locked, .. notes]);
+        var holds = Holds(o, board, [.. locked, .. plan.Notes]);
         var held = locked.Concat(holds).Concat(notes).ToList();
         if (held.Count == 0)
         {
@@ -138,7 +138,7 @@ static partial class PlanPage
     static bool Names(string line, int story, string hold)
     {
         var said = line.Contains($"`{hold}`", StringComparison.Ordinal) || hold == Labels.Stalled && line.Contains(" stalled in ", StringComparison.Ordinal);
-        return said && Regex.IsMatch(line, $@"#{story}(?!\d)");
+        return said && Regex.IsMatch(line, $@"(?<!PR )#{story}(?!\d)");
     }
 
     // A stalled story is one note each; they read as one line per stage, the first few named. Any other

@@ -133,6 +133,30 @@ public class PlanPageTests
         Assert.True(page.IndexOf("locked by", StringComparison.Ordinal) < page.IndexOf("`blocked` (", StringComparison.Ordinal));
     }
 
+    // Another repository's PR may carry a story's number; it does not name the story.
+    [Fact]
+    public void APrOfAHeldStorysNumberDoesNotNameTheStory()
+    {
+        var board = BoardViews.Of(new Fixture().Story(142, "Ready", labels: "hand").Build());
+
+        Assert.Single(PlanPage.Holds(_options, board, ["#7: framework PR #142 waits — its story wears `hand`"]));
+    }
+
+    // The stalled notes fold into one line that names the first few; the rest are not said again as a hold.
+    [Fact]
+    public void AStalledStoryTheFoldedLineLeavesOutIsNotSaidAgainByItsHold()
+    {
+        var f = new Fixture();
+        var stories = Enumerable.Range(1, 12).ToList();
+        foreach (var n in stories) f.Story(n, "QA", labels: "stalled");
+        var html = new System.Text.StringBuilder();
+
+        PlanPage.Summary(html, _options, PlanOf(0, [.. stories.Select(n => $"#{n}: stalled in QA, not Analyze — a hand moves it")]), BoardViews.Of(f.Build()));
+
+        Assert.Contains("12 stalled in QA", html.ToString());
+        Assert.DoesNotContain("`stalled` (", html.ToString());
+    }
+
     [Fact]
     public void ThePlanPagePagesTwentyFiveAtATimeAndClampsThePage()
     {

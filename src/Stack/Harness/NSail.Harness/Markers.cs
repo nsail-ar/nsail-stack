@@ -189,6 +189,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     {
         return bodies.Any(b => Regex.IsMatch(b, $@"^{Regex.Escape(UnlinkedPr)}[ \t]*\r?$", RegexOptions.Multiline));
     }
+
     public const string Broke = "<!-- harness:broke -->";
 
     // Beside it on the break that put `stalled` on the story: that stall is the machine's, not the story's.

@@ -34,6 +34,9 @@ public class WaitsTests
     {
         public Dictionary<int, List<PrNote>> Said { get; } = [];
 
+        // PRs whose conversation the provider refuses to write on.
+        public HashSet<int> Refused { get; } = [];
+
         public IRepository Repo(params OpenPr[] open)
         {
             return Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
@@ -45,6 +48,7 @@ public class WaitsTests
                 ["Thread"] = a => Task.FromResult<IReadOnlyList<PrNote>>(Said.GetValueOrDefault((int)a[0]!)?.ToList() ?? []),
                 ["Comment"] = a =>
                 {
+                    if (Refused.Contains((int)a[0]!)) return Task.FromException(new ProviderException("the conversation is locked", 403));
                     Said.TryAdd((int)a[0]!, []);
                     Said[(int)a[0]!].Add(new PrNote(DateTimeOffset.UtcNow, (string)a[1]!, "harness"));
                     return Task.CompletedTask;
@@ -59,43 +63,28 @@ public class WaitsTests
         readonly Dictionary<string, LockHolder> _named = [];
 
         public Task<bool> TryAcquire(int story, LockHolder holder, CancellationToken ct = default)
-
         {
-
             throw new NotSupportedException();
-
         }
 
         public Task<LockHolder?> Holder(int story, CancellationToken ct = default)
-
         {
-
             throw new NotSupportedException();
-
         }
 
         public Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default)
-
         {
-
             throw new NotSupportedException();
-
         }
 
         public Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default)
-
         {
-
             throw new NotSupportedException();
-
         }
 
         public Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default)
-
         {
-
             throw new NotSupportedException();
-
         }
 
         public Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default)
@@ -109,11 +98,8 @@ public class WaitsTests
         }
 
         public Task<bool> Renew(string name, LockHolder owner, CancellationToken ct = default)
-
         {
-
             throw new NotSupportedException();
-
         }
 
         public Task<IReadOnlyDictionary<string, LockHolder>> Named(CancellationToken ct = default)
@@ -185,6 +171,26 @@ public class WaitsTests
         Assert.True(Markers.UnlinkedPrSaid([said.Body]));
     }
 
+    // A PR the provider refuses costs neither the pass nor the PRs after it, and leaves no lock behind.
+    [Fact]
+    public async Task APrThatRefusesTheWordLeavesThePassAndTheOtherPrsGoOn()
+    {
+        var threads = new Threads { Refused = { 6120 } };
+        var options = Options();
+        var repos = new RepositorySet([(threads.Repo(), options.Repositories[0])]);
+        var locks = new FleetLocks();
+        IReadOnlyList<UnlinkedPr> unlinked =
+        [
+            new UnlinkedPr(Fixture.Repo, 6120, "chore: locked", "chore/locked", null, Said: false),
+            new UnlinkedPr(Fixture.Repo, 6121, "chore: tidy", "chore/tidy", null, Said: false),
+        ];
+
+        await HarnessLoop.SayUnlinked(repos, locks, new Markers("<!-- review -->"), new LockHolder("box1", "unlinked", "Unlinked", DateTimeOffset.UtcNow, "box1"), unlinked, "names no story", NullLogger.Instance, CancellationToken.None);
+
+        Assert.Equal(6121, Assert.Single(threads.Said).Key);
+        Assert.Empty(await locks.Named());
+    }
+
     // Debug mode reads and plans the same and writes nothing (K5).
     [Fact]
     public async Task ADebugPassSaysAPrThatNamesNoStoryInItsNotesAndWritesNothing()
@@ -211,7 +217,10 @@ public class WaitsTests
             .Story(6, "Review", "hand").Pr(6, 60).Pr(6, 61, repo: Fixture.Stack)
             .Story(7, "QA", "stalled").Pr(7, 70)
             .Story(8, "In-Progress").Pr(8, 80);
-        foreach (var hold in Labels.Held) f.Story(100 + Labels.Held.ToList().IndexOf(hold), "Review", hold).Pr(100 + Labels.Held.ToList().IndexOf(hold), 900 + Labels.Held.ToList().IndexOf(hold));
+        foreach (var (at, hold) in Labels.Held.Index())
+        {
+            f.Story(100 + at, "Review", hold).Pr(100 + at, 900 + at);
+        }
 
         var plan = SampleWorkers.Plan(f.Build());
 
@@ -220,10 +229,9 @@ public class WaitsTests
         Assert.Contains("#3: PR #30 waits — its story is closed or not on the board", plan.Notes);
         Assert.Contains("#5: PR #50 waits — its story wears `blocked`", plan.Notes);
         Assert.Contains("#6: PR #60, framework PR #61 waits — its story wears `hand`", plan.Notes);
-        foreach (var hold in Labels.Held)
+        foreach (var (at, _) in Labels.Held.Index())
         {
-            var n = 100 + Labels.Held.ToList().IndexOf(hold);
-            Assert.Single(plan.Notes, note => note.StartsWith($"#{n}:", StringComparison.Ordinal));
+            Assert.Single(plan.Notes, note => note.StartsWith($"#{100 + at}:", StringComparison.Ordinal));
         }
         // K3: the stalled story outside Analyze has its own note, and only that one.
         Assert.Single(plan.Notes, n => n.StartsWith("#7:", StringComparison.Ordinal));
@@ -249,7 +257,7 @@ public class WaitsTests
         Assert.Equal(plain.Items, said.Items);
         Assert.Equal(plain.Chores, said.Chores);
         Assert.Contains("Shop's day's cut waits for its Integration check: red at abcdef12", said.Notes);
-        Assert.Contains("PR #6120 names no story — a title that opens with `nsail#N:` or a branch named `story/nsail-N` links it", said.Notes);
+        Assert.Contains("PR #6120 names no story — a title that opens with its story's reference or a branch named for its story links it", said.Notes);
     }
 
     // AC3: the day's cut that waits for its check is said, with why, the firing in the schedule's zone.
