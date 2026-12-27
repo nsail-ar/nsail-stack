@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSail.Harness.Locks;
 using NSail.Harness.Planning;
@@ -57,15 +58,45 @@ public class WaitsTests
     {
         readonly Dictionary<string, LockHolder> _named = [];
 
-        public Task<bool> TryAcquire(int story, LockHolder holder, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> TryAcquire(int story, LockHolder holder, CancellationToken ct = default)
 
-        public Task<LockHolder?> Holder(int story, CancellationToken ct = default) => throw new NotSupportedException();
+        {
 
-        public Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default) => throw new NotSupportedException();
+            throw new NotSupportedException();
 
-        public Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default) => throw new NotSupportedException();
+        }
 
-        public Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<LockHolder?> Holder(int story, CancellationToken ct = default)
+
+        {
+
+            throw new NotSupportedException();
+
+        }
+
+        public Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default)
+
+        {
+
+            throw new NotSupportedException();
+
+        }
+
+        public Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default)
+
+        {
+
+            throw new NotSupportedException();
+
+        }
+
+        public Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default)
+
+        {
+
+            throw new NotSupportedException();
+
+        }
 
         public Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default)
         {
@@ -77,7 +108,13 @@ public class WaitsTests
             return Task.FromResult(_named.Remove(name));
         }
 
-        public Task<bool> Renew(string name, LockHolder owner, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> Renew(string name, LockHolder owner, CancellationToken ct = default)
+
+        {
+
+            throw new NotSupportedException();
+
+        }
 
         public Task<IReadOnlyDictionary<string, LockHolder>> Named(CancellationToken ct = default)
         {
@@ -133,7 +170,10 @@ public class WaitsTests
         var locks = new FleetLocks();
         var markers = new Markers("<!-- review -->");
         IReadOnlyList<UnlinkedPr> stale = [new UnlinkedPr(Fixture.Repo, 6120, "chore: tidy", "chore/tidy", null, Said: false)];
-        LockHolder Box(string machine) => new(machine, "unlinked", "Unlinked", DateTimeOffset.UtcNow, machine);
+        LockHolder Box(string machine)
+        {
+            return new(machine, "unlinked", "Unlinked", DateTimeOffset.UtcNow, machine);
+        }
 
         await HarnessLoop.SayUnlinked(repos, locks, markers, Box("box1"), stale, "names no story", NullLogger.Instance, CancellationToken.None);
         await HarnessLoop.SayUnlinked(repos, locks, markers, Box("box1"), stale, "names no story", NullLogger.Instance, CancellationToken.None);
@@ -195,7 +235,10 @@ public class WaitsTests
     [Fact]
     public void ThoseNotesLeaveThePlansItemsAndChoresAsTheyWere()
     {
-        Fixture Board() => new Fixture().Story(1, "In-Progress").Pr(1, 10, CiState.Red).Story(2, "Ready", "p1").Due("release-shop.yml");
+        Fixture Board()
+        {
+            return new Fixture().Story(1, "In-Progress").Pr(1, 10, CiState.Red).Story(2, "Ready", "p1").Due("release-shop.yml");
+        }
         var plain = SampleWorkers.Plan(Board().Build());
         var said = SampleWorkers.Plan(Board().Story(5, "Backlog").Pr(5, 50).Story(6, "Review", "hand").Pr(6, 60).Build() with
         {
@@ -213,7 +256,7 @@ public class WaitsTests
     [Fact]
     public void ADayCutThatWaitsForItsCheckIsSaidWithWhy()
     {
-        var options = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+        var options = new ConfigurationBuilder()
             .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "harness-settings.json"))
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -231,7 +274,10 @@ public class WaitsTests
         var workers = Workers.Worker.Compile(options).Where(w => w.Options.Product == "Shop").ToList();
         var now = new DateTimeOffset(2026, 12, 26, 20, 0, 0, TimeSpan.Zero);
         var fired = new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
-        StatusMark Said(bool ok, DateTimeOffset at) => new("abcdef1234567890", Markers.SuiteContext("integration"), ok, at);
+        StatusMark Said(bool ok, DateTimeOffset at)
+        {
+            return new("abcdef1234567890", Markers.SuiteContext("integration"), ok, at);
+        }
         var none = new Dictionary<string, IReadOnlyList<StatusMark>>();
 
         var (dueRed, red) = HarnessLoop.DueReleases(workers, [Said(false, fired.AddHours(1))], none, now);
