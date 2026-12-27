@@ -33,6 +33,9 @@ const realWasm = WebAssembly;
 let added: [EventTarget, string, EventListenerOrEventListenerObject, any][] = [];
 let start: ReturnType<typeof vi.fn>;
 let posted: string[] = [];
+// The scripts the boot adds to the document, held out of it: the DOM here downloads none and
+// answers each with an error the moment it is connected.
+let loaders: HTMLScriptElement[] = [];
 
 function run(source: string) {
   const spies = [window, document].map((target) => {
@@ -69,19 +72,13 @@ function withoutExceptions() {
   });
 }
 
-// Blazor's own script reaches the browser as a tag of the document or as one the boot adds. The
-// DOM here runs neither, so what the browser does with the one the boot adds is said by `answer`.
-function addedLoaders() {
-  return [...document.querySelectorAll<HTMLScriptElement>("script[src]")];
-}
-
-function answer(type: "load" | "error") {
-  addedLoaders().forEach((loader) => loader.dispatchEvent(new Event(type)));
+function scriptLoaded() {
+  loaders.forEach((loader) => loader.dispatchEvent(new Event("load")));
 }
 
 // What a browser that cannot parse Blazor's script throws for each one it is handed.
 function failToParse() {
-  [...tags, ...addedLoaders().map((loader) => loader.src)].forEach(() => {
+  [...tags, ...loaders.map((loader) => loader.src)].forEach(() => {
     const error = new SyntaxError("Unexpected token '{'");
 
     error.stack = `SyntaxError: Unexpected token '{'\n    at ${loaderSrc}:1:16322`;
@@ -109,6 +106,11 @@ beforeEach(() => {
     posted.push(url);
     return Promise.resolve(new Response(null, { status: 204 }));
   }));
+  loaders = [];
+  vi.spyOn(document.body, "appendChild").mockImplementation((node: any) => {
+    loaders.push(node);
+    return node;
+  });
   document.body.innerHTML = `
     <div id="ns-splash"><div id="ns-splash-block">
       <div id="ns-splash-logo"></div>
@@ -125,6 +127,7 @@ afterEach(() => {
   added = [];
   delete (window as any).nsapp;
   document.body.innerHTML = "";
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -198,10 +201,10 @@ describe("NsApp's boot", () => {
     run(boot);
 
     expect(tags).toEqual([]);
-    expect(addedLoaders().map((loader) => [loader.src, loader.getAttribute("autostart")])).toEqual([[loaderSrc, "false"]]);
+    expect(loaders.map((loader) => [loader.src, loader.getAttribute("autostart")])).toEqual([[loaderSrc, "false"]]);
     expect(start).not.toHaveBeenCalled();
 
-    answer("load");
+    scriptLoaded();
 
     expect(start).toHaveBeenCalledExactlyOnceWith({ webAssembly: { applicationCulture: "es-AR" } });
     expect(rows().refused.hidden).toBe(true);
@@ -213,9 +216,7 @@ describe("NsApp's boot", () => {
     run(nsJs);
     run(boot);
 
-    const loader = addedLoaders()[0];
-
-    expect(() => loader.onerror!(new Event("error"))).toThrow();
+    expect(() => loaders[0].onerror!(new Event("error"))).toThrow(TypeError);
   });
 
   it.each([["SIMD", withoutSimd], ["exception handling", withoutExceptions]])(
@@ -231,7 +232,7 @@ describe("NsApp's boot", () => {
       const { mark, name, track, loading, refused } = rows();
 
       expect(tags).toEqual([]);
-      expect(addedLoaders()).toEqual([]);
+      expect(loaders).toEqual([]);
       expect(start).not.toHaveBeenCalled();
       expect(posted).toEqual([]);
       expect(track.style.display).toBe("none");
@@ -251,7 +252,7 @@ describe("NsApp's boot", () => {
     run(refusal);
     run(failure);
     run(boot);
-    answer("load");
+    scriptLoaded();
 
     const event = new Event("unhandledrejection");
 
@@ -277,7 +278,7 @@ describe("NsApp's boot", () => {
 
   it("throws nothing and starts nothing where ns.js never defined nsapp", () => {
     expect(() => run(boot)).not.toThrow();
-    expect(addedLoaders()).toEqual([]);
+    expect(loaders).toEqual([]);
     expect(start).not.toHaveBeenCalled();
   });
 });
