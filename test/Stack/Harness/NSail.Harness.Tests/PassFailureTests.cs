@@ -448,7 +448,7 @@ public class PassFailureTests
         {
             _listener.InstrumentPublished = (instrument, listener) =>
             {
-                if (instrument.Meter.Name == HarnessMetrics.MeterName && instrument.Name == "harness.passes") listener.EnableMeasurementEvents(instrument);
+                if (Metrics.Holds(instrument) && instrument.Name == "harness.passes") listener.EnableMeasurementEvents(instrument);
             };
             _listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
             {
