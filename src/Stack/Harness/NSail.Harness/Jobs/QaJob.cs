@@ -177,7 +177,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
 
     // The walk's shots attached to the board, in their names' order, as the comment shows them; a
     // board that keeps no attachments, or a shot it refused, is named by its path instead.
-    async Task<string> Evidence(int n, string dir, string shots, DateTimeOffset started, CancellationToken ct)
+    internal async Task<string> Evidence(int n, string dir, string shots, DateTimeOffset started, CancellationToken ct)
     {
         // Every image or video under the out folder, and any the walk left at the tree's root: the
         // browser resolves a bare file name against its working directory, not its output folder.
@@ -198,6 +198,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
             }
             catch (Exception e) when (e is IOException or ProviderException or HttpRequestException)
             {
+                ctx.Logs.CreateLogger<QaJob>().LogWarning("#{Story}: {File} was not attached to the board — the report names its path instead: {Error}", n, name, e.Message);
             }
             var video = Media[Path.GetExtension(file)].StartsWith("video/", StringComparison.Ordinal);
             lines.Add(url is null ? $"- `{file}`" : video ? url.ToString() : $"![{Path.GetFileNameWithoutExtension(name)}]({url})");

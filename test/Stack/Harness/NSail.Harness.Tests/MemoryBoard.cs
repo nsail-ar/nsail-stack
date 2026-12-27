@@ -250,6 +250,14 @@ sealed class MemoryBoard : IBoard
             .Select(c => new OpenStory(c.Key, c.Value.Title, c.Value.Author, c.Value.Labels.ToHashSet())).ToList());
     }
 
+    // A provider's refusal thrown by every Attach; without one the board keeps no attachments.
+    public Exception? AttachThrows { get; init; }
+
+    public Task<Uri?> Attach(int story, string name, Stream content, string contentType, CancellationToken ct = default)
+    {
+        return AttachThrows is null ? Task.FromResult<Uri?>(null) : throw AttachThrows;
+    }
+
     // What the closed sweep reads: the stories closed of late, each with the column it stands in.
     public List<(int Number, string Stage)> ClosedLately { get; } = [];
 

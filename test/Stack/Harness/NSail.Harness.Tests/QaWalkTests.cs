@@ -109,6 +109,37 @@ public class QaWalkTests
         Assert.Equal("Doubt", (await judge(horizon)).Event);
     }
 
+    // A shot the board refuses is named by its path in the report, and the log says which story's and why.
+    [Fact]
+    public async Task AShotTheBoardRefusesIsNamedByItsPathAndSaidInTheLog()
+    {
+        var dir = Directory.CreateTempSubdirectory("harness-shots").FullName;
+        try
+        {
+            var shots = Directory.CreateDirectory(Path.Combine(dir, ".qa", "shots")).FullName;
+            var shot = Path.Combine(shots, "01-sale.png");
+            await File.WriteAllBytesAsync(shot, [1, 2, 3]);
+            var board = new MemoryBoard { AttachThrows = new ProviderException("413 the upload is too large") };
+            board.Add(1, stage: Stages.Qa);
+            var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+            var logs = new DevJobRunTests.Lines();
+            var ctx = new JobContext(board, new RepositorySet([(new DevJobRunTests.FileRepository("nowhere"), options.Repositories[0])]), new Dictionary<string, Workspace>(),
+                new NoAgent(), options, [], logs, new BuildLeases(1));
+            var job = new QaJob(new WorkItem(WorkKind.Qa, 1, null, "rest", "rest", Worker: "test"), ctx, new JobHistory(Path.Combine(dir, "history")));
+
+            var evidence = await job.Evidence(1, dir, shots, DateTimeOffset.UtcNow.AddMinutes(-1), CancellationToken.None);
+
+            Assert.Contains($"- `{shot}`", evidence, StringComparison.Ordinal);
+            var said = Assert.Single(logs.Written, l => l.Level == Microsoft.Extensions.Logging.LogLevel.Warning).Text;
+            Assert.Contains("#1: 01-sale.png", said, StringComparison.Ordinal);
+            Assert.Contains("413 the upload is too large", said, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     static (MemoryBoard Board, Func<Task<JobOutcome>> Run, Func<string, Task<(string Event, string Report, DateTimeOffset? Hold)>> Judge) Walker()
     {
         var board = new MemoryBoard();
