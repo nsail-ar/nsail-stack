@@ -100,12 +100,12 @@ public class FleetVerdictsTests
     }
 
     [Fact]
-    public void AMachineWithItsGateOffGatesNoPinAndNoMergeBack()
+    public void AMachineWithItsGateOffGatesNoPin()
     {
-        var board = new Fixture().Bump(30, "0.1.9", CiState.Red).MergeBack(40, "release/shop/20261221").Build();
+        var board = new Fixture().Bump(30, "0.1.9", CiState.Red).Build();
 
         Assert.Empty(Lines(Machine("verify-pr"), board));
-        Assert.Equal(2, Lines(Machine(), board).Count);
+        Assert.Single(Lines(Machine(), board));
     }
 
     // Each switch turns off its own gate alone.

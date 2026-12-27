@@ -32,7 +32,7 @@ static partial class PlanPage
     }
 
     // The andon's countdown to its cap (ReleaseAndon.Cap): past it, the harness reverts the culprit
-    // and cuts, unless the red waits for a PR of its own.
+    // and cuts, once a PR of the red's own is proved.
     internal static string Cap(HarnessOptions o, Andon a, DateTimeOffset now)
     {
         if (a.RevertsAt is not { } at) return "";

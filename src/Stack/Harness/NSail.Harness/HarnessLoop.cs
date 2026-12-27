@@ -544,6 +544,7 @@ public sealed class HarnessLoop(
         var o = options.Value;
         jobs.Verbs = this;
         jobs.Release = LetGo;
+        jobs.Acquire = TakeLock;
         metrics.PausedFor(() => { lock (_gate) return _pausedSince is { } at ? (DateTimeOffset.UtcNow - at).TotalSeconds : 0; });
         log.LogInformation("harness on {Machine}, mode {Mode}, limits {Agents} agents / {Builds} builds / {Browsers} browsers, {Gate}, work in {Root}",
             o.Machine, o.Mode, o.Agents, o.Builds, o.Browsers, GateLine(o), o.WorkRoot);
@@ -618,7 +619,7 @@ public sealed class HarnessLoop(
                 if (HeldFor(LimitedUntil, DateTimeOffset.UtcNow) is not null) continue;
                 try
                 {
-                    foreach (var lost in await RenewLocks(locks, _running.Values.ToList(), options.Value.Machine, _instance, DateTimeOffset.UtcNow, log, stop, jobs.Freed)) Lose(lost);
+                    foreach (var lost in await RenewLocks(locks, _running.Values.ToList(), options.Value.Machine, _instance, DateTimeOffset.UtcNow, log, stop, jobs.Freed, jobs.Taken)) Lose(lost);
                 }
                 catch (Exception e) when (!stop.IsCancellationRequested)
                 {
@@ -653,6 +654,21 @@ public sealed class HarnessLoop(
         }
     }
 
+    // The lock of a story a running job filed or found (JobContext.Take): a release job's red, held to its cut.
+    async Task<bool> TakeLock(WorkItem item, int n)
+    {
+        if (_running.Values.FirstOrDefault(r => ReferenceEquals(r.Item, item)) is not { } running) return false;
+        try
+        {
+            return await locks.TryAcquire(n, new LockHolder(options.Value.Machine, running.Id, item.Kind.ToString(), DateTimeOffset.UtcNow, _instance), CancellationToken.None);
+        }
+        catch (Exception e) when (e is ProviderException or IOException)
+        {
+            log.LogWarning("{Item}: #{Story}'s lock was not taken ({Error})", item, n, e.Message);
+            return false;
+        }
+    }
+
     // The beat KeepLocks renews on.
     internal TimeSpan Beat { get; init; } = Markers.ClaimBeat;
 
@@ -680,7 +696,7 @@ public sealed class HarnessLoop(
     // limit is renewed at the next beat: the lapse holds two more. The jobs returned hold a lock no
     // longer theirs: it lapsed while they ran, and another harness may be building the story or
     // cutting the product now.
-    internal static async Task<IReadOnlyList<RunningJob>> RenewLocks(IStoryLock locks, IReadOnlyList<RunningJob> running, string machine, string instance, DateTimeOffset now, ILogger log, CancellationToken ct, Func<WorkItem, bool>? freed = null)
+    internal static async Task<IReadOnlyList<RunningJob>> RenewLocks(IStoryLock locks, IReadOnlyList<RunningJob> running, string machine, string instance, DateTimeOffset now, ILogger log, CancellationToken ct, Func<WorkItem, bool>? freed = null, Func<WorkItem, int?>? taken = null)
     {
         var lost = new List<RunningJob>();
         foreach (var r in running)
@@ -688,7 +704,7 @@ public sealed class HarnessLoop(
             var holder = new LockHolder(machine, r.Id, r.Item.Kind.ToString(), now, instance);
             try
             {
-                if (r.Item.Story is { } n && !(freed?.Invoke(r.Item) ?? false) && !await locks.Renew(n, holder, ct))
+                if ((r.Item.Story ?? taken?.Invoke(r.Item)) is { } n && !(freed?.Invoke(r.Item) ?? false) && !await locks.Renew(n, holder, ct))
                 {
                     log.LogWarning("{Item}: #{Story}'s lock is no longer this job's — another harness may be building the story", r.Item, n);
                     lost.Add(r);
@@ -732,7 +748,7 @@ public sealed class HarnessLoop(
             try
             {
                 if (await locks.Holder(n, ct) is not { } h) continue;
-                var owned = _starting.ContainsKey(n) || _running.Values.Any(r => r.Item.Story == n && !jobs.Freed(r.Item));
+                var owned = _starting.ContainsKey(n) || _running.Values.Any(r => jobs.Holds(r.Item, n));
                 if (SweepReason(h, options.Value.Machine, _instance, owned, DateTimeOffset.UtcNow) is not { } why) continue;
                 if (await locks.Release(n, h, ct))
                 {
@@ -964,7 +980,7 @@ public sealed class HarnessLoop(
     {
         if (_orphansSaid) return;
         _orphansSaid = true;
-        var held = _running.Values.Select(r => r.Item.Story).ToHashSet();
+        var held = _running.Values.Select(r => r.Item.Story ?? jobs.Taken(r.Item)).ToHashSet();
         foreach (var i in read.Issues.Where(i => i.Stage == Stages.InProgress && i.SubIssues == 0 && !held.Contains(i.Number)))
         {
             // Another machine's lock is a job somewhere else; this machine's is a dead run's.
@@ -1070,29 +1086,6 @@ public sealed class HarnessLoop(
         if (said is { Ok: false }) return $"red at {said.Sha[..Math.Min(8, said.Sha.Length)]}";
         if (said is not null && said.At >= fired) return null;
         return $"no verdict since the firing at {TimeZoneInfo.ConvertTime(fired, zone):HH:mm}";
-    }
-
-    // A red fix's cut that has nowhere to go where its check last stood green asks for the check on
-    // main's head (ReleaseJob, Markers.AskedContext), and no schedule would bring it there. Until the
-    // check has spoken since the ask, the cut waits (Waiting, by red story) and the check is what
-    // runs (Checks, by release key) unless another harness holds it.
-    internal static (IReadOnlySet<string> Checks, IReadOnlySet<int> Waiting) AwaitedChecks(
-        IReadOnlyList<ReleaseCandidate> fixes, IReadOnlyList<Worker> workers, IReadOnlyList<StatusMark> marks, DateTimeOffset now)
-    {
-        var checks = new HashSet<string>();
-        var waiting = new HashSet<int>();
-        foreach (var fix in fixes)
-        {
-            if (workers.FirstOrDefault(w => w.Kind == WorkKind.Release && w.Options.ReleaseKey == fix.Workflow)?.Options.Needs is not { } needs) continue;
-            var n = needs.ToLowerInvariant();
-            if (StatusMark.LastAt(marks, Markers.AskedContext(n)) is not { } asked) continue;
-            if (StatusMark.LastAt(marks, Markers.SuiteContext(n)) is { } answered && answered >= asked) continue;
-            waiting.Add(fix.Story);
-            if (CutHeld(marks, n, DateTimeOffset.MinValue, now)) continue;
-            var check = workers.FirstOrDefault(w => w.Kind == WorkKind.Release && string.Equals(w.Options.Product, needs, StringComparison.OrdinalIgnoreCase));
-            if (check?.Options.ReleaseKey is { } key) checks.Add(key);
-        }
-        return (checks, waiting);
     }
 
     // A harness holds the cut while its newest claim since the firing is unreleased and was renewed inside the lapse.
@@ -1563,15 +1556,12 @@ public sealed class HarnessLoop(
             await SayOrphans(read, stop);
             var unjudged = await reader.ReadUnjudged(read.Issues, marks, stop);
             call = PassCall.Planning;
-            var (awaited, waiting) = AwaitedChecks(read.Releases, workers, marks, DateTimeOffset.UtcNow);
             var (rehearsals, rehearsalNotes) = DueRehearsals(workers, marks, history.Jobs(), DateTimeOffset.UtcNow);
             var (due, cutNotes) = DueReleases(workers, marks, await ForeignMarks(stop), DateTimeOffset.UtcNow);
             var snapshot = read with
             {
                 DueRehearsals = rehearsals,
                 RehearsalNotes = rehearsalNotes,
-                Releases = read.Releases.Where(r => !waiting.Contains(r.Story)).ToList(),
-                AwaitedChecks = awaited,
                 DueReleases = due,
                 ReleaseNotes = cutNotes,
                 DueWatches = DueWatches(DateTimeOffset.UtcNow),
@@ -2101,7 +2091,6 @@ public sealed class HarnessLoop(
             SuiteRedTitle = suite,
             SuiteRedPrefix = slot < 0 ? suite : suite[..slot],
             MainRedPrefix = o.Texts.MainRedTitle,
-            MergeBackRedTitle = o.Texts.MergeBackRedTitle,
             ReleaseProducts = o.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null && w.Repository is null)
                 .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             PinSuites = [.. Builds.PinSuites.Fleet(o).Select(s => s.Product)],
@@ -2217,7 +2206,7 @@ public sealed class HarnessLoop(
             WorkKind.Gate => new GateJob(item, jobs),
             WorkKind.Main => new MainGateJob(item, jobs),
             WorkKind.Qa => new QaJob(item, jobs, history),
-            WorkKind.Release => new ReleaseJob(item, jobs),
+            WorkKind.Release => new ReleaseJob(item, jobs, history),
             WorkKind.Ship => new ShipJob(item, jobs),
             WorkKind.Watch => new WatchJob(item, jobs, watches),
             WorkKind.Standup => new StandupJob(item, jobs, () => _lit),
@@ -2430,6 +2419,7 @@ public sealed class HarnessLoop(
             // A lift the job announced and its ending never made: said before the lock goes, while nobody else lifts it.
             if (story is { } held && !lost && jobs.Announced(running.Item) is { Count: > 0 } unmade) await Quietly(() => Lifts.Withdraw(board, held, [.. unmade], options.Value.Texts, log), $"#{held} lift withdrawn");
             if (story is { } n && !lost && !jobs.Freed(running.Item)) await Quietly(() => locks.Release(n, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"#{n} lock release");
+            if (jobs.Taken(running.Item) is { } taken && !lost) await Quietly(() => locks.Release(taken, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"#{taken} lock release");
             if (CutOf(running.Item) is { } cut && !lost) await Quietly(() => locks.Release(cut, new LockHolder(options.Value.Machine, running.Id, running.Item.Kind.ToString(), running.Started, _instance), CancellationToken.None), $"{cut} lock release");
             leases.ReleaseHolder(JobContext.HolderOf(running.Item));
             workspace.Give(running.Slot);

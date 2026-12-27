@@ -31,10 +31,6 @@ public sealed record BoardSnapshot(
     public IReadOnlyList<string> DueRehearsals { get; init; } = [];
     public IReadOnlyList<string> RehearsalNotes { get; init; } = [];
 
-    // The checks (by release key) a red fix's cut asked for and still waits for: each runs on main's
-    // head now, whatever its schedule (HarnessLoop.AwaitedChecks).
-    public IReadOnlySet<string> AwaitedChecks { get; init; } = new HashSet<string>();
-
     // The Watch workers whose next pass is due and that run nowhere here, and the scheduled workers
     // (Standup, Packages) whose firing is due.
     public IReadOnlyList<string> DueWatches { get; init; } = [];
@@ -60,7 +56,7 @@ public sealed record BoardSnapshot(
     public IReadOnlySet<int> HandHeld { get; init; } = new HashSet<int>();
 
     // The red-suite stories in Merged whose product published a release after their fix merged: out,
-    // whatever the walk of that release has moved. Never a rehearsal's red (SnapshotReader.ReadRedFixes).
+    // whatever the walk of that release has moved (SnapshotReader.ReadRedFixes).
     public IReadOnlySet<int> ShippedFixes { get; init; } = new HashSet<int>();
 
     // Per open red-suite story, when its newest red was reported: the andon's two hours run from it
@@ -74,10 +70,7 @@ public sealed record BoardSnapshot(
     // The open PRs of the default repository that move a pin (SnapshotReader.ReadPrs).
     public IReadOnlyList<PinBump> Bumps { get; init; } = [];
 
-    // The open PRs of the default repository that merge a release branch back (SnapshotReader.ReadPrs).
-    public IReadOnlyList<MergeBackPr> MergeBacks { get; init; } = [];
-
-    // The open PRs of the crew that name no story and are neither a pin's nor a merge-back (SnapshotReader.ReadPrs).
+    // The open PRs of the crew that name no story and are no pin's (SnapshotReader.ReadPrs).
     public IReadOnlyList<UnlinkedPr> Unlinked { get; init; } = [];
 
     // The default repository's newest published releases, newest first (IRepository.Releases).

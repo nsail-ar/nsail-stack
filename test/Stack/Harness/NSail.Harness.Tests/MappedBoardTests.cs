@@ -178,12 +178,12 @@ public class MappedBoardTests
     public async Task ALabelIsKnownInAnyCaseOfItsMappedNameAndCreatedByIt()
     {
         var team = new TeamBoard();
-        var board = new MappedBoard(team, Columns, new Dictionary<string, string>(Tags) { [NSail.Harness.Labels.Rehearsal] = "Fix on trunk" });
+        var board = new MappedBoard(team, Columns, new Dictionary<string, string>(Tags) { [NSail.Harness.Labels.Screened] = "Behind a screen" });
 
-        await board.CreateLabel(NSail.Harness.Labels.Rehearsal);
+        await board.CreateLabel(NSail.Harness.Labels.Screened);
 
-        Assert.Equal([NSail.Harness.Labels.P1, "area:sales", NSail.Harness.Labels.Rehearsal], await board.KnownLabels());
-        Assert.Equal("Fix on trunk", team.Known[^1]);
+        Assert.Equal([NSail.Harness.Labels.P1, "area:sales", NSail.Harness.Labels.Screened], await board.KnownLabels());
+        Assert.Equal("Behind a screen", team.Known[^1]);
     }
 
     [Fact]

@@ -77,6 +77,7 @@ public sealed class CheckPublishTests : IDisposable
         };
         // The checked repository is the one at Remote: the default one, or acme/lib when elsewhere.
         var repo = new Unmarked(elsewhere ? Other : Remote);
+        if (red is { } fixedRed) repo.Merges[fixedRed] = new Merge(head, DateTimeOffset.UtcNow);
         var lib = new Unmarked(elsewhere ? Remote : Other, "acme/lib");
         var workspaces = new Dictionary<string, Workspace>
         {
@@ -128,6 +129,20 @@ public sealed class CheckPublishTests : IDisposable
         Assert.True(outcome.Failed);
         Assert.Contains("not published: nothing under artifacts/map", outcome.Summary);
         Assert.Empty(await Shell.Git(Remote, "branch", "--list", "map"));
+    }
+
+    // A check's red whose fix is on main closes on the check's green there, whose output is published as any green's.
+    [FactOn("linux")]
+    public async Task ARedsFixGreenOnMainPublishesTheChecksOutputAndClosesIt()
+    {
+        var board = new MemoryBoard();
+        var card = board.Add(7, title: "Regression red on main (Map)", stage: Stages.Merged);
+
+        var (outcome, head) = await Check("#!/bin/sh\nmkdir -p artifacts/map\necho \"$1\" > artifacts/map/map.tsv\n", red: 7, board: board);
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal($"map at {head}", await Shell.Git(Remote, "log", "-1", "--format=%s", "map"));
+        Assert.NotNull(card.ClosedAt);
     }
 
     // A red's cut green on its tests whose publication fails says the step on the red, once, and puts

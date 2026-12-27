@@ -154,16 +154,6 @@ public sealed class HarnessTexts
     public string PinSuperseded { get; set; } = "Superseded by the pin to `{ref}` (#{pr}).";
     public string BumpBehind { get; set; } = "`{file}` on `main` pins `{at}` already, at or past `{version}`: nothing to move.";
     public string BumpConflict { get; set; } = "The pin does not merge with `main`: closed. The next release of {repo} opens it again.";
-    public string MergeBackTitle { get; set; } = "Merge back {branch}";
-    public string MergeBackBody { get; set; } = "The fixes made on `{branch}` for {story}, back to the default branch. The gate judges it; green lands with no read.";
-    public string MergeBackHeld { get; set; } = "Green, and not merged: this repository deletes a PR's head branch on merge, which would take `{branch}` and the fixes cut from it. It merges once that setting is off.";
-    public string MergeBackRedTitle { get; set; } = "fix: carry {branch}'s fixes to the default branch";
-    public string MergeBackRedStory { get; set; } = "The fixes made on `{branch}` for {story} shipped from there, but did not reach the default branch by themselves: carry them. The first comment says what failed.";
-    public string MergeBackRed { get; set; } = "The merge-back of `{branch}` (PR #{pr}) did not land:\n\n```\n{failed}\n```";
-    public string MergeBackConflict { get; set; } = "it does not merge with the default branch: there are conflicts.";
-    public string MergeBackRedOn { get; set; } = "Its fix did not merge back by itself (PR #{pr}): {story} carries it to the default branch.";
-    public string MergeBackClosed { get; set; } = "Closed: {story} carries these fixes to the default branch.";
-    public string MergeBackNotOpened { get; set; } = "Merged onto `{branch}`, but its merge-back PR did not open ({error}): a hand opens it, from `{branch}` onto the default branch.";
 
     public string SuiteRedTitle { get; set; } = "Regression red on main ({product})";
     public string SuiteRed { get; set; } = "**{product}**'s suite went {why} on `{sha}` ({where}).\n\n**What went red:**\n```\n{failed}\n```{detail}\n\nThe run's log and evidence: `{log}` on {machine}.";
@@ -188,21 +178,25 @@ public sealed class HarnessTexts
     public string ObviousReviewFiled { get; set; } = "Its cold read is {story} (PR #{pr} merged with no read).";
     public string ObviousReviewNotFiled { get; set; } = "PR #{pr} merged with no read, and its review story was not filed ({error}): a hand files it.";
     public string RevertTitle { get; set; } = "revert {shas} on {branch}";
-    public string RevertBody { get; set; } = "The commits of the cut that turned these tests red, reverted on `{branch}` for {story}: each test holds a rule the change never dropped.\n\n{tests}\n\nThe gate judges it; green lands with no read, the failed tests run again on the branch, and the merge-back carries the revert to the default branch.";
+    public string RevertBody { get; set; } = "The commits that turned these tests red, reverted on `{branch}` for {story}: each test holds a rule the change never dropped.\n\n{tests}\n\nThe release job proves it on the failed tests and the gate's own selection; green lands with no read and is carried to the release branch.";
     public string RevertMerged { get; set; } = "Merged with no read: PR #{pr} — {title}, the harness's revert of the culprits.";
-    public string RevertOpened { get; set; } = "Complex: its culprits are reverted on `{branch}` by PR #{pr}, which lands on its gate's green with no read.";
-    public string RevertRefused { get; set; } = "Complex, and its culprits were not reverted: {why}. A builder takes the red.";
-    public string CulpritReverted { get; set; } = "Reverted on the release branch (`{sha}`, {where}): it turned {tests} red, and each holds a rule this change never dropped — {story} says which. Built again, keeping that rule.";
+    public string RevertOpened { get; set; } = "The culprits of this red are reverted on `{branch}` by PR #{pr}, which lands on its green with no read.";
+    public string CulpritReverted { get; set; } = "Reverted on the default branch (`{sha}`, {where}): it turned {tests} red, and each holds a rule this change never dropped — {story} says which. Built again, keeping that rule.";
     public string HalvedTo { get; set; } = "Halved: `{sha}` is the first commit of `{branch}` that turns {tests} red.";
-    public string HalvedNone { get; set; } = "Halving found no culprit on `{branch}`: {why}. A builder takes the red.";
     public string Race { get; set; } = "No commit of `{branch}` turns {tests} red, and run once more they pass: a race. {bug} names it, and the cut goes on.";
     public string RaceTitle { get; set; } = "bug: {test} fails under load";
     public string RaceBody { get; set; } = "`{test}` went red in {story} and passes alone on every commit of `{branch}`: it races. It must pass under load — no retry and no longer timeout.";
-    public string CapReverted { get; set; } = "The andon's two hours ran out with no fix merged: the harness reverted {shas} on `{branch}` and cuts on the failed tests' green.";
+    public string CapReverted { get; set; } = "The andon's two hours ran out with no fix merged: the harness reverts the culprit.";
     public string CutUnpublished { get; set; } = "This red's cut went green on its tests and {what} was not published: {step}. `hand`: its cut is not tried again until a hand lifts it.";
-    public string CapUnfound { get; set; } = "The andon's two hours ran out with no fix merged, and the harness found no culprit to revert: {why}. A hand takes it.";
-    public string CulpritAwaits { get; set; } = "{pr} of this red is open: the harness looks for no culprit and reverts nothing while its gate has not said red.";
-    public string TriageRefused { get; set; } = "The analysis's sort of this red's failed tests (`triage.txt`) cannot be acted on: {why}. Each failed test is named once, as `<test> obvious <the sentence of the change that states the new value>`, `<test> complex <the culprit's sha on the release branch, or on the default one when the red is fixed there>` or `<test> none`.";
+    public string TriageRefused { get; set; } = "The analysis's sort of this red's failed tests (`triage.txt`) cannot be acted on: {why}. Each failed test is named once, as `<test> obvious <the sentence of the change that states the new value>`, `<test> complex <the culprit's sha on the default branch>` or `<test> none`.";
+    public string CulpritMovesPin { get; set; } = "the culprit `{sha}` moves the pin of {repo}, and a pin is never put back: the fix is that repository's, filed there by the verdict `elsewhere`";
+    public string RedRouted { get; set; } = "The fix of a product's red is built in the default repository, and no label routes it away: one that belongs in {repo} is filed there by the verdict `elsewhere`.";
+    public string PinCulprit { get; set; } = "The culprit `{sha}` moves the pin of {repo}, and a pin is never put back: the fix goes in {repo}, and nothing is reverted or built here for it.";
+    public string ElsewhereRed { get; set; } = "The fix goes in {parts}, and nothing is built here for it. Once the default branch holds the pin that carries it, the product's next release job proves it there and carries that pin's commit to the release branch.";
+    public string RedStopped { get; set; } = "The release job can go no further with this red: {why}.\n\n**Tried:** {tried}\n\n`hand`: no release job takes it again until a hand lifts it.";
+    public string CarryRefused { get; set; } = "The fix is on the default branch and does not apply on `{branch}`: {why}. That release is skipped and its branch left as it was; the next cut of the default branch carries the fix.";
+    public string NamedRan { get; set; } = "The red's tests ran on it: {tests}.";
+    public string NamedGone { get; set; } = "No test runs by the name of {tests} (renamed or removed), so the fix is read.";
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit.";
 
     // A story the harness filed for a red suite or a red main: the release's work, which no hand rules.
@@ -211,22 +205,6 @@ public sealed class HarnessTexts
         var slot = SuiteRedTitle.IndexOf("{product}", StringComparison.Ordinal);
         var suite = slot < 0 ? SuiteRedTitle : SuiteRedTitle[..slot];
         return title.StartsWith(suite, StringComparison.Ordinal) || title.StartsWith(MainRedTitle, StringComparison.Ordinal);
-    }
-
-    // The release branch a merge-back's story carries, read off its title (MergeBackRedTitle); null for
-    // any other story. It carries a release red's fix to the default branch, so it is a red's fix too.
-    public string? MergeBackOf(string title)
-    {
-        return MergeBackOf(MergeBackRedTitle, title);
-    }
-
-    public static string? MergeBackOf(string template, string title)
-    {
-        var slot = template.IndexOf("{branch}", StringComparison.Ordinal);
-        if (slot < 0) return null;
-        var (head, tail) = (template[..slot], template[(slot + "{branch}".Length)..]);
-        if (title.Length <= head.Length + tail.Length || !title.StartsWith(head, StringComparison.Ordinal) || !title.EndsWith(tail, StringComparison.Ordinal)) return null;
-        return title[head.Length..^tail.Length];
     }
 
     // The template with its `{name}` slots filled.

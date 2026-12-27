@@ -78,7 +78,7 @@ public class WorkerPlannerTests
         var f = new Fixture()
             .Story(1, "Ready", "p1")
             .Story(2, "In-Progress").Pr(2, 20)
-            .Story(3, "Ready", "p1", title: "Regression red on main (Shop)");
+            .Story(3, "Ready", "p1", title: "Regression red on main (Shop)").Release(3, sha: null);
 
         var plan = Plan(f);
         Assert.Equal(ReleaseAndon.Tier, Assert.Single(plan.Items, i => i.Story == 3).Tier);

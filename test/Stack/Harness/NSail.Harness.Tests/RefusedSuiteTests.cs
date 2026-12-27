@@ -13,7 +13,7 @@ using NSail.Harness.Watching;
 
 namespace NSail.Harness.Tests;
 
-// A whole pass that takes a red's culprit job, a suite, with a PR's gate and main's: the gates are set
+// A whole pass that takes the job of a red, a suite, with a PR's gate and main's: the gates are set
 // aside only once the suite started. Every job started stands at its first call to the code host, and
 // the loop at its second pass.
 // In JobLimitTests' collection: that class counts the jobs every loop of the process ends.
@@ -151,7 +151,7 @@ public sealed class RefusedSuiteTests : IAsyncLifetime
     {
         var pass = await Pass(refused: true);
 
-        Assert.Contains(pass.Plan!.Items, i => i.Why == ReleaseJob.Capped);
+        Assert.Contains(pass.Plan!.Items, i => i.Kind == WorkKind.Release && i.Story == Red);
         Assert.Equal([WorkKind.Gate, WorkKind.Main], _loop!.Running.Select(r => r.Item.Kind).Order());
         Assert.Equal(2, pass.Started.Count);
         Assert.DoesNotContain(HarnessLoop.GatesElsewhere, pass.Plan.Notes);
@@ -163,7 +163,7 @@ public sealed class RefusedSuiteTests : IAsyncLifetime
     {
         var pass = await Pass();
 
-        Assert.Equal(ReleaseJob.Capped, Assert.Single(_loop!.Running).Item.Why);
+        Assert.Equal((WorkKind.Release, (int?)Red), Assert.Single(_loop!.Running).Item is var taken ? (taken.Kind, taken.Story) : default);
         Assert.Single(pass.Started);
         Assert.Equal([WorkKind.Release], Took(pass));
         Assert.Single(pass.Plan!.Notes, HarnessLoop.GatesElsewhere);

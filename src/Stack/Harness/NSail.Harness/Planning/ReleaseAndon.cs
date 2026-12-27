@@ -7,25 +7,21 @@ using NSail.Harness.Workers;
 namespace NSail.Harness.Planning;
 
 // The release andon. A product whose cut failed has an open red story (the one the Release worker
-// files when its suite is red); until that story ships, the release's work (the red story's
-// analysis, build and PR work, a red main's, main's gate and the product's own cut) takes the first
-// turn. It holds no merge: the red is fixed on the release branch the cut failed on (DevJob builds a
-// red story there, its PR's base is that branch), the cut is made from it, and the fix goes back to
-// the default branch by the merge-back PR (MergeBack), so the line never waits on a release. A
-// rehearsal's red (Labels.Rehearsal) lights it the same way and is fixed on main, where nothing was
-// cut. A hand lifts it by closing the story or moving it to Released; a cut's red lifts too when its
-// product published a release after the fix merged (ShippedFixes), a rehearsal's when the fix's run
-// on main's head closes it. A release of another repository (WorkerOptions.Repository) lights
+// files when its suite is red); until that story ships, the release's work (the product's own release
+// job, which takes the red from its analysis to its cut, a red main's work and main's gate) takes the
+// first turn. It holds no merge: the fix lands on main and the release job carries it to the branch the
+// cut failed on (ReleaseJob.Mend), so the line never waits on a release. A hand lifts it by closing the
+// story or moving it to Released; it lifts too when the product published a release after the fix merged
+// (ShippedFixes), or when the fix's green on main closes a red no branch holds. A release of another repository (WorkerOptions.Repository) lights
 // none: its red is no concern of the default branch's line.
 public static class ReleaseAndon
 {
     // The tier above `bug`: the most urgent turn there is.
     public const string Tier = "andon";
 
-    // How long an andon stands before the harness, with no fix merged on the release branch, reverts
-    // the culprit and cuts: one test of one story holds every story the cut carries. It waits past them
-    // for an open PR of the red's own that is not red (SnapshotReader.AwaitedOf);
-    // a fix merged since the plan was read is cut as one (ReleaseJob.MergedFix).
+    // How long an andon stands before the release job, with no fix on main, reverts the culprit there: one
+    // test of one story holds every story the cut carries. A PR of the red's own that is open and not red
+    // is proved first (SnapshotReader.AwaitedOf).
     public static readonly TimeSpan Cap = TimeSpan.FromHours(2);
 
     // A story out of these has shipped (or is past it): its red no longer holds the line.
@@ -82,7 +78,7 @@ public static class ReleaseAndon
         {
             if (story.Has(hold)) return andon with { Waits = $"a hand: #{story.Number} wears `{hold}`", Wait = Andon.Hand, Hold = hold };
         }
-        if (story.Has(Labels.Halving)) return andon with { Waits = $"the cut: it halves the commits it carries for #{story.Number}'s culprit", Wait = Andon.Cut };
+        if (story.Has(Labels.Halving)) return andon with { Waits = $"the release job: it halves the commits of the tree that went red for #{story.Number}'s culprit", Wait = Andon.Cut };
         return story.Stage switch
         {
             Stages.Merged => andon with { Waits = $"the cut: the fix of #{story.Number} merged", Wait = Andon.Cut },

@@ -3,7 +3,6 @@
 
 namespace NSail.Harness.Planning;
 
-// A red fix ready to be cut: the reader already checked every condition the cut needs. Why names a
-// red with no fix merged that the release job acts on itself (ReleaseJob.Halving, or ReleaseJob.Capped
-// while no open PR of the red's own is awaited).
-public sealed record ReleaseCandidate(int Story, string Workflow, string? Sha, string? Why = null);
+// An open red the product's next release job takes from where it stands: the reader already checked that
+// nothing holds it. Sha is its fix on the default branch, null while there is none.
+public sealed record ReleaseCandidate(int Story, string Workflow, string? Sha);

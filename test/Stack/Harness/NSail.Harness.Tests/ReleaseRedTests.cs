@@ -9,7 +9,7 @@ namespace NSail.Harness.Tests;
 
 // A release's red files one story per product, wearing the red labels and the area of the QA product
 // of that name, so QA checks and walks it on that product.
-public class ReleaseRedTests
+public partial class ReleaseRedTests
 {
     static readonly HashSet<string> RedLabels = ["p1", "claude:opus"];
 

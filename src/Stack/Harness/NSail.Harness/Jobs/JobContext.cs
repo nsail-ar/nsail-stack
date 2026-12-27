@@ -78,9 +78,84 @@ public sealed class JobContext(
 
     // Whether the item's job lost its lock while it ran (HarnessLoop.KeepLocks): its story or its cut is
     // another harness's now, and the job writes nothing more to the board or the code host.
+    // A job run inside another (Within) loses with it.
     public bool Lost(WorkItem item)
     {
-        return _lost.ContainsKey(item);
+        return _lost.ContainsKey(item) || _within.TryGetValue(item, out var outer) && Lost(outer);
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, WorkItem> _within = new();
+
+    // A job run as a step of another, in its slot and under its story lock and its one build turn: what
+    // builds there queues for no turn of its own (LaneEnv). Minutes, when given, is the most the step may take.
+    internal IDisposable Within(WorkItem item, WorkItem outer, int? minutes = null)
+    {
+        _within[item] = outer;
+        Pin(item);
+        if (minutes is { } most && _pinned.TryGetValue(item, out var worker) && StepOf(item).Minutes > most)
+        {
+            var shorter = worker.Copy();
+            shorter.Minutes = most;
+            _pinned[item] = shorter;
+        }
+        return new Step(() =>
+        {
+            Forget(item);
+            _within.TryRemove(item, out _);
+        });
+    }
+
+    sealed class Step(Action ended) : IDisposable
+    {
+        public void Dispose()
+        {
+            ended();
+        }
+    }
+
+    // The first enabled worker, by Priority then name, that runs this kind of job: whom a step is run as.
+    internal string? WorkerOf(WorkKind kind)
+    {
+        return Options.Workers.Where(w => w.Value.Enabled && WorkerTypes.All.TryGetValue(w.Value.Type, out var type) && type.Kind == kind
+                && !(kind == WorkKind.Gate && string.Equals(w.Value.Target, "main", StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(w => w.Value.Priority).ThenBy(w => w.Key, StringComparer.Ordinal).Select(w => w.Key).FirstOrDefault();
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, int> _taken = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, int> _taking = new();
+
+    // What takes a story's lock for a job already running: the loop, once it runs.
+    internal Func<WorkItem, int, Task<bool>>? Acquire { get; set; }
+
+    // The story whose lock the item's job took while it ran (Take): the loop renews and releases it with
+    // the job's own.
+    public int? Taken(WorkItem item)
+    {
+        return _taken.TryGetValue(item, out var story) ? story : null;
+    }
+
+    // Whether the item's job holds the story's lock, or is taking it: no sweep releases it.
+    internal bool Holds(WorkItem item, int story)
+    {
+        return item.Story == story && !Freed(item) || Taken(item) == story || _taking.TryGetValue(item, out var taking) && taking == story;
+    }
+
+    // The lock of a story the job filed or found while it ran; false when another job holds it.
+    public async Task<bool> Take(WorkItem item, int story)
+    {
+        if (item.Story == story || Taken(item) == story) return true;
+        _taking[item] = story;
+        try
+        {
+            if (Acquire is not null && !await Acquire(item, story)) return false;
+            // Kept only once acquired: the renewal beat would read one not taken yet as lost.
+            _taken[item] = story;
+            return true;
+        }
+        finally
+        {
+            _taking.TryRemove(item, out _);
+        }
     }
 
     internal void Lose(WorkItem item)
@@ -94,6 +169,7 @@ public sealed class JobContext(
         _freed.TryRemove(item, out _);
         _announced.TryRemove(item, out _);
         _pinned.TryRemove(item, out _);
+        _taken.TryRemove(item, out _);
     }
 
     readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, WorkerOptions> _pinned = new();
@@ -230,6 +306,12 @@ public sealed class JobContext(
         }
     }
 
+    // A step's agent counts for the job it ran in.
+    internal void Seated(string step, string logPath)
+    {
+        if (TookSeat(step)) _seated[logPath] = 0;
+    }
+
     // Whether the job that writes this log ran an agent; asked once, when the job ends.
     public bool TookSeat(string logPath)
     {
@@ -305,7 +387,9 @@ public sealed class JobContext(
         // The doorman first on the PATH: build-heavy commands wait for a turn (shims/).
         env["HARNESS_URL"] = Options.PublicUrl;
         env["HARNESS_LEASE_TOKEN"] = Options.Control.ResolveLeaseToken();
-        env["HARNESS_HOLDER"] = HolderOf(item);
+        env["HARNESS_HOLDER"] = HolderOf(_within.GetValueOrDefault(item, item));
+        // The turn is the outer job's, held through its steps.
+        if (_within.ContainsKey(item)) env["HARNESS_LEASE_HELD"] = "1";
         env["HARNESS_BUILD_NODES"] = Options.BuildNodes.ToString(CultureInfo.InvariantCulture);
         env["HARNESS_RANK"] = Planner.Rank(item.Tier).ToString(CultureInfo.InvariantCulture);
         // The compiler server and MSBuild nodes outlive a build by design and hold gigabytes: a lane

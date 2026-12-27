@@ -17,7 +17,6 @@ public sealed class UnreadLandingTests
     const string Tip = "1111111111111111111111111111111111111111";
     const string Culprit = "2222222222222222222222222222222222222222";
     const string Test = "Shop.E2E.KeyCapTests.SaveShowsNoKeyCap";
-    const string Release = "release/shop/20261222";
 
     sealed class Repo() : DevJobRunTests.FileRepository("")
     {
@@ -25,9 +24,18 @@ public sealed class UnreadLandingTests
 
         public List<int> Merges { get; } = [];
 
+        public string Onto { get; set; } = "main";
+
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
-            return Task.FromResult(new PullRequest(number, "app#1: the key cap test asks for none", true, "story/app-1", Tip, false, Base: Release));
+            return Task.FromResult(new PullRequest(number, "app#1: the key cap test asks for none", true, "story/app-1", Tip, false, Base: Onto));
+        }
+
+        public List<PrNote> Notes { get; } = [];
+
+        public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<PrNote>>([.. Notes]);
         }
 
         public override Task<IReadOnlyList<string>> Files(int pr, CancellationToken ct = default)
@@ -85,6 +93,23 @@ public sealed class UnreadLandingTests
         Assert.Contains("area:shop", review.Labels);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Merged with no read", StringComparison.Ordinal)
             && c.Body.Contains($"`{Test}`: {said}", StringComparison.Ordinal));
+    }
+
+    // A named test gone by its name at the head, or a PR onto a release branch, is read whatever the sort.
+    [Theory]
+    [InlineData("gone")]
+    [InlineData("onto a release branch")]
+    public async Task AnObviousFixIsReadWhenANamedTestIsGoneOrItIsNotOntoTheDefaultBranch(string which)
+    {
+        var (job, repo, board) = Arrange($"Ready.\n\n{RedTriage.Marker(new Triage([new TriagedTest(Test, RedTriage.Obvious, Said: "asked for")]))}");
+        if (which == "gone") repo.Notes.Add(new PrNote(DateTimeOffset.UtcNow, $"green\n{Markers.NamedGone(Tip)}", "harness"));
+        else repo.Onto = "release/shop/20261222";
+
+        // The read itself needs a workspace this test has none of: only the landing is asserted.
+        await Record.ExceptionAsync(() => job.Run(1, Path.GetTempFileName(), CancellationToken.None));
+
+        Assert.Empty(repo.Merges);
+        Assert.Contains(Labels.Review, board.Cards[1].Labels);
     }
 
     [Fact]

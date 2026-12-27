@@ -64,7 +64,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             }
             if (await Behind(prNumber, approved, ct) is { } ahead) return new JobOutcome($"approved — waits for #{ahead}, ahead in the merge queue", Idle: true);
             if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"approved — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
-            return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct, pr.Base)).Outcome(null);
+            return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct)).Outcome(null);
         }
 
         // A release red's fix whose every failed test the analysis found stale, or the harness's own revert
@@ -72,8 +72,8 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         // of its own, filed after it.
         if (Step.Worker.Merge && n is { } red && await Unread(red, pr, log, ct) is { } said && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
-            if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"unread — the release branch moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
-            var landed = await Land(prNumber, sha, red, said.Merged, log, ct, pr.Base);
+            if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"unread — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
+            var landed = await Land(prNumber, sha, red, said.Merged, log, ct);
             if (!landed.Failed && said.Obvious) await FileReview(red, prNumber, pr.Title, log, ct);
             return landed.Outcome(null);
         }
@@ -252,23 +252,25 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeLapsed, ("pr", prNumber)), Seat));
             return new Ending("clean — approved, main moved under its gate: gated again", "Approved");
         }
-        return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct, now.Base);
+        return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct);
     }
 
     // What a PR that lands with no read says on its merge, and whether it is an obvious fix; null for any
-    // other PR. A PR onto a release branch of a suite's red story is one when its triage (RedTriage) is
+    // other PR, and for one whose gate found a test the red names gone by its name (Markers.NamedGone). A PR
+    // onto the default branch of a suite's red story is one when its triage (RedTriage) is
     // obvious and its diff touches only test projects — its merge quotes each sentence the fix rests on —
     // or when its triage is complex and its head is the revert the harness pushed (CulpritRevert). An
     // obvious triage on a diff that touches anything else is refused, said on the story, and the PR is
     // read as any other.
     async Task<(string Merged, bool Obvious)?> Unread(int story, PullRequest pr, ILogger log, CancellationToken ct)
     {
-        if (!ReleaseJob.IsBranch(pr.Base) || !ctx.Repos.IsDefault(Repo.Name)) return null;
+        if (pr.Base.Length > 0 && pr.Base != Repo.DefaultBranch || !ctx.Repos.IsDefault(Repo.Name)) return null;
         var (title, body, _) = await ctx.Board.Story(story, ct);
         if (!ctx.Texts.IsRed(title) || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
         var login = await Repo.Login(ct);
         var comments = await ctx.Board.Comments(story, ct);
         if (RedTriage.Of(comments, c => ctx.Markers.Wrote(c, login)) is not { } triage) return null;
+        if (ctx.Markers.Bodies(await Repo.Thread(pr.Number, ct), login).Any(b => b.Contains(Markers.NamedGone(pr.HeadSha), StringComparison.Ordinal))) return null;
         if (triage.Kind == RedTriage.Complex)
         {
             return comments.Any(c => ctx.Markers.Says(c, Markers.Revert(pr.HeadSha), login))
@@ -313,9 +315,8 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
     // The whole green ending: merge, then say what landed; the move to Merged and the claim's release
     // are the Clean event's (WorkerTypes). A story with a half still open is StillOpen instead — back
-    // to Ready: it rides main only when nothing of it is left open. A merge onto a release branch (a red
-    // release's fix) gets that branch its merge-back PR (MergeBack).
-    async Task<Ending> Land(int pr, string sha, int story, string what, ILogger log, CancellationToken ct, string onto = "")
+    // to Ready: it rides main only when nothing of it is left open.
+    async Task<Ending> Land(int pr, string sha, int story, string what, ILogger log, CancellationToken ct)
     {
         var board = ctx.Board;
         try
@@ -328,19 +329,6 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeRefused, ("pr", pr)), Seat));
             await ctx.Fire(Item, "MergeRefused", story, log, ct);
             return new Ending("clean, merge refused — back to Ready", Failed: true);
-        }
-
-        if (onto.Length > 0 && onto != Repo.DefaultBranch && ReleaseJob.IsBranch(onto) && ctx.Repos.IsDefault(Repo.Name))
-        {
-            try
-            {
-                if (await new MergeBack(ctx).Ensure(onto, story, ct) is { } back) log.LogInformation("{Branch}: merge-back PR #{Back} opened", onto, back);
-            }
-            catch (ProviderException e)
-            {
-                log.LogError("{Branch}: no merge-back PR: {Error}", onto, e.Message);
-                await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeBackNotOpened, ("branch", onto), ("error", e.Message)), Seat));
-            }
         }
 
         var rest = (await ctx.Repos.PrsOf(story, "open", ct)).Where(p => !(p.Number == pr && p.Repo == Repo.Name)).ToList();
@@ -385,12 +373,12 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
     // The oldest head before this one that holds a place in the merge queue (MergeQueue): this one lands
     // after it. Read off the repository as it stands, not off the stack the green recorded: a head read
     // clean since that gate is a wait too, and one the gate stacked that is gone, moved on or sent back is
-    // none — the tree tells. A red's fix waits for nothing, a merge-back's story (a release red's fix
-    // carried to the default branch) neither: the planner's queue puts both behind nothing (MergeQueue).
+    // none — the tree tells. A red's fix waits for nothing: the planner's queue puts it
+    // behind nothing (MergeQueue).
     async Task<int?> Behind(int pr, int story, CancellationToken ct)
     {
         var title = (await ctx.Board.Story(story, ct)).Title;
-        if (!Gated || ctx.Texts.IsRed(title) || ctx.Texts.MergeBackOf(title) is not null) return null;
+        if (!Gated || ctx.Texts.IsRed(title)) return null;
         var onto = (await Repo.Pr(pr, ct)).Base;
         if (onto.Length > 0 && onto != Repo.DefaultBranch) return null;
         var login = await Repo.Login(ct);
@@ -410,8 +398,8 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return null;
     }
 
-    // A green is of the base its gate merged: the default branch, or the release branch a red
-    // release's fix goes into. Before a merge, when that branch has since changed a project the head
+    // A green is of the base its gate merged: the default branch, or the pin's branch a red
+    // its tests left is fixed on. Before a merge, when that branch has since changed a project the head
     // changes or builds on (or the head one that change builds on), the green has lapsed: said on the
     // PR, and the head is gated again. What moved elsewhere leaves it standing, since nothing the gate
     // judged reads it. The base head it lapsed at, or null.
