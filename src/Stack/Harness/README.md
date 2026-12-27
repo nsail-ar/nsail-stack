@@ -1048,8 +1048,8 @@ must then be loopback: a start that has an Analyze worker and a `PublicUrl` that
 answer that token alone, from a loopback address to a loopback `Host` — not the control token, not the lease token
 every lane holds, not a proxy's name — and write each call, and each refusal, in the job's log (`[read HH:mm:ss] …`).
 An answer of any size reaches the seat, and a call whose reply the shim cannot build is that call's error, with the reason.
-The tools: `status` (the harness status); `job_log` (a job of this machine by id, or a story's newest, 200 lines
-a page from the end, a line past 1,000 characters cut with a note of how many, with the story's job ids); `telemetry` (the host's `ITelemetry`, OpenObserve's
+The tools: `status` (the harness status); `job_log` (a job of this machine by id or by its log's file name, or a story's newest, 200 lines
+a page from the end, a line past 1,000 characters cut with a note of how many, with the story's job ids; a job it does not hold is answered with the newest ids of the same holder); `telemetry` (the host's `ITelemetry`, OpenObserve's
 `OpenObserve:Readable` streams whole and its `Production` streams only for their error lines' fingerprint, with
 no filter there; a filter is one condition, never a statement, and an unlisted stream is refused, its refusal naming both lists); `cloudflare`
 (`Reading/CloudflareReader.cs`: `GET` alone, on its fixed list — zones and DNS records, Access apps and

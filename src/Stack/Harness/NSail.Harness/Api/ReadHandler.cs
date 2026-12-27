@@ -40,10 +40,11 @@ public sealed class ReadHandler(IHttpContextAccessor http, IHandler<GetStatus, H
         var door = Door;
         door.Log($"job_log story={message.Story?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"} job={message.Job ?? "-"} page={message.Page}");
         var all = history.Jobs();
-        var job = message.Job is { } id ? all.FirstOrDefault(j => j.Id == id)
-            : message.Story is { } n ? all.LastOrDefault(j => j.Story == n)
-            : null;
-        if (job is null) throw (BusinessException)BusinessProblem.NotFound("JobRecord", message.Job ?? message.Story?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "");
+        var asked = string.IsNullOrWhiteSpace(message.Job) ? null : message.Job.Trim();
+        if (asked is null && message.Story is null) throw (BusinessException)BusinessProblem.RuleViolation("harness.read.job_log", "job_log names a job or a story, and this call names neither");
+        var job = asked is not null ? Named(all, asked) : all.LastOrDefault(j => j.Story == message.Story);
+        if (job is null && asked is not null) throw (BusinessException)NoJob(all, asked);
+        if (job is null) throw (BusinessException)BusinessProblem.NotFound("JobRecord", message.Story!.Value);
         var lines = File.Exists(job.LogPath) ? await ReadShared(job.LogPath, cancellationToken) : [];
         var pages = Math.Max(1, (lines.Length + PageLines - 1) / PageLines);
         var end = lines.Length - message.Page * PageLines;
@@ -56,6 +57,37 @@ public sealed class ReadHandler(IHttpContextAccessor http, IHandler<GetStatus, H
             Lines = end <= 0 ? [] : [.. lines[Math.Max(0, end - PageLines)..end].Select(Cut)],
             Jobs = job.Story is { } story ? [.. all.Where(j => j.Story == story).Reverse()] : [job],
         };
+    }
+
+    // Jobs a miss names.
+    internal const int NearestJobs = 5;
+
+    // A job's log is stamped after its id, so its name carries another second: either one names the job.
+    static JobRecord? Named(IReadOnlyList<JobRecord> all, string asked)
+    {
+        var name = asked.EndsWith(".log", StringComparison.OrdinalIgnoreCase) ? asked[..^4] : asked;
+        return all.FirstOrDefault(j => j.Id == asked)
+            ?? all.LastOrDefault(j => string.Equals(j.Id, name, StringComparison.OrdinalIgnoreCase) || string.Equals(Path.GetFileNameWithoutExtension(j.LogPath), name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // The miss names this machine's newest jobs of the same holder, so the next call can name one.
+    static Problem NoJob(IReadOnlyList<JobRecord> all, string asked)
+    {
+        var holder = HolderOf(asked);
+        var near = all.Where(j => j.Id.EndsWith($"-{holder}", StringComparison.OrdinalIgnoreCase)).OrderByDescending(j => j.Started).Take(NearestJobs).Select(j => j.Id).ToList();
+        var message = near.Count > 0
+            ? $"No job {asked} on this machine. Its newest jobs of {holder}: {string.Join(", ", near)}"
+            : $"No job {asked} on this machine, and none of {holder}";
+        return new Problem(BusinessProblem.NotFoundCode, "Resource not found", [new Issue(BusinessProblem.NotFoundCode, message, "JobRecord", new Dictionary<string, string> { ["entity"] = "JobRecord", ["id"] = asked })], 404);
+    }
+
+    // What follows the time in a job's id (MMddHHmmss-) or in its log's name (yyyyMMdd-HHmmss-).
+    static string HolderOf(string asked)
+    {
+        var name = asked.EndsWith(".log", StringComparison.OrdinalIgnoreCase) ? asked[..^4] : asked;
+        var parts = name.Split('-', 3);
+        if (parts.Length == 3 && parts[0].Length == 8 && parts[1].Length == 6 && parts[0].All(char.IsAsciiDigit) && parts[1].All(char.IsAsciiDigit)) return parts[2];
+        return name[(name.IndexOf('-', StringComparison.Ordinal) + 1)..];
     }
 
     // Never between the two halves of a surrogate pair, which would reach the reader as a broken character.

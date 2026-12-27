@@ -101,6 +101,94 @@ public sealed class ReadDoorTests : IDisposable
         Assert.Contains("job_log story=9 job=- page=0", await File.ReadAllTextAsync(door.LogPath), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("20261227-050234-release-integration")]
+    [InlineData("20261227-050234-release-integration.log")]
+    [InlineData("20261227-050234-Release-Integration.LOG")]
+    [InlineData("1227050232-Release-Integration")]
+    [InlineData(" 1227050232-release-integration ")]
+    public async Task AJobIsFoundByItsLogsNameToo(string asked)
+    {
+        var (handler, _) = Handler(Cuts());
+
+        var page = await handler.Handle(new ReadJobLog { Job = asked });
+
+        Assert.Equal("1227050232-release-integration", page.Job);
+        Assert.Equal(["the cut's red"], page.Lines);
+    }
+
+    [Theory]
+    [InlineData("1227050234-release-integration")]
+    [InlineData("1227050233-release-Integration")]
+    [InlineData("20261227-050299-release-integration.log")]
+    public async Task AJobThisMachineDoesNotHoldIsAnsweredWithItsNewestOfTheSameHolder(string asked)
+    {
+        var history = Cuts();
+        for (var day = 20; day <= 25; day++)
+        {
+            history.Record(new JobRecord($"12{day}050200-release-integration", "release", null, At(day), At(day).AddHours(1), "published", Path.Combine(_root, $"202612{day}-050201-release-integration.log")));
+        }
+        var (handler, _) = Handler(history);
+
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => handler.Handle(new ReadJobLog { Job = asked }));
+
+        Assert.Equal(404, refused.Status);
+        var said = Assert.Single(refused.Issues).Message;
+        Assert.StartsWith($"No job {asked} on this machine. Its newest jobs of release-", said, StringComparison.Ordinal);
+        Assert.EndsWith(": 1227050232-release-integration, 1225050200-release-integration, 1224050200-release-integration, 1223050200-release-integration, 1222050200-release-integration", said, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AJobOfAHolderThisMachineNeverRanSaysSo()
+    {
+        var (handler, _) = Handler(Cuts());
+
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => handler.Handle(new ReadJobLog { Job = "1227050232-release-sales" }));
+
+        Assert.Equal("No job 1227050232-release-sales on this machine, and none of release-sales", Assert.Single(refused.Issues).Message);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task ACallThatNamesNoJobAndNoStoryIsRefusedAsSuch(string? asked)
+    {
+        var (handler, _) = Handler(Cuts());
+
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => handler.Handle(new ReadJobLog { Job = asked }));
+
+        Assert.Equal(422, refused.Status);
+        Assert.Contains("names neither", Assert.Single(refused.Issues).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ABlankJobBesideAStoryReadsTheStorysNewest()
+    {
+        var (handler, _) = Handler(Cuts());
+
+        var page = await handler.Handle(new ReadJobLog { Job = "", Story = 9 });
+
+        Assert.Equal("1227040000-develop-9", page.Job);
+    }
+
+    // The cut whose log is stamped two seconds after its id, a build of another holder, and a story's job.
+    JobHistory Cuts()
+    {
+        var history = new JobHistory(Path.Combine(_root, "history"));
+        var log = Path.Combine(_root, "20261227-050234-release-integration.log");
+        File.WriteAllLines(log, ["the cut's red"]);
+        history.Record(new JobRecord("1227050232-release-integration", "release", null, At(27), At(27).AddHours(1), "red", log));
+        history.Record(new JobRecord("1227050232-main-head", "main", null, At(27), At(27).AddHours(1), "green", Path.Combine(_root, "20261227-050233-main-head.log")));
+        history.Record(new JobRecord("1227040000-develop-9", "develop", 9, At(27).AddHours(-1), At(27), "done", Path.Combine(_root, "20261227-040001-develop-9.log")));
+        return history;
+    }
+
+    static DateTimeOffset At(int day)
+    {
+        return new DateTimeOffset(2026, 12, day, 5, 2, 32, TimeSpan.Zero);
+    }
+
     [Fact]
     public async Task ALongLineOfAJobLogIsCutAndSaysHowMuch()
     {

@@ -6,8 +6,8 @@ using System.ComponentModel.DataAnnotations;
 
 namespace NSail.Harness.Api;
 
-// One page of a job log on this machine: the job by its id, or a story's newest when only the story is
-// named. Pages count from the log's end, 0 the newest.
+// One page of a job log on this machine: the job by its id or its log's file name, or a story's newest when only
+// the story is named. Pages count from the log's end, 0 the newest.
 [HarnessAccess(HarnessAccess.Read)]
 [Http(Post, "api/harness/read/log")]
 public class ReadJobLog : IMessage<JobLogPage>
