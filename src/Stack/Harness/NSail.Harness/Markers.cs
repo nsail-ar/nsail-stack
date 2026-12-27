@@ -83,6 +83,10 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // voyages a story used (StoryCounts). Never the voyage marker, which only a dead one carries.
     public const string Sailed = "<!-- harness:sailed -->";
 
+    // Beside it, on the comment a voyage leaves only to say it ended: it is no word between two others (InARow),
+    // as a voyage that said nothing on the story never was.
+    public const string SailedOnly = "<!-- harness:sailed-only -->";
+
     // When the voyage whose comment this is started; null on a comment that does not say, or one not the harness's.
     public DateTimeOffset? VoyageFromOf(Board.StoryComment comment, string login)
     {
@@ -372,13 +376,14 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     }
 
     // How many comments carrying the marker close the thread in a row since a hand lifted a hold:
-    // any other word between them (a seat's, a person's) breaks the run, but not the harness's own lift.
+    // any other word between them (a seat's, a person's) breaks the run, but not the harness's own lift
+    // nor a voyage's bare end.
     public int InARow(IEnumerable<Board.StoryComment> comments, string marker, string login, DateTimeOffset? since = null)
     {
         var run = 0;
         foreach (var c in comments.Where(c => since is null || c.At > since).OrderBy(c => c.At))
         {
-            if (Says(c, LiftOnly, login)) continue;
+            if (Says(c, LiftOnly, login) || Says(c, SailedOnly, login)) continue;
             run = Says(c, marker, login) ? run + 1 : 0;
         }
         return run;

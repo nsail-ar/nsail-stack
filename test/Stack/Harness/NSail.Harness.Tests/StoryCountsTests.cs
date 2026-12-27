@@ -30,15 +30,19 @@ public class StoryCountsTests : IDisposable
 
     StoryCounts Counts(int? cap = null, string machine = "dev1")
     {
+        return new StoryCounts(Context(cap, machine), new JobHistory(Path.Combine(_root, machine)));
+    }
+
+    JobContext Context(int? cap = null, string machine = "dev1")
+    {
         var options = new HarnessOptions
         {
             Machine = machine,
             Repositories = [new RepositoryOptions { Name = "acme/app" }],
             Workers = { ["develop"] = new WorkerOptions { Type = "Develop", DailyCap = cap }, ["analyze"] = new WorkerOptions { Type = "Analyze", DailyCap = cap } },
         };
-        var ctx = new JobContext(_board, new RepositorySet([(new DevJobRunTests.FileRepository(_root), options.Repositories[0])]), new Dictionary<string, Workspace>(),
+        return new JobContext(_board, new RepositorySet([(new DevJobRunTests.FileRepository(_root), options.Repositories[0])]), new Dictionary<string, Workspace>(),
             new DevJobRunTests.NoSeat(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
-        return new StoryCounts(ctx, new JobHistory(Path.Combine(_root, machine)));
     }
 
     // Seated jobs of a holder this machine ran within the day.
@@ -138,17 +142,10 @@ public class StoryCountsTests : IDisposable
         await _board.Comment(1, $"Two dead voyages in a row. — harness\n{Markers.Voyage}\n{Markers.DeadStalled}");
 
         var analyst = await Counts().ForAnalyst(Analysis, 1, "a story", stalled: true, CancellationToken.None);
-        var builder = (await DevJob.DeadVoyages(CountsContext(), 1, CancellationToken.None)).Tries;
+        var builder = (await DevJob.DeadVoyages(Context(), 1, CancellationToken.None)).Tries;
 
         Assert.StartsWith("Voyages so far: 2 · dead in a row: 2 · stalls since a person last moved it: 1 · ", analyst);
         Assert.Equal(0, builder);
-    }
-
-    JobContext CountsContext()
-    {
-        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
-        return new JobContext(_board, new RepositorySet([(new DevJobRunTests.FileRepository(_root), options.Repositories[0])]), new Dictionary<string, Workspace>(),
-            new DevJobRunTests.NoSeat(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
     }
 
     // A marker in words the harness did not write counts nothing.

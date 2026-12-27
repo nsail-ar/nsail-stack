@@ -2117,6 +2117,24 @@ public class DevJobRunTests : IDisposable
         Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("PR #101 opened"));
     }
 
+    // K6: the comment a voyage leaves only to say it ended is no word between two breaks, as the nothing it
+    // said before was not; one that said something on the story still is.
+    [Fact]
+    public async Task AVoyagesBareEndKeepsTheBreaksInARow()
+    {
+        await Seed();
+        var board = Board();
+        var markers = new Markers("review");
+        await board.Comment(1, $"The job broke. — harness\n{Markers.Broke}");
+        await Run(new Seat("src/a.txt", null, "feat: a story\n\nWords."), board, new Lines());
+
+        Assert.Equal(1, markers.InARow(board.Cards[1].Comments, Markers.Broke, "harness"));
+
+        await Run(new Acting(_ => Task.CompletedTask, file: null, exit: 1), board, new Lines());
+
+        Assert.Equal(0, markers.InARow(board.Cards[1].Comments, Markers.Broke, "harness"));
+    }
+
     // AC12: the builder after a stall's analysis reads the deaths before it spent.
     [Fact]
     public async Task TheBuilderAfterADeadStallReadsNoDeathInARow()

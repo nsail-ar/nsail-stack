@@ -184,7 +184,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
 
         var ending = await Deliver(n, title, repo, work, branch, startedAt, from, claimedAt, result, log, ct);
-        if (!_sailed) await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VoyageEnded, ("machine", ctx.Options.Machine), ("outcome", ending.Summary))} {ctx.Texts.Signature}\n{Markers.Sailed}");
+        if (!_sailed) await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VoyageEnded, ("machine", ctx.Options.Machine), ("outcome", ending.Summary))} {ctx.Texts.Signature}\n{Markers.Sailed}\n{Markers.SailedOnly}");
         return ending.Outcome(quotaUntil);
     }
 
