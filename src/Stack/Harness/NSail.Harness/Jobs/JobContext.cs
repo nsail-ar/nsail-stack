@@ -210,10 +210,12 @@ public sealed class JobContext(
     // and the work the seat left is still to be delivered.
     public async Task<AgentResult> RunSeat(AgentRun run, CancellationToken ct)
     {
-        _seated[run.LogPath] = 0;
         try
         {
-            return await Agent.Run(run, ct);
+            var result = await Agent.Run(run, ct);
+            // Marked once the agent ran: a seat that could not be equipped spent none.
+            _seated[run.LogPath] = 0;
+            return result;
         }
         finally
         {

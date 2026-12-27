@@ -572,7 +572,9 @@ the files it leaves.
     day, counted by kind of work since a hand last lifted a hold (`Lifts.LastLift`; `HarnessLoop.Capped`):
     the next is not started, and the story takes `ruling` and one comment (Texts `DailyCap`). A story
     sent back that many times is not converging, and each lap costs an agent; a job that ended before
-    its seat (a quiet ask, a tenant not live) counts for nothing. A red's story and a job sent by hand
+    its seat (a quiet ask, a tenant not live, a seat that could not be equipped) counts for nothing, and neither does one
+    the provider, the quota wall, the host's stop, a lost lock, the harness's pause or the machine ended (`JobRecord.Result`):
+    none of those is the story's try. A red's story and a job sent by hand
     are never capped. The builder and the analyst read that count in their dossier (`StoryCounts`), against
     the cap where it applies and alone where it does not.
     A worker's `Setup` is a command run once at start, before the first pass, in the work root: what
