@@ -193,6 +193,8 @@ the files it leaves.
     not taken) is none: it is sent again a few times, a short wait apart, and if it still does not go through the job ends
     on the provider, as a call GitHub did not answer does, with no voyage counted (`PushNotDelivered`). Nothing holds
     those commits: they stay on the machine's local branch until its next voyage of the story starts from the remote's.
+    The push names the remote by its address (`IRepository.CloneUrl`), never by `origin`: the clone's config, which
+    resolves that name, is the seats' to write.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
     board's `area:` and driver labels, `no-walk` and, on a product's red-suite story with no PR open, `rehearsal`: its fix
     is then built and judged on main, and its `triage.txt` is read against main. `labels-known.txt` lists what that story's may

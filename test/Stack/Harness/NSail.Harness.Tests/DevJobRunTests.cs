@@ -37,7 +37,7 @@ public class DevJobRunTests : IDisposable
     // The repository as the job reaches it: pushes go to the slot's origin, and the story has no PR and no push yet.
     internal class FileRepository(string remote) : IRepository
     {
-        readonly GitHubRepository _git = new(null!, new RepositoryOptions { Name = "acme/app" }, new StoryNames("app", ["story"]), "t");
+        readonly GitHubRepository _git = new(null!, new RepositoryOptions { Name = "acme/app" }, new StoryNames("app", ["story"]), "t") { CloneUrl = remote };
 
         public virtual string Name => "acme/app";
         public string DefaultBranch => "main";
