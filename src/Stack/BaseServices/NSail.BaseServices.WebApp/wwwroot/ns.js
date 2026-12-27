@@ -304,6 +304,17 @@
         return getComputedStyle(el).direction === "rtl" ? 1 - fraction : fraction;
     }
 
+    // scrollToFraction's other axis, for a scroller whose first column is pinned: the fraction is
+    // of what scrolls past that column, and the bias of the width it leaves open. Right-to-left
+    // counts scrollLeft down from zero.
+    function scrollToFractionAcross(target, pinned, fraction, bias) {
+        if (!target || !pinned)
+            return;
+        var width = pinned.getBoundingClientRect().width;
+        var left = Math.max(0, fraction * (target.scrollWidth - width) - (target.clientWidth - width) * bias);
+        target.scrollLeft = getComputedStyle(target).direction === "rtl" ? -left : left;
+    }
+
     // Firefox starts no drag that carries no data, and Blazor's dragstart sets none: a
     // timeline's movable bar is handed an empty payload so its drag begins everywhere.
     document.addEventListener("dragstart", e => {
@@ -2728,5 +2739,5 @@
         scans.delete(id);
     }
 
-    window.nsapp = { appReady, onAppReady, onBootFailed, canBoot, refuseBoot, onBootRefused, scrollToFraction, scrollToId, fractionAt, fractionAcross, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, placeOpenRow, lineEntries };
+    window.nsapp = { appReady, onAppReady, onBootFailed, canBoot, refuseBoot, onBootRefused, scrollToFraction, scrollToFractionAcross, scrollToId, fractionAt, fractionAcross, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, placeOpenRow, lineEntries };
 })();
