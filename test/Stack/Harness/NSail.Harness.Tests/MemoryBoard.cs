@@ -182,8 +182,14 @@ sealed class MemoryBoard : IBoard
     // The next label removal is refused, once.
     public Exception? NextRemoveLabelThrows { get; set; }
 
+    // A provider's refusal thrown by the next Comment, once.
+    public Exception? NextCommentThrows { get; set; }
+
     public Task Comment(int story, string body)
     {
+        var refused = NextCommentThrows;
+        NextCommentThrows = null;
+        if (refused is not null) throw refused;
         Cards[story].Comments.Add(new StoryComment(Now(), body, Actor, Cards[story].Comments.Count + 1));
         return Task.CompletedTask;
     }

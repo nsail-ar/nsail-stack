@@ -2518,7 +2518,9 @@ public sealed class HarnessLoop(
     // A story this machine already spent its worker's DailyCap of agents on, in a day and since a hand
     // last lifted a hold: it takes `ruling` and says why, once — the label holds it until a hand
     // lifts it, and that lift, never one of the harness's own, starts the count again. A red's story waits for no hand, and a job sent
-    // by hand is the hand's own call.
+    // by hand is the hand's own call. The why goes on the story before the label: a `ruling` nobody explained
+    // holds it with no word of why. A refused comment leaves no label and the next pass tries both again; a
+    // refused label leaves the why, and the story is backed off before the next try.
     internal async Task<bool> Capped(WorkItem item, int n, CancellationToken ct = default)
     {
         var o = options.Value;
@@ -2528,9 +2530,25 @@ public sealed class HarnessLoop(
         if (history.Seated(holder, StoryCounts.CapSince(null, now)) < cap) return false;
         var count = history.Seated(holder, StoryCounts.CapSince(await jobs.LastLift(n, ct), now));
         if (count < cap || o.Texts.IsRed((await board.Story(n, ct)).Title)) return false;
-        await board.AddLabels(n, Labels.Ruling);
         var said = HarnessTexts.Fill(o.Texts.DailyCap, ("count", count), ("kind", item.Kind.ToString().ToLowerInvariant()), ("machine", o.Machine));
-        await board.Comment(n, $"{said} {o.Texts.Signature}");
+        try
+        {
+            await board.Comment(n, $"{said} {o.Texts.Signature}");
+        }
+        catch (ProviderException e)
+        {
+            log.LogWarning("#{Story}: past its worker's daily cap, and the comment that says so was refused — no `ruling` yet: {Error}", n, e.Message);
+            return true;
+        }
+        try
+        {
+            await board.AddLabels(n, Labels.Ruling);
+        }
+        catch (ProviderException e)
+        {
+            log.LogWarning("#{Story}: past its worker's daily cap and said so, but `ruling` was refused: {Error}", n, e.Message);
+            _backoff[BackoffKey(item)] = DateTimeOffset.UtcNow + Backoff;
+        }
         return true;
     }
 

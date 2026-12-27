@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSail.Harness.Agents;
@@ -22,6 +23,7 @@ public sealed class DailyCapTests : IDisposable
     readonly MemoryBoard _board = new();
     readonly JobHistory _history;
     readonly HarnessMetrics _metrics = new();
+    readonly DevJobRunTests.Lines _logs = new();
     readonly JobContext _jobs;
     readonly HarnessLoop _loop;
     int _n;
@@ -45,7 +47,7 @@ public sealed class DailyCapTests : IDisposable
         _jobs = new JobContext(_board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, new Answers(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         _loop = new HarnessLoop(null!, _board, new JobLimitTests.Locks(), workspace,
             _history, new JobStats(null), _jobs, new BuildLeases(1), null!, Options.Create(options), null!, _metrics,
-            new WatchState(null), new HarnessState(Path.Combine(_root, "state")), NullLogger<HarnessLoop>.Instance);
+            new WatchState(null), new HarnessState(Path.Combine(_root, "state")), new Logger<HarnessLoop>(_logs));
         _board.Add(Story);
     }
 
@@ -90,6 +92,42 @@ public sealed class DailyCapTests : IDisposable
         var said = Assert.Single(_board.Cards[Story].Comments).Body;
         Assert.Contains("3 dev jobs", said, StringComparison.Ordinal);
         Assert.Contains("box", said, StringComparison.Ordinal);
+    }
+
+    // The why goes on the story before the label. A comment the board refuses leaves no `ruling` nobody
+    // explained: the story is not started, and the next try says it and labels it.
+    [Fact]
+    public async Task ACapWhoseCommentIsRefusedLeavesNoRulingAndIsSaidOnTheNextTry()
+    {
+        Ran("dev-5", 3, TimeSpan.FromHours(3));
+        _board.NextCommentThrows = new ProviderException("502 POST comments");
+
+        Assert.True(await _loop.Capped(Dev(), Story));
+
+        Assert.DoesNotContain(Labels.Ruling, _board.Cards[Story].Labels);
+        Assert.Empty(_board.Cards[Story].Comments);
+        Assert.Contains("#5", Assert.Single(_logs.Written, l => l.Level == LogLevel.Warning).Text, StringComparison.Ordinal);
+
+        Assert.True(await _loop.Capped(Dev(), Story));
+
+        Assert.Contains(Labels.Ruling, _board.Cards[Story].Labels);
+        Assert.Single(_board.Cards[Story].Comments);
+    }
+
+    // A label the board refuses does not hide the cap: the why stands on the story, the refusal is logged with
+    // its number, and the story waits the backoff, not said again on every pass.
+    [Fact]
+    public async Task ACapWhoseLabelIsRefusedStillSaysWhyAndBacksTheStoryOff()
+    {
+        Ran("dev-5", 3, TimeSpan.FromHours(3));
+        _board.NextAddLabelsThrows = new ProviderException("502 POST labels");
+
+        Assert.True(await _loop.Capped(Dev(), Story));
+
+        Assert.DoesNotContain(Labels.Ruling, _board.Cards[Story].Labels);
+        Assert.Contains("3 dev jobs", Assert.Single(_board.Cards[Story].Comments).Body, StringComparison.Ordinal);
+        Assert.Contains("#5", Assert.Single(_logs.Written, l => l.Level == LogLevel.Warning).Text, StringComparison.Ordinal);
+        Assert.True(_loop.BackedOff(Dev()));
     }
 
     [Fact]
