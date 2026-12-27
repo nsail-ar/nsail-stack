@@ -158,9 +158,15 @@ public sealed class HarnessOptions
     public RepositoryOptions DefaultRepository => Repositories.Count(r => r.Label is null) == 1 ? Repositories.Single(r => r.Label is null)
         : throw new InvalidOperationException("Harness:Repositories needs exactly one repository without a Label (the default)");
 
-    // Whether a story PR is judged by the harness's own build (a Verify worker) instead of its
-    // code host's CI.
-    public bool Gate => Workers.Values.Any(w => w.Enabled && string.Equals(w.Type, "Verify", StringComparison.OrdinalIgnoreCase) && !string.Equals(w.Target, "main", StringComparison.OrdinalIgnoreCase));
+    // Whether a story PR is judged by the harness's own build instead of its code host's CI: the
+    // settings name a Verify worker over PRs, enabled on this machine or not, since the verdict may be
+    // another machine's. A Verify over main alone judges no PR, and one that waited for it would wait forever.
+    public bool Gate => Verifies.Any(w => !string.Equals(w.Target, "main", StringComparison.OrdinalIgnoreCase));
+
+    // Whether this machine runs any of the gates, a PR's or main's.
+    public bool RunsGate => Gate && Verifies.Any(w => w.Enabled);
+
+    IEnumerable<WorkerOptions> Verifies => Workers.Values.Where(w => string.Equals(w.Type, "Verify", StringComparison.OrdinalIgnoreCase));
 
     // The release workers, one per product.
     public IEnumerable<WorkerOptions> Releases => Workers.Values.Where(w => w.Enabled && string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase));

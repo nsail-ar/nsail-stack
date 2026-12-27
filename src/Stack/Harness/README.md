@@ -32,7 +32,10 @@ the files it leaves.
     `Authors` lists the logins whose PRs are the crew's there (none: any author; when listed, it
     includes the login of the token that opens the harness's own PRs). A PR whose head lives in
     another repository (a fork) is never matched, gated, reviewed or merged.
-    The default repository's story PRs are gated, read and landed by the harness (under a Verify worker);
+    The default repository's story PRs are gated, read and landed by the harness once the settings name a
+    Verify worker over PRs, enabled on this machine or not: a machine with it off (`Enabled: false`) runs no PR
+    gate and works by the verdicts the other machines write, so a head with none waits for one of them; the same
+    of main's gate and its `Target: main` worker. The start line says both: `gate: runs off, judges acme/app on`;
     another's are when it is `Gated` (it then names a `Build`, which the start checks): the gate builds them
     with that `Build` in that repository's slots, never the worker's `Command`, which is the default
     repository's; the reviewer reads them there, and they queue and lapse and land as the default's,
@@ -155,7 +158,7 @@ the files it leaves.
     story is a lit andon's fix goes at once.
     A story's merged PRs are read off the repository's own list of merged PRs, whole once and then
     only what changed since (never the search index, whose budget every job on the token shares).
-    A PR no gate judges (an ungated repository's, or any with no Verify worker) whose red CI failed only
+    A PR no gate judges (an ungated repository's, or any where the settings name no Verify worker over PRs) whose red CI failed only
     tests or build errors that main's newest completed CI run failed too waits for main the same way,
     read again each pass; nothing re-runs it. The red-main story's own PR never waits so: its red is its round.
   - `ProtectedPaths` (default `.github/workflows/**`): a builder whose commits touch one is not pushed,

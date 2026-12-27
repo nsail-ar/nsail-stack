@@ -226,6 +226,24 @@ public class GatedRepositoryTests : IDisposable
         Assert.Contains($"PR #{Pr}", Assert.Single(board.Cards[8].Comments).Body);
     }
 
+    // The machine that lands it need not run the gate that judged it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AMachineWithItsGateOffLandsAnApprovedHeadByAnothersGreen(bool home)
+    {
+        var (ctx, own, framework, _) = Context();
+        ctx.Options.Workers["verify-pr"].Enabled = false;
+        var repo = home ? own : framework;
+        repo.Before.Add(new PrNote(DateTimeOffset.UtcNow.AddHours(-1), Markers.Gate(true, Sha, StackMain), "harness"));
+        repo.Before.Add(new PrNote(DateTimeOffset.UtcNow.AddMinutes(-30), $"All good.\n\n{ctx.Markers.Review("approved", Sha)}", "harness"));
+        var job = new ReviewJob(new WorkItem(WorkKind.Review, 8, Pr, "review", WorkerPlanner.Lands, PrRepo: home ? null : Fixture.Stack, Worker: "review"), ctx, new JobHistory(Path.Combine(_root, "history")));
+
+        await job.Run(1, Path.Combine(_root, "review.log"), CancellationToken.None);
+
+        Assert.Equal([Pr], repo.Merges);
+    }
+
     [Fact]
     public void AJobsMetricNamesTheRepositoryItsPrIsIn()
     {

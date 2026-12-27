@@ -22,7 +22,7 @@ public sealed class RepositoryOptions
     public BuildOptions? Build { get; set; }
 
     // Another repository whose story PRs the harness gates, reads and lands as the default one's (the
-    // default's always are, under a Verify worker): its Build is the gate's, and no CI of its own decides.
+    // default's always are, once the settings name a Verify worker over PRs, enabled here or not): its Build is the gate's, and no CI of its own decides.
     // False: its own CI judges its PRs and its own review reads them.
     public bool Gated { get; set; }
 

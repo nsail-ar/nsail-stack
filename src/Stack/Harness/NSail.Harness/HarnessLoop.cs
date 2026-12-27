@@ -432,8 +432,8 @@ public sealed class HarnessLoop(
         jobs.Verbs = this;
         jobs.Release = LetGo;
         metrics.PausedFor(() => { lock (_gate) return _pausedSince is { } at ? (DateTimeOffset.UtcNow - at).TotalSeconds : 0; });
-        log.LogInformation("harness on {Machine}, mode {Mode}, limits {Agents} agents / {Builds} builds / {Browsers} browsers, gate {Gate}, work in {Root}",
-            o.Machine, o.Mode, o.Agents, o.Builds, o.Browsers, o.Gate ? "on" : "off", o.WorkRoot);
+        log.LogInformation("harness on {Machine}, mode {Mode}, limits {Agents} agents / {Builds} builds / {Browsers} browsers, {Gate}, work in {Root}",
+            o.Machine, o.Mode, o.Agents, o.Builds, o.Browsers, GateLine(o), o.WorkRoot);
         log.LogInformation("workers: {Workers}", string.Join(", ", _workers.Select(w => w.Name)));
         if (_workers.Any(w => w.Kind == WorkKind.Analyze) && !ReadDoorReached(o.PublicUrl))
         {
@@ -1338,6 +1338,12 @@ public sealed class HarnessLoop(
     static string PlannedKey(WorkItem item)
     {
         return $"{item.Kind}:{item.Story}:{item.Pr}:{item.Product ?? item.Workflow}";
+    }
+
+    // What the start line says of the gate: whether this machine runs any, and whether one judges the default repository.
+    internal static string GateLine(HarnessOptions o)
+    {
+        return $"gate: runs {(o.RunsGate ? "on" : "off")}, judges {o.DefaultRepository.Name} {(o.Gate ? "on" : "off")}";
     }
 
     // The commit the harness was built from (the SDK stamps it after the version's `+`).

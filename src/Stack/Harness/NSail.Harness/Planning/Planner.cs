@@ -8,6 +8,7 @@ namespace NSail.Harness.Planning;
 
 // Gate: a story PR in the default repository is judged by the harness's own build gate instead of the
 // code host's CI, and so is one in a repository Gated names; any other repository's PRs keep their own CI.
+// It says nothing of who runs that gate: this machine does with an enabled Verify worker (HarnessOptions.Gate).
 public sealed record PlannerOptions(bool Gate = false)
 {
     // The other repositories whose story PRs the gate judges and the harness reads and lands (RepositoryOptions.Gated).
