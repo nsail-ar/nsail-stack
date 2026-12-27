@@ -27,6 +27,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     IReadOnlySet<(string Repo, int Number)> _openAtClaim = new HashSet<(string, int)>();
     // Whether this voyage's one `Markers.Sailed` comment is settled: said, or owed by no voyage.
     bool _sailed;
+    // Whether the usage wall ended the voyage: its seat left no ending of its own.
+    bool _walled;
 
     public WorkItem Item { get; } = item;
 
@@ -184,7 +186,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
         var ending = await Deliver(n, title, repo, work, branch, startedAt, from, claimedAt, result, log, ct);
         if (!_sailed) await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VoyageEnded, ("machine", ctx.Options.Machine), ("outcome", ending.Summary))} {ctx.Texts.Signature}\n{Markers.Sailed}\n{Markers.SailedOnly}");
-        return ending.Outcome(quotaUntil);
+        return ending.Outcome(_walled ? quotaUntil : null);
     }
 
     // The analyst's last comment on the story: the one signed by a seat an Analyze worker sits.
@@ -524,15 +526,6 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             }
         }
 
-        if (result.QuotaRefused)
-        {
-            // The usage wall is no story's fault: it does not count as a dead voyage, nor as a voyage.
-            _sailed = true;
-            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.QuotaWall, ("until", HarnessLoop.WallClock((result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1)).ToUniversalTime(), DateTimeOffset.UtcNow)))} {ctx.Texts.Signature}");
-            if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
-            return "quota";
-        }
-
         // A builder that adds nothing to a story whose merge is already on main has nothing to build, whatever
         // else it says: its words go up, the harness says what it read, and the story lands instead of
         // going round again (a hand-off sends it to Ready, a ruling to the analyst, who sends it back).
@@ -780,6 +773,17 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             }
             await repo.Comment(open.Number, Words(ctx.Markers.Strip(words)));
             return new Ending($"PR #{open.Number} updated; the gate decides", "Pushed");
+        }
+
+        // An ending the seat wrote before it met the usage wall is read above, as any other: the wall ended only a run that left none.
+        if (result.QuotaRefused)
+        {
+            // The usage wall is no story's fault: it does not count as a dead voyage, nor as a voyage.
+            _sailed = true;
+            _walled = true;
+            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.QuotaWall, ("until", HarnessLoop.WallClock((result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1)).ToUniversalTime(), DateTimeOffset.UtcNow)))} {ctx.Texts.Signature}");
+            if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
+            return "quota";
         }
 
         if (await Landed(n, claimedAt, ct))

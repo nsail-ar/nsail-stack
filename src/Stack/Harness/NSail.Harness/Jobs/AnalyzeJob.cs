@@ -125,7 +125,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             }
 
             var ending = await Act(n, title, dir, outDir, stalled, result, log, ct);
-            return ending.Outcome(result.QuotaRefused ? result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1) : null);
+            // The wall is the outcome of a run that left no verdict alone: a verdict applied, refused or counted ends the job as itself, with its event.
+            return ending.Outcome(result.QuotaRefused && ending is { Event: null, Failed: false } ? result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1) : null);
         }
         finally
         {
@@ -175,6 +176,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
         // What the harness said of a verdict it refuses, which counts as an analysis with none.
         string? refusal = null;
+        // Whether the seat's words are on the story: its verdict was taken, whatever its acts came to.
+        var said = false;
 
         // The comment, with the lift each of these events makes (JobContext.Lifting).
         async Task Post(params string[] events)
@@ -186,6 +189,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 if (Seat.RuledLabel is { } ruledLabel) await board.AddLabels(n, ruledLabel);
             }
             await board.Comment(n, await ctx.Lifting(Item, n, JobContext.Stamped(posted, Seat), ct, events));
+            said = true;
         }
 
         switch (verdict)
@@ -278,8 +282,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 return new Ending("done", "Done");
         }
 
-        // A verdict the harness refused is the seat's, whatever ended its run after it.
-        if (refusal is null && result.QuotaRefused) return "quota — no verdict, sent again after the wall";
+        // A verdict the harness refused or took is the seat's, whatever ended its run after it.
+        if (refusal is null && !said && result.QuotaRefused) return "quota — no verdict, sent again after the wall";
 
         // The agent's API ended the analysis, not the story: said with no death marker, so it neither
         // counts toward `stalled` and `ruling` nor stalls a story already stalled, and the loop ends the

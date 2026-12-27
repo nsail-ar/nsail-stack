@@ -2204,6 +2204,43 @@ public class DevJobRunTests : IDisposable
         }
     }
 
+    // The builder committed and wrote its ending, and its closing turn met the usage wall: the voyage ends as that
+    // ending, its PR opened or its question asked, and no wall is said on the story.
+    [Fact]
+    public async Task AnEndingWrittenBeforeTheUsageWallIsTheVoyagesEnding()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new Seat("src/a.txt", null, "feat: a story\n\nWords.");
+
+        var opened = await Run(new Spent(seat), board, new Lines());
+        var asked = await Run(new Spent(new Asking()), board, new Lines());
+
+        Assert.Equal("Opened", opened.Event);
+        Assert.Null(opened.QuotaUntil);
+        Assert.Equal(seat.Committed, await RemoteHead(Story));
+        Assert.Single(Repo.Opened);
+        Assert.Equal("Ruling", asked.Event);
+        Assert.Null(asked.QuotaUntil);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Where does the fix land?", StringComparison.Ordinal));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("usage limit", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AVoyageTheUsageWallEndedWithNoEndingIsTheWalls()
+    {
+        await Seed();
+        var board = Board();
+
+        var walled = await Run(new Spent(new Acting(_ => Task.CompletedTask, file: null, exit: 1)), board, new Lines());
+
+        Assert.Equal("quota", walled.Summary);
+        Assert.NotNull(walled.QuotaUntil);
+        Assert.Null(walled.Event);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("usage limit", StringComparison.Ordinal));
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body, StringComparison.Ordinal));
+    }
+
     // AC6, AC11: a voyage that opened the PR, one that pushed a round and one that died make three; the
     // quota's ending and the voyage starting make none, and a PR closed unmerged takes none back.
     [Fact]

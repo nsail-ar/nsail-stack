@@ -43,7 +43,7 @@ public class AnalyzeJobRunTests : IDisposable
     }
 
     // A seat that writes a Ready verdict and, when given, the paths its story's change must touch; with
-    // no verdict it writes nothing and ends as `ended` says.
+    // no verdict it writes nothing. It ends as `ended` says, when given.
     sealed class Analyst(string? protectedPaths, string? verdict = "ready", string? labels = null, AgentResult? ended = null, string body = "The shaped body.", string comment = "Claim, Done, Readers.") : IAgent
     {
         public string Prompt { get; private set; } = "";
@@ -79,7 +79,7 @@ public class AnalyzeJobRunTests : IDisposable
                 var part = Directory.CreateDirectory(Path.Combine(dir, "parts", (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))).FullName;
                 foreach (var (name, text) in Parts[i]) await File.WriteAllTextAsync(Path.Combine(part, name), text, ct);
             }
-            return new AgentResult(0, false, null, false, null);
+            return ended ?? new AgentResult(0, false, null, false, null);
         }
 
         public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
@@ -368,6 +368,52 @@ public class AnalyzeJobRunTests : IDisposable
 
         Assert.DoesNotContain(Labels.Ruling, board!.Cards[1].Labels);
         Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.AnalysisDied));
+    }
+
+    // A run the account's usage wall refused, as the stream reads it.
+    static readonly AgentResult Walled = new(1, false, new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero), true, null);
+
+    // The analyst wrote its verdict and its closing turn met the usage wall: the verdict is the job's ending,
+    // with every write and the event that moves the story.
+    [Theory]
+    [InlineData("ready", "Ready")]
+    [InlineData("ruling", "Ruling")]
+    public async Task AVerdictWrittenBeforeTheUsageWallIsTheAnalysissEnding(string verdict, string ending)
+    {
+        var (board, outcome) = await Run(new Analyst(null, verdict, ended: Walled), "a story");
+
+        Assert.Equal(ending, outcome.Event);
+        Assert.Null(outcome.QuotaUntil);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Claim, Done, Readers.", StringComparison.Ordinal));
+        await End(board, outcome);
+        if (verdict == "ready") Assert.Equal(Stages.Ready, board.Cards[1].Stage);
+        else Assert.Contains(Labels.Ruling, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task AnAnalysisTheUsageWallEndedWithNoVerdictIsTheWallsAndWritesNothing()
+    {
+        var (board, outcome) = await Run(new Analyst(null, null, ended: Walled), "a story");
+
+        Assert.Equal(Walled.QuotaUntil, outcome.QuotaUntil);
+        Assert.Null(outcome.Event);
+        Assert.False(outcome.Failed);
+        Assert.Empty(board.Cards[1].Comments);
+        Assert.Empty(board.Cards[1].Body);
+        Assert.Empty(board.Cards[1].Labels);
+    }
+
+    // The analyst's words are on the story and no verb of its `acted` could be run: the wall after it does not
+    // leave the story half told, the verdict counts as the death it is without the wall.
+    [Fact]
+    public async Task AnActedVerdictNoVerbOfWhichRanBeforeTheUsageWallIsCountedAsWithoutTheWall()
+    {
+        var (board, outcome) = await Run(new Analyst(null, "acted\nunlock release-api", ended: Walled), "a story", Labels.Stalled);
+
+        Assert.True(outcome.Failed);
+        Assert.Null(outcome.QuotaUntil);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Claim, Done, Readers.", StringComparison.Ordinal));
+        Assert.Contains(Markers.AnalysisDied, board.Cards[1].Comments.Last().Body);
     }
 
     // Keeps: a seat that dies on its own, its API answering, is a death, and the second in a row stalls.
