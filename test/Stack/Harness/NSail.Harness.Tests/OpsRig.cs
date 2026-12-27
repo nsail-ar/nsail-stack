@@ -112,7 +112,7 @@ sealed class OpsRig : HttpMessageHandler, IHttpClientFactory, IAsyncDisposable
         Jobs = new JobContext(Board, repos, new Dictionary<string, Workspace> { ["acme/app"] = Workspace }, new NoAgent(), Options, [], Log, Leases) { Pressure = new FixedPressure(null), Locks = locks };
         History = new JobHistory(Path.Combine(root, "history"));
         Loop = new HarnessLoop(new SnapshotReader(Board, repos, locks, Options), Board, locks, Workspace, History, new JobStats(null), Jobs, Leases,
-            new LoadSamples(Options.LoadWindow), Microsoft.Extensions.Options.Options.Create(Options), _host, _metrics, new WatchState(null), new HarnessState(Path.Combine(root, "state")), new Logger<HarnessLoop>(Log));
+            new LoadSamples(Options.LoadWindow), Microsoft.Extensions.Options.Options.Create(Options), _host, _metrics, new WatchState(null), new HarnessState(Path.Combine(root, "state"), new Logger<HarnessState>(Log), Options.Ops.Url), new Logger<HarnessLoop>(Log));
         Reporter = new OpsReporter(null!, Options, this, new OpsLedger(root, History), Board, Ops, Loop, new Logger<OpsReporter>(Log));
         Handler = new HarnessHandler(Loop, Options, History, null!, Leases, null!, null!, repos, null!, Jobs, Ops) { Now = () => Now };
         Board.StageRead = async (n, ct) =>

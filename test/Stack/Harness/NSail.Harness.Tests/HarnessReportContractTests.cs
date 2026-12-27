@@ -83,13 +83,14 @@ public sealed class HarnessReportContractTests
         var report = new HarnessReport
         {
             Machine = "box",
-            Status = new HarnessStatus { Repository = "nsail-ar/nsail", Machine = "box", Running = [], Paused = "a freeze", PausedBy = HarnessStatus.PausedByOps },
+            Status = new HarnessStatus { Repository = "nsail-ar/nsail", Machine = "box", Running = [], Paused = "a freeze", PausedBy = HarnessStatus.PausedByOps, RestartsBy = DateTimeOffset.UnixEpoch.AddDays(1) },
             Settings = settings,
         };
 
         var read = RoundTrip(report);
 
         Assert.Equal(("a freeze", "ops"), (read.Status.Paused, read.Status.PausedBy));
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddDays(1), read.Status.RestartsBy);
         Assert.Equal(settings.Refused, read.Settings!.Refused);
         var all = read.Settings.All().ToList();
         Assert.Equal(["Builds", "Workers.release-shop.Enabled", "Workers.release-shop.Minutes"], all.Select(s => s.Path));

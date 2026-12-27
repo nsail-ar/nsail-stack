@@ -149,6 +149,23 @@ public class BoardReaderTests
         Assert.Equal(DateTimeOffset.Parse("2026-11-08T07:47:30Z"), Parse("2026-11-08T07:30:00Z", "2026-11-08T07:47:30Z").TouchedAt);
     }
 
+    // A blocker the token cannot read comes back null: it counts as a blocker, and is not read as open.
+    [Fact]
+    public void AnIssueWithABlockerNobodyCanReadParsesWithTheOnesItCanRead()
+    {
+        var node = JsonDocument.Parse("""
+            {"number":5,"title":"t","milestone":null,
+             "labels":{"nodes":[]},"subIssuesSummary":{"total":0,"percentCompleted":0},"parent":null,
+             "blockedBy":{"nodes":[null,{"number":3,"state":"OPEN"},{"number":4,"state":"CLOSED"}]},
+             "projectItems":{"nodes":[{"id":"i1","project":{"number":1},"fieldValueByName":{"name":"Ready"}}]}}
+            """).RootElement;
+
+        var issue = GitHubBoard.ParseIssue(node, 1);
+
+        Assert.Equal([3], issue.OpenBlockers);
+        Assert.Equal(3, issue.Blockers);
+    }
+
     // An item the token cannot read comes back null, or with no project: it is not the board's.
     [Fact]
     public void AnIssueWithAnItemNobodyCanReadParsesOffItsItemOnTheProject()

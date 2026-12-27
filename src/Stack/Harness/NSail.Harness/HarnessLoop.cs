@@ -79,7 +79,8 @@ public sealed class HarnessLoop(
     volatile int _stalled;
 
     // When this machine last walked each story: a walk that left it where a walk takes it (a walk that
-    // could not be done) is not walked again before the next cut. A walk that could not be made is tried
+    // could not be done) is not walked again before the next cut. An ending that walked nothing sets no clock
+    // (QaJob.WaitsForTheCut). A walk that could not be made is tried
     // again after QaJob.DoubtRecheck instead, or at the hold its doubt names (JobOutcome.HeldUntil, which a
     // doubt on the board sets on every harness). A walk that started and ended NotLive waits that long too,
     // unless a pass reads the tenants on builds that hold it back (LiveBuilds): the plan holds it from then on,
@@ -90,6 +91,8 @@ public sealed class HarnessLoop(
     readonly ConcurrentDictionary<int, DateTimeOffset> _walked = new(QaJob.Remembered(history.Jobs()).Walked);
     readonly ConcurrentDictionary<int, DateTimeOffset> _walkAgain = new(QaJob.Remembered(history.Jobs()).Again);
     readonly ConcurrentDictionary<int, DateTimeOffset> _notLive = new(QaJob.Remembered(history.Jobs()).NotLive);
+    // The walked stories a pass read wearing `unwalkable` (Unwalked); the pass alone touches it.
+    readonly HashSet<int> _unwalkable = [];
 
     internal LiveBuilds Tenants { get; init; } = new(jobs, history);
 
@@ -422,6 +425,19 @@ public sealed class HarnessLoop(
         }
         log.LogWarning("paused ({Kind}) until {DrainBy:HH:mm} UTC: {Why}", PauseKind.Restart, until, why);
         StopIfDrained();
+    }
+
+    // By when a restart asked for restarts the host, whatever else pauses it meanwhile: the drain's end,
+    // or a hand's bound before it. Null while none is asked.
+    public DateTimeOffset? RestartsBy
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return !_restarting ? null : _cutAt is { } cut && cut < _drainBy ? cut : _drainBy;
+            }
+        }
     }
 
     // When the jobs running at a restart's asking may end at the latest: each one's start plus its limit.
@@ -963,13 +979,22 @@ public sealed class HarnessLoop(
     }
 
     // A story closed outside the harness keeps its column until something moves it, and the board
-    // shows it there: whatever was closed in the last two days stands in Closed.
-    async Task SweepClosed(CancellationToken ct)
+    // shows it there: whatever was closed in the last two days stands in Closed. A story the board refuses
+    // to move costs neither the pass nor the other stories: it is tried again on the next.
+    internal async Task SweepClosed(CancellationToken ct)
     {
         foreach (var (n, stage) in await board.ClosedSince(DateTimeOffset.UtcNow.AddDays(-2), ct))
         {
             if (stage == Stages.Closed) continue;
-            await board.SetStage(n, Stages.Closed, ct);
+            try
+            {
+                await board.SetStage(n, Stages.Closed, ct);
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("#{Story}: closed but in {Stage}, and not moved to {Closed}: {Error}", n, stage, Stages.Closed, e.Message);
+                continue;
+            }
             log.LogInformation("#{Story}: closed but in {Stage} — moved to {Closed}", n, stage, Stages.Closed);
         }
     }
@@ -1142,7 +1167,7 @@ public sealed class HarnessLoop(
     {
         var worker = _workers.FirstOrDefault(w => w.Kind == item.Kind && (item.Kind != WorkKind.Release || string.Equals(w.Options.Product, item.ProductName, StringComparison.OrdinalIgnoreCase)))
             ?? throw new InvalidOperationException($"no worker runs {item.Kind}{(item.ProductName is { } p ? $" for {p}" : "")}");
-        return item with { Worker = worker.Name, Workflow = item.Workflow ?? worker.Options.ReleaseKey, Browserless = worker.Options.Integration };
+        return item with { Worker = worker.Name, Workflow = item.Workflow ?? worker.Options.ReleaseKey, Browserless = worker.Options.Browserless };
     }
 
     // Why a forced item may not start for the slots' browser check: a build round whose free slots all
@@ -1208,7 +1233,7 @@ public sealed class HarnessLoop(
         return $"{worker}#{story.ToString(CultureInfo.InvariantCulture)}";
     }
 
-    bool WalkedSinceCut(WorkItem item, DateTimeOffset? lastCut)
+    internal bool WalkedSinceCut(WorkItem item, DateTimeOffset? lastCut)
     {
         return item is { Kind: WorkKind.Qa, Story: { } n } && _walked.TryGetValue(n, out var at) && (lastCut is null || at > lastCut);
     }
@@ -1226,8 +1251,15 @@ public sealed class HarnessLoop(
     // A walk's clock goes when the board shows its story out of the walks: in another column, or wearing a hold
     // that is not a job's lock (a hand's, which it lifts to have the story walked). A pass's plan says nothing of it:
     // a story walked or locked, or a Test worker whose conditions do not hold, is in no plan while it still waits.
+    // A story held as walked that wore `unwalkable` is held only while it wears it: back among the walks without
+    // the label, it is walked again before the next cut. Any other walked story keeps waiting for the cut.
     internal void Unwalked(IEnumerable<Board.Issue> issues)
     {
+        foreach (var i in issues.Where(i => _walked.ContainsKey(i.Number)))
+        {
+            if (i.Has(Labels.Unwalkable)) _unwalkable.Add(i.Number);
+            else if (i.Stage is Stages.Released or Stages.Qa && _unwalkable.Remove(i.Number)) _walked.TryRemove(i.Number, out _);
+        }
         var waiting = issues.Where(i => i.Stage is Stages.Released or Stages.Qa && !HandHolds.Any(i.Has)).Select(i => i.Number).ToHashSet();
         foreach (var n in _walkAgain.Keys.Where(n => !waiting.Contains(n)).ToList()) _walkAgain.TryRemove(n, out _);
         foreach (var n in _notLive.Keys.Where(n => !waiting.Contains(n)).ToList()) _notLive.TryRemove(n, out _);
@@ -1507,14 +1539,14 @@ public sealed class HarnessLoop(
         return TimeSpan.FromMinutes(minutes * 2) + TimeSpan.FromHours(1);
     }
 
-    // The head main's gate has judged, or is judging on some harness. A red whose failures this harness
-    // neither found nor read off the red-main story (MainGateJob.RedAt) is judged again, once: a PR's gate
-    // tells main's red from its own by them.
+    // The head main's gate has judged, or is judging on some harness. A verdict, green or red, is the
+    // fleet's: whichever harness gave it, no other gates that head. What a red found is on the red-main
+    // story, read where a PR's gate tells main's red from its own (MainGateJob.RedAt).
     internal static string? MainGatedOf(IReadOnlyList<StatusMark> marks, DateTimeOffset now, TimeSpan pendingFor)
     {
         if (StatusMark.NewestOrPending(marks, Markers.GateContext) is not { } gated) return null;
         if (gated.Pending) return now - gated.At < pendingFor ? gated.Sha : null;
-        return gated.Ok || MainGateJob.Knows(gated.Sha) ? gated.Sha : null;
+        return gated.Sha;
     }
 
     // The longest any Main worker's gate may run, as another harness's pending mark must outlast it.
@@ -2081,6 +2113,7 @@ public sealed class HarnessLoop(
         var slot = suite.IndexOf("{product}", StringComparison.Ordinal);
         // Options that name no fleet key (no default repository, no board key) keep the planner's own words.
         var named = !string.IsNullOrWhiteSpace(o.Board.Key) || o.Repositories.Count(r => r.Label is null) == 1;
+        var rounds = o.Workers.Values.Where(w => string.Equals(w.Type, "Develop", StringComparison.OrdinalIgnoreCase) && w.Filter.Pr == "open").ToList();
         return new PlannerOptions(o.Gate)
         {
             Gated = o.Repositories.Where(r => r.Label is not null && r.Gated).Select(r => r.Name).ToHashSet(StringComparer.Ordinal),
@@ -2095,6 +2128,7 @@ public sealed class HarnessLoop(
                 .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             PinSuites = [.. Builds.PinSuites.Fleet(o).Select(s => s.Product)],
             PinSuitesLacked = [.. Builds.PinSuites.Skipped(o, null, command: false).Select(s => s.Product)],
+            RoundsElsewhere = rounds.Count > 0 && !rounds.Any(w => w.Enabled),
         };
     }
 
@@ -2260,7 +2294,7 @@ public sealed class HarnessLoop(
                 if (result.HeldUntil is { } held) _walkAgain[walked] = held;
                 else if (QaJob.WaitsForTheCut(result)) _walked[walked] = DateTimeOffset.UtcNow;
                 else if (result.Event == "NotLive") _notLive[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
-                else _walkAgain[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
+                else if (result.Event is not null) _walkAgain[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
             }
             if (result.QuotaUntil is { } until)
             {
@@ -2498,7 +2532,10 @@ public sealed class HarnessLoop(
     // A story this machine already spent its worker's DailyCap of agents on, in a day and since a hand
     // last lifted a hold: it takes `ruling` and says why, once — the label holds it until a hand
     // lifts it, and that lift, never one of the harness's own, starts the count again. A red's story waits for no hand, and a job sent
-    // by hand is the hand's own call.
+    // by hand is the hand's own call. The why goes on the story before the label: a `ruling` nobody explained
+    // holds it with no word of why. A refusal of either is logged with the story and backs it off: a refused
+    // comment leaves no label and the next try makes both; a refused label leaves the why, and the next try,
+    // reading it as the story's newest comment, only labels.
     internal async Task<bool> Capped(WorkItem item, int n, CancellationToken ct = default)
     {
         var o = options.Value;
@@ -2508,9 +2545,28 @@ public sealed class HarnessLoop(
         if (history.Seated(holder, StoryCounts.CapSince(null, now)) < cap) return false;
         var count = history.Seated(holder, StoryCounts.CapSince(await jobs.LastLift(n, ct), now));
         if (count < cap || o.Texts.IsRed((await board.Story(n, ct)).Title)) return false;
-        await board.AddLabels(n, Labels.Ruling);
         var said = HarnessTexts.Fill(o.Texts.DailyCap, ("count", count), ("kind", item.Kind.ToString().ToLowerInvariant()), ("machine", o.Machine));
-        await board.Comment(n, $"{said} {o.Texts.Signature}");
+        var why = $"{said} {o.Texts.Signature}";
+        try
+        {
+            var newest = (await board.Comments(n, ct)).MaxBy(c => c.At);
+            if (newest?.Body.Trim() != why.Trim()) await board.Comment(n, why);
+        }
+        catch (ProviderException e)
+        {
+            log.LogWarning("#{Story}: past its worker's daily cap, and the comment that says so was refused — no `ruling` yet: {Error}", n, e.Message);
+            _backoff[BackoffKey(item)] = DateTimeOffset.UtcNow + Backoff;
+            return true;
+        }
+        try
+        {
+            await board.AddLabels(n, Labels.Ruling);
+        }
+        catch (ProviderException e)
+        {
+            log.LogWarning("#{Story}: past its worker's daily cap and said so, but `ruling` was refused: {Error}", n, e.Message);
+            _backoff[BackoffKey(item)] = DateTimeOffset.UtcNow + Backoff;
+        }
         return true;
     }
 

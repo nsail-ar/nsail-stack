@@ -71,7 +71,7 @@ public sealed class StoryCounts(JobContext ctx, JobHistory history)
         var since = new[] { lift, before, notice }.Max();
         var said = thread.Where(c => (since is null || c.At > since) && ctx.Markers.Says(c, Markers.Voyage, login) && !ctx.Markers.Says(c, Markers.DeadStalled, login))
             .Select(c => (From: ctx.Markers.VoyageFromOf(c, login), c.At)).ToList();
-        return DevJob.Count(said, await ctx.Repo.PushTimes(n, ct), since);
+        return DevJob.Count(said, await ctx.PushTimes(n, ct), since);
     }
 
     static string Kind(WorkKind kind)

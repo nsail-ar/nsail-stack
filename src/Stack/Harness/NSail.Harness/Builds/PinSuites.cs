@@ -31,14 +31,16 @@ public static class PinSuites
     }
 
     // The fleet's suites a pin's gate on this machine would skip: every one when its gate is a worker's
-    // Command (which runs none), else each whose worker is off or whose cut left no record here. The
-    // records are the default repository's unless `repo` names one.
+    // Command (which runs none), else each whose worker is off, whose cut left no record here, or whose
+    // record here holds more reds than a whole run leaves out (DotNetBuilder.WholeLeavesOutMost): without
+    // them the suite is not run whole. The records are the default repository's unless `repo` names one.
     public static IReadOnlyList<FleetSuite> Skipped(HarnessOptions o, string? repo, bool command)
     {
         var fleet = Fleet(o);
         if (command || fleet.Count == 0) return fleet;
-        var recorded = SuiteRecords.Load(o.WorkRoot, repo ?? o.DefaultRepository.Name).Where(r => r.Suite is not null).Select(r => r.Worker).ToHashSet(StringComparer.Ordinal);
-        return fleet.Where(s => !o.Workers[s.Worker].Enabled || !recorded.Contains(s.Worker)).ToList();
+        var whole = SuiteRecords.Load(o.WorkRoot, repo ?? o.DefaultRepository.Name).Where(r => r.Suite is not null && r.Red.Count <= DotNetBuilder.WholeLeavesOutMost)
+            .Select(r => r.Worker).ToHashSet(StringComparer.Ordinal);
+        return fleet.Where(s => !o.Workers[s.Worker].Enabled || !whole.Contains(s.Worker)).ToList();
     }
 
     // Products as a note names their suites: «Optical's, Site's and Therapy's».

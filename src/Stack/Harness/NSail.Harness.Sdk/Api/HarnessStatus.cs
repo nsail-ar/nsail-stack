@@ -19,6 +19,9 @@ public sealed record HarnessStatus
     public const string PausedByOps = "ops";
     public const string PausedByMachine = "machine";
 
+    // By when a restart asked for restarts the host, whoever holds the pause: it drains until then.
+    public DateTimeOffset? RestartsBy { get; init; }
+
     // Until when no agent starts: the agent's account refused work (its quota wall). Builds go on.
     public DateTimeOffset? AgentsOffUntil { get; init; }
     public MachineReadings? Readings { get; init; }

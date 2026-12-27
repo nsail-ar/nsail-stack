@@ -72,6 +72,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         // of its own, filed after it.
         if (Step.Worker.Merge && n is { } red && await Unread(red, pr, log, ct) is { } said && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
+            if (await Selecting(prNumber, sha, ct) is { } running) return new JobOutcome($"unread — {running.Why}", Idle: true);
             if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"unread — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
             var landed = await Land(prNumber, sha, red, said.Merged, log, ct);
             if (!landed.Failed && said.Obvious) await FileReview(red, prNumber, pr.Title, log, ct);
@@ -175,8 +176,9 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
                 return "quota — no verdict, story back in the queue";
             }
             // The agent's API ended the read, not the PR: said as such, and the loop ends the job on the
-            // provider, so the story is not stalled and is reviewed again after the backoff.
-            if (result.ApiFailure is { } failure)
+            // provider, so the story is not stalled and is reviewed again after the backoff. A seat whose process
+            // left no result is no such end here: nothing bounds a review sent again for it, so it is a read with no verdict.
+            if (result.ApiFailure is { Exit: null } failure)
             {
                 if (n is { } p) await board.Comment(p, $"{HarnessTexts.Fill(ctx.Texts.ReviewProviderEnded, ("pr", prNumber), ("machine", ctx.Options.Machine), ("why", failure.Said))} {ctx.Texts.Signature}");
                 throw new AgentApiException(failure, result.Result);

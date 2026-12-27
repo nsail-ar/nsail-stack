@@ -110,6 +110,18 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // An analysis that ended without a verdict, and a job that broke: counted the same way.
     public const string AnalysisDied = "<!-- harness:analysis-died -->";
 
+    // On the comment that says a job ended on the provider, with what ended it: a push that did not reach the
+    // remote, a seat whose process left no result, its agent's API. The story's next such ending reads it
+    // (JobContext.ProviderEnded).
+    public const string UndeliveredPush = "push";
+    public const string SilentSeat = "seat";
+    public const string FailedApi = "api";
+
+    public static string ProviderEnded(string kind)
+    {
+        return $"<!-- harness:provider-ended:{kind} -->";
+    }
+
     // On the comment that names the parts a story sent to other repositories: one story sends them once.
     public const string Elsewhere = "<!-- harness:elsewhere -->";
     // Beside it: the parts it filed, so a later `elsewhere` waits until each has landed.
@@ -476,6 +488,15 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
             run = Says(c, marker, login) ? run + 1 : 0;
         }
         return run;
+    }
+
+    // What the harness's newest comment on the story, its own lifts aside, says ended a job on the provider, with
+    // that comment: null when it says none, as after a seat's words, a voyage's end or any other word of the harness.
+    public (string Kind, Board.StoryComment Said)? ProviderEndedLast(IEnumerable<Board.StoryComment> comments, string login)
+    {
+        var last = comments.Where(c => Mine(c.Author, login) && !Says(c, LiftOnly, login)).OrderBy(c => c.At).LastOrDefault();
+        var found = last is null ? null : Regex.Matches(last.Body, @"^<!-- harness:provider-ended:([a-z]+) -->[ \t]*\r?$", RegexOptions.Multiline).LastOrDefault();
+        return found is null ? null : (found.Groups[1].Value, last!);
     }
 
     // A green names the main it merged: it is that main's green (GateLapsed).

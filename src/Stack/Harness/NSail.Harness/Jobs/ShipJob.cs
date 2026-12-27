@@ -50,7 +50,7 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
             }
         }
 
-        var products = ctx.Options.Releases.Select(r => r.Product?.ToLowerInvariant()).OfType<string>().ToHashSet();
+        var products = Products().Select(q => q.ToLowerInvariant()).ToHashSet();
         var moved = new List<int>();
         foreach (var story in (await ctx.Board.Stories(ct)).Where(s => s.Stage == Stages.Merged && !Waits(s.Labels, p, products)))
         {
@@ -113,14 +113,20 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         return ancestor.ExitCode == 0 || log.Contains($"cherry picked from commit {sha}", StringComparison.Ordinal);
     }
 
-    // The product whose red-suite story this title is, among this machine's releases; null for any
+    // The product whose red-suite story this title is, among every product with a release; null for any
     // other story. Another product's waits for its own cut; this one's work is its newest fix
     // (StoryLanding): the one story carries every red of its product while open, and an earlier fix
     // shipped with an earlier cut.
     string? RedProductOf(string title)
     {
-        return ctx.Options.Releases.Select(r => r.Product).OfType<string>()
-            .FirstOrDefault(q => title == HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", q)));
+        return Products().FirstOrDefault(q => title == HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", q)));
+    }
+
+    // Every product a Release worker names, enabled on this machine or not: a product another machine
+    // cuts is still that product's, and its stories wait for its own release.
+    IEnumerable<string> Products()
+    {
+        return ctx.Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)).Select(r => r.Product).OfType<string>();
     }
 
     // Whether a story waits for another product's release: it wears an area of a product with a

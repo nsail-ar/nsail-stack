@@ -121,6 +121,11 @@ sealed class MemoryBoard : IBoard
         var refused = NextRemoveLabelThrows;
         NextRemoveLabelThrows = null;
         if (refused is not null) throw refused;
+        if (RemovalsRefused > 0)
+        {
+            RemovalsRefused--;
+            throw new ProviderException("the board refused the removal", 502);
+        }
         if (Cards[story].Labels.Remove(label)) Record(story, label, on: false);
         return Task.CompletedTask;
     }
@@ -182,8 +187,17 @@ sealed class MemoryBoard : IBoard
     // The next label removal is refused, once.
     public Exception? NextRemoveLabelThrows { get; set; }
 
+    // How many of the next label removals the board refuses.
+    public int RemovalsRefused { get; set; }
+
+    // A provider's refusal thrown by the next Comment, once.
+    public Exception? NextCommentThrows { get; set; }
+
     public Task Comment(int story, string body)
     {
+        var refused = NextCommentThrows;
+        NextCommentThrows = null;
+        if (refused is not null) throw refused;
         Cards[story].Comments.Add(new StoryComment(Now(), body, Actor, Cards[story].Comments.Count + 1));
         return Task.CompletedTask;
     }
@@ -244,9 +258,20 @@ sealed class MemoryBoard : IBoard
             .Select(c => new OpenStory(c.Key, c.Value.Title, c.Value.Author, c.Value.Labels.ToHashSet())).ToList());
     }
 
+    // A provider's refusal thrown by every Attach; without one the board keeps no attachments.
+    public Exception? AttachThrows { get; init; }
+
+    public Task<Uri?> Attach(int story, string name, Stream content, string contentType, CancellationToken ct = default)
+    {
+        return AttachThrows is null ? Task.FromResult<Uri?>(null) : throw AttachThrows;
+    }
+
+    // What the closed sweep reads: the stories closed of late, each with the column it stands in.
+    public List<(int Number, string Stage)> ClosedLately { get; } = [];
+
     public Task<IReadOnlyList<(int Number, string Stage)>> ClosedSince(DateTimeOffset since, CancellationToken ct = default)
     {
-        return Task.FromResult<IReadOnlyList<(int, string)>>([]);
+        return Task.FromResult<IReadOnlyList<(int, string)>>([.. ClosedLately]);
     }
 
     public Task<int> Children(int story, CancellationToken ct = default)

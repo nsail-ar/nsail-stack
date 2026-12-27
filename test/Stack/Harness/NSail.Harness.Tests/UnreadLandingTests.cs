@@ -57,12 +57,19 @@ public sealed class UnreadLandingTests
 
     static (ReviewJob Job, Repo Repo, MemoryBoard Board) Arrange(params string[] said)
     {
+        return Arrange(gate: false, said);
+    }
+
+    // gate: the harness's own gate judges the PR, its verdict read off the PR's thread.
+    static (ReviewJob Job, Repo Repo, MemoryBoard Board) Arrange(bool gate, string[] said)
+    {
         var options = new HarnessOptions
         {
             Repositories = [new RepositoryOptions { Name = "acme/app" }],
             Seats = { ["vigia"] = new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = "review" } },
             Workers = { ["review"] = new WorkerOptions { Type = "Review", Seat = "vigia" } },
         };
+        if (gate) options.Workers["verify-pr"] = new WorkerOptions { Type = "Verify" };
         var repo = new Repo();
         var board = new MemoryBoard();
         var card = board.Add(1, title: Red, stage: Stages.Review, labels: ["p1", "area:shop"]);
@@ -93,6 +100,26 @@ public sealed class UnreadLandingTests
         Assert.Contains("area:shop", review.Labels);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Merged with no read", StringComparison.Ordinal)
             && c.Body.Contains($"`{Test}`: {said}", StringComparison.Ordinal));
+    }
+
+    // The gate's early green owes its selected run: the landing waits for that run's word, as a read one does.
+    [Fact]
+    public async Task AnObviousFixWhoseSelectedRunIsStillOwedWaitsForItAndLandsOnItsGreen()
+    {
+        var (job, repo, board) = Arrange(gate: true, [$"Ready.\n\n{RedTriage.Marker(new Triage([new TriagedTest(Test, RedTriage.Obvious, Said: "asked for")]))}"]);
+        repo.Notes.Add(new PrNote(DateTimeOffset.UtcNow, $"green\n{Markers.Gate(true, Tip)}\n{Markers.SelectedOwed(Tip, DateTimeOffset.UtcNow.AddMinutes(30))}", "harness"));
+
+        var outcome = await job.Run(1, Path.GetTempFileName(), CancellationToken.None);
+
+        Assert.True(outcome.Idle);
+        Assert.Equal("unread — waits for its selected run", outcome.Summary);
+        Assert.Empty(repo.Merges);
+        Assert.Single(board.Cards);
+
+        repo.Notes.Add(new PrNote(DateTimeOffset.UtcNow, $"selected run green\n{Markers.Selected(true, Tip)}", "harness"));
+        await job.Run(1, Path.GetTempFileName(), CancellationToken.None);
+
+        Assert.Equal([7], repo.Merges);
     }
 
     // A named test gone by its name at the head, or a PR onto a release branch, is read whatever the sort.

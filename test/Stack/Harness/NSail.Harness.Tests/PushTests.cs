@@ -11,13 +11,14 @@ public class PushTests : IDisposable
 {
     const string Branch = "story/oz-1";
     readonly string _root = Path.Combine(Path.GetTempPath(), "harness-push-" + Guid.NewGuid().ToString("N"));
-    readonly GitHubRepository _repo = new(null!, new RepositoryOptions { Name = "acme/app" }, new StoryNames("oz", ["story"]), "t");
+    readonly GitHubRepository _repo;
 
     string Remote => Path.Combine(_root, "remote.git");
 
     public PushTests()
     {
         Directory.CreateDirectory(_root);
+        _repo = new(null!, new RepositoryOptions { Name = "acme/app" }, new StoryNames("oz", ["story"]), "t") { CloneUrl = Remote };
     }
 
     public void Dispose()
@@ -94,6 +95,51 @@ public class PushTests : IDisposable
         Assert.Contains($"push to {Branch} refused", refused.Message);
         Assert.Contains("rejected", refused.Message);
         Assert.Equal(theirs, await RemoteHead(Branch));
+    }
+
+    [Fact]
+    public async Task APushThatDoesNotReachTheRemoteIsTheProvidersFailureNotARefusal()
+    {
+        var (dir, _, start) = await Sailing();
+        await Commit(dir, "B");
+        Directory.Move(Remote, Remote + ".gone");
+
+        var failed = await Assert.ThrowsAsync<ProviderTransportException>(() => _repo.Push(dir, Branch, start));
+
+        Assert.Contains($"push to {Branch} did not reach the remote", failed.Message);
+    }
+
+    // The slot's config is a seat's to write: the name `origin` there may lead anywhere.
+    [Fact]
+    public async Task APushGoesToTheRepositorysAddressWhateverOriginNamesInTheSlot()
+    {
+        var (dir, _, start) = await Sailing();
+        var added = await Commit(dir, "B");
+        var elsewhere = Path.Combine(_root, "elsewhere.git");
+        await Shell.Git(_root, "clone", "-q", "--bare", Remote, elsewhere);
+        await Shell.Git(dir, "config", "remote.origin.url", elsewhere);
+
+        await _repo.Push(dir, Branch, start);
+
+        Assert.Equal(added, await RemoteHead(Branch));
+        Assert.Equal(start, await Shell.Git(elsewhere, "rev-parse", $"refs/heads/{Branch}"));
+    }
+
+    // A refusal is read from git's own words (`[rejected]`, `stale info`), which a machine's locale translates: the
+    // push's git runs under C whatever the harness's own is. The remote's hook is that git's child, and says what it got.
+    [FactOn("unix"), System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task ThePushsGitSpeaksItsOwnWordsWhateverTheMachinesLanguage()
+    {
+        var (dir, _, start) = await Sailing();
+        var added = await Commit(dir, "B");
+        var said = Path.Combine(_root, "locale");
+        Directory.CreateDirectory(Path.Combine(Remote, "hooks"));
+        Executable.Write(Path.Combine(Remote, "hooks", "pre-receive"), $"#!/bin/sh\necho \"${{LC_ALL-unset}}\" > '{said}'\n");
+
+        await _repo.Push(dir, Branch, start);
+
+        Assert.Equal(added, await RemoteHead(Branch));
+        Assert.Equal("C", File.ReadAllText(said).Trim());
     }
 
     [Fact]

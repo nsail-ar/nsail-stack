@@ -42,7 +42,8 @@ public interface IRepository
 
     // Pushes the checked-out work to this branch of the remote, as the harness (never as a seat),
     // replacing the head it started from (null: the branch is new) and refused if the remote moved
-    // past it: a rewritten branch goes up, work the voyage never saw is never overwritten.
+    // past it: a rewritten branch goes up, work the voyage never saw is never overwritten. A refusal is the
+    // remote's answer (InvalidOperationException); a push that did not reach it is the provider's failure (ProviderException).
     Task Push(string workDir, string branch, string? startedAt, CancellationToken ct = default);
 
     // Squash-merges the head the review read and deletes the head branch; the provider refuses when the

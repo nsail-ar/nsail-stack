@@ -34,7 +34,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
     public string Name => repo;
     public string DefaultBranch => options.DefaultBranch;
 
-    public string CloneUrl => $"https://github.com/{repo}.git";
+    public string CloneUrl { get; init; } = $"https://github.com/{options.Name}.git";
 
     // gh, with the token in the lane's GH_TOKEN.
     public string? CredentialHelper => "!gh auth git-credential";
@@ -212,7 +212,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         return all.OrderBy(b => b.At).ToList();
     }
 
-    static string LoginOf(JsonElement e)
+    // A deleted account's comment has no user: an empty login, which no list of trusted ones holds.
+    internal static string LoginOf(JsonElement e)
     {
         return e.TryGetProperty("user", out var u) && u.ValueKind == JsonValueKind.Object && u.TryGetProperty("login", out var l) ? l.GetString() ?? "" : "";
     }
@@ -250,14 +251,23 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
 
     // gh is the credential with the harness's own token; the empty helper first resets the list, so no
     // machine-wide helper (a window waiting for a click) is asked. The lease names its expected head
-    // outright: the remote-tracking refs live in a clone other slots fetch into.
+    // outright: the remote-tracking refs live in a clone other slots fetch into. The push names the
+    // remote by its address: `origin` resolves in a config a seat in any slot of the clone can write.
     public async Task Push(string workDir, string branch, string? startedAt, CancellationToken ct = default)
     {
-        var env = new Dictionary<string, string> { ["GH_TOKEN"] = token, ["GIT_TERMINAL_PROMPT"] = "0" };
+        // What the push reads from git's output is git's own words: under another locale a refusal is said in its language.
+        var env = new Dictionary<string, string> { ["GH_TOKEN"] = token, ["GIT_TERMINAL_PROMPT"] = "0", ["LC_ALL"] = "C" };
         var result = await Lanes.Shell.Run("git", ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push",
-            $"--force-with-lease=refs/heads/{branch}:{startedAt}", "origin", $"HEAD:refs/heads/{branch}"],
+            $"--force-with-lease=refs/heads/{branch}:{startedAt}", CloneUrl, $"HEAD:refs/heads/{branch}"],
             workDir, env, TimeSpan.FromMinutes(10), ct: ct);
-        if (result.ExitCode != 0) throw new InvalidOperationException($"push to {branch} refused: {result.Output.Trim()}");
+        if (result.ExitCode == 0) return;
+        var said = result.Output.Trim();
+        // A refusal is the remote's own word on the ref (a lease that did not hold, a protected branch, a hook). With none,
+        // the push did not get that far: a name that did not resolve, a connection lost, a 5xx, a credential not taken.
+        if (said.Contains("[rejected]", StringComparison.Ordinal) || said.Contains("[remote rejected]", StringComparison.Ordinal)) throw new InvalidOperationException($"push to {branch} refused: {said}");
+        throw result.TimedOut
+            ? new ProviderTimeoutException($"push to {branch} timed out", new TimeoutException(said))
+            : new ProviderTransportException($"push to {branch} did not reach the remote: {said}", new IOException(said));
     }
 
     public async Task Merge(int pr, string sha, CancellationToken ct = default)

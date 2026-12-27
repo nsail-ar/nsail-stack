@@ -31,6 +31,9 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
     // it never shrinks to fit a clock. A run starts only with this much past its planned time (RoomFor).
     internal const int SuiteHangMinutes = 10;
 
+    // How many tests red at its cut a suite of a pin's whole run may leave out and still be whole.
+    internal const int WholeLeavesOutMost = 20;
+
     public Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, CancellationToken ct = default)
     {
         return Affected(dir, baseSha, uncommitted: false, ct);
@@ -669,7 +672,9 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
     // A pin's gate (GateSuites.Whole): every browser suite whole, as its cut runs it and in its worker's
     // environment, the cut's last reds left out; each suite runs whatever the one before it said, and
     // the log ends naming each suite and its result. Red when any suite is. A record naming a project
-    // the tree no longer has is older than the tree: its suite is gone, not red.
+    // the tree no longer has is older than the tree: its suite is gone, not red. A suite whose cut left
+    // more reds than WholeLeavesOutMost is not run: without them it is no whole suite, and the run is short
+    // of it. No pin's gate starts over such a record (PinSuites.Skipped): this one is a cut's, written since.
     async Task<ShellResult> EverySuite(Run run, string dir, IReadOnlyList<string> built, IReadOnlyList<GateSuite> browser, EveryRun every)
     {
         if (browser.Count == 0) return run.Say("Browser suites: none has a cut's record on this machine to run as the cut does.");
@@ -686,6 +691,13 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
                 said.Add($"{suite}: not in the tree, its cut's record is older than it");
                 continue;
             }
+            if (record.Red.Count > WholeLeavesOutMost)
+            {
+                var at = record.Sha[..Math.Min(8, record.Sha.Length)];
+                said.Add($"{suite}: not run, {record.Red.Count} tests red at the cut's {at} would be left out");
+                every.Short.Add($"{name}: {record.Red.Count} tests red at the cut's {at} would be left out");
+                continue;
+            }
             if (!built.Contains(path, StringComparer.OrdinalIgnoreCase)
                 && await run.Dotnet(["build", suite, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } unbuilt)
             {
@@ -700,6 +712,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
             string[] narrowed = only.Length > 0 ? ["--filter", only] : [];
             var ran = await run.Test(SuiteTestArgs(suite, narrowed), suiteEnv);
             every.Ran.Add(name);
+            if (record.Red.Count > 0) every.LeftOut[name] = record.Red.Count;
             var failed = run.Since(from).Split('\n').Count(l => l.TrimStart().StartsWith("Failed ", StringComparison.Ordinal));
             if (ran.ExitCode == 0 || NoneMatched(ran, run.Since(from)))
             {

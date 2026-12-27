@@ -26,6 +26,17 @@ public class MarksTests
     }
 
     [Fact]
+    public void AnotherHarnessesRedGateMarkKeepsTheHeadFromASecondGate()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var hold = HarnessLoop.PendingGate(100);
+
+        Assert.Equal("c1", HarnessLoop.MainGatedOf([new StatusMark("c1", Markers.GateContext, false, now.AddMinutes(-5))], now, hold));
+        Assert.Equal("c1", HarnessLoop.MainGatedOf([new StatusMark("c1", Markers.GateContext, false, now.AddDays(-3))], now, hold));
+        Assert.Equal("c1", HarnessLoop.MainGatedOf([new StatusMark("c1", Markers.GateContext, true, now.AddDays(-3))], now, hold));
+    }
+
+    [Fact]
     public void ThePendingHoldIsTheLongestMainWorkersCutPlusAnHour()
     {
         var longest = SampleWorkers.Workers.Where(w => w.Kind == WorkKind.Main).Max(w => w.Options.Minutes ?? w.Type.Minutes);

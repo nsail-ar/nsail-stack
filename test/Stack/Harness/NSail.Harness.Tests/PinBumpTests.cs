@@ -471,6 +471,57 @@ public partial class PinBumpTests
         Assert.Contains("pin PR #6552 (to 0.1.2411) waits for a machine that runs Optical's, Site's and Therapy's browser suites; this one lacks Site's", plan.Notes);
     }
 
+    // The fleet's records on this machine, Site's cut having left that many tests red.
+    static HarnessOptions SiteLeftRed(int tests)
+    {
+        var o = FleetOptions();
+        SuiteRecords.Save(o.WorkRoot, "acme/app", new SuiteRecord
+        {
+            Worker = "release-site",
+            Suite = E2E.Replace("{Product}", "Site", StringComparison.Ordinal),
+            Sha = "cafe1234",
+            Red = [.. Enumerable.Range(1, tests).Select(i => $"NSail.Site.E2E.Tests.Old.Broken{i}")],
+        });
+        return o;
+    }
+
+    [Fact]
+    public void AnUngatedPinWaitsOnAMachineWhoseRecordOfASuiteHoldsMoreRedsThanAWholeRunLeavesOut()
+    {
+        var f = new Fixture().Bump(6552, "0.1.2411");
+        var over = SiteLeftRed(DotNetBuilder.WholeLeavesOutMost + 1);
+        var within = SiteLeftRed(DotNetBuilder.WholeLeavesOutMost);
+
+        var waits = SampleWorkers.Plan(f.Build(), HarnessLoop.PlannerOptionsOf(over));
+        var gates = SampleWorkers.Plan(f.Build(), HarnessLoop.PlannerOptionsOf(within));
+
+        Assert.Equal(["Site"], PinSuites.Skipped(over, "acme/app", command: false).Select(s => s.Product));
+        Assert.DoesNotContain(waits.Items, i => i.Pr == 6552);
+        Assert.Contains("pin PR #6552 (to 0.1.2411) waits for a machine that runs Optical's, Site's and Therapy's browser suites; this one lacks Site's", waits.Notes);
+        Assert.Empty(PinSuites.Skipped(within, "acme/app", command: false));
+        Assert.Contains(gates.Items, i => i.Pr == 6552 && i.Suites);
+    }
+
+    [Fact]
+    public async Task APinsGateOverARecordWithMoreRedsThanAWholeRunLeavesOutEndsIdleWithNoVerdictAndNamesItsSuite()
+    {
+        var over = SiteLeftRed(DotNetBuilder.WholeLeavesOutMost + 1);
+        var repo = new BumpRepo("0.1.1650");
+        try
+        {
+            var outcome = await Run(Gate(repo, new MemoryBoard(), o => { Fleet()(o); o.WorkRoot = over.WorkRoot; }));
+
+            Assert.True(outcome.Idle);
+            Assert.Equal($"pin to {Version} not gated — it would skip NSail.Site.E2E.Tests", outcome.Summary);
+            Assert.Empty(repo.Said);
+            Assert.Empty(repo.Merges);
+        }
+        finally
+        {
+            Directory.Delete(over.WorkRoot, recursive: true);
+        }
+    }
+
     [Fact]
     public void TheFleetsSuitesAreItsReleaseWorkersWithASuiteWhateverThisMachineEnables()
     {
