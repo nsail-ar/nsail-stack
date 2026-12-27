@@ -55,7 +55,7 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
         var text = new StringBuilder();
         foreach (var pr in await Prs(story, ct))
         {
-            await PrHead(text, pr, description: true, ct);
+            await PrHead(text, pr, await pr.Repo.Files(pr.Ref.Number, ct), description: true, ct);
             foreach (var note in pr.Thread) text.AppendLine(Note(note, trusted, reading)).AppendLine();
         }
         await Lay(Path.Combine(outDir, "prs.md"), text.Length == 0 ? "(no PR for this story)\n" : text.ToString(), ct);
@@ -84,7 +84,7 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
         var cutStory = new StringBuilder();
         foreach (var c in comments)
         {
-            var whole = $"--- {c.Author} {c.At:O}{(trusted.Contains(c.Author) ? "" : " (untrusted)")}";
+            var whole = LineHead(c.Author, c.At, trusted);
             if (cut is null || c.At >= cut || c == builders || (c == qa && qaBinds) || binds.Holds(c.Author, c.Body))
             {
                 thread.Add($"{whole}\n{Voice(c.Author, c.Body, trusted, reading)}");
@@ -101,15 +101,14 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
         var text = new StringBuilder();
         foreach (var pr in prs)
         {
-            var merged = pr.Merged;
-            await PrHead(text, pr, description: !merged, ct);
-            if (merged)
+            var files = await pr.Repo.Files(pr.Ref.Number, ct);
+            await PrHead(text, pr, files, description: !pr.Merged, ct);
+            if (pr.Merged)
             {
-                var whole = new StringBuilder();
-                await PrHead(whole, pr, description: true, ct);
-                foreach (var note in pr.Thread) whole.AppendLine(Note(note, trusted, reading)).AppendLine();
-                earlier.Append(whole);
-                if (pr.Thread.Count > 0 || pr.Read.Body.Trim().Length > 0) text.AppendLine(HarnessTexts.Fill(MergedNote, ("file", Earlier))).AppendLine();
+                if (pr.Thread.Count == 0 && pr.Read.Body.Trim().Length == 0) continue;
+                await PrHead(earlier, pr, files, description: true, ct);
+                foreach (var note in pr.Thread) earlier.AppendLine(Note(note, trusted, reading)).AppendLine();
+                text.AppendLine(HarnessTexts.Fill(MergedNote, ("file", Earlier))).AppendLine();
                 continue;
             }
             var mine = pr.Thread.LastOrDefault(n => binds.Builders(n.Author, n.Body));
@@ -121,7 +120,7 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
                     text.AppendLine(Note(note, trusted, reading)).AppendLine();
                     continue;
                 }
-                text.AppendLine($"{NoteHead(note, trusted)}\n{OneLine(note.Author, note.Body, trusted, reading)}").AppendLine();
+                text.AppendLine($"{LineHead(note.Author, note.At, trusted)}\n{OneLine(note.Author, note.Body, trusted, reading)}").AppendLine();
                 cutPr.AppendLine(Note(note, trusted, reading)).AppendLine();
             }
             if (cutPr.Length > 0)
@@ -155,7 +154,7 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
         return all;
     }
 
-    async Task PrHead(StringBuilder text, Pr pr, bool description, CancellationToken ct)
+    async Task PrHead(StringBuilder text, Pr pr, IReadOnlyList<string> files, bool description, CancellationToken ct)
     {
         text.AppendLine($"## {(pr.Ref.Repo == ctx.Repo.Name ? "" : pr.Ref.Repo.Split('/')[1] + " ")}PR #{pr.Ref.Number} — {(pr.Merged ? "merged" : "open")}{(pr.Ref.MergedAt is { } m ? $" {m:O}" : "")}");
         text.AppendLine($"Title: {pr.Ref.Title}");
@@ -168,8 +167,14 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
         }
         if (!pr.Merged && await Ci(pr.Repo, pr.Read, ct) is { } ci) text.AppendLine(ci);
         text.AppendLine("Files:");
-        foreach (var f in await pr.Repo.Files(pr.Ref.Number, ct)) text.AppendLine($"- {f}");
+        foreach (var f in files) text.AppendLine($"- {f}");
         text.AppendLine();
+    }
+
+    // A one-line entry's head always names its author: the signature that would tell it is cut with the body.
+    static string LineHead(string author, DateTimeOffset at, ISet<string> trusted)
+    {
+        return $"--- {author} {at:O}{(trusted.Contains(author) ? "" : " (untrusted)")}";
     }
 
     static string NoteHead(PrNote note, ISet<string> trusted)
@@ -186,11 +191,13 @@ public sealed class StoryDossier(JobContext ctx, JobHistory history)
     internal static string OneLine(string author, string body, ISet<string> trusted, IReadOnlyList<string>? reading = null)
     {
         var words = Regex.Replace(Markers.WithoutPacked(body), "<!--.*?-->", "", RegexOptions.Singleline)
-            .Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Any(char.IsLetterOrDigit)) ?? "";
+            .Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Any(char.IsLetterOrDigit)) ?? NoWords;
         if (words.Length > 200) words = words[..200] + " …";
         if (!trusted.Contains(author)) return Untrusted.Fence(words);
         return reading?.Any(s => body.Contains(s, StringComparison.Ordinal)) == true ? Untrusted.FenceSeat(words) : words;
     }
+
+    const string NoWords = "(no line with words; its whole text is in the file beside)";
 
     // What tells a builder's turn and what still binds it once it is past. A turn is one that left the
     // builder's signed words, laid by the harness: its mark says when it started; a turn said before the
