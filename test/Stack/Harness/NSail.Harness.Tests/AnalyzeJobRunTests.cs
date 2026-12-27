@@ -100,6 +100,35 @@ public class AnalyzeJobRunTests : IDisposable
         return board;
     }
 
+    // `stalled` put on again at an instant.
+    static void Stalled(MemoryBoard board, DateTimeOffset at)
+    {
+        board.Cards[1].Labels.Remove(Labels.Stalled);
+        board.Clock = at;
+        board.AddLabels(1, Labels.Stalled).Wait();
+        board.Clock = null;
+    }
+
+    // What the loop does on the board with how a job ended (HarnessLoop.Sail).
+    async Task End(MemoryBoard board, JobOutcome outcome)
+    {
+        foreach (var (evt, action) in JobEvents.Actions(WorkerTypes.All["Analyze"].Defaults, outcome))
+        {
+            await JobEvents.Apply(board, 1, evt, action, "— Timo", outcome.Report, _ctx!.Announced(Analysis), _ctx.Texts, CancellationToken.None);
+        }
+    }
+
+    static readonly WorkItem Analysis = new(WorkKind.Analyze, 1, null, "rest", "rest", Worker: "analyze");
+
+    // The same story analyzed again on the same board.
+    Task<(MemoryBoard Board, JobOutcome Outcome)> Again(MemoryBoard board, Analyst seat)
+    {
+        _board = board;
+        return Run(seat, board.Cards[1].Title);
+    }
+
+    MemoryBoard? _board;
+
     Task<(MemoryBoard Board, JobOutcome Outcome)> Run(Analyst seat, string title, params string[] labels)
     {
         return Run(seat, title, null, labels);
@@ -123,9 +152,12 @@ public class AnalyzeJobRunTests : IDisposable
     async Task<(MemoryBoard Board, JobOutcome Outcome)> Run(Analyst seat, string title, Action<MemoryBoard>? arrange, params string[] labels)
     {
         await SeedRemote();
-        var board = new MemoryBoard();
-        board.Add(1, title: title, stage: Stages.Analyze, labels: labels);
-        board.Add(2, stage: Stages.Closed, labels: [Labels.NoWalk, Labels.P1, "area:shop", "other"]);
+        var board = _board ?? new MemoryBoard();
+        if (_board is null)
+        {
+            board.Add(1, title: title, stage: Stages.Analyze, labels: labels);
+            board.Add(2, stage: Stages.Closed, labels: [Labels.NoWalk, Labels.P1, "area:shop", "other"]);
+        }
         arrange?.Invoke(board);
         var options = new HarnessOptions
         {
@@ -149,7 +181,7 @@ public class AnalyzeJobRunTests : IDisposable
         var ctx = new JobContext(board, new RepositorySet(repos), new Dictionary<string, Workspace> { [repo.Name] = workspace },
             seat, options, [], new DevJobRunTests.Lines(), new BuildLeases(1)) { Verbs = _verbs };
         _ctx = ctx;
-        var job = new AnalyzeJob(new WorkItem(WorkKind.Analyze, 1, null, "rest", "rest", Worker: "analyze"), ctx, new JobHistory(Path.Combine(_root, "history")));
+        var job = new AnalyzeJob(Analysis, ctx, new JobHistory(Path.Combine(_root, "history")));
         return (board, await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None));
     }
 
@@ -279,7 +311,7 @@ public class AnalyzeJobRunTests : IDisposable
 
         Assert.NotEqual("Ruling", outcome.Event);
         Assert.DoesNotContain(Labels.Ruling, board.Cards[1].Labels);
-        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("never `ruling`"));
+        Assert.Contains("never `ruling`", Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.AnalysisDied)).Body);
         Assert.Equal(Stages.Analyze, board.Cards[1].Stage);
     }
 
@@ -381,7 +413,9 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.NotEqual("Closed", outcome.Event);
         Assert.True(outcome.Failed);
         Assert.Null(board.Cards[1].ClosedAt);
-        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(new HarnessTexts().ClosedNotTelemetry, StringComparison.Ordinal));
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Contains(new HarnessTexts().ClosedNotTelemetry, said);
+        Assert.Contains(Markers.AnalysisDied, said);
         Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("Claim, Done, Readers.", StringComparison.Ordinal));
     }
 
@@ -737,7 +771,7 @@ public class AnalyzeJobRunTests : IDisposable
 
     static void HeldBefore(MemoryBoard board)
     {
-        board.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddMinutes(-10);
+        Stalled(board, DateTimeOffset.UtcNow.AddMinutes(-10));
         board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"Para una mano: algo.\n\n— Timo\n{Markers.HandHeld}", "harness"));
     }
 
@@ -763,8 +797,8 @@ public class AnalyzeJobRunTests : IDisposable
         var (_, outcome) = await Run(seat, "a story", b =>
         {
             HeldBefore(b);
-            b.Lifts[1] = DateTimeOffset.UtcNow.AddMinutes(-3);
-            b.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddMinutes(-1);
+            b.Lift(1, Labels.Stalled, DateTimeOffset.UtcNow.AddMinutes(-3), "ana").Wait();
+            Stalled(b, DateTimeOffset.UtcNow.AddMinutes(-1));
         }, Labels.Stalled);
 
         Assert.NotNull(seat.Ran);
@@ -774,8 +808,8 @@ public class AnalyzeJobRunTests : IDisposable
     // AC3: the stall read before this one, three hours ago, with nothing landed then; its Ready lifted `stalled`.
     static void StalledTwice(MemoryBoard board)
     {
-        board.Lifted[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddHours(-2).AddSeconds(5);
-        board.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddMinutes(-10);
+        board.Lift(1, Labels.Stalled, DateTimeOffset.UtcNow.AddHours(-2).AddSeconds(5), own: true).Wait();
+        Stalled(board, DateTimeOffset.UtcNow.AddMinutes(-10));
         board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddHours(-2), $"Claim.\n\n{Markers.StallRead(DateTimeOffset.UtcNow.AddHours(-3), [])}\n\n— Timo", "harness"));
     }
 
@@ -825,15 +859,11 @@ public class AnalyzeJobRunTests : IDisposable
     {
         var (first, ready) = await Run(new Analyst(null), "a story", b => b.Labeled[(1, Labels.Stalled)] = DateTimeOffset.UtcNow.AddHours(-3), Labels.Stalled);
         Assert.Equal("Ready", ready.Event);
-        await first.RemoveLabel(1, Labels.Stalled);
+        await End(first, ready);
+        first.Cards[1].Stage = Stages.Analyze;
         await first.AddLabels(1, Labels.Stalled);
 
-        var (board, outcome) = await Run(new Analyst(null), "a story", b =>
-        {
-            b.Cards[1] = first.Cards[1];
-            b.Lifted[(1, Labels.Stalled)] = first.Lifted[(1, Labels.Stalled)];
-            b.Labeled[(1, Labels.Stalled)] = first.Labeled[(1, Labels.Stalled)];
-        }, Labels.Stalled);
+        var (board, outcome) = await Again(first, new Analyst(null));
 
         Assert.Equal("Held", outcome.Event);
         Assert.Contains("Nothing moved since the stall before this one", board.Cards[1].Comments[^1].Body);
@@ -850,10 +880,131 @@ public class AnalyzeJobRunTests : IDisposable
             StalledTwice(b);
             var at = DateTimeOffset.UtcNow.AddHours(-1);
             if (held) b.Cards[1].Comments.Add(new StoryComment(at.AddMinutes(-5), $"Nothing moved.\n{Markers.HandHeld}", "harness"));
-            b.Lifted[(1, held ? Labels.Stalled : Labels.Ruling)] = at;
+            b.Cards[1].Labels.Remove(Labels.Stalled);
+            b.Lift(1, held ? Labels.Stalled : Labels.Ruling, at, "ana").Wait();
+            b.Cards[1].Labels.Add(Labels.Stalled);
         }, Labels.Stalled);
 
         Assert.Equal("Ready", outcome.Event);
+    }
+
+    // The six verdicts the harness refuses, each on a story it refuses it on.
+    (Analyst Seat, string Title, Action<MemoryBoard>? Arrange) Refused(string which)
+    {
+        return which switch
+        {
+            "ruling" => (new Analyst(null, "ruling"), "Regression red on main (Acme)", null),
+            "closed" => (new Analyst(null, "closed"), "a story", null),
+            "no fix" => (Done(), ShopRed, null),
+            "fix not there" => (Done(_ => "0123456789abcdef0123456789abcdef01234567"), ShopRed, null),
+            "triage" => (Reads("rehearsal\n", _ => { }, $"{ShopFailed} complex 0123456789"), ShopRed, Red),
+            _ => (Sender(), "a story", b =>
+            {
+                Known(b);
+                b.Add(90, stage: Stages.Review, labels: ["area:framework"]);
+                b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-1), $"Built first elsewhere: #90.\n{Markers.Elsewhere}\n{Markers.ElsewhereParts([90])}", "harness"));
+            }),
+        };
+    }
+
+    [Theory]
+    [InlineData("ruling", "never `ruling`")]
+    [InlineData("closed", "Only a `telemetry` story")]
+    [InlineData("no fix", "names the commits of the default branch")]
+    [InlineData("fix not there", "the default branch holds no such commit")]
+    [InlineData("triage", "cannot be acted on")]
+    [InlineData("elsewhere", "have not all landed (#90)")]
+    public async Task ASecondRefusedVerdictInARowStallsTheStoryEachSaidInOneComment(string which, string why)
+    {
+        var (seat, title, arrange) = Refused(which);
+        var (board, first) = await Run(seat, title, arrange);
+        var before = board.Cards[1].Comments.Count(c => !c.Body.Contains(Markers.AnalysisDied));
+
+        Assert.True(first.Failed);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+
+        var (_, second) = await Again(board, seat);
+
+        Assert.True(second.Failed);
+        Assert.Superset(new HashSet<string> { Labels.Stalled, Labels.Ruling }, board.Cards[1].Labels);
+        var said = board.Cards[1].Comments.Where(c => c.Body.Contains(Markers.AnalysisDied)).ToList();
+        Assert.Equal(2, said.Count);
+        Assert.All(said, c => Assert.Contains(why, c.Body));
+        Assert.Contains("sent again", said[0].Body);
+        Assert.DoesNotContain("sent again", said[1].Body, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(before, board.Cards[1].Comments.Count - 2);
+    }
+
+    [Fact]
+    public async Task ARefusedVerdictAndThenNoVerdictAreTwoInARow()
+    {
+        var (board, _) = await Run(new Analyst(null, "closed"), "a story");
+
+        await Again(board, new Analyst(null, null));
+
+        Assert.Superset(new HashSet<string> { Labels.Stalled, Labels.Ruling }, board.Cards[1].Labels);
+        Assert.Equal(2, board.Cards[1].Comments.Count);
+    }
+
+    // The harness's own lift between two deaths is no fresh start; a hand's is.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADeathBeforeALiftCountsOnlyWhenTheLiftIsTheHarnesss(bool own)
+    {
+        var (board, _) = await Run(new Analyst(null, null), "a story", b =>
+        {
+            DiedOnce(b);
+            b.Lift(1, Labels.Unwalkable, DateTimeOffset.UtcNow.AddMinutes(-10), own ? "harness" : "ana", own).Wait();
+        });
+
+        Assert.Equal(own, board.Cards[1].Labels.Contains(Labels.Stalled));
+    }
+
+    // Each ending that lifts `stalled` says so on a comment it writes anyway, and the lift is no hand's.
+    [Theory]
+    [InlineData("ready", "a story", null)]
+    [InlineData("ruling", "a story", Labels.Ruling)]
+    [InlineData("unwalkable", "a story", Labels.Unwalkable)]
+    [InlineData("done", "a story", null)]
+    public async Task AnEndingThatLiftsTheStallAnnouncesItOnItsOwnComment(string verdict, string title, string? takes)
+    {
+        var (board, outcome) = await Run(new Analyst(null, verdict), title, Labels.Stalled);
+        var said = board.Cards[1].Comments.Count;
+        Assert.Contains(Markers.Lifting(Labels.Stalled), board.Cards[1].Comments[^1].Body);
+
+        await End(board, outcome);
+
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        if (takes is not null) Assert.Contains(takes, board.Cards[1].Labels);
+        Assert.Equal(said, board.Cards[1].Comments.Count);
+        Assert.Null(await _ctx!.LastLift(1));
+        Assert.NotNull(await board.LastLiftByAnyone(1));
+    }
+
+    [Fact]
+    public async Task AnElsewheresLiftOfTheStallIsNoHands()
+    {
+        var (board, outcome) = await Run(Sender(), "a story", Known, Labels.Stalled);
+        await End(board, outcome);
+
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Null(await _ctx!.LastLift(1));
+    }
+
+    // K4: a `stuck` stall the harness ended names no later stall of another kind.
+    [Fact]
+    public async Task AStallAfterOneTheHarnessEndedHasItsOwnCause()
+    {
+        await Run(new Analyst(null), "a story", b =>
+        {
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddHours(-3), $"Stuck.\n{Markers.Wake(HarnessLoop.StuckCause)}", "harness"));
+            b.Lift(1, Labels.Stalled, DateTimeOffset.UtcNow.AddHours(-2), own: true).Wait();
+            Stalled(b, DateTimeOffset.UtcNow.AddMinutes(-10));
+        }, Labels.Stalled);
+
+        var cause = Directory.GetFiles(_root, "cause.txt", SearchOption.AllDirectories).Single();
+        Assert.Equal(Verb.Stalled, await File.ReadAllTextAsync(cause));
     }
 
     // K2: the stall of a job that broke is the machine's: sent again, and no later stall is weighed against it.
@@ -1100,7 +1251,9 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.True(outcome.Failed);
         Assert.Null(outcome.Event);
         Assert.Null(FixOn(board));
-        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("names the commits of the default branch"));
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Contains("names the commits of the default branch", said);
+        Assert.Contains(Markers.AnalysisDied, said);
     }
 
     [Theory]

@@ -20,7 +20,12 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
     static readonly TimeSpan RefusedWait = TimeSpan.FromSeconds(1);
 
     internal Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = (span, ct) => Task.Delay(span, ct);
-    internal GitHubToken? Token => token;
+    internal GitHubToken? Token => _token;
+
+    // Reads the token again from the setting it came from; null when that holds none now.
+    internal Func<GitHubToken?>? Reread { get; init; }
+
+    volatile GitHubToken? _token = token;
 
     public static void Configure(HttpClient http, string token)
     {
@@ -189,7 +194,8 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
     // A rate-limited answer (403/429 with a wait) is waited out once and sent again: the limit is shared
     // with every job and lane on the token, so a second refusal is thrown. A 401 is sent again once, a
     // write too: GitHub answers "Bad credentials" now and then to the token every call before and after
-    // it is served with, and refuses an unauthenticated request before acting on it. A 5xx is sent again,
+    // it is served with, and refuses an unauthenticated request before acting on it. The resend carries the
+    // token read again from its setting, which a rotation may have changed. A 5xx is sent again,
     // a few times, only when the call reads (a GET, a GraphQL query), and so is a 2xx whose body
     // `malformed` refuses and a connection lost before the answer arrived whole. A read nothing answered
     // within the client's timeout, or whose connection did not open, is sent once more, at once: each costs
@@ -235,8 +241,23 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
                 wait = TimeSpan.FromSeconds(attempt);
             }
             if (wait is not { } span || span > MaxWait) return response;
+            var refused = response.StatusCode == HttpStatusCode.Unauthorized;
             response.Dispose();
             await Delay(span, ct);
+            if (refused && ReadAgain() is { } read) _token = read;
+        }
+    }
+
+    // A setting that cannot be read (a file being replaced) leaves the token as it was, for GitHub to refuse.
+    GitHubToken? ReadAgain()
+    {
+        try
+        {
+            return Reread?.Invoke();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            return null;
         }
     }
 
@@ -244,6 +265,7 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
     // answer's body is read here, buffered by SendAsync, so a connection cut mid-body fails here too.
     async Task<HttpResponseMessage> SendOnce(HttpRequestMessage request, CancellationToken ct)
     {
+        if (_token is { } current) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", current.Value);
         try
         {
             return await http.SendAsync(request, ct);
@@ -312,7 +334,7 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
     string Refused(HttpResponseMessage response, bool resent)
     {
         if (response.StatusCode != HttpStatusCode.Unauthorized) return "";
-        var source = token is null ? "" : $" ({token.Source})";
+        var source = _token is { } current ? $" ({current.Source})" : "";
         return $" — the harness's GitHub token{source} was refused{(resent ? " twice" : "")}";
     }
 

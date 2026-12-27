@@ -104,15 +104,31 @@ public sealed class DailyCapTests : IDisposable
         Assert.False(await _loop.Capped(Dev(), Story));
     }
 
-    [Fact]
-    public async Task AHandsLiftStartsTheCountAgain()
+    // A person on GitHub, a seat on the crew's own login, or the harness for either.
+    [Theory]
+    [InlineData("ana", Labels.Ruling)]
+    [InlineData("harness", Labels.Ruling)]
+    [InlineData("harness", Labels.Unwalkable)]
+    public async Task AHandsLiftStartsTheCountAgain(string by, string label)
     {
         Ran("dev-5", 3, TimeSpan.FromHours(3));
-        _board.Lifts[Story] = DateTimeOffset.UtcNow.AddHours(-1);
+        await _board.Lift(Story, label, DateTimeOffset.UtcNow.AddHours(-1), by);
 
         Assert.False(await _loop.Capped(Dev(), Story));
 
         Ran("dev-5", 3, TimeSpan.FromMinutes(30));
+
+        Assert.True(await _loop.Capped(Dev(), Story));
+    }
+
+    [Theory]
+    [InlineData(Labels.Stalled)]
+    [InlineData(Labels.Ruling)]
+    [InlineData(Labels.Unwalkable)]
+    public async Task AHarnesssOwnLiftLeavesTheCountAsItWas(string label)
+    {
+        Ran("dev-5", 3, TimeSpan.FromHours(3));
+        await _board.Lift(Story, label, DateTimeOffset.UtcNow.AddHours(-1), own: true);
 
         Assert.True(await _loop.Capped(Dev(), Story));
     }

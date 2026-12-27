@@ -14,22 +14,56 @@ public sealed class GitHubOptions
     public string? Token { get; set; }
     public string? TokenFile { get; set; }
 
+    const string InlineSource = "GitHub:Token";
+    const string FileSource = "GitHub:TokenFile";
+    const string EnvironmentSource = "GH_TOKEN";
+    const string LoginSource = "the gh login";
+
     public GitHubToken ResolveToken()
     {
-        if (!string.IsNullOrWhiteSpace(Token)) return new GitHubToken(Token.Trim(), "GitHub:Token");
-        if (!string.IsNullOrWhiteSpace(TokenFile) && File.Exists(TokenFile) && File.ReadAllText(TokenFile) is { } read && !string.IsNullOrWhiteSpace(read))
-        {
-            return new GitHubToken(read.Trim(), $"GitHub:TokenFile {TokenFile}");
-        }
-        if (Environment.GetEnvironmentVariable("GH_TOKEN") is { } environment && !string.IsNullOrWhiteSpace(environment))
-        {
-            return new GitHubToken(environment.Trim(), "GH_TOKEN");
-        }
-        using var gh = Process.Start(new ProcessStartInfo("gh", "auth token") { RedirectStandardOutput = true, UseShellExecute = false })
+        return Inline() ?? FromFile() ?? FromEnvironment() ?? FromLogin()
             ?? throw new InvalidOperationException("no GitHub token: set GitHub:Token, GitHub:TokenFile or GH_TOKEN, or log in with gh");
-        var output = gh.StandardOutput.ReadToEnd().Trim();
+    }
+
+    // The token the same setting holds now, never another setting's: that one may be somebody else's.
+    // Null when it holds none.
+    internal GitHubToken? ReadAgain(GitHubToken token)
+    {
+        return token.Source switch
+        {
+            InlineSource => Inline(),
+            EnvironmentSource => FromEnvironment(),
+            LoginSource => FromLogin(),
+            _ => FromFile(),
+        };
+    }
+
+    GitHubToken? Inline()
+    {
+        return Of(Token, InlineSource);
+    }
+
+    GitHubToken? FromFile()
+    {
+        return !string.IsNullOrWhiteSpace(TokenFile) && File.Exists(TokenFile) ? Of(File.ReadAllText(TokenFile), $"{FileSource} {TokenFile}") : null;
+    }
+
+    static GitHubToken? FromEnvironment()
+    {
+        return Of(Environment.GetEnvironmentVariable("GH_TOKEN"), EnvironmentSource);
+    }
+
+    static GitHubToken? FromLogin()
+    {
+        using var gh = Process.Start(new ProcessStartInfo("gh", "auth token") { RedirectStandardOutput = true, UseShellExecute = false });
+        if (gh is null) return null;
+        var output = gh.StandardOutput.ReadToEnd();
         gh.WaitForExit();
-        if (gh.ExitCode != 0 || output.Length == 0) throw new InvalidOperationException("no GitHub token: set GitHub:Token, GitHub:TokenFile or GH_TOKEN, or log in with gh");
-        return new GitHubToken(output, "the gh login");
+        return gh.ExitCode == 0 ? Of(output, LoginSource) : null;
+    }
+
+    static GitHubToken? Of(string? value, string source)
+    {
+        return string.IsNullOrWhiteSpace(value) ? null : new GitHubToken(value.Trim(), source);
     }
 }

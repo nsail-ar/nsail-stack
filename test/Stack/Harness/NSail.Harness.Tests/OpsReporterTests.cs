@@ -477,6 +477,9 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Contains("Option 2. — Ana (Ops)", card.Comments[^1].Body);
         Assert.DoesNotContain("ruling", card.Labels);
         Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 1).Answered);
+        // The harness's login took it off for a person: a hand's lift.
+        Assert.DoesNotContain(card.Comments, c => c.Body.Contains("harness:lifting"));
+        Assert.NotNull(await board.LastLift(4107, new Markers("reviewer"), "harness"));
     }
 
     [Fact]

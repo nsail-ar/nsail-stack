@@ -20,10 +20,13 @@ cut ships the head a rehearsal found green. What is slow runs on main; the gate 
 the fast tests. The gate still builds the integration projects a change touches, so a compile error stays the PR's; and where the
 product's Harness turns it on (`GateIntegration`, `GateMinutes`, `Parts`: the Harness README), a
 PR's gate also runs the integration projects of the kits and apps its change touches — an app's for a
-kit it composes — and the browser classes that open their screens — the map the cut leaves says
-which, and which run whatever the change opens — with what the cut found red left out, class by class
-under one budget of minutes for the whole PR, what did not fit named in the verdict, and beside
-the review rather than before it: the PR lands only once both are green. Main's gate never does: the cut and the rehearsals are its net. A Stack pin's PR is the one gate that
+kit it composes — and the browser classes that open their screens — the map the newest cut leaves
+for the whole fleet says which, whatever machine cut it, and which run whatever the change opens —
+with what the cut found red left out, class by class under one budget of minutes for the whole PR,
+what did not fit named in the verdict, and beside
+the review rather than before it: the PR lands only once both are green. What its machine cannot
+run (a database that does not answer there, a browser that does not launch) is left to the cut,
+named, and does not make it red. Main's gate never does: the cut and the rehearsals are its net. A Stack pin's PR is the one gate that
 runs every product's browser suite whole, as the cut would: it moves every project at once, so it
 lands only on a gate that ran them all to their end. It answers for what it breaks: a test that run finds
 red is tried once more on main without the pin, and one red there too is filed as main's and does not hold

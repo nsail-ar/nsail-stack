@@ -195,6 +195,24 @@ public class ReviewDecideTests : IDisposable
         Assert.Equal(Stages.Analyze, board.Cards[1].Stage);
     }
 
+    // A story the analysis sent back after its fourth read gets no rounds anew: its next findings stall it
+    // again. One a hand sent back does.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FindingsAfterAFourthReadStallAgainUnlessAHandLiftedTheHold(bool own)
+    {
+        var (job, repo, board) = Arrange();
+        board.Actor = "bot";
+        foreach (var sha in new[] { "a1", "b2", "c3", "d4" }) repo.Before.Add(new PrNote(DateTimeOffset.UtcNow.AddHours(-1), $"x\n\n<!-- harness:review:findings:{sha} -->", "bot"));
+        await board.Lift(1, Labels.Stalled, DateTimeOffset.UtcNow.AddMinutes(-30), own ? "bot" : "ana", own);
+
+        var ending = await Decide(job, "VERDICT: findings\n1. still a bug");
+
+        Assert.Equal(own, ending.Failed);
+        Assert.Equal(own, board.Cards[1].Labels.Contains(Labels.Stalled));
+    }
+
     // A builder's words answering findings at an unchanged head send it back for a read, and that read
     // counts: words-only rounds that keep drawing findings stall at the same cap.
     [Fact]

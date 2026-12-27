@@ -114,9 +114,9 @@ public sealed class MappedBoard(IBoard board, IReadOnlyDictionary<string, string
         return (await board.LabeledAt(story, labels.Select(LabelOut).ToList(), ct)).ToDictionary(p => LabelIn(p.Key), p => p.Value);
     }
 
-    public Task<DateTimeOffset?> LastLift(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
+    public async Task<IReadOnlyList<LabelEvent>> LabelEvents(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
     {
-        return board.LastLift(story, labels.Select(LabelOut).ToList(), ct);
+        return (await board.LabelEvents(story, labels.Select(LabelOut).ToList(), ct)).Select(e => e with { Label = LabelIn(e.Label) }).ToList();
     }
 
     public Task Comment(int story, string body)
