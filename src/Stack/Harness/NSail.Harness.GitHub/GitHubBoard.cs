@@ -111,8 +111,9 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         var stage = StageIn(n, project);
         var subs = n.GetProperty("subIssuesSummary");
         var allBlockers = n.GetProperty("blockedBy").GetProperty("nodes").EnumerateArray().ToList();
+        // A blocker the token cannot read comes back null: it counts, and nothing says it is open.
         var blockers = allBlockers
-            .Where(b => b.GetProperty("state").GetString() == "OPEN")
+            .Where(b => b.ValueKind == JsonValueKind.Object && b.GetProperty("state").GetString() == "OPEN")
             .Select(b => b.GetProperty("number").GetInt32()).ToList();
         var parent = n.GetProperty("parent");
         var hasParent = parent.ValueKind == JsonValueKind.Object;
@@ -362,7 +363,7 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
     {
         var all = await gh.GetAll($"repos/{repo}/issues/{story}/comments?per_page=100", ct: ct);
         return all.Select(c => new StoryComment(c.GetProperty("created_at").GetDateTimeOffset(), c.GetProperty("body").GetString() ?? "",
-            c.GetProperty("user").GetProperty("login").GetString() ?? "", c.TryGetProperty("id", out var id) ? id.GetInt64() : 0)).ToList();
+            GitHubRepository.LoginOf(c), c.TryGetProperty("id", out var id) ? id.GetInt64() : 0)).ToList();
     }
 
     public async Task<IReadOnlyDictionary<string, DateTimeOffset>> LabeledAt(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)

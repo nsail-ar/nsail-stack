@@ -212,7 +212,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         return all.OrderBy(b => b.At).ToList();
     }
 
-    static string LoginOf(JsonElement e)
+    // A deleted account's comment has no user: an empty login, which no list of trusted ones holds.
+    internal static string LoginOf(JsonElement e)
     {
         return e.TryGetProperty("user", out var u) && u.ValueKind == JsonValueKind.Object && u.TryGetProperty("login", out var l) ? l.GetString() ?? "" : "";
     }
