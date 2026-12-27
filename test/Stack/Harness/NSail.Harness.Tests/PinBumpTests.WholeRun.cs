@@ -20,26 +20,28 @@ public partial class PinBumpTests
     static readonly string[] Projects = ["NSail.Optical.E2E.Tests", "NSail.Site.E2E.Tests", "NSail.Therapy.E2E.Tests"];
 
     // The repository's build: the pin's gate ends as `gate` says, and a project's named tests on main as `onMain` does.
-    sealed class SaidBuilder(ShellResult gate, Action<EveryRun> every, Func<string, ShellResult> onMain) : IBuilder
+    sealed class SaidBuilder(ShellResult gate, Action<EveryRun> every, Func<string, ShellResult> onMain, Func<CancellationToken, Task>? during = null, Func<CancellationToken, Task>? rerun = null) : IBuilder
     {
         public int Gates { get; private set; }
 
         // Each run of failed tests: its project, its filter, and whether the pin was in the tree.
         public List<(string Project, string? Filter, bool Pinned, bool Leased)> Again { get; } = [];
 
-        public Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null, GateSuites? suites = null, Func<IReadOnlyList<SelectedPiece>, Task<bool>>? owed = null)
+        public async Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null, GateSuites? suites = null, Func<IReadOnlyList<SelectedPiece>, Task<bool>>? owed = null)
         {
             Gates++;
             Assert.True(suites!.Whole);
+            if (during is not null) await during(ct);
             every(suites.Every);
-            return Task.FromResult(gate);
+            return gate;
         }
 
-        public Task<ShellResult> Suite(string dir, string project, string? filter, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)
+        public async Task<ShellResult> Suite(string dir, string project, string? filter, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)
         {
             var name = Path.GetFileNameWithoutExtension(project);
             Again.Add((name, filter, File.Exists(Path.Combine(dir, "pin.txt")), env.ContainsKey("HARNESS_LEASE_HELD")));
-            return Task.FromResult(onMain(name));
+            if (rerun is not null) await rerun(ct);
+            return onMain(name);
         }
 
         public Task<IReadOnlyList<string>?> Affected(string dir, string? baseSha, CancellationToken ct = default)
@@ -97,8 +99,10 @@ public partial class PinBumpTests
         public required BumpRepo Repo { get; init; }
         public required string Main { get; init; }
         public MemoryBoard Board { get; } = new();
+        public BuildLeases Leases { get; } = new(1);
         public required SaidBuilder Builder { get; init; }
         public int Minutes { get; init; } = 45;
+        public TimeSpan Watch { get; set; } = TimeSpan.FromMilliseconds(20);
 
         public string Sha => Repo.Head;
 
@@ -146,8 +150,9 @@ public partial class PinBumpTests
             options.Repositories[0].Build = new BuildOptions { Solution = "S.slnx" };
             var repos = new RepositorySet([(Repo, options.Repositories[0]), (new BumpRepo(Version, name: "acme/stack"), options.Repositories[1])]);
             var workspace = new Workspace(Path.Combine(_root, "ws"), Repo.CloneUrl, null, 1, "Gru", "gru@example.com");
-            var ctx = new JobContext(Board, repos, new Dictionary<string, Workspace> { [Repo.Name] = workspace }, new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
+            var ctx = new JobContext(Board, repos, new Dictionary<string, Workspace> { [Repo.Name] = workspace }, new NoAgent(), options, [], new DevJobRunTests.Lines(), Leases)
             {
+                PinWatch = Watch,
                 Pressure = new FixedPressure(null),
                 Builder = Builder,
             };

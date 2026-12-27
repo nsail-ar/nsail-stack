@@ -141,6 +141,10 @@ the files it leaves.
     and a test of no browser suite (its name does not open with a suite project's) left to main's gate, so a
     red by its clock alone files nothing; with it closed unmerged (a newer pin superseded it), the log alone. A red over a whole
     green is dropped, as any second word at a head is.
+    A whole run asks its PR's state every `PinWatch` (a minute), and once more before its verdict. With
+    the PR closed unmerged it ends: its processes are killed, its suite build turn released, its outcome says
+    so and nothing is commented, set or filed. A merged PR's run goes on whole, and a read that fails changes
+    nothing.
     Its job lands a whole run's green with no read. A red that failed tests of its own waits open: the tests go, once per head,
     to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is
     being built; its builder's base is the newest open pin PR's head), which sorts each one — a test the
