@@ -225,9 +225,12 @@ public sealed class HarnessOptions
         return new StoryNames(Key, Repositories.Select(r => r.BranchPrefix).Distinct().ToList());
     }
 
-    // What Ops set TakeNew to, null when the value is the machine's: a hand's flip yields to a new one
+    // What Ops set TakeNew to, null when the value is the machine's: a hand's flip yields to a later one
     // (HarnessLoop.TakeNew).
     internal bool? TakeNewFromOps { get; set; }
+
+    // When Ops set it, or returned it to the machine's; null when Ops did not say.
+    internal DateTimeOffset? TakeNewSetAt { get; set; }
 
     // The same settings with everything Ops may change its own to write: the containers on the way to a
     // FromOps are copied, the rest is shared.

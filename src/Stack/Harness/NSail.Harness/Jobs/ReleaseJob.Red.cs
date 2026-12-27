@@ -132,10 +132,9 @@ public sealed partial class ReleaseJob
             if (r.Labels.Contains(Labels.Hand)) return new JobOutcome($"#{red} waits for a hand", Failed: true);
             if (r.Labels.Contains(Labels.Screened)) return new JobOutcome($"#{red} waits for a hand's `{Labels.AllowProtected}`", Failed: true);
             // The fix was said to be a pinned repository's, by the halving or the builder: the analysis answers first.
-            var asked = LastSaid(r, Markers.ElsewhereAsked);
-            var routed = r.Stage == Stages.Analyze && (PinCulprit(r) || asked is not null);
+            var routed = r.Stage == Stages.Analyze && (PinCulprit(r) || r.Comments.Any(c => c.At >= r.Lit && ctx.Markers.Says(c, Markers.ElsewhereAsked, r.Login)));
             // The builder's `stalled` only routes the story, unless the analysis held it for a hand since.
-            var routing = routed && !(LastSaid(r, Markers.HandHeld) >= (asked ?? r.Lit));
+            var routing = routed && r.Labels.Contains(Labels.Stalled) && !await ctx.Board.HeldForHand(red, ctx.Markers, r.Login, ct);
             if (new[] { Labels.Stalled, Labels.Ruling, Labels.Unwalkable, Labels.Blocked }.FirstOrDefault(l => r.Labels.Contains(l) && !(l == Labels.Stalled && routing)) is { } hold)
             {
                 return await Stopped(red, $"its step ended with `{hold}` on it", tried, ct);
@@ -260,12 +259,6 @@ public sealed partial class ReleaseJob
     bool PinCulprit(Red r)
     {
         return r.Comments.Any(c => c.At >= r.Lit && c.Body.Contains(Markers.PinCulpritPrefix, StringComparison.Ordinal) && ctx.Markers.Wrote(c, r.Login));
-    }
-
-    // When the harness last said this marker on the red since it went red.
-    DateTimeOffset? LastSaid(Red r, string marker)
-    {
-        return r.Comments.Where(c => c.At >= r.Lit && ctx.Markers.Says(c, marker, r.Login)).Select(c => (DateTimeOffset?)c.At).Max();
     }
 
     // The analysis's sort of the newest red, or none: an older one sorted another red.

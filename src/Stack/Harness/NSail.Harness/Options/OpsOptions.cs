@@ -16,7 +16,7 @@ public sealed class OpsOptions
     public int MaxBytes { get; set; } = 60 * 1024;
 
     // Whether the settings, pauses and resumes Ops sends are taken (OpsSettings). Read again from the
-    // machine's files at every report, so turning it off there needs no restart.
+    // machine's files at every report, so turning it off there needs no restart. A hand's settings stay.
     public bool TakeSettings { get; set; } = true;
 
     // Ops signers whose answers the seats read as the crew's: key id to the base64 SubjectPublicKeyInfo

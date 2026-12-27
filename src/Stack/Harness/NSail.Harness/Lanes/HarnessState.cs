@@ -37,6 +37,9 @@ public sealed class HarnessState
     // A hand's flip off the setting.
     public bool? TakeNew => _data.TakeNew;
 
+    // When a hand last set the switch; with no TakeNew beside it, to what the machine's file says.
+    public DateTimeOffset? TakeNewAt => _data.TakeNewAt;
+
     // The value of Ops' the switch last took.
     public bool? OpsTakeNew => _data.OpsTakeNew;
 
@@ -47,11 +50,11 @@ public sealed class HarnessState
     // By `worker#story`: when the worker's ending left the story where the worker takes it.
     public IReadOnlyDictionary<string, DateTimeOffset> Settled => _data.Settled;
 
-    public void Set(string? paused, DateTimeOffset? pausedSince, DateTimeOffset? quotaUntil, bool? takeNew, bool? opsTakeNew = null, string? opsAct = null, bool pausedByOps = false)
+    public void Set(string? paused, DateTimeOffset? pausedSince, DateTimeOffset? quotaUntil, bool? takeNew, bool? opsTakeNew = null, string? opsAct = null, bool pausedByOps = false, DateTimeOffset? takeNewAt = null)
     {
         lock (_gate)
         {
-            _data = new StateData { Paused = paused, PausedSince = pausedSince, QuotaUntil = quotaUntil, TakeNew = takeNew, OpsTakeNew = opsTakeNew, OpsAct = opsAct, PausedByOps = pausedByOps, Settled = _data.Settled };
+            _data = new StateData { Paused = paused, PausedSince = pausedSince, QuotaUntil = quotaUntil, TakeNew = takeNew, OpsTakeNew = opsTakeNew, OpsAct = opsAct, PausedByOps = pausedByOps, TakeNewAt = takeNewAt, Settled = _data.Settled };
             Write();
         }
     }
@@ -85,6 +88,7 @@ public sealed class HarnessState
         public DateTimeOffset? PausedSince { get; set; }
         public DateTimeOffset? QuotaUntil { get; set; }
         public bool? TakeNew { get; set; }
+        public DateTimeOffset? TakeNewAt { get; set; }
         public bool? OpsTakeNew { get; set; }
         public string? OpsAct { get; set; }
         public bool PausedByOps { get; set; }

@@ -400,13 +400,15 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   `SplashBlockTests` in its browser suite, the same class in each: it reads the four rows' boxes on
   a light and a dark ground, and fails when a row leaves the axis, a spacing differs from those constants, the bar
   stops spanning the block, the name's box leaves the block or the block's width follows the
-  name. **A browser that cannot run the runtime is told so on the splash**: `NsApp` starts
-  Blazor only when `nsapp.canBoot()` passes the two probes the runtime's own loader runs for the
+  name. **A browser that cannot run the runtime is told so on the splash**: `NsApp` adds
+  `blazor.web.js` to the document, and starts Blazor, only when `nsapp.canBoot()` passes the two probes the runtime's own loader runs for the
   features its startup asserts (WebAssembly SIMD, final exception handling); otherwise it calls
   `nsapp.refuseBoot()`, and the splash keeps its mark and name and shows `Common.BrowserUnsupported`
   in place of the bar and «Cargando» (`#ns-splash-refused`, drawn hidden, so the block keeps four
   rows): handed the runtime, it would die on the assert and be told only that the boot failed,
-  never why. The runtime runs those probes again as it starts, while it compiles
+  never why, or fail to parse `blazor.web.js` at all. `ns.js` still runs behind that notice, so a
+  selector its document-wide listeners ask for is never one an older engine rejects (`:has()`):
+  `matches` and `closest` throw on it, where a stylesheet drops the rule. The runtime runs those probes again as it starts, while it compiles
   `dotnet.native.wasm`, so a browser can pass the gate and still fail the assert: `ns.js` counts
   that assert as the boot failing, and the splash shows its failure line and «Recargar».
   The first-frame `<picture>`/`<img>` and the inlined `<svg>` are all `display:block`, so no baseline

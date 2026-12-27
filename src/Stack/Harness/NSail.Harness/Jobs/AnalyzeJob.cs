@@ -57,8 +57,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         var stage = await board.StageOf(n, ct);
         var why = stage != Stages.Analyze ? $"its stage is {stage}, not Analyze"
             : !open ? "it is closed"
-            : labels.Overlaps([Labels.Ruling, Labels.Blocked, Labels.Claimed, Labels.Review, Labels.Walking, Labels.Analyzing, Labels.Hand, Labels.Unwalkable]) ? "it carries a hold or a lock"
-            : labels.Contains(Labels.Stalled) && await HeldForHand(n, ct) ? $"it is held for a hand, until one lifts `{Labels.Stalled}`"
+            : labels.Overlaps([.. Labels.NotAnalyzed, .. Labels.Locks]) ? "it carries a hold or a lock"
+            : labels.Contains(Labels.Stalled) && await board.HeldForHand(n, ctx.Markers, await ctx.Repo.Login(ct), ct) ? $"it is held for a hand, until one lifts `{Labels.Stalled}`"
             : await board.Children(n, ct) > 0 ? "it has sub-issues: a spine is built through its children"
             : null;
         if (why is not null) return new JobOutcome($"not analyzed — {why}", Idle: true);
@@ -567,15 +567,6 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         if (!(await ctx.Board.Labels(n, ct)).Contains(Labels.Stalled)) await ctx.Board.AddLabels(n, Labels.Stalled);
         await ctx.Board.Comment(n, $"{said.TrimEnd()}\n{Markers.HandHeld}");
         return new Ending($"held for a hand until one lifts `{Labels.Stalled}`", "Held");
-    }
-
-    // A `stalled` is held when the hold was said since the label was last put on and since a hand last lifted a hold.
-    async Task<bool> HeldForHand(int n, CancellationToken ct)
-    {
-        var labeled = (await ctx.Board.LabeledAt(n, [Labels.Stalled], ct)).GetValueOrDefault(Labels.Stalled);
-        var since = await ctx.LastLift(n, ct);
-        var login = await ctx.Repo.Login(ct);
-        return (await ctx.Board.Comments(n, ct)).Any(c => c.At >= labeled && (since is null || c.At > since) && ctx.Markers.Says(c, Markers.HandHeld, login));
     }
 
     // A stall round's ready weighed against the stall read before it since a hand last acted: Still is that

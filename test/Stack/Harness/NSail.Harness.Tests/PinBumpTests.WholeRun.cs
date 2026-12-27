@@ -153,6 +153,7 @@ public partial class PinBumpTests
             var ctx = new JobContext(Board, repos, new Dictionary<string, Workspace> { [Repo.Name] = workspace }, new NoAgent(), options, [], new DevJobRunTests.Lines(), Leases)
             {
                 PinWatch = Watch,
+                Delay = Repo.Wait,
                 Pressure = new FixedPressure(null),
                 Builder = Builder,
             };

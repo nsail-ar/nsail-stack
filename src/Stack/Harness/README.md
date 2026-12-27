@@ -145,7 +145,10 @@ the files it leaves.
     the PR closed unmerged it ends: its processes are killed, its suite build turn released, its outcome says
     so and nothing is commented, set or filed. A merged PR's run goes on whole, and a read that fails changes
     nothing.
-    Its job lands a whole run's green with no read. A red that failed tests of its own waits open: the tests go, once per head,
+    Its job lands a whole run's green with no read. A merge GitHub refuses because main moved during the call
+    (405, "Base branch was modified") is sent again for the same head, three sends in all, seconds apart; refused each time,
+    the outcome says so and the green stands, so the next pass its `Lands` allows merges it with no suite run. Any
+    other refusal ends the job after one send. A red that failed tests of its own waits open: the tests go, once per head,
     to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is
     being built; its builder's base is the newest open pin PR's head), which sorts each one — a test the
     release made stale is fixed there, test files only, and the pin is gated again; a rule the release
@@ -269,7 +272,9 @@ the files it leaves.
     line the hand's act, with `harness:hand-held`; the story takes `stalled` where it stands (the `Held` event,
     which moves nothing by default) and neither `ruling` nor `hand`, and no analysis takes it — nor a voyage,
     which `stalled` holds — until a hand lifts `stalled`: a hold said before the label was last put on, or before
-    a hand last lifted a hold, holds nothing. Open to a release red; a `hand` with no comment counts as a death.
+    a hand last lifted a hold, holds nothing. The plan starts nothing for it and its notes say so, once; nor does it
+    plan an analysis of a story that wears `ruling`, `blocked`, `hand` or `unwalkable`, whatever the worker's
+    `Filter` leaves in. The job checks both again as it starts. Open to a release red; a `hand` with no comment counts as a death.
   - A stall round's `ready` carries the stall it read (`harness:stall-read:<epoch>:<landed blockers>`). A later
     stall whose `ready` finds nothing moved since that one — no commit on a branch of the story
     (`IRepository.PushTimes`), no blocker of it landed that had not — is not sent to Ready: the analyst's comment
@@ -489,7 +494,7 @@ the files it leaves.
     nothing answers within the client's timeout is sent once more, at once, as each send costs the whole
     timeout. A connection attempt that does not open within the handler's connect timeout (`GitHubClient.Handler`,
     well inside the client's) fails its call as such a timeout and is abandoned, so the resend opens a
-    connection of its own instead of queueing behind the stalled one (`GitHubConnectTests`). A write or a mutation is never sent again on any of those. Any other refusal throws at once, and an upload is sent once whatever it is answered. A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
+    connection of its own instead of queueing behind the stalled one (`GitHubConnectTests`). A write or a mutation is never sent again on any of those. Any other refusal throws at once (a merge refused because its base moved says so, `ProviderException.BaseMoved`, and a pin's job alone sends it again), and an upload is sent once whatever it is answered. A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
     at least `MinLimitBackoff` and up to `MaxLimitBackoff`, and a wake (a job's end, the API) does not end the
     hold; outside one, a wake runs the next pass at once. Every GitHub REST read is sent with the ETag of its last answer: one that has not
     moved comes back 304, which GitHub does not count against the token's rate limit, so a pass over an
@@ -886,7 +891,7 @@ the files it leaves.
   (`jobs.json`, each job for `JobHistory.Keep`: what a day's cap and a week's reading need), the logs under the work
   root (a job's and the harness's own, swept on the first line of each day, or once `LogDays` changes, when older than it),
   its count of them, the work the protected-paths screen refused (`ProtectedPaths`), and what a hand or
-  the provider set (`state.json`: the pause, take-new when a hand moved it, what each last took from Ops, an unexpired quota wall),
+  the provider set (`state.json`: the pause, take-new when a hand set it and when, what each last took from Ops, an unexpired quota wall),
   which a restart keeps. A state file that is zero-length or torn is
   moved aside as `<name>.bad-<time>` with a log line and the state starts empty; every write goes to a
   temp file moved over the original, and a write the disk refuses deletes its temp file and leaves the
@@ -1006,7 +1011,7 @@ app.Run();
 It listens on `127.0.0.1:6190`. Loopback is no boundary (a seat's process reaches it), so
 `Api/ControlGate.cs` guards it. A request whose `Host` is not loopback, the host of `PublicUrl` or one of
 `Harness:Control:Hosts` is refused (421; the port is not looked at). The routes that drive the harness (`restart`, `pause`, `resume`,
-`wake`, `take-new`, `runs`) and a job's transcript (`/jobs/{id}`, `/jobs/{id}/log`) need
+`wake`, `take-new`, `settings`, `runs`) and a job's transcript (`/jobs/{id}`, `/jobs/{id}/log`) need
 `Harness:Control:Token` or `TokenFile` (as `Authorization: Bearer` or `X-Harness-Token`; a browser signs in once at `/login`,
 which keeps it in a cookie, and refuses an address 429 for the rest of a minute once it has failed five times in it — on loopback every caller is one address, so that minute is everyone's; the token never travels in a URL, which the log would record); with none configured they answer 401. A message route
 needs it unless its message carries `[HarnessAccess]` (the Sdk marks the build-turn routes `Lease` and the
@@ -1038,12 +1043,12 @@ policies, tunnels, Workers scripts with their deployments and tails —, with th
 systemd credential `Harness:Cloudflare:Credential` names, `cloudflare-harness-read` by default, read under
 `CREDENTIALS_DIRECTORY`, else `TokenFile`: never a variable, so no lane or seat inherits it); `runs` (a story's
 PRs, open and merged, each head's CI and, red, what failed with its log's tail). Machine-local settings go in `appsettings.Local.json` beside the binary (ignored); it
-is read last, so it outranks the command line. The settings Ops holds here (`ops-settings.json`, below) go
+is read last, so it outranks the command line. The settings Ops and a hand hold here (`ops-settings.json`, `hand-settings.json`, below) go
 over it, for the options Ops may change.
 
 The API is the Sdk's messages, under `/api/harness/` — browsable at `/scalar`, described at
 `/openapi/v1.json`: the status and last pass, the jobs and build turns, pause/resume/wake,
-new stories on or off (`status` also says what runs: `Version`, the harness's build, and `HostVersion`, its host's), a job sent by hand (`POST runs {"kind":"Dev","story":N}`), one running job stopped by hand (`POST runs/{id}/stop {"by":"…","why":"…"}`, both optional: cancelled as the host's stop cancels it, result `stopped`, outcome `stopped by <by> at HH:mm UTC[: <why>]` with `by` `a hand` when empty, its story back as a break puts it with no `stalled` and no round counted but wearing `hand` and one comment saying who, when and why (`HarnessTexts.HandStopped`), its lock released, what it committed pushed; a job with no story touches no board; an id not running is a 404 and nothing else is touched), the build
+new stories on or off, one setting set by hand (`POST settings {"path":"Builds","value":2,"by":"…"}`, `by` optional: *The settings Ops may change*, below) (`status` also says what runs: `Version`, the harness's build, and `HostVersion`, its host's), a job sent by hand (`POST runs {"kind":"Dev","story":N}`), one running job stopped by hand (`POST runs/{id}/stop {"by":"…","why":"…"}`, both optional: cancelled as the host's stop cancels it, result `stopped`, outcome `stopped by <by> at HH:mm UTC[: <why>]` with `by` `a hand` when empty, its story back as a break puts it with no `stalled` and no round counted but wearing `hand` and one comment saying who, when and why (`HarnessTexts.HandStopped`), its lock released, what it committed pushed; a job with no story touches no board; an id not running is a 404 and nothing else is touched), the build
 turns the lanes' shim takes and gives back, and the crew's count (`stats?range=`). For a browser:
 `GET /` is the status page (`?range=24h|7d|30d`: the crew's jobs by role as plain SVG, their
 outcomes and times, the agent's quota and the rework, then what runs, ten rows of the plan and of
@@ -1115,14 +1120,25 @@ off those marks, so Ops keeps no list of its own.
 - *In force on the next pass*, with no restart. What runs goes on: a job keeps the worker it started with
   to its ending, a build turn held stays held, and the slots only grow. A worker turned on runs its `Setup`
   first, and one that fails holds that worker alone. The log says each change once, with both values.
-- *Taking new stories and pausing* go by the last act, wherever made. A `TakeNew` Ops had not sent before
-  goes over a hand's flip, and a flip after it holds until Ops sends another value. The reply's `act`
+- *A hand sets one too*: `POST settings` with its path, its JSON value (`null` clears one that may be unset)
+  and who asked. The same code judges it, beside the settings in force: the answer is the path and the value
+  in force, or a 422 with the reason and nothing changed. It is kept in `hand-settings.json` under the work
+  root and judged again at every start; one that cannot stand then is said in the log and waits. One set to
+  what the machine's file says leaves the file deciding.
+- *Between a hand and Ops the later act holds.* The reply's `settingsAt` says when each setting was set in
+  Ops, by its path; a path there and not in `settings` was returned to the machine's then. A setting with no
+  time goes over the hand's only when its value is not the one Ops was sending; one left out with no time, or
+  refused, leaves the hand's. The times are two clocks', the machine's for a hand and Ops' for Ops. The report
+  carries the hand's value as not Ops', and names Ops' older one in `refused`, as it does a setting Ops let go
+  that a hand's cannot stand without.
+- *Taking new stories and pausing* go by the last act, wherever made. `TakeNew` set by `POST settings` is the
+  switch `POST take-new` flips, by the same rule against Ops. The reply's `act`
   (`HarnessAct`: id, `pause` or `resume`, why) is applied once, by its id, over whatever the machine did
   before; `state.json` keeps the last one taken, so neither a restart nor the reply that repeats it applies
   it again. The status says who holds a pause (`pausedBy`: `ops` or `machine`).
 - *The machine's way out*: `Harness:Ops:TakeSettings` false in its own file, read again at every report.
-  Every setting returns to the machine's, no act is taken, the report says it `refuses` and names none;
-  `ops-settings.json` stays, and applies again once it is back on. With no `Ops:Url` the file is not read.
+  Every setting of Ops' returns to the machine's and a hand's stay, no act is taken, the report says it `refuses` and names none;
+  `ops-settings.json` stays, and applies again once it is back on. With no `Ops:Url` that file is not read, and a hand's settings apply.
 
 The last pass (`Pass`, in the status, and in the report to Ops with its plan cut as above) carries the board it planned from
 (`Pass.Board`, a `BoardView`, from the pass's own read, never a second one): the repository, when it

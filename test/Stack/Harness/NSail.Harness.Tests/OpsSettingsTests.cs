@@ -12,7 +12,7 @@ namespace NSail.Harness.Tests;
 // The settings Ops sends in the reply to a report: judged one by one, kept in a file of the Harness's
 // own, over the machine's until Ops lets one go or the machine refuses them.
 [Collection(nameof(JobLimitTests))]
-public sealed class OpsSettingsTests : IDisposable
+public sealed partial class OpsSettingsTests : IDisposable
 {
     readonly string _root = Directory.CreateTempSubdirectory("ops-settings").FullName;
 

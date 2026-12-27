@@ -19,7 +19,8 @@ public sealed class HarnessSettings
     // The rows that did not fit the report.
     public int Missing { get; init; }
 
-    // What Ops last sent, or this machine's kept file held, that was not applied.
+    // What Ops last sent, or this machine's kept file held, that was not applied: one a hand set later
+    // at the machine too.
     public IReadOnlyList<RefusedSetting> Refused { get; init; } = [];
 
     // The refusals that did not fit the report; the Harness's log says every one.
@@ -54,7 +55,8 @@ public sealed record SettingColumn(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Optional = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SettingColumn>? Fields = null);
 
-// The values in force by column, and which of the columns hold Ops' value rather than the machine's.
+// The values in force by column, and which of the columns hold Ops' value rather than the machine's
+// or a hand's.
 public sealed record SettingsRow(
     string Name,
     IReadOnlyList<JsonElement> Values,

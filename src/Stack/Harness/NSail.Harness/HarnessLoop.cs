@@ -160,8 +160,9 @@ public sealed class HarnessLoop(
     // The last value Ops set it to that this Harness took; under _gate.
     bool? _opsTakeNew = options.Value.Ops.TakeSettings ? options.Value.TakeNewFromOps : state.OpsTakeNew;
 
-    // A hand's flip off the setting, until the setting is Ops' and Ops sends a different value; under _gate.
-    bool? _handTakeNew = YieldsToOps(options.Value, state.OpsTakeNew) ? null : state.TakeNew;
+    // What a hand last set it to and when, until Ops sets it later; under _gate.
+    bool? _handTakeNew = YieldsToOps(options.Value, state.OpsTakeNew, state.TakeNewAt) ? null : state.TakeNew ?? (state.TakeNewAt is null ? null : options.Value.TakeNew);
+    DateTimeOffset? _handTakeNewAt = state.TakeNewAt;
 
     // Off, only what is already started moves: rounds, gates, reviews, QA, releases. A hand flips it
     // (POST /new); the settings say where it stands with no flip.
@@ -173,25 +174,43 @@ public sealed class HarnessLoop(
         }
         set
         {
-            lock (_gate)
-            {
-                _handTakeNew = value;
-                _handTakeNew = Flip();
-                Persist();
-            }
-            Wake();
+            SetTakeNew(value, DateTimeOffset.UtcNow);
         }
     }
 
-    // Under _gate. The hand's flip where it says something the setting does not: the same value is one still
-    // while Ops' other one is only refused for now.
-    bool? Flip()
+    // The switch, and whether a hand's act is what holds it.
+    public (bool Value, bool ByHand) TakeNewStands
     {
-        return _handTakeNew == options.Value.TakeNew && (_opsTakeNew is null || _opsTakeNew == _handTakeNew) ? null : _handTakeNew;
+        get
+        {
+            lock (_gate) return (_handTakeNew ?? options.Value.TakeNew, _handTakeNew is not null);
+        }
     }
 
-    static bool YieldsToOps(HarnessOptions o, bool? taken)
+    public void SetTakeNew(bool take, DateTimeOffset at, string by = "a hand")
     {
+        bool was;
+        lock (_gate)
+        {
+            was = _handTakeNew ?? options.Value.TakeNew;
+            (_handTakeNew, _handTakeNewAt) = (take, at);
+            Persist();
+        }
+        log.LogInformation("setting {Setting}: {Old} → {New} ({Owner})", nameof(HarnessOptions.TakeNew), was ? "true" : "false", take ? "true" : "false", by);
+        Wake();
+    }
+
+    // Under _gate. The hand's value as a restart keeps it: none where it is the machine's own with nothing
+    // of Ops' under it, so the file goes on deciding.
+    bool? Flip()
+    {
+        return _handTakeNew == options.Value.TakeNew && _opsTakeNew is null ? null : _handTakeNew;
+    }
+
+    // Whether Ops' last word is later than the hand's: by its time, or with none by a value not taken before.
+    static bool YieldsToOps(HarnessOptions o, bool? taken, DateTimeOffset? hand)
+    {
+        if (o.TakeNewSetAt is { } set && hand is { } at) return set > at;
         return o.TakeNewFromOps is { } sent && sent != taken;
     }
 
@@ -200,7 +219,7 @@ public sealed class HarnessLoop(
     void TakeOpsTakeNew(HarnessOptions o)
     {
         if (!o.Ops.TakeSettings) return;
-        if (YieldsToOps(o, _opsTakeNew)) _handTakeNew = null;
+        if (YieldsToOps(o, _opsTakeNew, _handTakeNewAt)) (_handTakeNew, _handTakeNewAt) = (null, null);
         _opsTakeNew = o.TakeNewFromOps;
     }
 
@@ -465,7 +484,7 @@ public sealed class HarnessLoop(
     void Persist()
     {
         var kept = !_restartPause && !_sharedPause;
-        state.Set(kept ? _paused : null, kept ? _pausedSince : null, _quotaUntil, Flip(), _opsTakeNew, _opsAct, kept && _paused is not null && _pausedByOps);
+        state.Set(kept ? _paused : null, kept ? _pausedSince : null, _quotaUntil, Flip(), _opsTakeNew, _opsAct, kept && _paused is not null && _pausedByOps, _handTakeNew is null ? null : _handTakeNewAt);
     }
 
     // A hand's pause, the shared step's and the quota wall lift; a pending restart stays and keeps draining.

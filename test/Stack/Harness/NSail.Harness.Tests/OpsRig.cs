@@ -60,6 +60,10 @@ sealed class OpsRig : HttpMessageHandler, IHttpClientFactory, IAsyncDisposable
     public BuildLeases Leases { get; }
     public Workspace Workspace { get; }
     public JobContext Jobs { get; }
+    public HarnessHandler Handler { get; }
+
+    // When a hand's next act is made.
+    public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
     public MemoryBoard Board { get; } = new();
     public JobHistory History { get; }
     public DevJobRunTests.Lines Log { get; } = new();
@@ -110,6 +114,7 @@ sealed class OpsRig : HttpMessageHandler, IHttpClientFactory, IAsyncDisposable
         Loop = new HarnessLoop(new SnapshotReader(Board, repos, locks, Options), Board, locks, Workspace, History, new JobStats(null), Jobs, Leases,
             new LoadSamples(Options.LoadWindow), Microsoft.Extensions.Options.Options.Create(Options), _host, _metrics, new WatchState(null), new HarnessState(Path.Combine(root, "state")), new Logger<HarnessLoop>(Log));
         Reporter = new OpsReporter(null!, Options, this, new OpsLedger(root, History), Board, Ops, Loop, new Logger<OpsReporter>(Log));
+        Handler = new HarnessHandler(Loop, Options, History, null!, Leases, null!, null!, repos, null!, Jobs, Ops) { Now = () => Now };
         Board.StageRead = async (n, ct) =>
         {
             if (Loop.Running.Any(r => r.Item.Story == n)) await Task.Delay(Timeout.Infinite, ct);
@@ -130,12 +135,25 @@ sealed class OpsRig : HttpMessageHandler, IHttpClientFactory, IAsyncDisposable
         return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
     }
 
-    // A report posted, and what Ops answers to it taken: these settings and this act where given.
-    public async Task<HarnessReport> Tick(string? settings = null, HarnessAct? act = null)
+    // One setting set by a hand through the API, at this moment where given.
+    public Task<SettingInForce> Hand(string path, string? value, string? by = null, DateTimeOffset? at = null)
+    {
+        Now = at ?? Now;
+        return Handler.Handle(new SetSetting { Path = path, Value = value is null ? null : JsonSerializer.Deserialize<JsonElement>(value), By = by });
+    }
+
+    // Why the API refuses it.
+    public async Task<string> Refused(string path, string? value)
+    {
+        return Assert.Single((await Assert.ThrowsAsync<NSail.Problems.BusinessException>(() => Hand(path, value))).Issues).Message;
+    }
+
+    // A report posted, and what Ops answers to it taken: these settings, when each was set, and this act where given.
+    public async Task<HarnessReport> Tick(string? settings = null, HarnessAct? act = null, params (string Path, DateTimeOffset Set)[] at)
     {
         if (settings is not null || act is not null)
         {
-            Reply = JsonSerializer.Serialize(new HarnessReply { Settings = settings is null ? null : Changes(settings), Act = act }, JsonSerializerOptions.Web);
+            Reply = JsonSerializer.Serialize(new HarnessReply { Settings = settings is null ? null : Changes(settings), SettingsAt = at.Length == 0 ? null : at.ToDictionary(a => a.Path, a => a.Set), Act = act }, JsonSerializerOptions.Web);
         }
         await Reporter.Tick(_ => Task.FromResult(new HarnessReport
         {

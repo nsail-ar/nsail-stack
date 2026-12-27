@@ -1513,8 +1513,10 @@
     // anyway -- a menu's icon face, a lookup's end adornment, a text field's camera and a table
     // pager's arrows (a disabled arrow takes no hit and no Tab, so it opens nothing) -- and any
     // boxed face with a label span, whose word is its own text when it declared none (a filter's
-    // submit, a submit's ChildContent with no Label): only a cut one has anything to add.
-    const WHISPER_SELECTOR = '[data-ns-whisper]:not([data-ns-whisper=""]), .mud-button-root:has(> .mud-button-label > .ns-button-label), .ns-menu > .mud-icon-button[aria-label]:not([aria-label=""]), .mud-autocomplete .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-camera-field .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-table .mud-table-pagination-actions .mud-icon-button[aria-label]:not([aria-label=""])';
+    // submit, a submit's ChildContent with no Label): only a cut one has anything to add. That
+    // last one is asked in script (whispers) and never as :has() in the list: an engine without
+    // :has() throws on the whole list, on every element the pointer enters.
+    const WHISPER_SELECTOR = '[data-ns-whisper]:not([data-ns-whisper=""]), .ns-menu > .mud-icon-button[aria-label]:not([aria-label=""]), .mud-autocomplete .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-camera-field .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-table .mud-table-pagination-actions .mud-icon-button[aria-label]:not([aria-label=""])';
 
     // THE TAP: a finger has no hover, so on touch a chip that declares data-ns-whisper-tap
     // (NsChip, and only it) opens its whisper on the tap itself, with no dwell, and the bubble's
@@ -1545,6 +1547,19 @@
 
     function buttonLabel(el) {
         return el.querySelector(":scope > .mud-button-label > .ns-button-label");
+    }
+
+    function whispers(el) {
+        return el.matches(WHISPER_SELECTOR) || (el.matches(".mud-button-root") && !!buttonLabel(el));
+    }
+
+    function whisperTrigger(target) {
+        for (let el = target; el; el = el.parentElement) {
+            if (whispers(el))
+                return el;
+        }
+
+        return null;
     }
 
     // THE DOUBLE CARTEL IS DERIVED, never gated: a bubble repeating a word the control already
@@ -1716,7 +1731,7 @@
 
         const el = target.closest(WHISPER_TAP_SELECTOR);
 
-        if (!el || !el.matches(WHISPER_SELECTOR))
+        if (!el || !whispers(el))
             return null;
 
         const text = whisperText(el);
@@ -1728,7 +1743,7 @@
         if (!target || typeof target.closest !== "function" || inWhisper(target))
             return;
 
-        const el = target.closest(WHISPER_SELECTOR);
+        const el = whisperTrigger(target);
 
         if (el === whisperTarget)
             return;
@@ -1763,7 +1778,11 @@
         if (e.pointerType !== "touch")
             armWhisper(e.target, false);
     }, true);
-    document.addEventListener("focusin", e => armWhisper(e.target, true));
+
+    // An engine that cannot say :focus-visible throws on being asked, and cannot tell a keyboard's
+    // focus from a press's: there the whisper is the pointer's alone.
+    if (CSS.supports("selector(:focus-visible)"))
+        document.addEventListener("focusin", e => armWhisper(e.target, true));
 
     // The pointer leaving the trigger, read in the capture phase for the same reason the enter
     // is: pointerleave does not bubble, and it fires on every ancestor the pointer left as well
@@ -2407,6 +2426,7 @@
 
     function fitTables() {
         shedFrame = false;
+        releaseHeld();
         var roots = Array.from(shedQueued);
         shedQueued.clear();
         roots.forEach(function (root) {
@@ -2451,42 +2471,92 @@
     // scroller itself: shedding a column re-wraps the rows and so resizes the scroller within its
     // own callback.
     //
-    // The gauge still moves when a shed re-wraps the rows past the height at which an ancestor
-    // draws or drops its scrollbar. fitColumns reads the scroller's width again before each batch,
-    // so a scrollbar drawn mid-fit is fitted in the same call and the frame paints a fitted table;
-    // and when the gauge ends at a width it did not report, the observer lets go of it until the
-    // next frame, since a box resized inside its own callback and still observed is answered with
-    // the browser's ResizeObserver loop error. Observed again, it reports the width just fitted,
-    // which fits nothing a second time: a column the dropped scrollbar's few pixels would free
-    // stays hidden until the next width or content change, so a scrollbar that comes and goes
-    // cannot swing the table.
+    // A box the callback resizes that is no deeper in the page than the gauge cannot be reported in
+    // the same frame, and the browser answers with its ResizeObserver loop error, whoever watches
+    // that box. A fit that re-wraps the rows changes the table's height, and with it an ancestor's
+    // scrollbar and the width of everything beside the table. So a fit that moves anything is HELD:
+    // until the next frame the table's outer box keeps the height it had (data-ns-held, ns-mud.css)
+    // and nothing outside it moves; let go before that frame's layout, the move is reported there
+    // as any other.
+    //
+    // Each table is first fitted unheld, one after another, to the width its own shed leaves, and
+    // that width is the one it is not fitted for again: a column the dropped scrollbar's few pixels
+    // would free stays hidden until the next width or content change, so a scrollbar that comes and
+    // goes cannot swing the table. Held, the scrollbar is back, and a row it no longer lets fit
+    // sheds once more for the frame about to paint.
+    var shedFitted = new WeakMap();
+    var shedHeld = [];
+
+    function gaugeWidth(gauge) {
+        return gauge.getBoundingClientRect().width;
+    }
+
+    // Exact to the fraction, which offsetHeight rounds away and a held box must keep to stay
+    // unmoved; under a transform (a dialog scaling in) the rect is not the laid out height.
+    function boxHeight(box) {
+        var height = box.getBoundingClientRect().height;
+        return Math.abs(height - box.offsetHeight) < 1 ? height : box.offsetHeight;
+    }
+
+    function releaseHeld() {
+        shedHeld.splice(0).forEach(function (fit) {
+            fit.box.removeAttribute("data-ns-held");
+            fit.box.style.removeProperty("--ns-held");
+            shedObserver.observe(fit.gauge);
+        });
+    }
+
+    function fitGauges(entries) {
+        var fits = [];
+        entries.forEach(function (entry) {
+            var gauge = entry.target;
+            var root = gauge.parentNode;
+            var width = gaugeWidth(gauge);
+            if (!root || width === shedFitted.get(gauge))
+                return;
+            var box = root.closest(".ns-table-loading-host") || root;
+            fits.push({ root: root, gauge: gauge, box: box, width: width, height: boxHeight(box) });
+        });
+        fits.forEach(function (fit) {
+            fitColumns(fit.root);
+            shedFitted.set(fit.gauge, gaugeWidth(fit.gauge));
+        });
+        var moved = fits.some(function (fit) {
+            return boxHeight(fit.box) !== fit.height || gaugeWidth(fit.gauge) !== fit.width;
+        });
+        if (!moved)
+            return;
+        fits.forEach(function (fit) {
+            shedObserver.unobserve(fit.gauge);
+            fit.box.style.setProperty("--ns-held", fit.height + "px");
+            fit.box.setAttribute("data-ns-held", "");
+            shedHeld.push(fit);
+        });
+        fits.forEach(function (fit) {
+            var scroller = fit.root.querySelector(".mud-table-container");
+            if (scroller && scroller.scrollWidth > scroller.clientWidth)
+                fitColumns(fit.root);
+        });
+        requestAnimationFrame(releaseHeld);
+    }
+
+    // One observer for every table: tables of one panel move the same scrollbar, so they are fitted
+    // in one call, each seeing what the one before it left.
+    var shedObserver = typeof ResizeObserver === "function" ? new ResizeObserver(fitGauges) : null;
+
     function watchTable(root) {
         if (shedWatched.has(root))
             return;
         if (!root.querySelector(".mud-table-container"))
             return;
         shedWatched.add(root);
-        if (typeof ResizeObserver === "function") {
+        if (shedObserver) {
             var gauge = document.createElement("div");
             gauge.className = "ns-table-gauge";
             gauge.setAttribute("aria-hidden", "true");
             gauge.style.cssText = "height:0;flex:none;margin:0;padding:0;border:0";
             root.appendChild(gauge);
-            var fitted = -1;
-            var observer = new ResizeObserver(function () {
-                var width = gauge.getBoundingClientRect().width;
-                if (width === fitted)
-                    return;
-                fitColumns(root);
-                fitted = gauge.getBoundingClientRect().width;
-                if (fitted !== width) {
-                    observer.disconnect();
-                    requestAnimationFrame(function () {
-                        observer.observe(gauge);
-                    });
-                }
-            });
-            observer.observe(gauge);
+            shedObserver.observe(gauge);
         }
         new MutationObserver(function (records) {
             if (records.some(shedMoves))

@@ -320,7 +320,10 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
         var text = await response.Content.ReadAsStringAsync(ct);
         if (!response.IsSuccessStatusCode)
         {
-            throw new GitHubException(response.StatusCode, $"{(int)response.StatusCode} {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.PathAndQuery}: {Truncate(text)}{Refused(response, resent)}", RateLimitRemaining(response), Limit(response, text));
+            throw new GitHubException(response.StatusCode, $"{(int)response.StatusCode} {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.PathAndQuery}: {Truncate(text)}{Refused(response, resent)}", RateLimitRemaining(response), Limit(response, text))
+            {
+                BaseMoved = response.StatusCode == HttpStatusCode.MethodNotAllowed && text.Contains("Base branch was modified", StringComparison.OrdinalIgnoreCase),
+            };
         }
         if (string.IsNullOrWhiteSpace(text))
         {
