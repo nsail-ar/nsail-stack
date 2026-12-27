@@ -9,9 +9,11 @@ namespace NSail.Harness.Agents;
 public sealed record AgentResult(int ExitCode, bool TimedOut, DateTimeOffset? QuotaUntil, bool QuotaRefused, string? Result, AgentApiFailure? ApiFailure = null);
 
 // The agent's API ended the run: a 5xx (its Status), or a call nothing answered (a time-out, a lost
-// connection, a name that did not resolve), which has none.
-public sealed record AgentApiFailure(int? Status)
+// connection, a name that did not resolve), which has none. Exit is set when the agent's own process ended
+// with no result at all (killed, crashed): nothing answered there either.
+public sealed record AgentApiFailure(int? Status, int? Exit = null)
 {
-    // What the API did, for the run's outcome and the story's thread: `answered 529`, `did not answer`.
-    public string Said => Status is { } s ? $"answered {s}" : "did not answer";
+    // What the API did, for the run's outcome and the story's thread: `answered 529`, `did not answer`,
+    // `gave no result: the agent's process ended first (exit 137)`.
+    public string Said => Exit is { } e ? $"gave no result: the agent's process ended first (exit {e})" : Status is { } s ? $"answered {s}" : "did not answer";
 }

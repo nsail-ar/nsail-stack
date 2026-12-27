@@ -533,12 +533,13 @@ the files it leaves.
     as a failed pass's record does, `ProviderStatus`, `RateLimitRemaining` and a failed 2xx's `GraphQlFailure`,
     `GraphQlErrorType` and `GraphQlMessage`, never the provider's text. A review or an analysis whose seat left no verdict, or a builder's round whose seat left
     no ending file, because its agent's API
-    failed it (a 5xx) or never answered it (the stream's result ended on `api_error` with no status) ends on the
-    provider too (`AgentApiException`, outcome `provider failed — the agent's API answered <status>` or
-    `did not answer`): it is the one provider end said on its story (`HarnessTexts.ReviewProviderEnded`,
+    failed it (a 5xx) or never answered it (the stream's result ended on `api_error` with no status, or the agent's
+    process ended by itself with no result line and a failing exit: killed or crashed) ends on the
+    provider too (`AgentApiException`, outcome `provider failed — the agent's API answered <status>`,
+    `did not answer` or `gave no result`): it is the one provider end said on its story (`HarnessTexts.ReviewProviderEnded`,
     `AnalysisProviderEnded`, `VoyageProviderEnded`), with no marker, so the review does not stall, the analysis is no death
     toward `stalled` and `ruling`, and the round is no dead voyage. What the round committed goes up first,
-    through the protected-path screen, as every round's does. A seat that dies on its own, its API answering, counts as before. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
+    through the protected-path screen, as every round's does. A seat that dies with its result written, its API answering, counts as before, and so does one the job's time-out killed. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
     (`harness.jobs{outcome=stopped}`), nothing is counted against its story, and the story goes back as a
     break's does. The host's stop and a lost lock say nothing on it; a hand's stop puts `hand` on the story before
     its lock is released and says who, when and why once (`HarnessTexts.HandStopped`), so no harness takes it
