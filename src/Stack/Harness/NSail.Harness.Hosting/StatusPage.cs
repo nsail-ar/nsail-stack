@@ -139,6 +139,7 @@ static partial class StatusPage
     {
         html.Append("<div class=badges>");
         if (loop.Paused is { } why) html.Append($"<span class=\"b warn\">paused{(loop.PausedBy == HarnessStatus.PausedByOps ? " from Ops" : "")}: {Esc(why)}</span>");
+        if (loop.RestartsBy is { } restart) html.Append($"<span class=\"b warn\">restart: draining until {HarnessLoop.WallClock(Local(restart), Local(now))}</span>");
         if (loop.Last is { Plan: { } lit }) foreach (var a in lit.Andon) html.Append($"<span class=\"b bad\">release andon: {Esc(a.Product)}</span>");
         if (loop.AgentsOffUntil is { } wall) html.Append($"<span class=\"b warn\">agents off: out of quota until {HarnessLoop.WallClock(Local(wall), Local(now))}; builds go on</span>");
         if (loop.Browsers.MachineFailure is { } everySlot) html.Append($"<span class=\"b bad\">{Esc(everySlot)}: no build round on this machine</span>");

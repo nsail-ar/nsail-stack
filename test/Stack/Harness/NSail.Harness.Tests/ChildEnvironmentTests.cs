@@ -337,7 +337,11 @@ public class ChildEnvironmentTests
 
             using var services = new ServiceCollection().AddGitHub(configuration).BuildServiceProvider();
 
-            Assert.Equal("GH_TOKEN", services.GetRequiredService<GitHubClient>().Token?.Source);
+            var client = services.GetRequiredService<GitHubClient>();
+            Assert.Equal("GH_TOKEN", client.Token?.Source);
+            // Its uploads have a client of their own, with the same sign-in and a file's time.
+            Assert.Equal(GitHubClient.UploadTimeout, client.Uploads!.Timeout);
+            Assert.Equal("Bearer harness-token", client.Uploads.DefaultRequestHeaders.Authorization?.ToString());
         }
         finally
         {

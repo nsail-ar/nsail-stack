@@ -11,6 +11,8 @@ namespace NSail.Harness.GitHub;
 
 public static class GitHubServices
 {
+    const string Uploads = $"{nameof(GitHubClient)}.{nameof(GitHubClient.Uploads)}";
+
     // GitHub as the provider named "GitHub": the board (Harness:Board), repositories and their story
     // locks (Harness:Repositories), and the lanes' credentials, with the token from the `GitHub` section; and the
     // organization's container packages a Packages worker prunes, with Harness:Packages' own token.
@@ -25,7 +27,17 @@ public static class GitHubServices
         services.AddSingleton(token);
         services.AddHttpClient(nameof(GitHubClient), http => GitHubClient.Configure(http, token.Value))
             .ConfigurePrimaryHttpMessageHandler(GitHubClient.Handler)
-            .AddTypedClient(http => new GitHubClient(http, token) { Reread = () => Options(configuration).ReadAgain(token) });
+            .AddTypedClient((http, sp) => new GitHubClient(http, token)
+            {
+                Reread = () => Options(configuration).ReadAgain(token),
+                Uploads = sp.GetRequiredService<IHttpClientFactory>().CreateClient(Uploads),
+            });
+        services.AddHttpClient(Uploads, http =>
+            {
+                GitHubClient.Configure(http, token.Value);
+                http.Timeout = GitHubClient.UploadTimeout;
+            })
+            .ConfigurePrimaryHttpMessageHandler(GitHubClient.Handler);
         services.AddTransient<GitHubProviders>();
         services.AddTransient<IBoardProvider>(sp => sp.GetRequiredService<GitHubProviders>());
         services.AddTransient<IRepositoryProvider>(sp => sp.GetRequiredService<GitHubProviders>());

@@ -496,7 +496,7 @@ the files it leaves.
     nothing answers within the client's timeout is sent once more, at once, as each send costs the whole
     timeout. A connection attempt that does not open within the handler's connect timeout (`GitHubClient.Handler`,
     well inside the client's) fails its call as such a timeout and is abandoned, so the resend opens a
-    connection of its own instead of queueing behind the stalled one (`GitHubConnectTests`). A write or a mutation is never sent again on any of those. Any other refusal throws at once (a merge refused because its base moved says so, `ProviderException.BaseMoved`, and a pin's job alone sends it again), and an upload is sent once whatever it is answered. A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
+    connection of its own instead of queueing behind the stalled one (`GitHubConnectTests`). A write or a mutation is never sent again on any of those. Any other refusal throws at once (a merge refused because its base moved says so, `ProviderException.BaseMoved`, and a pin's job alone sends it again). An upload is a write like any other, held whole in memory so the resend after a limit or a refused credential carries the same file, and it goes through a client of its own whose timeout is a file's, not a call's (`GitHubClient.UploadTimeout`). A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
     at least `MinLimitBackoff` and up to `MaxLimitBackoff`, and a wake (a job's end, the API) does not end the
     hold; outside one, a wake runs the next pass at once. Every GitHub REST read is sent with the ETag of its last answer: one that has not
     moved comes back 304, which GitHub does not count against the token's rate limit, so a pass over an
@@ -989,7 +989,7 @@ the files it leaves.
   stops ends as `stopped`, and pauses nothing. The pause is no hand's: every pass starts by running the step again and the first
   that succeeds lifts it, with nothing to clean; a hand's pause (`POST pause`) is never lifted that way,
   a restart forgets the pause, and one draining for a restart is not lifted. A restart's drain does not stop the line: it lasts as long as the jobs running when it was asked may (each has its own limit), and until then the harness still starts what is due to end before them (a gate, a review), never a job that would outlast them; `Within` (minutes, on the request) is a hand's bound, past which what still runs is cut as on any stop. A restart once asked stands: a resume
-  lifts a hand's pause, the shared step's and the quota wall, and the harness still stops when the last job ends. A job's own failure (any other exception) still says `harness:broke`
+  lifts a hand's pause, the shared step's and the quota wall, and the harness still stops when the last job ends. The status names by when it restarts (`restartsBy`: the drain's end, or the bound before it), whoever holds the pause meanwhile, and the status page shows it. A job's own failure (any other exception) still says `harness:broke`
   on its story and the second in a row stalls it.
 - **By hand under the work root** (`Harness:WorkRoot`): anything that touches the mirror or a slot runs as the harness's user,
   never as root: a push from a slot writes the mirror's remote-tracking
@@ -1048,8 +1048,8 @@ must then be loopback: a start that has an Analyze worker and a `PublicUrl` that
 answer that token alone, from a loopback address to a loopback `Host` — not the control token, not the lease token
 every lane holds, not a proxy's name — and write each call, and each refusal, in the job's log (`[read HH:mm:ss] …`).
 An answer of any size reaches the seat, and a call whose reply the shim cannot build is that call's error, with the reason.
-The tools: `status` (the harness status); `job_log` (a job of this machine by id, or a story's newest, 200 lines
-a page from the end, a line past 1,000 characters cut with a note of how many, with the story's job ids); `telemetry` (the host's `ITelemetry`, OpenObserve's
+The tools: `status` (the harness status); `job_log` (a job of this machine by id or by its log's file name, or a story's newest, 200 lines
+a page from the end, a line past 1,000 characters cut with a note of how many, with the story's job ids; a job it does not hold is answered with the newest ids of the same holder); `telemetry` (the host's `ITelemetry`, OpenObserve's
 `OpenObserve:Readable` streams whole and its `Production` streams only for their error lines' fingerprint, with
 no filter there; a filter is one condition, never a statement, and an unlisted stream is refused, its refusal naming both lists); `cloudflare`
 (`Reading/CloudflareReader.cs`: `GET` alone, on its fixed list — zones and DNS records, Access apps and
@@ -1076,7 +1076,8 @@ The report to Ops (`OpsReporter`, `Harness:Ops`: `Url`, `Token` or `TokenFile`, 
 and the ended jobs Ops has not accepted yet. Of the status's last pass the report keeps the board, `WouldTake` and `Plan.Andon`, and sends the plan with no items, chores, notes or stuck stories: they grow with the queue past Ops' ceiling and Ops reads none of them. The jobs (`EndedJob`: id, work, story, started, ended, outcome and
 result, the outcome cut to `OpsReporter.OutcomeChars`; never the log nor its path; a job is its
 machine, id and start). Which ones Ops accepted lives
-in `ops.json` beside `jobs.json`, moved only by a 2xx, so a refused post or a restart sends them again
+in `ops.json` beside `jobs.json`, moved only by a 2xx whose body reads as Ops' reply (empty, `null` or a JSON
+object), so a refused post, a page something in front of Ops answers 2xx with, or a restart sends them again
 and Ops keeps each once. Never accepted, every ended job the list holds is owed; one trimmed off the
 list no longer is. The jobs go oldest first, as many as keep the body under `MaxBytes` (its default in
 `OpsOptions`, under Ops' own ceiling, never below `OpsReporter.MinBytes`); the rest go with the next
@@ -1097,7 +1098,9 @@ by `signer`); an
 empty reply carries none and is still a success. An answer for another repository than this
 Harness's (`HarnessStatus.Repository`) is `failed` and posts nothing. For each other, the Harness
 re-reads the story: still on `ruling` and its newest comment still `commentId`, or the answer is
-`stale`; otherwise it posts the comment and lifts `ruling`. The comment reads as the crew's only
+`stale`; otherwise it posts the comment and lifts `ruling`. A lift the board refuses is tried again (`OpsReporter.LiftTries`);
+one that stays refused is `failed`, its reason saying the answer was posted and `ruling` was not lifted, and the same
+answer handed again, finding its own comment the story's newest, only lifts. The comment reads as the crew's only
 when `signature` is a valid base64 ECDSA P-256 signature (IEEE P1363 `r||s`, not DER) of the UTF-8
 `RulingAnswer.SignedText` by a `Harness:Ops:Signers` key (key id to base64 public key): it is then
 posted under "Answered in Ops by <by> (signed <signer>):". Any other answer is posted under
@@ -1153,6 +1156,11 @@ off those marks, so Ops keeps no list of its own.
 - *The machine's way out*: `Harness:Ops:TakeSettings` false in its own file, read again at every report.
   Every setting of Ops' returns to the machine's and a hand's stay, no act is taken, the report says it `refuses` and names none;
   `ops-settings.json` stays, and applies again once it is back on. With no `Ops:Url` that file is not read, and a hand's settings apply.
+- *Another Ops*: `ops-settings.json` and `state.json` name the Ops that set what they keep (`Ops:Url`, with no
+  trailing slash and its host in lower case). A start that reports to another drops the kept settings, lifts a pause
+  that Ops made and forgets its last act and its word on `TakeNew`, saying so once in the log with both addresses: the
+  new Ops holds none of it and would never let it go. A file that names no Ops is the configured one's, and names it
+  from that start; a hand's settings and a hand's pause stay.
 
 The last pass (`Pass`, in the status, and in the report to Ops with its plan cut as above) carries the board it planned from
 (`Pass.Board`, a `BoardView`, from the pass's own read, never a second one): the repository, when it

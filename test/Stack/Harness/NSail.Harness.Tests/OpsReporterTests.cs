@@ -38,13 +38,14 @@ public sealed class OpsReporterTests : IDisposable
         public List<string> Bodies { get; } = [];
         public List<string?> Tokens { get; } = [];
         public string? Reply { get; set; }
+        public string Type { get; set; } = "application/json";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
             Tokens.Add(request.Headers.Authorization?.Parameter);
             var answer = Answers.Count >= Bodies.Count ? Answers[Bodies.Count - 1] : HttpStatusCode.OK;
-            return new HttpResponseMessage(answer) { Content = new StringContent(Reply ?? "") };
+            return new HttpResponseMessage(answer) { Content = new StringContent(Reply ?? "", Encoding.UTF8, Type) };
         }
 
         public IReadOnlyList<EndedJob> Jobs(int post)
@@ -64,6 +65,7 @@ public sealed class OpsReporterTests : IDisposable
     sealed class Warnings : ILogger<OpsReporter>
     {
         public int Count { get; private set; }
+        public List<string> Texts { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull
         {
@@ -77,7 +79,9 @@ public sealed class OpsReporterTests : IDisposable
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (logLevel == LogLevel.Warning) Count++;
+            if (logLevel != LogLevel.Warning) return;
+            Count++;
+            Texts.Add(formatter(state, exception));
         }
     }
 
@@ -334,6 +338,29 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Equal(["job-0", "job-1"], ops.Jobs(0).Select(j => j.Id));
         Assert.Equal(["job-2"], ops.Jobs(1).Select(j => j.Id));
         Assert.Empty(ops.Jobs(2));
+    }
+
+    [Theory]
+    [InlineData("<html><body>Sign in</body></html>", "text/html")]
+    [InlineData("""["jobs"]""", "application/json")]
+    public async Task ASuccessWhoseBodyIsNotOpsReplySettlesNoJobAndCostsOneWarningWithItsStatusAndContentType(string page, string type)
+    {
+        var history = History();
+        Ran(history, 2);
+        var ops = new Ops { Reply = page, Type = type };
+        var warnings = new Warnings();
+        var reporter = Reporter(history, _root, ops, warnings);
+
+        await reporter.Tick(_ => Read(), default);
+        ops.Reply = null;
+        await reporter.Tick(_ => Read(), default);
+        await reporter.Tick(_ => Read(), default);
+
+        Assert.Equal(["job-0", "job-1"], ops.Jobs(1).Select(j => j.Id));
+        Assert.Empty(ops.Jobs(2));
+        var warned = Assert.Single(warnings.Texts);
+        Assert.Contains("200", warned, StringComparison.Ordinal);
+        Assert.Contains(type, warned, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -657,6 +684,68 @@ public sealed class OpsReporterTests : IDisposable
         var outcome = Assert.Single(Body(ops, 1).Answered!);
         Assert.Equal(AnswerOutcome.Failed, outcome.Result);
         Assert.NotEmpty(outcome.Reason!);
+    }
+
+    [Fact]
+    public async Task ALiftTheBoardRefusesIsTriedAgainAndTheAnswerComesBackPosted()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2.")) };
+        var (board, read) = Asked();
+        board.RemovalsRefused = OpsReporter.LiftTries - 1;
+        var reporter = Reporter(History(), _root, ops, board: board);
+        reporter.LiftWait = TimeSpan.Zero;
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.DoesNotContain("ruling", board.Cards[4107].Labels);
+        Assert.Equal(3, board.Cards[4107].Comments.Count);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 1).Answered);
+    }
+
+    [Fact]
+    public async Task AnAnswerPostedWhoseRulingStaysOnIsFailedSayingSoAndHandedAgainItOnlyLifts()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2.")) };
+        var (board, read) = Asked();
+        board.RemovalsRefused = OpsReporter.LiftTries;
+        var reporter = Reporter(History(), _root, ops, board: board);
+        reporter.LiftWait = TimeSpan.Zero;
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        var failed = Assert.Single(Body(ops, 1).Answered!);
+        Assert.Equal(AnswerOutcome.Failed, failed.Result);
+        Assert.Contains("the answer was posted, but `ruling` was not lifted", failed.Reason, StringComparison.Ordinal);
+        Assert.Contains("ruling", board.Cards[4107].Labels);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.DoesNotContain("ruling", board.Cards[4107].Labels);
+        Assert.Equal(3, board.Cards[4107].Comments.Count);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 3).Answered);
+    }
+
+    [Fact]
+    public async Task ANullAmongTheAnswersIsSkippedWithOneWarningAndTheRestOfTheReplyStands()
+    {
+        var root = Path.Combine(_root, "rig");
+        Directory.CreateDirectory(root);
+        await using var rig = new OpsRig(root);
+        rig.Board.Add(4107, "a story", stage: "Ready", labels: "ruling").Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "which one?", "harness", 12));
+        var answer = JsonSerializer.Serialize(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2."), JsonSerializerOptions.Web);
+        rig.Reply = $$"""{ "answers": [null, {{answer}}, null], "settings": { "Builds": 1 }, "act": { "id": "p1", "kind": "pause", "why": "a freeze" } }""";
+
+        await rig.Tick();
+        await rig.Tick();
+
+        Assert.DoesNotContain("ruling", rig.Board.Cards[4107].Labels);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], rig.Reports[^1].Answered);
+        Assert.Equal((1, "a freeze"), (rig.Options.Builds, rig.Loop.Paused));
+        Assert.Equal(2, rig.Logged("of the answers in the reply").Count);
+        Assert.Empty(rig.Logged("the report to"));
     }
 
     [Fact]

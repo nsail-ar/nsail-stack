@@ -28,6 +28,9 @@ public sealed class OpsSettings
 
     const string LaterHolds = "a later change at the machine holds";
 
+    // In ops-settings.json beside the settings: the Ops that set them. No setting's path reads so.
+    const string SetBy = "$ops";
+
     // The longest reason or value a report or the log carries of a setting.
     const int MaxSaid = 300;
 
@@ -76,12 +79,39 @@ public sealed class OpsSettings
         _path = Path.Combine(options.WorkRoot, FileName);
         _handsPath = Path.Combine(options.WorkRoot, HandsFileName);
         var sent = ReadHands();
-        var reports = !string.IsNullOrWhiteSpace(options.Ops.Url);
-        if (reports) _kept = StateFile.Read(_path, () => new Dictionary<string, JsonElement>(), log: log);
+        var ops = Address(options.Ops.Url);
+        var reports = ops is not null;
+        if (ops is not null) ReadKept(ops);
         foreach (var (path, value) in _kept) sent.TryAdd(path, value);
         _sent = sent;
         Apply(reports && options.Ops.TakeSettings ? JudgeKept() : Judge(None, [], []));
         if (reports && !options.Ops.TakeSettings && _kept.Count > 0) _log.LogInformation("Harness:Ops:TakeSettings is off: the {Settings} setting(s) kept from Ops are not applied", _kept.Count);
+    }
+
+    // An Ops' address as two spellings of one compare: no blank edge, no trailing slash, the host in
+    // lower case. Null for none.
+    internal static string? Address(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        var trimmed = url.Trim().TrimEnd('/');
+        return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ? $"{uri.Scheme}://{uri.Authority.ToLowerInvariant()}{uri.AbsolutePath.TrimEnd('/')}" : trimmed;
+    }
+
+    // Reads what the file keeps, for the Ops this Harness reports to. What another Ops set is dropped:
+    // this one holds nothing of it and would never let it go. A file that names no Ops is this one's,
+    // and names it from here on.
+    void ReadKept(string ops)
+    {
+        var file = StateFile.Read(_path, () => new Dictionary<string, JsonElement>(), log: _log);
+        var by = file.Remove(SetBy, out var named) && named.ValueKind == JsonValueKind.String ? Address(named.GetString()) : null;
+        if (by is null || by == ops)
+        {
+            _kept = file;
+            if (by is null && file.Count > 0) WriteKept();
+            return;
+        }
+        if (file.Count > 0) _log.LogWarning("{Path} keeps {Settings} setting(s) the Ops at {Was} set, and this Harness reports to {Now}: they are dropped", _path, file.Count, by, ops);
+        WriteKept();
     }
 
     // The settings in force, the same object to the end.
@@ -475,10 +505,15 @@ public sealed class OpsSettings
     {
         if (Same(_kept, _applied)) return;
         _kept = _applied;
+        WriteKept();
+    }
+
+    void WriteKept()
+    {
         try
         {
             Directory.CreateDirectory(_live.WorkRoot);
-            StateFile.Write(_path, _kept);
+            StateFile.Write(_path, _kept.Count > 0 && Address(_live.Ops.Url) is { } ops ? new Dictionary<string, JsonElement>(_kept) { [SetBy] = Element(ops) } : _kept);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

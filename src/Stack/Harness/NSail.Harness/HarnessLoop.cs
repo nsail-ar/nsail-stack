@@ -424,6 +424,19 @@ public sealed class HarnessLoop(
         StopIfDrained();
     }
 
+    // By when a restart asked for restarts the host, whatever else pauses it meanwhile: the drain's end,
+    // or a hand's bound before it. Null while none is asked.
+    public DateTimeOffset? RestartsBy
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return !_restarting ? null : _cutAt is { } cut && cut < _drainBy ? cut : _drainBy;
+            }
+        }
+    }
+
     // When the jobs running at a restart's asking may end at the latest: each one's start plus its limit.
     internal static DateTimeOffset DrainEnd(IEnumerable<(DateTimeOffset Started, TimeSpan Limit)> running, DateTimeOffset now)
     {

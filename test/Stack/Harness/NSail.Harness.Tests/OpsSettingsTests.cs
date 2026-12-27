@@ -95,6 +95,121 @@ public sealed partial class OpsSettingsTests : IDisposable
         Assert.Equal(3, rig.Options.Builds);
     }
 
+    const string Other = "https://ops.other.example";
+
+    [Fact]
+    public async Task WhatAnotherOpsSetIsDroppedAtTheStartWithOneLineThatNamesBoth()
+    {
+        await using (var rig = new OpsRig(_root))
+        {
+            await rig.Tick("""{ "Builds": 1, "Workers.verify-pr.Enabled": false }""");
+        }
+        Assert.Contains("\"$ops\":\"https://ops.example.com\"", File.ReadAllText(Kept));
+
+        await using (var moved = new OpsRig(_root, o => o.Ops.Url = Other + "/"))
+        {
+            Assert.Equal((3, true), (moved.Options.Builds, moved.Options.Workers["verify-pr"].Enabled));
+            var said = Assert.Single(moved.Logged("they are dropped"));
+            Assert.Contains("2 setting(s) the Ops at https://ops.example.com set", said, StringComparison.Ordinal);
+            Assert.Contains($"reports to {Other}:", said, StringComparison.Ordinal);
+            Assert.Equal("{}", File.ReadAllText(Kept));
+            await moved.Tick();
+            Assert.False(moved.Reported("Builds").FromOps);
+        }
+
+        // What the first Ops set does not come back with it.
+        await using var back = new OpsRig(_root);
+        Assert.Equal(3, back.Options.Builds);
+        Assert.Empty(back.Logged("they are dropped"));
+    }
+
+    [Theory]
+    [InlineData("HTTPS://OPS.Example.com/")]
+    [InlineData(" https://ops.example.com ")]
+    public async Task TheSameOpsSpelledAnotherWayKeepsWhatItSet(string url)
+    {
+        await using (var rig = new OpsRig(_root))
+        {
+            await rig.Tick("""{ "Builds": 1 }""");
+        }
+
+        await using var again = new OpsRig(_root, o => o.Ops.Url = url);
+
+        Assert.Equal(1, again.Options.Builds);
+        Assert.Empty(again.Logged("they are dropped"));
+    }
+
+    [Fact]
+    public async Task AFileThatNamesNoOpsIsTheOneConfiguredAndNamesItFromThatStart()
+    {
+        Keep("""{ "Builds": 1 }""");
+
+        await using (var rig = new OpsRig(_root))
+        {
+            Assert.Equal(1, rig.Options.Builds);
+            Assert.Empty(rig.Logged("they are dropped"));
+        }
+        Assert.Contains("\"$ops\":\"https://ops.example.com\"", File.ReadAllText(Kept));
+
+        await using var moved = new OpsRig(_root, o => o.Ops.Url = Other);
+        Assert.Equal(3, moved.Options.Builds);
+    }
+
+    [Fact]
+    public async Task APauseAnotherOpsMadeIsLiftedAtTheStartWithOneLineAndItsLastActForgotten()
+    {
+        await using (var rig = new OpsRig(_root))
+        {
+            await rig.Tick(act: new HarnessAct("a1", HarnessAct.Pause, "a freeze"));
+        }
+        await using (var again = new OpsRig(_root))
+        {
+            Assert.Equal(("a freeze", HarnessStatus.PausedByOps), (again.Loop.Paused, again.Loop.PausedBy));
+        }
+
+        await using var moved = new OpsRig(_root, o => o.Ops.Url = Other);
+
+        Assert.Null(moved.Loop.Paused);
+        var said = Assert.Single(moved.Logged("is lifted"));
+        Assert.Contains("the Ops at https://ops.example.com", said, StringComparison.Ordinal);
+        Assert.Contains($"reports to {Other}", said, StringComparison.Ordinal);
+        // An act of the new Ops under an id the old one used is its own.
+        await moved.Tick(act: new HarnessAct("a1", HarnessAct.Pause, "its own"));
+        Assert.Equal("its own", moved.Loop.Paused);
+    }
+
+    [Fact]
+    public async Task AHandsPauseStaysUnderAnotherOps()
+    {
+        await using (var rig = new OpsRig(_root))
+        {
+            await rig.Tick(act: new HarnessAct("a1", HarnessAct.Resume));
+            rig.Loop.Pause("a hand");
+        }
+
+        await using var moved = new OpsRig(_root, o => o.Ops.Url = Other);
+
+        Assert.Equal(("a hand", HarnessStatus.PausedByMachine), (moved.Loop.Paused, moved.Loop.PausedBy));
+        Assert.Empty(moved.Logged("is lifted"));
+    }
+
+    [Fact]
+    public async Task APauseOfOpsKeptWithNoAddressIsTheConfiguredOpsAndStays()
+    {
+        var state = Path.Combine(_root, "state");
+        Directory.CreateDirectory(state);
+        File.WriteAllText(Path.Combine(state, "state.json"), """{ "Paused": "a freeze", "PausedSince": "2026-12-01T00:00:00+00:00", "OpsAct": "a1", "PausedByOps": true, "Settled": {} }""");
+
+        await using (var rig = new OpsRig(_root))
+        {
+            Assert.Equal(("a freeze", HarnessStatus.PausedByOps), (rig.Loop.Paused, rig.Loop.PausedBy));
+            Assert.Empty(rig.Logged("is lifted"));
+        }
+
+        await using var moved = new OpsRig(_root, o => o.Ops.Url = Other);
+        Assert.Null(moved.Loop.Paused);
+    }
+
     [Fact]
     public async Task OneOfTheMachinesOwnIsRefusedAndTheOneBesideItApplies()
     {

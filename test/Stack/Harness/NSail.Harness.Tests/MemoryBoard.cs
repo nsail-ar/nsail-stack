@@ -121,6 +121,11 @@ sealed class MemoryBoard : IBoard
         var refused = NextRemoveLabelThrows;
         NextRemoveLabelThrows = null;
         if (refused is not null) throw refused;
+        if (RemovalsRefused > 0)
+        {
+            RemovalsRefused--;
+            throw new ProviderException("the board refused the removal", 502);
+        }
         if (Cards[story].Labels.Remove(label)) Record(story, label, on: false);
         return Task.CompletedTask;
     }
@@ -181,6 +186,9 @@ sealed class MemoryBoard : IBoard
 
     // The next label removal is refused, once.
     public Exception? NextRemoveLabelThrows { get; set; }
+
+    // How many of the next label removals the board refuses.
+    public int RemovalsRefused { get; set; }
 
     public Task Comment(int story, string body)
     {
