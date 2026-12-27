@@ -390,7 +390,8 @@ the files it leaves.
     board, one that never walked it or restarted since included: the newest doubt since a hand lifted
     a hold is read off the story's comments before a walk (its hold, or `QaJob.DoubtRecheck` from when
     it was said). A walk leaves one of three clocks: walked, wait for the next cut; in doubt, tried again
-    and when; not live, tried again and when. All three are read back from the machine's own job record
+    and when; not live, tried again and when. An ending that walked nothing (the story left the walks before its
+    walk started, the quota wall) leaves none, and the story is walked at its next turn. All three are read back from the machine's own job record
     when the harness starts (`QaJob.Remembered`), so a restart walks nothing twice, and they hold the walk
     alone, never the story's other work. The doubt's and the not-live's go once the board shows the story
     out of the walks: another column, or a hold that is no job's lock (a hand's, lifted to have it

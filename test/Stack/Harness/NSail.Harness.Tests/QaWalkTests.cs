@@ -250,6 +250,19 @@ public class QaWalkTests
         }
     }
 
+    // An ending that walked nothing — the story moved before its walk, no product to walk it on, the quota
+    // wall — keeps no story until the cut; a command that ran and wrote no verdict still does.
+    [Fact]
+    public void AnEndingThatWalkedNothingDoesNotWaitForTheCut()
+    {
+        Assert.False(QaJob.WaitsForTheCut(new JobOutcome("walk stopped at the quota wall", DateTimeOffset.UtcNow.AddHours(1))));
+        Assert.False(QaJob.WaitsForTheCut(new JobOutcome("in Ready now — not walked", Idle: true)));
+        Assert.False(QaJob.WaitsForTheCut(new JobOutcome("no product to walk it on (Harness:Products)", Idle: true)));
+
+        Assert.True(QaJob.WaitsForTheCut(new JobOutcome("walked")));
+        Assert.True(QaJob.WaitsForTheCut(new JobOutcome("walk ended with exit 3", Failed: true)));
+    }
+
     [Fact]
     public void ATenantsBuildIsTheCommitItsMetadataCarriesElseItsTag()
     {

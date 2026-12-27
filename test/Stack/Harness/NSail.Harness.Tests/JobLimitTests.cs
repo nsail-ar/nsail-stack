@@ -1188,6 +1188,25 @@ public sealed class JobLimitTests : IDisposable
         Assert.True(_loop.WalksLater(walk));
     }
 
+    // A walk the quota wall stopped, or one that found its story moved, walked nothing: the story is not held
+    // as walked until the next cut, and takes no recheck clock either. A verdict still holds it.
+    [Fact]
+    public async Task AWalkThatEndedWithoutWalkingIsNotHeldAsWalked()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+
+        await Sail(new Answers(walk, new JobOutcome("walk stopped at the quota wall", DateTimeOffset.UtcNow.AddMinutes(-1))));
+        await Sail(new Answers(walk, new JobOutcome("in Ready now — not walked", Idle: true)));
+
+        Assert.False(_loop.WalkedSinceCut(walk, null));
+        Assert.False(_loop.WalksLater(walk));
+
+        await Sail(new Answers(walk, new JobOutcome("walked: Unwalkable", Event: "Unwalkable", Report: "It needs an account.")));
+
+        Assert.True(_loop.WalkedSinceCut(walk, null));
+    }
+
     sealed class Answers(WorkItem item, JobOutcome outcome) : IJob
     {
         public WorkItem Item => item;

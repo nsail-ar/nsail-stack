@@ -332,10 +332,12 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         return (walked, again, notLive);
     }
 
-    // Whether a walk keeps its story until the next cut: every verdict but NotLive and Doubt does.
+    // Whether a walk keeps its story until the next cut: every verdict but NotLive and Doubt does, and a
+    // command that ran and wrote none. An ending that walked nothing (the story left the walks, the quota
+    // wall) keeps nothing.
     internal static bool WaitsForTheCut(JobOutcome outcome)
     {
-        return outcome.Event is not ("NotLive" or "Doubt");
+        return outcome.Event is null ? !outcome.Quiet : outcome.Event is not ("NotLive" or "Doubt");
     }
 
     // Whether a walk's verdict moves its story out of QA by itself (WorkerTypes, Test): any other ending moves nothing.

@@ -79,7 +79,8 @@ public sealed class HarnessLoop(
     volatile int _stalled;
 
     // When this machine last walked each story: a walk that left it where a walk takes it (a walk that
-    // could not be done) is not walked again before the next cut. A walk that could not be made is tried
+    // could not be done) is not walked again before the next cut. An ending that walked nothing sets no clock
+    // (QaJob.WaitsForTheCut). A walk that could not be made is tried
     // again after QaJob.DoubtRecheck instead, or at the hold its doubt names (JobOutcome.HeldUntil, which a
     // doubt on the board sets on every harness). A walk that started and ended NotLive waits that long too,
     // unless a pass reads the tenants on builds that hold it back (LiveBuilds): the plan holds it from then on,
@@ -1215,7 +1216,7 @@ public sealed class HarnessLoop(
         return $"{worker}#{story.ToString(CultureInfo.InvariantCulture)}";
     }
 
-    bool WalkedSinceCut(WorkItem item, DateTimeOffset? lastCut)
+    internal bool WalkedSinceCut(WorkItem item, DateTimeOffset? lastCut)
     {
         return item is { Kind: WorkKind.Qa, Story: { } n } && _walked.TryGetValue(n, out var at) && (lastCut is null || at > lastCut);
     }
@@ -2271,7 +2272,7 @@ public sealed class HarnessLoop(
                 if (result.HeldUntil is { } held) _walkAgain[walked] = held;
                 else if (QaJob.WaitsForTheCut(result)) _walked[walked] = DateTimeOffset.UtcNow;
                 else if (result.Event == "NotLive") _notLive[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
-                else _walkAgain[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
+                else if (result.Event is not null) _walkAgain[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
             }
             if (result.QuotaUntil is { } until)
             {
