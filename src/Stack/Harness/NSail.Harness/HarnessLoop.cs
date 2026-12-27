@@ -91,6 +91,8 @@ public sealed class HarnessLoop(
     readonly ConcurrentDictionary<int, DateTimeOffset> _walked = new(QaJob.Remembered(history.Jobs()).Walked);
     readonly ConcurrentDictionary<int, DateTimeOffset> _walkAgain = new(QaJob.Remembered(history.Jobs()).Again);
     readonly ConcurrentDictionary<int, DateTimeOffset> _notLive = new(QaJob.Remembered(history.Jobs()).NotLive);
+    // The walked stories a pass read wearing `unwalkable` (Unwalked); the pass alone touches it.
+    readonly HashSet<int> _unwalkable = [];
 
     internal LiveBuilds Tenants { get; init; } = new(jobs, history);
 
@@ -1243,8 +1245,15 @@ public sealed class HarnessLoop(
     // A walk's clock goes when the board shows its story out of the walks: in another column, or wearing a hold
     // that is not a job's lock (a hand's, which it lifts to have the story walked). A pass's plan says nothing of it:
     // a story walked or locked, or a Test worker whose conditions do not hold, is in no plan while it still waits.
+    // A story held as walked that wore `unwalkable` is held only while it wears it: back among the walks without
+    // the label, it is walked again before the next cut. Any other walked story keeps waiting for the cut.
     internal void Unwalked(IEnumerable<Board.Issue> issues)
     {
+        foreach (var i in issues.Where(i => _walked.ContainsKey(i.Number)))
+        {
+            if (i.Has(Labels.Unwalkable)) _unwalkable.Add(i.Number);
+            else if (i.Stage is Stages.Released or Stages.Qa && _unwalkable.Remove(i.Number)) _walked.TryRemove(i.Number, out _);
+        }
         var waiting = issues.Where(i => i.Stage is Stages.Released or Stages.Qa && !HandHolds.Any(i.Has)).Select(i => i.Number).ToHashSet();
         foreach (var n in _walkAgain.Keys.Where(n => !waiting.Contains(n)).ToList()) _walkAgain.TryRemove(n, out _);
         foreach (var n in _notLive.Keys.Where(n => !waiting.Contains(n)).ToList()) _notLive.TryRemove(n, out _);

@@ -396,7 +396,9 @@ the files it leaves.
     alone, never the story's other work. The doubt's and the not-live's go once the board shows the story
     out of the walks: another column, or a hold that is no job's lock (a hand's, lifted to have it
     walked). A story missing from a pass's plan lifts neither; the not-live's goes too once a pass holds
-    every walk planned of the story on a build its tenant said, as above.
+    every walk planned of the story on a build its tenant said, as above. The walked clock of a story that wore
+    `unwalkable` goes with the label: back among the walks without it, the story is walked again before the next
+    cut, by the machine that walked it too (one that was down when the label went waits for the cut).
     A story wearing `no-walk` (the analyst's word that nothing of it shows on a screen; a hand takes
     it off to have it walked) closes as `n/a` with no walker and no browser: its gate and tests are its proof.
     The walker writes `VERDICT: ok|n/a|bug|unwalkable|not-live|doubt` and its report: the verdict is

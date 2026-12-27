@@ -1207,6 +1207,30 @@ public sealed class JobLimitTests : IDisposable
         Assert.True(_loop.WalkedSinceCut(walk, null));
     }
 
+    // A story walked `unwalkable` is held as walked only while it wears the label: the hand that takes it off has
+    // it walked again by the machine that walked it, before the next cut. A walk that left no label (a dead
+    // walker) still waits for the cut, and so does the story while it wears the label.
+    [Fact]
+    public async Task AHandsLiftOfUnwalkableHasTheStoryWalkedAgainByTheMachineThatWalkedIt()
+    {
+        _board.Add(7, stage: Stages.Released);
+        _board.Add(8, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+        var dead = new WorkItem(WorkKind.Qa, 8, null, "rest", "rest");
+
+        await Sail(new Answers(walk, new JobOutcome("walked: Unwalkable", Event: "Unwalkable", Report: "It needs an account.")));
+        await Sail(new Answers(dead, new JobOutcome("walked: NoVerdict", Event: "NoVerdict", Failed: true, Report: "")));
+        _loop.Unwalked([Card(7, Stages.Released), Card(8, Stages.Released)]);
+        _loop.Unwalked([Card(7, Stages.Released, Labels.Unwalkable), Card(8, Stages.Released)]);
+
+        Assert.True(_loop.WalkedSinceCut(walk, null));
+
+        _loop.Unwalked([Card(7, Stages.Released), Card(8, Stages.Released)]);
+
+        Assert.False(_loop.WalkedSinceCut(walk, null));
+        Assert.True(_loop.WalkedSinceCut(dead, null));
+    }
+
     // One closed story the board refuses to move is said by its number and left for the next pass: the
     // sweep goes on to the others, and the pass it runs in does not fail.
     [Fact]
