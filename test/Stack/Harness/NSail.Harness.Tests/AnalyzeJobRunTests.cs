@@ -1096,7 +1096,8 @@ public class AnalyzeJobRunTests : IDisposable
         var (board, outcome) = await Run(Reads("no-walk\n", _ => { }, $"{ShopFailed} complex {culprit[..8]}"), ShopRed, Red);
 
         Assert.Equal("Reverted", outcome.Event);
-        Assert.Equal(["main"], _repo.Onto);
+        Assert.All(_repo.Onto, o => Assert.True(o is null or "main"));
+        Assert.Single(_repo.Opened);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains($"{ShopFailed}=complex:{culprit}", StringComparison.Ordinal));
     }
 

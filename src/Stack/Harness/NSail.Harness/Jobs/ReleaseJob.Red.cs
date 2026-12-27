@@ -269,6 +269,8 @@ public sealed partial class ReleaseJob
             await w.WriteLineAsync($"== #{red}: no {kind} worker is enabled here");
             return null;
         }
+        // The step's builds ask for no turn of their own (LaneEnv): this one is theirs.
+        await Turn(ct);
         var item = new WorkItem(kind, red, pr, ReleaseAndon.Tier, "a step of its release job", Sha: sha, PrRepo: pr is null ? null : Repo.Name, Worker: worker);
         var word = kind.ToString().ToLowerInvariant();
         var log = $"{Path.ChangeExtension(logPath, null)}-{++_steps}-{word}.log";
