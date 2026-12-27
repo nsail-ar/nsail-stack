@@ -261,7 +261,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:obvious-refused:{pr} -->";
     }
 
-    // On the comment that says the andon's two hours ran out (ReleaseJob.Capped): the harness acts on
+    // On the comment that says the andon's two hours ran out (ReleaseJob.PastCap): the harness acts on
     // them once.
     public const string Capped = "<!-- harness:capped -->";
 

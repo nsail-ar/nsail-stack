@@ -398,8 +398,8 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return null;
     }
 
-    // A green is of the base its gate merged: the default branch, or the release branch a red
-    // release's fix goes into. Before a merge, when that branch has since changed a project the head
+    // A green is of the base its gate merged: the default branch, or the pin's branch a red
+    // its tests left is fixed on. Before a merge, when that branch has since changed a project the head
     // changes or builds on (or the head one that change builds on), the green has lapsed: said on the
     // PR, and the head is gated again. What moved elsewhere leaves it standing, since nothing the gate
     // judged reads it. The base head it lapsed at, or null.

@@ -25,8 +25,8 @@ public static class Labels
     // question for whoever rules: most of what cannot be walked asks nobody anything.
     public const string Unwalkable = "unwalkable";
 
-    // The harness's own: a release red whose failed tests no culprit was named for, while the release
-    // job halves the cut's commits to find the one that turned them red. No builder takes it meanwhile.
+    // The harness's own: a release red whose failed tests no culprit was named for, while its release
+    // job halves the commits of the tree that went red to find the one that did it.
     public const string Halving = "halving";
 
     // The analyst's word that nothing of the story shows on a screen: the gate and its tests are its

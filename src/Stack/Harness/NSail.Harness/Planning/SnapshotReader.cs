@@ -131,7 +131,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return null;
     }
 
-    // The open PR of a red's own that its two hours wait for, among those read: any whose head no verdict
+    // The open PR of a red's own, proved before its two hours revert anything: among those read, any whose head no verdict
     // stands red at (the gate's; its CI's where the harness gates nothing), a conflict with its base
     // included. The revert the harness opened is none while its head is the one it pushed (Markers.Revert).
     StoryPr? AwaitedOf(int red, IEnumerable<StoryPr> prs, IReadOnlyList<StoryComment> comments, string login)

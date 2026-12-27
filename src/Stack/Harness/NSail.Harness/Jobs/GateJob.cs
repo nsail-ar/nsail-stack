@@ -117,8 +117,8 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
     }
 
-    // The branch the head is merged with: the one the PR merges into (a release branch for a red
-    // release's fix), the default branch when it names none.
+    // The branch the head is merged with: the one the PR merges into (a pin's
+    // for the red its tests left), the default branch when it names none.
     internal string OntoOf(Repositories.PullRequest pr)
     {
         return pr.Base.Length == 0 || pr.Base == Repo.DefaultBranch ? Repo.DefaultBranch : pr.Base;

@@ -767,8 +767,9 @@ the files it leaves.
     the red says so once with the files in conflict (`CarryRefused`).
   A fix that belongs in a pinned repository is that repository's: the analysis files it there (`VERDICT:
   elsewhere`, `ElsewhereRed`), nothing is built or reverted here, the job ends, and the product's next release job proves and
-  carries once main holds the pin. A red still red after its fix goes round again, three times at most. A job that can go no further says
-  what it tried and where it stopped, once, and puts `hand` on the red (`RedStopped`); no release job takes it until a hand lifts it.
+  carries once main holds the pin. A red still red after its fix goes round again, three times at most. A
+  job that can go no further says what it tried and where it stopped, once, and puts `hand` on the red
+  (`RedStopped`); no release job takes it until a hand lifts it.
   Every step reads where the red stands off the board and the repository, so the next release job of the
   product takes the red of one that died from there (its `Why`: `the red #N goes on`), its lock lapsed or released.
   A red sorted with no culprit wears `halving` (the event `Halve`), and the job runs the failed tests on the
@@ -784,8 +785,10 @@ the files it leaves.
   every red writes, else its filing (`ReleaseAndon.Cap`, `RevertsAt` on `/status`) — and the status
   page counts down to it while no fix is merged. At the cap with no fix on main the same job reverts the
   culprits — the triage's when it is complex and sorted this red, else the halving's — whatever PR of a
-  builder's is red (`CapReverted`, once per red: `<!-- harness:capped -->`), and that revert is proved, landed and carried as any fix. A PR of the red's own that is not red is
-  proved first, and lands if it is green: the plan's note and the status page name it (`AwaitsPr` on `/status`). A culprit that does not revert is said by its commit and the files in conflict, or by
+  builder's is red (`CapReverted`, once per red: `<!-- harness:capped -->`), and that revert is proved,
+  landed and carried as any fix. A PR of the red's own that is not red is proved first, and lands if it is
+  green: the plan's note and the status page name it (`AwaitsPr` on `/status`). A culprit that does not
+  revert is said by its commit and the files in conflict, or by
   git's first line when it names none. While that story is out of Released, QA and Closed, the release's work
   goes first and holds no merge: main never waits for a release. A push never writes over a release branch that holds
   a commit main lacks: a cut retried the same day opens the day's next (`release/{product}/{day}-2`). The andon is the fleet's: it is read
@@ -807,7 +810,7 @@ the files it leaves.
   product, since when and what it waits for (`/status` carries it as `Last.Plan.Andon`). Beside that
   English sentence (`Waits`) the andon carries the same as data a reader translates: the red story's
   `Title`, its `Wait` (`hand`, `cut`, `fix`, `builder`, `analysis`: the `Andon` constants), the
-  `Hold` label it wears when the wait is a hand, its `Stage`, and `AwaitsPr`, the PR its cap waits for; a report without them reads them
+  `Hold` label it wears when the wait is a hand, its `Stage`, and `AwaitsPr`, the PR proved before its cap reverts; a report without them reads them
   null. A lit andon
   with none of the release's work planned or running waits on something outside the harness (a hand,
   a publication): past `HarnessLoop.AndonStill` it says so once: a warning in the log (it is a call to a person, and nothing of the harness fails), the status page (`AndonStillSince` on

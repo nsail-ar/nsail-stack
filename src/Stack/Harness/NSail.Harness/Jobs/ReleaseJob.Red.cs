@@ -422,7 +422,9 @@ public sealed partial class ReleaseJob
         foreach (var label in new[] { Labels.Halving, Labels.Blocked }.Where(r.Labels.Contains)) await ctx.Board.RemoveLabel(red, label);
         if (!Stages.Landed.Contains(r.Stage)) await ctx.Board.SetStage(red, Stages.Merged, ct);
 
-        if (!_proved)
+        // A check's output is what its command writes on main's own head: its proof on the fix's branch publishes none.
+        var output = step.Worker.Workflow is null && !step.Worker.Ships ? step.Worker.Publish : null;
+        if (!_proved || output is not null)
         {
             await w.WriteLineAsync($"#{red}'s fix on main at {head[..8]}; again: {(r.Failed is { } names ? string.Join(", ", names) : "the whole suite, for the red names no failed test")}");
             var result = r.Failed is null ? null : await RunFailed(product, r, dir, step, w, ct) is var (ran, gone) && gone.Count < r.Failed.Count ? ran : null;
@@ -441,6 +443,11 @@ public sealed partial class ReleaseJob
                 _still = $"the fix of #{red} is still red on main at {head[..8]}";
                 await ReportRed(product, head, "main's head, with the fix", result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath, dir: dir, timedOut: result.TimedOut);
                 return null;
+            }
+            if (output is not null && await PublishOutput(output, dir, head, w, ct) is { } failed)
+            {
+                await Unpublished("its output", failed);
+                return new JobOutcome($"the fix of #{red} green on main at {head[..8]}, its output not published: {failed}", Failed: true);
             }
         }
 

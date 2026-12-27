@@ -350,7 +350,7 @@ public class PlannerTests
         var f = new Fixture()
             .Story(1, "Ready", "p1")
             .Story(2, "In-Progress").Pr(2, 20)
-            .Story(3, "Ready", title: "Regression red on main (Shop)");
+            .Story(3, "Ready", title: "Regression red on main (Shop)").Release(3, sha: null);
 
         // A red suite story lights the andon: its work takes the turn above every other.
         var plan = SampleWorkers.Plan(f.Build());
