@@ -2576,7 +2576,9 @@ div.mud-input-slot.mud-input-root::placeholder {
    renders one ordinary NsLink As="NsAs.Default" (icon + label): this class lays them out and
    redraws the filled face as an outlined, flat, full-width button, icon beside name. A provider
    may also draw a refusal text beside its link: whatever is not a button takes a whole row, and
-   only buttons are counted for the pairing. display and gap are !important because the
+   only buttons are counted for the pairing. A command is the block's own child and a link's
+   button sits in the link's display:contents wrapper, so the wrapper is what is counted and
+   the button inside it is what takes the row. display and gap are !important because the
    container is an NsStack, whose d-flex and gap-N the vendor writes with !important. */
 .ns-sign-in-providers {
     display: grid !important;
@@ -2589,7 +2591,16 @@ div.mud-input-slot.mud-input-root::placeholder {
     grid-column: 1 / -1;
 }
 
-.ns-sign-in-providers > .mud-button-root:nth-last-child(1 of .mud-button-root):nth-child(odd of .mud-button-root) {
+.ns-sign-in-providers > :nth-last-child(
+    1 of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
+):nth-child(
+    odd of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
+),
+.ns-sign-in-providers > :nth-last-child(
+    1 of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
+):nth-child(
+    odd of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
+) > .mud-button-root {
     grid-column: 1 / -1;
 }
 
