@@ -184,8 +184,10 @@ public class MainGateTests
 
         var outcome = await RedAt(board, main, main.Parent, repo);
 
-        Assert.True(outcome.Idle);
+        // An idle ending backs off every gate of main on this machine, the newer head's with it.
+        Assert.False(outcome.Quiet);
         Assert.False(outcome.Failed);
+        Assert.Null(outcome.Event);
         Assert.Contains("green at a later head", outcome.Summary, StringComparison.Ordinal);
         Assert.Single(board.Cards);
         Assert.Empty(board.Cards[1].Comments);
@@ -201,7 +203,7 @@ public class MainGateTests
 
         var outcome = await RedAt(board, main, main.Parent, new Marked(main.Dir, Mark(main.Fix, ok: true), Running(main.Parent)));
 
-        Assert.True(outcome.Idle);
+        Assert.False(outcome.Quiet);
         Assert.Empty(board.Cards[1].Comments);
     }
 

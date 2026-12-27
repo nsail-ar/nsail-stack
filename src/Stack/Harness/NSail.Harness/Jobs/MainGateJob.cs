@@ -79,8 +79,9 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         var left = GreenSince(await ctx.Repo.Statuses(ct: ct), head);
         if (!left) await ReportRed(head, dir, since, why, GateJob.Failures(result.Output), found, logPath, ct, GateJob.DetailOf(ctx.Texts, result.Output, dir));
         if (!result.TimedOut) await ctx.Repo.SetStatus(head, Markers.GateContext, "failure", $"main's gate red on {ctx.Options.Machine}", ct);
+        // Not idle: an idle ending backs main's gate off on this machine (HarnessLoop.BackoffKey), the newer head's with it.
         return left
-            ? new JobOutcome($"main {why} at {head[..8]}, green at a later head since — nothing filed", Idle: true)
+            ? new JobOutcome($"main {why} at {head[..8]}, green at a later head since — nothing filed")
             : new JobOutcome($"main {why} at {head[..8]}", Failed: true);
     }
 
