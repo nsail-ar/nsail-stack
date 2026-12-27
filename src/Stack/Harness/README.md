@@ -890,7 +890,7 @@ the files it leaves.
   shortest of them); past that (a harness
   that died leaves it pending) another harness judges the head again. What stays on the machine is its job history
   (`jobs.json`, each job for `JobHistory.Keep`: what a day's cap and a week's reading need), the logs under the work
-  root (a job's and the harness's own, swept on the first line of each day once older than `LogDays`),
+  root (a job's and the harness's own, swept on the first line of each day, or once `LogDays` changes, when older than it),
   its count of them, the work the protected-paths screen refused (`ProtectedPaths`), and what a hand or
   the provider set (`state.json`: the pause, take-new when a hand moved it, what each last took from Ops, an unexpired quota wall),
   which a restart keeps. A state file that is zero-length or torn is

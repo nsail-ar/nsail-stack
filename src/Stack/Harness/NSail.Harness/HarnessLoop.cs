@@ -175,11 +175,19 @@ public sealed class HarnessLoop(
         {
             lock (_gate)
             {
-                _handTakeNew = value == options.Value.TakeNew ? null : value;
+                _handTakeNew = value;
+                _handTakeNew = Flip();
                 Persist();
             }
             Wake();
         }
+    }
+
+    // Under _gate. The hand's flip where it says something the setting does not: the same value is one still
+    // while Ops' other one is only refused for now.
+    bool? Flip()
+    {
+        return _handTakeNew == options.Value.TakeNew && (_opsTakeNew is null || _opsTakeNew == _handTakeNew) ? null : _handTakeNew;
     }
 
     static bool YieldsToOps(HarnessOptions o, bool? taken)
@@ -457,7 +465,7 @@ public sealed class HarnessLoop(
     void Persist()
     {
         var kept = !_restartPause && !_sharedPause;
-        state.Set(kept ? _paused : null, kept ? _pausedSince : null, _quotaUntil, _handTakeNew == options.Value.TakeNew ? null : _handTakeNew, _opsTakeNew, _opsAct, kept && _paused is not null && _pausedByOps);
+        state.Set(kept ? _paused : null, kept ? _pausedSince : null, _quotaUntil, Flip(), _opsTakeNew, _opsAct, kept && _paused is not null && _pausedByOps);
     }
 
     // A hand's pause, the shared step's and the quota wall lift; a pending restart stays and keeps draining.

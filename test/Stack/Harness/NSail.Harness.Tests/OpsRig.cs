@@ -18,11 +18,11 @@ using NSail.Harness.Watching;
 namespace NSail.Harness.Tests;
 
 // A whole Harness on one box with an Ops it reports to, over fakes: its settings file is the machine's
-// (Machine), its Ops answers with what a test sets (Reply), and another rig on the same root is its restart.
+// (Settings), its Ops answers with what a test sets (Reply), and another rig on the same root is its restart.
 // An analysis stands at its first reading of its story's stage, and a gate at its PR's, until let go.
 sealed class OpsRig : HttpMessageHandler, IHttpClientFactory, IAsyncDisposable
 {
-    // Three gates and five agents at most, a gate over PRs, an analyst and a release, with two conditions.
+    // Three build turns and five agents, a gate over PRs, an analyst and a release, with two conditions.
     public const string Settings = """
         {
           "Harness": {
@@ -112,7 +112,7 @@ sealed class OpsRig : HttpMessageHandler, IHttpClientFactory, IAsyncDisposable
         Reporter = new OpsReporter(null!, Options, this, new OpsLedger(root, History), Board, Ops, Loop, new Logger<OpsReporter>(Log));
         Board.StageRead = async (n, ct) =>
         {
-            if (ct.CanBeCanceled) await Task.Delay(Timeout.Infinite, ct);
+            if (Loop.Running.Any(r => r.Item.Story == n)) await Task.Delay(Timeout.Infinite, ct);
             return Board.Cards[n].Stage;
         };
     }
@@ -223,7 +223,12 @@ sealed class OpsRig : HttpMessageHandler, IHttpClientFactory, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Board.StageRead = null;
-        if (_started) await Loop.StopAsync(CancellationToken.None);
+        if (_started)
+        {
+            await Loop.StopAsync(CancellationToken.None);
+            // Each job's end is written after it leaves the running ones: the root goes once all are.
+            await Until(() => History.Jobs().All(j => j.Ended is not null), "a job's end was not recorded");
+        }
         Loop.Dispose();
         Reporter.Dispose();
         _host.Dispose();

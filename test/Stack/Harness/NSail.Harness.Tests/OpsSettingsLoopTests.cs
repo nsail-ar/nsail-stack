@@ -84,6 +84,7 @@ public sealed class OpsSettingsLoopTests : IDisposable
         Assert.Equal(gate.Id, Assert.Single(rig.Loop.Running).Id);
         rig.LetGatesGo();
         await OpsRig.Until(() => rig.Loop.Running.Count == 0, "the gate did not end");
+        await OpsRig.Until(() => rig.History.Jobs().All(j => j.Ended is not null), "the gate's end was not recorded");
         var ended = Assert.Single(rig.History.Jobs());
         Assert.Equal((gate.Id, "PR #" + gate.Item.Pr + " is not open"), (ended.Id, ended.Outcome));
     }

@@ -57,7 +57,7 @@ public sealed class OptionClassTests
 
     static HarnessOptions Machine()
     {
-        return new HarnessOptions { Workers = { ["w"] = new WorkerOptions() }, Conditions = { ["c"] = new WhenOptions() } };
+        return new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }], Workers = { ["w"] = new WorkerOptions() }, Conditions = { ["c"] = new WhenOptions() } };
     }
 
     [Theory]

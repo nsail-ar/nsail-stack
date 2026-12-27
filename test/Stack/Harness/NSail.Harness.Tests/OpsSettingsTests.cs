@@ -156,7 +156,7 @@ public sealed class OpsSettingsTests : IDisposable
         Assert.Contains(why, refused.Why);
     }
 
-    // Turned on, the release lacks the schedule sent beside it: only that pair stands or falls together.
+    // Off, a release may lack its schedule; turned on, it needs one, which the same reply may bring.
     [Fact]
     public async Task AWorkerTurnedOnIsHeldToWhatAnEnabledOneNeeds()
     {
@@ -234,7 +234,7 @@ public sealed class OpsSettingsTests : IDisposable
             Assert.Empty(rig.Reports[^1].Settings!.All());
             // Neither a new set nor an act is taken while it refuses, and what was kept stays kept.
             await rig.Tick("""{ "Builds": 2 }""", new HarnessAct("a1", HarnessAct.Pause));
-            Assert.Equal((3, null), (rig.Options.Builds, rig.Loop.Paused));
+            Assert.Equal((3, (string?)null), (rig.Options.Builds, rig.Loop.Paused));
             Assert.Contains("\"Builds\":1", File.ReadAllText(Kept));
         }
 

@@ -241,6 +241,26 @@ public sealed class StateFileTests : IDisposable
         Assert.True(rig.Loop.TakeNew);
     }
 
+    // Flipped to what the machine's own file says, the flip is all that sets it apart from Ops' value.
+    [Fact]
+    public async Task AFlipMadeWhileTheMachineRefusesOutlivesARestart()
+    {
+        var local = Path.Combine(_root, "appsettings.Local.json");
+        await using (var rig = Rig())
+        {
+            await rig.Tick("""{ "TakeNew": false }""");
+            File.WriteAllText(local, """{ "Harness": { "Ops": { "TakeSettings": false } } }""");
+            await rig.Tick();
+            rig.Loop.TakeNew = true;
+        }
+
+        await using var again = Rig();
+        Assert.True(again.Loop.TakeNew);
+        File.WriteAllText(local, "{}");
+        await again.Tick();
+        Assert.True(again.Loop.TakeNew);
+    }
+
     [Fact]
     public async Task AnActOfOpsIsTakenOnceOverTheMachinesEarlierOneAndALaterOneThereHolds()
     {
@@ -254,7 +274,7 @@ public sealed class StateFileTests : IDisposable
 
             rig.Loop.Resume();
             await rig.Tick(act: Pause("a1"));
-            Assert.Equal((null, null), (rig.Loop.Paused, rig.Loop.PausedBy));
+            Assert.Equal(((string?)null, (string?)null), (rig.Loop.Paused, rig.Loop.PausedBy));
 
             await rig.Tick(act: Pause("a2", new string('x', 500)));
             Assert.Equal(PauseHarness.MaxWhy, rig.Loop.Paused!.Length);
@@ -327,6 +347,6 @@ public sealed class StateFileTests : IDisposable
         Assert.Equal(("by hand", HarnessStatus.PausedByMachine, false), (again.Loop.Paused, again.Loop.PausedBy, again.Loop.TakeNew));
         again.Loop.Resume();
         again.Loop.TakeNew = true;
-        Assert.Equal((null, true), (again.Loop.Paused, again.Loop.TakeNew));
+        Assert.Equal(((string?)null, true), (again.Loop.Paused, again.Loop.TakeNew));
     }
 }
