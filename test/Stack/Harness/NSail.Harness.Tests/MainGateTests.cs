@@ -140,6 +140,84 @@ public class MainGateTests
         Assert.Single(board.Cards[n].Comments);
     }
 
+    // The marks as given, newest commit first as the repository returns them.
+    sealed class Marked(string remote, IReadOnlyList<StatusMark> marks) : DevJobRunTests.FileRepository(remote), IRepository
+    {
+        public new Task<IReadOnlyList<StatusMark>> Statuses(int depth = 100, CancellationToken ct = default)
+        {
+            return Task.FromResult(marks);
+        }
+    }
+
+    static StatusMark Mark(string sha, bool ok, bool pending = false, string context = Markers.GateContext)
+    {
+        return new StatusMark(sha, context, ok, DateTimeOffset.UtcNow, pending);
+    }
+
+    static async Task<JobOutcome> RedAt(MemoryBoard board, MainHistory main, string head, params StatusMark[] marks)
+    {
+        var job = Job(board, new Marked(main.Dir, marks), head);
+        return await job.Red(head, main.Dir, null, new ShellResult(1, "Foo", TimedOut: false), "gate.log", CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ARedAtAHeadMainLeftBehindFilesNothingOnceALaterHeadIsGreen()
+    {
+        using var main = await MainHistory.Create();
+        var board = new MemoryBoard();
+        board.Add(1, title: StackLookAlike, stage: Stages.Ready, labels: ["area:stack"]).Author = "someone";
+
+        var outcome = await RedAt(board, main, main.Parent, Mark(main.Fix, ok: true), Mark(main.Parent, ok: false));
+
+        Assert.True(outcome.Idle);
+        Assert.False(outcome.Failed);
+        Assert.Contains("green at a later head", outcome.Summary, StringComparison.Ordinal);
+        Assert.Single(board.Cards);
+        Assert.Empty(board.Cards[1].Comments);
+    }
+
+    [Fact]
+    public async Task ARedAtAHeadMainLeftBehindSaysNothingOnTheOpenRedStoryOnceALaterHeadIsGreen()
+    {
+        using var main = await MainHistory.Create();
+        var board = new MemoryBoard();
+        board.Add(1, title: Red, stage: Stages.Ready).Author = "harness";
+
+        var outcome = await RedAt(board, main, main.Parent, Mark(main.Fix, ok: true), Mark(main.Parent, ok: false));
+
+        Assert.True(outcome.Idle);
+        Assert.Empty(board.Cards[1].Comments);
+    }
+
+    // Marks that name no green gate at a commit newer than the red head.
+    public static TheoryData<string> NoGreenSince => ["the head is the newest", "a later head still judged", "a later head red", "another context green later", "an older head green", "the head not among the marks"];
+
+    [Theory]
+    [MemberData(nameof(NoGreenSince))]
+    public async Task ARedWithNoLaterGreenHeadIsFiled(string marks)
+    {
+        using var main = await MainHistory.Create();
+        var board = new MemoryBoard();
+        var head = marks == "an older head green" ? main.Fix : main.Parent;
+        StatusMark[] given = marks switch
+        {
+            "the head is the newest" => [Mark(head, ok: false)],
+            "a later head still judged" => [Mark(main.Fix, ok: false, pending: true), Mark(head, ok: false)],
+            "a later head red" => [Mark(main.Fix, ok: false), Mark(head, ok: false)],
+            "another context green later" => [Mark(main.Fix, ok: true, context: "harness/suite/shop"), Mark(head, ok: false)],
+            "an older head green" => [Mark(head, ok: false), Mark(main.Parent, ok: true)],
+            _ => [Mark(main.Fix, ok: true)],
+        };
+
+        var outcome = await RedAt(board, main, head, given);
+
+        Assert.True(outcome.Failed);
+        Assert.False(outcome.Idle);
+        var (_, card) = Assert.Single(board.Cards);
+        Assert.StartsWith(Red, card.Title);
+        Assert.Equal(Stages.Ready, card.Stage);
+    }
+
     static readonly HashSet<string> RedLabels = ["red", "p1"];
 
     const string StackLookAlike = "CI red on main (nsail-stack): NSail.Messaging.Tests red";

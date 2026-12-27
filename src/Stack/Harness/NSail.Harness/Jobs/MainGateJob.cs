@@ -62,12 +62,27 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         var ok = result.ExitCode == 0;
         await ctx.Repo.SetStatus(head, Markers.GateContext, ok ? "success" : "failure", $"main's gate {(ok ? "green" : "red")} on {ctx.Options.Machine}", ct);
         if (ok) return await Green(head, dir, ct);
+        return await Red(head, dir, green, result, logPath, ct);
+    }
 
+    // A red at a head main has left behind, with a later head green since, is no news of main: it
+    // files nothing and says nothing on a story, and the head keeps its red status.
+    internal async Task<JobOutcome> Red(string head, string dir, string? since, ShellResult result, string logPath, CancellationToken ct)
+    {
         var why = result.TimedOut ? "timed out" : "red";
         var found = result.TimedOut ? new HashSet<string>() : GateJob.FailureSet(result.Output, dir);
         FoundRed(head, found);
-        await ReportRed(head, dir, green, why, GateJob.Failures(result.Output), found, logPath, ct, GateJob.DetailOf(ctx.Texts, result.Output, dir));
+        if (GreenSince(await ctx.Repo.Statuses(ct: ct), head)) return new JobOutcome($"main {why} at {head[..8]}, green at a later head since — nothing filed", Idle: true);
+        await ReportRed(head, dir, since, why, GateJob.Failures(result.Output), found, logPath, ct, GateJob.DetailOf(ctx.Texts, result.Output, dir));
         return new JobOutcome($"main {why} at {head[..8]}", Failed: true);
+    }
+
+    // Whether the gate found green a commit newer than the head: the marks come newest commit first
+    // (IRepository.Statuses), and a head they do not name has no place among them.
+    internal static bool GreenSince(IReadOnlyList<StatusMark> marks, string head)
+    {
+        return marks.Any(m => m.Sha == head)
+            && marks.TakeWhile(m => m.Sha != head).Any(m => m.Context == Markers.GateContext && m is { Ok: true, Pending: false });
     }
 
     // A red-main story whose fix merged closes itself on the first green gate of a head that holds the

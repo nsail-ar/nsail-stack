@@ -932,7 +932,9 @@ the files it leaves.
   `HarnessTexts.MainRedTitle` then `: `, filed by the harness's login or one of `MarkerAuthors`, and
   not routed by its area labels to another repository. A story merely named like one (a hand's, or
   another repository's) is never commented, moved or closed by the gate; with only such a story open,
-  a red files the gate's own in Ready. The merge of its fix on the
+  a red files the gate's own in Ready. A red at a head main has left behind, with a later head's gate green
+  since (the marks, read again when the run ends), files nothing and says nothing on a story: the head
+  keeps its red status and the job ends idle. The merge of its fix on the
   judged head is the only evidence of the fix: a red at a head that does not hold the story's newest
   merge (a gate that started before it) leaves a landed story in its column, and its comment says
   so (`HarnessTexts.MainRedWithoutFix`); while no gate verdict sits on a head that holds it Develop
