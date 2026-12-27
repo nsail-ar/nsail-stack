@@ -91,6 +91,21 @@ public class ClaudePluginTests : IDisposable
         Assert.Null(result.ApiFailure);
     }
 
+    // A request the API refuses is an answer: the run is the seat's own from the first, never the provider's to send again.
+    [FactOn("linux")]
+    public async Task ASeatWhoseRequestTheApiRefusedIsNoProvidersFailure()
+    {
+        foreach (var status in new[] { 400, 413, 422 })
+        {
+            var agent = Ending($$"""{"type":"result","is_error":true,"terminal_reason":"api_error","api_error_status":{{status}}}""", 1);
+
+            var result = await agent.Run(Run(), CancellationToken.None);
+
+            Assert.Equal(1, result.ExitCode);
+            Assert.Null(result.ApiFailure);
+        }
+    }
+
     [FactOn("linux")]
     public async Task WhenEveryInstallSucceedsTheAgentStarts()
     {

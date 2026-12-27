@@ -255,7 +255,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
     // remote by its address: `origin` resolves in a config a seat in any slot of the clone can write.
     public async Task Push(string workDir, string branch, string? startedAt, CancellationToken ct = default)
     {
-        var env = new Dictionary<string, string> { ["GH_TOKEN"] = token, ["GIT_TERMINAL_PROMPT"] = "0" };
+        // What the push reads from git's output is git's own words: under another locale a refusal is said in its language.
+        var env = new Dictionary<string, string> { ["GH_TOKEN"] = token, ["GIT_TERMINAL_PROMPT"] = "0", ["LC_ALL"] = "C" };
         var result = await Lanes.Shell.Run("git", ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push",
             $"--force-with-lease=refs/heads/{branch}:{startedAt}", CloneUrl, $"HEAD:refs/heads/{branch}"],
             workDir, env, TimeSpan.FromMinutes(10), ct: ct);

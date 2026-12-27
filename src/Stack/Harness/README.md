@@ -189,7 +189,8 @@ the files it leaves.
     story's branch it found absent now on the remote, or the branch moved while the story's lock is no longer its
     machine's — is said as one, naming that PR, or the story's PR the other build pushed to, or the branch
     (`ParallelBuild`, `ParallelBuildKept`); a branch that moved under a lock still its machine's is a hand's, and keeps
-    `PushRefused`. A refusal is the remote's own word on the ref (a lease that did not hold, a protected branch, a hook).
+    `PushRefused`. A refusal is the remote's own word on the ref (a lease that did not hold, a protected branch, a hook),
+    read from the output of a git run under the C locale, so it reads as one whatever the machine's language.
     A push that did not reach the remote (a name that did not resolve, a lost connection, a time-out, a 5xx, a credential
     not taken) is none: it is sent again a few times, a short wait apart, and if it still does not go through the job ends
     on the provider, as a call GitHub did not answer does, with no voyage counted (`PushNotDelivered`). Nothing holds
@@ -559,7 +560,7 @@ the files it leaves.
     story's, a dead voyage or an analysis's death counted as any other and said with what failed both times
     (`SeatSilentTwice`). Any other word of the harness on the story between them (a seat's, a voyage's end) starts over. A reviewer's
     process that ended with no result line has no such bound, so it is a read with no verdict, stalled as any other (`ReviewNoVerdict`). What the round committed goes up first,
-    through the protected-path screen, as every round's does. A seat that dies with its result written, its API answering, counts as before, and so does one the job's time-out killed. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
+    through the protected-path screen, as every round's does. A seat that dies with its result written, its API answering, counts as any death, and so does one the job's time-out killed: a request the API refuses (a 400, a 413, a 422) is an answer, the seat's own from the first one. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
     (`harness.jobs{outcome=stopped}`), nothing is counted against its story, and the story goes back as a
     break's does. The host's stop and a lost lock say nothing on it; a hand's stop puts `hand` on the story before
     its lock is released and says who, when and why once (`HarnessTexts.HandStopped`), so no harness takes it
@@ -1013,8 +1014,8 @@ the files it leaves.
   `Shell.TailChars` characters, preceded by the cut-off lines a caller's `keep` accepts (the gate's
   failure lines, the agent's quota signals). Its stdin is written inside the same timeout window, so a child
   that never reads it is killed with its tree.
-  A log that cannot be written (a full disk) costs the log alone: the run goes on, its result names the fault
-  (`ShellResult.LogFault`) and the harness's own log says it once for the run.
+  A log that cannot be written (a full disk) costs the log alone: the run goes on with no further write to it, its
+  result names the fault (`ShellResult.LogFault`) and the harness's own log says it once for the run.
 - **What pauses the harness and what stalls a story**: a step every job shares (the mirror's clone, config and
   fetch, `Workspace.PrepareAt`) fails the same for every job, so its failure is the harness's: the job ends
   as a `SharedStepException`, the harness pauses itself with `<step> failed: <error>` as the status's

@@ -213,10 +213,12 @@ public static class Shell
         var errors = new List<string>();
         var gate = new object();
         // An exception out of an output handler is rethrown on a pool thread and ends the process: a log
-        // that cannot be written costs the log, never the run or the harness.
+        // that cannot be written costs the log, never the run or the harness. Its first fault is its last write:
+        // a full disk costs one exception a run, not one a line.
         Exception? logFault = null;
         void Logged(Action<TextWriter> write)
         {
+            if (logFault is not null) return;
             try
             {
                 if (log is not null) write(log);

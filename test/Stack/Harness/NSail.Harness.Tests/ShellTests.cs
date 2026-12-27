@@ -117,25 +117,35 @@ public class ShellTests
             ? ("cmd", new[] { "/c", "echo a & echo b 1>&2" })
             : ("sh", ["-c", "echo a; echo b >&2"]);
 
-        var result = await Shell.Run(file, args, Path.GetTempPath(), log: new FullDisk());
+        var disk = new FullDisk();
+
+        var result = await Shell.Run(file, args, Path.GetTempPath(), log: disk);
 
         Assert.Equal(0, result.ExitCode);
         Assert.Contains("a", result.Output, StringComparison.Ordinal);
         Assert.Contains("b", result.Output, StringComparison.Ordinal);
         Assert.Contains("No space left on device", result.LogFault, StringComparison.Ordinal);
+        Assert.Equal(1, disk.Writes);
     }
 
     sealed class FullDisk : TextWriter
     {
+        int _writes;
+
+        // How many times the run tried to write or flush it.
+        public int Writes => _writes;
+
         public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
 
         public override void Write(char value)
         {
+            Interlocked.Increment(ref _writes);
             throw new IOException("No space left on device");
         }
 
         public override void Flush()
         {
+            Interlocked.Increment(ref _writes);
             throw new IOException("No space left on device");
         }
     }
