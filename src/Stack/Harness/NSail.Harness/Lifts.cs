@@ -21,6 +21,16 @@ public static class Lifts
         return events.Any(e => !e.On) ? ByHand(events, await board.Comments(story, ct), markers, login) : null;
     }
 
+    // A `stalled` story is held for a hand when the hold (Markers.HandHeld) was said since the label was last
+    // put on and since a hand last lifted a hold. For a story that wears the label: its absence is not read here.
+    public static async Task<bool> HeldForHand(this IBoard board, int story, Markers markers, string login, CancellationToken ct = default)
+    {
+        var said = (await board.Comments(story, ct)).Where(c => markers.Says(c, Markers.HandHeld, login)).Select(c => (DateTimeOffset?)c.At).Max();
+        if (said is null) return false;
+        var labeled = (await board.LabeledAt(story, [Labels.Stalled], ct)).GetValueOrDefault(Labels.Stalled);
+        return said >= labeled && (await board.LastLift(story, markers, login, ct) is not { } lift || said > lift);
+    }
+
     // The last time anyone did, the harness included: a stall that ended has no say in the next one's cause.
     public static async Task<DateTimeOffset?> LastLiftByAnyone(this IBoard board, int story, CancellationToken ct = default)
     {

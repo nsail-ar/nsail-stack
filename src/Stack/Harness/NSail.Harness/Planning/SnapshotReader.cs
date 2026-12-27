@@ -42,6 +42,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Unlinked = unlinked,
             MergedStories = await ReadMerged(issues, prs, flight, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
+            HandHeld = await ReadHandHeld(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct),
             Published = releases,
             ShippedFixes = shipped,
@@ -96,6 +97,24 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             }
         }
         return merged;
+    }
+
+    // When each story held for a hand was last touched as it was found so: what ends a hold touches the story.
+    readonly Dictionary<int, DateTimeOffset?> _handHeld = [];
+
+    // The `stalled` stories an analysis would take but for a hold said on the thread. One found held is not
+    // asked again until something touches it: it may wait for days, and each ask is a few calls.
+    async Task<HashSet<int>> ReadHandHeld(List<Issue> issues, CancellationToken ct)
+    {
+        var held = new HashSet<int>();
+        foreach (var i in issues.Where(i => i.Has(Labels.Stalled) && Stages.Stalls(i.Stage) && !Labels.NotAnalyzed.Any(i.Has)))
+        {
+            if (i.TouchedAt is { } at && _handHeld.GetValueOrDefault(i.Number) == at
+                || await board.HeldForHand(i.Number, _markers, await repos.Default.Login(ct), ct)) held.Add(i.Number);
+        }
+        _handHeld.Clear();
+        foreach (var i in issues.Where(i => held.Contains(i.Number))) _handHeld[i.Number] = i.TouchedAt;
+        return held;
     }
 
     // A release that took a merge keeps it: a blocker found released is not asked again while it stays Merged.

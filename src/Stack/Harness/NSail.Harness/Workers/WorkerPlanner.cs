@@ -63,10 +63,14 @@ public static class WorkerPlanner
         }
 
         // A stalled story the analyst cannot take from where it stands is a hand's to move.
-        foreach (var i in issues.Where(i => i.Has(Labels.Stalled) && !i.Has(Labels.Ruling) && i.Stage is not (Stages.Ready or Stages.InProgress or Stages.Review or Stages.Analyze)))
+        foreach (var i in issues.Where(i => i.Has(Labels.Stalled) && !i.Has(Labels.Ruling) && !Stages.Stalls(i.Stage)))
         {
             notes.Add($"#{i.Number}: stalled in {i.Stage}, not Analyze — a hand moves it");
         }
+
+        // One held for a hand waits where it stands, and no analysis starts for it.
+        var handHeld = issues.Where(i => i.Has(Labels.Stalled) && Stages.Stalls(i.Stage) && board.HandHeld.Contains(i.Number)).Select(i => i.Number).ToHashSet();
+        notes.AddRange(handHeld.Select(n => $"#{n}: held for a hand, until one lifts `{Labels.Stalled}`"));
 
         // A PR of the crew that names no story is no worker's: said with its age and what would link it.
         foreach (var pr in board.Unlinked)
@@ -103,7 +107,7 @@ public static class WorkerPlanner
 
         // A red-main story whose fix merged waits for main's gate to judge a head that holds it: only
         // Develop waits, everything else goes on.
-        foreach (var n in board.UnjudgedFixes)
+        foreach (var n in board.UnjudgedFixes.Where(n => !handHeld.Contains(n)))
         {
             notes.Add($"#{n}: its fix merged and no gate of main has judged a head that holds it — Develop waits");
         }
@@ -161,6 +165,7 @@ public static class WorkerPlanner
                     if (board.LockHolders.ContainsKey(i.Number)) continue;
                     var owned = andon.Count > 0 && release.Contains(i.Number);
                     if (w.Kind == WorkKind.Dev && board.UnjudgedFixes.Contains(i.Number)) continue;
+                    if (w.Kind == WorkKind.Analyze && (handHeld.Contains(i.Number) || Labels.NotAnalyzed.Any(i.Has))) continue;
                     var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup);
                     if (!w.Takes(i, w.Filter.Pr == "open" ? pr : null, state, lookup)) continue;
                     if (holding && !owned && !Red(i, options))
