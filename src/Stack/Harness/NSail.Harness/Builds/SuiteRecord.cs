@@ -127,6 +127,9 @@ public sealed class EveryRun
 
     // The suites that did not run to their end, each with why.
     public List<string> Short { get; } = [];
+
+    // How many tests red at its cut each suite that ran left out, by project name; none for a suite that left out none.
+    public Dictionary<string, int> LeftOut { get; } = [];
 }
 
 // The classes of a browser suite a gate runs, as pieces whose Class is the vstest filter's term

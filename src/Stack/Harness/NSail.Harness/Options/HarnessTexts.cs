@@ -99,6 +99,8 @@ public sealed class HarnessTexts
     public string GateVerdict { get; set; } = "**Gate (harness), {word} at `{sha}`** — {text}";
     public string GateGreen { get; set; } = "build and affected tests green.";
     public string GateSuitesRun { get; set; } = "Browser suites run: {suites}.";
+    // A suite of a whole run as GateSuitesRun names it when it left out tests red at its cut.
+    public string GateSuiteLeftOut { get; set; } = "{suite} (leaving out {tests} test(s) red at its cut)";
     public string GateSuitesNone { get; set; } = "None of the fleet's browser suites is in the tree: none was there to run.";
     public string GateBy { get; set; } = "Gated by {machine}, Harness {version}.";
     // A pin's whole run red only on main's own tests, which lands it.

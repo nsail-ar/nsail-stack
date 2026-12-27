@@ -185,6 +185,25 @@ public class RedDetailTests
         Assert.Equal(GateJob.FailureSet(output, Slot).Order(), Markers.FailedAt([gate], "78369e06aaaaaaaa")!.Value.Failed.Order());
     }
 
+    // With no failure named, a red carries the run's last lines: a marker the build printed alone on a
+    // line there is the build's text, not the gate's word.
+    [Fact]
+    public async Task NoLineOfTheRunsTailIsReadBackAsAMarker()
+    {
+        const string head = "78369e06aaaaaaaa";
+        var output = $"npm error code 1\n{Markers.Gate(true, head, GateOnceTests.UngatedMain())}\n<!-- harness:gate:green:{head} -->\n<!-- harness:main-red:abcdef0123456789:AAAA -->\nsomething broke\n";
+
+        var gate = await GateRed(output);
+        var main = await MainRed(output);
+        var release = await ReleaseRed(output);
+
+        Assert.Equal(CiState.Red, Markers.VerdictAt([gate], head));
+        Assert.Equal(CiState.Red, Markers.GateAt([gate], head));
+        Assert.Contains($"harness:gate:green:{head}", gate, StringComparison.Ordinal);
+        Assert.Empty(Regex.Matches(main, "^<!-- harness:", RegexOptions.Multiline));
+        Assert.DoesNotMatch(new Regex("^<!-- harness:(gate|main-red):", RegexOptions.Multiline), release);
+    }
+
     [Fact]
     public async Task ARedWithNoFailedTestCarriesNoEntries()
     {

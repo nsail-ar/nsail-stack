@@ -113,18 +113,19 @@ the files it leaves.
     behind it, and past its own tests it runs every browser suite of the fleet whole — the `Suite` of each
     Release worker of the shared configuration for the default repository, whether this machine enables
     it or not (`PinSuites`) — each in its worker's environment from the record its cut left on that
-    machine (never another machine's), the cut's last reds left out, under a suite's build turn and with the minutes those cuts took
+    machine (never another machine's), the cut's last reds left out (a suite whose record holds more of them than `DotNetBuilder.WholeLeavesOutMost` is not run whole without them:
+    the machine lacks it, below; one whose record a cut wrote during the gate is not run, the run is short of it, and its green says so (`Texts:GatePinShort`) and lands nothing), under a suite's build turn and with the minutes those cuts took
     and one hang cut (`DotNetBuilder.SuiteHangMinutes`) added to the Verify `Minutes`, whatever the change reaches and whatever `GateMinutes` says (the
     repository's builder runs them; a Verify `Command` runs none). Only a machine that runs them all plans
     a pin's gate while its head has no verdict to land on, a green that ran less counting as none whichever machine
     gave it (`PinBumps.Standing`; a fleet that names no suite lands its pin on any green): on any other (a suite's worker off in its Local, no record of its cut on the
-    machine, or a Verify `Command`) the pin is not planned and the plan's notes name the suites it lacks, and with no such machine up the pin waits.
-    A gate that would still skip one, its record missing on the machine, never says green: it ends idle
+    machine, a record there with more reds than a whole run leaves out, or a Verify `Command`) the pin is not planned and the plan's notes name the suites it lacks, and with no such machine up the pin waits.
+    A gate that would still skip one, its record missing on the machine or over that count, never says green: it ends idle
     with no verdict, its log and outcome naming the suite. One machine runs it at a time: it holds the
     fleet-wide lock `pin-<pr>` (`HarnessLoop.CutOf`), renewed, released and swept as a cut's is. A record
     naming a project the tree no longer has is older than the tree: its suite is said gone, not red.
     Its log ends naming each suite and its result, and a green names each
-    suite it ran (`Texts:GateSuitesRun`, beside `harness:gate:whole:<sha>`), or says none was in the tree to run.
+    suite it ran, with how many tests red at its cut it left out when any (`Texts:GateSuitesRun`, `Texts:GateSuiteLeftOut`, beside `harness:gate:whole:<sha>`), or says none was in the tree to run.
     A red one's failed tests run once more, by name, on the main it merged, without the pin (`FailedAgain`), in the
     same slot, under the same turn and on what is left of the clock. One red there too, a theory's case by its arguments, is
     main's: it goes to the board as a red after the merge does (below, `Texts:PinRedOnMain`) and the pin does not carry it.
@@ -635,6 +636,7 @@ the files it leaves.
 - **A clean read lands only once that run is green**, read off the thread when the read ends: one that ends after the
   run took the green back lands nothing. While the run goes on the head is approved and waits; one that said nothing
   by its clock lost its job, so the review takes the green back, says so on the story, and the head is gated again.
+  A landing with no read (a red release's obvious fix, the harness's own revert) waits for the run the same way.
   A red in it takes the green back (`harness:gate:lapsed`) and is the head's red, its failed tests and their messages
   its round's work order, whatever the read said; one all main's own waits for main to move, and one out of its clock
   on a saturated machine is the machine's once per head, as a gate's is: the green is taken back with the broke
@@ -910,7 +912,9 @@ the files it leaves.
   a second gate on any harness for twice the longest `Minutes` among that harness's own Main
   workers plus an hour (a fleet whose harnesses set different `Minutes` holds as long as the
   shortest of them); past that (a harness
-  that died leaves it pending) another harness judges the head again. What stays on the machine is its job history
+  that died leaves it pending) another harness judges the head again. Its verdict there, green or red, holds the head
+  for every harness: a red is judged once for the fleet, and what it found is read off the red-main story; so a red is
+  reported before its head is marked, and a report that breaks leaves the head `pending` for another harness to gate past that hold. What stays on the machine is its job history
   (`jobs.json`, each job for `JobHistory.Keep`: what a day's cap and a week's reading need), the logs under the work
   root (a job's and the harness's own, swept on the first line of each day, or once `LogDays` changes, when older than it),
   its count of them, the work the protected-paths screen refused (`ProtectedPaths`), and what a hand or
@@ -940,7 +944,9 @@ the files it leaves.
   `HarnessTexts.MainRedTitle` then `: `, filed by the harness's login or one of `MarkerAuthors`, and
   not routed by its area labels to another repository. A story merely named like one (a hand's, or
   another repository's) is never commented, moved or closed by the gate; with only such a story open,
-  a red files the gate's own in Ready. The merge of its fix on the
+  a red files the gate's own in Ready. A red at a head main has left behind, with a later head's gate green
+  since (the marks, read again when the run ends), files nothing and says nothing on a story: the head
+  is marked red alone and the job ends idle. The merge of its fix on the
   judged head is the only evidence of the fix: a red at a head that does not hold the story's newest
   merge (a gate that started before it) leaves a landed story in its column, and its comment says
   so (`HarnessTexts.MainRedWithoutFix`); while no gate verdict sits on a head that holds it Develop
