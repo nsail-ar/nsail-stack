@@ -23,8 +23,8 @@ public sealed class ReadHandler(IHttpContextAccessor http, IHandler<GetStatus, H
     // Lines of a job log a page holds.
     internal const int PageLines = 200;
 
-    // Characters of a job log's line a page holds: an agent's own log writes a whole tool answer in one line.
-    internal const int LineChars = 1000;
+    // Characters of a line a page holds: an agent's event stream writes a whole tool answer in one line.
+    internal const int LineLength = 1000;
 
     ReadDoor Door => http.HttpContext?.Items[typeof(ReadDoor)] as ReadDoor
         ?? throw (BusinessException)BusinessProblem.InvalidState("no read door: the route is the read door's alone");
@@ -58,11 +58,11 @@ public sealed class ReadHandler(IHttpContextAccessor http, IHandler<GetStatus, H
         };
     }
 
+    // Never between the two halves of a surrogate pair, which would reach the reader as a broken character.
     static string Cut(string line)
     {
-        if (line.Length <= LineChars) return line;
-        // Half a surrogate pair is no character and does not survive the JSON.
-        var kept = char.IsHighSurrogate(line[LineChars - 1]) ? LineChars - 1 : LineChars;
+        if (line.Length <= LineLength) return line;
+        var kept = char.IsHighSurrogate(line[LineLength - 1]) ? LineLength - 1 : LineLength;
         return $"{line[..kept]}… [{line.Length - kept} characters cut]";
     }
 

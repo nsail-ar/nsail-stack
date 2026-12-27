@@ -102,19 +102,18 @@ public sealed class ReadDoorTests : IDisposable
     }
 
     [Fact]
-    public async Task AJobLogsLongLineIsCutAndSaysHowMuch()
+    public async Task ALongLineOfAJobLogIsCutAndSaysHowMuch()
     {
         var history = new JobHistory(Path.Combine(_root, "history"));
-        var log = Path.Combine(_root, "agent.log");
+        var log = Path.Combine(_root, "voyage.log");
         var whole = new string('b', 1000);
-        var pair = new string('c', 999) + "😀" + new string('c', 10);
-        await File.WriteAllTextAsync(log, $"{new string('a', 1000)}{new string('z', 3500)}\n{whole}\n{whole}\r\n{pair}\n");
-        history.Record(new JobRecord("a1", "analyze", 9, DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, "ok", log));
+        await File.WriteAllLinesAsync(log, [new string('a', 4500), whole, whole + "\r", new string('c', 999) + "😀"]);
+        history.Record(new JobRecord("v1", "develop", 9, DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, "done", log));
         var (handler, _) = Handler(history);
 
-        var page = await handler.Handle(new ReadJobLog { Job = "a1" });
+        var page = await handler.Handle(new ReadJobLog { Job = "v1" });
 
-        Assert.Equal([$"{new string('a', 1000)}… [3500 characters cut]", whole, whole, $"{new string('c', 999)}… [12 characters cut]"], page.Lines);
+        Assert.Equal([new string('a', 1000) + "… [3500 characters cut]", whole, whole, new string('c', 999) + "… [2 characters cut]"], page.Lines);
     }
 
     [Fact]

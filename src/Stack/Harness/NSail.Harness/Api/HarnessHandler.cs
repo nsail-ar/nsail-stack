@@ -36,6 +36,7 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
             Version = HarnessVersion.Current,
             HostVersion = Assembly.GetEntryAssembly() is { } host ? HarnessVersion.Of(host) : null,
             Paused = loop.Paused,
+            PausedBy = loop.PausedBy,
             AgentsOffUntil = loop.AgentsOffUntil,
             Readings = Read(),
             TakeNew = loop.TakeNew,

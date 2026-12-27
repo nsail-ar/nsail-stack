@@ -69,6 +69,55 @@ public sealed class HarnessReportContractTests
     }
 
     [Fact]
+    public void AReportCarriesItsSettingsAndWhoHoldsThePauseThroughTheWire()
+    {
+        var settings = new HarnessSettings
+        {
+            Tables =
+            [
+                new("", [new("Builds", SettingType.Int, 1, 1000)], [new("", [JsonSerializer.SerializeToElement(1)], [0])]),
+                new("Workers", [new("Enabled", SettingType.Bool), new("Minutes", SettingType.Int, 1, 525600, true)], [new("release-shop", [JsonSerializer.SerializeToElement(false), JsonSerializer.SerializeToElement(45)])]),
+            ],
+            Refused = [new("Bash", "the machine's own: it runs it")],
+        };
+        var report = new HarnessReport
+        {
+            Machine = "box",
+            Status = new HarnessStatus { Repository = "nsail-ar/nsail", Machine = "box", Running = [], Paused = "a freeze", PausedBy = HarnessStatus.PausedByOps },
+            Settings = settings,
+        };
+
+        var read = RoundTrip(report);
+
+        Assert.Equal(("a freeze", "ops"), (read.Status.Paused, read.Status.PausedBy));
+        Assert.Equal(settings.Refused, read.Settings!.Refused);
+        var all = read.Settings.All().ToList();
+        Assert.Equal(["Builds", "Workers.release-shop.Enabled", "Workers.release-shop.Minutes"], all.Select(s => s.Path));
+        Assert.Equal((SettingType.Int, 1, true, 1d, 1000d), (all[0].Type, all[0].Value.GetInt32(), all[0].FromOps, all[0].Floor!.Value, all[0].Ceiling!.Value));
+        Assert.Equal((false, (double?)null), (all[1].FromOps, all[1].Floor));
+        var json = JsonSerializer.Serialize(report, JsonSerializerOptions.Web);
+        Assert.Contains("{\"of\":\"\",\"columns\":[{\"name\":\"Builds\",\"type\":\"int\",\"floor\":1,\"ceiling\":1000}],\"rows\":[{\"name\":\"\",\"values\":[1],\"fromOps\":[0]}]}", json);
+    }
+
+    [Fact]
+    public void AReplyCarriesItsSettingsAndItsActThroughTheWire()
+    {
+        var reply = new HarnessReply
+        {
+            Settings = new Dictionary<string, JsonElement> { ["Workers.analyze.When.Use"] = JsonSerializer.SerializeToElement(new[] { "night" }) },
+            Act = new HarnessAct("a7", HarnessAct.Pause, "a freeze"),
+        };
+
+        var read = RoundTrip(reply);
+
+        Assert.Equal(reply.Act, read.Act);
+        Assert.Equal("night", read.Settings!["Workers.analyze.When.Use"][0].GetString());
+        Assert.Equal("{\"answers\":null,\"settings\":{\"Workers.analyze.When.Use\":[\"night\"]},\"act\":{\"id\":\"a7\",\"kind\":\"pause\",\"why\":\"a freeze\"}}", JsonSerializer.Serialize(reply, JsonSerializerOptions.Web));
+        Assert.Null(RoundTrip(new HarnessReply()).Settings);
+        Assert.Empty(RoundTrip(new HarnessReply { Settings = new Dictionary<string, JsonElement>() }).Settings!);
+    }
+
+    [Fact]
     public void AReportWithoutRulingsOrAnswersReadsBothNull()
     {
         const string body = """

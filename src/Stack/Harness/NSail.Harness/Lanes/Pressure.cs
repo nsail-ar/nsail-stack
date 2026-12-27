@@ -69,16 +69,25 @@ public sealed class ProcPressure(string root = "/proc/pressure", string meminfo 
 // memory holds at once.
 public sealed class PressureOptions
 {
+    [FromOps(0, 100)]
     public double MemoryFull { get; set; } = 10;
+    [FromOps(0, 100)]
     public double CpuSome { get; set; } = 80;
 
     // The memory kept free, in MB: with less available no new job starts and no new build turn is
     // granted, and the build turns are counted on what the machine has beyond it.
+    [FromOps(0, 1024 * 1024)]
     public double MemoryFloorMb { get; set; } = 4096;
 
     // What one MSBuild node (or test host) of a build takes at its peak, in MB: a build takes it
     // BuildNodes times.
+    [FromOps(1, 1024 * 1024)]
     public double NodeMb { get; set; } = 3072;
+
+    internal PressureOptions Copy()
+    {
+        return (PressureOptions)MemberwiseClone();
+    }
 
     // Why the machine is saturated, with the reading and its bound; null when it is not or nothing was read.
     public string? Saturated(PressureReading? reading)

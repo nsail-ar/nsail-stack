@@ -6,11 +6,15 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSail.Harness.Api;
 using NSail.Harness.Board;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
+using NSail.Harness.Watching;
+using NSail.Harness.Workers;
 
 namespace NSail.Harness.Tests;
 
@@ -86,7 +90,30 @@ public sealed class OpsReporterTests : IDisposable
     {
         var options = new HarnessOptions { Machine = "box", Ops = new OpsOptions { Url = "https://ops.example.com/", Token = Token } };
         if (signer is not null) options.Ops.Signers["ops-1"] = signer;
-        return new OpsReporter(null!, options, new Clients(ops), new OpsLedger(root, history), board ?? new MemoryBoard(), log ?? new Warnings());
+        return Reporter(options, history, root, ops, log, board);
+    }
+
+    static OpsReporter Reporter(HarnessOptions options, JobHistory history, string root, Ops ops, Warnings? log = null, IBoard? board = null)
+    {
+        options.WorkRoot = root;
+        var loop = new HarnessLoop(null!, null!, null!, null!, history, null!, null!, null!, null!, Options.Create(options), null!, new HarnessMetrics(), new WatchState(null), new HarnessState(null), NullLogger<HarnessLoop>.Instance);
+        return new OpsReporter(null!, options, new Clients(ops), new OpsLedger(root, history), board ?? new MemoryBoard(), new OpsSettings(options, NullLogger<OpsSettings>.Instance), loop, log ?? new Warnings());
+    }
+
+    // Forty workers of long names, each with the conditions and the numbers a worker may set.
+    static HarnessOptions Forty()
+    {
+        var options = new HarnessOptions { Machine = "box", Repositories = [new RepositoryOptions { Name = "acme/app" }], Ops = new OpsOptions { Url = "https://ops.example.com/", Token = Token } };
+        foreach (var name in new[] { "cpu-free", "memory-free", "night", "quota" }) options.Conditions[name] = new WhenOptions { Cpu = new LoadCondition { Below = 60 }, Schedule = new ScheduleCondition { Start = "0 22 * * *", End = "0 6 * * *", TimeZone = "America/Montevideo" } };
+        for (var n = 0; n < 40; n++)
+        {
+            options.Workers[$"a-worker-of-the-fleet-{n}"] = new WorkerOptions
+            {
+                Type = "Verify", Command = "gate.sh", Priority = n * 10, Enabled = n % 2 == 0, DailyCap = 12, Max = 3, Minutes = 240,
+                When = new WhenOptions { Use = ["cpu-free", "memory-free", "night"], Schedule = new ScheduleCondition { Start = "0 22 * * *", End = "0 6 * * *", TimeZone = "America/Montevideo" } },
+            };
+        }
+        return options;
     }
 
     static Task<HarnessReport> Read(int running = 0, Pass? last = null)
@@ -285,7 +312,7 @@ public sealed class OpsReporterTests : IDisposable
         var ops = new Ops();
         var options = new HarnessOptions { Machine = "box", Ops = new OpsOptions { Url = "https://ops.example.com/", Token = Token, MaxBytes = 0 } };
 
-        await new OpsReporter(null!, options, new Clients(ops), new OpsLedger(_root, history), new MemoryBoard(), new Warnings()).Tick(_ => Read(running: 16, last: Passed(Board())), default);
+        await Reporter(options, history, _root, ops).Tick(_ => Read(running: 16, last: Passed(Board())), default);
 
         Assert.Equal(["job-0", "job-1", "job-2"], ops.Jobs(0).Select(j => j.Id));
         Assert.NotNull(Body(ops, 0).Status.Last!.Board);
@@ -417,11 +444,19 @@ public sealed class OpsReporterTests : IDisposable
         var history = History();
         Ran(history, 500);
         var ops = new Ops();
+        var (board, read) = Asked();
+        var status = (await read(default)).Status;
+        var options = Forty();
 
-        await Reporter(history, _root, ops).Tick(_ => Read(running: 16), default);
+        await Reporter(options, history, _root, ops, board: board).Tick(_ => Read(running: 16, last: status.Last), default);
 
         Assert.True(Encoding.UTF8.GetByteCount(ops.Bodies[0]) <= new OpsOptions().MaxBytes);
         Assert.NotEmpty(ops.Jobs(0));
+        Assert.Equal(4107, Assert.Single(Body(ops, 0).Rulings!).Story);
+        // Every setting of the forty workers, with its bounds.
+        var settings = Body(ops, 0).Settings!;
+        Assert.Equal(0, settings.Missing);
+        Assert.Equal(options.Workers.Keys.Order(StringComparer.Ordinal), settings.All().Where(s => s.Path.EndsWith(".DailyCap", StringComparison.Ordinal) && (s.Floor, s.Ceiling) == (1, 1000)).Select(s => s.Path.Split('.')[1]));
         Assert.Equal(16, JsonSerializer.Deserialize<HarnessReport>(ops.Bodies[0], JsonSerializerOptions.Web)!.Status.Running.Count);
         Assert.Equal(Token, ops.Tokens[0]);
         Assert.DoesNotContain(Token, ops.Bodies[0]);
@@ -491,6 +526,72 @@ public sealed class OpsReporterTests : IDisposable
         // The harness's login took it off for a person: a hand's lift.
         Assert.DoesNotContain(card.Comments, c => c.Body.Contains("harness:lifting"));
         Assert.NotNull(await board.LastLift(4107, new Markers("reviewer"), "harness"));
+    }
+
+    [Theory]
+    [InlineData("""{ "Bash": "/tmp/x", "Agents": -1 }""", "Agents,Bash")]
+    [InlineData("""["no", "set"]""", "")]
+    public async Task AnAnswerBesideRefusedSettingsIsPostedAndItsOutcomeReported(string settings, string refused)
+    {
+        var answers = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2. — Ana (Ops)"));
+        var ops = new Ops { Reply = $$"""{{answers[..^1]}}, "settings": {{settings}}, "act": 7 }""" };
+        var (board, read) = Asked();
+        var reporter = Reporter(History(), _root, ops, board: board);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.Contains("Option 2. — Ana (Ops)", board.Cards[4107].Comments[^1].Body);
+        Assert.DoesNotContain("ruling", board.Cards[4107].Labels);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 1).Answered);
+        Assert.Equal(refused, string.Join(',', Body(ops, 1).Settings!.Refused.Select(r => r.Path)));
+    }
+
+    // A machine whose limit is short for its workers says how many rows it left out, and still reports.
+    [Fact]
+    public async Task SettingsThatDoNotFitAreCountedAndTheJobsStillGo()
+    {
+        var history = History();
+        Ran(history, 3);
+        var ops = new Ops();
+        var options = Forty();
+        options.Ops.MaxBytes = 0;
+
+        await Reporter(options, history, _root, ops).Tick(_ => Read(running: 16, last: Passed(Board())), default);
+
+        Assert.True(Encoding.UTF8.GetByteCount(ops.Bodies[0]) <= OpsReporter.MinBytes);
+        Assert.NotEmpty(ops.Jobs(0));
+        var settings = Body(ops, 0).Settings!;
+        Assert.True(settings.Missing > 0);
+        Assert.Equal(45, settings.Missing + settings.Tables.Sum(t => t.Rows.Count));
+    }
+
+    [Fact]
+    public async Task AReportNamesEverySettingWithItsValueItsOwnerAndItsBounds()
+    {
+        var root = Path.Combine(_root, "rig");
+        Directory.CreateDirectory(root);
+        await using var rig = new OpsRig(root);
+
+        await rig.Tick("""{ "Builds": 1, "Workers.release-shop.DailyCap": 4 }""");
+        Assert.Equal((3, false), (rig.Reported("Builds").Value.GetInt32(), rig.Reported("Builds").FromOps));
+        await rig.Tick();
+
+        var builds = rig.Reported("Builds");
+        Assert.Equal((SettingType.Int, 1, true, 1d, 1000d), (builds.Type, builds.Value.GetInt32(), builds.FromOps, builds.Floor!.Value, builds.Ceiling!.Value));
+        Assert.Equal((5, false), (rig.Reported("Agents").Value.GetInt32(), rig.Reported("Agents").FromOps));
+        // A worker that is off is named, and one that sets no Minutes or Every reads its type's.
+        Assert.False(rig.Reported("Workers.release-shop.Enabled").Value.GetBoolean());
+        Assert.Equal((4, true), (rig.Reported("Workers.release-shop.DailyCap").Value.GetInt32(), rig.Reported("Workers.release-shop.DailyCap").FromOps));
+        Assert.Equal(WorkerTypes.All["Release"].Minutes, rig.Reported("Workers.release-shop.Minutes").Value.GetInt32());
+        Assert.Equal((60, 5), (rig.Reported("Workers.watch.Every").Value.GetInt32(), rig.Reported("Workers.watch.MaxStories").Value.GetInt32()));
+        Assert.Equal("0 2 * * *", rig.Reported("Workers.release-shop.When.Schedule").Value.GetProperty("start").GetString());
+        Assert.Equal("cpu-free", Assert.Single(rig.Reported("Workers.verify-pr.When.Use").Value.EnumerateArray()).GetString());
+        Assert.Equal(60, rig.Reported("Conditions.cpu-free.Cpu").Value.GetProperty("below").GetInt32());
+        // Every one named is one Ops may change, and none of the machine's own is.
+        var named = rig.Reports[^1].Settings!.All().Select(s => s.Path).ToList();
+        Assert.Equal(OpsCatalog.Tables.Sum(t => t.Columns.Count * t.RowsOf(rig.Options).Count()), named.Distinct().Count());
+        Assert.All(named, path => OpsCatalog.Find(rig.Options, path));
     }
 
     [Fact]

@@ -18,14 +18,17 @@ namespace NSail.Harness;
 // oldest first, as many as fit under Ops:MaxBytes; what is left goes with the next reports. Ops down
 // or refusing costs one warning and the next report goes on time: nothing here may touch a pass.
 // The report also carries the stories waiting on a ruling; the reply hands back answers, each posted
-// only if its story still waits on the question it answers, and its outcome rides the next report.
-public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions options, IHttpClientFactory clients, OpsLedger ledger, IBoard board, ILogger<OpsReporter> log) : BackgroundService
+// only if its story still waits on the question it answers, and its outcome rides the next report. It
+// also hands back the settings Ops changes here and its last pause or resume, which the report names.
+public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions options, IHttpClientFactory clients, OpsLedger ledger, IBoard board, OpsSettings settings, HarnessLoop loop, ILogger<OpsReporter> log) : BackgroundService
 {
     const string Route = "api/ops/node/harness";
     // A failure's outcome can carry a whole command's output; cut on the wire, every job fits a report.
     internal const int OutcomeChars = 1000;
     // Under this a report holds no job beside a busy status.
     internal const int MinBytes = 16 * 1024;
+    // The settings' own fields around their tables and refusals.
+    const int SettingsFrame = 200;
     // A ruling's question is cut on the wire like an outcome.
     internal const int QuestionChars = 4000;
 
@@ -49,6 +52,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
     {
         try
         {
+            if (settings.Reread()) loop.Reconfigure();
             await Report(await read(stop), stop);
         }
         catch (Exception e) when (!stop.IsCancellationRequested)
@@ -170,7 +174,17 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         try
         {
             var text = await answer.Content.ReadAsStringAsync(stop);
-            return string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<HarnessReply>(text, Json);
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            using var reply = JsonDocument.Parse(text);
+            if (reply.RootElement.ValueKind == JsonValueKind.Null) return null;
+            if (reply.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("no object");
+            // Each part is read alone: one that cannot be read says nothing, and the others stand.
+            return new HarnessReply
+            {
+                Answers = Part<IReadOnlyList<RulingAnswer>>(reply.RootElement, nameof(HarnessReply.Answers)),
+                Settings = Part<IReadOnlyDictionary<string, JsonElement>>(reply.RootElement, nameof(HarnessReply.Settings)),
+                Act = Part<HarnessAct>(reply.RootElement, nameof(HarnessReply.Act)),
+            };
         }
         catch (JsonException)
         {
@@ -178,6 +192,37 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
             return null;
         }
     }
+
+    T? Part<T>(JsonElement reply, string name) where T : class
+    {
+        try
+        {
+            var part = reply.EnumerateObject().LastOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            return part.Value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? null : part.Value.Deserialize<T>(Json);
+        }
+        catch (JsonException)
+        {
+            log.LogWarning("the {Part} in the reply of {Url} cannot be read; they are dropped", name, options.Ops.Url);
+            return null;
+        }
+    }
+
+    // The settings and the act, after the answers: whatever they carry, the answers are posted.
+    void Take(HarnessReply? reply)
+    {
+        if (settings.Take(reply?.Settings)) loop.Reconfigure();
+        if (reply?.Act is not { } act || settings.Refuses) return;
+        if (string.IsNullOrWhiteSpace(act.Id) || act.Kind is not (HarnessAct.Pause or HarnessAct.Resume))
+        {
+            if (_badAct != (act.Id, act.Kind)) log.LogWarning("the act {Act} in the reply of {Url} is no pause and no resume; it is dropped", Cut(act.Kind, 50), options.Ops.Url);
+            _badAct = (act.Id, act.Kind);
+            return;
+        }
+        loop.Take(act with { Why = Cut(act.Why, PauseHarness.MaxWhy) });
+    }
+
+    // The act last said to be none, so the replies that repeat it say nothing more.
+    (string? Id, string? Kind)? _badAct;
 
     async Task Report(HarnessReport report, CancellationToken stop)
     {
@@ -200,6 +245,9 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
                 _asked.UnionWith(asked.Select(a => a.Story));
             }
         }
+        // The settings have a quarter too, what the rest leaves of it, and never the oldest ended job's room.
+        var room = limit - With(report, []).Length - SettingsFrame - (owed.Count > 0 ? Cost(Ended(owed[0])) : 0);
+        report = Riding(report, [], settings.Report(loop.TakeNew, Math.Clamp(room, 0, limit / 4)));
         var (body, sent) = Piece(report, owed, limit);
         if (sent.Count == 0 && owed.Count > 0) log.LogWarning("{Owed} ended jobs are owed to {Url} and none fits a report under {Limit} bytes", owed.Count, ops.Url, limit);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{ops.Url!.TrimEnd('/')}/{Route}") { Content = new ByteArrayContent(body) };
@@ -209,11 +257,13 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         answer.EnsureSuccessStatusCode();
         ledger.Accepted(sent);
         // Handled before the settled outcomes go: an answer re-handed beside its own outcome is skipped.
-        await Handle(await ReplyOf(answer, stop), report.Status.Repository, stop);
+        var reply = await ReplyOf(answer, stop);
+        await Handle(reply, report.Status.Repository, stop);
         lock (_gate)
         {
             _outcomes.RemoveAll(answered.Contains);
         }
+        Take(reply);
     }
 
     // Of the last pass Ops reads the board, what it would take and the plan's andon. The rest of the
@@ -224,7 +274,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         return status with { Last = last with { Plan = new Plan([], [], []) { Andon = plan.Andon } } };
     }
 
-    static int Cost<T>(T item)
+    internal static int Cost<T>(T item)
     {
         return JsonSerializer.SerializeToUtf8Bytes(item, Json).Length + 1;
     }
@@ -242,7 +292,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
 
     // The items that fit in a budget of their own, whatever the status weighs; one that does not fit
     // waits rather than holding back the ones after it.
-    static List<T> Fit<T>(IEnumerable<T> items, int budget)
+    internal static List<T> Fit<T>(IEnumerable<T> items, int budget)
     {
         var fit = new List<T>();
         var size = 0;
@@ -265,7 +315,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         var jobs = new List<EndedJob>();
         foreach (var job in owed)
         {
-            var ended = new EndedJob(job.Id, job.Work, job.Story, job.Started, job.Ended!.Value, Cut(job.Outcome), job.Result);
+            var ended = Ended(job);
             var cost = JsonSerializer.SerializeToUtf8Bytes(ended, Json).Length + (jobs.Count > 0 ? 1 : 0);
             if (size + cost > limit) continue;
             size += cost;
@@ -275,7 +325,12 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         return (With(report, jobs), sent);
     }
 
-    static string? Cut(string? outcome, int limit = OutcomeChars)
+    static EndedJob Ended(JobRecord job)
+    {
+        return new EndedJob(job.Id, job.Work, job.Story, job.Started, job.Ended!.Value, Cut(job.Outcome), job.Result);
+    }
+
+    internal static string? Cut(string? outcome, int limit = OutcomeChars)
     {
         if (outcome is not { } || outcome.Length <= limit) return outcome;
         var keep = char.IsHighSurrogate(outcome[limit - 2]) ? limit - 2 : limit - 1;
@@ -284,7 +339,12 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
 
     static byte[] With(HarnessReport report, IReadOnlyList<EndedJob> jobs)
     {
-        return JsonSerializer.SerializeToUtf8Bytes(new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Jobs = jobs, Rulings = report.Rulings, Answered = report.Answered }, Json);
+        return JsonSerializer.SerializeToUtf8Bytes(Riding(report, jobs, report.Settings), Json);
+    }
+
+    static HarnessReport Riding(HarnessReport report, IReadOnlyList<EndedJob> jobs, HarnessSettings? settings)
+    {
+        return new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Jobs = jobs, Rulings = report.Rulings, Answered = report.Answered, Settings = settings };
     }
 
     static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;

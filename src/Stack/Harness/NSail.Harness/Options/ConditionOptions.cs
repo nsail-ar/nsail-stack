@@ -8,8 +8,11 @@ namespace NSail.Harness;
 // no End it is a firing: the Start a Release cuts its day from.
 public sealed class ScheduleCondition
 {
+    [FromOps]
     public string Start { get; set; } = "";
+    [FromOps]
     public string End { get; set; } = "";
+    [FromOps]
     public string TimeZone { get; set; } = "UTC";
 }
 
@@ -17,8 +20,11 @@ public sealed class ScheduleCondition
 // an instant value would flip the plan on every spike.
 public sealed class LoadCondition
 {
+    [FromOps(0, 100)]
     public double? Above { get; set; }
+    [FromOps(0, 100)]
     public double? Below { get; set; }
+    [FromOps(1, FromOpsAttribute.YearOfMinutes)]
     public int Minutes { get; set; } = 5;
 
     public bool Holds(double value)
@@ -32,9 +38,14 @@ public sealed class LoadCondition
 // spends the window exactly by its reset; under 1 leaves tokens unspent, over 1 runs out early.
 public sealed class UsageCondition
 {
+    [FromOps]
     public string Window { get; set; } = "seven_day";
+    [FromOps(0, 100)]
     public double? Above { get; set; }
+    [FromOps(0, 100)]
     public double? Below { get; set; }
+    [FromOps(0, 100)]
     public double? PaceAbove { get; set; }
+    [FromOps(0, 100)]
     public double? PaceBelow { get; set; }
 }
