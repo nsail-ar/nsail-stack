@@ -2493,10 +2493,10 @@
     // that box. A fit that re-wraps the rows changes the table's height, and with it an ancestor's
     // scrollbar and the width of everything beside the table. So the callback fits a table HELD: its
     // outer box is given the height it has (data-ns-held, ns-mud.css) before a column moves, and
-    // nothing outside it moves at any point of the fit. Fitting first and holding after is not the
-    // same: a scrollbar drawn meanwhile can stay, where the rows re-wrapped beside it are tall
-    // enough to keep it. The next frame lets go before its layout (fitTables), where the move is
-    // reported as any other.
+    // nothing outside it moves at any point of the fit. The hold precedes the first column because a
+    // scrollbar drawn during a fit can stay, where the rows re-wrapped beside it are tall enough to
+    // keep it. The next frame lets go before its layout (fitTables), where the move is reported as
+    // any other.
     //
     // The width letting go leaves is taken as fitted, never the one a fit guessed: a column the
     // dropped scrollbar's few pixels would free stays hidden until the next width or content
@@ -2536,10 +2536,10 @@
             if (width === shedFitted.get(root))
                 return;
             shedFitted.set(root, width);
-            if (!root.querySelector("td.ns-col-whole, [data-ns-shed]"))
+            var scroller = root.querySelector(".mud-table-container");
+            if (!scroller || !root.querySelector("td.ns-col-whole, [data-ns-shed]"))
                 return;
             var box = root.closest(".ns-table-loading-host") || root;
-            var scroller = root.querySelector(".mud-table-container");
             fits.push({ root: root, box: box, height: boxHeight(box), scrolls: scroller.scrollHeight > scroller.clientHeight });
         });
         if (!fits.length)

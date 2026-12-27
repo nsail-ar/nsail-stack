@@ -5,7 +5,7 @@ using NSail.Components.Tests.Fixtures;
 
 namespace NSail.Components.Tests;
 
-/// <summary>ns.js marks the outer box of a table it just fitted and leaves the holding to the
+/// <summary>ns.js marks the outer box of a table before it fits it and leaves the holding to the
 /// stylesheet, so the mark is worth nothing without these rules.</summary>
 public sealed class NsTableHeldFitTests
 {

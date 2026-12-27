@@ -486,7 +486,7 @@ describe("ns.js's column shedding", () => {
     expect(strip()).toBe(575);
   });
 
-  it("holds every table a frame fits, each fitted to what the one before it left", async () => {
+  it("holds every table a frame fits, so no fit moves the panel they share until the next frame", async () => {
     const first = table(800);
     const second = table(800);
     document.body.append(first.root, second.root);
