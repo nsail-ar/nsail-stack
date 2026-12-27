@@ -219,8 +219,8 @@ public sealed class ButtonLabelEllipsisTests : BunitContext, IAsyncLifetime
             RepoRoot(),
             "src/Stack/BaseServices/NSail.BaseServices.WebApp/wwwroot/ns.js"));
 
-        var selector = Regex.Match(script, @"const WHISPER_SELECTOR = '(?<list>[^']*)';").Groups["list"].Value;
-        Assert.Contains(".mud-button-root:has(> .mud-button-label > .ns-button-label)", selector.Split(", "));
+        Assert.Contains("el.matches(\".mud-button-root\") && !!buttonLabel(el)", Function(script, "whispers(el)"));
+        Assert.Contains("el.querySelector(\":scope > .mud-button-label > .ns-button-label\")", Function(script, "buttonLabel(el)"));
 
         var text = Function(script, "whisperText(el)");
         Assert.Contains("const label = buttonLabel(el);", text);

@@ -16,8 +16,14 @@ const nsJs = readFileSync(resolve(stack, "BaseServices/NSail.BaseServices.WebApp
 const host = readFileSync(resolve(stack, "BaseServices/NSail.BaseServices.WebApp/NsApp.razor"), "utf8");
 const splash = readFileSync(resolve(stack, "Components/NSail.Components.Mud/NsSplash.razor"), "utf8");
 
-// The host's inline script, with the culture Razor writes into it.
-const boot = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)![1].replace(/'@[^']*'/, "'es-AR'");
+const loaderSrc = "http://localhost:3000/_framework/blazor.web.js";
+
+// The host's inline script, with the loader's address and the culture Razor writes into it.
+const boot = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)![1]
+  .replace(/'@Assets\[[^']*'/, `'${loaderSrc}'`)
+  .replace(/'@[^']*'/, "'es-AR'");
+// The scripts the document itself hands every browser after the head's ns.js, as tags.
+const tags = [...host.slice(host.indexOf("<body>")).matchAll(/<script src="@Assets\["([^"]*)"\]"/g)].map((tag) => tag[1]);
 const refusal = splash.slice(splash.indexOf("window.nsapp.onBootRefused("), splash.indexOf("window.nsapp.onAppReady("));
 const failure = splash.slice(splash.indexOf("window.nsapp.onBootFailed("), splash.lastIndexOf("</script>"));
 
@@ -60,6 +66,26 @@ function withoutExceptions() {
     Module: function () {
       throw new realWasm.CompileError("invalid opcode");
     },
+  });
+}
+
+// Blazor's own script reaches the browser as a tag of the document or as one the boot adds. The
+// DOM here runs neither, so what the browser does with the one the boot adds is said by `answer`.
+function addedLoaders() {
+  return [...document.querySelectorAll<HTMLScriptElement>("script[src]")];
+}
+
+function answer(type: "load" | "error") {
+  addedLoaders().forEach((loader) => loader.dispatchEvent(new Event(type)));
+}
+
+// What a browser that cannot parse Blazor's script throws for each one it is handed.
+function failToParse() {
+  [...tags, ...addedLoaders().map((loader) => loader.src)].forEach(() => {
+    const error = new SyntaxError("Unexpected token '{'");
+
+    error.stack = `SyntaxError: Unexpected token '{'\n    at ${loaderSrc}:1:16322`;
+    window.dispatchEvent(new ErrorEvent("error", { error, message: error.message }));
   });
 }
 
@@ -166,27 +192,46 @@ describe("nsapp.onAppReady", () => {
 });
 
 describe("NsApp's boot", () => {
-  it("starts Blazor with the document's culture on a capable browser and leaves the splash loading", () => {
+  it("hands a capable browser Blazor's script once, starts it once it has run with the document's culture, and leaves the splash loading", () => {
     run(nsJs);
     run(refusal);
     run(boot);
+
+    expect(tags).toEqual([]);
+    expect(addedLoaders().map((loader) => [loader.src, loader.getAttribute("autostart")])).toEqual([[loaderSrc, "false"]]);
+    expect(start).not.toHaveBeenCalled();
+
+    answer("load");
 
     expect(start).toHaveBeenCalledExactlyOnceWith({ webAssembly: { applicationCulture: "es-AR" } });
     expect(rows().refused.hidden).toBe(true);
     expect(rows().loading.style.display).toBe("");
   });
 
+  it("still throws the page's own error where Blazor's script did not download", () => {
+    vi.stubGlobal("Blazor", undefined);
+    run(nsJs);
+    run(boot);
+
+    const loader = addedLoaders()[0];
+
+    expect(() => loader.onerror!(new Event("error"))).toThrow();
+  });
+
   it.each([["SIMD", withoutSimd], ["exception handling", withoutExceptions]])(
-    "on a browser without %s starts nothing, posts nothing and shows the notice in place of the bar and «Cargando»",
+    "on a browser without %s hands it no Blazor script, starts nothing, posts nothing and shows the notice in place of the bar and «Cargando»",
     (_, lacking) => {
       lacking();
       run(nsJs);
       run(refusal);
       run(boot);
+      failToParse();
       vi.advanceTimersByTime(60_000);
 
       const { mark, name, track, loading, refused } = rows();
 
+      expect(tags).toEqual([]);
+      expect(addedLoaders()).toEqual([]);
       expect(start).not.toHaveBeenCalled();
       expect(posted).toEqual([]);
       expect(track.style.display).toBe("none");
@@ -206,6 +251,7 @@ describe("NsApp's boot", () => {
     run(refusal);
     run(failure);
     run(boot);
+    answer("load");
 
     const event = new Event("unhandledrejection");
 
@@ -231,6 +277,7 @@ describe("NsApp's boot", () => {
 
   it("throws nothing and starts nothing where ns.js never defined nsapp", () => {
     expect(() => run(boot)).not.toThrow();
+    expect(addedLoaders()).toEqual([]);
     expect(start).not.toHaveBeenCalled();
   });
 });

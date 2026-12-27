@@ -4317,8 +4317,8 @@ div.mud-input-slot.mud-input-root::placeholder {
    active paint moves. The press the vendor was covering is the ripple, which reads the class
    it is given: a refused face declares none (NsButton, NsLink, NsSubmit, NsClose).
 
-   A boxed face with a label span is a trigger whether or not it declared a word (ns.js's
-   WHISPER_SELECTOR): a tracked form's submit with no Label arrives refused, and its cut word
+   A boxed face with a label span is a trigger whether or not it declared a word (ns.js,
+   whispers): a tracked form's submit with no Label arrives refused, and its cut word
    is still the bubble's. */
 .mud-button-root:has(> .mud-button-label > .ns-button-label):disabled,
 [data-ns-whisper]:disabled,
