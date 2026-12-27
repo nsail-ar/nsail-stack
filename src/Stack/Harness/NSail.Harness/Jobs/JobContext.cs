@@ -87,6 +87,38 @@ public sealed class JobContext(
     {
         _lost.TryRemove(item, out _);
         _freed.TryRemove(item, out _);
+        _announced.TryRemove(item, out _);
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, HashSet<string>> _announced = new();
+
+    // The holds the item's job said it lifts and that have not come off yet.
+    internal ICollection<string> Announced(WorkItem item)
+    {
+        return _announced.GetOrAdd(item, _ => []);
+    }
+
+    // A job's comment with the marker of each hold its ending is about to lift (Lifts): those the story wears
+    // and every one of these events takes off, by the worker's actions or its type's.
+    public async Task<string> Lifting(WorkItem item, int story, string body, CancellationToken ct, params string[] events)
+    {
+        if (events.Length == 0) return body;
+        var step = StepOf(item);
+        var on = Worker.ActionsOf(WorkerTypes.All[step.Worker.Type], step.Worker);
+        var off = Labels.Lifts.Where(l => events.All(e => JobEvents.Actions(on, new JobOutcome("", Event: e))
+            .Any(a => a.Action.RemoveLabel is { } remove && ActionOptions.Names(remove).Contains(l)))).ToList();
+        if (off.Count == 0) return body;
+        var worn = await Board.Labels(story, ct);
+        off.RemoveAll(l => !worn.Contains(l));
+        if (off.Count == 0) return body;
+        foreach (var label in off) Announced(item).Add(label);
+        return $"{body.TrimEnd()}\n\n{string.Join('\n', off.Select(Markers.Lifting))}";
+    }
+
+    // The last time a hand lifted a hold of the story (Lifts).
+    public async Task<DateTimeOffset?> LastLift(int story, CancellationToken ct = default)
+    {
+        return await Board.LastLift(story, Markers, await Repo.Login(ct), ct);
     }
 
     readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, byte> _freed = new();
@@ -148,7 +180,7 @@ public sealed class JobContext(
         foreach (var a in actions)
         {
             if (a.MoveTo is { } stage) await Board.TrySetStage(story, stage, log, ct);
-            else await JobEvents.Apply(Board, story, a, signature, null, ct);
+            else await JobEvents.Apply(Board, story, evt, a, signature, null, Announced(item), Texts, ct);
         }
     }
 
@@ -247,7 +279,7 @@ public sealed class JobContext(
     public async Task<Dictionary<string, string>> LaneEnv(DateTimeOffset axe, WorkItem item, JobStep? step = null, CancellationToken ct = default, bool runsCode = false)
     {
         var shims = Path.Combine(AppContext.BaseDirectory, "shims");
-        var env = await VariableReferences.Resolve(Options.Variables.Concat(step?.Variables ?? new Dictionary<string, string>()), RepositoryVariable, ct);
+        var env = await Variables(step, ct);
         env["PATH"] = shims + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
         // The doorman first on the PATH: build-heavy commands wait for a turn (shims/).
         env["HARNESS_URL"] = Options.PublicUrl;
@@ -269,6 +301,12 @@ public sealed class JobContext(
         var credentials = !runsCode || step?.Variables.ContainsKey("GH_TOKEN") == true;
         foreach (var e in environments) e.Lane(env, credentials);
         return env;
+    }
+
+    // The project's variables (HarnessOptions.Variables, then the step's own) with their references resolved.
+    public Task<Dictionary<string, string>> Variables(JobStep? step, CancellationToken ct = default)
+    {
+        return VariableReferences.Resolve(Options.Variables.Concat(step?.Variables ?? new Dictionary<string, string>()), RepositoryVariable, ct);
     }
 
     // The host's own configuration by key (`Telemetry:Authorization`), for a value that hands the

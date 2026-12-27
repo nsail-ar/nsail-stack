@@ -79,6 +79,7 @@ public static class Labels
     // The holds a person owns, in the order the board, the status page and the standup's mail list them.
     public static readonly string[] Held = [Ruling, Blocked, Stalled, Hand, Unwalkable];
 
-    // What a hand lifts to send a story back to the machine: the counts start again from there.
+    // What a hand lifts to send a story back to the machine: the counts start again from there. The
+    // harness lifts them by its own rules too, says so (Lifts), and no count starts again.
     public static readonly string[] Lifts = [Stalled, Ruling, Unwalkable];
 }

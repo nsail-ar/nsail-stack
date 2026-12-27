@@ -142,9 +142,12 @@ public class DevJobRunTests : IDisposable
 
         public Merge? Landed { get; set; }
 
+        // A story's own merge, where it differs from Landed.
+        public Dictionary<int, Merge?> Merges { get; } = [];
+
         public Task<Merge?> MergeOf(int story, CancellationToken ct = default)
         {
-            return Task.FromResult(Landed);
+            return Task.FromResult(Merges.TryGetValue(story, out var merge) ? merge : Landed);
         }
 
         // No CI runs outside the harness here.
@@ -1251,6 +1254,24 @@ public class DevJobRunTests : IDisposable
         Assert.Equal(Stages.Ready, board.Cards[1].Stage);
         Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("Two dead voyages in a row"));
         Assert.Equal(3, board.Cards[1].Comments.Count);
+    }
+
+    // The harness's own lift between two deaths is no fresh start; a hand's is.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADeadVoyageBeforeALiftCountsOnlyWhenTheLiftIsTheHarnesss(bool own)
+    {
+        await Seed();
+        var board = Board();
+        var dies = new Acting(_ => Task.CompletedTask, file: null, exit: 1);
+        await Run(dies, board, new Lines());
+        await board.Lift(1, Labels.Ruling, by: own ? "harness" : "ana", own: own);
+        await Run(dies, board, new Lines());
+
+        await Run(dies, board, new Lines());
+
+        Assert.Equal(own, board.Cards[1].Labels.Contains(Labels.Stalled));
     }
 
     // A thread stalled before the stall's comment carried its marker: the label bounds the deaths, its

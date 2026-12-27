@@ -172,7 +172,11 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         var ruled = Markers.StripStory(Read("ruled.md"));
         var body = Markers.StripStory(Read("body.md"));
 
-        async Task Post()
+        // What the harness said of a verdict it refuses, which counts as an analysis with none.
+        string? refusal = null;
+
+        // The comment, with the lift each of these events makes (JobContext.Lifting).
+        async Task Post(params string[] events)
         {
             var posted = comment;
             if (ruled.Trim().Length > 0)
@@ -180,7 +184,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 posted = $"{ruled}\n\n{comment}";
                 if (Seat.RuledLabel is { } ruledLabel) await board.AddLabels(n, ruledLabel);
             }
-            await board.Comment(n, JobContext.Stamped(posted, Seat));
+            await board.Comment(n, await ctx.Lifting(Item, n, JobContext.Stamped(posted, Seat), ct, events));
         }
 
         switch (verdict)
@@ -206,8 +210,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 var (triage, unsorted) = await Triaged(n, title, dir, Read("triage.txt"), toMain ? [.. worn, Labels.Rehearsal] : worn, ct);
                 if (unsorted is not null)
                 {
-                    // Counted as a death below: a sort the harness cannot act on is no verdict.
-                    await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.TriageRefused, ("why", unsorted))} {ctx.Texts.Signature}");
+                    refusal = HarnessTexts.Fill(ctx.Texts.TriageRefused, ("why", unsorted));
                     break;
                 }
                 if (triage is not null) comment = $"{comment.TrimEnd()}\n\n{RedTriage.Marker(triage)}";
@@ -226,7 +229,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                     }
                 }
                 foreach (var stale in StaleRouting(allowed, await board.Labels(n, ct), Elsewhere.Select(r => r.Label!))) await board.RemoveLabel(n, stale);
-                await Post();
+                await Post(triage?.Kind switch { RedTriage.None => ["Halve"], RedTriage.Complex => ["Reverted", "Ready"], _ => ["Ready"] });
                 await WrittenBlockers.Link(board, n, $"{body}\n{comment}", ctx.Names.Key, ct, ctx.Repos);
                 if (triage is { Kind: RedTriage.Complex } && await Revert(n, title, dir, triage, ct) is { } reverted) return reverted;
                 await Hold(n, Read("protected.txt"), ct);
@@ -237,75 +240,75 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             case "VERDICT: split" when !stalled && !ctx.Texts.IsRed(title) && comment.Trim().Length > 0 && StoryParts.Read(outDir) is { } parts:
                 return await Split(n, parts, Post, ct);
             case "VERDICT: elsewhere" when await PartsAway(n, ct) is { Count: > 0 } away:
-                // Counted as a death below: a second batch of parts would file the first one twice.
-                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ElsewhereTwice, ("parts", Refs(away)))} {ctx.Texts.Signature}");
+                // A second batch of parts would file the first one twice.
+                refusal = HarnessTexts.Fill(ctx.Texts.ElsewhereTwice, ("parts", Refs(away)));
                 break;
             case "VERDICT: elsewhere" when !ctx.Texts.IsRed(title) && body.Trim().Length > 0 && comment.Trim().Length > 0
                 && StoryParts.Read(outDir, fewest: 1) is { } elsewhere && elsewhere.All(p => RepositoryOf(p) is not null):
                 return await SendElsewhere(n, body, Read("labels.txt"), elsewhere, Post, ct);
             case "VERDICT: ruling" when ctx.Texts.IsRed(title):
-                // Counted as a death below: a seat that asks twice is stalled, loudly, not obeyed.
-                await board.Comment(n, $"{ctx.Texts.RedRulingRefused} {ctx.Texts.Signature}");
+                refusal = ctx.Texts.RedRulingRefused;
                 break;
             case "VERDICT: ruling" when comment.Trim().Length > 0:
-                await Post();
+                await Post("Ruling");
                 await WrittenBlockers.Link(board, n, comment, ctx.Names.Key, ct, ctx.Repos);
                 return new Ending("ruling", "Ruling");
             case "VERDICT: hand" when comment.Trim().Length > 0:
                 return await HoldForHand(n, JobContext.Stamped(comment, Seat), ct);
             case "VERDICT: unwalkable" when comment.Trim().Length > 0 && !ctx.Texts.IsRed(title):
-                await Post();
+                await Post("Unwalkable");
                 return new Ending("unwalkable", "Unwalkable");
             case "VERDICT: closed" when !(await board.Labels(n, ct)).Contains(Labels.Telemetry):
-                // Counted as a death below: only the watch's stories are refiled when the error recurs.
-                await board.Comment(n, $"{ctx.Texts.ClosedNotTelemetry} {ctx.Texts.Signature}");
+                // Only the watch's stories are refiled when the error recurs.
+                refusal = ctx.Texts.ClosedNotTelemetry;
                 break;
             case "VERDICT: closed" when comment.Trim().Length > 0:
-                await Post();
+                await Post("Closed");
                 return new Ending("closed as completed", "Closed");
             case "VERDICT: done" when comment.Trim().Length > 0:
                 var (fix, refused) = await NamedFix(n, title, dir, Read("fix.txt"), ct);
                 if (refused is not null)
                 {
-                    // Counted as a death below: a done that names nothing the release can carry is no verdict.
-                    await board.Comment(n, $"{refused} {ctx.Texts.Signature}");
+                    refusal = refused;
                     break;
                 }
                 if (fix.Count > 0) comment = $"{comment.TrimEnd()}\n\n{Markers.Fix(fix)}";
-                await Post();
+                await Post("Done");
                 return new Ending("done", "Done");
         }
 
-        if (result.QuotaRefused) return "quota — no verdict, sent again after the wall";
+        // A verdict the harness refused is the seat's, whatever ended its run after it.
+        if (refusal is null && result.QuotaRefused) return "quota — no verdict, sent again after the wall";
 
         // The agent's API ended the analysis, not the story: said with no death marker, so it neither
         // counts toward `stalled` and `ruling` nor stalls a story already stalled, and the loop ends the
         // job on the provider, to be sent again after the backoff.
-        if (result.ApiFailure is { } failure)
+        if (refusal is null && result.ApiFailure is { } failure)
         {
             await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.AnalysisProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said))} {ctx.Texts.Signature}");
             throw new AgentApiException(failure, result.Result);
         }
 
         // The second death in a row since a hand last lifted a hold is not sent a third time;
-        // a story already stalled had its first death before this one.
+        // a story already stalled had its first death before this one. A refused verdict is one, said with why.
         // Each death is said on the story with its marker, so any harness counts the same run.
-        var since = await board.LastLift(n, Labels.Lifts, ct);
+        var since = await ctx.LastLift(n, ct);
         var deaths = ctx.Markers.InARow(await board.Comments(n, ct), Markers.AnalysisDied, await ctx.Repo.Login(ct), since) + 1;
         if (stalled || deaths >= 2)
         {
             await board.AddLabels(n, Labels.Stalled, Labels.Ruling);
-            await board.Comment(n, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.AnalysisDiedTwice, ("machine", ctx.Options.Machine)), Seat) + $"\n{Markers.AnalysisDied}");
+            await board.Comment(n, JobContext.Signed(HarnessTexts.Fill(refusal is null ? ctx.Texts.AnalysisDiedTwice : $"{refusal} {ctx.Texts.AnalysisRefusedTwice}", ("machine", ctx.Options.Machine)), Seat) + $"\n{Markers.AnalysisDied}");
             return new Ending("died twice — stalled and ruling", Failed: true);
         }
-        await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.AnalysisDied, ("machine", ctx.Options.Machine))} {ctx.Texts.Signature}\n{Markers.AnalysisDied}");
+        await board.Comment(n, $"{HarnessTexts.Fill(refusal is null ? ctx.Texts.AnalysisDied : $"{refusal} {ctx.Texts.AnalysisRefused}", ("machine", ctx.Options.Machine))} {ctx.Texts.Signature}\n{Markers.AnalysisDied}");
         return new Ending("no verdict — sent again on the next pass", Failed: true);
     }
 
-    // The cause of the stall: the newest wake said since a hand last lifted a hold, else the stall itself.
+    // The cause of the stall: the newest wake said since anyone last lifted a hold, else the stall itself: a stall
+    // the harness ended has no say in the next one's.
     async Task<string> CauseOf(int n, CancellationToken ct)
     {
-        var since = await ctx.Board.LastLift(n, Labels.Lifts, ct);
+        var since = await ctx.Board.LastLiftByAnyone(n, ct);
         return ctx.Markers.WakeOf(await ctx.Board.Comments(n, ct), await ctx.Repo.Login(ct), since) ?? Verb.Stalled;
     }
 
@@ -334,7 +337,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             var body = HarnessTexts.Fill(ctx.Texts.VerbRepeatBody, ("story", ctx.Names.Ref(n)), ("verb", verb), ("cause", cause), ("first", $"{first:yyyy-MM-dd HH:mm}"), ("second", $"{now:yyyy-MM-dd HH:mm}"));
             var story = await board.CreateStory(title, body, ctx.Options.HarnessLabels, ct);
             await board.SetStage(story, Stages.Analyze, ct);
-            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VerbRepeated, ("verb", verb), ("cause", cause), ("first", $"{first:yyyy-MM-dd HH:mm}"), ("story", ctx.Names.Ref(story)))} {ctx.Texts.Signature}\n{Markers.VerbFiled(verb.Key, cause)}");
+            await board.Comment(n, await ctx.Lifting(Item, n, $"{HarnessTexts.Fill(ctx.Texts.VerbRepeated, ("verb", verb), ("cause", cause), ("first", $"{first:yyyy-MM-dd HH:mm}"), ("story", ctx.Names.Ref(story)))} {ctx.Texts.Signature}\n{Markers.VerbFiled(verb.Key, cause)}", ct, "Repeated"));
             await WrittenBlockers.Link(board, n, $"Blocked by {ctx.Names.Ref(story)}", ctx.Names.Key, ct, ctx.Repos);
         }
         if (repeated) return new Ending($"a verb taken twice for {cause} — filed, waits on it", "Repeated");
@@ -348,7 +351,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 log.LogWarning("#{Story}: `{Verb}` not run — {Why}", n, verb, refused);
                 continue;
             }
-            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VerbRan, ("verb", verb), ("cause", cause), ("what", done))} {ctx.Texts.Signature}\n{Markers.Verb(verb.Key, cause)}");
+            await board.Comment(n, await ctx.Lifting(Item, n, $"{HarnessTexts.Fill(ctx.Texts.VerbRan, ("verb", verb), ("cause", cause), ("what", done))} {ctx.Texts.Signature}\n{Markers.Verb(verb.Key, cause)}", ct, "Acted"));
             ran.Add(verb.ToString());
         }
         return ran.Count > 0 ? new Ending($"acted ({cause}): {string.Join(", ", ran)}", "Acted") : null;
@@ -474,12 +477,12 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
     // Each part is filed under the story, inheriting its area and priority. The story's own move is the
     // Split event's (WorkerTypes).
-    async Task<Ending> Split(int n, IReadOnlyList<StoryPart> parts, Func<Task> post, CancellationToken ct)
+    async Task<Ending> Split(int n, IReadOnlyList<StoryPart> parts, Func<string[], Task> post, CancellationToken ct)
     {
         var inherited = (await ctx.Board.Labels(n, ct)).Where(l => l == Labels.P1 || l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal)).ToList();
         var (filed, broke) = await FileParts(n, parts, inherited, child: true, ct);
         if (broke is not null) return broke;
-        await post();
+        await post(["Split"]);
         await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.SplitInto, ("parts", Refs(filed)))} {ctx.Texts.Signature}");
         return new Ending($"split into {Refs(filed)}", "Split");
     }
@@ -489,7 +492,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // an epic and never built), the story's own half is its new body, and it waits `blocked` on the
     // parts until they land, to be analyzed again against the tree that holds them. A part inherits
     // only the priority: the product's areas are the story's. The story's move is the Elsewhere event's.
-    async Task<Ending> SendElsewhere(int n, string body, string labels, IReadOnlyList<StoryPart> parts, Func<Task> post, CancellationToken ct)
+    async Task<Ending> SendElsewhere(int n, string body, string labels, IReadOnlyList<StoryPart> parts, Func<string[], Task> post, CancellationToken ct)
     {
         var board = ctx.Board;
         var inherited = (await board.Labels(n, ct)).Where(l => l == Labels.P1).ToList();
@@ -504,9 +507,9 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         }
         // Its own half is the default repository's: no label routes it away.
         foreach (var away in Elsewhere) await board.RemoveLabel(n, away.Label!);
-        await post();
+        await post(["Elsewhere"]);
         await WrittenBlockers.Link(board, n, $"{own}\nBlocked by {Refs(filed)}", ctx.Names.Key, ct, ctx.Repos);
-        await board.RemoveLabel(n, Labels.Stalled);
+        await Lifts.TakeOff(board, n, Labels.Stalled, ctx.Announced(Item), "Elsewhere", ctx.Texts);
         await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ElsewhereInto, ("parts", Refs(filed)))} {ctx.Texts.Signature}\n{Markers.Elsewhere}\n{Markers.ElsewhereParts(filed)}");
         return new Ending($"built first elsewhere: {Refs(filed)}", "Elsewhere");
     }
@@ -556,7 +559,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     async Task<bool> HeldForHand(int n, CancellationToken ct)
     {
         var labeled = (await ctx.Board.LabeledAt(n, [Labels.Stalled], ct)).GetValueOrDefault(Labels.Stalled);
-        var since = await ctx.Board.LastLift(n, Labels.Lifts, ct);
+        var since = await ctx.LastLift(n, ct);
         var login = await ctx.Repo.Login(ct);
         return (await ctx.Board.Comments(n, ct)).Any(c => c.At >= labeled && (since is null || c.At > since) && ctx.Markers.Says(c, Markers.HandHeld, login));
     }
@@ -578,10 +581,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             if (await WrittenBlockers.Landed(board, blocker, ct, ctx.Repos)) landed.Add(blocker);
         }
         var read = Markers.StallRead(stalledAt, landed);
-        // The lift of `stalled` is no sign of a hand: the Ready event lifts it after every mark. A hand acted where
-        // a hold said for one is no longer worn (the guard in Run), or where another hold was lifted.
-        var held = comments.Where(c => ctx.Markers.Says(c, Markers.HandHeld, login)).Select(c => (DateTimeOffset?)c.At).Max();
-        var since = new[] { held, await board.LastLift(n, [Labels.Ruling, Labels.Unwalkable], ct) }.Max();
+        var since = await ctx.LastLift(n, ct);
         if (ctx.Markers.StallReadOf(comments, login, since) is not { } before) return (null, read);
         if (stalledAt.ToUnixTimeSeconds() <= before.Stalled.ToUnixTimeSeconds()) return (null, read);
         var moved = (await ctx.Repo.PushTimes(n, ct)).Any(p => p > before.Stalled) || landed.Except(before.Landed).Any();

@@ -375,13 +375,16 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
             .ToDictionary(g => g.Key, g => g.Max(e => e.GetProperty("created_at").GetDateTimeOffset()));
     }
 
-    public async Task<DateTimeOffset?> LastLift(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
+    public async Task<IReadOnlyList<LabelEvent>> LabelEvents(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
     {
         var events = await gh.GetAll($"repos/{repo}/issues/{story}/events?per_page=100", ct: ct);
-        var lifts = events.Where(e => e.GetProperty("event").GetString() == "unlabeled"
+        return events
+            .Where(e => e.GetProperty("event").GetString() is "labeled" or "unlabeled"
                 && e.TryGetProperty("label", out var l) && labels.Contains(l.GetProperty("name").GetString()!))
-            .Select(e => e.GetProperty("created_at").GetDateTimeOffset()).ToList();
-        return lifts.Count == 0 ? null : lifts.Max();
+            .Select(e => new LabelEvent(e.GetProperty("label").GetProperty("name").GetString()!, e.GetProperty("event").GetString() == "labeled",
+                e.TryGetProperty("actor", out var a) && a.ValueKind == JsonValueKind.Object ? a.GetProperty("login").GetString() ?? "" : "",
+                e.GetProperty("created_at").GetDateTimeOffset()))
+            .OrderBy(e => e.At).ToList();
     }
 
     public async Task UpdateBody(int story, string body, CancellationToken ct = default)

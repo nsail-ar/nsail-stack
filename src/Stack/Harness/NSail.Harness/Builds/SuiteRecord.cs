@@ -8,9 +8,10 @@ using System.Text.RegularExpressions;
 
 namespace NSail.Harness.Builds;
 
-// What a release worker's whole suite run leaves for the gates after it: the tests it found red,
-// which are the release's and not a change's, and for a suite that writes one (HARNESS_SUITE_MAP)
-// its map — each test class, the seconds it took, the projects whose pages it opened and how it runs.
+// What a release worker's whole suite run leaves for the gates after it, on its machine's disk and on
+// the fleet's (FleetRecords): the tests it found red, which are the release's and not a change's, and
+// for a suite that writes one (HARNESS_SUITE_MAP) its map — each test class, the seconds it took, the
+// projects whose pages it opened and how it runs.
 public sealed record SuiteRecord
 {
     public required string Worker { get; init; }
@@ -93,14 +94,21 @@ sealed class SuitePagesConverter : JsonConverter<IReadOnlyList<SuitePage>>
     }
 }
 
-// A suite a gate runs part of: its record and the environment its release worker runs it in.
-public sealed record GateSuite(SuiteRecord Record, IDictionary<string, string> Env);
+// A suite a gate runs part of: its record and the environment its release worker runs it in. Unable:
+// why this machine cannot run it (an endpoint its worker needs does not answer), null when it can.
+public sealed record GateSuite(SuiteRecord Record, IDictionary<string, string> Env, string? Unable = null);
 
 // The suites a gate runs past its own tests (BuildOptions.GateIntegration, GateMinutes): the
 // integration suite's record, for its reds and times, and the browser suites. Whole: a pin's gate, which runs
-// every browser suite whole, whatever the change reaches and whatever GateMinutes says.
+// every browser suite whole, whatever the change reaches and whatever GateMinutes says. Unrecorded: the
+// fleet's browser suites no record names, which a change that affects one leaves to the cut.
+// IntegrationUnable: why this machine cannot run the integration suite's projects.
 public sealed record GateSuites(SuiteRecord? Integration, IReadOnlyList<GateSuite> Browser, bool Whole = false)
 {
+    public IReadOnlyList<string> Unrecorded { get; init; } = [];
+
+    public string? IntegrationUnable { get; init; }
+
     // What the gate's selected run covered, as the builder fills it.
     public SelectedRun Selected { get; } = new();
 
@@ -131,7 +139,8 @@ public sealed record SuiteSelection(IReadOnlyList<SelectedPiece> Classes, string
     public double Seconds => Classes.Sum(c => c.Seconds);
 }
 
-// The records on disk, one per repository and worker, under the work root; and the map a suite run writes.
+// The records on a machine's disk, one per repository and worker, under the work root: what a pin's gate
+// on that machine runs by; and the map a suite run writes.
 public static partial class SuiteRecords
 {
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -147,7 +156,7 @@ public static partial class SuiteRecords
         Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, record.Worker + ".json");
         var temp = file + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(record, Json));
+        File.WriteAllText(temp, Write(record));
         File.Move(temp, file, overwrite: true);
     }
 
@@ -155,20 +164,32 @@ public static partial class SuiteRecords
     {
         var folder = Folder(workRoot, repo);
         if (!Directory.Exists(folder)) return [];
-        return Directory.EnumerateFiles(folder, "*.json").Order(StringComparer.Ordinal).Select(Read).OfType<SuiteRecord>().ToList();
+        return Directory.EnumerateFiles(folder, "*.json").Order(StringComparer.Ordinal).Select(f => Parse(File.ReadAllText(f))).OfType<SuiteRecord>().ToList();
+    }
+
+    public static string Write(SuiteRecord record)
+    {
+        return JsonSerializer.Serialize(record, Json);
     }
 
     // A record another version of the Harness wrote in another shape is no record: the next cut writes it again.
-    static SuiteRecord? Read(string file)
+    public static SuiteRecord? Parse(string json)
     {
         try
         {
-            return JsonSerializer.Deserialize<SuiteRecord>(File.ReadAllText(file), Json);
+            return JsonSerializer.Deserialize<SuiteRecord>(json, Json);
         }
         catch (JsonException)
         {
             return null;
         }
+    }
+
+    // Each worker's newest record of those given, by the time its run ended; of two that ended at once, the first given.
+    public static IReadOnlyList<SuiteRecord> Newest(params IEnumerable<SuiteRecord>[] records)
+    {
+        return records.SelectMany(r => r).GroupBy(r => r.Worker, StringComparer.Ordinal)
+            .Select(g => g.MaxBy(r => r.At)!).OrderBy(r => r.Worker, StringComparer.Ordinal).ToList();
     }
 
     // The classes a suite's own run wrote, as `{ "classes": { name: { "seconds", "projects", "always", "narrows", "pages" } } }`.

@@ -450,6 +450,11 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.Whole)));
                 if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, the whole solution is affected: the integration suite runs them.");
             }
+            else if (suites.IntegrationUnable is { } unable)
+            {
+                foreach (var p in gated) selected.LeftByMachine(new SelectedPiece(p, 0), unable);
+                if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, this machine cannot run them ({unable}): the integration suite runs them.");
+            }
             else if (budget <= 0)
             {
                 planned.AddRange(gated.Select(p => new SelectedPiece(p, 0)));
@@ -461,7 +466,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
             else
             {
                 selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.NoRecord)));
-                if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, no record of their last run on this machine: the integration suite runs them.");
+                if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, no record of their last run: the integration suite runs them.");
             }
         }
 
@@ -476,9 +481,15 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                 if (composes is null)
                 {
                     var (always, rest) = SuiteRecords.Whole(record);
+                    selected.Left.AddRange(rest.Select(p => (p, LeftWhy.Whole)));
+                    if (always.Count > 0 && suite.Unable is { } cannot)
+                    {
+                        foreach (var piece in always) selected.LeftByMachine(piece, cannot);
+                        run.Say($"{record.Suite}: the whole solution is affected, and this machine cannot run the {always.Count} class(es) it always runs ({cannot}): the cut runs it.");
+                        continue;
+                    }
                     browser[record.Suite!] = (suite, null);
                     planned.AddRange(always);
-                    selected.Left.AddRange(rest.Select(p => (p, LeftWhy.Whole)));
                     run.Say(always.Count == 0
                         ? $"{record.Suite}: not run here, the whole solution is affected: the cut runs it."
                         : $"{record.Suite}: the whole solution is affected: the {always.Count} class(es) it always runs, and the cut runs the other {rest.Count}.");
@@ -498,12 +509,41 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
                     continue;
                 }
                 run.Say($"{record.Suite}: {selection.Terms.Count} class(es), {selection.Why}{(selection.Reached is { } walked ? $"; page by page only over {walked}" : "")}.");
+                if (suite.Unable is { } unable)
+                {
+                    foreach (var piece in selection.Classes) selected.LeftByMachine(piece, unable);
+                    run.Say($"{record.Suite}: this machine cannot run it ({unable}): the cut runs it.");
+                    continue;
+                }
                 browser[record.Suite!] = (suite, selection.Reached);
                 planned.AddRange(selection.Classes);
             }
+            foreach (var suitePath in suites.Unrecorded.Select(Normalize).Where(s => projects.Contains(s, StringComparer.OrdinalIgnoreCase)))
+            {
+                selected.Left.Add((new SelectedPiece(suitePath, 0), LeftWhy.NoRecord));
+                run.Say($"{suitePath}: no record of its last cut to select by: the cut runs it.");
+            }
         }
 
-        var (fit, past) = SelectedRun.Within(SelectedRun.Ordered(planned), budget);
+        // A browser suite is checked to launch once a class of it fits the budget, and one that does not leaves its minutes to the next.
+        var ordered = SelectedRun.Ordered(planned);
+        var launched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var (fit, past) = SelectedRun.Within(ordered, budget);
+        while (fit.FirstOrDefault(p => p.Class is not null && !launched.Contains(p.Name)) is { Name: var suite })
+        {
+            launched.Add(suite);
+            if (await Launches(run, Normalize(suite), browser[suite].Suite.Env) is not { } not) continue;
+            foreach (var piece in ordered.Where(p => p.Name == suite))
+            {
+                if (not.Why == LeftWhy.Machine) selected.LeftByMachine(piece, not.Unable);
+                else selected.Left.Add((piece, not.Why));
+            }
+            run.Say(not.Why == LeftWhy.Machine
+                ? $"{suite}: this machine cannot run it ({not.Unable}): the cut runs it."
+                : $"{suite}: past what is left on the gate's clock: the cut runs it.");
+            ordered = ordered.Where(p => p.Name != suite).ToList();
+            (fit, past) = SelectedRun.Within(ordered, budget);
+        }
         selected.Left.AddRange(past.Select(p => (p, LeftWhy.Budget)));
         if (past.Count > 0) run.Say($"Past the PR's {options.GateMinutes} min: {string.Join(", ", past.Select(p => p.Short is { } c ? $"{p.Name} {c}" : p.Name))}: the cut runs them.");
         // The build and unit tests are the gate's verdict; the selected run is said apart, beside the review.
@@ -533,7 +573,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
 
         foreach (var classes in fit.Where(p => p.Class is not null).GroupBy(p => p.Name))
         {
-            var ((record, suiteEnv), reached) = browser[classes.Key];
+            var ((record, suiteEnv, _), reached) = browser[classes.Key];
             var room = RoomFor(run.Left);
             var (now, late) = room <= 0 ? ([], classes.ToList()) : SelectedRun.Within(classes.Select(c => c with { Rank = PieceRank.Reached }), room);
             if (late.Count > 0)
@@ -560,6 +600,54 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         return result;
     }
 
+    // Why a browser suite built here cannot run here: Playwright's Chromium does not launch through the
+    // library the suite built (the newest under its bin, with the suite's runtime files beside it), after its
+    // installer brought the revision it wants, as the suite's tests would launch it (the gate's account and
+    // environment) — LeftWhy.Machine and its words; or the gate's clock ran out on the check, LeftWhy.Clock.
+    // Null when it launches, or the suite carries no Playwright.
+    async Task<(LeftWhy Why, string Unable)?> Launches(Run run, string suite, IDictionary<string, string> env)
+    {
+        var bin = Path.Combine(run.Dir, Path.GetDirectoryName(suite) ?? "", "bin", options.Configuration);
+        var playwright = Directory.Exists(bin)
+            ? Directory.EnumerateFiles(bin, "Microsoft.Playwright.dll", SearchOption.AllDirectories).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+            : null;
+        if (playwright is null) return null;
+        var at = Path.GetDirectoryName(playwright)!;
+        if (Lanes.BrowserCheck.SuiteAt(at) is not { } name) return (LeftWhy.Machine, Fill($"no runtime files of the suite beside {playwright}"));
+        var browser = new Dictionary<string, string>(env) { ["PLAYWRIGHT_DRIVER_SEARCH_PATH"] = at };
+        string[] exec = ["exec", "--runtimeconfig", Path.Combine(at, $"{name}.runtimeconfig.json"), "--depsfile", Path.Combine(at, $"{name}.deps.json"), playwright];
+        if (await Failed([.. exec, "install", "chromium"]) is { } install) return install;
+        // Playwright picks the image type from the extension: the capture is thrown away, the launch is the check.
+        var capture = Path.Combine(Path.GetTempPath(), $"gate-browser-{Guid.NewGuid():N}.png");
+        try
+        {
+            return await Failed([.. exec, "screenshot", "--browser", "chromium", "about:blank", capture]);
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(capture);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        async Task<(LeftWhy, string)?> Failed(string[] args)
+        {
+            var from = run.Mark;
+            var r = await run.Dotnet(args, browser);
+            if (r.TimedOut) return (LeftWhy.Clock, "");
+            return Lanes.BrowserCheck.ErrorOf(r with { Output = run.Since(from) }) is { } error ? (LeftWhy.Machine, Fill(error)) : null;
+        }
+
+        static string Fill(string error)
+        {
+            return $"the browser does not launch here: {error}";
+        }
+    }
+
     // Whether a project is one the change touches, for the suites past the unit tests. With Parts, a
     // project of a part is touched when the change's own projects sit in that part, and a project of no
     // part (an app's tests, which compose what they reference) when the change affects it; without
@@ -584,7 +672,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         every.Reached = true;
         var said = new List<string>();
         ShellResult? red = null;
-        foreach (var (record, suiteEnv) in browser)
+        foreach (var (record, suiteEnv, _) in browser)
         {
             var suite = record.Suite!;
             var path = Normalize(suite);
@@ -875,6 +963,8 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
     sealed class Run(string dir, IDictionary<string, string> env, DateTimeOffset until, TextWriter log, CancellationToken ct, string? runAs)
     {
         readonly StringBuilder _output = new();
+
+        public string Dir => dir;
 
         // Where the output stands, and what came after a mark: one step's own output.
         public int Mark => _output.Length;
