@@ -19,6 +19,7 @@ public sealed class ReadShimTests : IDisposable
     readonly string _url = "";
     readonly List<(string Route, string Token, string Body)> _asked = [];
     (int Status, string Body) _answer = (200, """{"ok":true}""");
+    string? _path;
 
     public ReadShimTests()
     {
@@ -70,6 +71,63 @@ public sealed class ReadShimTests : IDisposable
         Assert.True(replies[0].GetProperty("result").GetProperty("isError").GetBoolean());
     }
 
+    [FactOn("unix")]
+    public async Task AnAnswerOfAnySizeReachesTheAgent()
+    {
+        var text = string.Concat(Enumerable.Range(0, 20_000).Select(i => $"{i} \"año\" \\ 😀\n"));
+        Assert.True(Encoding.UTF8.GetByteCount(text) > 300_000);
+        _answer = (200, text);
+
+        var replies = await Shim("""{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"job_log","arguments":{"story":9}}}""");
+
+        var reply = Assert.Single(replies);
+        Assert.Equal(6, reply.GetProperty("id").GetInt32());
+        Assert.False(reply.GetProperty("result").GetProperty("isError").GetBoolean());
+        Assert.Equal(text, reply.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString());
+    }
+
+    [FactOn("unix")]
+    public async Task AReplyThatCannotBeBuiltIsAnErrorThatNamesWhy()
+    {
+        var bin = Directory.CreateTempSubdirectory("read-shim");
+        try
+        {
+            var jq = Path.Combine(bin.FullName, "jq");
+            await File.WriteAllTextAsync(jq, """
+                #!/usr/bin/env bash
+                case "$*" in *isError*) printf 'jq: error: no "room"\n\tleft \\ here\n' >&2; exit 5 ;; esac
+                PATH="${PATH#*:}" exec jq "$@"
+                """);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(jq, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            _path = $"{bin.FullName}:{Environment.GetEnvironmentVariable("PATH")}";
+
+            var replies = await Shim(
+                """{"jsonrpc":"2.0","id":"a-7","method":"tools/call","params":{"name":"status","arguments":{}}}""",
+                """{"jsonrpc":"2.0","id":8,"method":"ping"}""");
+
+            Assert.Equal(2, replies.Count);
+            Assert.Equal("a-7", replies[0].GetProperty("id").GetString());
+            Assert.Contains("jq: error: no 'room'", replies[0].GetProperty("error").GetProperty("message").GetString(), StringComparison.Ordinal);
+            Assert.Equal(8, replies[1].GetProperty("id").GetInt32());
+        }
+        finally
+        {
+            bin.Delete(true);
+        }
+    }
+
+    [FactOn("unix")]
+    public async Task ALineThatIsNoRequestIsAnErrorAndANotificationHasNoReply()
+    {
+        var replies = await Shim(
+            """{"jsonrpc":"2.0","id":9,"method":""",
+            """{"jsonrpc":"2.0","method":"notifications/cancelled"}""");
+
+        var reply = Assert.Single(replies);
+        Assert.Equal(JsonValueKind.Null, reply.GetProperty("id").ValueKind);
+        Assert.Equal(-32700, reply.GetProperty("error").GetProperty("code").GetInt32());
+    }
+
     async Task<List<JsonElement>> Shim(params string[] lines)
     {
         var shim = Path.Combine(AppContext.BaseDirectory, "shims", "harness-read");
@@ -77,6 +135,7 @@ public sealed class ReadShimTests : IDisposable
         foreach (var name in start.Environment.Keys.Where(k => k.StartsWith("HARNESS_", StringComparison.Ordinal)).ToList()) start.Environment.Remove(name);
         start.Environment["HARNESS_URL"] = _url;
         start.Environment["HARNESS_READ_TOKEN"] = "read-token";
+        if (_path is not null) start.Environment["PATH"] = _path;
         using var p = Process.Start(start)!;
         var output = p.StandardOutput.ReadToEndAsync();
         _ = p.StandardError.ReadToEndAsync();
