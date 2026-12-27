@@ -38,13 +38,14 @@ public sealed class OpsReporterTests : IDisposable
         public List<string> Bodies { get; } = [];
         public List<string?> Tokens { get; } = [];
         public string? Reply { get; set; }
+        public string Type { get; set; } = "application/json";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
             Tokens.Add(request.Headers.Authorization?.Parameter);
             var answer = Answers.Count >= Bodies.Count ? Answers[Bodies.Count - 1] : HttpStatusCode.OK;
-            return new HttpResponseMessage(answer) { Content = new StringContent(Reply ?? "") };
+            return new HttpResponseMessage(answer) { Content = new StringContent(Reply ?? "", Encoding.UTF8, Type) };
         }
 
         public IReadOnlyList<EndedJob> Jobs(int post)
@@ -64,6 +65,7 @@ public sealed class OpsReporterTests : IDisposable
     sealed class Warnings : ILogger<OpsReporter>
     {
         public int Count { get; private set; }
+        public List<string> Texts { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull
         {
@@ -77,7 +79,9 @@ public sealed class OpsReporterTests : IDisposable
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (logLevel == LogLevel.Warning) Count++;
+            if (logLevel != LogLevel.Warning) return;
+            Count++;
+            Texts.Add(formatter(state, exception));
         }
     }
 
@@ -334,6 +338,29 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Equal(["job-0", "job-1"], ops.Jobs(0).Select(j => j.Id));
         Assert.Equal(["job-2"], ops.Jobs(1).Select(j => j.Id));
         Assert.Empty(ops.Jobs(2));
+    }
+
+    [Theory]
+    [InlineData("<html><body>Sign in</body></html>", "text/html")]
+    [InlineData("""["jobs"]""", "application/json")]
+    public async Task ASuccessWhoseBodyIsNotOpsReplySettlesNoJobAndCostsOneWarningWithItsStatusAndContentType(string page, string type)
+    {
+        var history = History();
+        Ran(history, 2);
+        var ops = new Ops { Reply = page, Type = type };
+        var warnings = new Warnings();
+        var reporter = Reporter(history, _root, ops, warnings);
+
+        await reporter.Tick(_ => Read(), default);
+        ops.Reply = null;
+        await reporter.Tick(_ => Read(), default);
+        await reporter.Tick(_ => Read(), default);
+
+        Assert.Equal(["job-0", "job-1"], ops.Jobs(1).Select(j => j.Id));
+        Assert.Empty(ops.Jobs(2));
+        var warned = Assert.Single(warnings.Texts);
+        Assert.Contains("200", warned, StringComparison.Ordinal);
+        Assert.Contains(type, warned, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -169,6 +169,8 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         }
     }
 
+    // A 2xx is Ops' only when its body is a reply: empty, null or a JSON object. A page something in
+    // front of Ops answers 2xx with took nothing, and the report failed.
     async Task<HarnessReply?> ReplyOf(HttpResponseMessage answer, CancellationToken stop)
     {
         try
@@ -189,8 +191,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         }
         catch (JsonException)
         {
-            log.LogWarning("the reply of {Url} is not a reply; its answers are dropped", options.Ops.Url);
-            return null;
+            throw new HttpRequestException($"its {(int)answer.StatusCode} answer ({answer.Content.Headers.ContentType?.ToString() ?? "no content type"}) is not Ops' reply");
         }
     }
 
@@ -256,9 +257,9 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ops.ResolveToken());
         using var answer = await clients.CreateClient(nameof(OpsReporter)).SendAsync(request, stop);
         answer.EnsureSuccessStatusCode();
+        var reply = await ReplyOf(answer, stop);
         ledger.Accepted(sent);
         // Handled before the settled outcomes go: an answer re-handed beside its own outcome is skipped.
-        var reply = await ReplyOf(answer, stop);
         await Handle(reply, report.Status.Repository, stop);
         lock (_gate)
         {

@@ -1076,7 +1076,8 @@ The report to Ops (`OpsReporter`, `Harness:Ops`: `Url`, `Token` or `TokenFile`, 
 and the ended jobs Ops has not accepted yet. Of the status's last pass the report keeps the board, `WouldTake` and `Plan.Andon`, and sends the plan with no items, chores, notes or stuck stories: they grow with the queue past Ops' ceiling and Ops reads none of them. The jobs (`EndedJob`: id, work, story, started, ended, outcome and
 result, the outcome cut to `OpsReporter.OutcomeChars`; never the log nor its path; a job is its
 machine, id and start). Which ones Ops accepted lives
-in `ops.json` beside `jobs.json`, moved only by a 2xx, so a refused post or a restart sends them again
+in `ops.json` beside `jobs.json`, moved only by a 2xx whose body reads as Ops' reply (empty, `null` or a JSON
+object), so a refused post, a page something in front of Ops answers 2xx with, or a restart sends them again
 and Ops keeps each once. Never accepted, every ended job the list holds is owed; one trimmed off the
 list no longer is. The jobs go oldest first, as many as keep the body under `MaxBytes` (its default in
 `OpsOptions`, under Ops' own ceiling, never below `OpsReporter.MinBytes`); the rest go with the next
