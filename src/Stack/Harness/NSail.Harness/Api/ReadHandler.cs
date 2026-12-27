@@ -71,7 +71,7 @@ public sealed class ReadHandler(IHttpContextAccessor http, IHandler<GetStatus, H
     {
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(file);
-        return (await reader.ReadToEndAsync(ct)).TrimEnd('\n').Split('\n');
+        return (await reader.ReadToEndAsync(ct)).Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n').Split('\n');
     }
 
     public async Task<TelemetryLines> Handle(ReadTelemetry message, CancellationToken cancellationToken = default)
