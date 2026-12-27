@@ -660,7 +660,6 @@ public partial class PinBumpTests
         Assert.Equal(Stages.Analyze, optical.Stage);
         Assert.Contains("Failed NSail.Optical.E2E.Tests.CartTests.AddsALine", optical.Body);
         Assert.Contains("pin PR #4810", optical.Body);
-        Assert.Contains(Labels.Rehearsal, optical.Labels);
         var red = Assert.Single(site.Comments).Body;
         Assert.Contains("NSail.Site.E2E.Tests.Home.Loads", red);
         Assert.DoesNotContain("Old.Fails", red);

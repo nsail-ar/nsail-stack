@@ -334,22 +334,6 @@ public class ReviewDecideTests : IDisposable
         Assert.Equal([7], repo.Merges);
     }
 
-    // A red release's fix lands on its release branch, and the branch gets its way back to main.
-    [Fact]
-    public async Task AFixLandedOnAReleaseBranchOpensTheBranchsMergeBack()
-    {
-        var (job, repo, board) = Arrange(ShopRed);
-        repo.Base = "release/shop/20261203";
-
-        var ending = await Decide(job, "VERDICT: clean\nAll good.");
-
-        Assert.Equal("Clean", ending.Event);
-        Assert.Equal([7], repo.Merges);
-        var back = Assert.Single(repo.Opened);
-        Assert.Equal("release/shop/20261203", back.Branch);
-        Assert.Equal("Merge back release/shop/20261203", back.Title);
-    }
-
     [Fact]
     public async Task AFixLandedOnTheDefaultBranchOpensNothing()
     {

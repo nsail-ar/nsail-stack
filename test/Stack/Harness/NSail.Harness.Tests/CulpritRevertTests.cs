@@ -8,11 +8,9 @@ using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Tests;
 
-// A complex red's culprit is reverted on the release branch as the red story's own PR onto that branch,
-// the cut's other commits left standing, and the culprit's story is reopened in Ready, told why.
+// A complex red's culprit is reverted by the red story's own PR onto main, main's other commits left standing, and the culprit's story is reopened in Ready, told why.
 public sealed class CulpritRevertTests : IDisposable
 {
-    const string Release = "release/shop/20261222";
     const string Test = "Shop.E2E.TabTitleTests.ScreenWithNoTitleShowsTheApp";
 
     readonly string _root = Path.Combine(Path.GetTempPath(), "harness-revert-" + Guid.NewGuid().ToString("N"));
@@ -35,7 +33,7 @@ public sealed class CulpritRevertTests : IDisposable
     }
 
     [Fact]
-    public async Task TheCulpritIsRevertedOnTheBranchAndItsStoryGoesBackToReady()
+    public async Task TheCulpritIsRevertedOnMainAndItsStoryGoesBackToReady()
     {
         Directory.CreateDirectory(_root);
         await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
@@ -43,10 +41,9 @@ public sealed class CulpritRevertTests : IDisposable
         await Shell.Git(_root, "clone", "-q", Remote, seed);
         await Shell.Git(seed, "checkout", "-q", "-b", "main");
         await Commit(seed, "title.txt", "the app's name", "the start");
-        await Shell.Git(seed, "checkout", "-q", "-b", Release);
         var culprit = await Commit(seed, "title.txt", "the router's title", "app#5: the router writes the tab's title (#50)");
-        await Commit(seed, "other.txt", "kept", "app#6: another story of the cut (#51)");
-        await Shell.Git(seed, "push", "-q", "origin", "main", Release);
+        await Commit(seed, "other.txt", "kept", "app#6: another story (#51)");
+        await Shell.Git(seed, "push", "-q", "origin", "main");
         var dir = Path.Combine(_root, "work");
         await Shell.Git(_root, "clone", "-q", Remote, dir);
 
@@ -61,12 +58,12 @@ public sealed class CulpritRevertTests : IDisposable
         var triage = new Triage([new TriagedTest(Test, RedTriage.Complex, Culprit: culprit)]);
         var revert = new CulpritRevert(ctx);
 
-        var (pr, refused) = await revert.Open(1, Release, triage, dir, CancellationToken.None);
+        var (pr, refused) = await revert.Open(1, triage, dir, CancellationToken.None);
         await revert.SendBack(1, $"PR #{pr}", triage, dir, CancellationToken.None);
 
         Assert.Null(refused);
         Assert.Equal(101, pr);
-        Assert.Equal([Release], repo.Onto);
+        Assert.All(repo.Onto, o => Assert.True(o is null or "main"));
         Assert.Equal("story/app-1", Assert.Single(repo.Opened).Branch);
         var check = Path.Combine(_root, "check");
         await Shell.Git(_root, "clone", "-q", "-b", "story/app-1", Remote, check);
@@ -85,14 +82,14 @@ public sealed class CulpritRevertTests : IDisposable
         await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
         var seed = Path.Combine(_root, "seed");
         await Shell.Git(_root, "clone", "-q", Remote, seed);
-        await Shell.Git(seed, "checkout", "-q", "-b", Release);
+        await Shell.Git(seed, "checkout", "-q", "-B", "main");
         await Commit(seed, "título.txt", "the app's name", "the start");
         string culprit;
         if (merge)
         {
             await Shell.Git(seed, "checkout", "-q", "-b", "side");
             await Commit(seed, "side.txt", "side", "a side");
-            await Shell.Git(seed, "checkout", "-q", Release);
+            await Shell.Git(seed, "checkout", "-q", "main");
             await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "--no-ff", "-m", "the side in", "side");
             culprit = (await Shell.Git(seed, "rev-parse", "HEAD")).Trim();
         }
@@ -101,12 +98,12 @@ public sealed class CulpritRevertTests : IDisposable
             culprit = await Commit(seed, "título.txt", "the router's title", "the router writes the tab's title");
             await Commit(seed, "título.txt", "a later title", "a later change");
         }
-        await Shell.Git(seed, "push", "-q", "origin", Release);
+        await Shell.Git(seed, "push", "-q", "origin", "main");
         var dir = Path.Combine(_root, "work");
-        await Shell.Git(_root, "clone", "-q", "-b", Release, Remote, dir);
+        await Shell.Git(_root, "clone", "-q", "-b", "main", Remote, dir);
         var options = new HarnessOptions { CommitName = "harness", CommitEmail = "harness@example.com" };
 
-        return (culprit, (await CulpritRevert.Revert(options, culprit, Release, dir))!, dir);
+        return (culprit, (await CulpritRevert.Revert(options, culprit, "main", dir))!, dir);
     }
 
     [Fact]
@@ -114,7 +111,7 @@ public sealed class CulpritRevertTests : IDisposable
     {
         var (sha, refused, dir) = await Refused(merge: false);
 
-        Assert.Equal($"`{sha[..8]}` does not revert cleanly on `{Release}`: it conflicts in `título.txt`", refused);
+        Assert.Equal($"`{sha[..8]}` does not revert cleanly on `main`: it conflicts in `título.txt`", refused);
         Assert.Equal("", (await Shell.Git(dir, "status", "--porcelain")).Trim());
     }
 
@@ -123,7 +120,7 @@ public sealed class CulpritRevertTests : IDisposable
     {
         var (sha, refused, _) = await Refused(merge: true);
 
-        Assert.Equal($"`{sha[..8]}` does not revert cleanly on `{Release}`: error: commit {sha} is a merge but no -m option was given.", refused);
+        Assert.Equal($"`{sha[..8]}` does not revert cleanly on `main`: error: commit {sha} is a merge but no -m option was given.", refused);
         Assert.Equal("nothing to commit, working tree clean", CulpritRevert.Reason("HEAD detached at abc\nnothing to commit, working tree clean\n"));
     }
 }

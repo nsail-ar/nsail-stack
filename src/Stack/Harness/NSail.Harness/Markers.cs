@@ -47,13 +47,6 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // A claim or a lock not renewed for this long belongs to a harness that died: any harness may take it.
     public static readonly TimeSpan ClaimLapse = ClaimBeat * 3;
 
-    // A cut's ask for a check's verdict on main's head, left on that head: a red fix's cut that has
-    // nowhere to go where the check last stood green (HarnessLoop.AwaitedChecks).
-    public static string AskedContext(string product)
-    {
-        return $"harness/suite/{product}/asked";
-    }
-
     public static string HeldContext(string product)
     {
         return $"harness/cut/{product}/held";
@@ -149,6 +142,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     static readonly Regex ElsewherePartsLine = new(@"^<!-- harness:elsewhere-parts:(\d+(?:,\d+)*) -->[ \t]*\r?$", RegexOptions.Multiline);
 
     // On a builder's `elsewhere` said on a story with a PR open, which marks it `stalled` only so the analysis reads it: no death.
+    // On a product's red's, PR or none: until the analysis answers, its two hours revert nothing.
     public const string ElsewhereAsked = "<!-- harness:elsewhere-asked -->";
 
     // On the comment that holds a `stalled` story for a hand (the analyst's `hand`, or a stall nothing moved since
@@ -217,13 +211,70 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:revert:{sha} -->";
     }
 
+    // On a red: the commit it was found at (ReleaseJob.ReportRed), which a fix still red on main keeps.
+    public static string RedAt(string sha)
+    {
+        return $"<!-- harness:red-at:{sha} -->";
+    }
+
+    static readonly Regex RedAtLine = new(@"^<!-- harness:red-at:([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? RedAtOf(string body)
+    {
+        return RedAtLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // On the comment of the analysis that rewrote a first red's body: the failed tests that body named. It
+    // dates no red, as the failed marker does (ReleaseJob.LitAt).
+    public static string RedTests(IEnumerable<string> tests)
+    {
+        return $"<!-- harness:red-tests {string.Join('|', tests)} -->";
+    }
+
+    static readonly Regex RedTestsLine = new(@"^<!-- harness:red-tests ([\w.|]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IReadOnlyList<string> RedTestsOf(string body)
+    {
+        return RedTestsLine.Match(body) is { Success: true } m ? m.Groups[1].Value.Split('|', StringSplitOptions.RemoveEmptyEntries) : [];
+    }
+
+    // On a red: its failed tests that are one case of a theory, by display name, escaped so none ends the marker.
+    public static string RedCases(IEnumerable<string> cases)
+    {
+        return $"<!-- harness:red-cases {string.Join('|', cases.Select(Uri.EscapeDataString))} -->";
+    }
+
+    static readonly Regex RedCasesLine = new(@"^<!-- harness:red-cases ([^>\s]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IReadOnlyList<string> RedCasesOf(string body)
+    {
+        return RedCasesLine.Match(body) is { Success: true } m
+            ? m.Groups[1].Value.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToList() : [];
+    }
+
+    // On the gate verdict of a red's fix at whose head a test the red names is gone by that name: the fix
+    // is read, whatever its triage said (ReviewJob.Unread).
+    public static string NamedGone(string sha)
+    {
+        return $"<!-- harness:named-gone:{sha} -->";
+    }
+
+    public const string PinCulpritPrefix = "<!-- harness:pin-culprit:";
+
+    // On the comment that names a commit moving a pin as the red's culprit: never reverted, its fix is the
+    // pinned repository's.
+    public static string PinCulprit(string sha)
+    {
+        return $"{PinCulpritPrefix}{sha} -->";
+    }
+
     // On the comment that refuses a PR as an obvious fix (ReviewJob.Unread): said once per PR.
     public static string ObviousRefused(int pr)
     {
         return $"<!-- harness:obvious-refused:{pr} -->";
     }
 
-    // On the comment that says the andon's two hours ran out (ReleaseJob.Capped): the harness acts on
+    // On the comment that says the andon's two hours ran out (ReleaseJob.PastCap): the harness acts on
     // them once.
     public const string Capped = "<!-- harness:capped -->";
 

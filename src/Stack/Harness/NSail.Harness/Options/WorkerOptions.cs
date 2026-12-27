@@ -99,7 +99,7 @@ public sealed class WorkerOptions
     public bool Ships => Image is not null || Packages is not null;
 
     // Whether a Release's cut carries a red's fix on its release branch: it runs a suite, it is no check
-    // and it ships no packages. Only such a one halves a red or acts on its andon's two hours.
+    // and it ships no packages. Any other Release's red closes on the default branch's green.
     public bool CarriesFixes => (Command is not null || Suite is not null || Integration) && (Workflow is not null || Ships) && Packages is null;
 
     // Whether a Release opens no browser: the integration check, or a cut with no suite and no command to run.

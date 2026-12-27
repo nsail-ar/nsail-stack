@@ -78,10 +78,10 @@ public static class WorkerTypes
         // story's stall. Split: filed again as parts under it, which are what is built.
         // Elsewhere: its parts in other repositories are filed first and it waits for them blocked; it ends a stall too, so the
         // story returns from its blockers to the round on its PR.
-        // Reverted: a release red sorted complex, whose culprits' revert the harness opened onto the
-        // release branch: to Review, where the gate judges it and it lands on green with no read.
-        // Halve: a release red sorted with no culprit: to Ready wearing `halving`, which no builder takes,
-        // while the release job halves the cut's commits for the one that turned its tests red.
+        // Reverted: a release red sorted complex, whose culprits' revert the harness opened onto
+        // main: to Review, where its release job proves it and it lands on green with no read.
+        // Halve: a release red sorted with no culprit: to Ready wearing `halving`,
+        // while its release job halves the commits for the one that turned its tests red.
         // Closed: a `telemetry` story whose error did not recur, closed as completed — the watch files it again.
         // Acted: a stalled story's verbs ran (Jobs.Verbs), which end the stall. Repeated: a cause took the same
         // verb a second time in a week, so the harness filed a story about itself and this one waits on it.

@@ -430,9 +430,9 @@ public class DevJobRunTests : IDisposable
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("waits for no hand"));
     }
 
-    // A release's red story is built on the newest release branch its cut opened, and its PR goes there.
+    // A release's red is fixed on main whatever release branch its cut opened: only the fix is carried there.
     [Fact]
-    public async Task AReleaseRedIsBuiltOnItsReleaseBranchAndItsPrGoesThere()
+    public async Task AReleaseRedIsBuiltOnMainWhateverBranchItsCutOpened()
     {
         await Seed();
         var seed = Path.Combine(_root, "seed");
@@ -448,9 +448,9 @@ public class DevJobRunTests : IDisposable
         var outcome = await Run(seat, board, new Lines());
 
         Assert.Equal("Opened", outcome.Event);
-        Assert.Equal("release/acme/20261203", Assert.Single(Repo.Onto));
-        Assert.Equal("release/acme/20261203", seat.Base);
-        Assert.Equal(await RemoteHead("release/acme/20261203"), await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^"));
+        Assert.Null(Assert.Single(Repo.Onto));
+        Assert.Equal("main", seat.Base);
+        Assert.Equal(await RemoteHead("main"), await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^"));
     }
 
     [Fact]
@@ -497,6 +497,19 @@ public class DevJobRunTests : IDisposable
         Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(Markers.ElsewhereAsked));
         Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body));
+    }
+
+    [Fact]
+    public async Task AProductsRedsElsewhereIsAskedWithNoPrAndNoStall()
+    {
+        await Seed();
+        var board = Board();
+        board.Cards[1].Title = "Regression red on main (Acme)";
+
+        await Run(new Asking("elsewhere.md", "The fix is the library's."), board, new Lines());
+
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(Markers.ElsewhereAsked));
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
     }
 
     [Fact]

@@ -109,13 +109,12 @@ public class WaitsTests
     }
 
     [Fact]
-    public async Task APrThatNamesNoStoryIsReadAndAPinsAMergeBacksAndAForksAreNot()
+    public async Task APrThatNamesNoStoryIsReadAndAPinsAndAForksAreNot()
     {
         var threads = new Threads();
         var repo = threads.Repo(
             Open(6120, "chore: tidy the scripts", "chore/tidy"),
             Open(6121, "stack: v0.1.2", "stack/v0.1.2"),
-            Open(6122, "merge release/shop/20261221 back", "release/shop/20261221"),
             Open(6123, "a fork's idea", "idea", headRepo: "someone/app"),
             Open(6124, "app#12: a story", "story/app-12"));
         var options = Options();

@@ -14,15 +14,15 @@ namespace NSail.Harness.Jobs;
 // The analyst shapes one story in Analyze into what a cold builder needs, or reads why a `stalled` one died.
 // Four ways out: no question fired a trigger -> Ready; one did -> stays in Analyze wearing `ruling` with only
 // that question on the thread (never a release red's: its ruling is refused and counted as a death, since the
-// release waits for no hand); a Ready of a product's red may name `rehearsal`, and its fix is built and judged on
-// main (KnownFor); a Ready story whose change must touch a path the screen holds (its
+// release waits for no hand); a Ready story whose change must touch a path the screen holds (its
 // protected.txt) -> Ready wearing `ruling` and `screened` until a hand adds `allow-protected`; the story is
 // already built (its PR merged, or another story's merge did its work and its fix.txt names those commits,
 // and main meets every criterion) -> Merged, so no empty voyage is sent; the story is several that must land
 // apart (a change in one repository and its use in another) -> its parts are filed under it and it is built
 // through them (never a release red or a stalled story: those are one fix); the story needs work in another
 // repository first -> those parts are filed beside it and it waits `blocked` on them (Elsewhere, never while a
-// part it filed before has not landed, never a release red); a stalled story is unstuck by verbs the harness runs (Verbs), each once per
+// part it filed before has not landed; a product's red takes this way out alone when its fix is another
+// repository's); a stalled story is unstuck by verbs the harness runs (Verbs), each once per
 // cause, or waits blocked on the story the harness files about itself when a cause takes one twice; what
 // only a hand can do -> held `stalled` where it stands, the hand's act the comment's first line, and no
 // analysis takes it until a hand lifts `stalled` (Held, open to a release red); so is a stall round's ready
@@ -78,7 +78,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             var dossier = new StoryDossier(ctx, history);
             var counts = await new StoryCounts(ctx, history).ForAnalyst(Item, n, title, stalled, ct);
             await File.WriteAllTextAsync(Path.Combine(outDir, "thread.md"), $"{counts}\n\n{StoryDossier.Thread(await board.Comments(n, ct), await dossier.Trusted(ct), dossier.Reading())}", ct);
-            await File.WriteAllTextAsync(Path.Combine(outDir, "labels-known.txt"), string.Join(' ', await KnownFor(n, title, ct)), ct);
+            await File.WriteAllTextAsync(Path.Combine(outDir, "labels-known.txt"), string.Join(' ', await KnownLabels(ct)), ct);
             if (Elsewhere.Count > 0) await File.WriteAllLinesAsync(Path.Combine(outDir, "repositories.txt"), Elsewhere.Select(r => $"{r.Label} {r.Name}"), ct);
             if (stalled) await File.WriteAllTextAsync(Path.Combine(outDir, "stalled.txt"), "stalled", ct);
             // What woke the analyst, which its verbs are counted by.
@@ -201,29 +201,29 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 // Counted as a death below: nothing the analyst asked could be run, so the stall is a hand's.
                 break;
             case "VERDICT: ready" when body.Trim().Length > 0 && comment.Trim().Length > 0:
-                var allowed = SeatOutput.AllowedLabels(Read("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), await KnownFor(n, title, ct));
-                var worn = await board.Labels(n, ct);
-                // The analysis moves the red's fix to main: its next voyage is no repeat of the one before.
-                var toMain = allowed.Contains(Labels.Rehearsal, StringComparer.OrdinalIgnoreCase) && !worn.Contains(Labels.Rehearsal);
+                var allowed = SeatOutput.AllowedLabels(Read("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), await KnownLabels(ct));
+                if (ReleaseJob.IsSuiteRed(ctx.Options, title) && Elsewhere.FirstOrDefault(r => r.Name != ReleaseJob.HomeOf(ctx.Options, title) && allowed.Contains(r.Label!, StringComparer.OrdinalIgnoreCase)) is { } away)
+                {
+                    refusal = HarnessTexts.Fill(ctx.Texts.RedRouted, ("repo", away.Name));
+                    break;
+                }
                 var (still, read) = stalled ? await Weighed(n, ct) : (null, null);
-                if (still is { } before && !toMain)
+                if (still is { } before)
                 {
                     await Post();
                     return await HoldForHand(n, $"{HarnessTexts.Fill(ctx.Texts.StallStill, ("stalled", $"{before:yyyy-MM-dd HH:mm}"))} {ctx.Texts.Signature}", ct);
                 }
                 if (read is not null) comment = $"{comment.TrimEnd()}\n\n{read}";
-                var (triage, unsorted) = await Triaged(n, title, dir, Read("triage.txt"), toMain ? [.. worn, Labels.Rehearsal] : worn, ct);
+                var (triage, unsorted) = await Triaged(n, title, dir, Read("triage.txt"), ct);
                 if (unsorted is not null)
                 {
                     refusal = HarnessTexts.Fill(ctx.Texts.TriageRefused, ("why", unsorted));
                     break;
                 }
                 if (triage is not null) comment = $"{comment.TrimEnd()}\n\n{RedTriage.Marker(triage)}";
-                // Ahead of every other write, and its refusal ends the job: a red that did not take it would be
-                // built on the release branch with nothing said.
-                if (toMain) await board.AddLabels(n, Labels.Rehearsal);
+                comment = await FoundAt(n, title, comment, ct);
                 await ctx.Board.UpdateBody(n, body, ct);
-                foreach (var label in allowed.Where(l => !l.Equals(Labels.Rehearsal, StringComparison.OrdinalIgnoreCase)))
+                foreach (var label in allowed)
                 {
                     try
                     {
@@ -238,19 +238,20 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 await WrittenBlockers.Link(board, n, $"{body}\n{comment}", ctx.Names.Key, ct, ctx.Repos);
                 if (triage is { Kind: RedTriage.Complex } && await Revert(n, title, dir, triage, ct) is { } reverted) return reverted;
                 await Hold(n, Read("protected.txt"), ct);
-                // A culprit nobody named is the release job's to find, halving the cut's commits (ReleaseJob.Halving).
+                // A culprit nobody named is the release job's to find, halving the commits (ReleaseJob.Halved).
                 if (triage is { Kind: RedTriage.None }) return new Ending("Ready — no culprit named: the cut's commits are halved", "Halve");
                 // The move is the Ready event's (WorkerTypes), once the lock is off.
                 return new Ending("Ready", "Ready");
             case "VERDICT: split" when !stalled && !ctx.Texts.IsRed(title) && comment.Trim().Length > 0 && StoryParts.Read(outDir) is { } parts:
                 return await Split(n, parts, Post, ct);
-            case "VERDICT: elsewhere" when await PartsAway(n, ct) is { Count: > 0 } away:
+            case "VERDICT: elsewhere" when await PartsAway(n, ct) is { Count: > 0 } pending:
                 // A second batch of parts would file the first one twice.
-                refusal = HarnessTexts.Fill(ctx.Texts.ElsewhereTwice, ("parts", Refs(away)));
+                refusal = HarnessTexts.Fill(ctx.Texts.ElsewhereTwice, ("parts", Refs(pending)));
                 break;
-            case "VERDICT: elsewhere" when !ctx.Texts.IsRed(title) && body.Trim().Length > 0 && comment.Trim().Length > 0
+            case "VERDICT: elsewhere" when (!ctx.Texts.IsRed(title) || ReleaseJob.IsSuiteRed(ctx.Options, title)) && body.Trim().Length > 0 && comment.Trim().Length > 0
                 && StoryParts.Read(outDir, fewest: 1) is { } elsewhere && elsewhere.All(p => RepositoryOf(p) is not null):
-                return await SendElsewhere(n, body, Read("labels.txt"), elsewhere, Post, ct);
+                comment = await FoundAt(n, title, comment, ct);
+                return await SendElsewhere(n, title, body, Read("labels.txt"), elsewhere, Post, ct);
             case "VERDICT: ruling" when ctx.Texts.IsRed(title):
                 refusal = ctx.Texts.RedRulingRefused;
                 break;
@@ -436,35 +437,43 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
     [GeneratedRegex("^[0-9a-f]{7,40}$")] private static partial Regex ShaName();
 
-    // A complex red's culprits reverted on its release branch (main, for a rehearsal's) as its own PR (CulpritRevert), their
-    // stories sent back to Ready. One that does not revert cleanly is said, and a builder takes the red.
+    // The first red is the story's body, which the analysis rewrites: the commit it was found at, its failed
+    // tests and their cases go on with the analysis's comment.
+    async Task<string> FoundAt(int n, string title, string comment, CancellationToken ct)
+    {
+        if (!ReleaseJob.IsSuiteRed(ctx.Options, title)) return comment;
+        var body = (await ctx.Board.Story(n, ct)).Body;
+        if (ReleaseJob.FoundAt([], body) is not { } sha) return comment;
+        var cases = Markers.RedCasesOf(body);
+        var tests = ReleaseJob.FailedIn(body);
+        return $"{comment.TrimEnd()}\n\n{Markers.RedAt(sha)}{(tests.Count > 0 ? $"\n{Markers.RedTests(tests)}" : "")}{(cases.Count > 0 ? $"\n{Markers.RedCases(cases)}" : "")}";
+    }
+
+    // A complex red's culprits reverted on the default branch as its own PR (CulpritRevert), their stories
+    // sent back to Ready. One that does not revert cleanly opens none: the release job says where it stopped.
     async Task<Ending?> Revert(int n, string title, string dir, Triage triage, CancellationToken ct)
     {
-        if (await ReleaseJob.CulpritBranch(ctx.Options, title, dir, await ctx.Board.Labels(n, ct), ctx.Repo.DefaultBranch) is not { } release) return null;
+        if (!ReleaseJob.IsSuiteRed(ctx.Options, title)) return null;
         var revert = new CulpritRevert(ctx);
-        var (pr, refused) = await revert.Open(n, release, triage, dir, ct);
-        if (pr is not { } opened)
-        {
-            await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RevertRefused, ("why", refused))} {ctx.Texts.Signature}");
-            return null;
-        }
+        var (pr, _) = await revert.Open(n, triage, dir, ct);
+        if (pr is not { } opened) return null;
         await revert.SendBack(n, $"PR #{opened}", triage, dir, ct);
         var head = await Shell.GitOut(ct, dir, "rev-parse", "HEAD");
-        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RevertOpened, ("pr", opened), ("branch", release))} {ctx.Texts.Signature}\n{Markers.Revert(head)}");
-        return new Ending($"complex — its culprits reverted on {release}, PR #{opened}", "Reverted");
+        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RevertOpened, ("pr", opened), ("branch", ctx.Repo.DefaultBranch))} {ctx.Texts.Signature}\n{Markers.Revert(head)}");
+        return new Ending($"complex — its culprits reverted on {ctx.Repo.DefaultBranch}, PR #{opened}", "Reverted");
     }
 
     // A release red's sort of its failed tests (triage.txt, RedTriage), read against the story's thread
-    // and the branch its fix is built on, its release branch or, by the labels it wears or is about to, main:
-    // each culprit is written whole and must be a commit of that branch. None for any other story, or when
-    // the analyst wrote none.
-    async Task<(Triage? Triage, string? Refused)> Triaged(int n, string title, string dir, string written, IReadOnlyCollection<string> labels, CancellationToken ct)
+    // and the default branch, where its fix is built: each culprit is written whole and must be a commit of
+    // it that moves no pin, which is never reverted. None for any other story, or when the analyst wrote none.
+    async Task<(Triage? Triage, string? Refused)> Triaged(int n, string title, string dir, string written, CancellationToken ct)
     {
-        if (written.Trim().Length == 0 || await ReleaseJob.CulpritBranch(ctx.Options, title, dir, labels, ctx.Repo.DefaultBranch) is not { } branch) return (null, null);
+        if (written.Trim().Length == 0 || !ReleaseJob.IsSuiteRed(ctx.Options, title)) return (null, null);
         var failed = ReleaseJob.FailedOf(await ctx.Board.Comments(n, ct), (await ctx.Board.Story(n, ct)).Body);
         if (failed is null) return (null, null);
         var (triage, refused) = RedTriage.Read(written, failed);
         if (triage is null) return (null, refused);
+        var branch = ctx.Repo.DefaultBranch;
         var tests = new List<TriagedTest>();
         foreach (var test in triage.Tests)
         {
@@ -477,6 +486,10 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             if (whole.ExitCode != 0 || (await Shell.Run("git", ["merge-base", "--is-ancestor", whole.Output.Trim(), $"origin/{branch}"], dir)).ExitCode != 0)
             {
                 return (null, $"the culprit `{named}` of `{test.Test}` is no commit of `{branch}`");
+            }
+            if (await CulpritRevert.MovesPin(ctx.Repos, whole.Output.Trim(), dir, ct) is { } pinned)
+            {
+                return (null, HarnessTexts.Fill(ctx.Texts.CulpritMovesPin, ("sha", named), ("repo", pinned)));
             }
             tests.Add(test with { Culprit = whole.Output.Trim() });
         }
@@ -500,7 +513,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // an epic and never built), the story's own half is its new body, and it waits `blocked` on the
     // parts until they land, to be analyzed again against the tree that holds them. A part inherits
     // only the priority: the product's areas are the story's. The story's move is the Elsewhere event's.
-    async Task<Ending> SendElsewhere(int n, string body, string labels, IReadOnlyList<StoryPart> parts, Func<string[], Task> post, CancellationToken ct)
+    async Task<Ending> SendElsewhere(int n, string title, string body, string labels, IReadOnlyList<StoryPart> parts, Func<string[], Task> post, CancellationToken ct)
     {
         var board = ctx.Board;
         var inherited = (await board.Labels(n, ct)).Where(l => l == Labels.P1).ToList();
@@ -518,7 +531,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         await post(["Elsewhere"]);
         await WrittenBlockers.Link(board, n, $"{own}\nBlocked by {Refs(filed)}", ctx.Names.Key, ct, ctx.Repos);
         await Lifts.TakeOff(board, n, Labels.Stalled, ctx.Announced(Item), "Elsewhere", ctx.Texts);
-        await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ElsewhereInto, ("parts", Refs(filed)))} {ctx.Texts.Signature}\n{Markers.Elsewhere}\n{Markers.ElsewhereParts(filed)}");
+        await board.Comment(n, $"{HarnessTexts.Fill(ReleaseJob.IsSuiteRed(ctx.Options, title) ? ctx.Texts.ElsewhereRed : ctx.Texts.ElsewhereInto, ("parts", Refs(filed)))} {ctx.Texts.Signature}\n{Markers.Elsewhere}\n{Markers.ElsewhereParts(filed)}");
         return new Ending($"built first elsewhere: {Refs(filed)}", "Elsewhere");
     }
 
@@ -642,18 +655,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         return SeatOutput.Protected(listed.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(p => p.Trim('`')), ctx.Options.ProtectedPaths).Distinct().ToList();
     }
 
-    // What the story's own labels.txt may set: KnownLabels, and `rehearsal` on a product's red with no PR
-    // open. An open one chose its base already, and its merge would be judged on a main without it.
-    async Task<IReadOnlyList<string>> KnownFor(int n, string title, CancellationToken ct)
-    {
-        var known = (await KnownLabels(ct)).ToList();
-        if (ReleaseJob.IsSuiteRed(ctx.Options, title) && (await ctx.Board.KnownLabels(ct)).Contains(Labels.Rehearsal)
-            && (await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) known.Add(Labels.Rehearsal);
-        return known;
-    }
-
     async Task<IEnumerable<string>> KnownLabels(CancellationToken ct)
     {
-        return (await ctx.Board.KnownLabels(ct)).Where(l => l == Labels.NoWalk || Elsewhere.Any(r => r.Label == l) ||l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal) || l.StartsWith(ctx.Agent.Driver + ":", StringComparison.Ordinal));
+        return (await ctx.Board.KnownLabels(ct)).Where(l => l == Labels.NoWalk || Elsewhere.Any(r => r.Label == l) || l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal) || l.StartsWith(ctx.Agent.Driver + ":", StringComparison.Ordinal));
     }
 }
