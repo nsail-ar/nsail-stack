@@ -115,6 +115,37 @@ public partial class ReleaseBranchTests
         Assert.Contains("is skipped", outcome.Summary);
     }
 
+    // A fix that leaves main red moves nothing of where the red was found: what is fixed or reverted next
+    // still goes to the branch, and the commits halved are the branch's.
+    [TheoryOn("linux")]
+    [InlineData("built again")]
+    [InlineData("halved")]
+    public async Task AFixStillRedOnMainLeavesTheRedOnTheBranchItWasFoundOn(string next)
+    {
+        using var rig = new RedRig();
+        var (broken, _) = await Cut(rig);
+        await rig.Write("shop/note.txt", "a first try");
+        var tried = await rig.Land(number: 69);
+        rig.Seats.Analyst = Ready(next == "halved" ? $"{Price} none" : null);
+        if (next == "built again") rig.Seats.Builder = BuildsIt(($"tests/{Price}", "green, now 2\n"));
+        rig.Seats.Reviewer = Reads("clean");
+
+        var outcome = await rig.Run(rig.GoesOn(5));
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        var tip = await rig.Head(Branch);
+        Assert.Contains($"green on {Branch} at {tip![..8]} — release-shop.yml dispatched", outcome.Summary);
+        Assert.Contains(tip, Assert.Single(rig.Repo.Dispatched).Inputs);
+        var own = await Shell.Git(rig.Remote, "log", "--format=%B", $"{broken}..{Branch}");
+        Assert.Contains($"(cherry picked from commit {tried})", own);
+        Assert.Contains($"(cherry picked from commit {Assert.Single(rig.Repo.Merged, m => m.MergeSha != tried).MergeSha})", own);
+        // The red on main says main's head, and keeps the commit the red was found at.
+        var again = Assert.Single(rig.Board.Cards[5].Comments, c => c.Body.Contains("main's head, with the fix", StringComparison.Ordinal)).Body;
+        Assert.Contains(tried[..8], again);
+        Assert.Equal(broken, Markers.RedAtOf(again));
+        if (next == "halved") Assert.Contains(rig.Board.Cards[5].Comments, c => c.Body.Contains($"`{broken[..8]}`", StringComparison.Ordinal) && c.Body.Contains($"`{Branch}`", StringComparison.Ordinal));
+    }
+
     [TheoryOn("linux")]
     [InlineData(true)]
     [InlineData(false)]

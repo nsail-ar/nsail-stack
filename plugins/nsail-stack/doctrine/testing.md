@@ -15,12 +15,12 @@ handler harnesses, the apps' web and scenario tests, the migration script sweep)
 the browser suites at each release cut, and a product is cut from the last commit where both are
 green. Where the product's Harness names a rehearsal schedule (`Rehearse`: the Harness README), its
 browser suite also runs whole on main's head at each of its firings, ships nothing, and its red
-points at what merged since the last rehearsal, not at the day, and a
-cut ships the head a rehearsal found green. A red of either is fixed on main by the release job that found it,
-in the same turn, and only that fix is carried to the release branch (the Harness README, the release andon). What is slow runs on main; the gate stays the build and
-the fast tests. The gate still builds the integration projects a change touches, so a compile error stays the PR's; and where the
-product's Harness turns it on (`GateIntegration`, `GateMinutes`, `Parts`: the Harness README), a
-PR's gate also runs the integration projects of the kits and apps its change touches — an app's for a
+points at what merged since the last rehearsal, not at the day, and a cut ships the head a rehearsal
+found green. A red of either is fixed on main by the release job that found it, in the same turn, and
+only that fix is carried to the release branch (the Harness README, the release andon). What is slow
+runs on main; the gate stays the build and the fast tests. The gate still builds the integration
+projects a change touches, so a compile error stays the PR's; and where the product's Harness
+turns it on (`GateIntegration`, `GateMinutes`, `Parts`: the Harness README), a PR's gate also runs the integration projects of the kits and apps its change touches — an app's for a
 kit it composes — and the browser classes that open their screens — the map the newest cut leaves
 for the whole fleet says which, whatever machine cut it, and which run whatever the change opens —
 with what the cut found red left out, class by class under one budget of minutes for the whole PR,

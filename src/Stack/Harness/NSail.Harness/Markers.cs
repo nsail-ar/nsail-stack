@@ -199,7 +199,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:revert:{sha} -->";
     }
 
-    // On a red: the commit it was found at (ReleaseJob.ReportRed).
+    // On a red: the commit it was found at (ReleaseJob.ReportRed), which a fix still red on main keeps.
     public static string RedAt(string sha)
     {
         return $"<!-- harness:red-at:{sha} -->";

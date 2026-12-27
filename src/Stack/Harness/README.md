@@ -773,8 +773,9 @@ the files it leaves.
   A fix that belongs in a pinned repository is that repository's: the analysis files it there (`VERDICT:
   elsewhere`, `ElsewhereRed`), nothing is built or reverted here, the job ends, and the product's next release job proves and
   carries once main holds the pin. A builder's `elsewhere.md` says so with or without a PR
-  (`harness:elsewhere-asked`), and past the two hours it goes to that analysis, not to a revert. A red still red after its fix goes round again, three times at most. A
-  job that can go no further says what it tried and where it stopped, once, and puts `hand` on the red
+  (`harness:elsewhere-asked`), and past the two hours it goes to that analysis, not to a revert. A red still
+  red after its fix goes round again, three times at most; red on main, it keeps the commit it was found at,
+  so its next fix is still carried. A job that can go no further says what it tried and where it stopped, once, and puts `hand` on the red
   (`RedStopped`); no release job takes it until a hand lifts it.
   Every step reads where the red stands off the board and the repository, so the next release job of the
   product takes the red of one that died from there (its `Why`: `the red #N goes on`), its lock lapsed or released.

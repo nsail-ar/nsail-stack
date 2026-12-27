@@ -337,8 +337,8 @@ sealed class RedRig : IDisposable
 
         public override async Task<IReadOnlyList<string>> Files(int pr, CancellationToken ct = default)
         {
-            var head = Open.Concat(Merged).Single(p => p.Number == pr).Head;
-            return (await Shell.Git(remote, "diff", "--name-only", $"main...{head}")).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            var of = Open.Concat(Merged).Single(p => p.Number == pr);
+            return (await Shell.Git(remote, "diff", "--name-only", of.MergeSha is { } landed ? $"{landed}~1..{landed}" : $"main...{of.Head}")).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         }
 
         public override async Task Merge(int pr, string sha, CancellationToken ct = default)

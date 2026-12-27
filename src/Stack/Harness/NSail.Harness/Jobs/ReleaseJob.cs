@@ -640,9 +640,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     }
 
     // A red story closes on its first green run at a head of main that holds the fix's merge (the one
-    // given, else its landing), when no release carries it, as a red main's does on main's gate: no release ships to say it is done, and left open its andon
-    // would stand for good. Only that evidence closes (Landing.Fixed); a story with no merged fix
-    // is a hand's. The story it could not close comes back, so the job fails loud.
+    // given, else its landing), when no release carries it, as a red main's does on main's gate: no
+    // release ships to say it is done, and left open its andon would stand for good. Only that evidence
+    // closes (Landing.Fixed); a story with no merged fix is a hand's. The story it could not close comes
+    // back, so the job fails loud.
     async Task<int?> CloseFixedRed(string product, string head, string dir, Merge? fix, CancellationToken ct)
     {
         if (await ctx.Board.FindOpen(HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", product)), [], ct: ct) is not { } story) return null;
@@ -876,16 +877,19 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
 
     // One story per product: a new red comments on the open one (and sends it back to Analyze when it
     // had been judged fixed); with none open, a new one is born with the red labels in Analyze.
-    // Either way the analyst sorts its failed tests (RedTriage) before any fix is built. Either wears the area of the QA product of that name, so QA reads the red's product from it; a check
-    // no product names wears none. The comment carries the failed tests' names, a theory's
-    // failed cases and the commit, which the fix's run reads back, and under them what each said (GateJob.Detail), with `dir`, the run's checkout, taken out.
+    // Either way the analyst sorts its failed tests (RedTriage) before any fix is built. Either wears the
+    // area of the QA product of that name, so QA reads the red's product from it; a check no product names
+    // wears none. The comment carries the failed tests' names, a theory's failed cases and the commit the
+    // red was found at, which the fix's run reads back, and under them what each said (GateJob.Detail),
+    // with `dir`, the run's checkout, taken out. That commit is `sha`, where the suite ran, unless `found`
+    // names it: a fix still red on main is the red of the branch it was found on.
     // A run out of time with nothing red says so instead, naming the test projects it left unfinished.
-    internal Task<int> ReportRed(string product, string sha, string where, string why, string output, string logPath, string dir = "", bool timedOut = false)
+    internal Task<int> ReportRed(string product, string sha, string where, string why, string output, string logPath, string dir = "", bool timedOut = false, string? found = null)
     {
-        return ReportRed(ctx, product, sha, where, why, output, logPath, dir, timedOut);
+        return ReportRed(ctx, product, sha, where, why, output, logPath, dir, timedOut, found);
     }
 
-    internal static async Task<int> ReportRed(JobContext ctx, string product, string sha, string where, string why, string output, string logPath, string dir = "", bool timedOut = false)
+    internal static async Task<int> ReportRed(JobContext ctx, string product, string sha, string where, string why, string output, string logPath, string dir = "", bool timedOut = false, string? found = null)
     {
         var failed = GateJob.Failures(output);
         var title = HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", product));
@@ -897,7 +901,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
                 ("detail", GateJob.DetailOf(ctx.Texts, output, dir)));
         var body = $"{said}\n\n{ctx.Texts.Signature}";
         // Every red carries the marker, named tests or not: it dates the red (LitAt).
-        body += $"\n{FailedMarker} {string.Join('|', FailedIn(failed))} -->\n{Markers.RedAt(sha)}";
+        body += $"\n{FailedMarker} {string.Join('|', FailedIn(failed))} -->\n{Markers.RedAt(found ?? sha)}";
         if (CasesIn(output, dir) is { Count: > 0 } cases) body += $"\n{Markers.RedCases(cases)}";
         var area = Labels.AreaOf(ctx.Options.Products.Values, product);
         if (await ctx.Board.FindOpen(title, []) is { } n)

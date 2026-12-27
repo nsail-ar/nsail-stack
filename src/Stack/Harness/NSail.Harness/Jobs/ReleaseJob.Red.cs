@@ -449,7 +449,7 @@ public sealed partial class ReleaseJob
             if (result.ExitCode != 0)
             {
                 _still = $"the fix of #{red} is still red on main at {head[..8]}";
-                await ReportRed(product, head, "main's head, with the fix", result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath, dir: dir, timedOut: result.TimedOut);
+                await ReportRed(product, head, "main's head, with the fix", result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath, dir: dir, timedOut: result.TimedOut, found: r.At);
                 return null;
             }
             if (output is not null && await PublishOutput(output, dir, head, w, ct) is { } failed)
