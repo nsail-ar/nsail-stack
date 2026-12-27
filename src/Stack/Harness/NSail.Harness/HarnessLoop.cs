@@ -2543,8 +2543,9 @@ public sealed class HarnessLoop(
     // last lifted a hold: it takes `ruling` and says why, once — the label holds it until a hand
     // lifts it, and that lift, never one of the harness's own, starts the count again. A red's story waits for no hand, and a job sent
     // by hand is the hand's own call. The why goes on the story before the label: a `ruling` nobody explained
-    // holds it with no word of why. A refused comment leaves no label and the next pass tries both again; a
-    // refused label leaves the why, and the story is backed off before the next try.
+    // holds it with no word of why. A refusal of either is logged with the story and backs it off: a refused
+    // comment leaves no label and the next try makes both; a refused label leaves the why, and the next try,
+    // reading it as the story's newest comment, only labels.
     internal async Task<bool> Capped(WorkItem item, int n, CancellationToken ct = default)
     {
         var o = options.Value;
@@ -2555,13 +2556,16 @@ public sealed class HarnessLoop(
         var count = history.Seated(holder, StoryCounts.CapSince(await jobs.LastLift(n, ct), now));
         if (count < cap || o.Texts.IsRed((await board.Story(n, ct)).Title)) return false;
         var said = HarnessTexts.Fill(o.Texts.DailyCap, ("count", count), ("kind", item.Kind.ToString().ToLowerInvariant()), ("machine", o.Machine));
+        var why = $"{said} {o.Texts.Signature}";
         try
         {
-            await board.Comment(n, $"{said} {o.Texts.Signature}");
+            var newest = (await board.Comments(n, ct)).MaxBy(c => c.At);
+            if (newest?.Body.Trim() != why.Trim()) await board.Comment(n, why);
         }
         catch (ProviderException e)
         {
             log.LogWarning("#{Story}: past its worker's daily cap, and the comment that says so was refused — no `ruling` yet: {Error}", n, e.Message);
+            _backoff[BackoffKey(item)] = DateTimeOffset.UtcNow + Backoff;
             return true;
         }
         try
