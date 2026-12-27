@@ -600,7 +600,8 @@ the files it leaves.
     owns it (MSBuild's `Touch`, error MSB3374), which no ACL grants, so two accounts there fail the start. What the account
     wrote in a slot (`.voyage`, a job's out folder, a walk's run folder, a suite's `bin` and `obj`) the harness removes
     through the account (`Shell.Remove`): a temp folder it made for itself is 0700 and lists for nobody else, and an
-    entry it left read-only is made writable to its owner and removed. A seat gets no token. The
+    entry it left read-only is made writable to its owner and removed. `.voyage`, which git ignores, goes whenever
+    a slot is prepared (`Workspace.PrepareAt`): no job, of whatever kind, starts on the last seat's dossier and ending. A seat gets no token. The
     harness's own git authenticates through `Shell.GitEnvironment`, not the process environment. It reads no global git
     configuration and no global attributes file (a seat sharing the harness user writes both) and removes the shared
     repository's `info/attributes` before it checks a slot out: a `safe.directory` the host needs goes in the system

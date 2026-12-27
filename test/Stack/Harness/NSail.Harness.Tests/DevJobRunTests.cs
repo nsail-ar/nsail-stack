@@ -371,7 +371,7 @@ public class DevJobRunTests : IDisposable
             Workers = { ["develop"] = worker ?? new WorkerOptions { Type = "Develop", Seat = "gru" }, ["release-acme"] = new WorkerOptions { Type = "Release", Product = "Acme", Enabled = false } },
         };
         var repo = Repo;
-        var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
+        var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com") { RunsAs = runCodeAs };
         // A routed repository of its own CI goes beside the default one.
         if (repo.Name != "acme/app") options.Repositories.Add(new RepositoryOptions { Name = repo.Name, Label = "area:lib" });
         if (gate) options.Workers["verify"] = new WorkerOptions { Type = "Verify", Seat = "gru" };

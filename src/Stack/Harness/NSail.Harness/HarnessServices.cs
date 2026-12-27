@@ -138,6 +138,6 @@ public static class HarnessServices
 
     static Workspace Slots(string root, IRepository repo, HarnessOptions o)
     {
-        return new Workspace(root, repo.CloneUrl, repo.CredentialHelper, o.MostLanes, o.CommitName, o.CommitEmail, repo.DefaultBranch);
+        return new Workspace(root, repo.CloneUrl, repo.CredentialHelper, o.MostLanes, o.CommitName, o.CommitEmail, repo.DefaultBranch) { RunsAs = o.RunCodeAs };
     }
 }
