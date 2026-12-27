@@ -132,6 +132,21 @@ describe("ns.js's error reporter", () => {
     expect(JSON.stringify(posted)).not.toContain("typed text");
   });
 
+  // A ResizeObserver loop error's own shape: a file and a message, and no error object.
+  it("posts an error that carries a file name and no script error", () => {
+    window.dispatchEvent(new ErrorEvent("error", {
+      message: "ResizeObserver loop completed with undelivered notifications.",
+      filename: "http://localhost:3000/tenants/rings/1",
+    }));
+
+    expect(sent()).toEqual([{
+      source: "Window",
+      category: "Script",
+      type: "Error",
+      stack: expect.stringContaining("http://localhost:3000/tenants/rings/1"),
+    }]);
+  });
+
   it("posts a rejection with no frames at all as UnhandledRejection", () => {
     rejected("a plain string");
 
