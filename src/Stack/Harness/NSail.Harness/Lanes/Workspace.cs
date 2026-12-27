@@ -70,6 +70,16 @@ public sealed class Workspace
         await Shell.Git(dir, [.. Guard, "fetch", "-q", "--force", .. (prune ? (string[])["--prune"] : []), _repoUrl, .. refspecs]);
     }
 
+    // The shared mirror with the remote's branches and tags fetched, for git that reads history and
+    // checks nothing out.
+    public async Task<string> Tags()
+    {
+        using var turn = await Turn();
+        await Mirror(_ => { });
+        await Shell.Git(Bare, [.. Guard, "fetch", "-q", "--force", _repoUrl, "+refs/tags/*:refs/tags/*"]);
+        return Bare;
+    }
+
     // The mirror's turn, held until disposed.
     internal async Task<IDisposable> Turn()
     {
