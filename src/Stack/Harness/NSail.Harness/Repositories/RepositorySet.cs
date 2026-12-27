@@ -26,7 +26,8 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
     }
 
     // Whether the harness's gate judges, its reviewer reads and it lands this repository's story PRs
-    // (RepositoryOptions.Gated), given a Verify worker (HarnessOptions.Gate).
+    // (RepositoryOptions.Gated), given a Verify worker over PRs in the
+    // settings, enabled on this machine or not (HarnessOptions.Gate).
     public bool Gates(string name)
     {
         return IsDefault(name) || repositories.Any(r => r.Repository.Name == name && r.Options.Gated);

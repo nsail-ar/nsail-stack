@@ -215,8 +215,8 @@ public static class WorkerPlanner
     // The open merge-back of one of the product's release branches: a PR not landed yet, or the story
     // that carries what one did not land, short of Merged. A cut of main's head without it would go red
     // on the tests its fix fixed. The planner sees a branch only through its merge-back, and one of an
-    // older branch is a fix main lacks just the same. The snapshot reads merge-back PRs only where the
-    // gate runs (SnapshotReader.ReadPrs); without it the story is what holds the cut.
+    // older branch is a fix main lacks just the same. The snapshot reads merge-back PRs only where a
+    // gate judges (SnapshotReader.ReadPrs); without it the story is what holds the cut.
     static string? OpenMergeBack(string product, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options)
     {
         var prefix = ReleaseJob.BranchPrefix(product.ToLowerInvariant());
