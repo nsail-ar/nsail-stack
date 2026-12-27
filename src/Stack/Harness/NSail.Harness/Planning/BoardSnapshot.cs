@@ -55,6 +55,10 @@ public sealed record BoardSnapshot(
     // red that sent them back may be from a head older than the fix (SnapshotReader.ReadUnjudged).
     public IReadOnlySet<int> UnjudgedFixes { get; init; } = new HashSet<int>();
 
+    // The `stalled` stories held for a hand: no analysis takes one until a hand lifts the label
+    // (SnapshotReader.ReadHandHeld).
+    public IReadOnlySet<int> HandHeld { get; init; } = new HashSet<int>();
+
     // The red-suite stories in Merged whose product published a release after their fix merged: out,
     // whatever the walk of that release has moved. Never a rehearsal's red (SnapshotReader.ReadRedFixes).
     public IReadOnlySet<int> ShippedFixes { get; init; } = new HashSet<int>();

@@ -133,6 +133,20 @@ public class PlanPageTests
         Assert.True(page.IndexOf("locked by", StringComparison.Ordinal) < page.IndexOf("`blocked` (", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void AStoryHeldForAHandIsNamedOnceByItsNote()
+    {
+        var snapshot = new Fixture().Story(6719, "Analyze", labels: "stalled").Build() with { HandHeld = new HashSet<int> { 6719 } };
+        var html = new System.Text.StringBuilder();
+
+        PlanPage.Summary(html, _options, SampleWorkers.Plan(snapshot), BoardViews.Of(snapshot));
+
+        var page = html.ToString();
+        Assert.Contains("Held (1)", page);
+        Assert.Contains("held for a hand, until one lifts `stalled`", page);
+        Assert.DoesNotContain("`stalled` (", page);
+    }
+
     // Another repository's PR may carry a story's number; it does not name the story.
     [Fact]
     public void APrOfAHeldStorysNumberDoesNotNameTheStory()

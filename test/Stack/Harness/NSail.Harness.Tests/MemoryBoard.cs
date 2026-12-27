@@ -17,6 +17,7 @@ sealed class MemoryBoard : IBoard
         public string Stage = "";
         public HashSet<string> Labels = [];
         public DateTimeOffset? ClosedAt;
+        public DateTimeOffset? TouchedAt;
         public bool Muted;
         public List<StoryComment> Comments = [];
         public List<int> Blockers = [];
@@ -39,7 +40,7 @@ sealed class MemoryBoard : IBoard
     public Task<IReadOnlyList<Issue>> Stories(CancellationToken ct = default)
     {
         IReadOnlyList<Issue> open = Cards.Where(c => c.Value.ClosedAt is null)
-            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, 0, c.Value.OpenBlockers.ToList(), -1, false, 0, 0)).ToList();
+            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, 0, c.Value.OpenBlockers.ToList(), -1, false, 0, 0) { TouchedAt = c.Value.TouchedAt }).ToList();
         return Task.FromResult(open);
     }
 
@@ -187,8 +188,12 @@ sealed class MemoryBoard : IBoard
         return Task.CompletedTask;
     }
 
+    // The stories whose thread was read, in order.
+    public List<int> ThreadReads { get; } = [];
+
     public Task<IReadOnlyList<StoryComment>> Comments(int story, CancellationToken ct = default)
     {
+        ThreadReads.Add(story);
         return Task.FromResult<IReadOnlyList<StoryComment>>(Cards.TryGetValue(story, out var card) ? card.Comments.ToList() : []);
     }
 

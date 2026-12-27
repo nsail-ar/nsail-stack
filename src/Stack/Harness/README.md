@@ -270,7 +270,9 @@ the files it leaves.
     line the hand's act, with `harness:hand-held`; the story takes `stalled` where it stands (the `Held` event,
     which moves nothing by default) and neither `ruling` nor `hand`, and no analysis takes it — nor a voyage,
     which `stalled` holds — until a hand lifts `stalled`: a hold said before the label was last put on, or before
-    a hand last lifted a hold, holds nothing. Open to a release red; a `hand` with no comment counts as a death.
+    a hand last lifted a hold, holds nothing. The plan starts nothing for it and its notes say so, once; nor does it
+    plan an analysis of a story that wears `ruling`, `blocked`, `hand` or `unwalkable`, whatever the worker's
+    `Filter` leaves in. The job checks both again as it starts. Open to a release red; a `hand` with no comment counts as a death.
   - A stall round's `ready` carries the stall it read (`harness:stall-read:<epoch>:<landed blockers>`). A later
     stall whose `ready` finds nothing moved since that one — no commit on a branch of the story
     (`IRepository.PushTimes`), no blocker of it landed that had not — is not sent to Ready: the analyst's comment
