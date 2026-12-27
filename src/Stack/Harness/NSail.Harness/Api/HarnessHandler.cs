@@ -119,15 +119,16 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
     public Task<SettingInForce> Handle(SetSetting message, CancellationToken cancellationToken = default)
     {
         var by = string.IsNullOrWhiteSpace(message.By) ? "a hand" : OpsSettings.Said(message.By.Trim(), 100);
+        var asked = message.Value ?? default;
         try
         {
             // The switch has one truth, the loop's: POST take-new's.
             if (message.Path == nameof(HarnessOptions.TakeNew))
             {
-                loop.SetTakeNew(settings.ReadTakeNew(message.Value), Now(), by);
+                loop.SetTakeNew(settings.ReadTakeNew(asked), Now(), by);
                 return Task.FromResult(new SettingInForce(message.Path, OpsSettings.Element(loop.TakeNew)));
             }
-            var value = settings.Set(message.Path, message.Value, by, Now());
+            var value = settings.Set(message.Path, asked, by, Now());
             loop.Reconfigure();
             return Task.FromResult(new SettingInForce(message.Path, value));
         }

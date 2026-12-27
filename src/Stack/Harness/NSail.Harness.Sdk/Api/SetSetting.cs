@@ -17,9 +17,10 @@ public class SetSetting : IMessage<SettingInForce>
     [MaxLength(200)]
     public required string Path { get; set; }
 
-    // A JSON null clears a setting that may be unset; no value at all is refused.
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public JsonElement Value { get; set; }
+    // A JSON null clears a setting that may be unset; no value at all, null here, is refused.
+    [JsonConverter(typeof(SentValueConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Value { get; set; }
 
     // Who asked; "a hand" when empty.
     [MaxLength(100)]
@@ -27,3 +28,20 @@ public class SetSetting : IMessage<SettingInForce>
 }
 
 public sealed record SettingInForce(string Path, JsonElement Value);
+
+// Keeps a JSON null that was sent apart from a value that was not.
+public sealed class SentValueConverter : JsonConverter<JsonElement?>
+{
+    public override bool HandleNull => true;
+
+    public override JsonElement? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        return JsonElement.ParseValue(ref reader);
+    }
+
+    public override void Write(Utf8JsonWriter writer, JsonElement? value, JsonSerializerOptions options)
+    {
+        if (value is { } sent) sent.WriteTo(writer);
+        else writer.WriteNullValue();
+    }
+}

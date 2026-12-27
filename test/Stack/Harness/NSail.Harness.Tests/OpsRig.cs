@@ -139,7 +139,7 @@ sealed class OpsRig : HttpMessageHandler, IHttpClientFactory, IAsyncDisposable
     public Task<SettingInForce> Hand(string path, string? value, string? by = null, DateTimeOffset? at = null)
     {
         Now = at ?? Now;
-        return Handler.Handle(new SetSetting { Path = path, Value = value is null ? default : JsonSerializer.Deserialize<JsonElement>(value), By = by });
+        return Handler.Handle(new SetSetting { Path = path, Value = value is null ? null : JsonSerializer.Deserialize<JsonElement>(value), By = by });
     }
 
     // Why the API refuses it.

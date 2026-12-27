@@ -80,9 +80,9 @@ public sealed partial class OpsSettingsTests
 
         var answer = await client.PostAsync("/api/harness/settings", new StringContent(body, Encoding.UTF8, "application/json"));
 
-        Assert.Equal(status, answer.StatusCode);
-        var text = await answer.Content.ReadAsStringAsync();
-        Assert.Contains(says, text.Replace("\\u0027", "'"));
+        var text = (await answer.Content.ReadAsStringAsync()).Replace("\\u0027", "'");
+        Assert.True(status == answer.StatusCode, $"{answer.StatusCode}: {text}");
+        Assert.Contains(says, text);
     }
 
     [Theory]
