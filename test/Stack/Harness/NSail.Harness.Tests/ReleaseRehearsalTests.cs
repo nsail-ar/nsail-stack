@@ -137,7 +137,7 @@ public sealed class ReleaseRehearsalTests : IDisposable
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
             new NoAgent(), options, dotnet is null ? [] : [dotnet], NullLoggerFactory.Instance, new BuildLeases(1))
         {
-            Builder = integration ?? Builders.For(options.Repositories[0].Build, options.BuildNodes),
+            Builder = integration ?? Builders.For(options.Repositories[0].Build, () => options.BuildNodes),
         };
         return (ctx, repo, board);
     }
