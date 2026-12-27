@@ -151,12 +151,13 @@ container itself: hiding a column re-wraps the rows and resizes the container, a
 reports as an error (its `ResizeObserver` loop) any watched box, whoever watches it, that such a
 callback resizes no deeper in the page than the box it was called for. The re-wrap also changes the
 table's height, and with it an ancestor's scrollbar and the width of everything beside the table, so
-a fit that moves anything is held for its frame: the table's outer box keeps the height it had
+a table is held before a column of it moves: its outer box keeps the height it had
 (`data-ns-held`, `ns-mud.css`), nothing outside it moves, and the next frame lets go before its
 layout, where the move is reported as any other. **No box is exempted by name and no error is
-filtered.** A width already fitted is not fitted again: a column the dropped scrollbar's few pixels
-would bring back stays hidden until the next width or content change, so a scrollbar that comes and
-goes cannot swing the table.
+filtered.** The width letting go leaves is not fitted anew: the table hides more columns if its row
+no longer fits and brings none back, so a column the dropped scrollbar's few pixels would free stays
+hidden until the next width or content change, and a scrollbar that comes and goes cannot swing the
+table.
 
 **`Breakpoint` on `NsTh`** (`NsSize`, default `None`) reads *"the column appears from this
 container width up"*. A `Whole` column in the table can raise that width (see above). A six-column grid gives up its least important columns one at a time

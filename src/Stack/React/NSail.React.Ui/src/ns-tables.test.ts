@@ -19,6 +19,7 @@ type Op = { kind: "read" | "write"; table: Element | null };
 let log: Op[] = [];
 let frames: FrameRequestCallback[] = [];
 let resized: Map<Element, ResizeObserverCallback>;
+const widths = new WeakMap<Element, () => number>();
 const restore: (() => void)[] = [];
 
 function owner(el: Element) {
@@ -78,6 +79,8 @@ function table(container: number, leftover = 0) {
     },
   });
 
+  widths.set(root, current);
+
   return { root, scroller, resize: (to: number | (() => number)) => (width = to) };
 }
 
@@ -96,14 +99,6 @@ function gauge(root: Element) {
   return root.querySelector(":scope > .ns-table-gauge")!;
 }
 
-// The gauge reads `to`, re-read at every measure, the way a shed moves it through an ancestor's scrollbar.
-function measure(root: Element, to: () => number) {
-  Object.defineProperty(gauge(root), "getBoundingClientRect", {
-    configurable: true,
-    value: () => ({ width: to() }),
-  });
-}
-
 // The browser's one call for every gauge that changed width in a frame.
 function report(...roots: Element[]) {
   const entries = roots.map((root) => ({ target: gauge(root) }) as unknown as ResizeObserverEntry);
@@ -119,7 +114,6 @@ function panel(bar: (heights: number[]) => boolean, ...grids: ReturnType<typeof 
   const width = () => (bar(grids.map((grid) => height(grid.root))) ? 560 : 575);
   grids.forEach((grid) => {
     grid.resize(width);
-    measure(grid.root, width);
     Object.defineProperty(grid.root, "getBoundingClientRect", { configurable: true, value: () => ({ width: width(), height: height(grid.root) }) });
     Object.defineProperty(grid.root, "offsetHeight", { configurable: true, get: () => Math.round(height(grid.root)) });
   });
@@ -188,7 +182,10 @@ beforeAll(() => {
     read(this);
     return [{}];
   });
+  // A gauge is as wide as its table's scroller, and reading it is no part of a fit.
   patch(Element.prototype, "getBoundingClientRect", function (this: Element) {
+    if (this.classList.contains("ns-table-gauge"))
+      return { width: widths.get(this.parentElement!)!() };
     read(this);
     return { width: Number(this.getAttribute("data-width") ?? 0) };
   });
@@ -418,8 +415,9 @@ describe("ns.js's column shedding", () => {
     const grid = table(400);
     document.body.append(grid.root);
     await settle();
-    measure(grid.root, () => 400);
+    grid.resize(390);
     report(grid.root);
+    await settle();
     log = [];
 
     report(grid.root);
@@ -435,7 +433,6 @@ describe("ns.js's column shedding", () => {
     await settle();
     const width = () => (shed(grid.root).length ? 575 : 560);
     grid.resize(width);
-    measure(grid.root, width);
 
     report(grid.root);
     expect(shed(grid.root)).toEqual([2, 4]);
@@ -459,7 +456,6 @@ describe("ns.js's column shedding", () => {
       return scrollbar ? 450 : 560;
     };
     grid.resize(width);
-    measure(grid.root, width);
 
     report(grid.root);
 
@@ -490,7 +486,7 @@ describe("ns.js's column shedding", () => {
     expect(strip()).toBe(575);
   });
 
-  it("holds every table a frame fits, each fitted to what the one before it left", async () => {
+  it("holds every table a frame fits, so no fit moves the panel they share until the next frame", async () => {
     const first = table(800);
     const second = table(800);
     document.body.append(first.root, second.root);
@@ -503,6 +499,100 @@ describe("ns.js's column shedding", () => {
     expect(strip()).toBe(560);
     await settle();
     expect(strip()).toBe(575);
+  });
+
+  // Rows can wrap taller beside a scrollbar than without it, and so keep one drawn that would not
+  // be drawn anew: the same columns stand at either width, by what was there before.
+  it("takes the width letting go leaves as fitted, though a fit beside a scrollbar would keep it", async () => {
+    const grid = table(570);
+    document.body.append(grid.root);
+    await settle();
+    let bar = false;
+    grid.resize(() => {
+      if (grid.root.hasAttribute("data-ns-held"))
+        bar = false;
+      else if (!shed(grid.root).length)
+        bar = true;
+      return bar ? 560 : 575;
+    });
+
+    report(grid.root);
+    expect(shed(grid.root)).toEqual([2, 4]);
+    await settle();
+
+    log = [];
+    for (let frame = 0; frame < 3; frame++) {
+      report(grid.root);
+      await settle();
+    }
+    expect(log.some((op) => op.kind === "write")).toBe(false);
+    expect(shed(grid.root)).toEqual([2, 4]);
+  });
+
+  it("holds a table before a column of it moves", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+    grid.resize(560);
+    const held: boolean[] = [];
+    const attribute = Element.prototype.removeAttribute;
+    grid.root.querySelectorAll("th").forEach((cell) => {
+      cell.removeAttribute = function (name: string) {
+        held.push(grid.root.hasAttribute("data-ns-held"));
+        attribute.call(this, name);
+      };
+    });
+
+    report(grid.root);
+
+    expect(shed(grid.root)).toEqual([2, 4]);
+    expect(held.length).toBeGreaterThan(0);
+    expect(held).not.toContain(false);
+  });
+
+  it("sheds on, once, when letting go draws a scrollbar the row no longer fits beside", async () => {
+    const grid = table(560);
+    document.body.append(grid.root);
+    await settle();
+    grid.resize(() => (grid.root.hasAttribute("data-ns-held") || shed(grid.root).length ? 700 : 685));
+
+    report(grid.root);
+    expect(shed(grid.root)).toEqual([]);
+
+    await settle();
+    expect(shed(grid.root)).toEqual([4]);
+
+    log = [];
+    report(grid.root);
+    await settle();
+    expect(log.some((op) => op.kind === "write")).toBe(false);
+  });
+
+  it("fits a width that changed while the table was held", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+
+    grid.resize(560);
+    report(grid.root);
+    grid.resize(700);
+    await settle();
+    report(grid.root);
+
+    expect(shed(grid.root)).toEqual([]);
+  });
+
+  it("leaves a container that already scrolls its own scrollbar while its table is held", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+    Object.defineProperty(grid.scroller, "scrollHeight", { configurable: true, get: () => 900 });
+    Object.defineProperty(grid.scroller, "clientHeight", { configurable: true, get: () => 300 });
+    grid.resize(560);
+
+    report(grid.root);
+
+    expect(grid.root.getAttribute("data-ns-held")).toBe("scrolls");
   });
 
   it("lets go of a held table before fitting it for rows that changed", async () => {

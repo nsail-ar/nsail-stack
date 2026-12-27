@@ -581,17 +581,18 @@
     display: none;
 }
 
-/* The outer box of a table whose columns ns.js just fitted (fitGauges), for the one frame it keeps
+/* The outer box of a table whose columns ns.js is fitting (fitGauges), for the one frame it keeps
    the height it had so nothing outside the table moves inside a ResizeObserver's callback. The
    rows take the difference: a scrollbar of the container's own, drawn for that frame alone, would
-   take width from the row just fitted. */
+   take width from the row being fitted. A container that already scrolls ("scrolls") keeps its
+   scrollbar, whose width the row is fitted beside. */
 [data-ns-held] {
     height: var(--ns-held) !important;
     min-height: var(--ns-held) !important;
     max-height: var(--ns-held) !important;
 }
 
-[data-ns-held] .mud-table-container {
+[data-ns-held=""] .mud-table-container {
     overflow-y: hidden !important;
 }
 
