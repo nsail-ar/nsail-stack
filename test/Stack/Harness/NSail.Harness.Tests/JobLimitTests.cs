@@ -1207,6 +1207,25 @@ public sealed class JobLimitTests : IDisposable
         Assert.True(_loop.WalkedSinceCut(walk, null));
     }
 
+    // One closed story the board refuses to move is said by its number and left for the next pass: the
+    // sweep goes on to the others, and the pass it runs in does not fail.
+    [Fact]
+    public async Task AClosedStoryTheBoardRefusesToMoveDoesNotStopTheSweep()
+    {
+        _board.Add(7, stage: Stages.Review, closedAt: DateTimeOffset.UtcNow);
+        _board.Add(8, stage: Stages.Ready, closedAt: DateTimeOffset.UtcNow);
+        _board.ClosedLately.AddRange([(7, Stages.Review), (8, Stages.Ready)]);
+        _board.NextSetStageThrows = new ProviderException("403 the project refuses the item");
+
+        await _loop.SweepClosed(CancellationToken.None);
+
+        Assert.Equal(Stages.Review, _board.Cards[7].Stage);
+        Assert.Equal(Stages.Closed, _board.Cards[8].Stage);
+        var said = Assert.Single(_logs.Written, l => l.Level == LogLevel.Warning);
+        Assert.Contains("#7", said.Text);
+        Assert.Contains("403 the project refuses the item", said.Text);
+    }
+
     sealed class Answers(WorkItem item, JobOutcome outcome) : IJob
     {
         public WorkItem Item => item;

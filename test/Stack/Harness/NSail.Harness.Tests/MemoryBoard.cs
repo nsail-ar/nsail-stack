@@ -244,9 +244,12 @@ sealed class MemoryBoard : IBoard
             .Select(c => new OpenStory(c.Key, c.Value.Title, c.Value.Author, c.Value.Labels.ToHashSet())).ToList());
     }
 
+    // What the closed sweep reads: the stories closed of late, each with the column it stands in.
+    public List<(int Number, string Stage)> ClosedLately { get; } = [];
+
     public Task<IReadOnlyList<(int Number, string Stage)>> ClosedSince(DateTimeOffset since, CancellationToken ct = default)
     {
-        return Task.FromResult<IReadOnlyList<(int, string)>>([]);
+        return Task.FromResult<IReadOnlyList<(int, string)>>([.. ClosedLately]);
     }
 
     public Task<int> Children(int story, CancellationToken ct = default)

@@ -948,13 +948,22 @@ public sealed class HarnessLoop(
     }
 
     // A story closed outside the harness keeps its column until something moves it, and the board
-    // shows it there: whatever was closed in the last two days stands in Closed.
-    async Task SweepClosed(CancellationToken ct)
+    // shows it there: whatever was closed in the last two days stands in Closed. A story the board refuses
+    // to move costs neither the pass nor the other stories: it is tried again on the next.
+    internal async Task SweepClosed(CancellationToken ct)
     {
         foreach (var (n, stage) in await board.ClosedSince(DateTimeOffset.UtcNow.AddDays(-2), ct))
         {
             if (stage == Stages.Closed) continue;
-            await board.SetStage(n, Stages.Closed, ct);
+            try
+            {
+                await board.SetStage(n, Stages.Closed, ct);
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("#{Story}: closed but in {Stage}, and not moved to {Closed}: {Error}", n, stage, Stages.Closed, e.Message);
+                continue;
+            }
             log.LogInformation("#{Story}: closed but in {Stage} — moved to {Closed}", n, stage, Stages.Closed);
         }
     }
