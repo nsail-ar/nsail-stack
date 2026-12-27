@@ -47,10 +47,12 @@ public class ReviewDecideTests : IDisposable
             return Task.FromResult(new PullRequest(number, "a story", true, "story/app-1", HeadSha ?? Sha, false, Base: Base));
         }
 
+        public ProviderException? Refusal { get; set; }
+
         public override Task Merge(int pr, string sha, CancellationToken ct = default)
         {
             Merges.Add(pr);
-            return Task.CompletedTask;
+            return Refusal is { } refusal ? Task.FromException(refusal) : Task.CompletedTask;
         }
 
         public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
@@ -155,6 +157,20 @@ public class ReviewDecideTests : IDisposable
         Assert.Contains($"harness:review:clean:{Sha}", repo.Said[0].Body);
         Assert.DoesNotContain("VERDICT", repo.Said[0].Body);
         Assert.DoesNotContain(Labels.Review, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task ACleanStorysPrRefusedBecauseMainMovedIsSentOnce()
+    {
+        var (job, repo, board) = Arrange();
+        repo.Refusal = new ProviderException("405 PUT /merge: Base branch was modified.", 405) { BaseMoved = true };
+
+        var ending = await Decide(job, "VERDICT: clean\nAll good.");
+
+        Assert.Equal([7], repo.Merges);
+        Assert.True(ending.Failed);
+        Assert.Equal("clean, merge refused — back to Ready", ending.Summary);
+        Assert.Equal(Stages.Ready, board.Cards[1].Stage);
     }
 
     [Fact]

@@ -37,10 +37,12 @@ public class MergeBackTests
             return Task.FromResult<IReadOnlyList<PrNote>>([.. Said.Where(s => s.Pr == pr).Select(s => new PrNote(DateTimeOffset.UtcNow, s.Body, "harness"))]);
         }
 
+        public ProviderException? Refusal { get; init; }
+
         public override Task Merge(int pr, string sha, CancellationToken ct = default)
         {
             Merges.Add((pr, sha));
-            return Task.CompletedTask;
+            return Refusal is { } refusal ? Task.FromException(refusal) : Task.CompletedTask;
         }
 
         public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
@@ -72,9 +74,9 @@ public class MergeBackTests
         return job.Run(1, Path.GetTempFileName(), CancellationToken.None);
     }
 
-    static BackRepo Judged(bool green, bool deletesHeads = false)
+    static BackRepo Judged(bool green, bool deletesHeads = false, ProviderException? refusal = null)
     {
-        var repo = new BackRepo(deletesHeads: deletesHeads);
+        var repo = new BackRepo(deletesHeads: deletesHeads) { Refusal = refusal };
         repo.Said.Add((Pr, $"**Gate (harness), {(green ? "green" : "red")}**" + (green ? "" : "\n\n```\nFailed NSail.Shop.T.One\n```") + $"\n{Markers.Gate(green, Sha, "c1c1c1c1c1c1c1c1")}"));
         return repo;
     }
@@ -96,6 +98,18 @@ public class MergeBackTests
         Assert.Equal((Pr, Sha), Assert.Single(repo.Merges));
         Assert.Equal($"merge-back of {Branch} landed", outcome.Summary);
         Assert.Empty(repo.Closed);
+    }
+
+    [Fact]
+    public async Task AMergeBackRefusedBecauseMainMovedIsSentOnce()
+    {
+        var repo = Judged(green: true, refusal: new ProviderException("405 PUT /merge: Base branch was modified.", 405) { BaseMoved = true });
+
+        var outcome = await Gate(repo, Red());
+
+        Assert.Single(repo.Merges);
+        Assert.True(outcome.Idle);
+        Assert.Equal($"merge-back of {Branch} green, not merged: 405 PUT /merge: Base branch was modified.", outcome.Summary);
     }
 
     [Fact]

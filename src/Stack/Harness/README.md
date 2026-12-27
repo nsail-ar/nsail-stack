@@ -145,7 +145,10 @@ the files it leaves.
     the PR closed unmerged it ends: its processes are killed, its suite build turn released, its outcome says
     so and nothing is commented, set or filed. A merged PR's run goes on whole, and a read that fails changes
     nothing.
-    Its job lands a whole run's green with no read. A red that failed tests of its own waits open: the tests go, once per head,
+    Its job lands a whole run's green with no read. A merge GitHub refuses because main moved during the call
+    (405, "Base branch was modified") is sent again for the same head, three sends in all, seconds apart; refused each time,
+    the outcome says so and the green stands, so the next pass its `Lands` allows merges it with no suite run. Any
+    other refusal ends the job after one send. A red that failed tests of its own waits open: the tests go, once per head,
     to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is
     being built; its builder's base is the newest open pin PR's head), which sorts each one — a test the
     release made stale is fixed there, test files only, and the pin is gated again; a rule the release
@@ -491,7 +494,7 @@ the files it leaves.
     nothing answers within the client's timeout is sent once more, at once, as each send costs the whole
     timeout. A connection attempt that does not open within the handler's connect timeout (`GitHubClient.Handler`,
     well inside the client's) fails its call as such a timeout and is abandoned, so the resend opens a
-    connection of its own instead of queueing behind the stalled one (`GitHubConnectTests`). A write or a mutation is never sent again on any of those. Any other refusal throws at once, and an upload is sent once whatever it is answered. A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
+    connection of its own instead of queueing behind the stalled one (`GitHubConnectTests`). A write or a mutation is never sent again on any of those. Any other refusal throws at once (a merge refused because its base moved says so, `ProviderException.BaseMoved`, and a pin's job alone sends it again), and an upload is sent once whatever it is answered. A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
     at least `MinLimitBackoff` and up to `MaxLimitBackoff`, and a wake (a job's end, the API) does not end the
     hold; outside one, a wake runs the next pass at once. Every GitHub REST read is sent with the ETag of its last answer: one that has not
     moved comes back 304, which GitHub does not count against the token's rate limit, so a pass over an

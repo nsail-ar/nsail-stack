@@ -19,6 +19,10 @@ public class ProviderException(string message, int? status = null, long? rateLim
     // 200): held as a 5xx is.
     public bool Unavailable { get; init; }
 
+    // A merge refused only because its target branch moved during the call: the same call may be accepted
+    // when sent again.
+    public bool BaseMoved { get; init; }
+
     // What a 2xx answer that failed the call named, by key: closed values, so they reach the log store
     // beside the status where the provider's body cannot.
     public IReadOnlyList<KeyValuePair<string, Enum>> Answered { get; init; } = [];
