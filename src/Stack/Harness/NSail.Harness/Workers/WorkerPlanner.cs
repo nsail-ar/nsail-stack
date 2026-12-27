@@ -331,7 +331,14 @@ public static class WorkerPlanner
                     yield return new WorkItem(WorkKind.Ship, null, null, "release", $"{tag} published", wf, Worker: w.Name, ProductName: product, Tag: tag);
                 }
                 if (flight.ReleaseWorkflows.Contains(wf)) break;
-                if (board.Releases.FirstOrDefault(r => r.Workflow == wf) is { } fix)
+                var fix = board.Releases.FirstOrDefault(r => r.Workflow == wf);
+                // Its start would be refused for the lock, whoever holds it.
+                if (fix is { Why: ReleaseJob.Halving or ReleaseJob.Capped } && board.LockHolders.TryGetValue(fix.Story, out var holder))
+                {
+                    notes.Add($"#{fix.Story}: {holder.Machine} holds its lock — no culprit is looked for until it is released");
+                    fix = null;
+                }
+                if (fix is not null)
                 {
                     yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", fix.Why ?? $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
                 }

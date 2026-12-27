@@ -8,7 +8,8 @@ using NSail.Harness.Workers;
 namespace NSail.Harness.Tests;
 
 // A machine whose release suite runs starts no gate: the gate would wait the whole suite out for its
-// build turn, holding its story's lock and a slot, while a machine with no suite gates it at once.
+// build turn, holding its story's lock and a slot, while a machine with no suite gates it at once. A
+// suite only picked holds none until it starts.
 public sealed class GateBesideSuiteTests
 {
     static readonly IReadOnlyList<Worker> Workers = Worker.Compile(Load());
@@ -110,5 +111,35 @@ public sealed class GateBesideSuiteTests
         Assert.Equal([Dev, ShopCut], HarnessLoop.BesideSuite([PinGate, Dev, other, ShopCut], Workers));
         Assert.Equal([PrGate, Dev, MainGate], HarnessLoop.BesideSuite([PrGate, Dev, MainGate], Workers));
         Assert.Equal([ShopCut, Check], HarnessLoop.BesideSuite([PrGate, ShopCut, Check, MainGate], Workers));
+    }
+
+    static async Task<(List<WorkItem> Started, IReadOnlyList<WorkItem> Aside)> Start(IReadOnlyList<WorkItem> take, params WorkItem[] refused)
+    {
+        var started = new List<WorkItem>();
+        var aside = await HarnessLoop.StartEach(take, Workers, () => started, item =>
+        {
+            if (!refused.Contains(item)) started.Add(item);
+            return Task.CompletedTask;
+        }, () => false);
+        return (started, aside);
+    }
+
+    // A suite refused at its start holds nothing: the next pin's gate goes, and holds the rest once it started.
+    [Fact]
+    public async Task ASuiteRefusedAtItsStartLeavesTheGatesToStart()
+    {
+        var other = PinGate with { Pr = 11 };
+
+        var (first, behind) = await Start([PinGate, other, PrGate]);
+        Assert.Equal([PinGate], first);
+        Assert.Equal([other, PrGate], behind);
+
+        var (second, rest) = await Start([PrGate, PinGate, Dev, other], PinGate);
+        Assert.Equal([Dev, other], second);
+        Assert.Equal([PrGate], rest);
+
+        var (gates, none) = await Start([PrGate, ShopCut, MainGate, PinGate], ShopCut, PinGate);
+        Assert.Equal([PrGate, MainGate], gates);
+        Assert.Empty(none);
     }
 }
