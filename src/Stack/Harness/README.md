@@ -911,6 +911,11 @@ the files it leaves.
   harness marker, so the names the fix's run, the triage and main's comparison read back stay the names block's.
   The heading is `HarnessTexts.RedDetail`; `{detail}` in `SuiteRed` and `MainRed` places it, and a machine's
   override of either without it carries no entries.
+- **A release suite out of time says so** (`HarnessTexts.SuiteOutOfTime`). One that passed its `Minutes` with nothing red
+  — no failed test, build error or failed test project — still files the product's red story, once, and leaves the head's
+  suite red, so it is not run again there. The story names the test projects that started and did not finish
+  (`GateJob.UnfinishedOf`), what was green and the run's last lines; no unfinished project reads as a failed test, so the
+  fix's run is the whole suite. With anything red it is told as any red.
 - **main's red** files, or comments on, the one open red-main story of its own, its report carrying every failure the
   gate found (`harness:main-red:<sha>:<set>`, packed; none when the set is empty (a run that timed out, or a red
   no failure line names) or too long for a comment, and then a PR's red is its own): titled

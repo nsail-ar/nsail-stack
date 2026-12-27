@@ -636,6 +636,20 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return lines.Any(l => BuildSucceeded().IsMatch(l)) ? texts.GateBuildGreen : texts.GateNothingGreen;
     }
 
+    // The test projects a run started and never finished, in the order they started.
+    internal static IReadOnlyList<string> UnfinishedOf(string output)
+    {
+        var lines = output.Split('\n');
+        var ended = lines.Select(l => EndedSuite().Match(l)).Where(m => m.Success).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        return lines.Select(l => StartedSuite().Match(l)).Where(m => m.Success).Select(m => m.Groups[1].Value).Distinct().Where(n => !ended.Contains(n)).ToList();
+    }
+
+    // Whether a run's output shows anything red: a failed test, a build error, a test project that failed.
+    internal static bool AnyRed(string output)
+    {
+        return output.Split('\n').Any(l => IsFailureLine(l) || FailedSuite().IsMatch(l));
+    }
+
     // A head judged while this run built (another harness's verdict) keeps that verdict: this run's word is
     // dropped, said in the log alone — no comment, no status, no event. Every marker this job writes reads the thread first.
     static JobOutcome? Dropped(IEnumerable<string> bodies, int pr, string sha, string word, ILogger log)
@@ -789,10 +803,10 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return FailedTest().IsMatch(line) || BuildError().IsMatch(line);
     }
 
-    // What the gate reads off its output, kept through the cut: the failures, and what went green.
+    // What is read off a run's output, kept through the cut: the failures, what started, what ended and what went green.
     internal static bool IsKeptLine(string line)
     {
-        return IsFailureLine(line) || PassedSuite().IsMatch(line) || FailedSuite().IsMatch(line) || BuildSucceeded().IsMatch(line);
+        return IsFailureLine(line) || StartedSuite().IsMatch(line) || EndedSuite().IsMatch(line) || FailedSuite().IsMatch(line) || BuildSucceeded().IsMatch(line);
     }
 
     // What a builder needs to start: the failed test names, else the build errors, else the tail.
@@ -816,6 +830,9 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     [GeneratedRegex(@": error [A-Z]+\d+:")] private static partial Regex BuildError();
     [GeneratedRegex(@"\s*\[(?:<\s*)?[\d.,]+ (?:h|m|s|ms)(?: [\d.,]+ (?:h|m|s|ms))*\]$")] private static partial Regex TestTime();
     [GeneratedRegex(@"^\s*Passed!\s+-.*\s-\s+(\S+?)\.dll\b")] private static partial Regex PassedSuite();
+    [GeneratedRegex(@"^\s*Test run for (?:.*[/\\])?([^/\\]+)\.dll\b")] private static partial Regex StartedSuite();
+    // A project's summary line, or the runner's word that its filter left it no test to run.
+    [GeneratedRegex(@"^\s*(?:(?:Passed|Failed|Skipped)!\s+-.*\s-\s+|No test matches the given testcase filter .*[/\\])([^\s/\\]+)\.dll\b")] private static partial Regex EndedSuite();
     [GeneratedRegex(@"^\s*Failed!\s+-")] private static partial Regex FailedSuite();
     [GeneratedRegex(@"^\s*Build succeeded\b")] private static partial Regex BuildSucceeded();
 }
