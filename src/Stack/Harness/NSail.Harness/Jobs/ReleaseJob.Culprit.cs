@@ -132,8 +132,8 @@ public sealed partial class ReleaseJob
     sealed class RedAnswered(string by) : Exception(by);
 
     // Throws when the red needs no culprit: a PR of its own is open and not red, or its fix has merged. Past
-    // the two hours an open one is what the revert takes the place of. The open PR is read first, so one that merges between the two reads
-    // is seen as merged.
+    // the two hours an open one is what the revert takes the place of. The open PR is read first, so one
+    // that merges between the two reads is seen as merged.
     async Task Answered(SnapshotReader reader, Red r, bool past, CancellationToken ct)
     {
         if (!past && await reader.AwaitedNow(r.Story, ct) is { } open) throw new RedAnswered($"{open} is open");
