@@ -59,6 +59,9 @@ public sealed class JobContext(
     // The machine's pressure as the kernel reports it, read where a decision needs it.
     public IPressure Pressure { get; init; } = new ProcPressure();
 
+    // How often a pin's whole run asks whether its PR was closed unmerged.
+    public TimeSpan PinWatch { get; init; } = TimeSpan.FromMinutes(1);
+
     // The stories' locks, read where a job asks whether its story is still its own.
     public IStoryLock? Locks { get; init; }
 

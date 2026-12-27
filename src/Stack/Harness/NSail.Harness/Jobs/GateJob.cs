@@ -206,8 +206,19 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         var stackMarker = Markers.GateStack(sha, tree, stacked);
         // The green said before the selected run, which then goes on beside the review.
         var early = false;
+        using var cut = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var closed = false;
+        Task watching = Task.CompletedTask;
         try
         {
+            if (pin)
+            {
+                watching = Task.Run(async () =>
+                {
+                    closed = await Closed(prNumber, log, cut.Token);
+                    if (closed) await cut.CancelAsync();
+                });
+            }
             // The log moves as the turn comes: its silence while in line is not the build's (JobActivity).
             await w.WriteLineAsync("== build turn taken");
             var env = await ctx.LaneEnv(DateTimeOffset.UtcNow + clock, Item, Step, ct, runsCode: true);
@@ -222,7 +233,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             }
             else
             {
-                extra = await Suites(dir, env, clock, pin, w, ct);
+                extra = await Suites(dir, env, clock, pin, w, cut.Token);
                 var until = DateTimeOffset.UtcNow + clock;
                 Func<IReadOnlyList<SelectedPiece>, Task<bool>>? owed = pin || Item.Story is null ? null : async fit =>
                 {
@@ -230,7 +241,8 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
                     if (early && !await ctx.LetGo(Item)) log.LogInformation("PR #{Pr}: the story's lock stays the gate's while its selected run goes on", prNumber);
                     return early;
                 };
-                result = await Builder!.Gate(dir, onStack ?? main, env, clock, w, ct, ctx.Options.RunCodeAs, extra, owed);
+                result = await Builder!.Gate(dir, onStack ?? main, env, clock, w, cut.Token, ctx.Options.RunCodeAs, extra, owed);
+                if (closed) return await Ended(bump!.Value.Version, sha, w, log);
                 if (pin && extra is not null && PinSuites.Fleet(ctx.Options).Count > 0)
                 {
                     whole = new WholeRun(bump!.Value.Version, main, logPath, extra.Every.Ran, result.Output, dir)
@@ -241,13 +253,55 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
                 }
             }
         }
+        catch (OperationCanceledException) when (closed && !ct.IsCancellationRequested)
+        {
+            return await Ended(bump!.Value.Version, sha, w, log);
+        }
         finally
         {
+            await cut.CancelAsync();
+            await watching;
             ctx.Leases.Release(lease.Id);
         }
         var covered = extra is null || pin || !extra.Selected.Made ? null : Covered(extra.Selected, ctx.Texts, ctx.Repos.OptionsOf(Repo).Build?.GateMinutes ?? 0);
         if (early) return await SelectedVerdict(prNumber, sha, main, dir, result, covered!, log, ct);
         return await Judge(prNumber, sha, main, dir, result, log, ct, stackMarker, whole, covered);
+    }
+
+    // A pin's PR closed unmerged lands nothing: its run ends, and the log says so alone.
+    async Task<JobOutcome> Ended(string version, string sha, TextWriter w, ILogger log)
+    {
+        var outcome = $"pin to {version} at {sha} — its PR closed unmerged, ended";
+        log.LogWarning("{Outcome}", outcome);
+        await w.WriteLineAsync($"== {outcome}");
+        return new JobOutcome(outcome, Idle: true);
+    }
+
+    // Whether the pin's PR is closed unmerged, asked every PinWatch until it is, or merged (its run goes on
+    // whole). A read that fails changes nothing: the run goes on as if the PR were open.
+    async Task<bool> Closed(int prNumber, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(ctx.PinWatch, ct);
+                try
+                {
+                    var now = await Repo.Pr(prNumber, ct);
+                    if (now.Merged) return false;
+                    if (!now.Open) return true;
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested)
+                {
+                    log.LogDebug("PR #{Pr}: its state does not read ({Error}), the run goes on", prNumber, e.Message);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
     }
 
     // A pin's failed tests once more on the main it merged, without it, under the turn and on the clock the
