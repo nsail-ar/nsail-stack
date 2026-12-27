@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSail.Harness.Builds;
@@ -98,8 +99,8 @@ public sealed class ReleaseRehearsalTests : IDisposable
 
     // Shop's release worker with a rehearsal schedule, its suite a command that writes its arguments to
     // `ran` and goes red, naming the failing test, while `red` exists; or, with a dotnet, the browser
-    // project that dotnet runs.
-    (JobContext Ctx, Marked Repo, MemoryBoard Board) Context(ILaneEnvironment? dotnet = null)
+    // project that dotnet runs; or the integration suite, as its builder answers.
+    (JobContext Ctx, Marked Repo, MemoryBoard Board) Context(ILaneEnvironment? dotnet = null, IBuilder? integration = null)
     {
         var command = Path.Combine(_root, "suite.sh");
         Executable.Write(command, $"#!/bin/sh\necho \"$@\" >> '{Ran}'\nif [ -f '{Path.Combine(_root, "red")}' ]; then echo \"  Failed {Failing} [1 s]\"; exit 1; fi\nexit 0\n");
@@ -113,7 +114,7 @@ public sealed class ReleaseRehearsalTests : IDisposable
             {
                 ["release"] = new WorkerOptions
                 {
-                    Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths", Command = dotnet is null ? command : null,
+                    Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths", Command = dotnet is null && integration is null ? command : null, Integration = integration is not null,
                     Suite = dotnet is null ? null : "test/{Product}.E2E/{Product}.E2E.csproj",
                     When = new WhenOptions { Schedule = new ScheduleCondition { Start = "0 2 * * *" } },
                     Rehearse = new ScheduleCondition { Start = "0 */4 * * *" },
@@ -124,7 +125,10 @@ public sealed class ReleaseRehearsalTests : IDisposable
         var board = new MemoryBoard();
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
-            new NoAgent(), options, dotnet is null ? [] : [dotnet], NullLoggerFactory.Instance, new BuildLeases(1));
+            new NoAgent(), options, dotnet is null ? [] : [dotnet], NullLoggerFactory.Instance, new BuildLeases(1))
+        {
+            Builder = integration ?? Builders.For(options.Repositories[0].Build, options.BuildNodes),
+        };
         return (ctx, repo, board);
     }
 
@@ -204,6 +208,41 @@ public sealed class ReleaseRehearsalTests : IDisposable
         Assert.Contains(head, card.Body);
         Assert.Equal([Failing], ReleaseJob.FailedIn(card.Body));
         Assert.DoesNotContain("refs/heads/release/", await RemoteRefs());
+    }
+
+    // A builder whose integration suite its clock cuts with one project unfinished, counting its runs.
+    public class OutOfTimeBuilder : DispatchProxy
+    {
+        public int Runs { get; private set; }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method?.Name != nameof(IBuilder.Integration)) throw new NotSupportedException();
+            Runs++;
+            return Task.FromResult(new ShellResult(-1, "Test run for /w/bin/Release/net11.0/Acme.Market.Tests.dll (.NETCoreApp,Version=v11.0)\n", TimedOut: true));
+        }
+    }
+
+    [FactOn("linux")]
+    public async Task ASuiteOutOfTimeFilesOneRedLeavesTheHeadRedAndIsNotRunAgainThere()
+    {
+        await Start();
+        var head = await Commit("a change to the shop", "shop/price.txt");
+        var builder = DispatchProxy.Create<IBuilder, OutOfTimeBuilder>();
+        var (ctx, repo, board) = Context(integration: builder);
+
+        var outcome = await Run(ctx, Rehearsal());
+
+        Assert.True(outcome.Failed);
+        Assert.Contains((head, Markers.SuiteContext("shop"), "failure"), repo.Written);
+        Assert.Contains("**Started and not finished:** Acme.Market.Tests\n", Assert.Single(board.Cards).Value.Body);
+
+        repo.Marks = [Mark(head, Markers.SuiteContext("shop"), ok: false)];
+        var again = await Run(ctx, Rehearsal());
+
+        Assert.True(again.Idle);
+        Assert.Equal(1, ((OutOfTimeBuilder)(object)builder).Runs);
+        Assert.Empty(Assert.Single(board.Cards).Value.Comments);
     }
 
     [FactOn("linux")]

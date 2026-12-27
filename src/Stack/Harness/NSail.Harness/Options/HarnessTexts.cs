@@ -167,6 +167,9 @@ public sealed class HarnessTexts
 
     public string SuiteRedTitle { get; set; } = "Regression red on main ({product})";
     public string SuiteRed { get; set; } = "**{product}**'s suite went {why} on `{sha}` ({where}).\n\n**What went red:**\n```\n{failed}\n```{detail}\n\nThe run's log and evidence: `{log}` on {machine}.";
+    // A suite its clock cut with nothing red (`{why}` as in SuiteRed): what it left running, what was green, where it stood.
+    public string SuiteOutOfTime { get; set; } = "**{product}**'s suite ran out of time with no test failed: it {why} on `{sha}` ({where}).\n\n**Started and not finished:** {unfinished}\n\n**When it was cut:** {green}\n\n**Its last lines:**\n```\n{tail}\n```\n\nThe run's log and evidence: `{log}` on {machine}.";
+    public string SuiteNoneUnfinished { get; set; } = "no test project";
     // Under a red's names, what each failed test said (GateJob.Detail); `{detail}` in SuiteRed and MainRed is where it goes.
     public string RedDetail { get; set; } = "**What each failed test said:**\n{entries}";
     public string MainRedTitle { get; set; } = "CI red on main";
