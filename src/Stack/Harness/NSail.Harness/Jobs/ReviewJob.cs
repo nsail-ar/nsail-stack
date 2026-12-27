@@ -72,6 +72,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         // of its own, filed after it.
         if (Step.Worker.Merge && n is { } red && await Unread(red, pr, log, ct) is { } said && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
+            if (await Selecting(prNumber, sha, ct) is { } running) return new JobOutcome($"unread — {running.Why}", Idle: true);
             if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"unread — the release branch moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
             var landed = await Land(prNumber, sha, red, said.Merged, log, ct, pr.Base);
             if (!landed.Failed && said.Obvious) await FileReview(red, prNumber, pr.Title, log, ct);

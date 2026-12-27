@@ -628,6 +628,7 @@ the files it leaves.
 - **A clean read lands only once that run is green**, read off the thread when the read ends: one that ends after the
   run took the green back lands nothing. While the run goes on the head is approved and waits; one that said nothing
   by its clock lost its job, so the review takes the green back, says so on the story, and the head is gated again.
+  A landing with no read (a red release's obvious fix, the harness's own revert) waits for the run the same way.
   A red in it takes the green back (`harness:gate:lapsed`) and is the head's red, its failed tests and their messages
   its round's work order, whatever the read said; one all main's own waits for main to move, and one out of its clock
   on a saturated machine is the machine's once per head, as a gate's is: the green is taken back with the broke
