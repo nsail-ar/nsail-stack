@@ -430,15 +430,16 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
     [GeneratedRegex("^[0-9a-f]{7,40}$")] private static partial Regex ShaName();
 
-    // The first red is the story's body, which the analysis rewrites: the commit it was found at and its
-    // failed cases go on with the analysis's comment.
+    // The first red is the story's body, which the analysis rewrites: the commit it was found at, its failed
+    // tests and their cases go on with the analysis's comment.
     async Task<string> FoundAt(int n, string title, string comment, CancellationToken ct)
     {
         if (!ReleaseJob.IsSuiteRed(ctx.Options, title)) return comment;
         var body = (await ctx.Board.Story(n, ct)).Body;
         if (ReleaseJob.FoundAt([], body) is not { } sha) return comment;
         var cases = Markers.RedCasesOf(body);
-        return $"{comment.TrimEnd()}\n\n{Markers.RedAt(sha)}{(cases.Count > 0 ? $"\n{Markers.RedCases(cases)}" : "")}";
+        var tests = ReleaseJob.FailedIn(body);
+        return $"{comment.TrimEnd()}\n\n{Markers.RedAt(sha)}{(tests.Count > 0 ? $"\n{Markers.RedTests(tests)}" : "")}{(cases.Count > 0 ? $"\n{Markers.RedCases(cases)}" : "")}";
     }
 
     // A complex red's culprits reverted on the default branch as its own PR (CulpritRevert), their stories

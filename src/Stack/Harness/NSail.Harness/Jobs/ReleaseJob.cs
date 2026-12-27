@@ -916,11 +916,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     internal const string FailedMarker = "<!-- harness:failed";
 
     // The tests a red story's newest red failed: its newest comment that carries the marker, else its
-    // body (the first red, which the analysis rewrites quoting it). Null when neither names any.
+    // body (the first red), whose names the analysis that rewrites it keeps on its comment. Null when none names any.
     internal static IReadOnlyList<string>? FailedOf(IEnumerable<Board.StoryComment> comments, string body)
     {
         return comments.Where(c => c.Body.Contains(FailedMarker, StringComparison.Ordinal))
             .OrderBy(c => c.At).Select(c => FailedIn(c.Body)).LastOrDefault(f => f.Count > 0)
+            ?? comments.OrderByDescending(c => c.At).Select(c => Markers.RedTestsOf(c.Body)).FirstOrDefault(f => f.Count > 0)
             ?? (FailedIn(body) is { Count: > 0 } first ? first : null);
     }
 

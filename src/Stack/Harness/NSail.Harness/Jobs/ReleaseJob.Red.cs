@@ -41,6 +41,8 @@ public sealed partial class ReleaseJob
     // Whether the job shipped or dispatched a cut.
     bool _cut;
     int _steps;
+    // Where this job last found the fix still red.
+    string? _still;
 
     // A red as the board says it: the tests and the theory cases its newest red failed, the commit that red
     // was found at, and when.
@@ -80,6 +82,7 @@ public sealed partial class ReleaseJob
         {
             await Unlabel(red);
         }
+        if (ended is null && _still is not null) return new JobOutcome(_still, Failed: true);
         if (ended is null) return found is null ? new JobOutcome($"#{red}: this harness runs no worker its next step needs", Idle: true) : new JobOutcome(found, Failed: true);
         return found is null ? ended : ended with { Summary = $"{found}; {ended.Summary}", Idle = false };
     }
@@ -433,6 +436,7 @@ public sealed partial class ReleaseJob
             }
             if (result.ExitCode != 0)
             {
+                _still = $"the fix of #{red} is still red on main at {head[..8]}";
                 await ReportRed(product, head, "main's head, with the fix", result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath, dir: dir, timedOut: result.TimedOut);
                 return null;
             }
@@ -501,6 +505,7 @@ public sealed partial class ReleaseJob
         await Repo.SetStatus(tip, Markers.SuiteContext(p), green ? "success" : "failure", $"{product}'s failed tests {(green ? "green" : "red")} again on {branch}, on {ctx.Options.Machine}", ct);
         if (!green)
         {
+            _still = $"the fix of #{r.Story} is still red on {branch} at {tip[..8]}";
             await ReportRed(product, tip, $"`{branch}`, with the fix", result.TimedOut ? $"passed {step.Minutes} min" : "red", result.Output, logPath, dir: dir, timedOut: result.TimedOut);
             return null;
         }

@@ -211,6 +211,20 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return RedAtLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
     }
 
+    // On the comment of the analysis that rewrote a first red's body: the failed tests that body named. It
+    // dates no red, as the failed marker does (ReleaseJob.LitAt).
+    public static string RedTests(IEnumerable<string> tests)
+    {
+        return $"<!-- harness:red-tests {string.Join('|', tests)} -->";
+    }
+
+    static readonly Regex RedTestsLine = new(@"^<!-- harness:red-tests ([\w.|]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IReadOnlyList<string> RedTestsOf(string body)
+    {
+        return RedTestsLine.Match(body) is { Success: true } m ? m.Groups[1].Value.Split('|', StringSplitOptions.RemoveEmptyEntries) : [];
+    }
+
     // On a red: its failed tests that are one case of a theory, by display name, escaped so none ends the marker.
     public static string RedCases(IEnumerable<string> cases)
     {

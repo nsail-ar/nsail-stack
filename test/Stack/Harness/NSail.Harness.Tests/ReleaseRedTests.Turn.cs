@@ -284,6 +284,7 @@ public partial class ReleaseRedTests
         using var rig = new RedRig();
         await rig.Start();
         var main = await rig.Break();
+        rig.Board.Add(3, stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: "area:lib");
         rig.Seats.Analyst = who == "analysis" ? Away() : (run, nth) => (nth == 1 ? Ready() : Away())(run, nth);
         rig.Seats.Builder = (run, _) => File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".voyage", "out", "elsewhere.md"), "The library's price is the one that moved.");
 
@@ -371,5 +372,100 @@ public partial class ReleaseRedTests
         Assert.True(outcome.Failed);
         Assert.Contains("another job's", outcome.Summary);
         Assert.Empty(rig.Seats.Took);
+    }
+
+    // The job that worked a red died at each of its steps: the product's next release job takes it from what
+    // the board and the repository hold, to its cut, in its one turn.
+    [TheoryOn("linux")]
+    [InlineData("filed", "analyst builder reviewer")]
+    [InlineData("in analysis", "analyst builder reviewer")]
+    [InlineData("sorted", "builder reviewer")]
+    [InlineData("building", "builder reviewer")]
+    [InlineData("in PR", "reviewer")]
+    [InlineData("green", "reviewer")]
+    [InlineData("red", "builder reviewer")]
+    [InlineData("with findings", "builder reviewer")]
+    [InlineData("merged", "")]
+    [InlineData("carried", "")]
+    public async Task ARedWhoseJobDiedIsTakenFromWhereItStandsToItsCut(string at, string seats)
+    {
+        const string branch = "release/shop/20261222";
+        using var rig = new RedRig();
+        await rig.Start();
+        var broken = await rig.Break();
+        await rig.Push(broken, branch);
+        var (stage, labels) = at switch
+        {
+            "filed" => (Stages.Analyze, Array.Empty<string>()),
+            "in analysis" => (Stages.Analyze, []),
+            "sorted" => (Stages.Ready, []),
+            "building" => (Stages.InProgress, []),
+            "merged" or "carried" => (Stages.Merged, []),
+            _ => (Stages.Review, []),
+        };
+        rig.Red(broken, TimeSpan.FromMinutes(20), stage, labels: labels);
+        if (at is not ("filed" or "in analysis")) await rig.Say(Sorted(RedTriage.Obvious), TimeSpan.FromMinutes(10));
+        Everyone(rig);
+        if (at is "in PR" or "green" or "red" or "with findings")
+        {
+            // Beyond the tests, so its green is read.
+            await Shell.Git(rig.Seed, "checkout", "-q", "-b", "work");
+            await rig.Write($"tests/{Price}", at == "red" ? "red still\n" : "green, now 2\n");
+            await rig.Write("shop/note.txt", "a note");
+            var head = await rig.Commit("work", "story/app-5");
+            await Shell.Git(rig.Seed, "checkout", "-q", "main");
+            await rig.Repo.CreatePr("story/app-5", "app#5: the price keeps its row", "");
+            if (at != "in PR") await rig.Repo.Comment(70, Markers.Gate(at != "red", head, broken));
+            if (at == "with findings") await rig.Repo.Comment(70, $"Read.\n{rig.Ctx.Markers.Review("findings", head)}");
+        }
+        if (at is "sorted" or "building")
+        {
+            rig.Seats.Builder = BuildsIt([.. Fixed, ("shop/note.txt", "a note")]);
+        }
+        if (at is "with findings") rig.Seats.Builder = BuildsIt(("shop/note.txt", "as asked"));
+        if (at is "merged" or "carried")
+        {
+            await rig.Write($"tests/{Price}", "green, now 2\n");
+            var fix = await rig.Land();
+            if (at == "carried")
+            {
+                await Shell.Git(rig.Seed, "checkout", "-q", "--detach", broken);
+                await Shell.Git(rig.Seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "cherry-pick", "-x", fix);
+                await Shell.Git(rig.Seed, "push", "-q", "origin", $"HEAD:refs/heads/{branch}");
+            }
+        }
+
+        var outcome = await rig.Run(rig.GoesOn(5));
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(seats, string.Join(' ', rig.Seats.Took));
+        Assert.EndsWith("release-shop.yml dispatched", outcome.Summary);
+        Assert.Contains((await rig.Head(branch))!, Assert.Single(rig.Repo.Dispatched).Inputs);
+        Assert.Equal("1", (await Shell.Git(rig.Remote, "rev-list", "--count", $"{broken}..{branch}")).Trim());
+        Assert.All(rig.Seats.Held, h => Assert.Equal(1, h));
+        Assert.Equal(0, rig.Leases.Held);
+    }
+
+    // The turn a red's job holds is the suite's, whatever its step: no gate runs beside it here, and where the
+    // machine has more turns the lanes take them.
+    [FactOn("linux")]
+    public async Task WhileTheJobHoldsItsTurnALaneTakesAnotherAndASeatOfItsOwnAsksForNone()
+    {
+        using var rig = new RedRig(builds: 2);
+        await rig.Start();
+        await rig.Break();
+        Everyone(rig);
+        rig.Seats.Builder = async (run, nth) =>
+        {
+            Assert.Equal("1", run.Env["HARNESS_LEASE_HELD"]);
+            var lane = await rig.Leases.Acquire("dev-7", 3, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(2, rig.Leases.Held);
+            rig.Leases.Release(lane.Id);
+            await BuildsIt(Fixed)(run, nth);
+        };
+
+        var outcome = await rig.Run(rig.Rehearsal());
+
+        Assert.False(outcome.Failed, outcome.Summary);
     }
 }
