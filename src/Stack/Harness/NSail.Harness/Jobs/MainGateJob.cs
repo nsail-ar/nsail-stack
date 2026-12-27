@@ -68,7 +68,9 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
     // A red is reported, then marked: its mark holds the head for every harness (HarnessLoop.MainGatedOf),
     // so a report that broke after it would leave a red no story names; before it, the head stays pending,
     // which lapses to another harness's gate. A red at a head main has left behind, with a later head green
-    // since, is no news of main: it files nothing, says nothing on a story, and is marked alone.
+    // since, is no news of main: it files nothing, says nothing on a story, and is marked alone. A red by
+    // the clock is this machine's reading, which may be its own slowness: told as any red is, it is not
+    // marked, so the head's pending lapses and a gate judges it again.
     internal async Task<JobOutcome> Red(string head, string dir, string? since, ShellResult result, string logPath, CancellationToken ct)
     {
         var why = result.TimedOut ? "timed out" : "red";
@@ -76,9 +78,10 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         FoundRed(head, found);
         var left = GreenSince(await ctx.Repo.Statuses(ct: ct), head);
         if (!left) await ReportRed(head, dir, since, why, GateJob.Failures(result.Output), found, logPath, ct, GateJob.DetailOf(ctx.Texts, result.Output, dir));
-        await ctx.Repo.SetStatus(head, Markers.GateContext, "failure", $"main's gate red on {ctx.Options.Machine}", ct);
+        if (!result.TimedOut) await ctx.Repo.SetStatus(head, Markers.GateContext, "failure", $"main's gate red on {ctx.Options.Machine}", ct);
+        // Not idle: an idle ending backs main's gate off on this machine (HarnessLoop.BackoffKey), the newer head's with it.
         return left
-            ? new JobOutcome($"main {why} at {head[..8]}, green at a later head since — nothing filed", Idle: true)
+            ? new JobOutcome($"main {why} at {head[..8]}, green at a later head since — nothing filed")
             : new JobOutcome($"main {why} at {head[..8]}", Failed: true);
     }
 

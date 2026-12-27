@@ -933,7 +933,8 @@ the files it leaves.
   shortest of them); past that (a harness
   that died leaves it pending) another harness judges the head again. Its verdict there, green or red, holds the head
   for every harness: a red is judged once for the fleet, and what it found is read off the red-main story; so a red is
-  reported before its head is marked, and a report that breaks leaves the head `pending` for another harness to gate past that hold. What stays on the machine is its job history
+  reported before its head is marked, and a report that breaks leaves the head `pending` for another harness to gate past that hold. A red by the clock
+  (main's gate out of its time, which may be the machine's own slowness) is reported and not marked: its head stays `pending` and is gated again past that hold. What stays on the machine is its job history
   (`jobs.json`, each job for `JobHistory.Keep`: what a day's cap and a week's reading need), the logs under the work
   root (a job's and the harness's own, swept on the first line of each day, or once `LogDays` changes, when older than it),
   its count of them, the work the protected-paths screen refused (`ProtectedPaths`), and what a hand or
@@ -965,7 +966,7 @@ the files it leaves.
   another repository's) is never commented, moved or closed by the gate; with only such a story open,
   a red files the gate's own in Ready. A red at a head main has left behind, with a later head's gate green
   since (the marks, read again when the run ends), files nothing and says nothing on a story: the head
-  is marked red alone and the job ends idle. The merge of its fix on the
+  is marked red alone, and the job's ending backs off no later gate of main. The merge of its fix on the
   judged head is the only evidence of the fix: a red at a head that does not hold the story's newest
   merge (a gate that started before it) leaves a landed story in its column, and its comment says
   so (`HarnessTexts.MainRedWithoutFix`); while no gate verdict sits on a head that holds it Develop

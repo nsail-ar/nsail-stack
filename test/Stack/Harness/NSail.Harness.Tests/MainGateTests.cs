@@ -163,9 +163,9 @@ public class MainGateTests
         return new StatusMark(sha, context, ok, DateTimeOffset.UtcNow, pending);
     }
 
-    static Task<JobOutcome> RedAt(MemoryBoard board, MainHistory main, string head, Marked repo)
+    static Task<JobOutcome> RedAt(MemoryBoard board, MainHistory main, string head, Marked repo, bool timedOut = false)
     {
-        return Job(board, repo, head).Red(head, main.Dir, null, new ShellResult(1, "Foo", TimedOut: false), "gate.log", CancellationToken.None);
+        return Job(board, repo, head).Red(head, main.Dir, null, new ShellResult(1, "Foo", timedOut), "gate.log", CancellationToken.None);
     }
 
     // The head's own mark while its gate runs: its verdict is written once the red is told.
@@ -184,8 +184,10 @@ public class MainGateTests
 
         var outcome = await RedAt(board, main, main.Parent, repo);
 
-        Assert.True(outcome.Idle);
+        // An idle ending backs off every gate of main on this machine, the newer head's with it.
+        Assert.False(outcome.Quiet);
         Assert.False(outcome.Failed);
+        Assert.Null(outcome.Event);
         Assert.Contains("green at a later head", outcome.Summary, StringComparison.Ordinal);
         Assert.Single(board.Cards);
         Assert.Empty(board.Cards[1].Comments);
@@ -201,7 +203,7 @@ public class MainGateTests
 
         var outcome = await RedAt(board, main, main.Parent, new Marked(main.Dir, Mark(main.Fix, ok: true), Running(main.Parent)));
 
-        Assert.True(outcome.Idle);
+        Assert.False(outcome.Quiet);
         Assert.Empty(board.Cards[1].Comments);
     }
 
@@ -234,6 +236,25 @@ public class MainGateTests
         Assert.StartsWith(Red, card.Title);
         Assert.Equal(Stages.Ready, card.Stage);
         Assert.Equal([(head, "failure")], repo.Written);
+    }
+
+    // A gate out of its time may be the machine's own slowness: its red is told on the board, and the head
+    // keeps its pending mark, which lapses to a second gate.
+    [Fact]
+    public async Task ARedByTheClockIsFiledAndItsHeadLeftUnmarked()
+    {
+        using var main = await MainHistory.Create();
+        var board = new MemoryBoard();
+        var repo = new Marked(main.Dir, Running(main.Fix));
+
+        var outcome = await RedAt(board, main, main.Fix, repo, timedOut: true);
+
+        Assert.True(outcome.Failed);
+        Assert.Equal($"main timed out at {main.Fix[..8]}", outcome.Summary);
+        var (_, card) = Assert.Single(board.Cards);
+        Assert.StartsWith(Red, card.Title);
+        Assert.Contains("timed out", card.Body, StringComparison.Ordinal);
+        Assert.Empty(repo.Written);
     }
 
     // The red mark holds the head for every harness: a red no story tells is not marked, and its head's
