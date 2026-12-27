@@ -175,8 +175,9 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
                 return "quota — no verdict, story back in the queue";
             }
             // The agent's API ended the read, not the PR: said as such, and the loop ends the job on the
-            // provider, so the story is not stalled and is reviewed again after the backoff.
-            if (result.ApiFailure is { } failure)
+            // provider, so the story is not stalled and is reviewed again after the backoff. A seat whose process
+            // left no result is no such end here: nothing bounds a review sent again for it, so it is a read with no verdict.
+            if (result.ApiFailure is { Exit: null } failure)
             {
                 if (n is { } p) await board.Comment(p, $"{HarnessTexts.Fill(ctx.Texts.ReviewProviderEnded, ("pr", prNumber), ("machine", ctx.Options.Machine), ("why", failure.Said))} {ctx.Texts.Signature}");
                 throw new AgentApiException(failure, result.Result);

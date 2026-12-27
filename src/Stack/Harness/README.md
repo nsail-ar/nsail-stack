@@ -537,8 +537,8 @@ the files it leaves.
     as a failed pass's record does, `ProviderStatus`, `RateLimitRemaining` and a failed 2xx's `GraphQlFailure`,
     `GraphQlErrorType` and `GraphQlMessage`, never the provider's text. A review or an analysis whose seat left no verdict, or a builder's round whose seat left
     no ending file, because its agent's API
-    failed it (a 5xx) or never answered it (the stream's result ended on `api_error` with no status, or the agent's
-    process ended by itself with no result line and a failing exit: killed or crashed) ends on the
+    failed it (a 5xx) or never answered it (the stream's result ended on `api_error` with no status, or, for a builder's
+    or an analyst's seat, the agent's process ended by itself with no result line and a failing exit: killed or crashed) ends on the
     provider too (`AgentApiException`, outcome `provider failed — the agent's API answered <status>`,
     `did not answer` or `gave no result`): it is the one provider end said on its story (`HarnessTexts.ReviewProviderEnded`,
     `AnalysisProviderEnded`, `VoyageProviderEnded`), with no death marker, so the review does not stall, the analysis is no death
@@ -548,7 +548,8 @@ the files it leaves.
     it runs (`JobContext.ProviderEnded`): the same failure of the API is not said again while it repeats, and a second
     `push` or `seat` in a row, with no branch of the story moved since the first, is not the provider's but the
     story's, a dead voyage or an analysis's death counted as any other and said with what failed both times
-    (`SeatSilentTwice`). Any other word of the harness on the story between them (a seat's, a voyage's end) starts over. What the round committed goes up first,
+    (`SeatSilentTwice`). Any other word of the harness on the story between them (a seat's, a voyage's end) starts over. A reviewer's
+    process that ended with no result line has no such bound, so it is a read with no verdict, stalled as any other (`ReviewNoVerdict`). What the round committed goes up first,
     through the protected-path screen, as every round's does. A seat that dies with its result written, its API answering, counts as before, and so does one the job's time-out killed. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
     (`harness.jobs{outcome=stopped}`), nothing is counted against its story, and the story goes back as a
     break's does. The host's stop and a lost lock say nothing on it; a hand's stop puts `hand` on the story before

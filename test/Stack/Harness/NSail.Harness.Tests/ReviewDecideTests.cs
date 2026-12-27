@@ -144,6 +144,24 @@ public class ReviewDecideTests : IDisposable
         Assert.DoesNotContain("died without a verdict", thread);
     }
 
+    // The reviewer's process ended with no result line (killed, crashed): a read with no verdict, stalled as any other.
+    [Fact]
+    public async Task NoVerdictBecauseTheReviewersProcessLeftNoResultStallsTheStory()
+    {
+        var (job, repo, board) = Arrange();
+
+        var ending = await Decide(job, null, new AgentResult(137, false, null, false, null, new AgentApiFailure(null, 137)));
+
+        Assert.True(ending.Failed);
+        Assert.Equal("no verdict — stalled", ending.Summary);
+        Assert.Empty(repo.Merges);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Equal(Stages.Analyze, board.Cards[1].Stage);
+        var thread = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Contains("died without a verdict", thread);
+        Assert.DoesNotContain("ended on the provider", thread);
+    }
+
     [Fact]
     public async Task CleanMergesTheReadHeadAndEndsClean()
     {
