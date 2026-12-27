@@ -551,7 +551,7 @@ the files it leaves.
     story's, a dead voyage or an analysis's death counted as any other and said with what failed both times
     (`SeatSilentTwice`). Any other word of the harness on the story between them (a seat's, a voyage's end) starts over. A reviewer's
     process that ended with no result line has no such bound, so it is a read with no verdict, stalled as any other (`ReviewNoVerdict`). What the round committed goes up first,
-    through the protected-path screen, as every round's does. A seat that dies with its result written, its API answering, counts as before, and so does one the job's time-out killed. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
+    through the protected-path screen, as every round's does. A seat that dies with its result written, its API answering, counts as any death, and so does one the job's time-out killed: a request the API refuses (a 400, a 413, a 422) is an answer, the seat's own from the first one. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
     (`harness.jobs{outcome=stopped}`), nothing is counted against its story, and the story goes back as a
     break's does. The host's stop and a lost lock say nothing on it; a hand's stop puts `hand` on the story before
     its lock is released and says who, when and why once (`HarnessTexts.HandStopped`), so no harness takes it
