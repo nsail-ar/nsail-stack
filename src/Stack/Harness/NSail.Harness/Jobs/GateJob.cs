@@ -248,7 +248,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
                     whole = new WholeRun(bump!.Value.Version, main, logPath, extra.Every.Ran, result.Output, dir)
                     {
                         Short = extra.Every.Reached ? extra.Every.Short : [ctx.Texts.GatePinSuitesUnreached],
-                        Again = result.ExitCode == 0 ? null : await Again(result, main, dir, extra, env, until, w, ct),
+                        Again = result.ExitCode == 0 ? null : await Again(result, main, dir, extra, env, until, w, cut.Token),
                     };
                 }
             }
@@ -263,6 +263,8 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             await watching;
             ctx.Leases.Release(lease.Id);
         }
+        // A close since the watch's last read says nothing either.
+        if (pin && await Read(prNumber, log, ct) is { Open: false, Merged: false }) return await Ended(bump!.Value.Version, sha, w, log);
         var covered = extra is null || pin || !extra.Selected.Made ? null : Covered(extra.Selected, ctx.Texts, ctx.Repos.OptionsOf(Repo).Build?.GateMinutes ?? 0);
         if (early) return await SelectedVerdict(prNumber, sha, main, dir, result, covered!, log, ct);
         return await Judge(prNumber, sha, main, dir, result, log, ct, stackMarker, whole, covered);
@@ -271,14 +273,14 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // A pin's PR closed unmerged lands nothing: its run ends, and the log says so alone.
     async Task<JobOutcome> Ended(string version, string sha, TextWriter w, ILogger log)
     {
-        var outcome = $"pin to {version} at {sha} — its PR closed unmerged, ended";
+        var outcome = $"pin to {version} at {sha[..8]} — its PR closed unmerged, ended";
         log.LogWarning("{Outcome}", outcome);
         await w.WriteLineAsync($"== {outcome}");
         return new JobOutcome(outcome, Idle: true);
     }
 
     // Whether the pin's PR is closed unmerged, asked every PinWatch until it is, or merged (its run goes on
-    // whole). A read that fails changes nothing: the run goes on as if the PR were open.
+    // whole).
     async Task<bool> Closed(int prNumber, ILogger log, CancellationToken ct)
     {
         try
@@ -286,21 +288,28 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             while (true)
             {
                 await Task.Delay(ctx.PinWatch, ct);
-                try
-                {
-                    var now = await Repo.Pr(prNumber, ct);
-                    if (now.Merged) return false;
-                    if (!now.Open) return true;
-                }
-                catch (Exception e) when (!ct.IsCancellationRequested)
-                {
-                    log.LogDebug("PR #{Pr}: its state does not read ({Error}), the run goes on", prNumber, e.Message);
-                }
+                var now = await Read(prNumber, log, ct);
+                if (now is { Merged: true }) return false;
+                if (now is { Open: false }) return true;
             }
         }
         catch (OperationCanceledException)
         {
             return false;
+        }
+    }
+
+    // The PR as it stands, null when it does not read: a failed read never ends a run.
+    async Task<Repositories.PullRequest?> Read(int prNumber, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            return await Repo.Pr(prNumber, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            log.LogDebug("PR #{Pr}: its state does not read ({Error}), the run goes on", prNumber, e.Message);
+            return null;
         }
     }
 

@@ -49,9 +49,15 @@ public partial class PinBumpTests
 
         public bool Unreadable { get; set; }
 
+        public int FailedReads { get; private set; }
+
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
-            if (Unreadable) throw new ProviderException("the provider is down");
+            if (Unreadable)
+            {
+                FailedReads++;
+                throw new ProviderException("the provider is down");
+            }
             return Task.FromResult(new PullRequest(number, $"stack: v{Version}", IsOpen, $"stack/v{Version}", Head, conflicting, body) { Merged = IsMerged });
         }
 
