@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 
 namespace NSail.Harness;
 
-// Who may drive the harness. The control token (restart, pause, take-new, runs, job logs) is the
+// Who may drive the harness. The control token (restart, pause, take-new, settings, runs, job logs) is the
 // operator's and never reaches a seat; the lease token opens only the build-turn routes and is the one
 // credential a lane's environment holds. With no control token configured the control routes stay shut.
 public sealed class ControlOptions

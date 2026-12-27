@@ -27,7 +27,7 @@ public sealed class OwnLabelsTests : IDisposable
     {
         var pressure = Stub<IPressure>.Make(new Dictionary<string, Func<object?[], object?>> { ["Read"] = _ => null });
         var options = new HarnessOptions { Machine = "box", Repositories = [new RepositoryOptions { Name = FakeGitHub.Repo }] };
-        return await new HarnessHandler(loop, options, null!, null!, null!, new LoadSamples(TimeSpan.FromMinutes(5)), new NoAgent(), null!, pressure, null!).Handle(new GetStatus());
+        return await new HarnessHandler(loop, options, null!, null!, null!, new LoadSamples(TimeSpan.FromMinutes(5)), new NoAgent(), null!, pressure, null!, null!).Handle(new GetStatus());
     }
 
     string Page(HarnessLoop loop)

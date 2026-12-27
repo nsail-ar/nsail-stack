@@ -349,4 +349,77 @@ public sealed class StateFileTests : IDisposable
         again.Loop.TakeNew = true;
         Assert.Equal(((string?)null, true), (again.Loop.Paused, again.Loop.TakeNew));
     }
+
+    static readonly DateTimeOffset Ten = DateTimeOffset.Parse("2026-12-27T10:00:00Z");
+
+    // take-new and the settings route are one switch, whichever is first.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheSettingsRouteAndTakeNewAreOneSwitchAndTheLaterHolds(bool routeLast)
+    {
+        await using (var rig = Rig())
+        {
+            async Task Flip(bool route, bool take, int minute)
+            {
+                rig.Now = Ten.AddMinutes(minute);
+                if (route) Assert.Equal(take, (await rig.Hand("TakeNew", take ? "true" : "false", "leo")).Value.GetBoolean());
+                else await rig.Handler.Handle(new TakeNewStories { Take = take });
+            }
+            await rig.Tick("""{ "TakeNew": true }""", at: ("TakeNew", Ten));
+            await Flip(!routeLast, true, 1);
+            await Flip(routeLast, false, 2);
+            Assert.False(rig.Loop.TakeNew);
+            Assert.Single(rig.Logged($"setting TakeNew: true → false ({(routeLast ? "leo" : "a hand")})"));
+
+            await rig.Tick();
+            await rig.Tick("""{ "TakeNew": true, "Builds": 2 }""", at: ("TakeNew", Ten));
+            Assert.False(rig.Reports[^1].Status.TakeNew);
+            Assert.Equal((false, false), (rig.Reported("TakeNew").Value.GetBoolean(), rig.Reported("TakeNew").FromOps));
+            Assert.Contains("later change at the machine", Assert.Single(rig.Reports[^1].Settings!.Refused).Why);
+        }
+
+        await using (var again = Rig())
+        {
+            Assert.False(again.Loop.TakeNew);
+            await again.Tick("""{ "TakeNew": true }""");
+            await again.Tick("""{ "TakeNew": "no" }""", at: ("TakeNew", Ten.AddMinutes(9)));
+            Assert.False(again.Loop.TakeNew);
+
+            // The same value again, set later.
+            await again.Tick("""{ "TakeNew": true }""", at: ("TakeNew", Ten.AddMinutes(10)));
+            Assert.True(again.Loop.TakeNew);
+        }
+    }
+
+    // The hand asks what the file says already: Ops' earlier word, first heard after it, does not go over it.
+    [Fact]
+    public async Task AHandsTakeNewEqualToTheFilesHoldsAgainstAnOlderOneOfOpsAndYieldsToALaterReturn()
+    {
+        await using (var rig = Rig())
+        {
+            await rig.Hand("TakeNew", "true", at: Ten.AddMinutes(2));
+        }
+
+        await using var again = Rig();
+        await again.Tick("""{ "TakeNew": false }""", at: ("TakeNew", Ten));
+        Assert.True(again.Loop.TakeNew);
+
+        await again.Hand("TakeNew", "false", at: Ten.AddMinutes(3));
+        await again.Tick("{}");
+        Assert.False(again.Loop.TakeNew);
+        await again.Tick("{}", at: ("TakeNew", Ten.AddMinutes(4)));
+        Assert.True(again.Loop.TakeNew);
+    }
+
+    [Fact]
+    public async Task ATakeNewThatIsNoAnswerIsRefusedAndTheSwitchStays()
+    {
+        await using var rig = Rig();
+
+        Assert.Equal("it is true or false", await rig.Refused("TakeNew", "\"no\""));
+        Assert.Equal("it needs a value", await rig.Refused("TakeNew", null));
+
+        Assert.True(rig.Loop.TakeNew);
+    }
 }

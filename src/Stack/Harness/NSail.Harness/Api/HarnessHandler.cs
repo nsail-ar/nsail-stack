@@ -12,7 +12,7 @@ namespace NSail.Harness.Api;
 
 // The harness's API: what it shows of itself and the switches a hand flips.
 [Injectable]
-public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, JobHistory history, JobStats stats, BuildLeases leases, LoadSamples load, Agents.IAgent agent, Repositories.RepositorySet repos, Lanes.IPressure pressure, Jobs.JobContext ctx) :
+public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, JobHistory history, JobStats stats, BuildLeases leases, LoadSamples load, Agents.IAgent agent, Repositories.RepositorySet repos, Lanes.IPressure pressure, Jobs.JobContext ctx, OpsSettings settings) :
     IHandler<GetStatus, HarnessStatus>,
     IHandler<ListJobs, JobsView>,
     IHandler<GetStats, HarnessStatsView>,
@@ -21,12 +21,16 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
     IHandler<RestartHarness>,
     IHandler<WakeHarness>,
     IHandler<TakeNewStories>,
+    IHandler<SetSetting, SettingInForce>,
     IHandler<RunJob, string>,
     IHandler<StopJob>,
     IHandler<AcquireBuildLease, Guid>,
     IHandler<ReleaseBuildLease>,
     IHandler<GetAffected, AffectedWork>
 {
+    // When a hand's act is made.
+    internal Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.UtcNow;
+
     public Task<HarnessStatus> Handle(GetStatus message, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(new HarnessStatus
@@ -108,8 +112,30 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
 
     public Task Handle(TakeNewStories message, CancellationToken cancellationToken = default)
     {
-        loop.TakeNew = message.Take;
+        loop.SetTakeNew(message.Take, Now());
         return Task.CompletedTask;
+    }
+
+    public Task<SettingInForce> Handle(SetSetting message, CancellationToken cancellationToken = default)
+    {
+        var by = string.IsNullOrWhiteSpace(message.By) ? "a hand" : OpsSettings.Said(message.By.Trim(), 100);
+        var asked = message.Value ?? default;
+        try
+        {
+            // The switch has one truth, the loop's: POST take-new's.
+            if (message.Path == nameof(HarnessOptions.TakeNew))
+            {
+                loop.SetTakeNew(settings.ReadTakeNew(asked), Now(), by);
+                return Task.FromResult(new SettingInForce(message.Path, OpsSettings.Element(loop.TakeNew)));
+            }
+            var value = settings.Set(message.Path, asked, by, Now());
+            loop.Reconfigure();
+            return Task.FromResult(new SettingInForce(message.Path, value));
+        }
+        catch (SettingRefused e)
+        {
+            throw (BusinessException)BusinessProblem.RuleViolation("harness.setting.refused", e.Message);
+        }
     }
 
     public async Task<string> Handle(RunJob message, CancellationToken cancellationToken = default)

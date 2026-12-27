@@ -16,9 +16,17 @@ namespace NSail.Harness;
 // source: a source merges a list by index, and what the file holds is judged like a reply, since
 // anything that runs as this user can write there. Each setting is judged alone: one refused keeps the
 // value in force, the rest apply. With no Ops:Url, or with Ops:TakeSettings off, nothing of it applies.
+//
+// A hand at the machine sets one too (Set), judged by the same code and kept in hand-settings.json. Between
+// a hand and Ops the later act holds, and one of Ops' never costs a hand's other settings their place.
+// TakeNew is the loop's switch (HarnessLoop.SetTakeNew): no hand's value of it is kept here.
 public sealed class OpsSettings
 {
     public const string FileName = "ops-settings.json";
+
+    public const string HandsFileName = "hand-settings.json";
+
+    const string LaterHolds = "a later change at the machine holds";
 
     // The longest reason or value a report or the log carries of a setting.
     const int MaxSaid = 300;
@@ -28,12 +36,25 @@ public sealed class OpsSettings
     readonly ILogger _log;
     readonly Func<bool?> _takes;
     readonly string _path;
+    readonly string _handsPath;
     readonly Lock _gate = new();
 
     // What the file holds: the values Ops set that were taken, or at a start what it held then.
     Dictionary<string, JsonElement> _kept = [];
 
-    // The values of _kept in force, by path.
+    // What a hand set, by path: one that cannot stand now is held for when it can.
+    readonly Dictionary<string, HandSetting> _hands = new(StringComparer.Ordinal);
+
+    // What Ops last sent, by path, taken or not.
+    IReadOnlyDictionary<string, JsonElement> _sent = new Dictionary<string, JsonElement>();
+    string _handsWritten = "";
+
+    // Every value over the machine's in force, a hand's and Ops'; whose each is; and the hands' that cannot stand.
+    List<Change> _inForce = [];
+    Dictionary<string, string> _owners = [];
+    HashSet<string> _idle = [];
+
+    // Ops' values in force, by path.
     Dictionary<string, JsonElement> _applied = [];
     IReadOnlyList<RefusedSetting> _refused = [];
 
@@ -42,6 +63,7 @@ public sealed class OpsSettings
 
     // The last reply's settings, so the same ones again are read once.
     IReadOnlyDictionary<string, JsonElement>? _asked;
+    IReadOnlyDictionary<string, DateTimeOffset>? _askedAt;
 
     // `options` is the machine's own, validated: it is where the values in force are written. `takes`
     // reads Ops:TakeSettings as the machine's files say it now, null when they cannot be read.
@@ -52,10 +74,14 @@ public sealed class OpsSettings
         _log = log;
         _takes = takes ?? (() => null);
         _path = Path.Combine(options.WorkRoot, FileName);
-        if (string.IsNullOrWhiteSpace(options.Ops.Url)) return;
-        _kept = StateFile.Read(_path, () => new Dictionary<string, JsonElement>(), log: log);
-        if (options.Ops.TakeSettings) Apply(Judge(_kept));
-        else if (_kept.Count > 0) _log.LogInformation("Harness:Ops:TakeSettings is off: the {Settings} setting(s) kept from Ops are not applied", _kept.Count);
+        _handsPath = Path.Combine(options.WorkRoot, HandsFileName);
+        var sent = ReadHands();
+        var reports = !string.IsNullOrWhiteSpace(options.Ops.Url);
+        if (reports) _kept = StateFile.Read(_path, () => new Dictionary<string, JsonElement>(), log: log);
+        foreach (var (path, value) in _kept) sent.TryAdd(path, value);
+        _sent = sent;
+        Apply(reports && options.Ops.TakeSettings ? JudgeKept() : Judge(None, [], []));
+        if (reports && !options.Ops.TakeSettings && _kept.Count > 0) _log.LogInformation("Harness:Ops:TakeSettings is off: the {Settings} setting(s) kept from Ops are not applied", _kept.Count);
     }
 
     // The settings in force, the same object to the end.
@@ -64,22 +90,85 @@ public sealed class OpsSettings
     // Whether the machine's own file refuses what Ops sends.
     public bool Refuses => !_live.Ops.TakeSettings;
 
-    // Takes a reply's settings, and says whether anything in force changed. Null says nothing of them.
-    public bool Take(IReadOnlyDictionary<string, JsonElement>? settings)
+    // Takes a reply's settings with when each was set, and says whether anything in force changed, or when
+    // TakeNew was set. Null says nothing of them.
+    public bool Take(IReadOnlyDictionary<string, JsonElement>? settings, IReadOnlyDictionary<string, DateTimeOffset>? at = null)
     {
         lock (_gate)
         {
             if (settings is null || Refuses) return false;
-            if (_asked is { } asked && Same(asked, settings)) return false;
-            _asked = settings;
-            var changed = Apply(Judge(settings));
+            if (_asked is { } asked && Same(asked, settings) && Same(_askedAt, at)) return false;
+            (_asked, _askedAt) = (settings, at);
+            var later = Later(settings, at);
+            _sent = settings;
+            var judged = Judge(settings, _inForce, later);
+            foreach (var path in later.Where(p => !judged.Taken.Any(t => t.ByHand && t.Path == p))) _hands.Remove(path);
+            var changed = Apply(judged);
+            const string takeNew = nameof(HarnessOptions.TakeNew);
+            if (judged.Refused.All(r => r.Path != takeNew))
+            {
+                var set = at?.TryGetValue(takeNew, out var when) == true ? when : (DateTimeOffset?)null;
+                changed |= set != _live.TakeNewSetAt;
+                _live.TakeNewSetAt = set;
+            }
             Keep();
+            KeepHands();
             return changed;
         }
     }
 
-    // Reads Ops:TakeSettings again: turned off, every setting returns to the machine's and the file
-    // stays; turned on, what the file holds applies again. Says whether anything in force changed.
+    // The settings a hand holds that Ops set, or returned to the machine's, after it: by the time Ops says,
+    // or with none by a value it was not sending before.
+    HashSet<string> Later(IReadOnlyDictionary<string, JsonElement> settings, IReadOnlyDictionary<string, DateTimeOffset>? at)
+    {
+        var later = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (path, hand) in _hands.ToList())
+        {
+            var sends = settings.TryGetValue(path, out var value);
+            var yields = at?.TryGetValue(path, out var set) == true ? set > hand.At
+                : sends && (!_sent.TryGetValue(path, out var before) || !JsonElement.DeepEquals(before, value) || hand.Yields);
+            _hands[path] = hand with { Yields = yields };
+            if (yields) later.Add(path);
+        }
+        return later;
+    }
+
+    // Sets one setting for a hand, over whatever holds it, and returns the value in force; throws
+    // SettingRefused with the reason, and nothing changed, for one that cannot stand beside those in force.
+    internal JsonElement Set(string path, JsonElement value, string by, DateTimeOffset at)
+    {
+        lock (_gate)
+        {
+            var change = Read(path, value, out var why) ?? throw new SettingRefused(Said(why, MaxSaid));
+            var others = _inForce.Where(c => c.Path != path).ToList();
+            if (Problem([.. others, change]) is { } problem) throw new SettingRefused(Said(problem, MaxSaid));
+            var machine = change.Table.RowsOf(_machine).Single(r => r.Name == change.Row).Row;
+            var file = JsonElement.DeepEquals(Element(change.Column.Get(machine)), Element(change.Value));
+            _hands[path] = new HandSetting(value.Clone(), at, by, file);
+            var refused = _refused.Where(r => r.Path != path).ToList();
+            if (!Refuses && _sent.ContainsKey(path)) refused.Add(new RefusedSetting(Said(path, 200), LaterHolds));
+            // The same value by the same hand again changes nothing in force, and is an act the log says.
+            if (!Apply((file ? others : [.. others, change with { ByHand = true }], refused)))
+            {
+                var same = Said(Element(change.Value).GetRawText(), MaxSaid);
+                _log.LogInformation("setting {Setting}: {Old} → {New} ({Owner})", path, same, same, by);
+            }
+            // The next reply is judged again: one Ops sent may stand beside this one now.
+            _asked = null;
+            if (!Refuses && !string.IsNullOrWhiteSpace(_live.Ops.Url)) Keep();
+            KeepHands();
+            return Element(InForce(change.Table.RowsOf(_live).Single(r => r.Name == change.Row).Row, change.Column));
+        }
+    }
+
+    // What a hand asks TakeNew to be; throws SettingRefused as Set does.
+    internal bool ReadTakeNew(JsonElement value)
+    {
+        return (bool)(Read(nameof(HarnessOptions.TakeNew), value, out var why) ?? throw new SettingRefused(why)).Value!;
+    }
+
+    // Reads Ops:TakeSettings again: turned off, every setting of Ops' returns to the machine's and the
+    // file stays; turned on, what the file holds applies again. Says whether anything in force changed.
     public bool Reread()
     {
         if (_takes() is not { } takes) return false;
@@ -89,19 +178,21 @@ public sealed class OpsSettings
             _live.Ops.TakeSettings = takes;
             _asked = null;
             if (takes) _log.LogInformation("Harness:Ops:TakeSettings is on: settings from Ops are taken");
-            else _log.LogWarning("Harness:Ops:TakeSettings is off: every setting returns to the machine's own");
-            return Apply(takes ? Judge(_kept) : ([], []));
+            else _log.LogWarning("Harness:Ops:TakeSettings is off: every setting of Ops' returns to the machine's own");
+            return Apply(takes ? JudgeKept() : Judge(None, [], []));
         }
     }
 
     // The settings Ops may change with the values in force, under `budget` bytes. `takeNew` is the
-    // switch as it stands, which a hand may have flipped off its setting.
-    public HarnessSettings Report(bool takeNew, int budget)
+    // switch as it stands, and whether a hand's act holds it.
+    public HarnessSettings Report((bool Value, bool ByHand) takeNew, int budget)
     {
         lock (_gate)
         {
             if (Refuses) return new HarnessSettings { Refuses = true };
-            var refused = OpsReporter.Fit(_refused, budget / 4);
+            const string flag = nameof(HarnessOptions.TakeNew);
+            IReadOnlyList<RefusedSetting> all = takeNew.ByHand && _applied.ContainsKey(flag) && _refused.All(r => r.Path != flag) ? [.. _refused, new(flag, LaterHolds)] : _refused;
+            var refused = OpsReporter.Fit(all, budget / 4);
             var room = budget - refused.Sum(OpsReporter.Cost);
             var missing = 0;
             var tables = new List<SettingsTable>();
@@ -123,27 +214,32 @@ public sealed class OpsSettings
             }
             if (missing > 0 && missing != _missing) _log.LogWarning("{Missing} rows of settings do not fit the report to Ops: Harness:Ops:MaxBytes is short for this machine's workers", missing);
             _missing = missing;
-            return new HarnessSettings { Tables = tables, Missing = missing, Refused = refused, MissingRefused = _refused.Count - refused.Count };
+            return new HarnessSettings { Tables = tables, Missing = missing, Refused = refused, MissingRefused = all.Count - refused.Count };
         }
     }
 
-    SettingsRow Row(OpsTable table, string name, object row, bool takeNew)
+    SettingsRow Row(OpsTable table, string name, object row, (bool Value, bool ByHand) takeNew)
     {
         var values = new List<JsonElement>();
         var ops = new List<int>();
         foreach (var (column, i) in table.Columns.Select((c, i) => (c, i)))
         {
-            var value = column.Get(row) ?? (row is WorkerOptions worker ? DefaultOf(worker, column.Name) : null);
+            var value = InForce(row, column);
             var fromOps = _applied.ContainsKey(table.PathOf(name, column));
-            if (table.Rows is null && column.Name == nameof(HarnessOptions.TakeNew) && !Equals(value, takeNew))
+            if (table.Rows is null && column.Name == nameof(HarnessOptions.TakeNew) && takeNew.ByHand)
             {
-                value = takeNew;
+                value = takeNew.Value;
                 fromOps = false;
             }
             values.Add(Element(value));
             if (fromOps) ops.Add(i);
         }
         return new SettingsRow(name, values, ops.Count > 0 ? ops : null);
+    }
+
+    static object? InForce(object row, OpsColumn column)
+    {
+        return column.Get(row) ?? (row is WorkerOptions worker ? DefaultOf(worker, column.Name) : null);
     }
 
     // What a worker that sets none runs with.
@@ -161,7 +257,7 @@ public sealed class OpsSettings
         };
     }
 
-    sealed record Change(string Path, OpsTable Table, string Row, OpsColumn Column, JsonElement Said, object? Value)
+    sealed record Change(string Path, OpsTable Table, string Row, OpsColumn Column, JsonElement Said, object? Value, bool ByHand = false)
     {
         public void ApplyTo(HarnessOptions options)
         {
@@ -169,9 +265,26 @@ public sealed class OpsSettings
         }
     }
 
-    // What of these settings applies over the machine's own, and what does not. A path refused whose
-    // earlier value from Ops still stands keeps it.
-    (List<Change> Taken, List<RefusedSetting> Refused) Judge(IReadOnlyDictionary<string, JsonElement> settings)
+    // What a hand set and when. File: it is the machine's own value, so the file goes on deciding it and
+    // only Ops' older one is held off. Yields: Ops' last word on it is later, and was refused.
+    sealed record HandSetting(JsonElement Value, DateTimeOffset At, string By, bool File = false, bool Yields = false);
+
+    // hand-settings.json: the hands' settings, and for each what Ops was sending.
+    sealed record HandsFile(Dictionary<string, HandSetting?>? Set, Dictionary<string, JsonElement>? Sent);
+
+    static readonly Dictionary<string, JsonElement> None = [];
+
+    // What the file holds is older than any hand's.
+    (List<Change> Taken, List<RefusedSetting> Refused) JudgeKept()
+    {
+        return Judge(_kept, [.. _kept.Select(k => Read(k.Key, k.Value, out _)).OfType<Change>()], []);
+    }
+
+    // What of these settings of Ops', and of the hands', applies over the machine's own, and what of Ops'
+    // does not. `before` is what stood until now: a path refused whose earlier value from Ops still stands
+    // keeps it, and a hand's setting keeps the ones it cannot stand without. `later` are the hands' that Ops
+    // changed after them; it returns without those whose value from Ops was refused, which stay the hand's.
+    (List<Change> Taken, List<RefusedSetting> Refused) Judge(IReadOnlyDictionary<string, JsonElement> settings, IReadOnlyList<Change> before, HashSet<string> later)
     {
         var refused = new Dictionary<string, string>(StringComparer.Ordinal);
         var asked = new List<Change>();
@@ -180,11 +293,67 @@ public sealed class OpsSettings
             if (Read(path, value, out var why) is { } change) asked.Add(change);
             else refused[path] = why;
         }
-        var taken = new List<Change>();
-        foreach (var (change, why) in Fitting(taken, asked)) refused[change.Path] = why;
-        var earlier = refused.Keys.Where(_applied.ContainsKey).Select(p => Read(p, _applied[p], out _)).OfType<Change>().ToList();
-        Fitting(taken, earlier);
+        later.ExceptWith(refused.Keys);
+        var hands = _hands.Where(h => !h.Value.File).Select(h => Read(h.Key, h.Value.Value, out _)).OfType<Change>().Select(c => c with { ByHand = true }).ToList();
+        List<Change> taken;
+        List<(Change Change, string Why)> left;
+        HashSet<string> standing;
+        while (true)
+        {
+            var held = _hands.Keys.Where(p => !later.Contains(p)).ToHashSet(StringComparer.Ordinal);
+            taken = Standing([.. hands.Where(h => held.Contains(h.Path))], [.. before.Where(b => !held.Contains(b.Path))]);
+            standing = [.. held.Where(p => _hands[p].File || Holds(taken, p))];
+            var needed = taken.Where(t => !held.Contains(t.Path)).Select(t => t.Path).ToHashSet(StringComparer.Ordinal);
+            var open = asked.Where(c => !standing.Contains(c.Path)).ToList();
+            left = Fitting(taken, [.. open.Where(c => !needed.Contains(c.Path))]);
+            foreach (var change in open.Where(c => needed.Contains(c.Path)))
+            {
+                List<Change> with = [.. taken.Where(t => t.Path != change.Path), change];
+                if (Problem(with) is { } why) left.Add((change, why));
+                else taken = with;
+            }
+            var lost = left.Where(l => later.Contains(l.Change.Path)).ToList();
+            if (lost.Count == 0)
+            {
+                foreach (var path in needed.Where(p => !settings.ContainsKey(p))) refused[path] = "a change at the machine needs the value in force";
+                break;
+            }
+            foreach (var (change, why) in lost)
+            {
+                refused[change.Path] = why;
+                later.Remove(change.Path);
+            }
+        }
+        foreach (var (change, why) in left) refused[change.Path] = why;
+        foreach (var change in asked.Where(c => standing.Contains(c.Path))) refused.TryAdd(change.Path, LaterHolds);
+        Fitting(taken, [.. before.Where(b => !b.ByHand && refused.ContainsKey(b.Path) && !standing.Contains(b.Path) && !Holds(taken, b.Path))]);
+        Fitting(taken, [.. hands.Where(h => !later.Contains(h.Path) && !Holds(taken, h.Path))]);
         return (taken, [.. refused.Select(r => new RefusedSetting(Said(r.Key, 200), Said(r.Value, MaxSaid)))]);
+    }
+
+    static bool Holds(List<Change> taken, string path)
+    {
+        return taken.Any(t => t.Path == path);
+    }
+
+    // The hands' settings that stand, each beside no more of `before` than it needs: a worker a hand turned
+    // on may stand on the schedule Ops sent.
+    List<Change> Standing(List<Change> hands, IReadOnlyList<Change> before)
+    {
+        var taken = new List<Change>();
+        var left = Fitting(taken, hands).Select(l => l.Change).ToList();
+        foreach (var group in left.Select(l => new List<Change> { l }).Prepend(left))
+        {
+            var more = group.Where(c => !Holds(taken, c.Path)).ToList();
+            var needs = before.Where(b => !Holds(taken, b.Path)).ToList();
+            if (more.Count == 0 || Problem([.. taken, .. needs, .. more]) is not null) continue;
+            foreach (var one in needs.ToList())
+            {
+                if (Problem([.. taken, .. needs.Where(n => n != one), .. more]) is null) needs.Remove(one);
+            }
+            taken.AddRange([.. needs, .. more]);
+        }
+        return taken;
     }
 
     Change? Read(string path, JsonElement value, out string why)
@@ -265,7 +434,9 @@ public sealed class OpsSettings
         foreach (var r in refused.Except(_refused)) _log.LogWarning("setting {Setting} from Ops is not applied: {Why}", r.Path, r.Why);
         _refused = refused;
         var next = With(taken);
-        var applied = taken.ToDictionary(c => c.Path, c => c.Said, StringComparer.Ordinal);
+        var applied = taken.Where(c => !c.ByHand).ToDictionary(c => c.Path, c => c.Said, StringComparer.Ordinal);
+        var owners = taken.ToDictionary(c => c.Path, c => c.ByHand ? _hands[c.Path].By : "Ops'", StringComparer.Ordinal);
+        foreach (var (path, hand) in _hands.Where(h => h.Value.File)) owners.TryAdd(path, hand.By);
         var changed = false;
         foreach (var table in OpsCatalog.Tables)
         {
@@ -275,9 +446,9 @@ public sealed class OpsSettings
                 {
                     var path = table.PathOf(name, column);
                     var (was, value) = (Element(column.Get(old)), Element(column.Get(now)));
-                    if (JsonElement.DeepEquals(was, value) && _applied.ContainsKey(path) == applied.ContainsKey(path)) continue;
+                    if (JsonElement.DeepEquals(was, value) && _owners.GetValueOrDefault(path) == owners.GetValueOrDefault(path)) continue;
                     changed = true;
-                    _log.LogInformation("setting {Setting}: {Old} → {New} ({Owner})", path, Said(was.GetRawText(), MaxSaid), Said(value.GetRawText(), MaxSaid), applied.ContainsKey(path) ? "Ops'" : "the machine's");
+                    _log.LogInformation("setting {Setting}: {Old} → {New} ({Owner})", path, Said(was.GetRawText(), MaxSaid), Said(value.GetRawText(), MaxSaid), owners.GetValueOrDefault(path) ?? "the machine's");
                 }
             }
         }
@@ -289,7 +460,14 @@ public sealed class OpsSettings
             }
             _live.TakeNewFromOps = applied.ContainsKey(nameof(HarnessOptions.TakeNew)) ? next.TakeNew : null;
         }
-        _applied = applied;
+        (_applied, _owners, _inForce) = (applied, owners, taken);
+        var idle = _hands.Keys.Where(p => !owners.ContainsKey(p) || applied.ContainsKey(p)).ToHashSet(StringComparer.Ordinal);
+        foreach (var path in idle.Except(_idle))
+        {
+            var why = Read(path, _hands[path].Value, out var unread) is { } change ? Problem([.. taken.Where(t => t.Path != path), change]) : unread;
+            _log.LogWarning("setting {Setting} from {Owner} is not applied: {Why}", Said(path, 200), _hands[path].By, Said(why ?? "", MaxSaid));
+        }
+        _idle = idle;
         return changed;
     }
 
@@ -308,17 +486,51 @@ public sealed class OpsSettings
         }
     }
 
+    // Reads the hands' settings, and returns what Ops was sending for each.
+    Dictionary<string, JsonElement> ReadHands()
+    {
+        var file = StateFile.Read(_handsPath, () => new HandsFile(null, null), log: _log);
+        foreach (var (path, hand) in file.Set ?? [])
+        {
+            if (hand is null || hand.Value.ValueKind == JsonValueKind.Undefined || path == nameof(HarnessOptions.TakeNew)) continue;
+            _hands[path] = hand with { By = string.IsNullOrWhiteSpace(hand.By) ? "a hand" : Said(hand.By, 100) };
+        }
+        return new Dictionary<string, JsonElement>(file.Sent ?? [], StringComparer.Ordinal);
+    }
+
+    void KeepHands()
+    {
+        var file = new HandsFile(_hands.ToDictionary(h => h.Key, h => (HandSetting?)h.Value), _sent.Where(s => _hands.ContainsKey(s.Key)).ToDictionary());
+        var text = JsonSerializer.Serialize(file);
+        if (text == _handsWritten || _hands.Count == 0 && !File.Exists(_handsPath)) return;
+        _handsWritten = text;
+        try
+        {
+            Directory.CreateDirectory(_live.WorkRoot);
+            StateFile.Write(_handsPath, file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log.LogWarning(e, "{Path} could not be written — this run keeps the hands' settings in memory", _handsPath);
+        }
+    }
+
+    static bool Same(IReadOnlyDictionary<string, DateTimeOffset>? a, IReadOnlyDictionary<string, DateTimeOffset>? b)
+    {
+        return (a?.Count ?? 0) == (b?.Count ?? 0) && (a is null || a.All(p => b!.TryGetValue(p.Key, out var other) && p.Value == other));
+    }
+
     static bool Same(IReadOnlyDictionary<string, JsonElement> a, IReadOnlyDictionary<string, JsonElement> b)
     {
         return a.Count == b.Count && a.All(p => b.TryGetValue(p.Key, out var other) && JsonElement.DeepEquals(p.Value, other));
     }
 
-    static JsonElement Element(object? value)
+    internal static JsonElement Element(object? value)
     {
         return JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
     }
 
-    static string Said(string text, int limit)
+    internal static string Said(string text, int limit)
     {
         return OpsReporter.Cut(new string([.. text.Select(c => char.IsControl(c) ? ' ' : c)]), limit)!;
     }

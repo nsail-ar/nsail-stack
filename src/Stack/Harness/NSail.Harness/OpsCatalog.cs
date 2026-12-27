@@ -9,7 +9,7 @@ using NSail.Harness.Workers;
 
 namespace NSail.Harness;
 
-// A value Ops sent that this Harness does not take, and why.
+// A value Ops sent, or a hand set, that this Harness does not take, and why.
 sealed class SettingRefused(string why) : Exception(why);
 
 // One setting Ops may change, by the properties that lead to it from its table's row.
@@ -178,9 +178,10 @@ static class OpsCatalog
             ?? throw new InvalidOperationException($"{type.Name}.{p.Name} is part of a setting of Ops' and has no FromOps")));
     }
 
-    // The value a column takes from what Ops sent.
+    // The value a column takes from what Ops sent or a hand set.
     public static object? Parse(OpsColumn column, JsonElement value)
     {
+        if (value.ValueKind == JsonValueKind.Undefined) throw new SettingRefused("it needs a value");
         if (value.ValueKind == JsonValueKind.Null) return column.Optional ? null : throw new SettingRefused("it needs a value");
         if (column.Type == typeof(bool))
         {

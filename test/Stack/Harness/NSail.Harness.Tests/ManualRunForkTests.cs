@@ -28,7 +28,7 @@ public class ManualRunForkTests
         var options = new RepositoryOptions { Name = "o/r" };
         var gh = new GitHubClient(new HttpClient(new Pulls(headRepo)) { BaseAddress = new Uri("https://api.github.com/") });
         var repo = new GitHubRepository(gh, options, new StoryNames("app", ["story"]), "t");
-        return new HarnessHandler(null!, new HarnessOptions(), null!, null!, null!, null!, null!, new RepositorySet([(repo, options)]), null!, null!);
+        return new HarnessHandler(null!, new HarnessOptions(), null!, null!, null!, null!, null!, new RepositorySet([(repo, options)]), null!, null!, null!);
     }
 
     // A second repository, Gated or not, whose PRs answer with this head.
@@ -39,7 +39,7 @@ public class ManualRunForkTests
         var gh = new GitHubClient(new HttpClient(new Pulls(headRepo)) { BaseAddress = new Uri("https://api.github.com/") });
         var names = new StoryNames("app", ["story"]);
         var set = new RepositorySet([(new GitHubRepository(gh, home, names, "t"), home), (new GitHubRepository(gh, other, names, "t"), other)]);
-        return new HarnessHandler(null!, new HarnessOptions(), null!, null!, null!, null!, null!, set, null!, null!);
+        return new HarnessHandler(null!, new HarnessOptions(), null!, null!, null!, null!, null!, set, null!, null!, null!);
     }
 
     // A hand reaches a Gated repository's PR by naming it; the crew rule reads that repository's heads.
