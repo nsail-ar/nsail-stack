@@ -21,8 +21,8 @@ static class BoardChores
     // story a keeper moves is in the read. The board has no conditional write, so this narrows the
     // race to one read and one write. A move planned for a story with no open PR (Chore.NoPr) is
     // written only while openPr, read again now, names none. A worker's Starting move is the job's
-    // and is written as planned.
-    public static async Task Do(IBoard board, IReadOnlyList<Chore> chores, IReadOnlyDictionary<int, string> read,
+    // and is written as planned. Returns the stories that got none of the rest.
+    public static async Task<IReadOnlySet<int>> Do(IBoard board, IReadOnlyList<Chore> chores, IReadOnlyDictionary<int, string> read,
         Func<int, CancellationToken, Task<string?>> openPr, HarnessTexts texts, ILogger log, CancellationToken ct)
     {
         var expected = new Dictionary<int, string>(read);
@@ -79,5 +79,6 @@ static class BoardChores
                 log.LogWarning("chore {Kind} #{Story} failed: {Error}", c.Kind, c.Story, e.Message);
             }
         }
+        return dropped;
     }
 }

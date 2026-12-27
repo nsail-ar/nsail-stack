@@ -79,14 +79,19 @@ public sealed class HarnessLoop(
     volatile int _stalled;
 
     // When this machine last walked each story: a walk that left it where a walk takes it (a walk that
-    // could not be done) is not walked again before the next cut. A tenant not running its code yet,
-    // or a walk that could not be made, is tried again after QaJob.RecheckOf instead, or at the hold its
-    // doubt names (JobOutcome.HeldUntil, which a doubt on the board sets on every harness). Both start from
-    // what this machine's record says (QaJob.Remembered), so a restart walks nothing twice. The second
-    // holds only the walk, not the story's other work, and goes once the board shows the story out of the
-    // walks (a hand moved it, or put a hold on it, which it lifts to have it walked): the board's doubts are the hold every harness reads.
+    // could not be done) is not walked again before the next cut. A walk that could not be made is tried
+    // again after QaJob.DoubtRecheck instead, or at the hold its doubt names (JobOutcome.HeldUntil, which a
+    // doubt on the board sets on every harness). A walk that started and ended NotLive waits that long too,
+    // unless a pass reads the tenants on builds that hold it back (LiveBuilds): the plan holds it from then on,
+    // and plans it the pass they run it. All start from what this machine's record says (QaJob.Remembered),
+    // so a restart walks nothing twice. The last two hold only the walk, not the story's other work, and go
+    // once the board shows the story out of the walks (a hand moved it, or put a hold on it, which it lifts
+    // to have it walked): the board's doubts are the hold every harness reads.
     readonly ConcurrentDictionary<int, DateTimeOffset> _walked = new(QaJob.Remembered(history.Jobs()).Walked);
     readonly ConcurrentDictionary<int, DateTimeOffset> _walkAgain = new(QaJob.Remembered(history.Jobs()).Again);
+    readonly ConcurrentDictionary<int, DateTimeOffset> _notLive = new(QaJob.Remembered(history.Jobs()).NotLive);
+
+    internal LiveBuilds Tenants { get; init; } = new(jobs, history);
 
     // By `worker#story`: a worker's ending that moved nothing where its type would have (a worker a
     // hand moves the board for) left the story where that worker takes it; it is not taken again until
@@ -1009,11 +1014,18 @@ public sealed class HarnessLoop(
     // for a build round, the slots' browser check, which it runs again on a failed slot first. It runs as the first enabled worker of its kind (a release: of its product).
     public async Task<string?> Force(WorkItem item, CancellationToken ct = default)
     {
-        var worker = _workers.FirstOrDefault(w => w.Kind == item.Kind && (item.Kind != WorkKind.Release || string.Equals(w.Options.Product, item.ProductName, StringComparison.OrdinalIgnoreCase)))
-            ?? throw new InvalidOperationException($"no worker runs {item.Kind}{(item.ProductName is { } p ? $" for {p}" : "")}");
+        var assigned = Assigned(item);
         if (ForceRefusal(options.Value.Mode, Paused, AgentsOffUntil, item.Kind) is { } refusal) throw (BusinessException)BusinessProblem.InvalidState(refusal);
         if (await HeldBy(Browsers, item, workspace.Free(), ct) is { } held) throw (BusinessException)BusinessProblem.InvalidState(held);
-        return await Start(item with { Worker = worker.Name, Workflow = item.Workflow ?? worker.Options.ReleaseKey, Browserless = worker.Options.Integration }, CancellationToken.None);
+        return await Start(assigned, CancellationToken.None);
+    }
+
+    // The item as the worker that runs its kind, and its product's for a release, takes it.
+    WorkItem Assigned(WorkItem item)
+    {
+        var worker = _workers.FirstOrDefault(w => w.Kind == item.Kind && (item.Kind != WorkKind.Release || string.Equals(w.Options.Product, item.ProductName, StringComparison.OrdinalIgnoreCase)))
+            ?? throw new InvalidOperationException($"no worker runs {item.Kind}{(item.ProductName is { } p ? $" for {p}" : "")}");
+        return item with { Worker = worker.Name, Workflow = item.Workflow ?? worker.Options.ReleaseKey, Browserless = worker.Options.Integration };
     }
 
     // Why a forced item may not start for the slots' browser check: a build round whose free slots all
@@ -1086,7 +1098,12 @@ public sealed class HarnessLoop(
 
     internal bool WalksLater(WorkItem item)
     {
-        return item is { Kind: WorkKind.Qa, Story: { } n } && _walkAgain.TryGetValue(n, out var at) && at > DateTimeOffset.UtcNow;
+        return item is { Kind: WorkKind.Qa, Story: { } n } && (Runs(_walkAgain, n) || Runs(_notLive, n));
+
+        static bool Runs(ConcurrentDictionary<int, DateTimeOffset> clocks, int n)
+        {
+            return clocks.TryGetValue(n, out var at) && at > DateTimeOffset.UtcNow;
+        }
     }
 
     // A walk's clock goes when the board shows its story out of the walks: in another column, or wearing a hold
@@ -1096,9 +1113,47 @@ public sealed class HarnessLoop(
     {
         var waiting = issues.Where(i => i.Stage is Stages.Released or Stages.Qa && !HandHolds.Any(i.Has)).Select(i => i.Number).ToHashSet();
         foreach (var n in _walkAgain.Keys.Where(n => !waiting.Contains(n)).ToList()) _walkAgain.TryRemove(n, out _);
+        foreach (var n in _notLive.Keys.Where(n => !waiting.Contains(n)).ToList()) _notLive.TryRemove(n, out _);
     }
 
     static readonly string[] HandHolds = [.. Planner.Holds.Except(Labels.Locks)];
+
+    // The plan's walks on the builds their tenants run: one read of each tenant for all of them.
+    async Task<Plan> Live(Plan plan, BoardSnapshot snapshot, CancellationToken stop)
+    {
+        var walks = Walks(plan, snapshot.Issues, jobs.Options);
+        if (walks.Count == 0) return plan;
+        return HoldWalks(plan, walks, await Tenants.Of(walks, snapshot.Published, snapshot.LastCutAt, DateTimeOffset.UtcNow, stop));
+    }
+
+    // The plan holds these walks now, on what their tenants said: a NotLive's clock would only outlast it.
+    // A story with a walk still planned (a worker's own command, never read for) keeps its clock.
+    internal Plan HoldWalks(Plan plan, IReadOnlyList<(Board.Issue Story, string Worker)> walks, LiveBuilds.Read read)
+    {
+        var held = Held(plan, walks, read);
+        var planned = held.Items.Where(i => i.Kind == WorkKind.Qa).Select(i => i.Story).ToHashSet();
+        foreach (var n in read.Said.Where(n => !planned.Contains(n))) _notLive.TryRemove(n, out _);
+        return held;
+    }
+
+    // The plan's walks whose tenants the pass reads, each with its worker. A worker's own command says by its
+    // verdict whether the story is live, and a `no-walk` story closes whatever its tenant runs.
+    internal static IReadOnlyList<(Board.Issue Story, string Worker)> Walks(Plan plan, IReadOnlyList<Board.Issue> issues, HarnessOptions o)
+    {
+        var walks = plan.Items.Where(i => i is { Kind: WorkKind.Qa, Story: not null, Worker: { } w } && o.Workers.TryGetValue(w, out var worker) && worker.Command is null);
+        return [.. walks.Join(issues.Where(i => !i.Has(Labels.NoWalk)), w => w.Story!.Value, i => i.Number, (w, i) => (i, w.Worker!))];
+    }
+
+    // The plan without the walks that wait for a build, and with the lines that say what each waits for.
+    internal static Plan Held(Plan plan, IReadOnlyList<(Board.Issue Story, string Worker)> walks, LiveBuilds.Read read)
+    {
+        return plan with
+        {
+            Items = [.. plan.Items.Where(i => !(i is { Kind: WorkKind.Qa, Story: { } n } && read.Held.Contains(n) && walks.Any(w => w.Story.Number == n && w.Worker == i.Worker)))],
+            Notes = [.. plan.Notes, .. read.Notes],
+            AwaitedBuilds = read.Awaited,
+        };
+    }
 
     // A story started from the queue: the tiers that start one, and the release's own build or analysis of a story no PR carries yet.
     // `take-new` off holds them all, the andon's included: it is the operator's switch.
@@ -1369,6 +1424,7 @@ public sealed class HarnessLoop(
             if (down.Count > 0) log.LogWarning("{Down} not answering: the workers that need it wait", string.Join(", ", down));
             var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, _workers, PlannerOptionsOf(o), w => WhenHolds(w, o, down)), reading, o.Pressure);
             if (limits.Builds < o.Builds) plan = plan with { Notes = [.. plan.Notes, $"memory holds {limits.Builds} of {o.Builds} build turns here"] };
+            plan = await Live(plan, snapshot, stop);
             _stalled = snapshot.Issues.Count(i => i.Has(Labels.Stalled));
             Unsettle(snapshot.Issues);
             Planned(plan.Items, started);
@@ -1391,19 +1447,14 @@ public sealed class HarnessLoop(
             if (drainBy is { } by) runnable = runnable.Where(i => DrainTakes(DateTimeOffset.UtcNow, LimitOf(i), by));
             var open = Paused is null || drainBy is not null;
             var take = open && !saturated ? Capacity.Pick(runnable, InUse(), limits, WorkerMax(), RunningByWorker()) : [];
-            var besideSuite = BesideSuite(take, _workers);
-            if (besideSuite.Count < take.Count)
-            {
-                take = besideSuite;
-                if (!plan.Notes.Contains(GatesElsewhere)) plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
-            }
-            var (placed, held) = await Place(take, workspace.Free(), Usable(Browsers, o.Mode == HarnessMode.Live, stop));
+            var ahead = BesideSuite(take, _workers);
+            var (placed, held) = await Place([.. ahead, .. take.Except(ahead)], workspace.Free(), Usable(Browsers, o.Mode == HarnessMode.Live, stop));
             take = placed;
             foreach (var (item, slots) in held)
             {
                 plan = plan with { Notes = [.. plan.Notes, $"#{item.Story}: no free slot whose browser launches (slot {string.Join(", ", slots)} failed its check) — no build round starts"] };
             }
-            var startedNow = new List<string>();
+            var startedNow = new List<(WorkItem Item, string Id)>();
             if (o.Mode == HarnessMode.Live)
             {
                 call = PassCall.Locks;
@@ -1412,17 +1463,25 @@ public sealed class HarnessLoop(
                 call = PassCall.Closed;
                 await SweepClosed(stop);
                 call = PassCall.Chores;
-                await BoardChores.Do(board, ChoresToDo(plan, take), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts, log, stop);
+                var dropped = await BoardChores.Do(board, ChoresToDo(plan, take.Where(i => !IsGate(i)).ToList()), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts, log, stop);
                 if (stood) await SayStill(plan, snapshot, o, stop);
                 _stuckSaid.ExceptWith((await WakeStuck(board, jobs.Markers, jobs.Repo.Login, stuck, o.Texts, log, stop)).Select(w => (w.Story, w.Sha)));
                 call = PassCall.Start;
                 if (open)
                 {
                     await StartAsked(startedNow, stop);
-                    foreach (var item in take)
+                    var aside = await StartEach(take, _workers, () => [.. startedNow.Select(s => s.Item), .. _running.Values.Select(r => r.Item)], async item =>
                     {
-                        if (await Start(item, stop) is { } id) startedNow.Add($"{item} [{id}]");
-                        if (SharedPaused) break;
+                        if (IsGate(item) && StartingChores(plan, item).Where(c => !dropped.Contains(c.Story)).ToList() is { Count: > 0 } chores)
+                        {
+                            await BoardChores.Do(board, chores, BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts, log, stop);
+                        }
+                        if (await Start(item, stop) is { } id) startedNow.Add((item, id));
+                    }, () => SharedPaused);
+                    if (aside.Count > 0)
+                    {
+                        take = take.Except(aside).ToList();
+                        if (!plan.Notes.Contains(GatesElsewhere)) plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
                     }
                 }
             }
@@ -1431,7 +1490,7 @@ public sealed class HarnessLoop(
             log.LogInformation("pass: {Items} planned, {Take} fit, {Started} started, {Running} running, {Took:F1}s",
                 plan.Items.Count, take.Count, startedNow.Count, _running.Count, took.TotalSeconds);
             metrics.Passed(failed: false);
-            return new Pass(started, took, plan, take, startedNow, null) { Board = seen };
+            return new Pass(started, took, plan, take, startedNow.Select(s => $"{s.Item} [{s.Id}]").ToList(), null) { Board = seen };
         }
         catch (Exception e) when (!stop.IsCancellationRequested)
         {
@@ -1480,7 +1539,7 @@ public sealed class HarnessLoop(
         return null;
     }
 
-    async Task StartAsked(List<string> started, CancellationToken ct)
+    async Task StartAsked(List<(WorkItem Item, string Id)> started, CancellationToken ct)
     {
         var again = new List<(WorkItem, DateTimeOffset)>();
         while (_asked.TryDequeue(out var asked))
@@ -1494,7 +1553,7 @@ public sealed class HarnessLoop(
             {
                 log.LogInformation("{Item}: the analyst's ask waits — {Why}", asked.Item, e.Message);
             }
-            if (id is not null) started.Add($"{asked.Item} [{id}]");
+            if (id is not null) started.Add((Assigned(asked.Item), id));
             else if (DateTimeOffset.UtcNow - asked.At < AskedFor) again.Add(asked);
             else log.LogWarning("{Item}: the analyst's ask dropped — not started within {Hours} h", asked.Item, AskedFor.TotalHours);
         }
@@ -1520,16 +1579,40 @@ public sealed class HarnessLoop(
 
     internal static bool HeldBySuite(WorkItem item, IEnumerable<WorkItem> beside, IReadOnlyList<Worker> workers)
     {
-        return item.Kind is WorkKind.Gate or WorkKind.Main && beside.Any(b => !ReferenceEquals(b, item) && RunsSuite(b, workers));
+        return IsGate(item) && beside.Any(b => !ReferenceEquals(b, item) && RunsSuite(b, workers));
     }
 
-    // A suite this pass starts holds the gates it would start beside it, as a running one does. Two pin
-    // gates are each a gate and a suite, so they would hold each other and neither would ever start: one
-    // suite stays, a release's before a pin gate's, else the first pin gate taken.
+    static bool IsGate(WorkItem item)
+    {
+        return item.Kind is WorkKind.Gate or WorkKind.Main;
+    }
+
+    // Starts what a pass took, the suites before the gates they would hold: a gate is set aside only for
+    // a suite that runs or started (beside, read at each turn), so one refused at its start leaves the
+    // gates, the next pin's among them, to start. Returns the gates set aside.
+    internal static async Task<IReadOnlyList<WorkItem>> StartEach(IReadOnlyList<WorkItem> take, IReadOnlyList<Worker> workers,
+        Func<IReadOnlyList<WorkItem>> beside, Func<WorkItem, Task> start, Func<bool> stopped)
+    {
+        var left = take.ToList();
+        var aside = new List<WorkItem>();
+        while (true)
+        {
+            var running = beside();
+            aside.AddRange(left.Where(i => HeldBySuite(i, running, workers)));
+            left.RemoveAll(aside.Contains);
+            if (stopped() || BesideSuite(left, workers) is not [var next, ..]) return aside;
+            left.Remove(next);
+            await start(next);
+        }
+    }
+
+    // What of a take goes ahead, as if its suite starts. Two pin gates are each a gate and a suite, so
+    // they would hold each other and neither would ever start: one suite stays, a release's before a pin
+    // gate's, else the first pin gate taken.
     internal static IReadOnlyList<WorkItem> BesideSuite(IReadOnlyList<WorkItem> take, IReadOnlyList<Worker> workers)
     {
         var suites = take.Where(i => RunsSuite(i, workers)).ToList();
-        if ((suites.FirstOrDefault(i => i.Kind is not (WorkKind.Gate or WorkKind.Main)) ?? suites.FirstOrDefault()) is not { } suite) return take;
+        if ((suites.FirstOrDefault(i => !IsGate(i)) ?? suites.FirstOrDefault()) is not { } suite) return take;
         return take.Where(i => ReferenceEquals(i, suite) || !HeldBySuite(i, [suite], workers)).ToList();
     }
 
@@ -1547,6 +1630,12 @@ public sealed class HarnessLoop(
     {
         var starts = take.Where(i => i.Story is not null).Select(i => (i.Story!.Value, i.Worker)).ToHashSet();
         return plan.Chores.Where(c => !WorkerPlanner.IsStarting(c) || starts.Any(s => s.Value == c.Story && c.Why.StartsWith($"{s.Worker}: ", StringComparison.Ordinal))).ToList();
+    }
+
+    // A gate's own, done at its turn: one set aside for a suite leaves its story as it stands.
+    static IEnumerable<Chore> StartingChores(Plan plan, WorkItem item)
+    {
+        return ChoresToDo(plan, [item]).Where(WorkerPlanner.IsStarting);
     }
 
     // The wait a wake ends: the idle poll, or the busy floor while jobs run.
@@ -1921,7 +2010,8 @@ public sealed class HarnessLoop(
             {
                 if (result.HeldUntil is { } held) _walkAgain[walked] = held;
                 else if (QaJob.WaitsForTheCut(result)) _walked[walked] = DateTimeOffset.UtcNow;
-                else _walkAgain[walked] = DateTimeOffset.UtcNow + QaJob.RecheckOf(result);
+                else if (result.Event == "NotLive") _notLive[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
+                else _walkAgain[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
             }
             if (result.QuotaUntil is { } until)
             {

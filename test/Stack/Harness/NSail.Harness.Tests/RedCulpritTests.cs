@@ -155,7 +155,7 @@ public sealed class RedCulpritTests
 
     // A whole read of a board whose one story is Shop's red, three hours old, with this open PR of its own,
     // and what the planner makes of it. Where: the PR's repository; the framework's is gated or not.
-    static async Task<(BoardSnapshot Read, Plan Plan)> Pass(OpenPr? pr, bool gated = true, string[]? thread = null, params string[] said)
+    static async Task<(BoardSnapshot Read, Plan Plan)> Pass(OpenPr? pr, bool gated = true, string[]? thread = null, LockHolder? holder = null, string[]? labels = null, params string[] said)
     {
         var options = new HarnessOptions
         {
@@ -188,11 +188,11 @@ public sealed class RedCulpritTests
             });
         }
         var board = new MemoryBoard();
-        board.Add(1, title: ShopRed, stage: Stages.Review).Comments.AddRange(
+        board.Add(1, title: ShopRed, stage: Stages.Review, labels: labels ?? []).Comments.AddRange(
             [Said(TimeSpan.FromHours(3), $"Red.\n{ReleaseJob.FailedMarker} Shop.E2E.A -->"), .. said.Select(b => Said(TimeSpan.FromHours(1), b))]);
         var locks = Stub<IStoryLock>.Make(new Dictionary<string, Func<object?[], object?>>
         {
-            ["Holders"] = _ => Task.FromResult<IReadOnlyDictionary<int, LockHolder>>(new Dictionary<int, LockHolder>()),
+            ["Holders"] = _ => Task.FromResult<IReadOnlyDictionary<int, LockHolder>>(holder is null ? [] : new Dictionary<int, LockHolder> { [1] = holder }),
         });
         var repos = new RepositorySet([(Repo(Fixture.Repo), options.Repositories[0]), (Repo(Fixture.Stack), options.Repositories[1])]);
 
@@ -263,6 +263,23 @@ public sealed class RedCulpritTests
         // Where the harness gates nothing, the CI's red is the gate's; where it does, it decides nothing.
         Acts(await Pass(Own(CiState.Red, Fixture.Stack), gated: false));
         Waits(await Pass(Own(CiState.Red)), "PR #38");
+    }
+
+    // A job on the red's story, wherever it runs, would refuse the culprit job its lock.
+    [Theory]
+    [InlineData(null, ReleaseJob.Capped)]
+    [InlineData(Labels.Halving, ReleaseJob.Halving)]
+    public async Task ARedWhoseStoryAJobHoldsIsNotCappedNorHalvedUntilItsLockGoes(string? label, string why)
+    {
+        string[] labels = label is null ? [] : [label];
+
+        var held = (await Pass(null, holder: new LockHolder("dev2", "job", "Dev", DateTimeOffset.UtcNow), labels: labels)).Plan;
+        var free = (await Pass(null, labels: labels)).Plan;
+
+        Assert.DoesNotContain(held.Items, i => i.Kind == WorkKind.Release);
+        Assert.Single(held.Notes, n => n.StartsWith("#1: dev2 holds its lock", StringComparison.Ordinal));
+        Assert.Equal(why, Assert.Single(free.Items, i => i.Kind == WorkKind.Release).Why);
+        Assert.DoesNotContain(free.Notes, n => n.Contains("holds its lock", StringComparison.Ordinal));
     }
 
     [Fact]

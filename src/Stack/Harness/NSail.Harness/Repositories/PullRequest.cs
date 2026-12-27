@@ -4,7 +4,10 @@
 namespace NSail.Harness.Repositories;
 
 // Base is the branch the PR merges into; empty reads as the default branch. Merged: closed by its merge.
+// Author: the login that opened it, whose description's markers count only when it is the harness's.
 public sealed record PullRequest(int Number, string Title, bool Open, string HeadRef, string HeadSha, bool Conflicting, string Body = "", string HeadRepo = "", string Base = "")
 {
     public bool Merged { get; init; }
+
+    public string Author { get; init; } = "";
 }

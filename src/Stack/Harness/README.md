@@ -56,8 +56,7 @@ the files it leaves.
     that may not create one (on GitHub it needs to write issues), or a board that does not answer, stops nothing: the
     log says it, and `/status` (`LabelsFailing`) and the status page name each label left uncreated until the next start.
     A board that holds one of them in another case maps it in `Labels`, since the harness reads a story's labels by their exact name.
-    `GitHubLabelLiveTests` proves the creation on the real GitHub, by hand: it runs with
-    `HARNESS_TEST_GITHUB_TOKEN` and `HARNESS_TEST_GITHUB_REPOSITORY` (`owner/name`) set, and is skipped without them.
+    `GitHubLiveTests` proves the creation on the real GitHub (*The live tests*, below).
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository
     says its `DefaultBranch`, and its `Build` (`Kind` DotNet: the solution, the `Roots` whose changes
     seed projects (a file no project sits above, inside them or not, seeds the projects that compile it by link, `CompileLinks`, unless a `.props` or `.targets` links it, which is every project's; any other non-Markdown change outside them builds it all), the `Everything` that builds it all (file names or patterns, matched anywhere, by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`; paths, folders or globs, such as `.claude-plugin` or `src/Web/client/**`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over these, `Owners` and Markdown), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run unless `GateIntegration` (then a PR's gate runs, a project its filter leaves no test in failing nothing, — main's leaves them, as it leaves the browser suites, to the cut, which is its net — the affected ones, the integration suite's last reds left out, and none when the whole solution is affected), `Parts`: folder patterns, as `src/Kits/*`, each naming a part by the folder it matches — with them, the integration projects and browser classes a gate runs are those of the parts the change's own projects sit in (a test project of a touched part, a class that opened a page of one), not of everything built on them, while a project in no part (an app's tests, which compose what they reference) runs whenever the change affects it, so a kit's change runs the tests of each app over it, `GateMinutes`: the one budget of a PR's selected run — the integration projects above and the classes of each browser suite a change can reach (`SuiteRecords.Select`: a class that opened a page of a project the change reaches, a page of a project the change newly composes into the suite's product counting as reached, a class whose file changed, every class when a file of the suite, or one it links, that declares no test class changed, Markdown aside, and the classes its map marks `always` whenever its project is affected), the suite's last reds left out, in its release worker's environment — together, each at the minutes its last cut took (an integration project's off its integration suite's record, `SuiteRecord.Projects`, one new to it at the record's average; a class its map marks `"narrows": "pages"` at the share of its pages the change reaches, and it runs with those pages' projects in `HARNESS_SUITE_REACHED`, names separated by `;`), class by class: the `always` ones first, which run whatever they take, then those whose own file changed, then the rest and the integration projects, the cheapest first, while they fit and the gate's clock has them left; what does not fit, has no record of its suite's last whole run (the fleet's or the machine's: a browser suite the change affects that none records is named too), comes with the whole solution affected (the `always` classes still run), or is what this machine cannot run (an endpoint its release worker names as `Reachable`, itself or through a condition it uses, does not answer here; a browser suite whose Chromium, brought by its Playwright's installer, does not launch here as the gate's tests would launch it — checked only for a suite with a class that fits, its minutes then going to the next), the cut runs, the verdict names it, and the PR is not red for it; a browser or Postgres test that hangs is cut (`DotNetBuilder.SuiteHangMinutes` with no test ending, a suite's cold start included) and is a red by its name, a pin's whole run included; a selected piece starts only while the clock holds its time and that hang cut; otherwise the release's cut runs it (zero, the default: no browser class, and the integration projects with no budget; a filter that matches no test left, the map being older than the tree, runs nothing and fails nothing). A story's PR with a selected run makes it beside the review (*A PR's selected run*, below); a pin's gate and a PR of no story say one verdict, after everything, and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests, because they judge what the whole build writes; so what a script judges — the workspaces' sources, its manifests — goes in `Everything`, or a change to it alone builds narrower and the script does not run): the
@@ -344,11 +343,21 @@ the files it leaves.
     `{product} read at newest tag (no header)`; the start refuses a product that does neither, or both, naming it,
     rather than guess its build. A build runs the story when its history holds the story's merge on main, or a
     `cherry picked from commit <that merge>` (a cut from a release branch, which carries the fix as a pick). A tenant
-    that names a header and says no build (a failed sign-in, no answer) is not live, and the walk's log says why
-    — a story its tenant does not run yet is not walked, and is asked again
-    after `QaJob.NotLiveRecheck` rather than at the next cut, because a deploy lands after its cut; a walker
-    that found the tenant it was sent to behind (the thread's, not the board's) is not seated again on that
-    story until one of the builds changes — and attaches
+    that names a header and says no build (a failed sign-in, no answer) is not live, and says why. Whether a story
+    is live is read by the pass, not by a job (`LiveBuilds`): a pass that plans walks reads each tenant once, side
+    by side, on a machine whose Test worker may run (the sign-in's variables are resolved there at most hourly), and
+    plans a walk only for a story every product it names runs; one waiting for a build starts no job, takes no lock
+    and says nothing, and is planned the pass its tenant takes the build, with no clock. The plan's notes say it
+    in one line per product — how many stories wait, the tenant, the build it runs (or why it says none), and the
+    newest among the first release of the product that holds each of them, or that no release holds them yet (a
+    pinned merge waiting for its pin) — and past `AwaitedBuild.Late` since the oldest of those releases was published,
+    since when, which the status page shows among what waits for a person; the harness updates no tenant. A walker
+    that found the tenant it was sent to behind (the thread's, not the board's) is not seated again on that story
+    until one of the builds changes. A walk whose worker names a `Command` is not read for: its command says by its
+    verdict whether the story is live, and a `not-live` is tried again after `QaJob.DoubtRecheck`, as is a walk whose
+    job found behind a tenant the pass had read live, unless a later pass reads that tenant on a build that lacks
+    the story and holds the walk itself. A walk a hand sends goes round the plan, so the job checks its tenants again
+    before a walker sits down. A walk attaches
     the walk's shots to the board (on GitHub, the attachments a pasted file becomes). A walk that could
     not be made for a reason outside the story (a doubt: the tenant is down, the tools failed) puts its
     report on the story, moves nothing and is tried once more after `QaJob.DoubtRecheck`; a second doubt
@@ -363,11 +372,13 @@ the files it leaves.
     wait that outlived its horizon is a wall. A doubt holds its story on every harness that shares the
     board, one that never walked it or restarted since included: the newest doubt since a hand lifted
     a hold is read off the story's comments before a walk (its hold, or `QaJob.DoubtRecheck` from when
-    it was said). Both clocks — walked, wait for the next cut; left to be tried again, and until when —
-    are read back from the machine's own job record when the harness starts (`QaJob.Remembered`), so a
-    restart walks nothing twice. They hold the walk alone, never the story's other work, and the
-    second goes once the board shows the story out of the walks: another column, or a hold that is no
-    job's lock (a hand's, lifted to have it walked). What a pass plans says nothing of it.
+    it was said). A walk leaves one of three clocks: walked, wait for the next cut; in doubt, tried again
+    and when; not live, tried again and when. All three are read back from the machine's own job record
+    when the harness starts (`QaJob.Remembered`), so a restart walks nothing twice, and they hold the walk
+    alone, never the story's other work. The doubt's and the not-live's go once the board shows the story
+    out of the walks: another column, or a hold that is no job's lock (a hand's, lifted to have it
+    walked). A story missing from a pass's plan lifts neither; the not-live's goes too once a pass holds
+    every walk planned of the story on a build its tenant said, as above.
     A story wearing `no-walk` (the analyst's word that nothing of it shows on a screen; a hand takes
     it off to have it walked) closes as `n/a` with no walker and no browser: its gate and tests are its proof.
     The walker writes `VERDICT: ok|n/a|bug|unwalkable|not-live|doubt` and its report: the verdict is
@@ -378,8 +389,7 @@ the files it leaves.
     walked asks nobody one — a hand provides what is missing, proves it by hand or closes it. The QA column is what is being walked: a story enters it when its walk
     starts (after the check that every product it names runs it) and leaves it by its verdict; a walk that gave none (a
     doubt, an unwalkable, a dead walker, a tenant the walker found behind, the quota wall) puts it back in Released, where what waits its
-    turn or its cut stands. A story a dead harness left in QA is walked again. A walker that found its tenant behind spent
-    a walk, so it is tried again on the doubt's clock, not the check's. A Watch reads its `Source` (a log source by name) every `Every` minutes, from where it
+    turn or its cut stands. A story a dead harness left in QA is walked again. A Watch reads its `Source` (a log source by name) every `Every` minutes, from where it
     last read (`Lookback` hours the first time) up to `IngestLag` minutes (default five) short of now, for a
     line the source ingests late. A pass reads at most 5000 lines, oldest first, and the next takes up after the
     last one read. A Watch groups the error lines by service, logger, message
@@ -455,7 +465,9 @@ the files it leaves.
     no wait or a farther one, throws. A 429, or a 403 whose body names GitHub's secondary rate limit, that names no
     wait is thrown at once as a limit with none named. A call answered 401, a write or a mutation too, is sent once more after a
     second: GitHub answers "Bad credentials", now and then, to the token it serves the calls around it with,
-    and refuses an unauthenticated request before acting on it. A second 401 throws, its message naming
+    and refuses an unauthenticated request before acting on it. That resend, and every call after it, carries the token read again
+    from the setting it came from, so a rotated `GitHub:TokenFile` needs no restart for the harness's own calls; git and the lanes
+    keep the start's token until one. A second 401 throws, its message naming
     where the token was resolved from (`GitHub:Token`, `GitHub:TokenFile` and its path, `GH_TOKEN`, the `gh`
     login), never the token. A read that gets a 5xx is sent again up to twice, and so is a GraphQL
     query answered 2xx with a body that is not a GraphQL answer (empty, not a JSON object, or `errors` that
@@ -617,8 +629,10 @@ the files it leaves.
   gate stays in the plan for a machine with no suite running, and the plan's notes say why
   (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back. A pin's gate
   that runs the suites takes a browser as a cut does, so one machine runs no cut's suite beside it;
-  of the suites one pass takes, one starts — a cut's before a pin gate's, else the first pin gate —
-  and holds the gates beside it (`HarnessLoop.BesideSuite`), so two pins' gates never hold each other.
+  of the suites one pass takes, a cut's starts before a pin gate's, else the first pin gate, and the
+  one that starts holds the gates beside it (`HarnessLoop.StartEach`), so two pins' gates never hold
+  each other. One refused at its start (its lock held elsewhere, no free slot, a daily cap, a failed
+  start) holds nothing: the pass's gates start, the next pin's gate among them.
   A freed turn goes to the most urgent waiter (the planner's rank, then arrival), except that one in line
   longer than `BuildLeases.Aged` goes before every waiter that has not, oldest first, so a lane of the
   lowest rank is not starved by a line of gates. A holder's age runs from its first unanswered ask, so a
@@ -738,7 +752,9 @@ the files it leaves.
   (`CapUnfound`). A culprit that does not revert is said by its commit and the files in conflict, or by
   git's first line when it names none. The cap waits for an open PR of the red's own, in any repository a
   story is built in, until its gate says red at its head (its CI, where the harness gates nothing) or it
-  closes: the plan's note and the status page name it (`AwaitsPr` on `/status`). The revert the harness
+  closes: the plan's note and the status page name it (`AwaitsPr` on `/status`). Neither the halving
+  nor the cap is planned while a job holds the red story's lock, on any machine: the plan's note names
+  the machine, and the pass that finds the lock gone plans it. The revert the harness
   opened is no such PR while its head is the one it pushed. One that opens while the culprit is looked
   for, the halving's or the cap's, ends that job before its next probe and before it reverts anything:
   it is said on the red story (`CulpritAwaits`), `halving` comes off, and the cap has not acted. It acts once per red (`<!-- harness:capped -->` after the newest red), and only a
@@ -833,7 +849,21 @@ the files it leaves.
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,
   the same list on every harness, empty by default). A seat's words never carry a marker of their own: every ending file a
   builder writes, the bodies, comments and rulings an analyst writes (its parts' included), and the report a walker writes lose any story marker
-  (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:dead-stalled`, `harness:sailed`) before they are posted, and the builder's `pr.md` any gate or review marker too.
+  (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:turn-from`, `harness:asked`, `harness:dead-stalled`, `harness:sailed`) before they are posted, and the builder's `pr.md` any gate or review marker too.
+  A builder's dossier is cut at its last turn. Every comment, and the description of a PR it opens, that
+  carries a builder's words says when that turn started (`harness:turn-from:<epoch seconds>`, the harness's
+  own, so a foreign author's text that carries it or the builder's signature is no turn); a builder's
+  question also says `harness:asked`. A turn said before the mark is known by the builder's signature on a
+  line of its own, and dated by its comment; a voyage that died left no words and is no turn. From the newest
+  turn's start on, `story.md` and `prs.md` carry every comment in full, and before it too what still binds the
+  builder: a person's own words (a trusted author's that neither a seat nor the harness signed or marked, an
+  answer relayed from Ops among them), the analyst's, a builder's question, the builder's own last comment on
+  each thread, the newest QA bug report while no PR of the story merged after it, and the reviewer's findings
+  and the gate's red at the open PR's head. Every other comment is one line (its date, its author and its
+  first line with words, cut at 200 characters, fenced as its whole text would be), and a merged PR is its
+  title, number, date and files; their whole text is in `earlier.md`, beside them, which the dossier names. A
+  builder with no turn on the story reads every comment whole. The reviewer's, the walker's and the analyst's
+  dossiers carry every comment whole (`StoryDossier.WriteStory`, `WritePrs`; the builder's, `WriteTurn`).
   The dossier a seat reads lays a comment or PR note by any other login fenced and labelled untrusted; the
   logins whose words reach it as the crew's are the harness's own, `Harness:MarkerAuthors` and `Harness:TrustedAuthors`
   (the owners and the crew, empty by default). A crew post signed by a seat that reads such text (a reviewer, a walker, an analyst) is
@@ -936,6 +966,17 @@ the files it leaves.
   never as root: a push from a slot writes the mirror's remote-tracking
   refs and reflogs, and root-owned files there make every fetch fail.
 - **Modes**: `Debug` reads and plans and starts nothing (the start's `Setup` and browser check still run); `Live` acts. A forced job (`POST runs`) refuses in Debug, while paused, for one that needs an agent inside the quota wall and, for a Develop round, when every free slot fails its browser check, each checked again first.
+
+## The live tests
+
+`GitHubLiveTests` (`test/Stack/Harness/NSail.Harness.Tests`) proves on the real GitHub, through the Harness's own classes, the
+calls it depends on: a story lock, a label, a commit status, a comment, a PR's merge and a PR's conflict. It takes
+`HARNESS_TEST_GITHUB_TOKEN` and `HARNESS_TEST_GITHUB_REPOSITORY` (`owner/name`, with a file at its root), runs with
+`dotnet test test/Stack/Harness/NSail.Harness.Tests --filter "FullyQualifiedName~GitHubLiveTests"`, and is skipped, naming
+what is missing, without either. The token needs to read and write that repository's contents, issues, pull requests and commit
+statuses. Each test creates its objects under a name of its own (`harness-test-…`) and ends by deleting or closing them, pass or
+fail; the commit status, which GitHub never deletes, stays as a `success` under that name. A project's columns stay out: they need
+a token with access to the organization's project.
 
 ## A host
 
