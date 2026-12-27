@@ -95,9 +95,9 @@ public sealed class DailyCapTests : IDisposable
     }
 
     // The why goes on the story before the label. A comment the board refuses leaves no `ruling` nobody
-    // explained: the story is not started, and the next try says it and labels it.
+    // explained: the story is not started and waits the backoff, and the next try says it and labels it.
     [Fact]
-    public async Task ACapWhoseCommentIsRefusedLeavesNoRulingAndIsSaidOnTheNextTry()
+    public async Task ACapWhoseCommentIsRefusedLeavesNoRulingBacksTheStoryOffAndIsSaidOnTheNextTry()
     {
         Ran("dev-5", 3, TimeSpan.FromHours(3));
         _board.NextCommentThrows = new ProviderException("502 POST comments");
@@ -107,6 +107,7 @@ public sealed class DailyCapTests : IDisposable
         Assert.DoesNotContain(Labels.Ruling, _board.Cards[Story].Labels);
         Assert.Empty(_board.Cards[Story].Comments);
         Assert.Contains("#5", Assert.Single(_logs.Written, l => l.Level == LogLevel.Warning).Text, StringComparison.Ordinal);
+        Assert.True(_loop.BackedOff(Dev()));
 
         Assert.True(await _loop.Capped(Dev(), Story));
 
@@ -115,9 +116,10 @@ public sealed class DailyCapTests : IDisposable
     }
 
     // A label the board refuses does not hide the cap: the why stands on the story, the refusal is logged with
-    // its number, and the story waits the backoff, not said again on every pass.
+    // its number, and the story waits the backoff. The next try finds the why as the story's newest comment and
+    // only labels: the cap is said once.
     [Fact]
-    public async Task ACapWhoseLabelIsRefusedStillSaysWhyAndBacksTheStoryOff()
+    public async Task ACapWhoseLabelIsRefusedStillSaysWhyBacksTheStoryOffAndIsOnlyLabelledOnTheNextTry()
     {
         Ran("dev-5", 3, TimeSpan.FromHours(3));
         _board.NextAddLabelsThrows = new ProviderException("502 POST labels");
@@ -128,6 +130,11 @@ public sealed class DailyCapTests : IDisposable
         Assert.Contains("3 dev jobs", Assert.Single(_board.Cards[Story].Comments).Body, StringComparison.Ordinal);
         Assert.Contains("#5", Assert.Single(_logs.Written, l => l.Level == LogLevel.Warning).Text, StringComparison.Ordinal);
         Assert.True(_loop.BackedOff(Dev()));
+
+        Assert.True(await _loop.Capped(Dev(), Story));
+
+        Assert.Contains(Labels.Ruling, _board.Cards[Story].Labels);
+        Assert.Single(_board.Cards[Story].Comments);
     }
 
     [Fact]
