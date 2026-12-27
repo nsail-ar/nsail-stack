@@ -402,7 +402,9 @@ the files it leaves.
     A story wearing `no-walk` (the analyst's word that nothing of it shows on a screen; a hand takes
     it off to have it walked) closes as `n/a` with no walker and no browser: its gate and tests are its proof.
     The walker writes `VERDICT: ok|n/a|bug|unwalkable|not-live|doubt` and its report: the verdict is
-    the event, and the board is the harness's. An `unwalkable` is a story that cannot be walked as it
+    the event, and the board is the harness's. The verdict line is the first that is not blank, and the verdict its
+    first word after `VERDICT:`, whatever its case and the punctuation around it (`VERDICT: OK`, `VERDICT: ok — it
+    printed`); what follows the word on the line opens the report, and any other word is no verdict. An `unwalkable` is a story that cannot be walked as it
     stands (it needs an account, an environment, a person, a payment nobody provided): it stays
     Released wearing `unwalkable` with the report, a hold every worker leaves alone, and it is walked again once a
     hand takes the label off. It is not `ruling`: that is a question for whoever rules, and a story that cannot be

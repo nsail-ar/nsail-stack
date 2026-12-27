@@ -408,7 +408,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
     // line, with its offset (`Z` for UTC). None when the line is missing or does not read as one.
     internal static DateTimeOffset? Until(string text)
     {
-        var lines = text.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+        var lines = Lines(text);
         if (lines.Length < 2 || !lines[0].StartsWith("VERDICT:", StringComparison.Ordinal)) return null;
         var m = UntilLine.Match(lines[1].Trim());
         return m.Success && DateTimeOffset.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at.ToUniversalTime() : null;
@@ -533,11 +533,15 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         return new JobOutcome($"{ended}: {evt}{UntilOf(hold)}", quota, Event: evt, Failed: evt == "NoVerdict", Report: report, HeldUntil: hold);
     }
 
-    // The event a verdict file names, and the report under its first line.
+    // The event a verdict file names, and the report under its verdict line. The verdict is the first word
+    // after `VERDICT:`, whatever its case and the punctuation around it: what a walker wrote after it on the
+    // line opens the report. A word that is none of the verdicts is no verdict.
     public static (string Event, string Report) Verdict(string text)
     {
-        var lines = text.Replace("\r", "", StringComparison.Ordinal).Split('\n');
-        var word = lines[0].StartsWith("VERDICT:", StringComparison.Ordinal) ? lines[0]["VERDICT:".Length..].Trim() : "";
+        var lines = Lines(text);
+        var said = lines[0].StartsWith("VERDICT:", StringComparison.Ordinal) ? lines[0]["VERDICT:".Length..].Trim() : "";
+        var end = said.IndexOfAny(WordEnds);
+        var word = (end < 0 ? said : said[..end]).Trim(Around).ToLowerInvariant();
         var evt = word switch
         {
             "ok" => "Ok",
@@ -548,7 +552,22 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
             "doubt" => "Doubt",
             _ => "NoVerdict",
         };
+        var tail = evt == "NoVerdict" || end < 0 ? "" : said[end..].TrimStart(Lead);
         var body = word.Length > 0 ? lines[1..] : lines;
-        return (evt, string.Join('\n', body).Trim());
+        return (evt, $"{tail}\n{string.Join('\n', body)}".Trim());
+    }
+
+    static readonly char[] WordEnds = [' ', '\t', '—', '–'];
+
+    static readonly char[] Around = ['.', ',', ';', ':', '!', '-', '*', '_', '`', '"', '\''];
+
+    static readonly char[] Lead = [.. WordEnds, .. Around];
+
+    // A verdict file's lines from the first that is not blank: the verdict line.
+    static string[] Lines(string text)
+    {
+        var lines = text.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+        var first = Array.FindIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+        return first <= 0 ? lines : lines[first..];
     }
 }
