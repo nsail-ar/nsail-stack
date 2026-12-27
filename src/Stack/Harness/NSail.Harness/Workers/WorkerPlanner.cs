@@ -210,8 +210,10 @@ public static class WorkerPlanner
     // (no hold, no lock, no job here or on another machine) and that no worker takes, untouched past
     // StaleLock, waits for nobody. One a worker whose conditions do not hold this pass would take waits
     // for them. A head red only where main's CI is red reads as pending: its own note says it.
+    // Where the round is another machine's to run, that machine judges it: this one says nothing is stuck.
     static List<StuckStory> Stuck(IReadOnlyList<Issue> issues, Dictionary<int, List<StoryPr>> prsByStory, HashSet<int> taken, IReadOnlyList<Worker> workers, BoardSnapshot board, PlannerOptions options, StoryLookup lookup)
     {
+        if (options.RoundsElsewhere) return [];
         var over = workers.Where(w => w.Kind is not null && w.OverStories).ToList();
         var stuck = new List<StuckStory>();
         foreach (var i in issues.Where(i => Stages.Building(i.Stage) && !taken.Contains(i.Number)))
@@ -378,11 +380,11 @@ public static class WorkerPlanner
                 }
                 if (fix is not null)
                 {
-                    yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", fix.Why ?? $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", fix.Why ?? $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
                 }
                 else if (board.AwaitedChecks.Contains(wf))
                 {
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", AwaitedCheck, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", AwaitedCheck, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
                 }
                 else if (board.DueReleases.Contains(wf))
                 {
@@ -392,7 +394,7 @@ public static class WorkerPlanner
                         notes.Add($"{p}'s day's cut waits for {back}");
                         break;
                     }
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.DaysCut, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.DaysCut, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
                 }
                 else if (board.DueRehearsals.Contains(wf))
                 {
@@ -402,7 +404,7 @@ public static class WorkerPlanner
                         notes.Add($"{p}'s rehearsal waits for {back}");
                         break;
                     }
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
                 }
                 break;
             case WorkKind.Watch when board.DueWatches.Contains(w.Name):

@@ -390,16 +390,21 @@ the files it leaves.
     board, one that never walked it or restarted since included: the newest doubt since a hand lifted
     a hold is read off the story's comments before a walk (its hold, or `QaJob.DoubtRecheck` from when
     it was said). A walk leaves one of three clocks: walked, wait for the next cut; in doubt, tried again
-    and when; not live, tried again and when. All three are read back from the machine's own job record
+    and when; not live, tried again and when. An ending that walked nothing (the story left the walks before its
+    walk started, the quota wall) leaves none, and the story is walked at its next turn. All three are read back from the machine's own job record
     when the harness starts (`QaJob.Remembered`), so a restart walks nothing twice, and they hold the walk
     alone, never the story's other work. The doubt's and the not-live's go once the board shows the story
     out of the walks: another column, or a hold that is no job's lock (a hand's, lifted to have it
     walked). A story missing from a pass's plan lifts neither; the not-live's goes too once a pass holds
-    every walk planned of the story on a build its tenant said, as above.
+    every walk planned of the story on a build its tenant said, as above. The walked clock of a story that wore
+    `unwalkable` goes with the label: back among the walks without it, the story is walked again before the next
+    cut, by the machine that walked it too (one that was down when the label went waits for the cut).
     A story wearing `no-walk` (the analyst's word that nothing of it shows on a screen; a hand takes
     it off to have it walked) closes as `n/a` with no walker and no browser: its gate and tests are its proof.
     The walker writes `VERDICT: ok|n/a|bug|unwalkable|not-live|doubt` and its report: the verdict is
-    the event, and the board is the harness's. An `unwalkable` is a story that cannot be walked as it
+    the event, and the board is the harness's. The verdict line is the first that is not blank, and the verdict its
+    first word after `VERDICT:`, whatever its case and the punctuation around it (`VERDICT: OK`, `VERDICT: ok — it
+    printed`); what follows the word on the line opens the report, and any other word is no verdict. An `unwalkable` is a story that cannot be walked as it
     stands (it needs an account, an environment, a person, a payment nobody provided): it stays
     Released wearing `unwalkable` with the report, a hold every worker leaves alone, and it is walked again once a
     hand takes the label off. It is not `ruling`: that is a question for whoever rules, and a story that cannot be
@@ -430,7 +435,8 @@ the files it leaves.
     before the harness's services keeps it. A Packages worker prunes the default repository owner's container
     packages (on GitHub, ghcr.io; never its NuGet or npm ones) once per firing of its `When` schedule, which it
     needs, by whichever harness takes it first (the lock `packages-{name}`, then the mark `harness/packages/{name}`
-    on main's head, set whatever the run found: what failed waits for the next firing). Per package
+    on main's head, set whatever the run found: what failed waits for the next firing, and a run with a package
+    that failed, or with no token to prune with, ends failed). Per package
     (`Pruning/PackagePrune.cs`): one with no tagged version is not touched; the `Keep` (default 5) newest tagged
     versions stay, and every version wearing a tag `Pinned` lists for that package (package name to tags,
     `"ops": ["0.36.0"]`); each kept tagged version keeps the untagged versions created in the 15 minutes before it,
@@ -440,7 +446,7 @@ the files it leaves.
     deletes nothing and says what it would. Each version kept and deleted goes to the job's log; the log store
     gets one line per run with its counts (packages, versions kept, deleted or that would be, packages failed).
     Its token is `Harness:Packages` (`Token` or `TokenFile`, a token that may read and delete the organization's
-    packages, apart from the harness's own); without one the run warns and prunes nothing. A
+    packages, apart from the harness's own); without one the run warns, prunes nothing and ends failed. A
     seat's `PromptFile` beside the harness's configuration (`prompts/`) is the harness's, for every
     repository; any other is the repository's. A pass: the UpdateBoard keepers, every story worker over
     the `bug` stories (broken where a customer runs: before a release too, and past the WIP limit), the
@@ -463,7 +469,9 @@ the files it leaves.
     a live harness then labels it `stalled` for the analyst, said on the story with its wake (`HarnessTexts.StuckWakes`,
     `harness:wake:stuck`), so the analyst's verbs are counted by it. The wake is said before the label and not twice
     since the story's last lift, a hand's or the harness's own; one the board refuses is tried again on a later pass.
-    One a worker whose `When` does not hold this pass would take waits for it, and is not stuck. A head red only where
+    One a worker whose `When` does not hold this pass would take waits for it, and is not stuck. A machine that runs
+    none of the round workers the configuration names says no story stuck: the PR waits for a machine that runs one,
+    which judges it (`PlannerOptions.RoundsElsewhere`). A head red only where
     main's own CI is red, and a red main's story whose merged fix waits for main's gate, keep their own notes instead.
     A round of a PR starts only while the PR's head is still the one the pass planned it on, read once the
     story's lock is taken: one that moved since waits for the gate on the new head, its lock released,
@@ -644,7 +652,8 @@ the files it leaves.
   at its head, `WorkItem.Suites`) starts no other gate, a PR's or
   main's: one started there would wait the whole suite out holding its story's lock and a slot. The
   gate stays in the plan for a machine with no suite running, and the plan's notes say why
-  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back. A pin's gate
+  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back, and one with no `Suite`
+  and no `Command` takes no browser, as the `Integration` check takes none (`WorkerOptions.Browserless`). A pin's gate
   that runs the suites takes a browser as a cut does, so one machine runs no cut's suite beside it;
   of the suites one pass takes, a cut's starts before a pin gate's, else the first pin gate, and the
   one that starts holds the gates beside it (`HarnessLoop.StartEach`), so two pins' gates never hold

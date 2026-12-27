@@ -1214,6 +1214,68 @@ public sealed class JobLimitTests : IDisposable
         Assert.True(_loop.WalksLater(walk));
     }
 
+    // A walk the quota wall stopped, or one that found its story moved, walked nothing: the story is not held
+    // as walked until the next cut, and takes no recheck clock either. A verdict still holds it.
+    [Fact]
+    public async Task AWalkThatEndedWithoutWalkingIsNotHeldAsWalked()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+
+        await Sail(new Answers(walk, new JobOutcome("walk stopped at the quota wall", DateTimeOffset.UtcNow.AddMinutes(-1))));
+        await Sail(new Answers(walk, new JobOutcome("in Ready now — not walked", Idle: true)));
+
+        Assert.False(_loop.WalkedSinceCut(walk, null));
+        Assert.False(_loop.WalksLater(walk));
+
+        await Sail(new Answers(walk, new JobOutcome("walked: Unwalkable", Event: "Unwalkable", Report: "It needs an account.")));
+
+        Assert.True(_loop.WalkedSinceCut(walk, null));
+    }
+
+    // A story walked `unwalkable` is held as walked only while it wears the label: the hand that takes it off has
+    // it walked again by the machine that walked it, before the next cut. A walk that left no label (a dead
+    // walker) still waits for the cut, and so does the story while it wears the label.
+    [Fact]
+    public async Task AHandsLiftOfUnwalkableHasTheStoryWalkedAgainByTheMachineThatWalkedIt()
+    {
+        _board.Add(7, stage: Stages.Released);
+        _board.Add(8, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+        var dead = new WorkItem(WorkKind.Qa, 8, null, "rest", "rest");
+
+        await Sail(new Answers(walk, new JobOutcome("walked: Unwalkable", Event: "Unwalkable", Report: "It needs an account.")));
+        await Sail(new Answers(dead, new JobOutcome("walked: NoVerdict", Event: "NoVerdict", Failed: true, Report: "")));
+        _loop.Unwalked([Card(7, Stages.Released), Card(8, Stages.Released)]);
+        _loop.Unwalked([Card(7, Stages.Released, Labels.Unwalkable), Card(8, Stages.Released)]);
+
+        Assert.True(_loop.WalkedSinceCut(walk, null));
+
+        _loop.Unwalked([Card(7, Stages.Released), Card(8, Stages.Released)]);
+
+        Assert.False(_loop.WalkedSinceCut(walk, null));
+        Assert.True(_loop.WalkedSinceCut(dead, null));
+    }
+
+    // One closed story the board refuses to move is said by its number and left for the next pass: the
+    // sweep goes on to the others, and the pass it runs in does not fail.
+    [Fact]
+    public async Task AClosedStoryTheBoardRefusesToMoveDoesNotStopTheSweep()
+    {
+        _board.Add(7, stage: Stages.Review, closedAt: DateTimeOffset.UtcNow);
+        _board.Add(8, stage: Stages.Ready, closedAt: DateTimeOffset.UtcNow);
+        _board.ClosedLately.AddRange([(7, Stages.Review), (8, Stages.Ready)]);
+        _board.NextSetStageThrows = new ProviderException("403 the project refuses the item");
+
+        await _loop.SweepClosed(CancellationToken.None);
+
+        Assert.Equal(Stages.Review, _board.Cards[7].Stage);
+        Assert.Equal(Stages.Closed, _board.Cards[8].Stage);
+        var said = Assert.Single(_logs.Written, l => l.Level == LogLevel.Warning);
+        Assert.Contains("#7", said.Text);
+        Assert.Contains("403 the project refuses the item", said.Text);
+    }
+
     sealed class Answers(WorkItem item, JobOutcome outcome) : IJob
     {
         public WorkItem Item => item;
