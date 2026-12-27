@@ -997,8 +997,8 @@ the files it leaves.
   `Shell.TailChars` characters, preceded by the cut-off lines a caller's `keep` accepts (the gate's
   failure lines, the agent's quota signals). Its stdin is written inside the same timeout window, so a child
   that never reads it is killed with its tree.
-  A log that cannot be written (a full disk) costs the log alone: the run goes on, its result names the fault
-  (`ShellResult.LogFault`) and the harness's own log says it once for the run.
+  A log that cannot be written (a full disk) costs the log alone: the run goes on with no further write to it, its
+  result names the fault (`ShellResult.LogFault`) and the harness's own log says it once for the run.
 - **What pauses the harness and what stalls a story**: a step every job shares (the mirror's clone, config and
   fetch, `Workspace.PrepareAt`) fails the same for every job, so its failure is the harness's: the job ends
   as a `SharedStepException`, the harness pauses itself with `<step> failed: <error>` as the status's
