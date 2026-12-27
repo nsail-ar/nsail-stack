@@ -469,7 +469,9 @@ the files it leaves.
     a live harness then labels it `stalled` for the analyst, said on the story with its wake (`HarnessTexts.StuckWakes`,
     `harness:wake:stuck`), so the analyst's verbs are counted by it. The wake is said before the label and not twice
     since the story's last lift, a hand's or the harness's own; one the board refuses is tried again on a later pass.
-    One a worker whose `When` does not hold this pass would take waits for it, and is not stuck. A head red only where
+    One a worker whose `When` does not hold this pass would take waits for it, and is not stuck. A machine that runs
+    none of the round workers the configuration names says no story stuck: the PR waits for a machine that runs one,
+    which judges it (`PlannerOptions.RoundsElsewhere`). A head red only where
     main's own CI is red, and a red main's story whose merged fix waits for main's gate, keep their own notes instead.
     A round of a PR starts only while the PR's head is still the one the pass planned it on, read once the
     story's lock is taken: one that moved since waits for the gate on the new head, its lock released,

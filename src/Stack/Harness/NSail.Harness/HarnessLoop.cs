@@ -2110,6 +2110,7 @@ public sealed class HarnessLoop(
         var slot = suite.IndexOf("{product}", StringComparison.Ordinal);
         // Options that name no fleet key (no default repository, no board key) keep the planner's own words.
         var named = !string.IsNullOrWhiteSpace(o.Board.Key) || o.Repositories.Count(r => r.Label is null) == 1;
+        var rounds = o.Workers.Values.Where(w => string.Equals(w.Type, "Develop", StringComparison.OrdinalIgnoreCase) && w.Filter.Pr == "open").ToList();
         return new PlannerOptions(o.Gate)
         {
             Gated = o.Repositories.Where(r => r.Label is not null && r.Gated).Select(r => r.Name).ToHashSet(StringComparer.Ordinal),
@@ -2125,6 +2126,7 @@ public sealed class HarnessLoop(
                 .Select(w => w.Product!).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             PinSuites = [.. Builds.PinSuites.Fleet(o).Select(s => s.Product)],
             PinSuitesLacked = [.. Builds.PinSuites.Skipped(o, null, command: false).Select(s => s.Product)],
+            RoundsElsewhere = rounds.Count > 0 && !rounds.Any(w => w.Enabled),
         };
     }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
@@ -56,6 +57,27 @@ public class StuckStoryTests
 
         Assert.Empty(plan.Items);
         Assert.Empty(plan.Stuck);
+    }
+
+    // The configuration names a round worker and this machine has it off: the PR waits for a machine that runs
+    // one, and that machine, which can tell a round waiting its turn from a story nobody takes, is the one to
+    // say it stuck. With no round worker in the configuration at all, nobody takes it and it is said here.
+    [Fact]
+    public void AMachineWithItsRoundWorkerOffSaysNoStoryStuck()
+    {
+        var o = new ConfigurationBuilder().AddJsonFile(Path.Combine(AppContext.BaseDirectory, "harness-settings.json")).Build()
+            .GetSection(HarnessOptions.Section).Get<HarnessOptions>()!;
+        var board = new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, CiState.Conflict, gate: CiState.Red).Build();
+
+        o.Workers["round"].Enabled = false;
+        var off = WorkerPlanner.Make(board, Worker.Compile(o), HarnessLoop.PlannerOptionsOf(o));
+        o.Workers.Remove("round");
+        var none = WorkerPlanner.Make(board, Worker.Compile(o), HarnessLoop.PlannerOptionsOf(o));
+
+        Assert.Empty(off.Items);
+        Assert.Empty(off.Stuck);
+        Assert.DoesNotContain(off.Notes, n => n.Contains("stuck", StringComparison.Ordinal));
+        Assert.Single(none.Stuck);
     }
 
     [Fact]

@@ -210,8 +210,10 @@ public static class WorkerPlanner
     // (no hold, no lock, no job here or on another machine) and that no worker takes, untouched past
     // StaleLock, waits for nobody. One a worker whose conditions do not hold this pass would take waits
     // for them. A head red only where main's CI is red reads as pending: its own note says it.
+    // Where the round is another machine's to run, that machine judges it: this one says nothing is stuck.
     static List<StuckStory> Stuck(IReadOnlyList<Issue> issues, Dictionary<int, List<StoryPr>> prsByStory, HashSet<int> taken, IReadOnlyList<Worker> workers, BoardSnapshot board, PlannerOptions options, StoryLookup lookup)
     {
+        if (options.RoundsElsewhere) return [];
         var over = workers.Where(w => w.Kind is not null && w.OverStories).ToList();
         var stuck = new List<StuckStory>();
         foreach (var i in issues.Where(i => Stages.Building(i.Stage) && !taken.Contains(i.Number)))

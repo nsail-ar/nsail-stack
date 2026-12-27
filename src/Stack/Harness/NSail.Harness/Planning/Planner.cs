@@ -55,6 +55,11 @@ public sealed record PlannerOptions(bool Gate = false)
     public IReadOnlyList<string> PinSuites { get; init; } = [];
     public IReadOnlyList<string> PinSuitesLacked { get; init; } = [];
 
+    // Whether the fleet's configuration names a round worker (a Develop over open PRs) and this machine
+    // runs none: a red PR then waits for a machine that runs one, and only that machine can tell the wait
+    // from a story nobody takes (WorkerPlanner.Stuck).
+    public bool RoundsElsewhere { get; init; }
+
     public string SuiteRedTitleOf(string product)
     {
         return HarnessTexts.Fill(SuiteRedTitle, ("product", product));
