@@ -88,6 +88,24 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return found is null ? null : DateTimeOffset.FromUnixTimeSeconds(long.Parse(found.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    // On every comment and PR description that carries a builder's words: when its turn started, so the
+    // next turn's dossier lays in full what came since (StoryDossier.WriteTurn).
+    public static string TurnFrom(DateTimeOffset at)
+    {
+        return $"<!-- harness:turn-from:{at.ToUnixTimeSeconds()} -->";
+    }
+
+    // When the turn whose words these are started; null on a text that does not say, or one not the harness's.
+    public DateTimeOffset? TurnFromOf(string author, string body, string login)
+    {
+        if (!Mine(author, login)) return null;
+        var found = Regex.Matches(body, @"^<!-- harness:turn-from:(\d+) -->[ \t]*\r?$", RegexOptions.Multiline).LastOrDefault();
+        return found is null ? null : DateTimeOffset.FromUnixTimeSeconds(long.Parse(found.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    // On a builder's question left for a ruling.
+    public const string Asked = "<!-- harness:asked -->";
+
     // An analysis that ended without a verdict, and a job that broke: counted the same way.
     public const string AnalysisDied = "<!-- harness:analysis-died -->";
 
@@ -358,13 +376,23 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // marker is a whole HTML comment on its own line: anyone else's is a forgery.
     public bool Says(Board.StoryComment comment, string marker, string login)
     {
-        return Wrote(comment, login) && Regex.IsMatch(comment.Body, $@"^{Regex.Escape(marker)}[ \t]*\r?$", RegexOptions.Multiline);
+        return Says(comment.Author, comment.Body, marker, login);
+    }
+
+    public bool Says(string author, string body, string marker, string login)
+    {
+        return Mine(author, login) && Regex.IsMatch(body, $@"^{Regex.Escape(marker)}[ \t]*\r?$", RegexOptions.Multiline);
     }
 
     // Whether this harness (`login`) or one of the fleet wrote the comment.
     public bool Wrote(Board.StoryComment comment, string login)
     {
-        return Mine(comment.Author, login);
+        return Wrote(comment.Author, login);
+    }
+
+    public bool Wrote(string author, string login)
+    {
+        return Mine(author, login);
     }
 
     // How many comments carrying the marker close the thread in a row since a hand lifted a hold:
