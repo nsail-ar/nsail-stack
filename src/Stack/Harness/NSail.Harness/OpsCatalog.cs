@@ -45,7 +45,8 @@ sealed record OpsTable(string Of, PropertyInfo? Rows, IReadOnlyList<OpsColumn> C
     public IEnumerable<(string Name, object Row)> RowsOf(HarnessOptions options)
     {
         if (Rows is null) return [("", options)];
-        return ((IDictionary)Rows.GetValue(options)!).Cast<DictionaryEntry>().Select(e => ((string)e.Key, e.Value!)).OrderBy(e => e.Item1, StringComparer.Ordinal);
+        var rows = (IDictionary)Rows.GetValue(options)!;
+        return rows.Keys.Cast<string>().Order(StringComparer.Ordinal).Select(name => (name, rows[name]!));
     }
 
     public string PathOf(string row, OpsColumn column)

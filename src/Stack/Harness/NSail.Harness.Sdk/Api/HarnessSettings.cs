@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace NSail.Harness.Api;
 
@@ -45,10 +46,19 @@ public sealed record SettingsTable(string Of, IReadOnlyList<SettingColumn> Colum
 
 // One setting: its path from the row, its type (SettingType), a number's bounds, whether null clears it,
 // and an object's fields.
-public sealed record SettingColumn(string Name, string Type, double? Floor = null, double? Ceiling = null, bool Optional = false, IReadOnlyList<SettingColumn>? Fields = null);
+public sealed record SettingColumn(
+    string Name,
+    string Type,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Floor = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Ceiling = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Optional = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SettingColumn>? Fields = null);
 
 // The values in force by column, and which of the columns hold Ops' value rather than the machine's.
-public sealed record SettingsRow(string Name, IReadOnlyList<JsonElement> Values, IReadOnlyList<int>? FromOps = null);
+public sealed record SettingsRow(
+    string Name,
+    IReadOnlyList<JsonElement> Values,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<int>? FromOps = null);
 
 // One setting read out of its table: its path under `Harness`, as HarnessReply.Settings names it.
 public sealed record HarnessSetting(string Path, string Type, JsonElement Value, bool FromOps, double? Floor, double? Ceiling);

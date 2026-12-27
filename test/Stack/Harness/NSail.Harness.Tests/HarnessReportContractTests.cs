@@ -96,7 +96,7 @@ public sealed class HarnessReportContractTests
         Assert.Equal((SettingType.Int, 1, true, 1d, 1000d), (all[0].Type, all[0].Value.GetInt32(), all[0].FromOps, all[0].Floor!.Value, all[0].Ceiling!.Value));
         Assert.Equal((false, (double?)null), (all[1].FromOps, all[1].Floor));
         var json = JsonSerializer.Serialize(report, JsonSerializerOptions.Web);
-        Assert.Contains("{\"of\":\"\",\"columns\":[{\"name\":\"Builds\",\"type\":\"int\",\"floor\":1,\"ceiling\":1000,\"optional\":false,\"fields\":null}],\"rows\":[{\"name\":\"\",\"values\":[1],\"fromOps\":[0]}]}", json);
+        Assert.Contains("{\"of\":\"\",\"columns\":[{\"name\":\"Builds\",\"type\":\"int\",\"floor\":1,\"ceiling\":1000}],\"rows\":[{\"name\":\"\",\"values\":[1],\"fromOps\":[0]}]}", json);
     }
 
     [Fact]

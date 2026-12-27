@@ -496,7 +496,9 @@ public sealed class HarnessLoop(
             _sharedProbe = null;
             Persist();
         }
-        if (lifted is { } kind) log.LogInformation("resumed by {By}: the {Kind} pause lifted", by == PauseKind.Ops ? "Ops" : "a hand", kind);
+        // Two templates: the log store keeps a record's template and drops its text, so the name rides in it.
+        if (lifted is { } kind && by == PauseKind.Ops) log.LogInformation("resumed by Ops: the {Kind} pause lifted", kind);
+        else if (lifted is { } held) log.LogInformation("resumed by a hand: the {Kind} pause lifted", held);
         Wake();
     }
 
