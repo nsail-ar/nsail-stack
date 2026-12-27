@@ -86,23 +86,31 @@ public sealed class ReadShimTests : IDisposable
         Assert.Equal(text, reply.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString());
     }
 
-    [FactOn("unix")]
-    public async Task AReplyThatCannotBeBuiltIsAnErrorThatNamesWhy()
+    // The jq that fails is told by a word of its step's own program: the reply's, or one that reads the request.
+    [TheoryOn("unix")]
+    [InlineData("isError")]
+    [InlineData(".id // empty")]
+    [InlineData(".method // empty")]
+    [InlineData(".params.name")]
+    [InlineData(".params.arguments")]
+    [InlineData("{method:")]
+    [InlineData(".params.protocolVersion", "initialize")]
+    public async Task AReplyThatCannotBeBuiltIsAnErrorThatNamesWhy(string step, string method = "tools/call")
     {
         var bin = Directory.CreateTempSubdirectory("read-shim");
         try
         {
             var jq = Path.Combine(bin.FullName, "jq");
-            await File.WriteAllTextAsync(jq, """
+            await File.WriteAllTextAsync(jq, $$"""
                 #!/usr/bin/env bash
-                case "$*" in *isError*) printf 'jq: error: no "room"\n\tleft \\ here\n' >&2; exit 5 ;; esac
+                case "$*" in *"{{step}}"*) printf 'jq: error: no "room"\n\tleft \\ here\n' >&2; exit 5 ;; esac
                 PATH="${PATH#*:}" exec jq "$@"
                 """);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(jq, UnixFileMode.UserRead | UnixFileMode.UserExecute);
             _path = $"{bin.FullName}:{Environment.GetEnvironmentVariable("PATH")}";
 
             var replies = await Shim(
-                """{"jsonrpc":"2.0","id":"a-7","method":"tools/call","params":{"name":"status","arguments":{}}}""",
+                $$$"""{"method":"{{{method}}}","params":{"name":"cloudflare","arguments":{"path":"zones"}},"jsonrpc":"2.0","id":"a-7"}""",
                 """{"jsonrpc":"2.0","id":8,"method":"ping"}""");
 
             Assert.Equal(2, replies.Count);

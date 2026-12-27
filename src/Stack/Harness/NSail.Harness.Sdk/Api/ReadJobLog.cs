@@ -28,6 +28,8 @@ public sealed class JobLogPage
     public required string Work { get; init; }
     public int Page { get; init; }
     public int Pages { get; init; }
+
+    // A line over 1,000 characters is its first 1,000 and `… [N characters cut]`.
     public required IReadOnlyList<string> Lines { get; init; }
 
     // Every job of the story this machine remembers, newest first: the ids another page can name.
