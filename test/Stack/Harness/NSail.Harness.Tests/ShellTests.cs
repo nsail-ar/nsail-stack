@@ -110,6 +110,36 @@ public class ShellTests
         Assert.Contains("b", result.Output);
     }
 
+    [Fact]
+    public async Task ALogThatCannotBeWrittenCostsTheLogNeverTheRun()
+    {
+        var (file, args) = OperatingSystem.IsWindows()
+            ? ("cmd", new[] { "/c", "echo a & echo b 1>&2" })
+            : ("sh", ["-c", "echo a; echo b >&2"]);
+
+        var result = await Shell.Run(file, args, Path.GetTempPath(), log: new FullDisk());
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("a", result.Output, StringComparison.Ordinal);
+        Assert.Contains("b", result.Output, StringComparison.Ordinal);
+        Assert.Contains("No space left on device", result.LogFault, StringComparison.Ordinal);
+    }
+
+    sealed class FullDisk : TextWriter
+    {
+        public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
+
+        public override void Write(char value)
+        {
+            throw new IOException("No space left on device");
+        }
+
+        public override void Flush()
+        {
+            throw new IOException("No space left on device");
+        }
+    }
+
     [FactOn("unix")]
     public async Task AStdinTheChildReadsIsDelivered()
     {

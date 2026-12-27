@@ -71,6 +71,7 @@ public static class HarnessServices
             // The default repository's slots keep their old name: what a build left there stays warm.
             var workspaces = repos.All.ToDictionary(r => r.Name, r => Slots(
                 Path.Combine(o.WorkRoot, repos.IsDefault(r.Name) ? "slots" : $"slots-{r.Name.Split('/').Last()}"), r, o));
+            Shell.Log = sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(Shell).FullName!);
             return new JobContext(
                 sp.GetRequiredService<IBoard>(),
                 repos,

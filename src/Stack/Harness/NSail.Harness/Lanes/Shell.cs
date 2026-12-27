@@ -15,6 +15,9 @@ public static class Shell
     // written to the process environment, so no child but a `git` it starts reads it.
     public static IReadOnlyDictionary<string, string> GitEnvironment { get; set; } = new Dictionary<string, string>();
 
+    // Where a run says that its log could not be written: the harness's own log, set once at startup.
+    public static ILogger Log { get; set; } = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
     public const int TailChars = 1 << 20;
 
     // Lines a caller's `keep` saves from the cut-off head, so what it reads (failures, quota signals) survives the tail.
@@ -123,7 +126,9 @@ public static class Shell
         }
 
         psi.FileName = OnPath(psi.FileName);
-        return await Execute(psi, stdin, timeout, log, ct, lowPriority, seat ? runAs : null, scoped, tailChars, keep, stdoutOnly);
+        var result = await Execute(psi, stdin, timeout, log, ct, lowPriority, seat ? runAs : null, scoped, tailChars, keep, stdoutOnly);
+        if (result.LogFault is { } fault) Log.LogWarning("{Command}: its output could not be written to the job's log ({Fault}); the run went on without it", file, fault);
+        return result;
     }
 
     // A bare name's full path on the PATH. .NET looks for a bare name in the process's current directory
@@ -207,6 +212,20 @@ public static class Shell
         var kept = new List<string>();
         var errors = new List<string>();
         var gate = new object();
+        // An exception out of an output handler is rethrown on a pool thread and ends the process: a log
+        // that cannot be written costs the log, never the run or the harness.
+        Exception? logFault = null;
+        void Logged(Action<TextWriter> write)
+        {
+            try
+            {
+                if (log is not null) write(log);
+            }
+            catch (Exception e)
+            {
+                logFault ??= e;
+            }
+        }
         void Line(string? l, bool toTail = true)
         {
             if (l is null) return;
@@ -215,7 +234,7 @@ public static class Shell
                 if (!toTail)
                 {
                     if (errors.Count < 50) errors.Add(l);
-                    log?.WriteLine(l);
+                    Logged(w => w.WriteLine(l));
                     return;
                 }
                 tail.Enqueue(l);
@@ -226,7 +245,7 @@ public static class Shell
                     tailLength -= evicted.Length + Environment.NewLine.Length;
                     if (keep is not null && kept.Count < KeptLines && keep(evicted)) kept.Add(evicted);
                 }
-                log?.WriteLine(l);
+                Logged(w => w.WriteLine(l));
             }
         }
         p.OutputDataReceived += (_, e) => Line(e.Data);
@@ -332,11 +351,11 @@ public static class Shell
         }
         lock (gate)
         {
-            log?.Flush();
+            Logged(w => w.Flush());
             var output = new StringBuilder();
             foreach (var l in kept) output.AppendLine(l);
             foreach (var l in tail) output.AppendLine(l);
-            return new ShellResult(timedOut ? -1 : p.ExitCode, output.ToString(), timedOut, string.Join(Environment.NewLine, errors));
+            return new ShellResult(timedOut ? -1 : p.ExitCode, output.ToString(), timedOut, string.Join(Environment.NewLine, errors)) { LogFault = logFault?.Message };
         }
     }
 
