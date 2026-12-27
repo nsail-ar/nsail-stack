@@ -878,7 +878,8 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return IsFailureLine(line) || StartedSuite().IsMatch(line) || EndedSuite().IsMatch(line) || FailedSuite().IsMatch(line) || BuildSucceeded().IsMatch(line);
     }
 
-    // What a builder needs to start: the failed test names, else the build errors, else the tail.
+    // What a builder needs to start: the failed test names, else the build errors, else the tail, whose
+    // lines are the run's own words: carried as an entry's are (Safe), so none opens a marker.
     internal static string Failures(string output)
     {
         var lines = output.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
@@ -886,7 +887,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         if (failed.Count > 0) return string.Join('\n', failed);
         var errors = lines.Where(l => BuildError().IsMatch(l)).Select(l => l.Trim()).Distinct().Take(30).ToList();
         if (errors.Count > 0) return string.Join('\n', errors);
-        return string.Join('\n', lines.Where(l => l.Length > 0).TakeLast(30));
+        return string.Join('\n', lines.Where(l => l.Length > 0).TakeLast(30).Select(l => Safe(l, "")));
     }
 
     // A gate that ran out its clock on a saturated machine: its comment is written, the job ends as the machine's (HarnessLoop.Sail).
