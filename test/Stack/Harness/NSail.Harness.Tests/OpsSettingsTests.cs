@@ -193,11 +193,15 @@ public sealed class OpsSettingsTests : IDisposable
             ("Workers.verify-pr.When.Schedule", new { Start = "0 1 * * *", End = "0 5 * * *" }),
             ("Conditions.cpu-free.Cpu", new { Below = 30, Minutes = 10 }),
             ("Workers.verify-pr.When.Reachable", new[] { "db:5432" }),
-            ("Workers.verify-pr.When.Schedule", new { Start = "not a cron" })));
+            ("Conditions.night.Schedule", new { Start = "not a cron" })));
         Assert.Equal(30, live.Conditions["cpu-free"].Cpu!.Below);
         Assert.Equal(10, live.Conditions["cpu-free"].Cpu!.Minutes);
+        Assert.Equal("0 1 * * *", live.Workers["verify-pr"].When.Schedule!.Start);
+        Assert.Equal("0 22 * * *", live.Conditions["night"].Schedule!.Start);
         Assert.Empty(live.Workers["verify-pr"].When.Reachable);
-        Assert.Contains("machine's own", settings.View().Refused.Single(r => r.Path == "Workers.verify-pr.When.Reachable").Why);
+        var refused = settings.View().Refused.ToDictionary(r => r.Path, r => r.Why);
+        Assert.Contains("machine's own", refused["Workers.verify-pr.When.Reachable"]);
+        Assert.Contains("Harness:Conditions:night", refused["Conditions.night.Schedule"]);
     }
 
     [Fact]

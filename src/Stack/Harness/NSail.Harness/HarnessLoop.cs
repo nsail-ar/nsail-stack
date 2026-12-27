@@ -146,6 +146,11 @@ public sealed class HarnessLoop(
 
     // Workers whose Setup failed at this start.
     readonly ConcurrentDictionary<string, byte> _unready = new();
+
+    // The workers the next pass plans with, and the ones a failed Setup holds.
+    internal IReadOnlyList<Worker> Workers => _workers;
+    internal IReadOnlyCollection<string> Unready => [.. _unready.Keys];
+    internal bool SettingUp => !_settingUp.IsEmpty;
     static readonly TimeSpan SetupTimeout = TimeSpan.FromMinutes(15);
 
     public Pass? Last

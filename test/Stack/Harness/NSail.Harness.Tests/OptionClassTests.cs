@@ -12,6 +12,9 @@ public sealed class OptionClassTests
 {
     static readonly Type[] Containers = [typeof(HarnessOptions), typeof(WorkerOptions), typeof(WhenOptions)];
 
+    // Built from the bound options each pass, never bound itself.
+    static readonly Type[] Derived = [typeof(Planning.PlannerOptions)];
+
     static readonly Assembly[] Harness =
     [
         typeof(HarnessOptions).Assembly,
@@ -36,7 +39,7 @@ public sealed class OptionClassTests
     {
         var unclassed = Harness.SelectMany(a => a.GetExportedTypes())
             .Where(t => t.IsClass && (t.Name.EndsWith("Options", StringComparison.Ordinal) || t.Name == nameof(HarnessTexts) || t.Name.EndsWith("Condition", StringComparison.Ordinal)))
-            .Where(t => !Containers.Contains(t) && !OptionClasses.Values.Values.Contains(t) && !OptionClasses.MachineTypes.ContainsKey(t.FullName!))
+            .Where(t => !Containers.Contains(t) && !Derived.Contains(t) && !OptionClasses.Values.Values.Contains(t) && !OptionClasses.MachineTypes.ContainsKey(t.FullName!))
             .Select(t => t.FullName);
         Assert.Empty(unclassed);
     }
@@ -48,7 +51,7 @@ public sealed class OptionClassTests
             .Where(k => k.Owner.GetProperty(k.Name) is null)
             .Select(k => $"{k.Owner.Name}.{k.Name}");
         Assert.Empty(gone);
-        Assert.Empty(OptionClasses.MachineTypes.Keys.Where(n => Harness.All(a => a.GetType(n) is null)));
+        Assert.All(OptionClasses.MachineTypes.Keys, n => Assert.Contains(Harness, a => a.GetType(n) is not null));
     }
 
     [Theory]
