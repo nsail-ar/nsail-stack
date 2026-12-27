@@ -268,7 +268,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         var head = read.HeadRef;
         var ownHead = string.Equals(read.HeadRepo, repo, StringComparison.OrdinalIgnoreCase);
         var merged = await gh.Send(HttpMethod.Put, $"repos/{repo}/pulls/{pr}/merge", new { merge_method = "squash", sha }, ct);
-        // A release branch outlives its merge-back: its cut and its later fixes still use it.
+        // A release branch outlives any PR of it: its cut and its later fixes still use it.
         if (!ownHead || Jobs.ReleaseJob.IsBranch(head)) return;
         // The provider's list shows a merge a moment late: this harness's own is known at once.
         if (names.StoryOf(read.Title, head) is { } story && merged.ValueKind == JsonValueKind.Object && merged.TryGetProperty("sha", out var commit) && commit.ValueKind == JsonValueKind.String)

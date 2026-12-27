@@ -45,8 +45,8 @@ public sealed class OwnLabelsTests : IDisposable
     [Fact]
     public void TheHarnessesOwnLabelsAreItsWholeNamesAndNoPrefix()
     {
-        Assert.Equal(17, Labels.All.Count);
-        Assert.Superset(new HashSet<string>([.. Labels.SeatForbidden, Labels.Rehearsal, Labels.NoWalk, Labels.Bug, Labels.Telemetry]), Labels.All.ToHashSet());
+        Assert.Equal(16, Labels.All.Count);
+        Assert.Superset(new HashSet<string>([.. Labels.SeatForbidden, Labels.NoWalk, Labels.Bug, Labels.Telemetry]), Labels.All.ToHashSet());
         Assert.DoesNotContain(Labels.AreaPrefix, Labels.All);
     }
 
@@ -54,14 +54,14 @@ public sealed class OwnLabelsTests : IDisposable
     public async Task AStartCreatesEachLabelTheBoardLacksAndWritesNoOther()
     {
         // One held in another case is the board's own.
-        var hub = new FakeGitHub { Known = [.. Without(Labels.Rehearsal, Labels.Screened, Labels.Bug), "Bug"] };
+        var hub = new FakeGitHub { Known = [.. Without(Labels.Telemetry, Labels.Screened, Labels.Bug), "Bug"] };
         using var harness = new FakeGitHub.Harness(hub);
 
         await harness.Start();
 
         Assert.Equal(2, hub.LabelWrites.Count);
         Assert.All(hub.LabelWrites, w => Assert.StartsWith($"POST /repos/{FakeGitHub.Repo}/labels ", w, StringComparison.Ordinal));
-        Assert.Contains(hub.LabelWrites, w => w.Contains("\"rehearsal\"", StringComparison.Ordinal));
+        Assert.Contains(hub.LabelWrites, w => w.Contains("\"telemetry\"", StringComparison.Ordinal));
         Assert.Contains(hub.LabelWrites, w => w.Contains("\"screened\"", StringComparison.Ordinal));
         Assert.Null((await StatusOf(harness.Loop)).LabelsFailing);
     }
@@ -69,16 +69,16 @@ public sealed class OwnLabelsTests : IDisposable
     [Fact]
     public async Task ALabelTheTokenMayNotCreateIsNamedInTheLogTheStatusAndThePageAndTheHarnessStarts()
     {
-        var hub = new FakeGitHub { Known = Without(Labels.Rehearsal, Labels.Halving), LabelCreate = HttpStatusCode.Forbidden };
+        var hub = new FakeGitHub { Known = Without(Labels.Telemetry, Labels.Halving), LabelCreate = HttpStatusCode.Forbidden };
         var log = new HousekeepingTests.Lines();
         using var harness = new FakeGitHub.Harness(hub, log: log);
 
         var pass = await harness.Start();
 
         Assert.Null(pass.Error);
-        Assert.Equal("labels the board lacks and the harness could not create: halving, rehearsal", (await StatusOf(harness.Loop)).LabelsFailing);
-        Assert.Contains("could not create: halving, rehearsal", Page(harness.Loop), StringComparison.Ordinal);
-        Assert.Contains(log.Said, l => l.Level == LogLevel.Warning && l.Text.Contains("could not create: halving, rehearsal", StringComparison.Ordinal));
+        Assert.Equal("labels the board lacks and the harness could not create: halving, telemetry", (await StatusOf(harness.Loop)).LabelsFailing);
+        Assert.Contains("could not create: halving, telemetry", Page(harness.Loop), StringComparison.Ordinal);
+        Assert.Contains(log.Said, l => l.Level == LogLevel.Warning && l.Text.Contains("could not create: halving, telemetry", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -100,13 +100,13 @@ public sealed class OwnLabelsTests : IDisposable
     [Fact]
     public async Task AProviderThatFailsACreateIsAskedNoMoreAndEveryLabelLeftIsNamed()
     {
-        var hub = new FakeGitHub { Known = Without(Labels.Halving, Labels.Rehearsal), LabelCreate = HttpStatusCode.BadGateway };
+        var hub = new FakeGitHub { Known = Without(Labels.Halving, Labels.Telemetry), LabelCreate = HttpStatusCode.BadGateway };
         using var harness = new FakeGitHub.Harness(hub);
 
         await harness.Start();
 
         Assert.Single(hub.LabelWrites);
-        Assert.EndsWith("halving, rehearsal", (await StatusOf(harness.Loop)).LabelsFailing, StringComparison.Ordinal);
+        Assert.EndsWith("halving, telemetry", (await StatusOf(harness.Loop)).LabelsFailing, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class OwnLabelsTests : IDisposable
     {
         var hub = new FakeGitHub
         {
-            Known = Without(Labels.Rehearsal),
+            Known = Without(Labels.Telemetry),
             LabelCreate = HttpStatusCode.UnprocessableEntity,
             LabelRefusal = """{"message":"Validation Failed","errors":[{"resource":"Label","code":"already_exists","field":"name"}],"documentation_url":"https://docs.github.com/rest/issues/labels#create-a-label","status":"422"}""",
         };

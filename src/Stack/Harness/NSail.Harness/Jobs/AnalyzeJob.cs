@@ -14,15 +14,15 @@ namespace NSail.Harness.Jobs;
 // The analyst shapes one story in Analyze into what a cold builder needs, or reads why a `stalled` one died.
 // Four ways out: no question fired a trigger -> Ready; one did -> stays in Analyze wearing `ruling` with only
 // that question on the thread (never a release red's: its ruling is refused and counted as a death, since the
-// release waits for no hand); a Ready of a product's red may name `rehearsal`, and its fix is built and judged on
-// main (KnownFor); a Ready story whose change must touch a path the screen holds (its
+// release waits for no hand); a Ready story whose change must touch a path the screen holds (its
 // protected.txt) -> Ready wearing `ruling` and `screened` until a hand adds `allow-protected`; the story is
 // already built (its PR merged, or another story's merge did its work and its fix.txt names those commits,
 // and main meets every criterion) -> Merged, so no empty voyage is sent; the story is several that must land
 // apart (a change in one repository and its use in another) -> its parts are filed under it and it is built
 // through them (never a release red or a stalled story: those are one fix); the story needs work in another
 // repository first -> those parts are filed beside it and it waits `blocked` on them (Elsewhere, never while a
-// part it filed before has not landed, never a release red); a stalled story is unstuck by verbs the harness runs (Verbs), each once per
+// part it filed before has not landed; a product's red takes this way out alone when its fix is another
+// repository's); a stalled story is unstuck by verbs the harness runs (Verbs), each once per
 // cause, or waits blocked on the story the harness files about itself when a cause takes one twice; what
 // only a hand can do -> held `stalled` where it stands, the hand's act the comment's first line, and no
 // analysis takes it until a hand lifts `stalled` (Held, open to a release red); so is a stall round's ready
@@ -198,6 +198,11 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 break;
             case "VERDICT: ready" when body.Trim().Length > 0 && comment.Trim().Length > 0:
                 var allowed = SeatOutput.AllowedLabels(Read("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), await KnownLabels(ct));
+                if (ReleaseJob.IsSuiteRed(ctx.Options, title) && Elsewhere.FirstOrDefault(r => allowed.Contains(r.Label!, StringComparer.OrdinalIgnoreCase)) is { } away)
+                {
+                    refusal = HarnessTexts.Fill(ctx.Texts.RedRouted, ("repo", away.Name));
+                    break;
+                }
                 var (still, read) = stalled ? await Weighed(n, ct) : (null, null);
                 if (still is { } before)
                 {
@@ -229,15 +234,15 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 await WrittenBlockers.Link(board, n, $"{body}\n{comment}", ctx.Names.Key, ct, ctx.Repos);
                 if (triage is { Kind: RedTriage.Complex } && await Revert(n, title, dir, triage, ct) is { } reverted) return reverted;
                 await Hold(n, Read("protected.txt"), ct);
-                // A culprit nobody named is the release job's to find, halving the cut's commits (ReleaseJob.Halving).
+                // A culprit nobody named is the release job's to find, halving the commits (ReleaseJob.Halved).
                 if (triage is { Kind: RedTriage.None }) return new Ending("Ready — no culprit named: the cut's commits are halved", "Halve");
                 // The move is the Ready event's (WorkerTypes), once the lock is off.
                 return new Ending("Ready", "Ready");
             case "VERDICT: split" when !stalled && !ctx.Texts.IsRed(title) && comment.Trim().Length > 0 && StoryParts.Read(outDir) is { } parts:
                 return await Split(n, parts, Post, ct);
-            case "VERDICT: elsewhere" when await PartsAway(n, ct) is { Count: > 0 } away:
+            case "VERDICT: elsewhere" when await PartsAway(n, ct) is { Count: > 0 } pending:
                 // A second batch of parts would file the first one twice.
-                refusal = HarnessTexts.Fill(ctx.Texts.ElsewhereTwice, ("parts", Refs(away)));
+                refusal = HarnessTexts.Fill(ctx.Texts.ElsewhereTwice, ("parts", Refs(pending)));
                 break;
             case "VERDICT: elsewhere" when (!ctx.Texts.IsRed(title) || ReleaseJob.IsSuiteRed(ctx.Options, title)) && body.Trim().Length > 0 && comment.Trim().Length > 0
                 && StoryParts.Read(outDir, fewest: 1) is { } elsewhere && elsewhere.All(p => RepositoryOf(p) is not null):
@@ -653,6 +658,6 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
     async Task<IEnumerable<string>> KnownLabels(CancellationToken ct)
     {
-        return (await ctx.Board.KnownLabels(ct)).Where(l => l == Labels.NoWalk || Elsewhere.Any(r => r.Label == l) ||l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal) || l.StartsWith(ctx.Agent.Driver + ":", StringComparison.Ordinal));
+        return (await ctx.Board.KnownLabels(ct)).Where(l => l == Labels.NoWalk || Elsewhere.Any(r => r.Label == l) || l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal) || l.StartsWith(ctx.Agent.Driver + ":", StringComparison.Ordinal));
     }
 }

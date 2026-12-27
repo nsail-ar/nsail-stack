@@ -31,10 +31,6 @@ public sealed record BoardSnapshot(
     public IReadOnlyList<string> DueRehearsals { get; init; } = [];
     public IReadOnlyList<string> RehearsalNotes { get; init; } = [];
 
-    // The checks (by release key) a red fix's cut asked for and still waits for: each runs on main's
-    // head now, whatever its schedule (HarnessLoop.AwaitedChecks).
-    public IReadOnlySet<string> AwaitedChecks { get; init; } = new HashSet<string>();
-
     // The Watch workers whose next pass is due and that run nowhere here, and the scheduled workers
     // (Standup, Packages) whose firing is due.
     public IReadOnlyList<string> DueWatches { get; init; } = [];

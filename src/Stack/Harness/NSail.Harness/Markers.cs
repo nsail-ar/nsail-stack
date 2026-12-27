@@ -47,13 +47,6 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // A claim or a lock not renewed for this long belongs to a harness that died: any harness may take it.
     public static readonly TimeSpan ClaimLapse = ClaimBeat * 3;
 
-    // A cut's ask for a check's verdict on main's head, left on that head: a red fix's cut that has
-    // nowhere to go where the check last stood green (HarnessLoop.AwaitedChecks).
-    public static string AskedContext(string product)
-    {
-        return $"harness/suite/{product}/asked";
-    }
-
     public static string HeldContext(string product)
     {
         return $"harness/cut/{product}/held";
@@ -239,11 +232,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:named-gone:{sha} -->";
     }
 
+    public const string PinCulpritPrefix = "<!-- harness:pin-culprit:";
+
     // On the comment that names a commit moving a pin as the red's culprit: never reverted, its fix is the
     // pinned repository's.
     public static string PinCulprit(string sha)
     {
-        return $"<!-- harness:pin-culprit:{sha} -->";
+        return $"{PinCulpritPrefix}{sha} -->";
     }
 
     // On the comment that refuses a PR as an obvious fix (ReviewJob.Unread): said once per PR.

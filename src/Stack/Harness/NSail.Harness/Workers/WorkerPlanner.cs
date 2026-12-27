@@ -32,9 +32,6 @@ public static class WorkerPlanner
     // What a read says of itself when its head was already read clean and only its merge waited.
     public const string Lands = "approved, nothing holds its merge";
 
-    // What a check says of itself when a cut asked for it.
-    public const string AwaitedCheck = "a red fix's cut waits for it";
-
     public static Plan Make(BoardSnapshot board, IReadOnlyList<Worker> workers, PlannerOptions options, Func<Worker, bool>? may = null)
     {
         may ??= _ => true;
@@ -121,7 +118,7 @@ public static class WorkerPlanner
         notes.AddRange(board.ReleaseNotes);
         items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w))
             .SelectMany(w => OnItsOwn(w, board, issues, options, notes))
-            .Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item).ToList()));
+            .Select(item => andon.Count > 0 && ReleaseAndon.Owns(item, andon) ? item with { Tier = ReleaseAndon.Tier } : item).ToList()));
         // A pin's PR is the first gate worker's, on its own: its job lands it or sends its red on.
         if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate)
         {
@@ -135,12 +132,6 @@ public static class WorkerPlanner
         notes.AddRange(stuck.Select(s => s.Note));
         notes.AddRange(Waiting(issues, board, notes, options));
         return new Plan(items, chores, notes) { Andon = andon, Stuck = stuck, HeldPins = HeldPins(board, issues) };
-
-        // The release's own: a lit product's cut or walk, main's gate, and the check a red fix's cut waits for.
-        bool Owned(WorkItem item)
-        {
-            return ReleaseAndon.Owns(item, andon) || item is { Kind: WorkKind.Release, Workflow: { } key } && board.AwaitedChecks.Contains(key);
-        }
 
         void Sweep(Func<Issue, bool> which, bool bug)
         {
@@ -358,10 +349,6 @@ public static class WorkerPlanner
                 if (fix is not null)
                 {
                     yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", fix.Sha is null ? $"the red #{fix.Story} goes on" : $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
-                }
-                else if (board.AwaitedChecks.Contains(wf))
-                {
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", AwaitedCheck, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
                 }
                 else if (board.DueReleases.Contains(wf))
                 {

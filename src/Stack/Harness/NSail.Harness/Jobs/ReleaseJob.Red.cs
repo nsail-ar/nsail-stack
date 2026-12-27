@@ -126,7 +126,7 @@ public sealed partial class ReleaseJob
             if (landing.Waits) return new JobOutcome($"#{red}'s fix is another repository's: it waits for the pin that carries it", Failed: true);
             if (r.Labels.Contains(Labels.Hand)) return new JobOutcome($"#{red} waits for a hand", Failed: true);
             if (r.Labels.Contains(Labels.Screened)) return new JobOutcome($"#{red} waits for a hand's `{Labels.AllowProtected}`", Failed: true);
-            var routed = r.Stage == Stages.Analyze && r.Comments.Any(c => c.At >= r.Lit && ctx.Markers.Says(c, Markers.ElsewhereAsked, r.Login));
+            var routed = r.Stage == Stages.Analyze && (PinCulprit(r) || r.Comments.Any(c => c.At >= r.Lit && ctx.Markers.Says(c, Markers.ElsewhereAsked, r.Login)));
             if (new[] { Labels.Stalled, Labels.Ruling, Labels.Unwalkable, Labels.Blocked }.FirstOrDefault(l => r.Labels.Contains(l) && !(l == Labels.Stalled && routed)) is { } hold)
             {
                 return await Stopped(red, $"its step ended with `{hold}` on it", tried, ct);
@@ -216,7 +216,7 @@ public sealed partial class ReleaseJob
                 }
                 if (triage?.Kind == RedTriage.None)
                 {
-                    if (r.Comments.Any(c => c.At >= r.Lit && c.Body.Contains("<!-- harness:pin-culprit:", StringComparison.Ordinal) && ctx.Markers.Wrote(c, r.Login)))
+                    if (PinCulprit(r))
                     {
                         return await Stopped(red, "its culprit moves a pin, and the analysis filed no part in the pinned repository", tried, ct);
                     }
@@ -240,6 +240,12 @@ public sealed partial class ReleaseJob
             said = ran.Summary;
         }
         return await Stopped(red, $"{StepsMost} steps did not take it to its cut", tried, ct);
+    }
+
+    // Whether the halving found the red's culprit to move a pin: the analysis files the fix where it goes.
+    bool PinCulprit(Red r)
+    {
+        return r.Comments.Any(c => c.At >= r.Lit && c.Body.Contains(Markers.PinCulpritPrefix, StringComparison.Ordinal) && ctx.Markers.Wrote(c, r.Login));
     }
 
     // The analysis's sort of the newest red, or none: an older one sorted another red.
@@ -466,7 +472,7 @@ public sealed partial class ReleaseJob
 
         async Task<JobOutcome> Closed(string rest)
         {
-            var open = await CloseFixedRed(product, head, dir, fix, ct);
+            var open = await CloseFixedRed(product, head, dir, fix, ct) ?? ((await ctx.Board.Story(red, ct)).Open ? red : null);
             return new JobOutcome($"the fix of #{red} green on main at {head[..8]}{rest}{(open is { } n ? $"; could not close #{n}" : $" — #{red} closed")}", Failed: open is not null);
         }
     }

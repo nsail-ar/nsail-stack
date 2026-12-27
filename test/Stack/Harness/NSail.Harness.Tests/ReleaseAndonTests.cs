@@ -242,19 +242,6 @@ public class ReleaseAndonTests
         Assert.Empty(candidates);
     }
 
-    // A cut beside a rehearsal's red dispatches a last green without the fix: neither its release nor its
-    // runs say the fix is out, and the fix's run on main's head stays the release job's to make.
-    [Fact]
-    public async Task ARehearsalsRedIsNotShippedByAReleaseAfterItsMergeAndItsFixRunStaysDue()
-    {
-        var merged = DateTimeOffset.UtcNow.AddHours(-2);
-
-        var (candidates, shipped) = await RedFixes(merged, true, Labels.Rehearsal, 2, new Release("shop/v1.4.0", merged.AddHours(1)));
-
-        Assert.Empty(shipped);
-        Assert.Equal(new ReleaseCandidate(1, "release-shop.yml", "fixsha"), Assert.Single(candidates));
-    }
-
     [Fact]
     public async Task AReleaseAfterTheMergeShipsTheFixOnAMachineThatDoesNotCutTheProduct()
     {

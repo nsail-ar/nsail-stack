@@ -291,7 +291,6 @@ public partial class PinBumpTests
         Assert.All(bench.Builder.Again, a => Assert.True(a is { Pinned: false, Leased: true }));
         Assert.Contains(("NSail.Site.E2E.Tests", $"FullyQualifiedName~{Home}", false, true), bench.Builder.Again);
         var site = RedSuite(bench.Board, "Site")!;
-        Assert.Contains(Labels.Rehearsal, site.Labels);
         Assert.Contains(Home, site.Body);
         Assert.Contains(bench.Main, site.Body);
         // Cart's test has an open story, and the unit test is main's own gate's to find.
@@ -318,7 +317,7 @@ public partial class PinBumpTests
         Assert.DoesNotContain(Home, words);
         Assert.DoesNotContain(a, words);
         Assert.Contains($"so not the pin's: `{Home}`, `{a}`", bench.Bodies[0]);
-        Assert.Contains(Labels.Rehearsal, RedSuite(bench.Board, "Site")!.Labels);
+        Assert.NotNull(RedSuite(bench.Board, "Site"));
         Assert.Null(RedSuite(bench.Board, "Optical"));
     }
 

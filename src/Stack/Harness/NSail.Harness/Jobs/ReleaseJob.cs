@@ -664,6 +664,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
     }
 
+    public static bool IsBranch(string head)
+    {
+        return head.StartsWith("release/", StringComparison.Ordinal);
+    }
+
     internal static string BranchPrefix(string product)
     {
         return $"release/{product}/";
