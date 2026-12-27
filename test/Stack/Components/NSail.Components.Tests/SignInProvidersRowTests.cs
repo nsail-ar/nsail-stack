@@ -106,7 +106,7 @@ public sealed class SignInProvidersRowTests : BunitContext
     static IEnumerable<string> WholeRows(IElement block)
     {
         var selectors = Regex
-            .Matches(Stylesheet(), @"(?:^|\})\s*(?<selector>\.ns-sign-in-providers[^{}]*)\{\s*grid-column: 1 / -1;\s*\}")
+            .Matches(Stylesheet(), @"(?<=^|\})\s*(?<selector>\.ns-sign-in-providers[^{}]*)\{\s*grid-column: 1 / -1;\s*\}")
             .Select(x => x.Groups["selector"].Value.Trim())
             .ToList();
 
