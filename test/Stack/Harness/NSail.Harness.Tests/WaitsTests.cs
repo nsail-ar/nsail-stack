@@ -264,6 +264,7 @@ public class WaitsTests
                 ["Harness:Workers:integration:Type"] = "Release",
                 ["Harness:Workers:integration:Product"] = "Integration",
                 ["Harness:Workers:integration:Integration"] = "true",
+                ["Harness:Workers:integration:When:Schedule:Start"] = "0 2 * * *",
                 ["Harness:Workers:release-shop:Needs"] = "Integration",
                 ["Harness:Workers:release-shop:When:Schedule:Start"] = "0 9 * * *",
                 ["Harness:Workers:release-shop:When:Schedule:End"] = "",

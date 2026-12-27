@@ -1829,7 +1829,6 @@ public sealed class HarnessLoop(
         return _running.Values.Where(r => r.Item.Worker is not null).GroupBy(r => r.Item.Worker!).ToDictionary(g => g.Key, g => g.Count());
     }
 
-    // The planner's knobs, as this project configured them.
     // What links a PR to its story, in the fleet's own key and branch prefixes.
     internal static string LinksOf(HarnessOptions o)
     {
@@ -1838,15 +1837,18 @@ public sealed class HarnessLoop(
         return HarnessTexts.Fill(o.Texts.Links, ("key", key), ("branches", branches));
     }
 
+    // The planner's knobs, as this project configured them.
     internal static PlannerOptions PlannerOptionsOf(HarnessOptions o)
     {
         var suite = o.Texts.SuiteRedTitle;
         var slot = suite.IndexOf("{product}", StringComparison.Ordinal);
+        // Options that name no fleet key (no default repository, no board key) keep the planner's own words.
+        var named = !string.IsNullOrWhiteSpace(o.Board.Key) || o.Repositories.Count(r => r.Label is null) == 1;
         return new PlannerOptions(o.Gate)
         {
             Gated = o.Repositories.Where(r => r.Label is not null && r.Gated).Select(r => r.Name).ToHashSet(StringComparer.Ordinal),
             WipLimit = o.WipLimit,
-            Links = LinksOf(o),
+            Links = named ? LinksOf(o) : new PlannerOptions().Links,
             OrphanGrace = TimeSpan.FromMinutes(o.OrphanGraceMinutes),
             UnrunnableDrivers = o.UnrunnableDrivers,
             SuiteRedTitle = suite,
