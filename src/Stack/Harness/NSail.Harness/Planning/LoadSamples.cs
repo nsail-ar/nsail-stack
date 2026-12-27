@@ -9,6 +9,7 @@ namespace NSail.Harness.Planning;
 public sealed class LoadSamples(TimeSpan keep)
 {
     readonly Lock _gate = new();
+    TimeSpan _keep = keep;
     readonly Queue<(DateTimeOffset At, double Cpu, double Memory)> _samples = new();
 
     public void Add(DateTimeOffset at, double cpu, double memory)
@@ -16,7 +17,16 @@ public sealed class LoadSamples(TimeSpan keep)
         lock (_gate)
         {
             _samples.Enqueue((at, cpu, memory));
-            while (_samples.Count > 0 && at - _samples.Peek().At > keep) _samples.Dequeue();
+            while (_samples.Count > 0 && at - _samples.Peek().At > _keep) _samples.Dequeue();
+        }
+    }
+
+    // A longer window to keep, for a condition that asks about more; never a shorter one.
+    public void Cover(TimeSpan window)
+    {
+        lock (_gate)
+        {
+            if (window > _keep) _keep = window;
         }
     }
 

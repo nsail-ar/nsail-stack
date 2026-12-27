@@ -5,6 +5,7 @@ namespace NSail.Harness.GitHub;
 
 // A board on GitHub, from Harness:Board: the repository whose issues are the stories, and the
 // project (by number, of the repository's owner) whose StatusField is each story's column.
+[MachineOwn("where its stories live")]
 public sealed class GitHubBoardOptions
 {
     public string Repository { get; set; } = "";

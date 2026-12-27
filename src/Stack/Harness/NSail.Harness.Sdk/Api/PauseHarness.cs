@@ -10,6 +10,8 @@ namespace NSail.Harness.Api;
 [Http(Post, "api/harness/pause")]
 public class PauseHarness : IMessage
 {
-    [MaxLength(200)]
+    public const int MaxWhy = 200;
+
+    [MaxLength(MaxWhy)]
     public string? Why { get; set; }
 }

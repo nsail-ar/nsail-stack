@@ -6,7 +6,7 @@ namespace NSail.Harness.Builds;
 public static class Builders
 {
     // The builder a repository names; none when it builds through Commands.
-    public static IBuilder? For(BuildOptions? build, int buildNodes)
+    public static IBuilder? For(BuildOptions? build, Func<int> buildNodes)
     {
         return build?.Kind switch
         {

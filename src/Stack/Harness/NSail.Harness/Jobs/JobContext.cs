@@ -88,6 +88,22 @@ public sealed class JobContext(
         _lost.TryRemove(item, out _);
         _freed.TryRemove(item, out _);
         _announced.TryRemove(item, out _);
+        _pinned.TryRemove(item, out _);
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, WorkerOptions> _pinned = new();
+
+    // The worker's settings as they stand at the job's start, which are the job's to its end whatever
+    // Ops changes meanwhile (OpsSettings).
+    internal void Pin(WorkItem item)
+    {
+        if (item.Worker is { } name && Options.Workers.TryGetValue(name, out var worker)) _pinned[item] = worker;
+    }
+
+    // Slots enough for that many lanes, in every repository.
+    internal void Grow(int lanes)
+    {
+        foreach (var w in workspaces.Values) w.Grow(lanes);
     }
 
     readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, HashSet<string>> _announced = new();
@@ -146,19 +162,19 @@ public sealed class JobContext(
     }
 
     // How the default repository builds and tests, when it says (Repositories[].Build).
-    public IBuilder? Builder { get; init; } = Builders.For(options.DefaultRepository.Build, options.BuildNodes);
+    public IBuilder? Builder { get; init; } = Builders.For(options.DefaultRepository.Build, () => options.BuildNodes);
 
     // How a repository builds and tests, when its Build says.
     public IBuilder? BuilderOf(IRepository repository)
     {
-        return Repos.IsDefault(repository.Name) ? Builder : Builders.For(Repos.OptionsOf(repository).Build, Options.BuildNodes);
+        return Repos.IsDefault(repository.Name) ? Builder : Builders.For(Repos.OptionsOf(repository).Build, () => Options.BuildNodes);
     }
 
     // What a job runs: its worker's seat (with the worker's prompt layered after the seat's), command,
     // minutes (its type's when unset) and variables.
     public JobStep StepOf(WorkItem item)
     {
-        if (item.Worker is not { } name || !Options.Workers.TryGetValue(name, out var w)) throw new InvalidOperationException($"{item} names no worker");
+        if (item.Worker is not { } name || !(_pinned.TryGetValue(item, out var w) || Options.Workers.TryGetValue(name, out w))) throw new InvalidOperationException($"{item} names no worker");
         var agent = w.Seat is { } seat ? Options.Seats[seat].Clone() : null;
         if (agent is not null)
         {

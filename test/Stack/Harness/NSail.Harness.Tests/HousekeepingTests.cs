@@ -64,6 +64,29 @@ public sealed class HousekeepingTests : IDisposable
         Assert.Single(Directory.GetFiles(logs, "harness-*.log"));
     }
 
+    // The host learns how long to keep a log after its first lines, and Ops may change it while it runs.
+    [Fact]
+    public void AKeepThatChangesSweepsWithTheNextLine()
+    {
+        var logs = Path.Combine(_root, "logs");
+        Directory.CreateDirectory(logs);
+        var old = Path.Combine(logs, "1001000000-dev-5.log");
+        File.WriteAllText(old, "x");
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-15));
+        using var log = new FileLog(logs);
+        var logger = log.CreateLogger("NSail.Harness.HarnessLoop");
+        logger.LogInformation("up");
+        var days = 30;
+        log.Keep = () => TimeSpan.FromDays(days);
+
+        logger.LogInformation("kept thirty days");
+        Assert.True(File.Exists(old));
+        days = 14;
+        logger.LogInformation("kept fourteen");
+
+        Assert.False(File.Exists(old));
+    }
+
     [Fact]
     public void AFileLogWithNoKeepDropsNothing()
     {

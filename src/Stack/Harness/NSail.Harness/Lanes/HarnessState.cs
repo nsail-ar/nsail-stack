@@ -4,7 +4,7 @@
 namespace NSail.Harness.Lanes;
 
 // What a hand or the provider set on this machine and a restart must not forget (state.json): the
-// pause, the take-new switch, the quota wall and the stories a worker's ending left settled
+// pause, the take-new switch, the last word of Ops on both, the quota wall and the stories a worker's ending left settled
 // (HarnessLoop.Settled). A wall already past is dropped on read.
 public sealed class HarnessState
 {
@@ -34,16 +34,24 @@ public sealed class HarnessState
 
     public DateTimeOffset? QuotaUntil => _data.QuotaUntil;
 
+    // A hand's flip off the setting.
     public bool? TakeNew => _data.TakeNew;
+
+    // The value of Ops' the switch last took.
+    public bool? OpsTakeNew => _data.OpsTakeNew;
+
+    // The Id of the last pause or resume of Ops taken (HarnessAct), and whether the pause kept is Ops'.
+    public string? OpsAct => _data.OpsAct;
+    public bool PausedByOps => _data.PausedByOps;
 
     // By `worker#story`: when the worker's ending left the story where the worker takes it.
     public IReadOnlyDictionary<string, DateTimeOffset> Settled => _data.Settled;
 
-    public void Set(string? paused, DateTimeOffset? pausedSince, DateTimeOffset? quotaUntil, bool? takeNew)
+    public void Set(string? paused, DateTimeOffset? pausedSince, DateTimeOffset? quotaUntil, bool? takeNew, bool? opsTakeNew = null, string? opsAct = null, bool pausedByOps = false)
     {
         lock (_gate)
         {
-            _data = new StateData { Paused = paused, PausedSince = pausedSince, QuotaUntil = quotaUntil, TakeNew = takeNew, Settled = _data.Settled };
+            _data = new StateData { Paused = paused, PausedSince = pausedSince, QuotaUntil = quotaUntil, TakeNew = takeNew, OpsTakeNew = opsTakeNew, OpsAct = opsAct, PausedByOps = pausedByOps, Settled = _data.Settled };
             Write();
         }
     }
@@ -77,6 +85,9 @@ public sealed class HarnessState
         public DateTimeOffset? PausedSince { get; set; }
         public DateTimeOffset? QuotaUntil { get; set; }
         public bool? TakeNew { get; set; }
+        public bool? OpsTakeNew { get; set; }
+        public string? OpsAct { get; set; }
+        public bool PausedByOps { get; set; }
         public Dictionary<string, DateTimeOffset> Settled { get; set; } = [];
     }
 }

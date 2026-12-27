@@ -25,6 +25,12 @@ public sealed class HarnessMetrics : IDisposable
         _meter.CreateObservableGauge("harness.paused", () => _paused(), unit: "s", description: "How long the harness has stood paused; 0 when it is not.");
     }
 
+    // Whether an instrument is this one's: a process with several holds as many of each name.
+    internal bool Holds(Instrument instrument)
+    {
+        return instrument.Meter == _meter;
+    }
+
     public void JobEnded(string kind, string outcome, string repository)
     {
         _jobs.Add(1, new KeyValuePair<string, object?>("kind", kind), new KeyValuePair<string, object?>("outcome", outcome), new KeyValuePair<string, object?>("repository", repository));
