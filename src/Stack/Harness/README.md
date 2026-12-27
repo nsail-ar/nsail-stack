@@ -1098,7 +1098,9 @@ by `signer`); an
 empty reply carries none and is still a success. An answer for another repository than this
 Harness's (`HarnessStatus.Repository`) is `failed` and posts nothing. For each other, the Harness
 re-reads the story: still on `ruling` and its newest comment still `commentId`, or the answer is
-`stale`; otherwise it posts the comment and lifts `ruling`. The comment reads as the crew's only
+`stale`; otherwise it posts the comment and lifts `ruling`. A lift the board refuses is tried again (`OpsReporter.LiftTries`);
+one that stays refused is `failed`, its reason saying the answer was posted and `ruling` was not lifted, and the same
+answer handed again, finding its own comment the story's newest, only lifts. The comment reads as the crew's only
 when `signature` is a valid base64 ECDSA P-256 signature (IEEE P1363 `r||s`, not DER) of the UTF-8
 `RulingAnswer.SignedText` by a `Harness:Ops:Signers` key (key id to base64 public key): it is then
 posted under "Answered in Ops by <by> (signed <signer>):". Any other answer is posted under

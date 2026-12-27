@@ -687,6 +687,48 @@ public sealed class OpsReporterTests : IDisposable
     }
 
     [Fact]
+    public async Task ALiftTheBoardRefusesIsTriedAgainAndTheAnswerComesBackPosted()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2.")) };
+        var (board, read) = Asked();
+        board.RemovalsRefused = OpsReporter.LiftTries - 1;
+        var reporter = Reporter(History(), _root, ops, board: board);
+        reporter.LiftWait = TimeSpan.Zero;
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.DoesNotContain("ruling", board.Cards[4107].Labels);
+        Assert.Equal(3, board.Cards[4107].Comments.Count);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 1).Answered);
+    }
+
+    [Fact]
+    public async Task AnAnswerPostedWhoseRulingStaysOnIsFailedSayingSoAndHandedAgainItOnlyLifts()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2.")) };
+        var (board, read) = Asked();
+        board.RemovalsRefused = OpsReporter.LiftTries;
+        var reporter = Reporter(History(), _root, ops, board: board);
+        reporter.LiftWait = TimeSpan.Zero;
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        var failed = Assert.Single(Body(ops, 1).Answered!);
+        Assert.Equal(AnswerOutcome.Failed, failed.Result);
+        Assert.Contains("the answer was posted, but `ruling` was not lifted", failed.Reason, StringComparison.Ordinal);
+        Assert.Contains("ruling", board.Cards[4107].Labels);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.DoesNotContain("ruling", board.Cards[4107].Labels);
+        Assert.Equal(3, board.Cards[4107].Comments.Count);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 3).Answered);
+    }
+
+    [Fact]
     public async Task AnAnswerForAnotherRepositoryPostsNothingAndIsReportedFailed()
     {
         var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/other", 4107, 12, "ok")) };

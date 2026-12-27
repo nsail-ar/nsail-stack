@@ -31,6 +31,9 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
     const int SettingsFrame = 200;
     // A ruling's question is cut on the wire like an outcome.
     internal const int QuestionChars = 4000;
+    // Times the lift of `ruling` is tried once an answer is posted, and the wait between two.
+    internal const int LiftTries = 3;
+    internal TimeSpan LiftWait { get; set; } = TimeSpan.FromSeconds(2);
 
     readonly Lock _gate = new();
     readonly List<AnswerOutcome> _outcomes = [];
@@ -111,18 +114,51 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         {
             var story = answer.Story;
             var newest = (await board.Comments(story, stop)).LastOrDefault();
-            if (!(await board.Labels(story, stop)).Contains(Labels.Ruling) || newest is null || newest.Id != answer.CommentId)
+            if (!(await board.Labels(story, stop)).Contains(Labels.Ruling) || newest is null)
             {
                 return new AnswerOutcome(answer.Id, AnswerOutcome.Stale);
             }
-            await board.Comment(story, Relay(answer));
-            await board.RemoveLabel(story, Labels.Ruling);
-            return new AnswerOutcome(answer.Id, AnswerOutcome.Posted);
+            var relay = Relay(answer);
+            if (newest.Id == answer.CommentId)
+            {
+                await board.Comment(story, relay);
+            }
+            // Its own relay as the story's newest comment is the answer posted and never lifted: the lift alone is owed.
+            else if (!Same(newest.Body, relay))
+            {
+                return new AnswerOutcome(answer.Id, AnswerOutcome.Stale);
+            }
+            return await Lift(answer, stop);
         }
         catch (Exception e) when (!stop.IsCancellationRequested)
         {
             return new AnswerOutcome(answer.Id, AnswerOutcome.Failed, Cut(e.Message, OutcomeChars));
         }
+    }
+
+    // The answer is on the story by now, and its comment is the story's newest: a lift given up at the
+    // first refusal leaves the story on `ruling` with every later answer stale.
+    async Task<AnswerOutcome> Lift(RulingAnswer answer, CancellationToken stop)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await board.RemoveLabel(answer.Story, Labels.Ruling);
+                return new AnswerOutcome(answer.Id, AnswerOutcome.Posted);
+            }
+            catch (Exception e) when (!stop.IsCancellationRequested)
+            {
+                if (attempt >= LiftTries) return new AnswerOutcome(answer.Id, AnswerOutcome.Failed, Cut($"the answer was posted, but `ruling` was not lifted: {e.Message}", OutcomeChars));
+                await Task.Delay(LiftWait, stop);
+            }
+        }
+    }
+
+    // A board may hand a comment back with other line ends and no blank edges.
+    static bool Same(string posted, string relay)
+    {
+        return string.Equals(posted.ReplaceLineEndings("\n").Trim(), relay.ReplaceLineEndings("\n").Trim(), StringComparison.Ordinal);
     }
 
     // The answer under the line that says it came from Ops and who answered there. Only a signature of an
