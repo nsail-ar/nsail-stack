@@ -19,7 +19,9 @@ namespace NSail.Harness.Jobs;
 // the red story's own PR onto main — main is never pushed to — whose merge runs the failed tests again
 // (FixOnMain). Its race closes the red and ships nothing.
 // An open PR of the red's own that is not red (SnapshotReader.AwaitedNow) ends either job before its next
-// probe and before it acts on what it found: the PR's gate needs the story this job holds.
+// probe and before it acts on what it found: the PR's gate needs the story this job holds. A merged fix of
+// the red (MergedFix) ends the search at the same points, and the job goes on as that fix's cut (Cut): the
+// plan it came from may have been read before the merge.
 public sealed partial class ReleaseJob
 {
     public const string Halving = "the red's culprit halved";
@@ -29,7 +31,7 @@ public sealed partial class ReleaseJob
     {
         var capped = Item.Why == Capped;
         var reader = new SnapshotReader(ctx.Board, ctx.Repos, ctx.Locks!, ctx.Options);
-        if (await reader.AwaitedNow(red, ct) is { } open) return await Awaits(red, open, ct);
+        await Answered(reader, red, ct);
         var comments = await ctx.Board.Comments(red, ct);
         var failed = FailedOf(comments, (await ctx.Board.Story(red, ct)).Body);
         var onMain = await Rehearsed(red, ct);
@@ -52,16 +54,8 @@ public sealed partial class ReleaseJob
         }
         else
         {
-            (string? Culprit, bool Race, string? Why) halved;
-            try
-            {
-                halved = await Halve(product, branch, last, failed, step, dir, w, () => Opened(reader, red, w, ct), ct);
-            }
-            catch (FixOpened e)
-            {
-                return await Awaits(red, e.Pr, ct);
-            }
-            if (await reader.AwaitedNow(red, ct) is { } opened) return await Awaits(red, opened, ct);
+            var halved = await Halve(product, branch, last, failed, step, dir, w, () => AnsweredMeanwhile(reader, red, w, ct), ct);
+            await Answered(reader, red, ct);
             if (halved.Race) return await Race(p, product, red, branch, failed, step, dir, w, ct, onMain);
             if (halved.Culprit is not { } found) return await Unfound(red, capped, branch, halved.Why!, ct);
             triage = new Triage(failed.Select(t => new TriagedTest(t, RedTriage.Complex, Culprit: found)).ToList());
@@ -73,9 +67,9 @@ public sealed partial class ReleaseJob
     }
 
     // The first commit of the cut — the branch's commits past the last release — that turns the failed
-    // tests red. The tip is run first: green, it is run once more, and green again is a race. The PR the red
-    // waits for, asked before each probe, ends it (FixOpened).
-    async Task<(string? Culprit, bool Race, string? Why)> Halve(string product, string branch, string? last, IReadOnlyList<string> failed, JobStep step, string dir, TextWriter w, Func<Task<string?>> awaited, CancellationToken ct)
+    // tests red. The tip is run first: green, it is run once more, and green again is a race. A fix of
+    // the red's, asked for before each probe, ends it by throwing (Answered).
+    async Task<(string? Culprit, bool Race, string? Why)> Halve(string product, string branch, string? last, IReadOnlyList<string> failed, JobStep step, string dir, TextWriter w, Func<Task> answered, CancellationToken ct)
     {
         if (last is null) return (null, false, "the product has no release to halve from");
         await Shell.Git(ct, dir, "checkout", "-q", "--detach", $"origin/{branch}");
@@ -86,7 +80,7 @@ public sealed partial class ReleaseJob
         // Null when no test runs by those names.
         async Task<bool?> RedAt(int i)
         {
-            if (await awaited() is { } pr) throw new FixOpened(pr);
+            await answered();
             await Shell.Git(ct, dir, "checkout", "-q", "--detach", "-f", commits[i]);
             var result = await Suite(product, Filter(failed), dir, step, w, ct);
             bool? red = result.Output.Contains("No test matches the given testcase filter", StringComparison.Ordinal) ? null : result.ExitCode != 0;
@@ -106,19 +100,53 @@ public sealed partial class ReleaseJob
         public string Pr => pr;
     }
 
-    // The PR the red waits for, between two probes: a read the provider refuses costs no halving, since it
-    // is read again before the next probe and before anything is reverted.
-    static async Task<string?> Opened(SnapshotReader reader, int red, TextWriter w, CancellationToken ct)
+    sealed class FixMerged(Merge fix) : Exception(fix.Sha)
+    {
+        public Merge Fix => fix;
+    }
+
+    // Throws when the red needs no culprit: its own PR is open (FixOpened), or its fix has merged
+    // (FixMerged). The open PR is read first, so one that merges between the two reads is seen as merged.
+    async Task Answered(SnapshotReader reader, int red, CancellationToken ct)
+    {
+        if (await reader.AwaitedNow(red, ct) is { } open) throw new FixOpened(open);
+        if (await MergedFix(red, ct) is { } fix) throw new FixMerged(fix);
+    }
+
+    // The same between two probes: a read the provider refuses costs no halving, since it is read again
+    // before the next probe and before anything is reverted.
+    async Task AnsweredMeanwhile(SnapshotReader reader, int red, TextWriter w, CancellationToken ct)
     {
         try
         {
-            return await reader.AwaitedNow(red, ct);
+            await Answered(reader, red, ct);
         }
         catch (ProviderException e)
         {
-            await w.WriteLineAsync($"halving: #{red}'s open PRs were not read: {e.Message}");
-            return null;
+            await w.WriteLineAsync($"halving: #{red}'s PRs were not read: {e.Message}");
         }
+    }
+
+    // The red's landing, when it is newer than the red's newest failure: a product's reds share one story,
+    // and an older landing fixed an earlier one, or did not fix this one.
+    async Task<Merge?> MergedFix(int red, CancellationToken ct)
+    {
+        if (await ctx.LandingOf(red, ct) is not { } fix) return null;
+        var login = await Repo.Login(ct);
+        return fix.At > LitAt(await ctx.Board.Comments(red, ct), DateTimeOffset.MinValue, c => ctx.Markers.Wrote(c, login)) ? fix : null;
+    }
+
+    // The red taken as its merged fix's: off its halving and in Merged, where the cut's verdict finds it,
+    // whoever merged the PR. The checkout goes to the default branch's tip, fetched again: the merge may be
+    // newer than the job's first fetch. That tip comes back.
+    async Task<string> TakeFix(int red, Merge fix, string dir, TextWriter w, CancellationToken ct)
+    {
+        await w.WriteLineAsync($"#{red}'s fix merged ({fix.Sha[..8]}): no culprit looked for, cut as its fix");
+        await ctx.Board.RemoveLabel(red, Labels.Halving);
+        if (!Stages.Landed.Contains(await ctx.Board.StageOf(red, ct))) await ctx.Board.SetStage(red, Stages.Merged, ct);
+        await Workspace.Fetch(dir, prune: true, "+refs/heads/*:refs/remotes/origin/*");
+        await Shell.Git(ct, dir, "checkout", "-q", "--detach", "-f", $"origin/{Repo.DefaultBranch}");
+        return await Shell.Git(ct, dir, "rev-parse", "HEAD");
     }
 
     // The red's own PR is open: said on the red, whose hold comes off so its gate takes it. Nothing was cut

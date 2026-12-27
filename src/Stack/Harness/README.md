@@ -765,7 +765,11 @@ the files it leaves.
   the machine, and the pass that finds the lock gone plans it. The revert the harness
   opened is no such PR while its head is the one it pushed. One that opens while the culprit is looked
   for, the halving's or the cap's, ends that job before its next probe and before it reverts anything:
-  it is said on the red story (`CulpritAwaits`), `halving` comes off, and the cap has not acted. It acts once per red (`<!-- harness:capped -->` after the newest red), and only a
+  it is said on the red story (`CulpritAwaits`), `halving` comes off, and the cap has not acted. A fix of
+  the red merged since its newest failure, whatever stage the plan read its story in, ends the search at the
+  same points: the job files no race and reverts nothing, moves the story to Merged without `halving`, and
+  goes on as that fix's cut (a rehearsal's red, as the fix's run on main). The cap acts once per red
+  (`<!-- harness:capped -->` after the newest red), and only a
   Release whose cut carries a fix on the branch (`WorkerOptions.CarriesFixes`: a suite, no check, no
   Packages) halves or caps, or counts down. While that story is out of Released, QA and Closed, the release's work
   goes first and holds no merge: the red is fixed on the release branch (a rehearsal's on main: the

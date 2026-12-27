@@ -24,7 +24,8 @@ public static class ReleaseAndon
 
     // How long an andon stands before the harness, with no fix merged on the release branch, reverts
     // the culprit and cuts: one test of one story holds every story the cut carries. It waits past them
-    // for an open PR of the red's own that is not red (SnapshotReader.AwaitedOf).
+    // for an open PR of the red's own that is not red (SnapshotReader.AwaitedOf);
+    // a fix merged since the plan was read is cut as one (ReleaseJob.MergedFix).
     public static readonly TimeSpan Cap = TimeSpan.FromHours(2);
 
     // A story out of these has shipped (or is past it): its red no longer holds the line.
