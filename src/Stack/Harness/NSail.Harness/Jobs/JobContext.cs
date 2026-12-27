@@ -270,6 +270,14 @@ public sealed class JobContext(
         return item.PrRepo is { } name ? Repos.Of(name) : Repo;
     }
 
+    // When the story's branches moved, read where it is built (RepositorySet.RoutedBy): a routed story's
+    // branch lives in the repository its label names, and the default one never sees its pushes.
+    public async Task<IReadOnlyList<DateTimeOffset>> PushTimes(int story, CancellationToken ct = default)
+    {
+        var repository = await Repos.RoutedBy(story, await Board.Labels(story, ct), ct);
+        return await repository.PushTimes(story, ct);
+    }
+
     // A logger's word for a PR's repository: nothing for the default one, ` {name}` for another, so its
     // lines are told apart wherever the logs are read.
     internal string Where(IRepository repository)

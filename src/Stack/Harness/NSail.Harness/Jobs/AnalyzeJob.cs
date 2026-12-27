@@ -580,7 +580,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         var since = await ctx.LastLift(n, ct);
         if (ctx.Markers.StallReadOf(comments, login, since) is not { } before) return (null, read);
         if (stalledAt.ToUnixTimeSeconds() <= before.Stalled.ToUnixTimeSeconds()) return (null, read);
-        var moved = (await ctx.Repo.PushTimes(n, ct)).Any(p => p > before.Stalled) || landed.Except(before.Landed).Any();
+        var moved = (await ctx.PushTimes(n, ct)).Any(p => p > before.Stalled) || landed.Except(before.Landed).Any();
         return (moved ? null : before.Stalled, read);
     }
 

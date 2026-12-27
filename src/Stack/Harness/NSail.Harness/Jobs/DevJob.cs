@@ -838,7 +838,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var since = new[] { lift, labeled, stall }.Max();
         var said = voyages.Where(v => (since is null || v.At > since) && (labeled is null || v.From is not null)).ToList();
         if (also is { } now) said.Add((now.From, now.At));
-        var pushes = await ctx.Repo.PushTimes(n, ct);
+        var pushes = await ctx.PushTimes(n, ct);
         return (Count(said, pushes, since), stall is { } s && (ended is null || s > ended) || notice && (ended is null || labeled > ended));
     }
 

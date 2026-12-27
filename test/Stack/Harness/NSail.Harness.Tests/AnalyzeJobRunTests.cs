@@ -886,6 +886,19 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.HandHeld));
     }
 
+    // The story is routed to acme/framework: its branch moved there, and the default repository saw no push.
+    [Fact]
+    public async Task ASecondStallOfARoutedStoryAfterAPushInItsRepositoryGoesToReady()
+    {
+        _routed = new GatedRepo("acme/framework");
+        _routed.Pushes.Add(DateTimeOffset.UtcNow.AddHours(-1));
+
+        var (board, outcome) = await Run(new Analyst(null), "a story", StalledTwice, Labels.Stalled, "area:framework");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.HandHeld));
+    }
+
     [Fact]
     public async Task ASecondStallAfterABlockerLandedGoesToReadyAsBefore()
     {
