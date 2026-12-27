@@ -220,7 +220,7 @@ public class GitHubRateLimitTests
         };
     }
 
-    public static TheoryData<string> Calls => ["GET", "DELETE", "query", "mutation"];
+    public static TheoryData<string> Calls => ["GET", "DELETE", "query", "mutation", "upload"];
 
     static Task Call(GitHubClient client, string call)
     {
@@ -229,8 +229,67 @@ public class GitHubRateLimitTests
             "GET" => client.Get("x"),
             "DELETE" => client.Send(HttpMethod.Delete, "x"),
             "query" => client.GraphQl("query{a}"),
+            "upload" => client.Upload("https://uploads.github.com/repos/acme/app/assets", new MemoryStream([1, 2, 3]), "image/png"),
             _ => client.GraphQl("mutation{a}"),
         };
+    }
+
+    [Fact]
+    public async Task AnUploadRefusedOnceIsSentAgainWithItsWholeFile()
+    {
+        var files = new List<(byte[] Bytes, string? Type)>();
+        HttpResponseMessage Took(HttpRequestMessage request, HttpResponseMessage answer)
+        {
+            files.Add((request.Content!.ReadAsByteArrayAsync().Result, request.Content.Headers.ContentType?.MediaType));
+            return answer;
+        }
+        var script = new Script(r => Took(r, BadCredentials()), r => Took(r, Ok("""{"url":"https://example.com/shot.png"}""")));
+        var (client, _) = Client(script);
+
+        var answer = await client.Upload("https://uploads.github.com/repos/acme/app/assets", new MemoryStream([1, 2, 3]), "image/png");
+
+        Assert.Equal("https://example.com/shot.png", answer.GetProperty("url").GetString());
+        Assert.Equal(2, files.Count);
+        Assert.All(files, file =>
+        {
+            Assert.Equal(new byte[] { 1, 2, 3 }, file.Bytes);
+            Assert.Equal("image/png", file.Type);
+        });
+    }
+
+    [Fact]
+    public async Task AnUploadLimitedOnceWaitsAndIsSentAgain()
+    {
+        var script = new Script(_ => Limited(HttpStatusCode.TooManyRequests, 7), _ => Ok());
+        var (client, waits) = Client(script);
+
+        await client.Upload("https://uploads.github.com/repos/acme/app/assets", new MemoryStream([1, 2, 3]), "image/png");
+
+        Assert.Equal([TimeSpan.FromSeconds(7)], waits);
+        Assert.Equal(2, script.Sent.Count);
+    }
+
+    // An upload that takes longer than a call may is answered: its client's timeout is its own.
+    [Fact]
+    public async Task AnUploadGoesThroughItsOwnClientAndOutlastsACallsTimeout()
+    {
+        var calls = new Silent();
+        using var uploads = new HttpClient(new Late(TimeSpan.FromMilliseconds(300))) { Timeout = GitHubClient.UploadTimeout };
+        var client = new GitHubClient(new HttpClient(calls) { BaseAddress = new Uri("https://api.github.com/"), Timeout = TimeSpan.FromMilliseconds(50) }) { Uploads = uploads };
+
+        await client.Upload("https://uploads.github.com/repos/acme/app/assets", new MemoryStream([1, 2, 3]), "image/png");
+
+        Assert.Equal(0, calls.Sent);
+        Assert.True(GitHubClient.UploadTimeout > TimeSpan.FromSeconds(60));
+    }
+
+    sealed class Late(TimeSpan after) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await Task.Delay(after, ct);
+            return Ok();
+        }
     }
 
     [Theory]
