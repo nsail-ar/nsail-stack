@@ -68,6 +68,7 @@ function table(container: number, leftover = 0) {
     },
   });
   Object.defineProperty(scroller, "scrollWidth", {
+    configurable: true,
     get() {
       read(scroller);
       const cells = Array.from(head.children);
@@ -101,6 +102,28 @@ function measure(root: Element, to: () => number) {
     configurable: true,
     value: () => ({ width: to() }),
   });
+}
+
+// The browser's one call for every gauge that changed width in a frame.
+function report(...roots: Element[]) {
+  const entries = roots.map((root) => ({ target: gauge(root) }) as unknown as ResizeObserverEntry);
+  resized.get(gauge(roots[0]))!(entries, {} as ResizeObserver);
+}
+
+// A panel that draws its scrollbar while its tables are taller than it, in happy-dom's stead: a
+// table is as tall as it is held, or as its shown columns make it. Answers the panel's inner
+// width, which is every other box's in it.
+function panel(bar: (heights: number[]) => boolean, ...grids: ReturnType<typeof table>[]) {
+  const height = (root: HTMLElement) =>
+    root.hasAttribute("data-ns-held") ? parseFloat(root.style.getPropertyValue("--ns-held")) : shed(root).length ? 400.25 : 600.25;
+  const width = () => (bar(grids.map((grid) => height(grid.root))) ? 560 : 575);
+  grids.forEach((grid) => {
+    grid.resize(width);
+    measure(grid.root, width);
+    Object.defineProperty(grid.root, "getBoundingClientRect", { configurable: true, value: () => ({ width: width(), height: height(grid.root) }) });
+    Object.defineProperty(grid.root, "offsetHeight", { configurable: true, get: () => Math.round(height(grid.root)) });
+  });
+  return width;
 }
 
 function rowElement() {
@@ -145,6 +168,9 @@ beforeAll(() => {
       constructor(private readonly callback: ResizeObserverCallback) {}
       observe(el: Element) {
         resized.set(el, this.callback);
+      }
+      unobserve(el: Element) {
+        resized.delete(el);
       }
       disconnect() {
         resized.forEach((callback, el) => {
@@ -367,7 +393,7 @@ describe("ns.js's column shedding", () => {
     log = [];
 
     first.resize(700);
-    resized.get(gauge(first.root))!([], {} as ResizeObserver);
+    report(first.root);
 
     expect(shed(first.root)).toEqual([]);
     expect(log.some((op) => op.table === second.root)).toBe(false);
@@ -393,10 +419,10 @@ describe("ns.js's column shedding", () => {
     document.body.append(grid.root);
     await settle();
     measure(grid.root, () => 400);
-    resized.get(gauge(grid.root))!([], {} as ResizeObserver);
+    report(grid.root);
     log = [];
 
-    resized.get(gauge(grid.root))!([], {} as ResizeObserver);
+    report(grid.root);
 
     expect(log.some((op) => op.kind === "write")).toBe(false);
     expect(shed(grid.root)).toEqual([2, 3, 4]);
@@ -411,14 +437,14 @@ describe("ns.js's column shedding", () => {
     grid.resize(width);
     measure(grid.root, width);
 
-    resized.get(gauge(grid.root))!([], {} as ResizeObserver);
+    report(grid.root);
     expect(shed(grid.root)).toEqual([2, 4]);
     expect(resized.has(gauge(grid.root))).toBe(false);
 
     log = [];
     await settle();
     expect(resized.has(gauge(grid.root))).toBe(true);
-    resized.get(gauge(grid.root))!([], {} as ResizeObserver);
+    report(grid.root);
     expect(log.some((op) => op.kind === "write")).toBe(false);
     expect(shed(grid.root)).toEqual([2, 4]);
   });
@@ -435,10 +461,75 @@ describe("ns.js's column shedding", () => {
     grid.resize(width);
     measure(grid.root, width);
 
-    resized.get(gauge(grid.root))!([], {} as ResizeObserver);
+    report(grid.root);
 
     expect(shed(grid.root)).toEqual([2, 3, 4]);
     expect(grid.scroller.scrollWidth).toBeLessThanOrEqual(grid.scroller.clientWidth);
+  });
+
+  // The browser raises its loop error for any watched box a callback resizes no deeper than the
+  // gauge: a tab strip above the table is as wide as the panel its scrollbar leaves.
+  it("moves no other box of the page in the frame it fits, and reports the move in the next", async () => {
+    const grid = table(800);
+    document.body.append(grid.root);
+    await settle();
+    const strip = panel(([height]) => height > 500, grid);
+    expect(strip()).toBe(560);
+
+    report(grid.root);
+
+    expect(shed(grid.root)).toEqual([2, 4]);
+    expect(strip()).toBe(560);
+
+    log = [];
+    await settle();
+    expect(grid.root.hasAttribute("data-ns-held")).toBe(false);
+    expect(strip()).toBe(575);
+    report(grid.root);
+    expect(log.some((op) => op.kind === "write")).toBe(false);
+    expect(strip()).toBe(575);
+  });
+
+  it("holds every table a frame fits, each fitted to what the one before it left", async () => {
+    const first = table(800);
+    const second = table(800);
+    document.body.append(first.root, second.root);
+    await settle();
+    const strip = panel((heights) => heights.some((height) => height > 500), first, second);
+
+    report(first.root, second.root);
+
+    expect([shed(first.root), shed(second.root)]).toEqual([[2, 4], [2, 4]]);
+    expect(strip()).toBe(560);
+    await settle();
+    expect(strip()).toBe(575);
+  });
+
+  it("lets go of a held table before fitting it for rows that changed", async () => {
+    const grid = table(800);
+    document.body.append(grid.root);
+    await settle();
+    panel(([height]) => height > 500, grid);
+    report(grid.root);
+    expect(grid.root.hasAttribute("data-ns-held")).toBe(true);
+
+    // The row's own fit is queued ahead of the frame that would let go.
+    const held: boolean[] = [];
+    const scroller = Object.getOwnPropertyDescriptor(grid.scroller, "scrollWidth")!;
+    Object.defineProperty(grid.scroller, "scrollWidth", {
+      configurable: true,
+      get() {
+        held.push(grid.root.hasAttribute("data-ns-held"));
+        return scroller.get!.call(this);
+      },
+    });
+    grid.root.querySelector("tbody")!.append(rowElement());
+    await new Promise((done) => setTimeout(done, 0));
+    frames.reverse();
+    await settle();
+
+    expect(held.length).toBeGreaterThan(0);
+    expect(held).not.toContain(true);
   });
 
   it("reads every width before it marks a column, and lays out once after the batch", async () => {

@@ -2407,6 +2407,7 @@
 
     function fitTables() {
         shedFrame = false;
+        releaseHeld();
         var roots = Array.from(shedQueued);
         shedQueued.clear();
         roots.forEach(function (root) {
@@ -2451,42 +2452,92 @@
     // scroller itself: shedding a column re-wraps the rows and so resizes the scroller within its
     // own callback.
     //
-    // The gauge still moves when a shed re-wraps the rows past the height at which an ancestor
-    // draws or drops its scrollbar. fitColumns reads the scroller's width again before each batch,
-    // so a scrollbar drawn mid-fit is fitted in the same call and the frame paints a fitted table;
-    // and when the gauge ends at a width it did not report, the observer lets go of it until the
-    // next frame, since a box resized inside its own callback and still observed is answered with
-    // the browser's ResizeObserver loop error. Observed again, it reports the width just fitted,
-    // which fits nothing a second time: a column the dropped scrollbar's few pixels would free
-    // stays hidden until the next width or content change, so a scrollbar that comes and goes
-    // cannot swing the table.
+    // A box the callback resizes that is no deeper in the page than the gauge cannot be reported in
+    // the same frame, and the browser answers with its ResizeObserver loop error, whoever watches
+    // that box. A fit that re-wraps the rows changes the table's height, and with it an ancestor's
+    // scrollbar and the width of everything beside the table. So a fit that moves anything is HELD:
+    // until the next frame the table's outer box keeps the height it had (data-ns-held, ns-mud.css)
+    // and nothing outside it moves; let go before that frame's layout, the move is reported there
+    // as any other.
+    //
+    // Each table is first fitted unheld, one after another, to the width its own shed leaves, and
+    // that width is the one it is not fitted for again: a column the dropped scrollbar's few pixels
+    // would free stays hidden until the next width or content change, so a scrollbar that comes and
+    // goes cannot swing the table. Held, the scrollbar is back, and a row it no longer lets fit
+    // sheds once more for the frame about to paint.
+    var shedFitted = new WeakMap();
+    var shedHeld = [];
+
+    function gaugeWidth(gauge) {
+        return gauge.getBoundingClientRect().width;
+    }
+
+    // Exact to the fraction, which offsetHeight rounds away and a held box must keep to stay
+    // unmoved; under a transform (a dialog scaling in) the rect is not the laid out height.
+    function boxHeight(box) {
+        var height = box.getBoundingClientRect().height;
+        return Math.abs(height - box.offsetHeight) < 1 ? height : box.offsetHeight;
+    }
+
+    function releaseHeld() {
+        shedHeld.splice(0).forEach(function (fit) {
+            fit.box.removeAttribute("data-ns-held");
+            fit.box.style.removeProperty("--ns-held");
+            shedObserver.observe(fit.gauge);
+        });
+    }
+
+    function fitGauges(entries) {
+        var fits = [];
+        entries.forEach(function (entry) {
+            var gauge = entry.target;
+            var root = gauge.parentNode;
+            var width = gaugeWidth(gauge);
+            if (!root || width === shedFitted.get(gauge))
+                return;
+            var box = root.closest(".ns-table-loading-host") || root;
+            fits.push({ root: root, gauge: gauge, box: box, width: width, height: boxHeight(box) });
+        });
+        fits.forEach(function (fit) {
+            fitColumns(fit.root);
+            shedFitted.set(fit.gauge, gaugeWidth(fit.gauge));
+        });
+        var moved = fits.some(function (fit) {
+            return boxHeight(fit.box) !== fit.height || gaugeWidth(fit.gauge) !== fit.width;
+        });
+        if (!moved)
+            return;
+        fits.forEach(function (fit) {
+            shedObserver.unobserve(fit.gauge);
+            fit.box.style.setProperty("--ns-held", fit.height + "px");
+            fit.box.setAttribute("data-ns-held", "");
+            shedHeld.push(fit);
+        });
+        fits.forEach(function (fit) {
+            var scroller = fit.root.querySelector(".mud-table-container");
+            if (scroller && scroller.scrollWidth > scroller.clientWidth)
+                fitColumns(fit.root);
+        });
+        requestAnimationFrame(releaseHeld);
+    }
+
+    // One observer for every table: tables of one panel move the same scrollbar, so they are fitted
+    // in one call, each seeing what the one before it left.
+    var shedObserver = typeof ResizeObserver === "function" ? new ResizeObserver(fitGauges) : null;
+
     function watchTable(root) {
         if (shedWatched.has(root))
             return;
         if (!root.querySelector(".mud-table-container"))
             return;
         shedWatched.add(root);
-        if (typeof ResizeObserver === "function") {
+        if (shedObserver) {
             var gauge = document.createElement("div");
             gauge.className = "ns-table-gauge";
             gauge.setAttribute("aria-hidden", "true");
             gauge.style.cssText = "height:0;flex:none;margin:0;padding:0;border:0";
             root.appendChild(gauge);
-            var fitted = -1;
-            var observer = new ResizeObserver(function () {
-                var width = gauge.getBoundingClientRect().width;
-                if (width === fitted)
-                    return;
-                fitColumns(root);
-                fitted = gauge.getBoundingClientRect().width;
-                if (fitted !== width) {
-                    observer.disconnect();
-                    requestAnimationFrame(function () {
-                        observer.observe(gauge);
-                    });
-                }
-            });
-            observer.observe(gauge);
+            shedObserver.observe(gauge);
         }
         new MutationObserver(function (records) {
             if (records.some(shedMoves))

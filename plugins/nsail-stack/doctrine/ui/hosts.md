@@ -148,11 +148,15 @@ page (a popover), and it reads every width before it hides a batch: measuring co
 list page must not pay one per column on every click. A new width is fitted before the frame that
 shows it paints, from an observer on a box of no height beside the container, never on the
 container itself: hiding a column re-wraps the rows and resizes the container, and the browser
-reports a resize inside the observer of the box it resized as an error. That box still moves when
-the re-wrap makes an ancestor draw or drop its scrollbar, so when a fit ends at a width the box did
-not report, the observer lets go of it for a frame, and a width already fitted is not fitted
-again: a column the dropped scrollbar's few pixels would bring back stays hidden until the next
-width or content change, so a scrollbar that comes and goes cannot swing the table.
+reports as an error (its `ResizeObserver` loop) any watched box, whoever watches it, that such a
+callback resizes no deeper in the page than the box it was called for. The re-wrap also changes the
+table's height, and with it an ancestor's scrollbar and the width of everything beside the table, so
+a fit that moves anything is held for its frame: the table's outer box keeps the height it had
+(`data-ns-held`, `ns-mud.css`), nothing outside it moves, and the next frame lets go before its
+layout, where the move is reported as any other. **No box is exempted by name and no error is
+filtered.** A width already fitted is not fitted again: a column the dropped scrollbar's few pixels
+would bring back stays hidden until the next width or content change, so a scrollbar that comes and
+goes cannot swing the table.
 
 **`Breakpoint` on `NsTh`** (`NsSize`, default `None`) reads *"the column appears from this
 container width up"*. A `Whole` column in the table can raise that width (see above). A six-column grid gives up its least important columns one at a time
