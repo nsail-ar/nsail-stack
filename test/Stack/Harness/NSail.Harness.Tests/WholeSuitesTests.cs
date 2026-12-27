@@ -99,6 +99,44 @@ public sealed class WholeSuitesTests : IDisposable
         Assert.False(_every.Reached);
     }
 
+    [FactOn("unix")]
+    public async Task ASuiteWhoseCutLeftMoreRedsThanAWholeRunLeavesOutIsNotRunAndTheRunIsShortOfIt()
+    {
+        _old = Reds(DotNetBuilder.WholeLeavesOutMost + 1);
+
+        var result = await Gate("", Red, Green);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.EndsWith($"Browser suites:\n{Red}: green\n{Green}: not run, {_old.Length} tests red at the cut's cafe1234 would be left out", result.Output.TrimEnd());
+        Assert.DoesNotContain(Said(), l => l.StartsWith($"test {Green}", StringComparison.Ordinal));
+        Assert.Equal(["Red.E2E"], _every.Ran);
+        Assert.Equal([$"Green.E2E: {_old.Length} tests red at the cut's cafe1234 would be left out"], _every.Short);
+        Assert.Empty(_every.LeftOut);
+    }
+
+    [FactOn("unix")]
+    public async Task ASuiteWhoseCutLeftNoMoreRedsThanAWholeRunLeavesOutRunsWithoutThemAndTheRunCountsThem()
+    {
+        _old = Reds(DotNetBuilder.WholeLeavesOutMost);
+
+        var result = await Gate("", Red, Green);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.EndsWith($"Browser suites:\n{Red}: green\n{Green}: green", result.Output.TrimEnd());
+        Assert.Contains(Said(), l => l.StartsWith($"test {Green}", StringComparison.Ordinal) && l.Contains($"FullyQualifiedName!={_old[^1]}", StringComparison.Ordinal));
+        Assert.Equal(["Red.E2E", "Green.E2E"], _every.Ran);
+        Assert.Empty(_every.Short);
+        Assert.Equal(("Green.E2E", _old.Length), Assert.Single(_every.LeftOut.Select(l => (l.Key, l.Value))));
+    }
+
+    static string[] Reds(int count)
+    {
+        return [.. Enumerable.Range(1, count).Select(i => $"Green.E2E.Old.Broken{i}")];
+    }
+
+    // The tests the cut left red on Green's record.
+    string[] _old = ["Green.E2E.Old.Broken"];
+
     EveryRun _every = new();
 
     async Task<ShellResult> Gate(string fails, params string[] suites)
@@ -115,7 +153,7 @@ public sealed class WholeSuitesTests : IDisposable
         File.WriteAllText(Path.Combine(repo, "S.slnx"), $"<Solution>\n  <Project Path=\"{Red}\" />\n  <Project Path=\"{Green}\" />\n</Solution>\n");
         var path = $"{bin}:{Environment.GetEnvironmentVariable("PATH")}";
         var browser = suites.Select(s => new GateSuite(
-            new SuiteRecord { Worker = "w", Suite = s, Sha = "cafe1234", Red = s == Green ? ["Green.E2E.Old.Broken"] : [] },
+            new SuiteRecord { Worker = "w", Suite = s, Sha = "cafe1234", Red = s == Green ? _old : [] },
             new Dictionary<string, string> { ["PATH"] = path, ["SUITE"] = s })).ToList();
         var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx" }, 1);
         var asked = new GateSuites(null, browser, Whole: true);

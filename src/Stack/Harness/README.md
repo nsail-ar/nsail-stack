@@ -113,7 +113,8 @@ the files it leaves.
     behind it, and past its own tests it runs every browser suite of the fleet whole — the `Suite` of each
     Release worker of the shared configuration for the default repository, whether this machine enables
     it or not (`PinSuites`) — each in its worker's environment from the record its cut left on that
-    machine (never another machine's), the cut's last reds left out, under a suite's build turn and with the minutes those cuts took
+    machine (never another machine's), the cut's last reds left out (a suite whose cut left more of them than `DotNetBuilder.WholeLeavesOutMost` is not run:
+    without them it is no whole suite, the run is short of it, and its green says so (`Texts:GatePinShort`) and lands nothing), under a suite's build turn and with the minutes those cuts took
     and one hang cut (`DotNetBuilder.SuiteHangMinutes`) added to the Verify `Minutes`, whatever the change reaches and whatever `GateMinutes` says (the
     repository's builder runs them; a Verify `Command` runs none). Only a machine that runs them all plans
     a pin's gate while its head has no verdict to land on, a green that ran less counting as none whichever machine
@@ -124,7 +125,7 @@ the files it leaves.
     fleet-wide lock `pin-<pr>` (`HarnessLoop.CutOf`), renewed, released and swept as a cut's is. A record
     naming a project the tree no longer has is older than the tree: its suite is said gone, not red.
     Its log ends naming each suite and its result, and a green names each
-    suite it ran (`Texts:GateSuitesRun`, beside `harness:gate:whole:<sha>`), or says none was in the tree to run.
+    suite it ran, with how many tests red at its cut it left out when any (`Texts:GateSuitesRun`, `Texts:GateSuiteLeftOut`, beside `harness:gate:whole:<sha>`), or says none was in the tree to run.
     A red one's failed tests run once more, by name, on the main it merged, without the pin (`FailedAgain`), in the
     same slot, under the same turn and on what is left of the clock. One red there too, a theory's case by its arguments, is
     main's: it goes to the board as a red after the merge does (below, `Texts:PinRedOnMain`) and the pin does not carry it.

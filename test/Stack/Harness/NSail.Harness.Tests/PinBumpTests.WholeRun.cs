@@ -251,6 +251,45 @@ public partial class PinBumpTests
         Assert.Equal(2, bench.Bodies.Count);
     }
 
+    [Fact]
+    public async Task AWholeGreenSaysHowManyTestsRedAtItsCutEachSuiteLeftOut()
+    {
+        using var bench = await Bench.Of(new SaidBuilder(Green(), every =>
+        {
+            AllRan(every);
+            every.LeftOut["NSail.Site.E2E.Tests"] = 3;
+        }, OnMain()));
+
+        var outcome = await bench.Run();
+
+        Assert.Contains("landed", outcome.Summary);
+        var said = Assert.Single(bench.Bodies);
+        Assert.Contains("Browser suites run: NSail.Optical.E2E.Tests, NSail.Site.E2E.Tests (leaving out 3 test(s) red at its cut), NSail.Therapy.E2E.Tests.", said);
+        Assert.True(Markers.WholeGreenAt([said], bench.Sha));
+    }
+
+    // A suite its cut left too red to run whole: every other suite green is no whole green, and it says so.
+    [Fact]
+    public async Task AGreenWhoseWholeRunWasShortOfASuiteSaysWhichAndLandsNothing()
+    {
+        const string left = "NSail.Therapy.E2E.Tests: 21 tests red at the cut's cafe1234 would be left out";
+        using var bench = await Bench.Of(new SaidBuilder(Green(), every =>
+        {
+            every.Reached = true;
+            every.Ran.AddRange(Projects[..2]);
+            every.Short.Add(left);
+        }, OnMain()));
+
+        await bench.Run();
+
+        Assert.Empty(bench.Repo.Merges);
+        var said = Assert.Single(bench.Bodies);
+        Assert.Equal(CiState.Green, Markers.VerdictAt([said], bench.Sha));
+        Assert.False(Markers.WholeGreenAt([said], bench.Sha));
+        Assert.Contains($"Not every suite ran to its end: {left}.", said);
+        Assert.Null(PinBumps.Standing(WithFleet(), Markers.GateAt([said], bench.Sha), [said], bench.Sha));
+    }
+
     static HarnessOptions WithFleet()
     {
         var o = Options();

@@ -47,6 +47,9 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         // What did not run to its end, each with why: with any, no red of it is excused into a green.
         public IReadOnlyList<string> Short { get; init; } = [];
 
+        // How many tests red at its cut each suite it ran left out, by name: its green says so.
+        public IReadOnlyDictionary<string, int> LeftOut { get; init; } = new Dictionary<string, int>();
+
         // Its failed tests run again on Main, without the pin; null when it failed none.
         public FailedAgain? Again { get; init; }
 
@@ -248,6 +251,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
                     whole = new WholeRun(bump!.Value.Version, main, logPath, extra.Every.Ran, result.Output, dir)
                     {
                         Short = extra.Every.Reached ? extra.Every.Short : [ctx.Texts.GatePinSuitesUnreached],
+                        LeftOut = extra.Every.LeftOut,
                         Again = result.ExitCode == 0 ? null : await Again(result, main, dir, extra, env, until, w, cut.Token),
                     };
                 }
@@ -510,10 +514,10 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         if (result.ExitCode == 0)
         {
-            // A green that never came to the suites is no whole run's.
-            if (whole is { Short.Count: > 0 }) whole = null;
-            if (whole is not null) return await WholeGreen(whole, ctx.Texts.GateGreen);
+            if (whole is { Short.Count: 0 }) return await WholeGreen(whole, ctx.Texts.GateGreen);
             var text = covered is null ? ctx.Texts.GateGreen : $"{ctx.Texts.GateGreen} {covered}";
+            // A green short of a suite is no whole run's, and says which and why.
+            if (whole is not null) text = $"{text} {HarnessTexts.Fill(ctx.Texts.GatePinShort, ("suites", string.Join("; ", whole.Short)))}";
             return await Verdict(prNumber, sha, green: true, text, null, "green", new JobOutcome("green"), log, ct, main, marker: stack);
         }
         var failures = FailureSet(result.Output, dir);
@@ -529,10 +533,12 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return await Verdict(prNumber, sha, green: false, covered is null ? red : $"{covered} {red}", Failures(result.Output),
             "red", outcome, log, ct, marker: Markers.GateFailed(sha, main, failures), failed: failures, said: DetailOf(ctx.Texts, result.Output, dir));
 
-        // It names each browser suite it ran, and says it ran them all, or that the tree holds none.
+        // It names each browser suite it ran, with how many tests red at its cut it left out, when any,
+        // and says it ran them all, or that the tree holds none.
         async Task<JobOutcome> WholeGreen(WholeRun run, string words)
         {
-            var ran = run.Ran.Count == 0 ? ctx.Texts.GateSuitesNone : HarnessTexts.Fill(ctx.Texts.GateSuitesRun, ("suites", string.Join(", ", run.Ran)));
+            var suites = run.Ran.Select(s => run.LeftOut.TryGetValue(s, out var left) && left > 0 ? HarnessTexts.Fill(ctx.Texts.GateSuiteLeftOut, ("suite", s), ("tests", left)) : s);
+            var ran = run.Ran.Count == 0 ? ctx.Texts.GateSuitesNone : HarnessTexts.Fill(ctx.Texts.GateSuitesRun, ("suites", string.Join(", ", suites)));
             return await Verdict(prNumber, sha, green: true, $"{words} {ran}", null, "green", new JobOutcome("green"), log, ct, main,
                 marker: stack is null ? Markers.GateWhole(sha) : $"{stack}\n{Markers.GateWhole(sha)}", whole: run);
         }
