@@ -3940,13 +3940,25 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 /* NsTimeline: rows of bars over days. The component writes grid lines counted in days and rows
    and nothing else; how wide a day and how tall a row is lives here. The scroller is the
-   timeline's own, so a range wider than its surface scrolls sideways inside it. Every row is
-   the same height, which is what lets the links' SVG count rows in its own viewBox. */
+   timeline's own on both axes: a range wider than its surface scrolls sideways inside it, and
+   rows taller than the window's room under the app bar scroll down inside it, so its dates and
+   its sideways scrollbar stay with the bars. The height is a ceiling: rows that fit are the
+   box's height. Every row is the same height, which is what lets the links' SVG count rows in
+   its own viewBox.
+
+   What is pinned wins over what scrolls under it: links 1, bars, marks and the today line 2,
+   names 3, dates 4, the corner 5. */
 .ns-timeline {
     --ns-timeline-label: 10rem;
     --ns-timeline-day: 2rem;
     --ns-timeline-row: 2rem;
-    overflow-x: auto;
+    --ns-timeline-scale: 1.5rem;
+    max-height: calc(100vh - var(--mud-appbar-height));
+    max-height: calc(100dvh - var(--mud-appbar-height));
+    overflow: auto;
+    /* A bar reached by keyboard is scrolled clear of the dates and the names. */
+    scroll-padding-block-start: calc(var(--ns-timeline-scale) * 2);
+    scroll-padding-inline-start: var(--ns-timeline-label);
     background-color: var(--mud-palette-surface);
     border-radius: var(--mud-default-borderradius);
 }
@@ -3974,12 +3986,18 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-timeline-corner {
     grid-column: 1;
     grid-row: 1 / 3;
+    inset-block-start: 0;
+    z-index: 5;
 }
 
+/* The dates stay put while the rows scroll under them, painted so nothing reads through. */
 .ns-timeline-month,
 .ns-timeline-day {
+    position: sticky;
+    z-index: 4;
+    background-color: var(--mud-palette-surface);
     font-size: 0.75rem;
-    line-height: 1.5rem;
+    line-height: var(--ns-timeline-scale);
     color: var(--mud-palette-text-secondary);
     white-space: nowrap;
     border-inline-start: 1px solid var(--mud-palette-table-lines);
@@ -3987,7 +4005,9 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 .ns-timeline-month {
     grid-row: 1;
-    overflow: hidden;
+    inset-block-start: 0;
+    /* clip, never hidden: hidden makes the cell the scroller its own name would stick to. */
+    overflow: clip;
 }
 
 /* A month's name rides with the scroll until its last day pushes it out. */
@@ -3999,6 +4019,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 .ns-timeline-day {
     grid-row: 2;
+    inset-block-start: var(--ns-timeline-scale);
     text-align: center;
     border-block-end: 1px solid var(--mud-palette-table-lines);
 }
@@ -4094,9 +4115,9 @@ div.mud-input-slot.mud-input-root::placeholder {
     stroke-dasharray: 4 3;
 }
 
-/* The today line down the middle of its day, from the scale to the last row. */
+/* The today line down the middle of its day, from under the scale to the last row. */
 .ns-timeline-now {
-    grid-row: 1 / -1;
+    grid-row: 3 / -1;
     justify-self: center;
     inline-size: 0;
     border-inline-start: 2px solid var(--mud-palette-error);

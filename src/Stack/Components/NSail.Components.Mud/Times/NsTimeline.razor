@@ -9,13 +9,13 @@
 @inject IJSRuntime JS
 @inject LanguageProvider Language
 
-@* The timeline's own scroller: a range wider than its surface scrolls sideways in here, never
-   the page. Every position below is a grid line counted in days and rows; ns-mud.css decides
-   how wide a day and how tall a row is. *@
-<div class="ns-timeline">
+@* The timeline's own scroller: a range wider than its surface and rows taller than the window
+   scroll in here, never the page. Every position below is a grid line counted in days and rows;
+   ns-mud.css decides how wide a day and how tall a row is. *@
+<div class="ns-timeline" @ref="_scroll">
     <div class="ns-timeline-grid" style="@GridStyle()">
 
-        <div class="ns-timeline-corner"></div>
+        <div class="ns-timeline-corner" @ref="_corner"></div>
 
         @foreach (var month in _months)
         {
@@ -100,10 +100,15 @@
     List<RowLayout> _rows = [];
     List<LinkLayout> _links = [];
     readonly Dictionary<int, ElementReference> _tracks = [];
+    ElementReference _scroll;
+    ElementReference _corner;
+    DateOnly? _opened;
     NsTimelineItem? _dragged;
     int _grabbed;
 
-    /// <summary>First day the timeline shows — one column per day through To.</summary>
+    /// <summary>First day the timeline shows — one column per day through To. The timeline opens
+    /// on Now, or on this day when Now is null or outside the range, and opens again only when
+    /// this day changes.</summary>
     [Parameter]
     public DateOnly From { get; set; } = DateOnly.FromDateTime(DateTime.Today);
 
@@ -201,6 +206,25 @@
                 _links.Add(new LinkLayout(Path(from, to), link.Style));
             }
         }
+    }
+
+    // Opens once per first day: a caller's filter or reload hands new rows over the same days,
+    // and must leave the scroll where the person put it.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_opened == From)
+        {
+            return;
+        }
+
+        _opened = From;
+
+        // Today's middle, centred in the width the names leave open; else the first day.
+        var now = NowIndex();
+        var fraction = now is { } day ? (day + 0.5) / _dates.Count : 0d;
+        var bias = now is null ? 0d : 0.5;
+
+        await JS.InvokeVoidAsync("nsapp.scrollToFractionAcross", _scroll, _corner, fraction, bias);
     }
 
     RowLayout Lay(NsTimelineItem item, int index)

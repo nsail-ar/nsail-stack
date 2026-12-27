@@ -268,7 +268,8 @@ marked *(cases)* has its story there.
   - **`Actions`** are acts on what the panel shows, end-aligned under the content and wrapping.
 - **One overflow owner per surface** — `NsTable`'s container, `NsPanel`'s content, a grown
   `NsCard`'s content, an `NsStack` with `Scroll` — and the shell around them declares none
-  (cases).
+  (cases). `NsTimeline` and `NsTimeGrid` own a scroller inside that surface, because their dates
+  are pinned to it ([hosts.md](hosts.md)).
   - **A PAGED grid stacked as cards grows to its rows, so its container has nothing left to
     scroll.** That container's scroll buys a pager pinned at the box's foot while the rows move
     under it; one card is several rows tall, so a region with room for two cards keeps the other

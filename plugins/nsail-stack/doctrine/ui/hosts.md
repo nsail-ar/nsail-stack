@@ -589,9 +589,15 @@ never the one dropped.
 
 Rows of bars over a range of days, `From` through `To`; **knows no domain, computes no pixel in
 C#** — every position is a grid line counted in days and rows, and how wide a day and how tall a
-row is lives in `ns-mud.css`. **A range wider than its surface scrolls sideways inside the
-timeline's own scroller**, never the page's, with the label column pinned. The caller computes
-every date: working days, holidays and scheduling are not the timeline's.
+row is lives in `ns-mud.css`. **The timeline owns its scroller on both axes**: a range wider than
+its surface scrolls sideways inside it, never the page, with the label column pinned; rows taller
+than the window's room under the app bar scroll down inside it, with the months and days pinned,
+so no bar is left without its date. That room is a ceiling: rows that fit are the box's height.
+The caller computes every date: working days, holidays and scheduling are not the timeline's.
+
+**It opens on `Now`**, centred beside the labels, or on `From` when `Now` is null or outside the
+range. It opens again only when `From` changes, so a filter or a reload over the same days leaves
+the scroll where the person put it. Neither the height nor the opening day is a parameter.
 
 `Groups` is `NsTimelineGroup(Label, Items)`, a header row each (a blank label draws none) over
 one row per `NsTimelineItem(Id, Label, Start, End)`: a bar from its first day to its last
