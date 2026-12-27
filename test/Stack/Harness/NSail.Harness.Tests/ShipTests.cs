@@ -53,7 +53,9 @@ public sealed class ShipTests : IDisposable
     // shipped in shop/v1.0.0 and went back to main inside the branch's squashed merge-back, so its
     // merge is in no later tag; the second merged on today's branch, cut from main after that, and
     // shop/v1.1.0 is cut from it. `cutBeforeFix` tags today's branch before the second fix merged.
-    async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false, bool unlinked = false, int walks = 1)
+    // `clinicHere` off leaves Clinic's Release worker configured and not enabled on this machine;
+    // `secondOnly` links the story to the second fix alone, which the cut holds.
+    async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false, bool unlinked = false, int walks = 1, bool clinicHere = true, bool secondOnly = false, string[]? labels = null)
     {
         Directory.CreateDirectory(_root);
         var remote = Path.Combine(_root, "remote.git");
@@ -81,7 +83,7 @@ public sealed class ShipTests : IDisposable
             Workers =
             {
                 ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml" },
-                ["release-clinic"] = new WorkerOptions { Type = "Release", Product = "Clinic", Workflow = "release-clinic.yml" },
+                ["release-clinic"] = new WorkerOptions { Type = "Release", Product = "Clinic", Workflow = "release-clinic.yml", Enabled = clinicHere },
             },
         };
         var at = DateTimeOffset.UtcNow.AddHours(-3);
@@ -89,8 +91,9 @@ public sealed class ShipTests : IDisposable
         repo.Merged.Add(new PrRef(11, "app#7: fix the first red", "story/app-7", at, "acme/app", first));
         repo.Merged.Add(new PrRef(13, "app#7: fix the second red", "story/app-7", at.AddHours(2), "acme/app", second));
         if (unlinked) repo.Merged.Clear();
+        if (secondOnly) repo.Merged.RemoveAt(0);
         var board = new MemoryBoard();
-        board.Add(7, title, stage: "Merged");
+        board.Add(7, title, stage: "Merged", labels: labels ?? []);
         var workspace = new Workspace(Path.Combine(_root, "ws"), remote, null, 1, "Gru", "gru@example.com");
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
             new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
@@ -143,6 +146,21 @@ public sealed class ShipTests : IDisposable
 
         Assert.Equal("Merged", board.Cards[7].Stage);
         Assert.DoesNotContain("app#7:", log);
+    }
+
+    // Clinic is cut on another machine: its Release worker is configured and off here. Its red story, and a
+    // story wearing only its area, still wait for Clinic's own release, though this cut's history holds their
+    // work; a story of no product ships with it.
+    [Theory]
+    [InlineData(ClinicRed, "", "Merged")]
+    [InlineData("a story", "area:clinic", "Merged")]
+    [InlineData("a story", "", "Released")]
+    public async Task AProductCutOnAnotherMachineIsNotReleasedUnderThisCutsTag(string title, string labels, string stage)
+    {
+        var (board, log) = await Walk(title, clinicHere: false, secondOnly: true, labels: labels.Split(',', StringSplitOptions.RemoveEmptyEntries));
+
+        Assert.Equal(stage, board.Cards[7].Stage);
+        Assert.Equal(stage == "Released", log.Contains("app#7: held by shop/v1.1.0", StringComparison.Ordinal));
     }
 
     [Fact]
