@@ -16,8 +16,14 @@ const nsJs = readFileSync(resolve(stack, "BaseServices/NSail.BaseServices.WebApp
 const host = readFileSync(resolve(stack, "BaseServices/NSail.BaseServices.WebApp/NsApp.razor"), "utf8");
 const splash = readFileSync(resolve(stack, "Components/NSail.Components.Mud/NsSplash.razor"), "utf8");
 
-// The host's inline script, with the culture Razor writes into it.
-const boot = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)![1].replace(/'@[^']*'/, "'es-AR'");
+const loaderSrc = "http://localhost:3000/_framework/blazor.web.js";
+
+// The host's inline script, with the loader's address and the culture Razor writes into it.
+const boot = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)![1]
+  .replace(/'@Assets\[[^']*'/, `'${loaderSrc}'`)
+  .replace(/'@[^']*'/, "'es-AR'");
+// The scripts the document itself hands every browser after the head's ns.js, as tags.
+const tags = [...host.slice(host.indexOf("<body>")).matchAll(/<script src="@Assets\["([^"]*)"\]"/g)].map((tag) => tag[1]);
 const refusal = splash.slice(splash.indexOf("window.nsapp.onBootRefused("), splash.indexOf("window.nsapp.onAppReady("));
 const failure = splash.slice(splash.indexOf("window.nsapp.onBootFailed("), splash.lastIndexOf("</script>"));
 
@@ -27,6 +33,9 @@ const realWasm = WebAssembly;
 let added: [EventTarget, string, EventListenerOrEventListenerObject, any][] = [];
 let start: ReturnType<typeof vi.fn>;
 let posted: string[] = [];
+// The scripts the boot adds to the document, held out of it: the DOM here downloads none and
+// answers each with an error the moment it is connected.
+let loaders: HTMLScriptElement[] = [];
 
 function run(source: string) {
   const spies = [window, document].map((target) => {
@@ -63,6 +72,20 @@ function withoutExceptions() {
   });
 }
 
+function scriptLoaded() {
+  loaders.forEach((loader) => loader.dispatchEvent(new Event("load")));
+}
+
+// What a browser that cannot parse Blazor's script throws for each one it is handed.
+function failToParse() {
+  [...tags, ...loaders.map((loader) => loader.src)].forEach(() => {
+    const error = new SyntaxError("Unexpected token '{'");
+
+    error.stack = `SyntaxError: Unexpected token '{'\n    at ${loaderSrc}:1:16322`;
+    window.dispatchEvent(new ErrorEvent("error", { error, message: error.message }));
+  });
+}
+
 function rows() {
   return {
     mark: document.getElementById("ns-splash-logo")!,
@@ -83,6 +106,11 @@ beforeEach(() => {
     posted.push(url);
     return Promise.resolve(new Response(null, { status: 204 }));
   }));
+  loaders = [];
+  vi.spyOn(document.body, "appendChild").mockImplementation((node: any) => {
+    loaders.push(node);
+    return node;
+  });
   document.body.innerHTML = `
     <div id="ns-splash"><div id="ns-splash-block">
       <div id="ns-splash-logo"></div>
@@ -99,6 +127,7 @@ afterEach(() => {
   added = [];
   delete (window as any).nsapp;
   document.body.innerHTML = "";
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -166,27 +195,44 @@ describe("nsapp.onAppReady", () => {
 });
 
 describe("NsApp's boot", () => {
-  it("starts Blazor with the document's culture on a capable browser and leaves the splash loading", () => {
+  it("hands a capable browser Blazor's script once, starts it once it has run with the document's culture, and leaves the splash loading", () => {
     run(nsJs);
     run(refusal);
     run(boot);
+
+    expect(tags).toEqual([]);
+    expect(loaders.map((loader) => [loader.src, loader.getAttribute("autostart")])).toEqual([[loaderSrc, "false"]]);
+    expect(start).not.toHaveBeenCalled();
+
+    scriptLoaded();
 
     expect(start).toHaveBeenCalledExactlyOnceWith({ webAssembly: { applicationCulture: "es-AR" } });
     expect(rows().refused.hidden).toBe(true);
     expect(rows().loading.style.display).toBe("");
   });
 
+  it("still throws the page's own error where Blazor's script did not download", () => {
+    vi.stubGlobal("Blazor", undefined);
+    run(nsJs);
+    run(boot);
+
+    expect(() => loaders[0].onerror!(new Event("error"))).toThrow(TypeError);
+  });
+
   it.each([["SIMD", withoutSimd], ["exception handling", withoutExceptions]])(
-    "on a browser without %s starts nothing, posts nothing and shows the notice in place of the bar and «Cargando»",
+    "on a browser without %s hands it no Blazor script, starts nothing, posts nothing and shows the notice in place of the bar and «Cargando»",
     (_, lacking) => {
       lacking();
       run(nsJs);
       run(refusal);
       run(boot);
+      failToParse();
       vi.advanceTimersByTime(60_000);
 
       const { mark, name, track, loading, refused } = rows();
 
+      expect(tags).toEqual([]);
+      expect(loaders).toEqual([]);
       expect(start).not.toHaveBeenCalled();
       expect(posted).toEqual([]);
       expect(track.style.display).toBe("none");
@@ -206,6 +252,7 @@ describe("NsApp's boot", () => {
     run(refusal);
     run(failure);
     run(boot);
+    scriptLoaded();
 
     const event = new Event("unhandledrejection");
 
@@ -231,6 +278,7 @@ describe("NsApp's boot", () => {
 
   it("throws nothing and starts nothing where ns.js never defined nsapp", () => {
     expect(() => run(boot)).not.toThrow();
+    expect(loaders).toEqual([]);
     expect(start).not.toHaveBeenCalled();
   });
 });

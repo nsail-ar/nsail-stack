@@ -17,20 +17,36 @@
 
 <body>
     @Body
-    <script src="@Assets["_framework/blazor.web.js"]" autostart="false"></script>
     @* The language this document was rendered in, handed to the runtime as the framework's own
        applicationCulture: the client boots already speaking it instead of spending a round trip
        re-deriving an answer the request pipeline gave before the first byte
        (intentional-ui.md, "One arrival, one loading"). Started by hand because an option bag
        has to reach Blazor.start, which is what autostart="false" leaves room for, and because a
        browser that cannot run the runtime is told so on the splash instead of being handed a
-       boot that dies (ns.js, canBoot). A browser too old to parse ns.js has no nsapp, and is
-       handed neither. *@
+       boot that dies (ns.js, canBoot). Blazor's own script is added from here and never as a tag
+       of the document: such a browser may not be able to parse it either. A download of it that
+       fails goes on to the start all the same, whose error is what the reporter posts. A browser
+       too old to parse ns.js has no nsapp and is handed neither, and it parses this script, so
+       the syntax here stays the oldest. *@
     <script>
-        if (window.nsapp && window.nsapp.canBoot())
-            Blazor.start({ webAssembly: { applicationCulture: '@System.Globalization.CultureInfo.CurrentUICulture.Name' } });
-        else if (window.nsapp)
-            window.nsapp.refuseBoot();
+        (function () {
+            if (!window.nsapp)
+                return;
+
+            if (!window.nsapp.canBoot()) {
+                window.nsapp.refuseBoot();
+                return;
+            }
+
+            var loader = document.createElement('script');
+
+            loader.src = '@Assets["_framework/blazor.web.js"]';
+            loader.setAttribute('autostart', 'false');
+            loader.onload = loader.onerror = function () {
+                Blazor.start({ webAssembly: { applicationCulture: '@System.Globalization.CultureInfo.CurrentUICulture.Name' } });
+            };
+            document.body.appendChild(loader);
+        })();
     </script>
 </body>
 

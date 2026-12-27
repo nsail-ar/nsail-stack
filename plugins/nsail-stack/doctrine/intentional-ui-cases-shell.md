@@ -174,7 +174,8 @@ text — the name, and the key where there is one (`NsButton`, `NsLink`, `NsSubm
 `NsChip`, `NsTooltip`); the four faces the VENDOR draws and nothing of ours can put an attribute
 on — a menu's icon face, a lookup's end adornment, a text field's camera, a table pager's arrows —
 are read off `aria-label` by their own four selectors. A disabled arrow takes no hit and no Tab,
-so it opens nothing. Whether the bubble opens is then one question asked of the RENDERED control: `ns.js`
+so it opens nothing. A boxed face with a label span is a trigger with no word declared, found by
+script and never by `:has()`, which an older engine throws on. Whether the bubble opens is then one question asked of the RENDERED control: `ns.js`
 compares the text against the control's `innerText`, case-folded, and stays shut where the word is
 already on screen. **That is what makes the double cartel unrepresentable**, and it costs no gate:
 a label a container query hid, one the footer's emphasis ladder hid and one that was never written

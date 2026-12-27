@@ -1513,8 +1513,10 @@
     // anyway -- a menu's icon face, a lookup's end adornment, a text field's camera and a table
     // pager's arrows (a disabled arrow takes no hit and no Tab, so it opens nothing) -- and any
     // boxed face with a label span, whose word is its own text when it declared none (a filter's
-    // submit, a submit's ChildContent with no Label): only a cut one has anything to add.
-    const WHISPER_SELECTOR = '[data-ns-whisper]:not([data-ns-whisper=""]), .mud-button-root:has(> .mud-button-label > .ns-button-label), .ns-menu > .mud-icon-button[aria-label]:not([aria-label=""]), .mud-autocomplete .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-camera-field .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-table .mud-table-pagination-actions .mud-icon-button[aria-label]:not([aria-label=""])';
+    // submit, a submit's ChildContent with no Label): only a cut one has anything to add. That
+    // last one is asked in script (whispers) and never as :has() in the list: an engine without
+    // :has() throws on the whole list, on every element the pointer enters.
+    const WHISPER_SELECTOR = '[data-ns-whisper]:not([data-ns-whisper=""]), .ns-menu > .mud-icon-button[aria-label]:not([aria-label=""]), .mud-autocomplete .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-camera-field .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-table .mud-table-pagination-actions .mud-icon-button[aria-label]:not([aria-label=""])';
 
     // THE TAP: a finger has no hover, so on touch a chip that declares data-ns-whisper-tap
     // (NsChip, and only it) opens its whisper on the tap itself, with no dwell, and the bubble's
@@ -1545,6 +1547,19 @@
 
     function buttonLabel(el) {
         return el.querySelector(":scope > .mud-button-label > .ns-button-label");
+    }
+
+    function whispers(el) {
+        return el.matches(WHISPER_SELECTOR) || (el.matches(".mud-button-root") && !!buttonLabel(el));
+    }
+
+    function whisperTrigger(target) {
+        for (let el = target; el; el = el.parentElement) {
+            if (whispers(el))
+                return el;
+        }
+
+        return null;
     }
 
     // THE DOUBLE CARTEL IS DERIVED, never gated: a bubble repeating a word the control already
@@ -1716,7 +1731,7 @@
 
         const el = target.closest(WHISPER_TAP_SELECTOR);
 
-        if (!el || !el.matches(WHISPER_SELECTOR))
+        if (!el || !whispers(el))
             return null;
 
         const text = whisperText(el);
@@ -1728,7 +1743,7 @@
         if (!target || typeof target.closest !== "function" || inWhisper(target))
             return;
 
-        const el = target.closest(WHISPER_SELECTOR);
+        const el = whisperTrigger(target);
 
         if (el === whisperTarget)
             return;
@@ -1763,7 +1778,11 @@
         if (e.pointerType !== "touch")
             armWhisper(e.target, false);
     }, true);
-    document.addEventListener("focusin", e => armWhisper(e.target, true));
+
+    // An engine that cannot say :focus-visible throws on being asked, and cannot tell a keyboard's
+    // focus from a press's: there the whisper is the pointer's alone.
+    if (CSS.supports("selector(:focus-visible)"))
+        document.addEventListener("focusin", e => armWhisper(e.target, true));
 
     // The pointer leaving the trigger, read in the capture phase for the same reason the enter
     // is: pointerleave does not bubble, and it fires on every ancestor the pointer left as well
