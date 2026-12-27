@@ -643,7 +643,8 @@ public sealed class ReleaseRehearsalTests : IDisposable
         Assert.Contains(Failing, bug.Title);
         Assert.Equal(Stages.Ready, bug.Stage);
         Assert.NotNull(board.Cards[5].ClosedAt);
-        Assert.Equal(rehearsal ? [] : ["release-shop.yml"], repo.Dispatched);
+        string[] cut = rehearsal ? [] : ["release-shop.yml"];
+        Assert.Equal(cut, repo.Dispatched);
     }
 
     // The red-suite story a rehearsal filed is built on main; a cut's on its product's newest branch.

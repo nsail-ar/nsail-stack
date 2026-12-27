@@ -143,7 +143,8 @@ public sealed partial class ReleaseJob
     {
         await w.WriteLineAsync($"#{red}'s fix merged ({fix.Sha[..8]}): no culprit looked for, cut as its fix");
         await ctx.Board.RemoveLabel(red, Labels.Halving);
-        if (!Stages.Landed.Contains(await ctx.Board.StageOf(red, ct))) await ctx.Board.SetStage(red, Stages.Merged, ct);
+        var stage = await ctx.Board.StageOf(red, ct);
+        if (!Stages.Landed.Contains(stage)) await ctx.Board.SetStage(red, Stages.Merged, ct);
         await Workspace.Fetch(dir, prune: true, "+refs/heads/*:refs/remotes/origin/*");
         await Shell.Git(ct, dir, "checkout", "-q", "--detach", "-f", $"origin/{Repo.DefaultBranch}");
         return await Shell.Git(ct, dir, "rev-parse", "HEAD");
