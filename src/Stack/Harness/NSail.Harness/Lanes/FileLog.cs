@@ -5,11 +5,15 @@ namespace NSail.Harness.Lanes;
 
 // The harness's own record, one file a day beside the jobs' logs: a service or a hidden console
 // has nobody reading its stdout, and a pass that failed or a lock it released must still be readable.
-// With `keep`, the first line of each day drops every log of the folder last written before it.
+// With a Keep, the first line of each day drops every log of the folder last written before it.
 public sealed class FileLog(string directory, TimeSpan? keep = null) : ILoggerProvider
 {
     readonly Lock _gate = new();
-    string? _day;
+    (string Day, TimeSpan Keep)? _swept;
+
+    // How long a log is kept as it stands now: read at every line, so a change of it sweeps with the next
+    // one. Null until the settings in force are known, and nothing is dropped before.
+    public Func<TimeSpan?> Keep { get; set; } = () => keep;
 
     public ILogger CreateLogger(string category)
     {
@@ -27,9 +31,9 @@ public sealed class FileLog(string directory, TimeSpan? keep = null) : ILoggerPr
             Directory.CreateDirectory(directory);
             var now = DateTimeOffset.UtcNow;
             var day = $"{now:yyyyMMdd}";
-            if (day != _day)
+            if (Keep() is { } age && _swept != (day, age))
             {
-                _day = day;
+                _swept = (day, age);
                 Sweep(now);
             }
             File.AppendAllText(Path.Combine(directory, $"harness-{day}.log"), line + Environment.NewLine);
@@ -38,7 +42,7 @@ public sealed class FileLog(string directory, TimeSpan? keep = null) : ILoggerPr
 
     internal void Sweep(DateTimeOffset now)
     {
-        if (keep is not { } age) return;
+        if (Keep() is not { } age) return;
         foreach (var file in Directory.EnumerateFiles(directory, "*.log"))
         {
             try

@@ -5,6 +5,7 @@ using System.Diagnostics;
 
 namespace NSail.Harness.GitHub;
 
+[MachineOwn("the code host it trusts, and its credentials")]
 public sealed class GitHubOptions
 {
     public const string Section = "GitHub";
