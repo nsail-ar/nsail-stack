@@ -193,6 +193,8 @@ the files it leaves.
     not taken) is none: it is sent again a few times, a short wait apart, and if it still does not go through the job ends
     on the provider, as a call GitHub did not answer does, with no voyage counted (`PushNotDelivered`). Nothing holds
     those commits: they stay on the machine's local branch until its next voyage of the story starts from the remote's.
+    The second such push in a row on a story, with no branch of it moved between them, is the story's: it ends as a
+    refused push does, rescue and all, a dead voyage (`PushNotDeliveredTwice`, `PushNotDeliveredTwiceKept`).
     The push names the remote by its address (`IRepository.CloneUrl`), never by `origin`: the clone's config, which
     resolves that name, is the seats' to write.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
@@ -539,8 +541,14 @@ the files it leaves.
     process ended by itself with no result line and a failing exit: killed or crashed) ends on the
     provider too (`AgentApiException`, outcome `provider failed — the agent's API answered <status>`,
     `did not answer` or `gave no result`): it is the one provider end said on its story (`HarnessTexts.ReviewProviderEnded`,
-    `AnalysisProviderEnded`, `VoyageProviderEnded`), with no marker, so the review does not stall, the analysis is no death
-    toward `stalled` and `ruling`, and the round is no dead voyage. What the round committed goes up first,
+    `AnalysisProviderEnded`, `VoyageProviderEnded`), with no death marker, so the review does not stall, the analysis is no death
+    toward `stalled` and `ruling`, and the round is no dead voyage. A builder's and an analyst's say it, as an undelivered
+    push is said, with what ended it (`harness:provider-ended:push`, `seat` for a process that left no result, `api`),
+    and the story's next job that ends on the provider reads the harness's newest comment there, on whichever machine
+    it runs (`JobContext.ProviderEnded`): the same failure of the API is not said again while it repeats, and a second
+    `push` or `seat` in a row, with no branch of the story moved since the first, is not the provider's but the
+    story's, a dead voyage or an analysis's death counted as any other and said with what failed both times
+    (`SeatSilentTwice`). Any other word of the harness on the story between them (a seat's, a voyage's end) starts over. What the round committed goes up first,
     through the protected-path screen, as every round's does. A seat that dies with its result written, its API answering, counts as before, and so does one the job's time-out killed. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
     (`harness.jobs{outcome=stopped}`), nothing is counted against its story, and the story goes back as a
     break's does. The host's stop and a lost lock say nothing on it; a hand's stop puts `hand` on the story before

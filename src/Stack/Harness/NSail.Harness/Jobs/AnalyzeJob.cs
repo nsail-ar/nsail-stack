@@ -287,11 +287,14 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
         // The agent's API ended the analysis, not the story: said with no death marker, so it neither
         // counts toward `stalled` and `ruling` nor stalls a story already stalled, and the loop ends the
-        // job on the provider, to be sent again after the backoff.
+        // job on the provider, to be sent again after the backoff. The second seat in a row that left no result is
+        // a death, said as one below.
+        var (silent, twice) = ("", "");
         if (refusal is null && result.ApiFailure is { } failure)
         {
-            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.AnalysisProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said))} {ctx.Texts.Signature}");
-            throw new AgentApiException(failure, result.Result);
+            var kind = failure.Exit is null ? Markers.FailedApi : Markers.SilentSeat;
+            if (await ctx.ProviderEnded(n, kind, HarnessTexts.Fill(ctx.Texts.AnalysisProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said)), failure.Said, ct)) throw new AgentApiException(failure, result.Result);
+            (silent, twice) = ($"\n{Markers.ProviderEnded(kind)}", $"{ctx.Texts.SeatSilentTwice} ");
         }
 
         // The second death in a row since a hand last lifted a hold is not sent a third time;
@@ -302,10 +305,10 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         if (stalled || deaths >= 2)
         {
             await board.AddLabels(n, Labels.Stalled, Labels.Ruling);
-            await board.Comment(n, JobContext.Signed(HarnessTexts.Fill(refusal is null ? ctx.Texts.AnalysisDiedTwice : $"{refusal} {ctx.Texts.AnalysisRefusedTwice}", ("machine", ctx.Options.Machine)), Seat) + $"\n{Markers.AnalysisDied}");
+            await board.Comment(n, JobContext.Signed(twice + HarnessTexts.Fill(refusal is null ? ctx.Texts.AnalysisDiedTwice : $"{refusal} {ctx.Texts.AnalysisRefusedTwice}", ("machine", ctx.Options.Machine)), Seat) + $"\n{Markers.AnalysisDied}{silent}");
             return new Ending("died twice — stalled and ruling", Failed: true);
         }
-        await board.Comment(n, $"{HarnessTexts.Fill(refusal is null ? ctx.Texts.AnalysisDied : $"{refusal} {ctx.Texts.AnalysisRefused}", ("machine", ctx.Options.Machine))} {ctx.Texts.Signature}\n{Markers.AnalysisDied}");
+        await board.Comment(n, $"{twice}{HarnessTexts.Fill(refusal is null ? ctx.Texts.AnalysisDied : $"{refusal} {ctx.Texts.AnalysisRefused}", ("machine", ctx.Options.Machine))} {ctx.Texts.Signature}\n{Markers.AnalysisDied}{silent}");
         return new Ending("no verdict — sent again on the next pass", Failed: true);
     }
 

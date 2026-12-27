@@ -359,6 +359,86 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.DoesNotContain(Markers.AnalysisDied, thread);
     }
 
+    // An analysis whose seat's process left no result, as the stream reads it.
+    static Analyst Silent()
+    {
+        return new Analyst(null, null, ended: new AgentResult(137, false, null, false, null, new AgentApiFailure(null, 137)));
+    }
+
+    // What the harness said of a job on the story that ended on the provider, as its thread carries it.
+    static void EndedOnTheProvider(MemoryBoard board, string kind, string why)
+    {
+        board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-20), $"The analysis ended on the provider on box: the agent's API {why}. — harness\n{Markers.ProviderEnded(kind)}", "harness"));
+    }
+
+    [Fact]
+    public async Task AnAnalysisWhoseSeatLeftNoResultIsTheProvidersOnce()
+    {
+        MemoryBoard? board = null;
+
+        var e = await Assert.ThrowsAsync<AgentApiException>(() => Run(Silent(), "a story", b => board = b));
+
+        Assert.NotNull(HarnessLoop.ProviderWait(e));
+        var said = Assert.Single(board!.Cards[1].Comments).Body;
+        Assert.Contains("The analysis ended on the provider", said);
+        Assert.DoesNotContain(Markers.AnalysisDied, said);
+        Assert.DoesNotContain("provider-ended", Markers.StripStory(said));
+    }
+
+    // The story's next analysis that ends the same way is a death, counted as any other and said with what failed
+    // both times; the one after it is the second.
+    [Fact]
+    public async Task ASecondAnalysisInARowWhoseSeatLeftNoResultIsADeath()
+    {
+        var (board, outcome) = await Run(Silent(), "a story", b => EndedOnTheProvider(b, Markers.SilentSeat, "gave no result"));
+
+        Assert.True(outcome.Failed);
+        Assert.Equal("no verdict — sent again on the next pass", outcome.Summary);
+        var said = board.Cards[1].Comments[^1].Body;
+        Assert.Contains(new HarnessTexts().SeatSilentTwice, said);
+        Assert.Contains(Markers.AnalysisDied, said);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+
+        var (_, third) = await Again(board, Silent());
+
+        Assert.Equal("died twice — stalled and ruling", third.Summary);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+    }
+
+    // Another word of the harness on the story since (a seat's words, a job's ending): the next is the first again.
+    [Fact]
+    public async Task AnotherEndingBetweenTwoAnalysesWhoseSeatLeftNoResultStartsTheCountOver()
+    {
+        MemoryBoard? board = null;
+
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(Silent(), "a story", b =>
+        {
+            board = b;
+            EndedOnTheProvider(b, Markers.SilentSeat, "gave no result");
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-10), "Claim, Done, Readers.\n\n— Timo", "harness"));
+        }));
+
+        Assert.Equal(3, board!.Cards[1].Comments.Count);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.AnalysisDied));
+    }
+
+    // The same failure of the agent's API is said once on the story while it repeats; another failure is said.
+    [Theory]
+    [InlineData(503, 1)]
+    [InlineData(529, 2)]
+    public async Task AnApiFailureThatRepeatsIsSaidOnceOnTheStoryUntilItChanges(int status, int comments)
+    {
+        MemoryBoard? board = null;
+
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(Unanswered(status), "a story", b =>
+        {
+            board = b;
+            EndedOnTheProvider(b, Markers.FailedApi, "answered 503");
+        }));
+
+        Assert.Equal(comments, board!.Cards[1].Comments.Count);
+    }
+
     [Fact]
     public async Task AStalledStorysAnalysisTheAgentsApiDidNotAnswerTakesNoRuling()
     {

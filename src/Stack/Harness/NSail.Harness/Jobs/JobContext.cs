@@ -278,6 +278,23 @@ public sealed class JobContext(
         return await repository.PushTimes(story, ct);
     }
 
+    // A job's ending on the provider, said on the story with its marker: once while the same failure repeats, so
+    // a retry that fails as the last one did is silent. False, with nothing said, for the second push that did
+    // not reach the remote or seat that left no result in a row with no branch of the story moved between them:
+    // that one is the story's own, counted as it is without the provider. The run is read from the thread, so it
+    // holds across machines.
+    public async Task<bool> ProviderEnded(int story, string kind, string text, string reason, CancellationToken ct = default)
+    {
+        var last = Markers.ProviderEndedLast(await Board.Comments(story, ct), await Repo.Login(ct));
+        if (last?.Kind == kind && !(await PushTimes(story, ct)).Any(p => p > last.Value.Said.At))
+        {
+            if (kind != Markers.FailedApi) return false;
+            if (last.Value.Said.Body.Contains(reason, StringComparison.Ordinal)) return true;
+        }
+        await Board.Comment(story, $"{text} {Texts.Signature}\n{Markers.ProviderEnded(kind)}");
+        return true;
+    }
+
     // A logger's word for a PR's repository: nothing for the default one, ` {name}` for another, so its
     // lines are told apart wherever the logs are read.
     internal string Where(IRepository repository)
