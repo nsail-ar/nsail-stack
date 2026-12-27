@@ -12,14 +12,17 @@ namespace NSail.Harness.Jobs;
 // story's own PR, newest first. The release job proves it and it lands on green with no read (ReviewJob),
 // then carries it to the release branch as any fix. A commit that moves a pin is never one (MovesPin). Each
 // culprit's story is opened again in Ready, told which test it turned red, to be built again.
-public sealed class CulpritRevert(JobContext ctx)
+public sealed class CulpritRevert(JobContext ctx, IRepository? home = null)
 {
+    // The repository the product is released from: the default one, unless its worker names another.
+    IRepository Repo => home ?? ctx.Repo;
+
     // The revert's PR onto the default branch, or why there is none (a culprit that does not revert cleanly).
     public async Task<(int? Pr, string? Refused)> Open(int story, Triage triage, string dir, CancellationToken ct)
     {
-        var workspace = ctx.Workspace;
-        var main = ctx.Repo.DefaultBranch;
-        var branch = ctx.Names.Branch(ctx.Repos.OptionsOf(ctx.Repo).BranchPrefix, story);
+        var workspace = ctx.WorkspaceOf(Repo);
+        var main = Repo.DefaultBranch;
+        var branch = ctx.Names.Branch(ctx.Repos.OptionsOf(Repo).BranchPrefix, story);
         var history = (await Shell.GitOut(ct, dir, "rev-list", "--topo-order", $"origin/{main}")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         var culprits = Newest(triage.Culprits, history);
         await Shell.Git(ct, dir, "checkout", "-q", "--ignore-other-worktrees", "-B", branch, $"origin/{main}");
@@ -31,8 +34,8 @@ public sealed class CulpritRevert(JobContext ctx)
         var tests = string.Join("\n", triage.Tests.Where(t => t.Culprit is not null).Select(t => $"- `{t.Test}` — `{t.Culprit![..8]}`"));
         var body = $"{HarnessTexts.Fill(ctx.Texts.RevertBody, ("branch", main), ("story", ctx.Names.Ref(story)), ("tests", tests))}\n\n{ctx.Texts.Signature}";
         var title = ctx.Names.PrTitle(story, HarnessTexts.Fill(ctx.Texts.RevertTitle, ("shas", string.Join(", ", culprits.Select(c => c[..8]))), ("branch", main)));
-        var open = (await ctx.Repo.OpenPrs(ct)).FirstOrDefault(p => p.Head == branch);
-        return (open?.Number ?? await ctx.Repo.CreatePr(branch, title, body, ct), null);
+        var open = (await Repo.OpenPrs(ct)).FirstOrDefault(p => p.Head == branch);
+        return (open?.Number ?? await Repo.CreatePr(branch, title, body, ct), null);
     }
 
     // The commit reverted on the checkout, or why it was not, with nothing of it left there: the files in

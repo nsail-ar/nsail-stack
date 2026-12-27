@@ -17,7 +17,7 @@ public partial class ReleaseRedTests
     static void Everyone(RedRig rig, string? triage = null)
     {
         rig.Seats.Analyst = Ready(triage);
-        rig.Seats.Builder = Builds(Fixed);
+        rig.Seats.Builder = BuildsIt(Fixed);
         rig.Seats.Reviewer = Reads("clean");
     }
 
@@ -39,7 +39,7 @@ public partial class ReleaseRedTests
         rig.Seats.Builder = async (run, nth) =>
         {
             held.Add(rig.Ctx.Taken(item));
-            await Builds(Fixed)(run, nth);
+            await BuildsIt(Fixed)(run, nth);
         };
 
         var outcome = await rig.Run(item);
@@ -193,7 +193,7 @@ public partial class ReleaseRedTests
         await rig.Write($"tests/{Theory}(width: 1440)", "green\n");
         await rig.Commit("feat(shop): the tool bar (#40)");
         rig.Seats.Analyst = Ready();
-        rig.Seats.Builder = Builds(($"tests/{Theory}(width: 390)", "green now\n"));
+        rig.Seats.Builder = BuildsIt(($"tests/{Theory}(width: 390)", "green now\n"));
         rig.Seats.Reviewer = Reads("clean");
 
         var outcome = await rig.Run(rig.Rehearsal());
@@ -223,7 +223,7 @@ public partial class ReleaseRedTests
         await rig.Start();
         await rig.Break();
         rig.Seats.Analyst = Ready(triage);
-        rig.Seats.Builder = Builds(($"tests/{Price}", null), ("tests/Acme.Shop.E2E.Tests.PriceTests.Renamed", "green\n"));
+        rig.Seats.Builder = BuildsIt(($"tests/{Price}", null), ("tests/Acme.Shop.E2E.Tests.PriceTests.Renamed", "green\n"));
         rig.Seats.Reviewer = Reads("clean");
 
         var outcome = await rig.Run(rig.Rehearsal());
@@ -266,7 +266,7 @@ public partial class ReleaseRedTests
         await rig.Start();
         var culprit = await rig.Break();
         rig.Seats.Analyst = Ready(which == "obvious" ? $"{Price} obvious the price is 2" : $"{Price} complex {culprit}");
-        rig.Seats.Builder = Builds(Fixed);
+        rig.Seats.Builder = BuildsIt(Fixed);
 
         var outcome = await rig.Run(rig.Rehearsal());
 

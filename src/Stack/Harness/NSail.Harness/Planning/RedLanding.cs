@@ -11,10 +11,13 @@ namespace NSail.Harness.Planning;
 // part its analysis filed in another repository, newer than the red's newest failure: a product's reds
 // share one story, and an older landing fixed an earlier one, or did not fix this one. Waits: the fix is
 // another repository's and the default branch's pin does not hold it yet, so nothing is done here for it.
+// The red of a product another repository releases (WorkerOptions.Repository, `home`) is fixed there, and
+// its landing is that repository's merge.
 public sealed record RedLanding(Merge? Fix, bool Waits)
 {
-    public static async Task<RedLanding> Of(RepositorySet repos, IBoard board, Markers markers, int story, IReadOnlyList<StoryComment> comments, DateTimeOffset lit, string login, CancellationToken ct = default)
+    public static async Task<RedLanding> Of(RepositorySet repos, IBoard board, Markers markers, int story, IReadOnlyList<StoryComment> comments, DateTimeOffset lit, string login, CancellationToken ct = default, IRepository? home = null)
     {
+        if (home is not null && !repos.IsDefault(home.Name)) return new(await home.MergeOf(story, ct) is { } there && there.At > lit ? there : null, false);
         if (await StoryLanding.Of(repos, board, markers, story, ct) is { } own && own.At > lit) return new(own, false);
         var parts = comments.Where(c => c.At >= lit && markers.Says(c, Markers.Elsewhere, login))
             .SelectMany(c => Markers.ElsewherePartsOf(c.Body)).Where(p => p != story).Distinct().ToList();

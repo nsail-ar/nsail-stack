@@ -330,10 +330,11 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var takes = release.Enabled && !flight.ReleaseWorkflows.Contains(wf) && !i.Has(Labels.Hand) && result.All(c => c.Workflow != wf);
             if (i.Stage == Stages.Merged)
             {
-                if (await StoryLanding.Of(repos, board, _markers, i.Number, ct) is not { } merge)
+                var home = release.Repository is { } house ? repos.Of(house) : null;
+                if ((home is null ? await StoryLanding.Of(repos, board, _markers, i.Number, ct) : await home.MergeOf(i.Number, ct)) is not { } merge)
                 {
                     if (!takes) continue;
-                    var landing = await Landing(i, null);
+                    var landing = await Landing(i, null, release);
                     if (landing.Fix is { } carried) result.Add(new ReleaseCandidate(i.Number, wf, carried.Sha));
                     continue;
                 }
@@ -360,18 +361,18 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (since is { } litAt) lit?.TryAdd(i.Number, litAt);
             if (AwaitedOf(i.Number, prs ?? [], comments, login) is { } own) awaited?.TryAdd(i.Number, Named(own));
             if (!takes || i.Has(Labels.Ruling) || i.Has(Labels.Unwalkable)) continue;
-            var fix = await Landing(i, comments);
+            var fix = await Landing(i, comments, release);
             if (fix.Waits || fix.Fix is null && i.Has(Labels.Blocked)) continue;
             result.Add(new ReleaseCandidate(i.Number, wf, fix.Fix?.Sha));
         }
         return (result, shipped);
 
-        async Task<RedLanding> Landing(Issue i, IReadOnlyList<StoryComment>? comments)
+        async Task<RedLanding> Landing(Issue i, IReadOnlyList<StoryComment>? comments, WorkerOptions release)
         {
             comments ??= await board.Comments(i.Number, ct);
             var login = await repos.Default.Login(ct);
             var since = Jobs.ReleaseJob.LitAt(comments, i.CreatedAt, c => _markers.Wrote(c, login)) ?? DateTimeOffset.MinValue;
-            return await RedLanding.Of(repos, board, _markers, i.Number, comments, since, login, ct);
+            return await RedLanding.Of(repos, board, _markers, i.Number, comments, since, login, ct, release.Repository is { } named ? repos.Of(named) : null);
         }
     }
 }

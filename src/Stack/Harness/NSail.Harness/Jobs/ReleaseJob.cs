@@ -706,6 +706,13 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         return products.Any(p => title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", p)));
     }
 
+    // The repository a suite's red story is fixed in, when its product's worker names another than the default.
+    internal static string? HomeOf(HarnessOptions options, string title)
+    {
+        return options.Workers.Values.FirstOrDefault(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is { } p
+            && title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", p)))?.Repository;
+    }
+
     // A green check's output, as the one commit of its branch: what the command wrote, in a repository
     // of its own so nothing of the checkout's history travels with it. Null once published, else why
     // not: the suite stays green, and its day is not run again for a publish that failed.

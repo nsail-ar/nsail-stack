@@ -213,6 +213,19 @@ sealed class RedRig : IDisposable
         return card;
     }
 
+    // A commit of main as the squash of the red's own PR.
+    public async Task<string> Land(string message = "app#5: the price keeps its row", int number = 70, int story = 5)
+    {
+        var sha = await Commit($"{message} (#{number})");
+        Repo.Merged.Add(new PrRef(number, message, $"story/app-{story}", DateTimeOffset.UtcNow, "acme/app", sha));
+        return sha;
+    }
+
+    public Task Push(string sha, string branch)
+    {
+        return Shell.Git(Seed, "push", "-q", "origin", $"{sha}:refs/heads/{branch}");
+    }
+
     public async Task Say(string body, TimeSpan age = default)
     {
         Board.Clock = DateTimeOffset.UtcNow - age;
@@ -274,12 +287,15 @@ sealed class RedRig : IDisposable
 
         public List<(string Workflow, string Inputs)> Dispatched { get; } = [];
 
-        // What happens on main right after a merge.
+        // What happens on main right after a merge, and before the merges are read.
         public Func<string, Task>? Merging { get; set; }
 
-        public new Task<IReadOnlyList<PrRef>> PrsOf(int story, string state, CancellationToken ct = default)
+        public Func<Task>? Asked { get; set; }
+
+        public new async Task<IReadOnlyList<PrRef>> PrsOf(int story, string state, CancellationToken ct = default)
         {
-            return Task.FromResult<IReadOnlyList<PrRef>>([.. (state == "open" ? Open : state == "merged" ? Merged : []).Where(p => p.Head.EndsWith($"-{story}", StringComparison.Ordinal))]);
+            if (state == "merged" && Asked is { } first) await first();
+            return [.. (state == "open" ? Open : state == "merged" ? Merged : []).Where(p => p.Head.EndsWith($"-{story}", StringComparison.Ordinal))];
         }
 
         public override async Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
@@ -488,7 +504,7 @@ sealed class RedRig : IDisposable
     }
 
     // A builder that writes these files, commits them and leaves the PR's words; a null text deletes one.
-    public static Func<AgentRun, int, Task> Builds(params (string File, string? Text)[] files)
+    public static Func<AgentRun, int, Task> BuildsIt(params (string File, string? Text)[] files)
     {
         return (run, _) => Build(run, files);
     }

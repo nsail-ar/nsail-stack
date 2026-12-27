@@ -60,7 +60,7 @@ sealed class Fixture
         return this;
     }
 
-    public Fixture Release(int story, string workflow = "release-shop.yml", string sha = "fixfixfixfix")
+    public Fixture Release(int story, string workflow = "release-shop.yml", string? sha = "fixfixfixfix")
     {
         _releases.Add(new ReleaseCandidate(story, workflow, sha));
         return this;

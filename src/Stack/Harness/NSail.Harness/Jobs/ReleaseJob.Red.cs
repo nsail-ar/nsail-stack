@@ -67,6 +67,8 @@ public sealed partial class ReleaseJob
         }
         _red = red;
         _mending = true;
+        // A product another repository releases is fixed there.
+        if (!ctx.Repos.IsDefault(Repo.Name) && ctx.Repos.OptionsOf(Repo).Label is { } route) await ctx.Board.AddLabels(red, route);
         // A first red is the story's body, which no comment dates: it is as old as the story.
         var filed = found is not null ? DateTimeOffset.UtcNow : (await ctx.Board.Stories(ct)).FirstOrDefault(i => i.Number == red)?.CreatedAt ?? DateTimeOffset.MinValue;
         JobOutcome? ended;
@@ -114,7 +116,7 @@ public sealed partial class ReleaseJob
             var r = await ReadRed(red, ct);
             if (r.Lit == DateTimeOffset.MinValue) r = r with { Lit = filed };
             if (!r.Open) return new JobOutcome($"#{red} is closed — nothing left of it", Idle: true);
-            var landing = await RedLanding.Of(ctx.Repos, ctx.Board, ctx.Markers, red, r.Comments, r.Lit, r.Login, ct);
+            var landing = await RedLanding.Of(ctx.Repos, ctx.Board, ctx.Markers, red, r.Comments, r.Lit, r.Login, ct, Repo);
             if (landing.Fix is { } fix)
             {
                 if (await Carry(p, product, r, fix, step, slot, w, logPath, ct) is { } carried) return carried;

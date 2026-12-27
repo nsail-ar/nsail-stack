@@ -198,7 +198,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 break;
             case "VERDICT: ready" when body.Trim().Length > 0 && comment.Trim().Length > 0:
                 var allowed = SeatOutput.AllowedLabels(Read("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), await KnownLabels(ct));
-                if (ReleaseJob.IsSuiteRed(ctx.Options, title) && Elsewhere.FirstOrDefault(r => allowed.Contains(r.Label!, StringComparer.OrdinalIgnoreCase)) is { } away)
+                if (ReleaseJob.IsSuiteRed(ctx.Options, title) && Elsewhere.FirstOrDefault(r => r.Name != ReleaseJob.HomeOf(ctx.Options, title) && allowed.Contains(r.Label!, StringComparer.OrdinalIgnoreCase)) is { } away)
                 {
                     refusal = HarnessTexts.Fill(ctx.Texts.RedRouted, ("repo", away.Name));
                     break;

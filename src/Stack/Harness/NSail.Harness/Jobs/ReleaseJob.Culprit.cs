@@ -68,7 +68,7 @@ public sealed partial class ReleaseJob
     {
         var red = r.Story;
         var dir = await Fresh(p, step, slot);
-        var revert = new CulpritRevert(ctx);
+        var revert = new CulpritRevert(ctx, Repo);
         var (pr, refused) = await revert.Open(red, triage, dir, ct);
         var shas = string.Join(", ", triage.Culprits.Select(c => $"`{c[..8]}`"));
         if (pr is not { } opened)
@@ -137,7 +137,7 @@ public sealed partial class ReleaseJob
     async Task Answered(SnapshotReader reader, Red r, bool past, CancellationToken ct)
     {
         if (!past && await reader.AwaitedNow(r.Story, ct) is { } open) throw new RedAnswered($"{open} is open");
-        if ((await RedLanding.Of(ctx.Repos, ctx.Board, ctx.Markers, r.Story, r.Comments, r.Lit, r.Login, ct)).Fix is { } fix) throw new RedAnswered($"its fix merged ({fix.Sha[..Math.Min(8, fix.Sha.Length)]})");
+        if ((await RedLanding.Of(ctx.Repos, ctx.Board, ctx.Markers, r.Story, r.Comments, r.Lit, r.Login, ct, Repo)).Fix is { } fix) throw new RedAnswered($"its fix merged ({fix.Sha[..Math.Min(8, fix.Sha.Length)]})");
     }
 
     // The same between two probes: a read the provider refuses costs no halving, since it is read again
