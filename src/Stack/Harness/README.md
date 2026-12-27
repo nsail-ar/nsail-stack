@@ -633,8 +633,10 @@ the files it leaves.
   gate stays in the plan for a machine with no suite running, and the plan's notes say why
   (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back. A pin's gate
   that runs the suites takes a browser as a cut does, so one machine runs no cut's suite beside it;
-  of the suites one pass takes, one starts — a cut's before a pin gate's, else the first pin gate —
-  and holds the gates beside it (`HarnessLoop.BesideSuite`), so two pins' gates never hold each other.
+  of the suites one pass takes, a cut's starts before a pin gate's, else the first pin gate, and the
+  one that starts holds the gates beside it (`HarnessLoop.StartEach`), so two pins' gates never hold
+  each other. One refused at its start (its lock held elsewhere, no free slot, a daily cap, a failed
+  start) holds nothing: the pass's gates start, the next pin's gate among them.
   A freed turn goes to the most urgent waiter (the planner's rank, then arrival), except that one in line
   longer than `BuildLeases.Aged` goes before every waiter that has not, oldest first, so a lane of the
   lowest rank is not starved by a line of gates. A holder's age runs from its first unanswered ask, so a
@@ -754,7 +756,9 @@ the files it leaves.
   (`CapUnfound`). A culprit that does not revert is said by its commit and the files in conflict, or by
   git's first line when it names none. The cap waits for an open PR of the red's own, in any repository a
   story is built in, until its gate says red at its head (its CI, where the harness gates nothing) or it
-  closes: the plan's note and the status page name it (`AwaitsPr` on `/status`). The revert the harness
+  closes: the plan's note and the status page name it (`AwaitsPr` on `/status`). Neither the halving
+  nor the cap is planned while a job holds the red story's lock, on any machine: the plan's note names
+  the machine, and the pass that finds the lock gone plans it. The revert the harness
   opened is no such PR while its head is the one it pushed. One that opens while the culprit is looked
   for, the halving's or the cap's, ends that job before its next probe and before it reverts anything:
   it is said on the red story (`CulpritAwaits`), `halving` comes off, and the cap has not acted. It acts once per red (`<!-- harness:capped -->` after the newest red), and only a
@@ -850,7 +854,21 @@ the files it leaves.
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,
   the same list on every harness, empty by default). A seat's words never carry a marker of their own: every ending file a
   builder writes, the bodies, comments and rulings an analyst writes (its parts' included), and the report a walker writes lose any story marker
-  (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:dead-stalled`) before they are posted, and the builder's `pr.md` any gate or review marker too.
+  (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:turn-from`, `harness:asked`, `harness:dead-stalled`) before they are posted, and the builder's `pr.md` any gate or review marker too.
+  A builder's dossier is cut at its last turn. Every comment, and the description of a PR it opens, that
+  carries a builder's words says when that turn started (`harness:turn-from:<epoch seconds>`, the harness's
+  own, so a foreign author's text that carries it or the builder's signature is no turn); a builder's
+  question also says `harness:asked`. A turn said before the mark is known by the builder's signature on a
+  line of its own, and dated by its comment; a voyage that died left no words and is no turn. From the newest
+  turn's start on, `story.md` and `prs.md` carry every comment in full, and before it too what still binds the
+  builder: a person's own words (a trusted author's that neither a seat nor the harness signed or marked, an
+  answer relayed from Ops among them), the analyst's, a builder's question, the builder's own last comment on
+  each thread, the newest QA bug report while no PR of the story merged after it, and the reviewer's findings
+  and the gate's red at the open PR's head. Every other comment is one line (its date, its author and its
+  first line with words, cut at 200 characters, fenced as its whole text would be), and a merged PR is its
+  title, number, date and files; their whole text is in `earlier.md`, beside them, which the dossier names. A
+  builder with no turn on the story reads every comment whole. The reviewer's, the walker's and the analyst's
+  dossiers carry every comment whole (`StoryDossier.WriteStory`, `WritePrs`; the builder's, `WriteTurn`).
   The dossier a seat reads lays a comment or PR note by any other login fenced and labelled untrusted; the
   logins whose words reach it as the crew's are the harness's own, `Harness:MarkerAuthors` and `Harness:TrustedAuthors`
   (the owners and the crew, empty by default). A crew post signed by a seat that reads such text (a reviewer, a walker, an analyst) is
