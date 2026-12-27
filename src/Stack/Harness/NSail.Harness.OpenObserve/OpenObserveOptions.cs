@@ -5,6 +5,7 @@ namespace NSail.Harness.OpenObserve;
 
 // Where the log store answers and as whom: its address, its organization and logs stream, and a
 // reader's sign-in — inline or from a file (a box hands its credentials over as files).
+[MachineOwn("the log store it reads, and its credentials")]
 public sealed class OpenObserveOptions
 {
     public const string Section = "OpenObserve";

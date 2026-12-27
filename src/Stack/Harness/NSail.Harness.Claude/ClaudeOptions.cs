@@ -3,6 +3,7 @@
 
 namespace NSail.Harness.Claude;
 
+[MachineOwn("how the agent runs, and on whose account")]
 public sealed class ClaudeOptions
 {
     public const string Section = "Claude";

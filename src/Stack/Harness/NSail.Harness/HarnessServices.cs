@@ -30,12 +30,15 @@ public static class HarnessServices
         // The old list would bind to nothing and start on an empty board.
         if (section.GetSection("Boards").Exists()) throw new InvalidOperationException("Harness:Boards is gone: one harness runs one board, under Harness:Board");
         services.Configure<HarnessOptions>(section);
+        // The settings Ops holds here go over the machine's before anything reads one: every part takes the
+        // options through this registration.
         services.AddSingleton(sp =>
         {
             var o = sp.GetRequiredService<IOptions<HarnessOptions>>().Value;
             o.Validate();
-            return o;
+            return new OpsSettings(o, sp.GetRequiredService<ILoggerFactory>().CreateLogger<OpsSettings>(), () => OpsSettings.TakesNow(configuration));
         });
+        services.AddSingleton(sp => sp.GetRequiredService<OpsSettings>().Options);
         services.AddTransient(sp =>
         {
             var o = sp.GetRequiredService<HarnessOptions>();
@@ -92,7 +95,7 @@ public static class HarnessServices
         services.AddSingleton<HarnessMetrics>();
         services.TryAddSingleton<Mailing.IMailSender>(sp => new Mailing.SmtpMailSender(sp.GetRequiredService<HarnessOptions>()));
         // The load a worker may ask about over the longest window it may ask for.
-        services.AddSingleton(sp => new LoadSamples(TimeSpan.FromMinutes(Math.Max(15, LoadWindows(sp.GetRequiredService<HarnessOptions>()).DefaultIfEmpty(0).Max()))));
+        services.AddSingleton(sp => new LoadSamples(sp.GetRequiredService<HarnessOptions>().LoadWindow));
         services.AddHostedService<MachineLoad>();
         services.AddSingleton<IPressure>(_ => new ProcPressure());
         services.AddSingleton<HarnessLoop>();
@@ -119,11 +122,6 @@ public static class HarnessServices
         app.UseErrorHandler();
         app.UseMiddleware<ControlGate>();
         app.MapEndpoints();
-    }
-
-    static IEnumerable<int> LoadWindows(HarnessOptions o)
-    {
-        return o.Workers.Values.Select(w => w.When).Concat(o.Conditions.Values).SelectMany(c => new[] { c.Cpu?.Minutes ?? 0, c.Memory?.Minutes ?? 0 });
     }
 
     static ILogger Log<T>(IServiceProvider sp)

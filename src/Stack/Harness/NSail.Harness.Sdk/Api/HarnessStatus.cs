@@ -14,6 +14,11 @@ public sealed record HarnessStatus
     public string? HostVersion { get; init; }
     public string? Paused { get; init; }
 
+    // Who holds the pause: PausedByOps or PausedByMachine; null when nothing does.
+    public string? PausedBy { get; init; }
+    public const string PausedByOps = "ops";
+    public const string PausedByMachine = "machine";
+
     // Until when no agent starts: the agent's account refused work (its quota wall). Builds go on.
     public DateTimeOffset? AgentsOffUntil { get; init; }
     public MachineReadings? Readings { get; init; }

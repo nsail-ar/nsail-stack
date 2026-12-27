@@ -19,7 +19,11 @@ public sealed class WatchJob(WorkItem item, JobContext ctx, WatchState state) : 
     // The most error lines one pass reads; past that the count is a floor.
     const int MaxLines = 5000;
 
-    // Minutes the window's end trails now when the worker names no IngestLag.
+    // What a worker that names none takes: minutes between passes, hours its first pass reads back, the
+    // most stories one pass opens, and minutes the window's end trails now.
+    internal const int DefaultEvery = 60;
+    internal const int DefaultLookback = 24;
+    internal const int DefaultMaxStories = 5;
     internal const int DefaultIngestLag = 5;
 
     static readonly string[] NotProdDefault = ["test", "qa", "canary"];
@@ -36,9 +40,9 @@ public sealed class WatchJob(WorkItem item, JobContext ctx, WatchState state) : 
         var log = ctx.Logs.CreateLogger($"watch:{name}");
         // The window ends short of now: a line is ingested some minutes after it is logged.
         var until = DateTimeOffset.UtcNow.AddMinutes(-(w.IngestLag ?? DefaultIngestLag));
-        var since = state.ReadUntil(name) ?? until.AddHours(-(w.Lookback ?? 24));
+        var since = state.ReadUntil(name) ?? until.AddHours(-(w.Lookback ?? DefaultLookback));
         var notProd = w.NotProd ?? [.. NotProdDefault];
-        var max = w.MaxStories ?? 5;
+        var max = w.MaxStories ?? DefaultMaxStories;
 
         // The window is (since, until]: the line the last pass ended on is not read twice. Oldest first,
         // so a full read ends at its last line and the next pass takes up from there.

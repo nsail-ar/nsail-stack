@@ -32,7 +32,9 @@ public static class HarnessHost
         builder.Services.AddWindowsService(o => o.ServiceName = "Harness");
         builder.Services.AddSystemd();
         var early = builder.Configuration.GetSection(HarnessOptions.Section).Get<HarnessOptions>() ?? new HarnessOptions();
-        builder.Logging.AddProvider(new FileLog(Path.Combine(early.WorkRoot, "logs"), TimeSpan.FromDays(early.LogDays)));
+        var fileLog = new FileLog(Path.Combine(early.WorkRoot, "logs"));
+        builder.Logging.AddProvider(fileLog);
+        builder.Services.AddSingleton(fileLog);
         builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         builder.Services.AddHarness(builder.Configuration);
         // Logs, traces and metrics to the configured collector once a credential exists
@@ -45,6 +47,9 @@ public static class HarnessHost
 
     public static WebApplication MapHarness(this WebApplication app)
     {
+        // The days a log is kept are the settings' in force, Ops' over the machine's: nothing is swept before they are known.
+        var options = app.Services.GetRequiredService<HarnessOptions>();
+        app.Services.GetRequiredService<FileLog>().Keep = () => TimeSpan.FromDays(options.LogDays);
         app.MapOpenApi();
         app.MapScalarApiReference();
         app.MapHarnessApi();

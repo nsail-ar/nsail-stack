@@ -323,7 +323,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // A red with no fix merged is a candidate too, the release job's own to act on: one wearing
     // `halving` (its culprit halved for), and one past the andon's two hours that the harness has not
     // acted on yet (ReleaseJob.Capped) and that waits for no open PR of its own (AwaitedOf, among prs);
-    // the planner holds either while a job holds its story's lock (WorkerPlanner.OnItsOwn).
+    // the planner holds either while a job holds its story's lock (WorkerPlanner.OnItsOwn). A fix that
+    // merged while its story still says otherwise is the job's to see (ReleaseJob.MergedFix).
     // Lit, when given, takes when each open red's newest red was reported (ReleaseJob.LitAt): the andon's
     // two hours run from it. Awaited takes the PR each of those reds waits for.
     internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct, DateTimeOffset? at = null, Dictionary<int, DateTimeOffset>? lit = null,

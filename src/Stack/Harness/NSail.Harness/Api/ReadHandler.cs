@@ -23,6 +23,9 @@ public sealed class ReadHandler(IHttpContextAccessor http, IHandler<GetStatus, H
     // Lines of a job log a page holds.
     internal const int PageLines = 200;
 
+    // Characters of a line a page holds: an agent's event stream writes a whole tool answer in one line.
+    internal const int LineLength = 1000;
+
     ReadDoor Door => http.HttpContext?.Items[typeof(ReadDoor)] as ReadDoor
         ?? throw (BusinessException)BusinessProblem.InvalidState("no read door: the route is the read door's alone");
 
@@ -50,9 +53,17 @@ public sealed class ReadHandler(IHttpContextAccessor http, IHandler<GetStatus, H
             Work = job.Work,
             Page = message.Page,
             Pages = pages,
-            Lines = end <= 0 ? [] : lines[Math.Max(0, end - PageLines)..end],
+            Lines = end <= 0 ? [] : [.. lines[Math.Max(0, end - PageLines)..end].Select(Cut)],
             Jobs = job.Story is { } story ? [.. all.Where(j => j.Story == story).Reverse()] : [job],
         };
+    }
+
+    // Never between the two halves of a surrogate pair, which would reach the reader as a broken character.
+    static string Cut(string line)
+    {
+        if (line.Length <= LineLength) return line;
+        var kept = char.IsHighSurrogate(line[LineLength - 1]) ? LineLength - 1 : LineLength;
+        return $"{line[..kept]}… [{line.Length - kept} characters cut]";
     }
 
     // A running job's log is open for writing: read beside its writer.

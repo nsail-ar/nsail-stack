@@ -15,8 +15,12 @@ namespace NSail.Harness.Builds;
 // graph, read from the solution and the project files — never the disk alone, since a project on
 // disk the solution does not list cannot be built through a solution filter. Anything that cannot be
 // proven narrower builds the whole solution, never less.
-public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) : IBuilder
+public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildNodes) : IBuilder
 {
+    public DotNetBuilder(BuildOptions options, int buildNodes) : this(options, () => buildNodes)
+    {
+    }
+
     const string DotnetCli = "dotnet";
     const string NpmCli = "npm";
     // One test longer than this is hung or starved: the slowest whole unit-test project on a loaded
@@ -938,7 +942,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, int buildNodes) 
         return ["publish", project, "--configuration", options.Configuration, "--output", output, "--no-restore", $"-p:Version={version}", $"-p:InformationalVersion={version}", Nodes];
     }
 
-    string Nodes => $"-maxcpucount:{buildNodes.ToString(CultureInfo.InvariantCulture)}";
+    string Nodes => $"-maxcpucount:{buildNodes().ToString(CultureInfo.InvariantCulture)}";
 
     // A solution filter over these projects, beside the solution: MSBuild resolves each one's own
     // references, and `dotnet test` takes exactly one project or solution.

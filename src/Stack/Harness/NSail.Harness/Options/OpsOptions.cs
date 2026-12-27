@@ -15,6 +15,10 @@ public sealed class OpsOptions
     // Never less than OpsReporter.MinBytes.
     public int MaxBytes { get; set; } = 60 * 1024;
 
+    // Whether the settings, pauses and resumes Ops sends are taken (OpsSettings). Read again from the
+    // machine's files at every report, so turning it off there needs no restart.
+    public bool TakeSettings { get; set; } = true;
+
     // Ops signers whose answers the seats read as the crew's: key id to the base64 SubjectPublicKeyInfo
     // of its ECDSA P-256 key. An answer not signed by one of them reaches the seats as untrusted text.
     public Dictionary<string, string> Signers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
