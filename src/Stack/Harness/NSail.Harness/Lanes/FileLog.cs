@@ -11,6 +11,9 @@ public sealed class FileLog(string directory, TimeSpan? keep = null) : ILoggerPr
     readonly Lock _gate = new();
     string? _day;
 
+    // Ops' LogDays reaches the next day's sweep.
+    public TimeSpan? Keep { get; set; } = keep;
+
     public ILogger CreateLogger(string category)
     {
         return new Writer(this, category[(category.LastIndexOf('.') + 1)..]);
@@ -38,7 +41,7 @@ public sealed class FileLog(string directory, TimeSpan? keep = null) : ILoggerPr
 
     internal void Sweep(DateTimeOffset now)
     {
-        if (keep is not { } age) return;
+        if (Keep is not { } age) return;
         foreach (var file in Directory.EnumerateFiles(directory, "*.log"))
         {
             try

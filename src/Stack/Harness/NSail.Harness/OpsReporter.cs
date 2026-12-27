@@ -19,7 +19,10 @@ namespace NSail.Harness;
 // or refusing costs one warning and the next report goes on time: nothing here may touch a pass.
 // The report also carries the stories waiting on a ruling; the reply hands back answers, each posted
 // only if its story still waits on the question it answers, and its outcome rides the next report.
-public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions options, IHttpClientFactory clients, OpsLedger ledger, IBoard board, ILogger<OpsReporter> log) : BackgroundService
+// The report names the settings Ops may change (OpsSettings); the reply's settings and its latest
+// pause or resume are taken after its answers, and wake the loop to plan with them.
+public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions options, IHttpClientFactory clients, OpsLedger ledger, IBoard board, ILogger<OpsReporter> log,
+    OpsSettings? settings = null, HarnessLoop? loop = null) : BackgroundService
 {
     const string Route = "api/ops/node/harness";
     // A failure's outcome can carry a whole command's output; cut on the wire, every job fits a report.
@@ -182,6 +185,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
     async Task Report(HarnessReport report, CancellationToken stop)
     {
         var ops = options.Ops;
+        settings?.Refresh();
         var owed = ledger.Owed();
         IReadOnlyList<AnswerOutcome> outcomes;
         lock (_gate)
@@ -192,7 +196,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         var answered = Fit(outcomes, limit / 4);
         var rulings = await Rulings(report, stop);
         var asked = rulings is null ? null : Fit(Rotate(rulings), limit / 4);
-        report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = Wire(report.Status), Stats = report.Stats, Rulings = asked, Answered = answered };
+        report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = Wire(report.Status), Stats = report.Stats, Rulings = asked, Answered = answered, Settings = settings?.View() };
         if (asked is not null)
         {
             lock (_gate)
@@ -209,11 +213,29 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         answer.EnsureSuccessStatusCode();
         ledger.Accepted(sent);
         // Handled before the settled outcomes go: an answer re-handed beside its own outcome is skipped.
-        await Handle(await ReplyOf(answer, stop), report.Status.Repository, stop);
+        var reply = await ReplyOf(answer, stop);
+        await Handle(reply, report.Status.Repository, stop);
         lock (_gate)
         {
             _outcomes.RemoveAll(answered.Contains);
         }
+        Steer(reply);
+    }
+
+    // What the reply says of the settings and the pause; none of it may cost the answers their outcomes.
+    void Steer(HarnessReply? reply)
+    {
+        if (reply is null) return;
+        try
+        {
+            settings?.Take(reply.Settings);
+            if (reply.Act is { } act) loop?.Act(act);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or JsonException or IOException)
+        {
+            log.LogWarning("the settings in the reply of {Url} could not be taken: {Why}", options.Ops.Url, e.Message);
+        }
+        if (reply.Settings is not null || reply.Act is not null) loop?.Wake();
     }
 
     // Of the last pass Ops reads the board, what it would take and the plan's andon. The rest of the
@@ -284,7 +306,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
 
     static byte[] With(HarnessReport report, IReadOnlyList<EndedJob> jobs)
     {
-        return JsonSerializer.SerializeToUtf8Bytes(new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Jobs = jobs, Rulings = report.Rulings, Answered = report.Answered }, Json);
+        return JsonSerializer.SerializeToUtf8Bytes(new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Jobs = jobs, Rulings = report.Rulings, Answered = report.Answered, Settings = report.Settings }, Json);
     }
 
     static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;

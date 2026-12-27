@@ -45,7 +45,19 @@ public sealed class Workspace
     string Bare => Path.Combine(_root, "repo.git");
 
     // How many slots there are: numbered from 1.
-    public int Count { get; }
+    public int Count { get; private set; }
+
+    // More lanes may run at once (Ops raised Agents or Builds): the new slots are free. Fewer keeps
+    // every slot, since a lane may run in any of them.
+    public void Grow(int slots)
+    {
+        lock (_free)
+        {
+            if (slots <= Count) return;
+            _free.AddRange(Enumerable.Range(Count + 1, slots - Count));
+            Count = slots;
+        }
+    }
 
     // The remote default branch every slot starts from.
     public string Tip => $"origin/{_branch}";

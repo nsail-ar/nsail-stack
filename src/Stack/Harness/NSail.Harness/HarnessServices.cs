@@ -30,10 +30,22 @@ public static class HarnessServices
         // The old list would bind to nothing and start on an empty board.
         if (section.GetSection("Boards").Exists()) throw new InvalidOperationException("Harness:Boards is gone: one harness runs one board, under Harness:Board");
         services.Configure<HarnessOptions>(section);
+        // Ops' settings are laid over the machine's files before anything reads the options.
         services.AddSingleton(sp =>
         {
             var o = sp.GetRequiredService<IOptions<HarnessOptions>>().Value;
+            return new OpsSettings(o, o.WorkRoot, () => configuration.GetValue($"{HarnessOptions.Section}:Ops:TakeSettings", true), Log<OpsSettings>(sp));
+        });
+        services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<OpsSettings>();
+            var o = sp.GetRequiredService<IOptions<HarnessOptions>>().Value;
             o.Validate();
+            if (sp.GetService<FileLog>() is { } file)
+            {
+                file.Keep = TimeSpan.FromDays(o.LogDays);
+                settings.Changed += _ => file.Keep = TimeSpan.FromDays(o.LogDays);
+            }
             return o;
         });
         services.AddTransient(sp =>
@@ -92,7 +104,13 @@ public static class HarnessServices
         services.AddSingleton<HarnessMetrics>();
         services.TryAddSingleton<Mailing.IMailSender>(sp => new Mailing.SmtpMailSender(sp.GetRequiredService<HarnessOptions>()));
         // The load a worker may ask about over the longest window it may ask for.
-        services.AddSingleton(sp => new LoadSamples(TimeSpan.FromMinutes(Math.Max(15, LoadWindows(sp.GetRequiredService<HarnessOptions>()).DefaultIfEmpty(0).Max()))));
+        services.AddSingleton(sp =>
+        {
+            var o = sp.GetRequiredService<HarnessOptions>();
+            var samples = new LoadSamples(LoadWindow(o));
+            sp.GetRequiredService<OpsSettings>().Changed += _ => samples.Keep = LoadWindow(o);
+            return samples;
+        });
         services.AddHostedService<MachineLoad>();
         services.AddSingleton<IPressure>(_ => new ProcPressure());
         services.AddSingleton<HarnessLoop>();
@@ -121,9 +139,10 @@ public static class HarnessServices
         app.MapEndpoints();
     }
 
-    static IEnumerable<int> LoadWindows(HarnessOptions o)
+    static TimeSpan LoadWindow(HarnessOptions o)
     {
-        return o.Workers.Values.Select(w => w.When).Concat(o.Conditions.Values).SelectMany(c => new[] { c.Cpu?.Minutes ?? 0, c.Memory?.Minutes ?? 0 });
+        var windows = o.Workers.Values.Select(w => w.When).Concat(o.Conditions.Values).SelectMany(c => new[] { c.Cpu?.Minutes ?? 0, c.Memory?.Minutes ?? 0 });
+        return TimeSpan.FromMinutes(Math.Max(15, windows.DefaultIfEmpty(0).Max()));
     }
 
     static ILogger Log<T>(IServiceProvider sp)

@@ -14,6 +14,9 @@ public sealed record HarnessStatus
     public string? HostVersion { get; init; }
     public string? Paused { get; init; }
 
+    // Who made the pause in force: `machine` (a hand there, a restart, a failed shared step) or `ops`.
+    public string? PausedBy { get; init; }
+
     // Until when no agent starts: the agent's account refused work (its quota wall). Builds go on.
     public DateTimeOffset? AgentsOffUntil { get; init; }
     public MachineReadings? Readings { get; init; }

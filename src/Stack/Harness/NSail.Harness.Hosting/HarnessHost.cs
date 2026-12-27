@@ -27,12 +27,15 @@ public static class HarnessHost
         {
             builder.Configuration.Sources.Insert(0, new JsonConfigurationSource { Path = "appsettings.json", Optional = true, FileProvider = new PhysicalFileProvider(home) });
         }
-        builder.Configuration.Sources.Add(new JsonConfigurationSource { Path = "appsettings.Local.json", Optional = true, FileProvider = new PhysicalFileProvider(home) });
+        // Watched: Harness:Ops:TakeSettings turned off there takes effect with no restart (OpsSettings).
+        builder.Configuration.Sources.Add(new JsonConfigurationSource { Path = "appsettings.Local.json", Optional = true, ReloadOnChange = true, FileProvider = new PhysicalFileProvider(home) });
 
         builder.Services.AddWindowsService(o => o.ServiceName = "Harness");
         builder.Services.AddSystemd();
         var early = builder.Configuration.GetSection(HarnessOptions.Section).Get<HarnessOptions>() ?? new HarnessOptions();
-        builder.Logging.AddProvider(new FileLog(Path.Combine(early.WorkRoot, "logs"), TimeSpan.FromDays(early.LogDays)));
+        var file = new FileLog(Path.Combine(early.WorkRoot, "logs"), TimeSpan.FromDays(early.LogDays));
+        builder.Logging.AddProvider(file);
+        builder.Services.AddSingleton(file);
         builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         builder.Services.AddHarness(builder.Configuration);
         // Logs, traces and metrics to the configured collector once a credential exists

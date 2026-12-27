@@ -34,7 +34,8 @@ public sealed class HarnessLoop(
     HarnessMetrics metrics,
     Watching.WatchState watches,
     HarnessState state,
-    ILogger<HarnessLoop> log) : BackgroundService, IHarnessVerbs
+    ILogger<HarnessLoop> log,
+    OpsSettings? settings = null) : BackgroundService, IHarnessVerbs
 {
     // A job that found nothing to do (a story closed, held, already landed) is not sent again
     // for a while: the next pass would plan it again, and the loop would read the board every
@@ -101,6 +102,8 @@ public sealed class HarnessLoop(
     readonly ConcurrentDictionary<string, HandStop> _handStopped = new();
     Pass? _last;
     string? _paused = state.Paused;
+    // Whether the pause in force is one Ops made; under _gate.
+    bool _pausedByOps = state.PausedByOps;
     DateTimeOffset? _quotaUntil = state.QuotaUntil;
     // Until when a limited pass or a job's limited ending holds every pass; under _gate, as a job ends on its own task.
     DateTimeOffset? _limitedUntil;
@@ -122,7 +125,15 @@ public sealed class HarnessLoop(
     // The pause a failed shared step set: no hand's, so a pass that finds the step passing lifts it. Not kept across a restart.
     bool _sharedPause;
     Func<Task>? _sharedProbe;
-    readonly IReadOnlyList<Worker> _workers = Worker.Compile(options.Value);
+    // Compiled again when Ops changes a setting (Refit); a running job's ending finds its worker in
+    // _known, which keeps every worker compiled since the start, a disabled one too.
+    volatile IReadOnlyList<Worker> _workers = Worker.Compile(options.Value);
+    readonly ConcurrentDictionary<string, Worker> _known = new(Worker.Compile(options.Value).ToDictionary(w => w.Name));
+    int _fitted;
+    bool _takeNewFitted = options.Value.TakeNew;
+    // The workers whose Setup ran since the start, and the ones Ops turned on whose Setup runs now.
+    readonly ConcurrentDictionary<string, byte> _setUp = new();
+    readonly ConcurrentDictionary<string, byte> _settingUp = new();
 
     // Each slot's browser check: a slot whose Chromium does not launch gets no build round (Place).
     public BrowserCheck Browsers { get; } = new(slot => [.. jobs.SlotDirs(slot)], ct => jobs.BuilderEnv(ct), () => jobs.Agent.RunsAs, log);
@@ -216,15 +227,50 @@ public sealed class HarnessLoop(
 
     public void Pause(string why)
     {
+        Pause(why, false);
+    }
+
+    void Pause(string why, bool byOps)
+    {
         lock (_gate)
         {
             _paused = why;
             _pausedSince ??= DateTimeOffset.UtcNow;
             _restartPause = false;
             _sharedPause = false;
+            _pausedByOps = byOps;
             Persist();
         }
-        log.LogWarning("paused ({Kind}): {Why}", PauseKind.Hand, why);
+        log.LogWarning("paused ({Kind}{By}): {Why}", PauseKind.Hand, byOps ? ", from Ops" : "", why);
+    }
+
+    // Who made the pause in force: Ops, or anything at the machine (a hand, a restart, a shared step).
+    public string? PausedBy
+    {
+        get { lock (_gate) return _paused is null ? null : _pausedByOps ? "ops" : "machine"; }
+    }
+
+    // A pause or resume made in Ops, applied once: the first time its Id is seen, the same act a hand
+    // makes here. A hand's act after it holds until Ops sends a new one; a restart applies none again.
+    public void Act(OpsAct act)
+    {
+        lock (_gate)
+        {
+            if (state.OpsAct == act.Id) return;
+            state.Acted(act.Id);
+        }
+        if (string.Equals(act.Kind, OpsAct.Pause, StringComparison.OrdinalIgnoreCase))
+        {
+            Pause(string.IsNullOrWhiteSpace(act.Why) ? $"paused in Ops{(act.By is { } by ? $" by {by}" : "")}" : act.Why!, true);
+        }
+        else if (string.Equals(act.Kind, OpsAct.Resume, StringComparison.OrdinalIgnoreCase))
+        {
+            Resume(true);
+        }
+        else
+        {
+            log.LogWarning("an act of Ops is neither a pause nor a resume: {Kind}", act.Kind);
+        }
     }
 
     // A step every job shares failed: the harness stops starting work and names the step, and the
@@ -238,6 +284,7 @@ public sealed class HarnessLoop(
                 _paused = e.Message;
                 _pausedSince ??= DateTimeOffset.UtcNow;
                 _sharedPause = true;
+                _pausedByOps = false;
                 _sharedProbe = e.Probe;
                 Persist();
             }
@@ -378,15 +425,21 @@ public sealed class HarnessLoop(
     // Take-new is kept only when a hand moved it off the configuration's.
     void Persist()
     {
-        state.Set(_restartPause || _sharedPause ? null : _paused, _restartPause || _sharedPause ? null : _pausedSince, _quotaUntil, _takeNew == options.Value.TakeNew ? null : _takeNew);
+        state.Set(_restartPause || _sharedPause ? null : _paused, _restartPause || _sharedPause ? null : _pausedSince, _quotaUntil, _takeNew == options.Value.TakeNew ? null : _takeNew, _pausedByOps);
     }
 
     // A hand's pause, the shared step's and the quota wall lift; a pending restart stays and keeps draining.
     public void Resume()
     {
+        Resume(false);
+    }
+
+    void Resume(bool byOps)
+    {
         PauseKind? lifted;
         lock (_gate)
         {
+            _pausedByOps = false;
             lifted = _paused is null || _restartPause ? null : _sharedPause ? PauseKind.SharedStep : PauseKind.Hand;
             if (!_restarting)
             {
@@ -403,7 +456,7 @@ public sealed class HarnessLoop(
             _sharedProbe = null;
             Persist();
         }
-        if (lifted is { } kind) log.LogInformation("resumed by a hand: the {Kind} pause lifted", kind);
+        if (lifted is { } kind) log.LogInformation("resumed by {Who}: the {Kind} pause lifted", byOps ? "Ops" : "a hand", kind);
         Wake();
     }
 
@@ -1333,6 +1386,7 @@ public sealed class HarnessLoop(
         try
         {
             await LiftSharedPause();
+            Refit(stop);
             if (leases.Sweep(TurnAge(_workers)) is var dead and > 0) log.LogWarning("{Dead} build turn(s) older than the longest step went back to the line", dead);
             if (OperatingSystem.IsLinux() && leases.SweepDead(pid => Directory.Exists($"/proc/{pid}")) is var gone and > 0)
             {
@@ -1685,13 +1739,63 @@ public sealed class HarnessLoop(
     }
 
     // Whether a worker may start this pass: every condition of its When, and of each named one it uses.
+    // What Ops changed since the last pass (OpsSettings) reaches this one: the workers compiled again, a
+    // slot for every lane that may now run, Ops' take-new over a hand's earlier flip, and a worker Ops
+    // turned on runs its Setup before its first job, apart, as a failure holds only it.
+    internal void Refit(CancellationToken stop = default)
+    {
+        if (settings is null || settings.Version == _fitted) return;
+        _fitted = settings.Version;
+        var o = options.Value;
+        IReadOnlyList<Worker> now;
+        try
+        {
+            now = Worker.Compile(o);
+        }
+        catch (InvalidOperationException e)
+        {
+            log.LogError("the workers Ops' settings leave do not compile, the ones before stand: {Why}", e.Message);
+            return;
+        }
+        foreach (var w in now) _known[w.Name] = w;
+        foreach (var w in jobs.Workspaces) w.Grow(o.MostLanes);
+        if (_takeNewFitted != o.TakeNew)
+        {
+            _takeNewFitted = o.TakeNew;
+            _takeNew = o.TakeNew;
+            lock (_gate) Persist();
+        }
+        var fresh = now.Where(w => !_setUp.ContainsKey(w.Name)).ToList();
+        _workers = now;
+        if (fresh.Count == 0) return;
+        log.LogInformation("workers: {Workers}", string.Join(", ", now.Select(w => w.Name)));
+        foreach (var w in fresh.Where(w => w.Options.Setup is not null)) _settingUp[w.Name] = 0;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await SetUp(stop, fresh);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            finally
+            {
+                foreach (var w in fresh) _settingUp.TryRemove(w.Name, out _);
+                Wake();
+            }
+        }, CancellationToken.None);
+    }
+
     // Each worker's Setup, a command once however many workers name it. A failure is the worker's
     // alone: until the next start it is planned as a worker whose When does not hold. One the stop
     // ends is cancelled, never failed.
-    internal async Task<IReadOnlyCollection<string>> SetUp(CancellationToken ct = default)
+    internal async Task<IReadOnlyCollection<string>> SetUp(CancellationToken ct = default, IReadOnlyList<Worker>? only = null)
     {
         var o = options.Value;
-        foreach (var same in _workers.Where(w => w.Options.Setup is not null).GroupBy(w => w.Options.Setup!.ToString()))
+        var these = only ?? _workers;
+        foreach (var w in these) _setUp[w.Name] = 0;
+        foreach (var same in these.Where(w => w.Options.Setup is not null).GroupBy(w => w.Options.Setup!.ToString()))
         {
             var command = same.First().Options.Setup!;
             string? failure;
@@ -1724,7 +1828,7 @@ public sealed class HarnessLoop(
 
     bool WhenHolds(Worker w, HarnessOptions o, IReadOnlyCollection<string> down)
     {
-        if (_unready.ContainsKey(w.Name)) return false;
+        if (_unready.ContainsKey(w.Name) || _settingUp.ContainsKey(w.Name)) return false;
         var now = DateTimeOffset.UtcNow;
         var readings = new Readings(now, over => load.Cpu(now, over), over => load.Memory(now, over), jobs.Agent.Usage);
         return w.Options.When.Use.Select(u => o.Conditions[u]).Append(w.Options.When).All(c => Conditions.Hold(c, readings, down));
@@ -1936,7 +2040,7 @@ public sealed class HarnessLoop(
             // What the job's ending does on the board: its worker's actions, or its type's when the
             // steps planned it. Under the story's lock still: nobody moves it between the two.
             // A comment signs as the worker's seat, when it has one.
-            var worker = _workers.FirstOrDefault(w => w.Name == running.Item.Worker);
+            var worker = running.Item.Worker is { } named ? _known.GetValueOrDefault(named) : null;
             var on = worker?.On ?? WorkerTypes.Of(running.Item.Kind)?.Defaults;
             var signature = worker?.Options.Seat is { } seat && options.Value.Seats.TryGetValue(seat, out var s0) && s0.Signature.Length > 0 ? s0.Signature : options.Value.Texts.Signature;
             if (story is { } s && on is not null)

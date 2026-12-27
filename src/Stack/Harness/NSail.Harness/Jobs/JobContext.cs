@@ -30,6 +30,8 @@ public sealed class JobContext(
 
     // The default repository's slots: where every seat starts, the gate builds and a release cuts.
     public Workspace Workspace => workspaces[Repo.Name];
+
+    public IEnumerable<Workspace> Workspaces => workspaces.Values;
     public IAgent Agent { get; } = OneAccount(agent, options);
     public HarnessOptions Options { get; } = options;
     public HarnessTexts Texts => Options.Texts;

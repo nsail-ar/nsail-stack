@@ -11,12 +11,15 @@ public sealed class LoadSamples(TimeSpan keep)
     readonly Lock _gate = new();
     readonly Queue<(DateTimeOffset At, double Cpu, double Memory)> _samples = new();
 
+    // A longer window Ops asks for keeps samples longer from then on.
+    public TimeSpan Keep { get; set; } = keep;
+
     public void Add(DateTimeOffset at, double cpu, double memory)
     {
         lock (_gate)
         {
             _samples.Enqueue((at, cpu, memory));
-            while (_samples.Count > 0 && at - _samples.Peek().At > keep) _samples.Dequeue();
+            while (_samples.Count > 0 && at - _samples.Peek().At > Keep) _samples.Dequeue();
         }
     }
 
