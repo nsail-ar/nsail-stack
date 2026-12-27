@@ -125,6 +125,23 @@ public class PushTests : IDisposable
         Assert.Equal(start, await Shell.Git(elsewhere, "rev-parse", $"refs/heads/{Branch}"));
     }
 
+    // A refusal is read from git's own words (`[rejected]`, `stale info`), which a machine's locale translates: the
+    // push's git runs under C whatever the harness's own is. The remote's hook is that git's child, and says what it got.
+    [FactOn("unix"), System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task ThePushsGitSpeaksItsOwnWordsWhateverTheMachinesLanguage()
+    {
+        var (dir, _, start) = await Sailing();
+        var added = await Commit(dir, "B");
+        var said = Path.Combine(_root, "locale");
+        Directory.CreateDirectory(Path.Combine(Remote, "hooks"));
+        Executable.Write(Path.Combine(Remote, "hooks", "pre-receive"), $"#!/bin/sh\necho \"${{LC_ALL-unset}}\" > '{said}'\n");
+
+        await _repo.Push(dir, Branch, start);
+
+        Assert.Equal(added, await RemoteHead(Branch));
+        Assert.Equal("C", File.ReadAllText(said).Trim());
+    }
+
     [Fact]
     public async Task CommitsOnTopOfTheRemoteHeadGoUp()
     {

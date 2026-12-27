@@ -188,7 +188,8 @@ the files it leaves.
     story's branch it found absent now on the remote, or the branch moved while the story's lock is no longer its
     machine's — is said as one, naming that PR, or the story's PR the other build pushed to, or the branch
     (`ParallelBuild`, `ParallelBuildKept`); a branch that moved under a lock still its machine's is a hand's, and keeps
-    `PushRefused`. A refusal is the remote's own word on the ref (a lease that did not hold, a protected branch, a hook).
+    `PushRefused`. A refusal is the remote's own word on the ref (a lease that did not hold, a protected branch, a hook),
+    read from the output of a git run under the C locale, so it reads as one whatever the machine's language.
     A push that did not reach the remote (a name that did not resolve, a lost connection, a time-out, a 5xx, a credential
     not taken) is none: it is sent again a few times, a short wait apart, and if it still does not go through the job ends
     on the provider, as a call GitHub did not answer does, with no voyage counted (`PushNotDelivered`). Nothing holds
