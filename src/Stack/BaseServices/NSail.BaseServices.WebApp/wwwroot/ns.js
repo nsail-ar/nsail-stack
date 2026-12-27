@@ -2337,9 +2337,8 @@
     // candidates, and a table with no Whole cell, one drawn stacked as cards, or with a row open
     // for editing (which frees every column) is left exactly as drawn.
     var shedRungs = ["sm", "md", "lg", "xl"];
-    var shedWatched = new WeakMap();
+    var shedWatched = new WeakSet();
     var shedQueued = new Set();
-    var shedHeld = new Set();
     var shedFrame = false;
 
     function shedRung(cell) {
@@ -2375,7 +2374,7 @@
         shedColumns(root);
     }
 
-    // Sheds on from the columns the table already shows, restoring none; answers whether it shed any.
+    // Sheds on from the columns the table shows, restoring none; answers whether it shed any.
     function shedColumns(root) {
         var scroller = root.querySelector(".mud-table-container");
         var table = root.querySelector("table");
@@ -2417,60 +2416,22 @@
         return next > 0;
     }
 
-    function gaugeWidth(watch) {
-        return watch.gauge ? watch.gauge.getBoundingClientRect().width : 0;
-    }
-
-    // The scroller keeps the height it was laid out with, whatever its rows do, until release().
-    // Without a scrollbar of its own it is given none, which would narrow the row being fitted.
-    // border-box first: the height read back is then the one that, set, moves nothing.
-    function hold(root, watch) {
-        var scroller = root.querySelector(".mud-table-container");
-        if (watch.release || !scroller)
-            return;
-        var style = scroller.style;
-        var names = ["box-sizing", "height", "flex", "overflow-y"];
-        var before = names.map(function (name) { return style.getPropertyValue(name); });
-        var scrolls = scroller.scrollHeight > scroller.clientHeight;
-        style.boxSizing = "border-box";
-        style.height = getComputedStyle(scroller).height;
-        style.flex = "none";
-        if (!scrolls)
-            style.overflowY = "hidden";
-        watch.release = function () {
-            watch.release = null;
-            names.forEach(function (name) { style.removeProperty(name); });
-            names.forEach(function (name, index) {
-                if (before[index])
-                    style.setProperty(name, before[index]);
-            });
-        };
-    }
-
     // Runs before the frame's observers are read, so a box moved here leaves none undelivered. A
-    // release or a fit can draw or drop a scrollbar and so move every table under it: such a width
-    // is this frame's own, and a table that stood fitted takes it as fitted, shedding on if it no
-    // longer holds its row and restoring nothing. A width that changed before the frame is left for
-    // the gauge to report.
+    // table let go, or fitted for its rows, can draw or drop a scrollbar and move every table under
+    // it. That width is this frame's own, so a table that stood fitted takes it as fitted: it sheds
+    // on if its row no longer fits and restores nothing. A width that changed before the frame is
+    // left for the gauge to report.
     function fitTables() {
         shedFrame = false;
         var queued = Array.from(shedQueued).filter(function (root) { return root.isConnected; });
-        var held = Array.from(shedHeld);
         shedQueued.clear();
-        shedHeld.clear();
         var settled = Array.from(document.querySelectorAll(".ns-table")).filter(function (root) {
-            var watch = shedWatched.get(root);
-            return watch && (queued.indexOf(root) >= 0 || gaugeWidth(watch) === watch.fitted);
+            return shedGauges.has(root) && (queued.indexOf(root) >= 0 || gaugeWidth(root) === shedFitted.get(root));
         });
-        held.forEach(function (root) {
-            var watch = shedWatched.get(root);
-            if (watch.release)
-                watch.release();
-        });
+        var held = releaseHeld();
         queued.forEach(function (root) {
-            var watch = shedWatched.get(root);
             fitColumns(root);
-            watch.fitted = gaugeWidth(watch);
+            shedFitted.set(root, gaugeWidth(root));
         });
         // A shed can narrow a table already read, so the round repeats until none sheds; every
         // round but the last hides a column, which bounds it.
@@ -2478,23 +2439,13 @@
         while (shedding) {
             shedding = false;
             settled.forEach(function (root) {
-                var watch = shedWatched.get(root);
-                var width = gaugeWidth(watch);
-                var moved = width !== watch.fitted || held.indexOf(root) >= 0;
-                watch.fitted = width;
+                var width = gaugeWidth(root);
+                var moved = width !== shedFitted.get(root) || held.indexOf(root) >= 0;
+                shedFitted.set(root, width);
                 if (moved && shedColumns(root))
                     shedding = true;
             });
         }
-        held.forEach(function (root) {
-            var watch = shedWatched.get(root);
-            watch.observer.observe(watch.gauge);
-        });
-    }
-
-    function queueFit(root) {
-        shedQueued.add(root);
-        queueFrame();
     }
 
     function queueFrame() {
@@ -2502,6 +2453,11 @@
             return;
         shedFrame = true;
         requestAnimationFrame(fitTables);
+    }
+
+    function queueFit(root) {
+        shedQueued.add(root);
+        queueFrame();
     }
 
     // What a press writes inside a cell, none of it able to move a column: the vendor's ripple
@@ -2528,47 +2484,97 @@
     // the page loaded.
     //
     // The width is read off a gauge, a box of no height beside the scroller, and fitted inside the
-    // ResizeObserver's callback so it lands in the frame that paints that width. Any observed box
-    // the callback resizes that is no deeper in the page than the gauge (a tab bar, another
-    // table's gauge, the gauge itself) is answered with the browser's ResizeObserver loop error,
-    // and a shed reaches them all through the table's height, which draws or drops an ancestor's
-    // scrollbar. So the callback fits the columns with the scroller's height held, and the height
-    // follows in the next frame's animation callback (fitTables), which runs before the observers
-    // are read. A column the dropped scrollbar's few pixels would free stays hidden until the next
-    // width or content change, so a scrollbar that comes and goes cannot swing the table.
+    // ResizeObserver's callback so it lands in the frame that paints that width. Never off the
+    // scroller itself: shedding a column re-wraps the rows and so resizes the scroller within its
+    // own callback.
     //
-    // Where the host is as wide as its content a shed still moves the gauge: the observer lets go
-    // of it until that same frame.
+    // A box the callback resizes that is no deeper in the page than the gauge cannot be reported in
+    // the same frame, and the browser answers with its ResizeObserver loop error, whoever watches
+    // that box. A fit that re-wraps the rows changes the table's height, and with it an ancestor's
+    // scrollbar and the width of everything beside the table. So the callback fits a table HELD: its
+    // outer box is given the height it has (data-ns-held, ns-mud.css) before a column moves, and
+    // nothing outside it moves at any point of the fit. Fitting first and holding after is not the
+    // same: a scrollbar drawn meanwhile can stay, where the rows re-wrapped beside it are tall
+    // enough to keep it. The next frame lets go before its layout (fitTables), where the move is
+    // reported as any other.
+    //
+    // The width letting go leaves is taken as fitted, never the one a fit guessed: a column the
+    // dropped scrollbar's few pixels would free stays hidden until the next width or content
+    // change, so a scrollbar that comes and goes cannot swing the table.
+    var shedGauges = new WeakMap();
+    var shedFitted = new WeakMap();
+    var shedHeld = [];
+
+    function gaugeWidth(root) {
+        var gauge = shedGauges.get(root);
+        return gauge ? gauge.getBoundingClientRect().width : 0;
+    }
+
+    // Exact to the fraction, which offsetHeight rounds away and a held box must keep to stay
+    // unmoved; under a transform (a dialog scaling in) the rect is not the laid out height.
+    function boxHeight(box) {
+        var height = box.getBoundingClientRect().height;
+        return Math.abs(height - box.offsetHeight) < 1 ? height : box.offsetHeight;
+    }
+
+    function releaseHeld() {
+        return shedHeld.splice(0).map(function (fit) {
+            fit.box.removeAttribute("data-ns-held");
+            fit.box.style.removeProperty("--ns-held");
+            shedObserver.observe(shedGauges.get(fit.root));
+            return fit.root;
+        });
+    }
+
+    function fitGauges(entries) {
+        var fits = [];
+        entries.forEach(function (entry) {
+            var root = entry.target.parentNode;
+            if (!root)
+                return;
+            var width = gaugeWidth(root);
+            if (width === shedFitted.get(root))
+                return;
+            shedFitted.set(root, width);
+            if (!root.querySelector("td.ns-col-whole, [data-ns-shed]"))
+                return;
+            var box = root.closest(".ns-table-loading-host") || root;
+            var scroller = root.querySelector(".mud-table-container");
+            fits.push({ root: root, box: box, height: boxHeight(box), scrolls: scroller.scrollHeight > scroller.clientHeight });
+        });
+        if (!fits.length)
+            return;
+        fits.forEach(function (fit) {
+            shedObserver.unobserve(shedGauges.get(fit.root));
+            fit.box.style.setProperty("--ns-held", fit.height + "px");
+            fit.box.setAttribute("data-ns-held", fit.scrolls ? "scrolls" : "");
+            shedHeld.push(fit);
+        });
+        fits.forEach(function (fit) {
+            fitColumns(fit.root);
+            shedFitted.set(fit.root, gaugeWidth(fit.root));
+        });
+        queueFrame();
+    }
+
+    // One observer for every table: tables of one panel move the same scrollbar, so all that changed
+    // are held before the first is fitted.
+    var shedObserver = typeof ResizeObserver === "function" ? new ResizeObserver(fitGauges) : null;
+
     function watchTable(root) {
         if (shedWatched.has(root))
             return;
         if (!root.querySelector(".mud-table-container"))
             return;
-        var watch = { gauge: null, observer: null, fitted: -1, release: null };
-        shedWatched.set(root, watch);
-        if (typeof ResizeObserver === "function") {
+        shedWatched.add(root);
+        if (shedObserver) {
             var gauge = document.createElement("div");
             gauge.className = "ns-table-gauge";
             gauge.setAttribute("aria-hidden", "true");
             gauge.style.cssText = "height:0;flex:none;margin:0;padding:0;border:0";
             root.appendChild(gauge);
-            watch.gauge = gauge;
-            watch.observer = new ResizeObserver(function () {
-                var width = gaugeWidth(watch);
-                if (width === watch.fitted)
-                    return;
-                watch.fitted = width;
-                if (!root.querySelector("td.ns-col-whole, [data-ns-shed]"))
-                    return;
-                hold(root, watch);
-                fitColumns(root);
-                watch.fitted = gaugeWidth(watch);
-                if (watch.fitted !== width)
-                    watch.observer.disconnect();
-                shedHeld.add(root);
-                queueFrame();
-            });
-            watch.observer.observe(gauge);
+            shedGauges.set(root, gauge);
+            shedObserver.observe(gauge);
         }
         new MutationObserver(function (records) {
             if (records.some(shedMoves))

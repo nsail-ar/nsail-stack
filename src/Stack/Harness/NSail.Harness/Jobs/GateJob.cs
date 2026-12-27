@@ -206,8 +206,19 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         var stackMarker = Markers.GateStack(sha, tree, stacked);
         // The green said before the selected run, which then goes on beside the review.
         var early = false;
+        using var cut = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var closed = false;
+        Task watching = Task.CompletedTask;
         try
         {
+            if (pin)
+            {
+                watching = Task.Run(async () =>
+                {
+                    closed = await Closed(prNumber, log, cut.Token);
+                    if (closed) await cut.CancelAsync();
+                });
+            }
             // The log moves as the turn comes: its silence while in line is not the build's (JobActivity).
             await w.WriteLineAsync("== build turn taken");
             var env = await ctx.LaneEnv(DateTimeOffset.UtcNow + clock, Item, Step, ct, runsCode: true);
@@ -222,7 +233,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             }
             else
             {
-                extra = await Suites(dir, env, clock, pin, w, ct);
+                extra = await Suites(dir, env, clock, pin, w, cut.Token);
                 var until = DateTimeOffset.UtcNow + clock;
                 Func<IReadOnlyList<SelectedPiece>, Task<bool>>? owed = pin || Item.Story is null ? null : async fit =>
                 {
@@ -230,24 +241,76 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
                     if (early && !await ctx.LetGo(Item)) log.LogInformation("PR #{Pr}: the story's lock stays the gate's while its selected run goes on", prNumber);
                     return early;
                 };
-                result = await Builder!.Gate(dir, onStack ?? main, env, clock, w, ct, ctx.Options.RunCodeAs, extra, owed);
+                result = await Builder!.Gate(dir, onStack ?? main, env, clock, w, cut.Token, ctx.Options.RunCodeAs, extra, owed);
+                if (closed) return await Ended(bump!.Value.Version, sha, w, log);
                 if (pin && extra is not null && PinSuites.Fleet(ctx.Options).Count > 0)
                 {
                     whole = new WholeRun(bump!.Value.Version, main, logPath, extra.Every.Ran, result.Output, dir)
                     {
                         Short = extra.Every.Reached ? extra.Every.Short : [ctx.Texts.GatePinSuitesUnreached],
-                        Again = result.ExitCode == 0 ? null : await Again(result, main, dir, extra, env, until, w, ct),
+                        Again = result.ExitCode == 0 ? null : await Again(result, main, dir, extra, env, until, w, cut.Token),
                     };
                 }
             }
         }
+        catch (OperationCanceledException) when (closed && !ct.IsCancellationRequested)
+        {
+            return await Ended(bump!.Value.Version, sha, w, log);
+        }
         finally
         {
+            await cut.CancelAsync();
+            await watching;
             ctx.Leases.Release(lease.Id);
         }
+        // A close since the watch's last read says nothing either.
+        if (pin && await Read(prNumber, log, ct) is { Open: false, Merged: false }) return await Ended(bump!.Value.Version, sha, w, log);
         var covered = extra is null || pin || !extra.Selected.Made ? null : Covered(extra.Selected, ctx.Texts, ctx.Repos.OptionsOf(Repo).Build?.GateMinutes ?? 0);
         if (early) return await SelectedVerdict(prNumber, sha, main, dir, result, covered!, log, ct);
         return await Judge(prNumber, sha, main, dir, result, log, ct, stackMarker, whole, covered);
+    }
+
+    // A pin's PR closed unmerged lands nothing: its run ends, and the log says so alone.
+    async Task<JobOutcome> Ended(string version, string sha, TextWriter w, ILogger log)
+    {
+        var outcome = $"pin to {version} at {sha[..8]} — its PR closed unmerged, ended";
+        log.LogWarning("{Outcome}", outcome);
+        await w.WriteLineAsync($"== {outcome}");
+        return new JobOutcome(outcome, Idle: true);
+    }
+
+    // Whether the pin's PR is closed unmerged, asked every PinWatch until it is, or merged (its run goes on
+    // whole).
+    async Task<bool> Closed(int prNumber, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(ctx.PinWatch, ct);
+                var now = await Read(prNumber, log, ct);
+                if (now is { Merged: true }) return false;
+                if (now is { Open: false }) return true;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    // The PR as it stands, null when it does not read: a failed read never ends a run.
+    async Task<Repositories.PullRequest?> Read(int prNumber, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            return await Repo.Pr(prNumber, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            log.LogDebug("PR #{Pr}: its state does not read ({Error}), the run goes on", prNumber, e.Message);
+            return null;
+        }
     }
 
     // A pin's failed tests once more on the main it merged, without it, under the turn and on the clock the
@@ -636,6 +699,20 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return lines.Any(l => BuildSucceeded().IsMatch(l)) ? texts.GateBuildGreen : texts.GateNothingGreen;
     }
 
+    // The test projects a run started and never finished, in the order they started.
+    internal static IReadOnlyList<string> UnfinishedOf(string output)
+    {
+        var lines = output.Split('\n');
+        var ended = lines.Select(l => EndedSuite().Match(l)).Where(m => m.Success).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        return lines.Select(l => StartedSuite().Match(l)).Where(m => m.Success).Select(m => m.Groups[1].Value).Distinct().Where(n => !ended.Contains(n)).ToList();
+    }
+
+    // Whether a run's output shows anything red: a failed test, a build error, a test project that failed.
+    internal static bool AnyRed(string output)
+    {
+        return output.Split('\n').Any(l => IsFailureLine(l) || FailedSuite().IsMatch(l));
+    }
+
     // A head judged while this run built (another harness's verdict) keeps that verdict: this run's word is
     // dropped, said in the log alone — no comment, no status, no event. Every marker this job writes reads the thread first.
     static JobOutcome? Dropped(IEnumerable<string> bodies, int pr, string sha, string word, ILogger log)
@@ -789,10 +866,10 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return FailedTest().IsMatch(line) || BuildError().IsMatch(line);
     }
 
-    // What the gate reads off its output, kept through the cut: the failures, and what went green.
+    // What is read off a run's output, kept through the cut: the failures, what started, what ended and what went green.
     internal static bool IsKeptLine(string line)
     {
-        return IsFailureLine(line) || PassedSuite().IsMatch(line) || FailedSuite().IsMatch(line) || BuildSucceeded().IsMatch(line);
+        return IsFailureLine(line) || StartedSuite().IsMatch(line) || EndedSuite().IsMatch(line) || FailedSuite().IsMatch(line) || BuildSucceeded().IsMatch(line);
     }
 
     // What a builder needs to start: the failed test names, else the build errors, else the tail.
@@ -816,6 +893,9 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     [GeneratedRegex(@": error [A-Z]+\d+:")] private static partial Regex BuildError();
     [GeneratedRegex(@"\s*\[(?:<\s*)?[\d.,]+ (?:h|m|s|ms)(?: [\d.,]+ (?:h|m|s|ms))*\]$")] private static partial Regex TestTime();
     [GeneratedRegex(@"^\s*Passed!\s+-.*\s-\s+(\S+?)\.dll\b")] private static partial Regex PassedSuite();
+    [GeneratedRegex(@"^\s*Test run for (?:.*[/\\])?([^/\\]+)\.dll\b")] private static partial Regex StartedSuite();
+    // A project's summary line, or the runner's word that its filter left it no test to run.
+    [GeneratedRegex(@"^\s*(?:(?:Passed|Failed|Skipped)!\s+-.*\s-\s+|No test matches the given testcase filter .*[/\\])([^\s/\\]+)\.dll\b")] private static partial Regex EndedSuite();
     [GeneratedRegex(@"^\s*Failed!\s+-")] private static partial Regex FailedSuite();
     [GeneratedRegex(@"^\s*Build succeeded\b")] private static partial Regex BuildSucceeded();
 }

@@ -20,7 +20,6 @@ let log: Op[] = [];
 let frames: FrameRequestCallback[] = [];
 let resized: Map<Element, ResizeObserverCallback>;
 const widths = new WeakMap<Element, () => number>();
-const heights = new WeakMap<Element, () => number>();
 const restore: (() => void)[] = [];
 
 function owner(el: Element) {
@@ -70,6 +69,7 @@ function table(container: number, leftover = 0) {
     },
   });
   Object.defineProperty(scroller, "scrollWidth", {
+    configurable: true,
     get() {
       read(scroller);
       const cells = Array.from(head.children);
@@ -99,22 +99,25 @@ function gauge(root: Element) {
   return root.querySelector(":scope > .ns-table-gauge")!;
 }
 
-function deliver(root: Element) {
-  resized.get(gauge(root))!([], {} as ResizeObserver);
+// The browser's one call for every gauge that changed width in a frame.
+function report(...roots: Element[]) {
+  const entries = roots.map((root) => ({ target: gauge(root) }) as unknown as ResizeObserverEntry);
+  resized.get(gauge(roots[0]))!(entries, {} as ResizeObserver);
 }
 
-// One page, `outer` wide, whose 15 px scrollbar stands while its tables are taller than `limit`: a
-// scroller is 300 px tall with every column shown and 200 with any shed, unless its height is set.
-function page(grids: ReturnType<typeof table>[], outer: number, limit: number) {
-  const state = { outer };
-  const height = (grid: ReturnType<typeof table>) =>
-    parseFloat((grid.scroller as HTMLElement).style.height) || (shed(grid.root).length ? 200 : 300);
-  const width = () => state.outer - (grids.reduce((sum, grid) => sum + height(grid), 0) > limit ? 15 : 0);
+// A panel that draws its scrollbar while its tables are taller than it, in happy-dom's stead: a
+// table is as tall as it is held, or as its shown columns make it. Answers the panel's inner
+// width, which is every other box's in it.
+function panel(bar: (heights: number[]) => boolean, ...grids: ReturnType<typeof table>[]) {
+  const height = (root: HTMLElement) =>
+    root.hasAttribute("data-ns-held") ? parseFloat(root.style.getPropertyValue("--ns-held")) : shed(root).length ? 400.25 : 600.25;
+  const width = () => (bar(grids.map((grid) => height(grid.root))) ? 560 : 575);
   grids.forEach((grid) => {
     grid.resize(width);
-    heights.set(grid.scroller, () => height(grid));
+    Object.defineProperty(grid.root, "getBoundingClientRect", { configurable: true, value: () => ({ width: width(), height: height(grid.root) }) });
+    Object.defineProperty(grid.root, "offsetHeight", { configurable: true, get: () => Math.round(height(grid.root)) });
   });
-  return { width, widen: (to: number) => (state.outer = to) };
+  return width;
 }
 
 function rowElement() {
@@ -160,6 +163,9 @@ beforeAll(() => {
       observe(el: Element) {
         resized.set(el, this.callback);
       }
+      unobserve(el: Element) {
+        resized.delete(el);
+      }
       disconnect() {
         resized.forEach((callback, el) => {
           if (callback === this.callback)
@@ -170,7 +176,7 @@ beforeAll(() => {
   );
   vi.stubGlobal("getComputedStyle", (el: Element) => {
     read(el);
-    return { display: "table-cell", height: `${heights.get(el)?.() ?? 0}px` };
+    return { display: "table-cell" };
   });
   patch(Element.prototype, "getClientRects", function (this: Element) {
     read(this);
@@ -384,14 +390,15 @@ describe("ns.js's column shedding", () => {
     log = [];
 
     first.resize(700);
-    deliver(first.root);
+    report(first.root);
 
     expect(shed(first.root)).toEqual([]);
     expect(log.some((op) => op.table === second.root)).toBe(false);
   });
 
   // A shed re-wraps the rows, so it resizes the scroller and the table inside it: the box watched
-  // is a root's child of no height that holds neither.
+  // is a root's child of no height that holds neither, which a shed moves only through an
+  // ancestor's scrollbar.
   it("watches a gauge beside the scroller, never the scroller it sheds inside", async () => {
     const grid = table(400);
     document.body.append(grid.root);
@@ -409,85 +416,17 @@ describe("ns.js's column shedding", () => {
     document.body.append(grid.root);
     await settle();
     grid.resize(390);
-    deliver(grid.root);
+    report(grid.root);
     await settle();
     log = [];
 
-    deliver(grid.root);
+    report(grid.root);
 
     expect(log.some((op) => op.kind === "write")).toBe(false);
     expect(shed(grid.root)).toEqual([2, 3, 4]);
   });
 
-  // Any observed box no deeper than the gauge that moves inside the callback raises the browser's
-  // loop error; the page's width reaches them all.
-  it("moves no width of two tables under one scrollbar inside a callback, and swings neither after it", async () => {
-    const first = table(800);
-    const second = table(800);
-    const both = page([first, second], 800, 500);
-    document.body.append(first.root, second.root);
-    await settle();
-    expect(both.width()).toBe(785);
-
-    both.widen(620);
-    for (const grid of [first, second]) {
-      deliver(grid.root);
-      expect(shed(grid.root)).toEqual([2, 4]);
-      expect(both.width()).toBe(605);
-    }
-
-    log = [];
-    await settle();
-    expect(both.width()).toBe(620);
-    deliver(first.root);
-    deliver(second.root);
-    await settle();
-    expect(log.some((op) => op.kind === "write")).toBe(false);
-    expect(shed(first.root)).toEqual([2, 4]);
-    expect(shed(second.root)).toEqual([2, 4]);
-    for (const grid of [first, second]) {
-      expect((grid.scroller as HTMLElement).style.height).toBe("");
-      expect((grid.scroller as HTMLElement).style.overflowY).toBe("");
-    }
-  });
-
-  it("sheds on, once, when the height it lets go draws a scrollbar the row no longer fits beside", async () => {
-    const grid = table(560);
-    const alone = page([grid], 560, 250);
-    document.body.append(grid.root);
-    await settle();
-    expect(shed(grid.root)).toEqual([2, 4]);
-
-    alone.widen(700);
-    deliver(grid.root);
-    expect(shed(grid.root)).toEqual([]);
-    expect(alone.width()).toBe(700);
-
-    await settle();
-    expect(shed(grid.root)).toEqual([4]);
-    expect(grid.scroller.scrollWidth).toBeLessThanOrEqual(grid.scroller.clientWidth);
-
-    log = [];
-    deliver(grid.root);
-    await settle();
-    expect(log.some((op) => op.kind === "write")).toBe(false);
-  });
-
-  it("fits a width that changed while the height was held", async () => {
-    const grid = table(400);
-    document.body.append(grid.root);
-    await settle();
-
-    grid.resize(560);
-    deliver(grid.root);
-    grid.resize(700);
-    await settle();
-    deliver(grid.root);
-
-    expect(shed(grid.root)).toEqual([]);
-  });
-
-  // The gauge itself still moves where the host is as wide as its content.
+  // A box resized inside its own callback and still observed raises the browser's loop error.
   it("lets go of a gauge its fit moved, and watches it again from the next frame without fitting twice", async () => {
     const grid = table(800);
     document.body.append(grid.root);
@@ -495,14 +434,14 @@ describe("ns.js's column shedding", () => {
     const width = () => (shed(grid.root).length ? 575 : 560);
     grid.resize(width);
 
-    deliver(grid.root);
+    report(grid.root);
     expect(shed(grid.root)).toEqual([2, 4]);
     expect(resized.has(gauge(grid.root))).toBe(false);
 
     log = [];
     await settle();
     expect(resized.has(gauge(grid.root))).toBe(true);
-    deliver(grid.root);
+    report(grid.root);
     expect(log.some((op) => op.kind === "write")).toBe(false);
     expect(shed(grid.root)).toEqual([2, 4]);
   });
@@ -518,10 +457,169 @@ describe("ns.js's column shedding", () => {
     };
     grid.resize(width);
 
-    deliver(grid.root);
+    report(grid.root);
 
     expect(shed(grid.root)).toEqual([2, 3, 4]);
     expect(grid.scroller.scrollWidth).toBeLessThanOrEqual(grid.scroller.clientWidth);
+  });
+
+  // The browser raises its loop error for any watched box a callback resizes no deeper than the
+  // gauge: a tab strip above the table is as wide as the panel its scrollbar leaves.
+  it("moves no other box of the page in the frame it fits, and reports the move in the next", async () => {
+    const grid = table(800);
+    document.body.append(grid.root);
+    await settle();
+    const strip = panel(([height]) => height > 500, grid);
+    expect(strip()).toBe(560);
+
+    report(grid.root);
+
+    expect(shed(grid.root)).toEqual([2, 4]);
+    expect(strip()).toBe(560);
+
+    log = [];
+    await settle();
+    expect(grid.root.hasAttribute("data-ns-held")).toBe(false);
+    expect(strip()).toBe(575);
+    report(grid.root);
+    expect(log.some((op) => op.kind === "write")).toBe(false);
+    expect(strip()).toBe(575);
+  });
+
+  it("holds every table a frame fits, each fitted to what the one before it left", async () => {
+    const first = table(800);
+    const second = table(800);
+    document.body.append(first.root, second.root);
+    await settle();
+    const strip = panel((heights) => heights.some((height) => height > 500), first, second);
+
+    report(first.root, second.root);
+
+    expect([shed(first.root), shed(second.root)]).toEqual([[2, 4], [2, 4]]);
+    expect(strip()).toBe(560);
+    await settle();
+    expect(strip()).toBe(575);
+  });
+
+  // Rows can wrap taller beside a scrollbar than without it, and so keep one drawn that would not
+  // be drawn anew: the same columns stand at either width, by what was there before.
+  it("takes the width letting go leaves as fitted, though a fit beside a scrollbar would keep it", async () => {
+    const grid = table(570);
+    document.body.append(grid.root);
+    await settle();
+    let bar = false;
+    grid.resize(() => {
+      if (grid.root.hasAttribute("data-ns-held"))
+        bar = false;
+      else if (!shed(grid.root).length)
+        bar = true;
+      return bar ? 560 : 575;
+    });
+
+    report(grid.root);
+    expect(shed(grid.root)).toEqual([2, 4]);
+    await settle();
+
+    log = [];
+    for (let frame = 0; frame < 3; frame++) {
+      report(grid.root);
+      await settle();
+    }
+    expect(log.some((op) => op.kind === "write")).toBe(false);
+    expect(shed(grid.root)).toEqual([2, 4]);
+  });
+
+  it("holds a table before a column of it moves", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+    grid.resize(560);
+    const held: boolean[] = [];
+    const attribute = Element.prototype.removeAttribute;
+    grid.root.querySelectorAll("th").forEach((cell) => {
+      cell.removeAttribute = function (name: string) {
+        held.push(grid.root.hasAttribute("data-ns-held"));
+        attribute.call(this, name);
+      };
+    });
+
+    report(grid.root);
+
+    expect(shed(grid.root)).toEqual([2, 4]);
+    expect(held.length).toBeGreaterThan(0);
+    expect(held).not.toContain(false);
+  });
+
+  it("sheds on, once, when letting go draws a scrollbar the row no longer fits beside", async () => {
+    const grid = table(560);
+    document.body.append(grid.root);
+    await settle();
+    grid.resize(() => (grid.root.hasAttribute("data-ns-held") || shed(grid.root).length ? 700 : 685));
+
+    report(grid.root);
+    expect(shed(grid.root)).toEqual([]);
+
+    await settle();
+    expect(shed(grid.root)).toEqual([4]);
+
+    log = [];
+    report(grid.root);
+    await settle();
+    expect(log.some((op) => op.kind === "write")).toBe(false);
+  });
+
+  it("fits a width that changed while the table was held", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+
+    grid.resize(560);
+    report(grid.root);
+    grid.resize(700);
+    await settle();
+    report(grid.root);
+
+    expect(shed(grid.root)).toEqual([]);
+  });
+
+  it("leaves a container that already scrolls its own scrollbar while its table is held", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+    Object.defineProperty(grid.scroller, "scrollHeight", { configurable: true, get: () => 900 });
+    Object.defineProperty(grid.scroller, "clientHeight", { configurable: true, get: () => 300 });
+    grid.resize(560);
+
+    report(grid.root);
+
+    expect(grid.root.getAttribute("data-ns-held")).toBe("scrolls");
+  });
+
+  it("lets go of a held table before fitting it for rows that changed", async () => {
+    const grid = table(800);
+    document.body.append(grid.root);
+    await settle();
+    panel(([height]) => height > 500, grid);
+    report(grid.root);
+    expect(grid.root.hasAttribute("data-ns-held")).toBe(true);
+
+    // The row's own fit is queued ahead of the frame that would let go.
+    const held: boolean[] = [];
+    const scroller = Object.getOwnPropertyDescriptor(grid.scroller, "scrollWidth")!;
+    Object.defineProperty(grid.scroller, "scrollWidth", {
+      configurable: true,
+      get() {
+        held.push(grid.root.hasAttribute("data-ns-held"));
+        return scroller.get!.call(this);
+      },
+    });
+    grid.root.querySelector("tbody")!.append(rowElement());
+    await new Promise((done) => setTimeout(done, 0));
+    frames.reverse();
+    await settle();
+
+    expect(held.length).toBeGreaterThan(0);
+    expect(held).not.toContain(true);
   });
 
   it("reads every width before it marks a column, and lays out once after the batch", async () => {

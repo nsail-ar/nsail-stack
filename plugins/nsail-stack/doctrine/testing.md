@@ -267,13 +267,16 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   it is held in that server** — a session advisory lock, not a file in a temp directory one
   container owns. Every runner slot on a machine shares its Postgres, so a permit kept per
   container bounds a container and leaves the server carrying slots-times-figure fixtures.
-  The figure is `TestDatabase`'s own default unless the run declares
-  `NSAIL_TESTDB_CONCURRENCY`, and the largest figure any live process declared is the one
-  that binds.
+  The figure is the gate's own default (`TestDatabaseGate`) unless the run declares
+  `NSAIL_TESTDB_CONCURRENCY`. A run that declares more than the default holds permits apart from
+  the default's: a browser suite keeps every one of its own while it runs, and out of one set it
+  would leave the runs beside it without a turn. So the fixtures alive at once are at most the
+  default figure and the largest one a live run declared above it.
 - A whole assembly failing instantly on connects is that server under cross-slot load, never
   its connection ceiling: `pg_locks` joined to `pg_stat_activity` says which fixture holds
   each permit — the permit's session is named for its own database — and
-  `NSAIL_TESTDB_CONCURRENCY` is the figure to move.
+  `NSAIL_TESTDB_CONCURRENCY` is the figure to move: under the default to ease the server, never
+  over it for a suite of handler harnesses, which would add its fixtures to the default's.
 - **One suite connects as a role the row policies apply to**, and it is the Stack's own tenancy
   suite: a superuser bypasses every forced policy, so the second wall's behaviour is measured
   there or nowhere (data-tenancy.md, The second wall). It mints its own role per cell and owns
@@ -410,7 +413,7 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
 - **A browser suite is cut into lanes by measured minutes, not by area.** xunit serializes
   within a collection and parallelizes across them, so a suite's wall time is its LONGEST
   lane — never its total — and its floor is how many fixtures may live at once
-  (`TestDatabase`'s permits: its own default, unless the run declares
+  (`TestDatabaseGate`'s permits: its own default, unless the run declares
   `NSAIL_TESTDB_CONCURRENCY`, which the release worker's `Variables` set). Each lane is a fixture of
   its own — own host, own database, own Chromium — so no two share mutable state and a test
   arranges what it needs inside its own class. The lanes are the suite's collection

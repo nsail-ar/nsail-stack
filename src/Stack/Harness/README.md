@@ -141,6 +141,10 @@ the files it leaves.
     and a test of no browser suite (its name does not open with a suite project's) left to main's gate, so a
     red by its clock alone files nothing; with it closed unmerged (a newer pin superseded it), the log alone. A red over a whole
     green is dropped, as any second word at a head is.
+    A whole run asks its PR's state every `PinWatch` (a minute), and once more before its verdict. With
+    the PR closed unmerged it ends: its processes are killed, its suite build turn released, its outcome says
+    so and nothing is commented, set or filed. A merged PR's run goes on whole, and a read that fails changes
+    nothing.
     Its job lands a whole run's green with no read. A red that failed tests of its own waits open: the tests go, once per head,
     to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is
     being built; its builder's base is the newest open pin PR's head), which sorts each one — a test the
@@ -911,6 +915,11 @@ the files it leaves.
   harness marker, so the names the fix's run, the triage and main's comparison read back stay the names block's.
   The heading is `HarnessTexts.RedDetail`; `{detail}` in `SuiteRed` and `MainRed` places it, and a machine's
   override of either without it carries no entries.
+- **A release suite out of time says so** (`HarnessTexts.SuiteOutOfTime`). One that passed its `Minutes` with nothing red
+  — no failed test, build error or failed test project — still files the product's red story, once, and leaves the head's
+  suite red, so it is not run again there. The story names the test projects that started and did not finish
+  (`GateJob.UnfinishedOf`), what was green and the run's last lines; no unfinished project reads as a failed test, so the
+  fix's run is the whole suite. With anything red it is told as any red.
 - **main's red** files, or comments on, the one open red-main story of its own, its report carrying every failure the
   gate found (`harness:main-red:<sha>:<set>`, packed; none when the set is empty (a run that timed out, or a red
   no failure line names) or too long for a comment, and then a PR's red is its own): titled
