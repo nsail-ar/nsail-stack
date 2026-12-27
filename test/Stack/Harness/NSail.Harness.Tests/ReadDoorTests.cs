@@ -102,6 +102,21 @@ public sealed class ReadDoorTests : IDisposable
     }
 
     [Fact]
+    public async Task ALongLineOfAJobLogIsCutAndSaysHowMuch()
+    {
+        var history = new JobHistory(Path.Combine(_root, "history"));
+        var log = Path.Combine(_root, "voyage.log");
+        var whole = new string('b', 1000);
+        await File.WriteAllLinesAsync(log, [new string('a', 4500), whole, new string('c', 999) + "😀"]);
+        history.Record(new JobRecord("v1", "develop", 9, DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, "done", log));
+        var (handler, _) = Handler(history);
+
+        var page = await handler.Handle(new ReadJobLog { Job = "v1" });
+
+        Assert.Equal([new string('a', 1000) + "… [3500 characters cut]", whole, new string('c', 999) + "… [2 characters cut]"], page.Lines);
+    }
+
+    [Fact]
     public void AListedStreamIsReadWholeWithItsFilter()
     {
         var sql = OpenObserveLogSource.Query(Streams(), "qa", "service_name = 'shop' AND severity = 'Warning'");
