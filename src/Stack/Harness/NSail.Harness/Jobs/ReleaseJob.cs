@@ -130,7 +130,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         // What the cut needs is read before anything is claimed or marked: a cut that only waited
         // leaves the day due.
         string? at = null;
-        // A rehearsal ships nothing, and a red's cut goes on its release branch: no check is asked.
+        // A rehearsal ships nothing, and a red's carry goes to a branch opened where the check stood green: neither asks it.
         if (step.Worker.Needs is { } needs && !rehearsal && Item.Story is null)
         {
             var said = StatusMark.Newest(await Repo.Statuses(ct: ct), Markers.SuiteContext(needs.ToLowerInvariant()));

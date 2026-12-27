@@ -497,6 +497,19 @@ public class DevJobRunTests : IDisposable
     }
 
     [Fact]
+    public async Task AProductsRedsElsewhereIsAskedWithNoPrAndNoStall()
+    {
+        await Seed();
+        var board = Board();
+        board.Cards[1].Title = "Regression red on main (Acme)";
+
+        await Run(new Asking("elsewhere.md", "The fix is the library's."), board, new Lines());
+
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(Markers.ElsewhereAsked));
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+    }
+
+    [Fact]
     public async Task AStoryAlreadyOnMainClosesItsPrAndGoesToTheAnalystWithNoVoyageCounted()
     {
         await Seed();

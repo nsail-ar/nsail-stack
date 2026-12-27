@@ -78,7 +78,7 @@ public static class ReleaseAndon
         {
             if (story.Has(hold)) return andon with { Waits = $"a hand: #{story.Number} wears `{hold}`", Wait = Andon.Hand, Hold = hold };
         }
-        if (story.Has(Labels.Halving)) return andon with { Waits = $"the cut: it halves the commits it carries for #{story.Number}'s culprit", Wait = Andon.Cut };
+        if (story.Has(Labels.Halving)) return andon with { Waits = $"the release job: it halves the commits of the tree that went red for #{story.Number}'s culprit", Wait = Andon.Cut };
         return story.Stage switch
         {
             Stages.Merged => andon with { Waits = $"the cut: the fix of #{story.Number} merged", Wait = Andon.Cut },

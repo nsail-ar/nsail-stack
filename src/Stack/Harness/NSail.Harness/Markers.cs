@@ -130,6 +130,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     static readonly Regex ElsewherePartsLine = new(@"^<!-- harness:elsewhere-parts:(\d+(?:,\d+)*) -->[ \t]*\r?$", RegexOptions.Multiline);
 
     // On a builder's `elsewhere` said on a story with a PR open, which marks it `stalled` only so the analysis reads it: no death.
+    // On a product's red's, PR or none: until the analysis answers, its two hours revert nothing.
     public const string ElsewhereAsked = "<!-- harness:elsewhere-asked -->";
 
     // On the comment that holds a `stalled` story for a hand (the analyst's `hand`, or a stall nothing moved since

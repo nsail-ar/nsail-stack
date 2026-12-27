@@ -131,8 +131,12 @@ public sealed partial class ReleaseJob
             if (landing.Waits) return new JobOutcome($"#{red}'s fix is another repository's: it waits for the pin that carries it", Failed: true);
             if (r.Labels.Contains(Labels.Hand)) return new JobOutcome($"#{red} waits for a hand", Failed: true);
             if (r.Labels.Contains(Labels.Screened)) return new JobOutcome($"#{red} waits for a hand's `{Labels.AllowProtected}`", Failed: true);
-            var routed = r.Stage == Stages.Analyze && (PinCulprit(r) || r.Comments.Any(c => c.At >= r.Lit && ctx.Markers.Says(c, Markers.ElsewhereAsked, r.Login)));
-            if (new[] { Labels.Stalled, Labels.Ruling, Labels.Unwalkable, Labels.Blocked }.FirstOrDefault(l => r.Labels.Contains(l) && !(l == Labels.Stalled && routed)) is { } hold)
+            // The fix was said to be a pinned repository's, by the halving or the builder: the analysis answers first.
+            var asked = LastSaid(r, Markers.ElsewhereAsked);
+            var routed = r.Stage == Stages.Analyze && (PinCulprit(r) || asked is not null);
+            // The builder's `stalled` only routes the story, unless the analysis held it for a hand since.
+            var routing = routed && !(LastSaid(r, Markers.HandHeld) >= (asked ?? r.Lit));
+            if (new[] { Labels.Stalled, Labels.Ruling, Labels.Unwalkable, Labels.Blocked }.FirstOrDefault(l => r.Labels.Contains(l) && !(l == Labels.Stalled && routing)) is { } hold)
             {
                 return await Stopped(red, $"its step ended with `{hold}` on it", tried, ct);
             }
@@ -156,7 +160,8 @@ public sealed partial class ReleaseJob
                 if (now == before) return new JobOutcome($"#{red}: PR #{pr.Number} stands — {said}", Idle: true);
                 before = now;
                 var reverts = r.Comments.Any(c => ctx.Markers.Says(c, Markers.Revert(head.HeadSha), r.Login));
-                var bad = gate == CiState.Red || word is "findings" or "clean" or "ruling";
+                // A clean read whose merge was refused is back in Ready for a round; one still in Review lost its job before the merge.
+                var bad = gate == CiState.Red || word is "findings" || word is "clean" && r.Stage != Stages.Review;
                 if (gate is null)
                 {
                     ran = await Prove(product, r, pr, head.HeadSha, step, slot, w, logPath, ct);
@@ -165,6 +170,10 @@ public sealed partial class ReleaseJob
                 }
                 else if (!bad && gate == CiState.Green)
                 {
+                    if (word == "approved" && ctx.WorkerOf(WorkKind.Review) is { } reader && !ctx.Options.Workers[reader].Merge)
+                    {
+                        return new JobOutcome($"#{red}: PR #{pr.Number} is approved and waits for a hand's merge", Idle: true);
+                    }
                     ran = await Seat(WorkKind.Review, red, slot, w, logPath, i => new ReviewJob(i, ctx, History), ct, pr.Number, head.HeadSha);
                     if (ran is null) return null;
                     tried.Add($"PR #{pr.Number} read at `{head.HeadSha[..8]}`: {ran.Summary}");
@@ -251,6 +260,12 @@ public sealed partial class ReleaseJob
     bool PinCulprit(Red r)
     {
         return r.Comments.Any(c => c.At >= r.Lit && c.Body.Contains(Markers.PinCulpritPrefix, StringComparison.Ordinal) && ctx.Markers.Wrote(c, r.Login));
+    }
+
+    // When the harness last said this marker on the red since it went red.
+    DateTimeOffset? LastSaid(Red r, string marker)
+    {
+        return r.Comments.Where(c => c.At >= r.Lit && ctx.Markers.Says(c, marker, r.Login)).Select(c => (DateTimeOffset?)c.At).Max();
     }
 
     // The analysis's sort of the newest red, or none: an older one sorted another red.

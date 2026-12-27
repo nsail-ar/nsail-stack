@@ -136,6 +136,54 @@ public sealed partial class RedCulpritTests
         Assert.DoesNotContain(Labels.Hand, rig.Board.Cards[5].Labels);
     }
 
+    // The two hours pass while a builder with no PR finds that the fix is the library's: its analysis answers it
+    // before anything is reverted, and one that holds it for a hand stops the job.
+    [TheoryOn("linux")]
+    [InlineData("filed")]
+    [InlineData("job died")]
+    [InlineData("held")]
+    public async Task ABuildersElsewherePastTheTwoHoursGoesToTheAnalysisAndNothingIsReverted(string ending)
+    {
+        using var rig = new RedRig();
+        var (_, tip) = await Broken(rig, TimeSpan.FromMinutes(20));
+        var card = rig.Board.Cards[5];
+        card.Stage = Stages.Ready;
+        await rig.Say(Sorted(RedTriage.Obvious), TimeSpan.FromMinutes(10));
+        rig.Board.Add(3, stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: "area:lib");
+        rig.Seats.Builder = async (run, _) =>
+        {
+            for (var i = 0; i < card.Comments.Count; i++) card.Comments[i] = card.Comments[i] with { At = card.Comments[i].At - Past };
+            await File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".voyage", "out", "elsewhere.md"), "The library's price is the one that moved.");
+        };
+        rig.Seats.Analyst = ending == "filed" ? Away() : (_, _) => throw new InvalidOperationException("the job died");
+        if (ending == "held")
+        {
+            rig.Seats.Analyst = async (_, _) =>
+            {
+                await rig.Board.AddLabels(5, Labels.Stalled);
+                await rig.Board.Comment(5, $"A hand's.\n{Markers.HandHeld}");
+            };
+        }
+        if (ending == "job died")
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => rig.Run(rig.GoesOn(5)));
+            rig.Seats.Analyst = Away();
+        }
+
+        var outcome = await rig.Run(rig.GoesOn(5));
+
+        Assert.Equal("builder", rig.Seats.Took[0]);
+        Assert.All(rig.Seats.Took.Skip(1), t => Assert.Equal("analyst", t));
+        Assert.Empty(rig.Suites);
+        Assert.Empty(rig.Repo.Opened);
+        Assert.Equal(tip, await rig.Head("main"));
+        Assert.DoesNotContain(card.Comments, c => c.Body.Contains(Markers.Capped, StringComparison.Ordinal));
+        Assert.Equal(ending == "held", card.Labels.Contains(Labels.Hand));
+        if (ending == "held") return;
+        Assert.Contains("waits for the pin", outcome.Summary);
+        Assert.Single(rig.Board.Cards, c => c.Value.Title == "fix: the library's price");
+    }
+
     [TheoryOn("linux")]
     [InlineData(true)]
     [InlineData(false)]

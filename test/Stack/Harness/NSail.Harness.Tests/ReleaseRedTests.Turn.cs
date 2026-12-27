@@ -385,6 +385,7 @@ public partial class ReleaseRedTests
     [InlineData("green", "reviewer")]
     [InlineData("red", "builder reviewer")]
     [InlineData("with findings", "builder reviewer")]
+    [InlineData("read clean", "reviewer")]
     [InlineData("merged", "")]
     [InlineData("carried", "")]
     public async Task ARedWhoseJobDiedIsTakenFromWhereItStandsToItsCut(string at, string seats)
@@ -406,7 +407,7 @@ public partial class ReleaseRedTests
         rig.Red(broken, TimeSpan.FromMinutes(20), stage, labels: labels);
         if (at is not ("filed" or "in analysis")) await rig.Say(Sorted(RedTriage.Obvious), TimeSpan.FromMinutes(10));
         Everyone(rig);
-        if (at is "in PR" or "green" or "red" or "with findings")
+        if (at is "in PR" or "green" or "red" or "with findings" or "read clean")
         {
             // Beyond the tests, so its green is read.
             await Shell.Git(rig.Seed, "checkout", "-q", "-b", "work");
@@ -417,6 +418,7 @@ public partial class ReleaseRedTests
             await rig.Repo.CreatePr("story/app-5", "app#5: the price keeps its row", "");
             if (at != "in PR") await rig.Repo.Comment(70, Markers.Gate(at != "red", head, broken));
             if (at == "with findings") await rig.Repo.Comment(70, $"Read.\n{rig.Ctx.Markers.Review("findings", head)}");
+            if (at == "read clean") await rig.Repo.Comment(70, $"Read.\n{rig.Ctx.Markers.Review("clean", head)}");
         }
         if (at is "sorted" or "building")
         {
@@ -444,6 +446,25 @@ public partial class ReleaseRedTests
         Assert.Equal("1", (await Shell.Git(rig.Remote, "rev-list", "--count", $"{broken}..{branch}")).Trim());
         Assert.All(rig.Seats.Held, h => Assert.Equal(1, h));
         Assert.Equal(0, rig.Leases.Held);
+    }
+
+    // A reviewer that does not merge leaves its approval to a hand: the same head is not read or built again.
+    [FactOn("linux")]
+    public async Task AnApprovedFixWaitsForAHandsMergeWhereTheReviewerDoesNotMerge()
+    {
+        using var rig = new RedRig();
+        await rig.Start();
+        var main = await rig.Break();
+        rig.Options.Workers["review"].Merge = false;
+        Everyone(rig);
+        rig.Seats.Builder = BuildsIt([.. Fixed, ("shop/note.txt", "a note")]);
+
+        var outcome = await rig.Run(rig.Rehearsal());
+
+        Assert.Equal(["analyst", "builder", "reviewer"], rig.Seats.Took);
+        Assert.Contains("waits for a hand's merge", outcome.Summary);
+        Assert.Single(rig.Repo.Open);
+        Assert.Equal(main, await rig.Head("main"));
     }
 
     // The turn a red's job holds is the suite's, whatever its step: no gate runs beside it here, and where the

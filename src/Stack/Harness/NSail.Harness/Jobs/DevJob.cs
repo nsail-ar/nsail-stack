@@ -668,7 +668,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             var routed = (await ctx.Repos.PrsOf(n, "open", ct)).Count > 0;
             // Labeled before the marker: a `stalled` labeled after it is another stall (RoutedElsewhere).
             if (routed) await board.AddLabels(n, Labels.Stalled);
-            await Say(Words(elsewhere) + (routed ? $"\n{Markers.ElsewhereAsked}" : ""));
+            // A product's red carries it with no PR too: its release job reverts nothing past that word (ReleaseJob.Steps).
+            await Say(Words(elsewhere) + (routed || ReleaseJob.IsSuiteRed(ctx.Options, title) ? $"\n{Markers.ElsewhereAsked}" : ""));
             return new Ending("needs a change in another repository first — to the analyst", "Reanalyze");
         }
 
