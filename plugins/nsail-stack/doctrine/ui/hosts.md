@@ -146,13 +146,14 @@ content or its editing state change, its container's width changes or the window
 for a press inside it (a control's ripple, a row's menu opening) nor a node added elsewhere on the
 page (a popover), and it reads every width before it hides a batch: measuring costs a layout, and a
 list page must not pay one per column on every click. A new width is fitted before the frame that
-shows it paints, from an observer on a box of no height beside the container, never on the
-container itself: hiding a column re-wraps the rows and resizes the container, and the browser
-reports a resize inside the observer of the box it resized as an error. That box still moves when
-the re-wrap makes an ancestor draw or drop its scrollbar, so when a fit ends at a width the box did
-not report, the observer lets go of it for a frame, and a width already fitted is not fitted
-again: a column the dropped scrollbar's few pixels would bring back stays hidden until the next
-width or content change, so a scrollbar that comes and goes cannot swing the table.
+shows it paints, from an observer on a box of no height beside the container. The browser reports
+as an error any observed box resized inside an observer's callback that is no deeper in the page
+than the box that called it, and hiding a column re-wraps the rows, whose height can draw or drop
+an ancestor's scrollbar and so resize every box under it: a tab bar, a second table. So the fit
+holds the container's height and lets it go in the next frame, before the observers are read. The
+width that letting go leaves is not fitted anew: the table hides more columns if its row no longer
+fits and brings none back, so a column the dropped scrollbar's few pixels would free stays hidden
+until the next width or content change, and a scrollbar that comes and goes cannot swing the table.
 
 **`Breakpoint` on `NsTh`** (`NsSize`, default `None`) reads *"the column appears from this
 container width up"*. A `Whole` column in the table can raise that width (see above). A six-column grid gives up its least important columns one at a time
