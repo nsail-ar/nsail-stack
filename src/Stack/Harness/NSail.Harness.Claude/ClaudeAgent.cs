@@ -89,7 +89,14 @@ public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAge
         var result = await Shell.Run(command, args, run.WorkDir, env, run.Timeout, log, stdin: run.Prompt, ct: ct, lowPriority: true, runAs: options.RunAs, keep: StreamSignals.IsSignal);
         var signals = StreamSignals.Read(result.Output);
         Heard(signals);
-        return new AgentResult(result.ExitCode, result.TimedOut, signals.QuotaUntil, signals.QuotaRefused, signals.Result, signals.ApiFailure);
+        return new AgentResult(result.ExitCode, result.TimedOut, signals.QuotaUntil, signals.QuotaRefused, signals.Result, signals.ApiFailure ?? Died(signals, result));
+    }
+
+    // A process that ended by itself with no result line was killed or crashed before it could answer: the
+    // machine's doing or the provider's, never the story's. A time-out is the harness's own kill, and stays the run's.
+    internal static AgentApiFailure? Died(StreamSignals signals, ShellResult result)
+    {
+        return !signals.Ended && !signals.QuotaRefused && !result.TimedOut && result.ExitCode != 0 ? new AgentApiFailure(null, result.ExitCode) : null;
     }
 
     // Only the builder reads its repository's settings: a branch's hooks and allowed tools would undo

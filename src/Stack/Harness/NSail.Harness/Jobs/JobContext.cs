@@ -210,10 +210,12 @@ public sealed class JobContext(
     // and the work the seat left is still to be delivered.
     public async Task<AgentResult> RunSeat(AgentRun run, CancellationToken ct)
     {
-        _seated[run.LogPath] = 0;
         try
         {
-            return await Agent.Run(run, ct);
+            var result = await Agent.Run(run, ct);
+            // Marked once the agent ran: a seat that could not be equipped spent none.
+            _seated[run.LogPath] = 0;
+            return result;
         }
         finally
         {
@@ -266,6 +268,31 @@ public sealed class JobContext(
     public IRepository RepoOf(WorkItem item)
     {
         return item.PrRepo is { } name ? Repos.Of(name) : Repo;
+    }
+
+    // When the story's branches moved, read where it is built (RepositorySet.RoutedBy): a routed story's
+    // branch lives in the repository its label names, and the default one never sees its pushes.
+    public async Task<IReadOnlyList<DateTimeOffset>> PushTimes(int story, CancellationToken ct = default)
+    {
+        var repository = await Repos.RoutedBy(story, await Board.Labels(story, ct), ct);
+        return await repository.PushTimes(story, ct);
+    }
+
+    // A job's ending on the provider, said on the story with its marker: once while the same failure repeats, so
+    // a retry that fails as the last one did is silent. False, with nothing said, for the second push that did
+    // not reach the remote or seat that left no result in a row with no branch of the story moved between them:
+    // that one is the story's own, counted as it is without the provider. The run is read from the thread, so it
+    // holds across machines.
+    public async Task<bool> ProviderEnded(int story, string kind, string text, string reason, CancellationToken ct = default)
+    {
+        var last = Markers.ProviderEndedLast(await Board.Comments(story, ct), await Repo.Login(ct));
+        if (last?.Kind == kind && !(await PushTimes(story, ct)).Any(p => p > last.Value.Said.At))
+        {
+            if (kind != Markers.FailedApi) return false;
+            if (last.Value.Said.Body.Contains(reason, StringComparison.Ordinal)) return true;
+        }
+        await Board.Comment(story, $"{text} {Texts.Signature}\n{Markers.ProviderEnded(kind)}");
+        return true;
     }
 
     // A logger's word for a PR's repository: nothing for the default one, ` {name}` for another, so its

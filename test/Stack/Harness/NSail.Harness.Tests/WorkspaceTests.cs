@@ -214,6 +214,23 @@ public class WorkspaceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(obj, "a")));
     }
 
+    // The builder's folder is hidden from git as a build's outputs are, and is no warmth: the next job in the slot,
+    // an analysis or a walk as much as a voyage, starts without it.
+    [Fact]
+    public async Task ASlotStartsWithoutTheLastSeatsDossierAndEnding()
+    {
+        var ws = await Warm();
+        var voyage = Path.Combine(ws.SlotPath(1), Workspace.SeatFolder);
+        Directory.CreateDirectory(Path.Combine(voyage, "out"));
+        File.WriteAllText(Path.Combine(voyage, "story.md"), "another story");
+        File.WriteAllText(Path.Combine(voyage, "out", "pr.md"), "its words");
+        File.AppendAllText(Path.Combine(Bare, "info", "exclude"), $"/{Workspace.SeatFolder}/\n");
+
+        await ws.Prepare(1);
+
+        Assert.False(Directory.Exists(voyage));
+    }
+
     [Fact]
     public async Task PrepareKeepsALocalBranchAheadOfItsRemoteAndDropsOneThatIsNot()
     {

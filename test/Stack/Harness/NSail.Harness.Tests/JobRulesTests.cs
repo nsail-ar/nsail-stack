@@ -100,6 +100,25 @@ public class JobRulesTests
         Assert.Null(StreamSignals.Read("""{"type":"result","terminal_reason":"max_turns","api_error_status":null}""").ApiFailure);
     }
 
+    // A run that ends by itself writes its result line, whatever ended it: a process with none and a failing exit was
+    // killed or crashed. The wall and the harness's own time-out keep their endings.
+    [Fact]
+    public void ASeatWhoseProcessEndedWithNoResultLineNeverAnswered()
+    {
+        var killed = StreamSignals.Read("""{"type":"assistant","message":{"content":[{"type":"text","text":"reading the story"}]}}""");
+        var answered = StreamSignals.Read("""{"type":"result","is_error":true,"terminal_reason":"max_turns","api_error_status":null}""");
+        var walled = StreamSignals.Read("""{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1792950000}}""");
+
+        Assert.False(killed.Ended);
+        Assert.True(answered.Ended);
+        Assert.Equal(new AgentApiFailure(null, 137), ClaudeAgent.Died(killed, new Lanes.ShellResult(137, "", false)));
+        Assert.Equal("gave no result: the agent's process ended first (exit 137)", new AgentApiFailure(null, 137).Said);
+        Assert.Null(ClaudeAgent.Died(answered, new Lanes.ShellResult(1, "", false)));
+        Assert.Null(ClaudeAgent.Died(walled, new Lanes.ShellResult(1, "", false)));
+        Assert.Null(ClaudeAgent.Died(killed, new Lanes.ShellResult(-1, "", true)));
+        Assert.Null(ClaudeAgent.Died(killed, new Lanes.ShellResult(0, "", false)));
+    }
+
     [Fact]
     public void ALockHolderReadsBackFromItsTag()
     {

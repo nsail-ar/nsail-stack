@@ -27,6 +27,10 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     IReadOnlySet<(string Repo, int Number)> _openAtClaim = new HashSet<(string, int)>();
     // Whether this voyage's one `Markers.Sailed` comment is settled: said, or owed by no voyage.
     bool _sailed;
+    // Whether the usage wall ended the voyage: its seat left no ending of its own.
+    bool _walled;
+    // Whether the voyage's push did not reach the remote as the push of the story's voyage before it did not.
+    bool _undelivered;
 
     public WorkItem Item { get; } = item;
 
@@ -184,7 +188,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
         var ending = await Deliver(n, title, repo, work, branch, startedAt, from, claimedAt, result, log, ct);
         if (!_sailed) await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VoyageEnded, ("machine", ctx.Options.Machine), ("outcome", ending.Summary))} {ctx.Texts.Signature}\n{Markers.Sailed}\n{Markers.SailedOnly}");
-        return ending.Outcome(quotaUntil);
+        return ending.Outcome(_walled ? quotaUntil : null);
     }
 
     // The analyst's last comment on the story: the one signed by a seat an Analyze worker sits.
@@ -389,6 +393,38 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         return null;
     }
 
+    // How often a push that does not reach the remote is sent, and the wait between two.
+    const int PushTries = 3;
+    static readonly TimeSpan PushWait = TimeSpan.FromSeconds(30);
+
+    // The voyage's push, sent again after a short wait while it does not reach the remote: an outage of
+    // seconds does not end an hour's work. A refusal is the remote's answer, and is sent once.
+    async Task Push(IRepository repo, string dir, string branch, string? startedAt, int n, ILogger log, CancellationToken ct)
+    {
+        for (var sent = 1; ; sent++)
+        {
+            try
+            {
+                await repo.Push(dir, branch, startedAt, ct);
+                return;
+            }
+            catch (ProviderException e) when (sent < PushTries)
+            {
+                log.LogWarning("#{Story}: {Failed} — sent again in {Seconds}s ({Sent} of {Tries})", n, e.Message.Split('\n')[0], PushWait.TotalSeconds, sent, PushTries);
+                await ctx.Delay(PushWait, ct);
+            }
+            catch (ProviderException e)
+            {
+                // Nobody refused the work: the job ends on the provider and counts no voyage. Nothing holds the commits
+                // for a hand, so the story is told what its next voyage here does to them. The second such push in a
+                // row is the story's: it ends as a refused one does.
+                if (await ctx.ProviderEnded(n, Markers.UndeliveredPush, HarnessTexts.Fill(ctx.Texts.PushNotDelivered, ("branch", branch), ("tries", PushTries), ("machine", ctx.Options.Machine)), branch, ct)) throw;
+                _undelivered = true;
+                throw new InvalidOperationException(e.Message, e);
+            }
+        }
+    }
+
     // What the builder committed goes up first, unless it touches a protected path: work is never lost to the axe.
     // Then its ending, exactly one: a PR's words, a ruling, a hand-off, a wall; none is a dead voyage. Commits the
     // screen refuses are kept on this machine and the story held for a hand's word.
@@ -443,7 +479,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             }
             try
             {
-                await repo.Push(dir, branch, startedAt, ct);
+                await Push(repo, dir, branch, startedAt, n, log, ct);
                 pushed = true;
             }
             catch (InvalidOperationException refused)
@@ -462,14 +498,16 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 await board.RemoveLabel(n, Labels.Claimed);
                 await Say(Said((other, rescue) switch
                 {
+                    _ when _undelivered => HarnessTexts.Fill(rescue is null ? ctx.Texts.PushNotDeliveredTwiceKept : ctx.Texts.PushNotDeliveredTwice, ("branch", branch), ("tries", PushTries), ("machine", ctx.Options.Machine), ("rescue", rescue ?? "")),
                     (null, null) => HarnessTexts.Fill(ctx.Texts.PushRefusedKept, ("branch", branch)),
                     (null, _) => HarnessTexts.Fill(ctx.Texts.PushRefused, ("branch", branch), ("rescue", rescue)),
                     (_, null) => HarnessTexts.Fill(ctx.Texts.ParallelBuildKept, ("branch", branch), ("other", other)),
                     _ => HarnessTexts.Fill(ctx.Texts.ParallelBuild, ("branch", branch), ("other", other), ("rescue", rescue)),
-                }, claimedAt));
+                }, claimedAt) + (_undelivered ? $"\n{Markers.ProviderEnded(Markers.UndeliveredPush)}" : ""));
                 if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
                 var built = other is null ? "" : $" — built in parallel by {other}";
-                return new Ending(rescue is null ? $"push refused{built} — work kept local" : $"push refused{built} — work on {rescue}", Failed: true);
+                var push = _undelivered ? "push did not reach the remote twice in a row" : "push refused";
+                return new Ending(rescue is null ? $"{push}{built} — work kept local" : $"{push}{built} — work on {rescue}", Failed: true);
             }
         }
 
@@ -492,15 +530,6 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 }
                 else await repo.ClosePr(dead, JobContext.Signed(lines.Length > 1 ? lines[1].Trim() : ctx.Texts.CannotContinue, Seat), ct);
             }
-        }
-
-        if (result.QuotaRefused)
-        {
-            // The usage wall is no story's fault: it does not count as a dead voyage, nor as a voyage.
-            _sailed = true;
-            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.QuotaWall, ("until", HarnessLoop.WallClock((result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1)).ToUniversalTime(), DateTimeOffset.UtcNow)))} {ctx.Texts.Signature}");
-            if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
-            return "quota";
         }
 
         // A builder that adds nothing to a story whose merge is already on main has nothing to build, whatever
@@ -752,17 +781,31 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new Ending($"PR #{open.Number} updated; the gate decides", "Pushed");
         }
 
+        // An ending the seat wrote before it met the usage wall is read above, as any other: the wall ended only a run that left none.
+        if (result.QuotaRefused)
+        {
+            // The usage wall is no story's fault: it does not count as a dead voyage, nor as a voyage.
+            _sailed = true;
+            _walled = true;
+            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.QuotaWall, ("until", HarnessLoop.WallClock((result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1)).ToUniversalTime(), DateTimeOffset.UtcNow)))} {ctx.Texts.Signature}");
+            if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
+            return "quota";
+        }
+
         if (await Landed(n, claimedAt, ct))
         {
             return new Ending("landed while the lane sailed", "Landed");
         }
 
         // The agent's API ended the round, not the story: said with no voyage marker, so it counts toward no
-        // `stalled`, and the loop ends the job on the provider, to be sent again after the backoff.
+        // `stalled`, and the loop ends the job on the provider, to be sent again after the backoff. The second seat
+        // in a row that left no result is a dead voyage, said as one below.
+        var silent = "";
         if (result.ApiFailure is { } failure)
         {
-            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VoyageProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said))} {ctx.Texts.Signature}");
-            throw new AgentApiException(failure, result.Result);
+            var kind = failure.Exit is null ? Markers.FailedApi : Markers.SilentSeat;
+            if (await ctx.ProviderEnded(n, kind, HarnessTexts.Fill(ctx.Texts.VoyageProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said)), failure.Said, ct)) throw new AgentApiException(failure, result.Result);
+            silent = $"\n{Markers.ProviderEnded(kind)}";
         }
 
         var why = result.TimedOut ? "timeout" : $"exit {result.ExitCode}";
@@ -772,7 +815,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new Ending($"voyage ended ({why}) with nothing pushed, PR #{movedDead.Pr} moved under the round — the gate judges its new head");
         }
         if (await OnMainsRed(null) is { } mainsDead) return await WaitsOnMain(mainsDead, null);
-        await Say(Said(HarnessTexts.Fill(ctx.Texts.DeadVoyage, ("why", why), ("pushed", pushed ? ctx.Texts.WorkPushed : ""), ("next", await Next())), claimedAt));
+        var next = silent.Length > 0 ? $"{ctx.Texts.SeatSilentTwice} {await Next()}" : await Next();
+        await Say(Said(HarnessTexts.Fill(ctx.Texts.DeadVoyage, ("why", why), ("pushed", pushed ? ctx.Texts.WorkPushed : ""), ("next", next)), claimedAt) + silent);
         if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
         return new Ending($"dead voyage ({why})", Failed: true);
     }
@@ -804,7 +848,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var since = new[] { lift, labeled, stall }.Max();
         var said = voyages.Where(v => (since is null || v.At > since) && (labeled is null || v.From is not null)).ToList();
         if (also is { } now) said.Add((now.From, now.At));
-        var pushes = await ctx.Repo.PushTimes(n, ct);
+        var pushes = await ctx.PushTimes(n, ct);
         return (Count(said, pushes, since), stall is { } s && (ended is null || s > ended) || notice && (ended is null || labeled > ended));
     }
 

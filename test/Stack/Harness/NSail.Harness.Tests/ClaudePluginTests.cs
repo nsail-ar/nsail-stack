@@ -6,7 +6,7 @@ using NSail.Harness.Claude;
 
 namespace NSail.Harness.Tests;
 
-// A seat without its doctrine never starts.
+// A seat without its doctrine never starts; one that ran ends as its stream and its exit say.
 [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 public class ClaudePluginTests : IDisposable
 {
@@ -58,6 +58,37 @@ public class ClaudePluginTests : IDisposable
 
         Assert.Equal("marketplace /doctrine was not added (exit 3: source path does not exist); the agent was not started", broke.Message);
         Assert.Single(File.ReadAllLines(calls));
+    }
+
+    // A stand-in `claude` whose run prints this stream and exits so.
+    ClaudeAgent Ending(string stream, int exit)
+    {
+        Directory.CreateDirectory(_root);
+        var script = Path.Combine(_root, "claude");
+        Executable.Write(script, $"#!/bin/sh\ncat >/dev/null\ncat <<'STREAM'\n{stream}\nSTREAM\nexit {exit}\n");
+        return new ClaudeAgent(new ClaudeOptions { Command = script }, Path.Combine(_root, "config"));
+    }
+
+    [FactOn("linux")]
+    public async Task ASeatKilledBeforeItsResultLineEndsAsItsAgentNeverAnswering()
+    {
+        var agent = Ending("""{"type":"assistant","message":{"content":[{"type":"text","text":"reading the story"}]}}""", 137);
+
+        var result = await agent.Run(Run(), CancellationToken.None);
+
+        Assert.Equal(137, result.ExitCode);
+        Assert.Equal(new AgentApiFailure(null, 137), result.ApiFailure);
+    }
+
+    [FactOn("linux")]
+    public async Task ASeatThatFailedWithItsResultWrittenIsNoProvidersFailure()
+    {
+        var agent = Ending("""{"type":"result","is_error":true,"terminal_reason":"max_turns","api_error_status":null}""", 1);
+
+        var result = await agent.Run(Run(), CancellationToken.None);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Null(result.ApiFailure);
     }
 
     [FactOn("linux")]

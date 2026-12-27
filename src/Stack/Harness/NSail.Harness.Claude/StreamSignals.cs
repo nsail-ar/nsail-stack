@@ -8,6 +8,9 @@ namespace NSail.Harness.Claude;
 
 public sealed record StreamSignals(bool QuotaRefused, DateTimeOffset? QuotaUntil, string? Result, IReadOnlyList<UsageWindow> Usage, AgentApiFailure? ApiFailure = null)
 {
+    // Whether the stream carried its result line: a run that ends on its own, however it ends, writes one.
+    public bool Ended { get; init; }
+
     // The usage wall reads only from the stream's own top-level objects — a rate-limit event
     // rejected, the API's usage_limit_reached, a result with status 429 — never from prose,
     // since a story thread can quote "hit your weekly limit" (two false pauses did). So does the
@@ -20,6 +23,7 @@ public sealed record StreamSignals(bool QuotaRefused, DateTimeOffset? QuotaUntil
         string? result = null;
         AgentApiFailure? failed = null;
         IReadOnlyList<UsageWindow> usage = [];
+        var ended = false;
         foreach (var line in output.Split('\n'))
         {
             var t = line.Trim();
@@ -52,6 +56,7 @@ public sealed record StreamSignals(bool QuotaRefused, DateTimeOffset? QuotaUntil
             }
             if (type == "result")
             {
+                ended = true;
                 int? status = o.TryGetProperty("api_error_status", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetInt32() : null;
                 if (status == 429) refused = true;
                 failed = status >= 500 || (status is null && Str(o, "terminal_reason") == "api_error") ? new AgentApiFailure(status) : null;
@@ -59,7 +64,7 @@ public sealed record StreamSignals(bool QuotaRefused, DateTimeOffset? QuotaUntil
             }
         }
         DateTimeOffset? until = resets > 0 ? DateTimeOffset.FromUnixTimeSeconds(resets) : null;
-        return new StreamSignals(refused, until, result, usage, refused ? null : failed);
+        return new StreamSignals(refused, until, result, usage, refused ? null : failed) { Ended = ended };
     }
 
     // The lines Read can act on, small enough to keep from any depth of a run.

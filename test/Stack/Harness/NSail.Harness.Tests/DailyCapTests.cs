@@ -24,6 +24,7 @@ public sealed class DailyCapTests : IDisposable
     readonly JobHistory _history;
     readonly HarnessMetrics _metrics = new();
     readonly DevJobRunTests.Lines _logs = new();
+    readonly Answers _agent = new();
     readonly JobContext _jobs;
     readonly HarnessLoop _loop;
     int _n;
@@ -44,7 +45,7 @@ public sealed class DailyCapTests : IDisposable
         };
         var workspace = new Workspace(Path.Combine(_root, "ws"), "https://example.com/acme/app.git", null, 1, "Gru", "gru@example.com");
         var repo = new DevJobRunTests.FileRepository("unused");
-        _jobs = new JobContext(_board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, new Answers(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+        _jobs = new JobContext(_board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, _agent, options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         _loop = new HarnessLoop(null!, _board, new JobLimitTests.Locks(), workspace,
             _history, new JobStats(null), _jobs, new BuildLeases(1), null!, Options.Create(options), null!, _metrics,
             new WatchState(null), new HarnessState(Path.Combine(_root, "state")), new Logger<HarnessLoop>(_logs));
@@ -62,12 +63,12 @@ public sealed class DailyCapTests : IDisposable
         return new WorkItem(WorkKind.Dev, Story, null, tier, tier, Worker: tier == "manual" ? null : "dev");
     }
 
-    void Ran(string holder, int count, TimeSpan ago, bool seated = true)
+    void Ran(string holder, int count, TimeSpan ago, bool seated = true, string? result = "ok")
     {
         for (var i = 0; i < count; i++)
         {
             var started = DateTimeOffset.UtcNow - ago + TimeSpan.FromSeconds(_n++);
-            _history.Record(new JobRecord($"{started:MMddHHmmss}{_n}-{holder}", holder, Story, started, started.AddMinutes(1), "handed off", "x.log", "ok", seated));
+            _history.Record(new JobRecord($"{started:MMddHHmmss}{_n}-{holder}", holder, Story, started, started.AddMinutes(1), "handed off", "x.log", result, seated));
         }
     }
 
@@ -142,6 +143,31 @@ public sealed class DailyCapTests : IDisposable
         Assert.False(await _loop.Capped(Dev(), Story));
     }
 
+    // Six seated runs of the story in the day, two of them its own: the rest ended on something that is not the story.
+    [Fact]
+    public async Task ARunTheProviderTheWallAStopOrTheMachineEndedIsNotTheStorysTry()
+    {
+        Ran("dev-5", 2, TimeSpan.FromHours(3), result: "failed");
+        foreach (var result in new[] { HarnessLoop.ProviderResult, "quiet", HarnessLoop.StoppedResult, HarnessLoop.MachineResult, HarnessLoop.SharedResult })
+        {
+            Ran("dev-5", 3, TimeSpan.FromHours(3), result: result);
+        }
+
+        Assert.False(await _loop.Capped(Dev(), Story));
+
+        Ran("dev-5", 1, TimeSpan.FromHours(2), result: "broke");
+
+        Assert.True(await _loop.Capped(Dev(), Story));
+    }
+
+    [Fact]
+    public async Task ARecordWrittenBeforeResultsWereKeptCountsAsItDid()
+    {
+        Ran("dev-5", 3, TimeSpan.FromHours(3), result: null);
+
+        Assert.True(await _loop.Capped(Dev(), Story));
+    }
+
     // A person on GitHub, a seat on the crew's own login, or the harness for either.
     [Theory]
     [InlineData("ana", Labels.Ruling)]
@@ -200,6 +226,21 @@ public sealed class DailyCapTests : IDisposable
     }
 
     [Fact]
+    public async Task ASeatedJobThatEndedOnTheProviderOrWhoseSeatWasNotEquippedCountsNoTry()
+    {
+        _board.Cards[Story].Stage = Stages.InProgress;
+
+        var provider = await End(new Sits(Dev(), _jobs, seat: true, ends: new ProviderTransportException("push did not reach the remote", new IOException())));
+        _agent.Unequipped = true;
+        var unequipped = await End(new Sits(Dev(), _jobs, seat: true));
+
+        Assert.True(provider.Seated);
+        Assert.Equal(HarnessLoop.ProviderResult, provider.Result);
+        Assert.False(unequipped.Seated);
+        Assert.Equal(0, _history.Seated("dev-5", DateTimeOffset.UtcNow.AddHours(-1)));
+    }
+
+    [Fact]
     public async Task AFailureWritingAJobsEndIsLoggedAndTheJobStillEndsInMemory()
     {
         _board.Cards[Story].Stage = Stages.InProgress;
@@ -217,13 +258,14 @@ public sealed class DailyCapTests : IDisposable
         return _history.Jobs().Last(j => j.Id == id && j.Ended is not null);
     }
 
-    sealed class Sits(WorkItem item, JobContext jobs, bool seat) : IJob
+    sealed class Sits(WorkItem item, JobContext jobs, bool seat, Exception? ends = null) : IJob
     {
         public WorkItem Item => item;
 
         public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
         {
             if (seat) await jobs.RunSeat(new AgentRun("go", ".", "model", AgentAccess.Builder, 1, TimeSpan.FromMinutes(1), new Dictionary<string, string>(), logPath), ct);
+            if (ends is not null) throw ends;
             return new JobOutcome("handed off");
         }
     }
@@ -232,8 +274,12 @@ public sealed class DailyCapTests : IDisposable
     {
         public string Driver => "none";
 
+        // The seat's doctrine did not install: the agent is never started.
+        public bool Unequipped { get; set; }
+
         public Task<AgentResult> Run(AgentRun run, CancellationToken ct)
         {
+            if (Unequipped) throw new InvalidOperationException("plugin did not install; the agent was not started");
             return Task.FromResult(new AgentResult(0, false, null, false, "done"));
         }
 
