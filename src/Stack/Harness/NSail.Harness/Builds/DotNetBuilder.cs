@@ -673,7 +673,8 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
     // environment, the cut's last reds left out; each suite runs whatever the one before it said, and
     // the log ends naming each suite and its result. Red when any suite is. A record naming a project
     // the tree no longer has is older than the tree: its suite is gone, not red. A suite whose cut left
-    // more reds than WholeLeavesOutMost is not run: without them it is no whole suite, and the run is short of it.
+    // more reds than WholeLeavesOutMost is not run: without them it is no whole suite, and the run is short
+    // of it. No pin's gate starts over such a record (PinSuites.Skipped): this one is a cut's, written since.
     async Task<ShellResult> EverySuite(Run run, string dir, IReadOnlyList<string> built, IReadOnlyList<GateSuite> browser, EveryRun every)
     {
         if (browser.Count == 0) return run.Say("Browser suites: none has a cut's record on this machine to run as the cut does.");

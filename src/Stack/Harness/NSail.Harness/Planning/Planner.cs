@@ -50,8 +50,8 @@ public sealed record PlannerOptions(bool Gate = false)
     public IReadOnlyCollection<string> ReleaseProducts { get; init; } = [];
 
     // The products whose browser suite every pin's gate runs (PinSuites.Fleet), and those of them this
-    // machine lacks — worker off or no record of its cut here (PinSuites.Skipped): a machine that lacks one
-    // plans no pin's first gate.
+    // machine lacks — worker off, no record of its cut here, or a record with more reds than a whole run
+    // leaves out (PinSuites.Skipped): a machine that lacks one plans no pin's first gate.
     public IReadOnlyList<string> PinSuites { get; init; } = [];
     public IReadOnlyList<string> PinSuitesLacked { get; init; } = [];
 

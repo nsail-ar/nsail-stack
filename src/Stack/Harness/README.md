@@ -113,14 +113,14 @@ the files it leaves.
     behind it, and past its own tests it runs every browser suite of the fleet whole — the `Suite` of each
     Release worker of the shared configuration for the default repository, whether this machine enables
     it or not (`PinSuites`) — each in its worker's environment from the record its cut left on that
-    machine (never another machine's), the cut's last reds left out (a suite whose cut left more of them than `DotNetBuilder.WholeLeavesOutMost` is not run:
-    without them it is no whole suite, the run is short of it, and its green says so (`Texts:GatePinShort`) and lands nothing), under a suite's build turn and with the minutes those cuts took
+    machine (never another machine's), the cut's last reds left out (a suite whose record holds more of them than `DotNetBuilder.WholeLeavesOutMost` is not run whole without them:
+    the machine lacks it, below; one whose record a cut wrote during the gate is not run, the run is short of it, and its green says so (`Texts:GatePinShort`) and lands nothing), under a suite's build turn and with the minutes those cuts took
     and one hang cut (`DotNetBuilder.SuiteHangMinutes`) added to the Verify `Minutes`, whatever the change reaches and whatever `GateMinutes` says (the
     repository's builder runs them; a Verify `Command` runs none). Only a machine that runs them all plans
     a pin's gate while its head has no verdict to land on, a green that ran less counting as none whichever machine
     gave it (`PinBumps.Standing`; a fleet that names no suite lands its pin on any green): on any other (a suite's worker off in its Local, no record of its cut on the
-    machine, or a Verify `Command`) the pin is not planned and the plan's notes name the suites it lacks, and with no such machine up the pin waits.
-    A gate that would still skip one, its record missing on the machine, never says green: it ends idle
+    machine, a record there with more reds than a whole run leaves out, or a Verify `Command`) the pin is not planned and the plan's notes name the suites it lacks, and with no such machine up the pin waits.
+    A gate that would still skip one, its record missing on the machine or over that count, never says green: it ends idle
     with no verdict, its log and outcome naming the suite. One machine runs it at a time: it holds the
     fleet-wide lock `pin-<pr>` (`HarnessLoop.CutOf`), renewed, released and swept as a cut's is. A record
     naming a project the tree no longer has is older than the tree: its suite is said gone, not red.
