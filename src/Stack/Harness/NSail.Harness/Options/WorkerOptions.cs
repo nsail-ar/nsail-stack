@@ -102,6 +102,9 @@ public sealed class WorkerOptions
     // and it ships no packages. Only such a one halves a red or acts on its andon's two hours.
     public bool CarriesFixes => (Command is not null || Suite is not null || Integration) && (Workflow is not null || Ships) && Packages is null;
 
+    // Whether a Release opens no browser: the integration check, or a cut with no suite and no command to run.
+    public bool Browserless => Integration || (Suite is null && Command is null);
+
     // The prefix of this Release's tags, before `v{version}`.
     public string TagPrefixOf(string product)
     {

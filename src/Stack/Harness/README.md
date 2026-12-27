@@ -645,7 +645,8 @@ the files it leaves.
   at its head, `WorkItem.Suites`) starts no other gate, a PR's or
   main's: one started there would wait the whole suite out holding its story's lock and a slot. The
   gate stays in the plan for a machine with no suite running, and the plan's notes say why
-  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back. A pin's gate
+  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back, and one with no `Suite`
+  and no `Command` takes no browser, as the `Integration` check takes none (`WorkerOptions.Browserless`). A pin's gate
   that runs the suites takes a browser as a cut does, so one machine runs no cut's suite beside it;
   of the suites one pass takes, a cut's starts before a pin gate's, else the first pin gate, and the
   one that starts holds the gates beside it (`HarnessLoop.StartEach`), so two pins' gates never hold

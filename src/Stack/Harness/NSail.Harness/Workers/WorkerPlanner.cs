@@ -378,11 +378,11 @@ public static class WorkerPlanner
                 }
                 if (fix is not null)
                 {
-                    yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", fix.Why ?? $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", fix.Why ?? $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
                 }
                 else if (board.AwaitedChecks.Contains(wf))
                 {
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", AwaitedCheck, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", AwaitedCheck, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
                 }
                 else if (board.DueReleases.Contains(wf))
                 {
@@ -392,7 +392,7 @@ public static class WorkerPlanner
                         notes.Add($"{p}'s day's cut waits for {back}");
                         break;
                     }
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.DaysCut, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.DaysCut, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
                 }
                 else if (board.DueRehearsals.Contains(wf))
                 {
@@ -402,7 +402,7 @@ public static class WorkerPlanner
                         notes.Add($"{p}'s rehearsal waits for {back}");
                         break;
                     }
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
                 }
                 break;
             case WorkKind.Watch when board.DueWatches.Contains(w.Name):
