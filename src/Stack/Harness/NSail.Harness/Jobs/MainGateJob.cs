@@ -152,11 +152,6 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         return null;
     }
 
-    internal static bool Knows(string sha)
-    {
-        return Reds.ContainsKey(sha);
-    }
-
     internal static void FoundRed(string sha, IReadOnlySet<string> failed)
     {
         Reds[sha] = failed;

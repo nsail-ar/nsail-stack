@@ -1514,14 +1514,14 @@ public sealed class HarnessLoop(
         return TimeSpan.FromMinutes(minutes * 2) + TimeSpan.FromHours(1);
     }
 
-    // The head main's gate has judged, or is judging on some harness. A red whose failures this harness
-    // neither found nor read off the red-main story (MainGateJob.RedAt) is judged again, once: a PR's gate
-    // tells main's red from its own by them.
+    // The head main's gate has judged, or is judging on some harness. A verdict, green or red, is the
+    // fleet's: whichever harness gave it, no other gates that head. What a red found is on the red-main
+    // story, read where a PR's gate tells main's red from its own (MainGateJob.RedAt).
     internal static string? MainGatedOf(IReadOnlyList<StatusMark> marks, DateTimeOffset now, TimeSpan pendingFor)
     {
         if (StatusMark.NewestOrPending(marks, Markers.GateContext) is not { } gated) return null;
         if (gated.Pending) return now - gated.At < pendingFor ? gated.Sha : null;
-        return gated.Ok || MainGateJob.Knows(gated.Sha) ? gated.Sha : null;
+        return gated.Sha;
     }
 
     // The longest any Main worker's gate may run, as another harness's pending mark must outlast it.

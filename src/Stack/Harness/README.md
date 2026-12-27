@@ -901,7 +901,8 @@ the files it leaves.
   a second gate on any harness for twice the longest `Minutes` among that harness's own Main
   workers plus an hour (a fleet whose harnesses set different `Minutes` holds as long as the
   shortest of them); past that (a harness
-  that died leaves it pending) another harness judges the head again. What stays on the machine is its job history
+  that died leaves it pending) another harness judges the head again. Its verdict there, green or red, holds the head
+  for every harness: a red is judged once for the fleet, and what it found is read off the red-main story. What stays on the machine is its job history
   (`jobs.json`, each job for `JobHistory.Keep`: what a day's cap and a week's reading need), the logs under the work
   root (a job's and the harness's own, swept on the first line of each day, or once `LogDays` changes, when older than it),
   its count of them, the work the protected-paths screen refused (`ProtectedPaths`), and what a hand or
