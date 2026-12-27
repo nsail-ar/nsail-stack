@@ -183,6 +183,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
             {
                 Answers = Part<IReadOnlyList<RulingAnswer>>(reply.RootElement, nameof(HarnessReply.Answers)),
                 Settings = Part<IReadOnlyDictionary<string, JsonElement>>(reply.RootElement, nameof(HarnessReply.Settings)),
+                SettingsAt = Part<IReadOnlyDictionary<string, DateTimeOffset>>(reply.RootElement, nameof(HarnessReply.SettingsAt)),
                 Act = Part<HarnessAct>(reply.RootElement, nameof(HarnessReply.Act)),
             };
         }
@@ -210,7 +211,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
     // The settings and the act, after the answers: whatever they carry, the answers are posted.
     void Take(HarnessReply? reply)
     {
-        if (settings.Take(reply?.Settings)) loop.Reconfigure();
+        if (settings.Take(reply?.Settings, reply?.SettingsAt)) loop.Reconfigure();
         if (reply?.Act is not { } act || settings.Refuses) return;
         if (string.IsNullOrWhiteSpace(act.Id) || act.Kind is not (HarnessAct.Pause or HarnessAct.Resume))
         {
@@ -247,7 +248,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         }
         // The settings have a quarter too, what the rest leaves of it, and never the oldest ended job's room.
         var room = limit - With(report, []).Length - SettingsFrame - (owed.Count > 0 ? Cost(Ended(owed[0])) : 0);
-        report = Riding(report, [], settings.Report(loop.TakeNew, Math.Clamp(room, 0, limit / 4)));
+        report = Riding(report, [], settings.Report(loop.TakeNewStands, Math.Clamp(room, 0, limit / 4)));
         var (body, sent) = Piece(report, owed, limit);
         if (sent.Count == 0 && owed.Count > 0) log.LogWarning("{Owed} ended jobs are owed to {Url} and none fits a report under {Limit} bytes", owed.Count, ops.Url, limit);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{ops.Url!.TrimEnd('/')}/{Route}") { Content = new ByteArrayContent(body) };
