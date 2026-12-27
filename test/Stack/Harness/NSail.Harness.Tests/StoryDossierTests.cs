@@ -160,6 +160,8 @@ public partial class StoryDossierTests
 
             var story = await File.ReadAllTextAsync(Path.Combine(dir, "story.md"));
             Assert.Contains(" — Fix login", story);
+            // K3: the reviewer's and the walker's story.md, written so, carry no counts.
+            Assert.DoesNotContain("Voyages so far", story);
             Assert.Contains("## Body\n\nDo the thing.", story);
             Assert.Contains("--- leonardo 2026-11-01T00:00:00.0000000+00:00\nBuild it.", story);
             Assert.Contains("--- harness 2026-11-01T00:00:00.0000000+00:00\nNoted.", story);

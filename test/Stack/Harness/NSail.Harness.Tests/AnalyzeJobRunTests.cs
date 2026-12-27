@@ -1544,4 +1544,31 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Equal(["regate", "rerun-qa", "unlock-release-web", "cut-web"], verbs.Select(v => v.Key));
         Assert.Equal(["rerun deploy", "regate now", "cut", "curl -X DELETE https://api"], unknown);
     }
+
+    // AC6, AC10, AC12: the analyst's thread.md opens with the story's counts. A stall for two dead voyages
+    // reads those two; the harness's lift at the analysis's end starts no count of stalls over.
+    [Fact]
+    public async Task TheAnalystReadsTheCountsAndTheDeathsThatStalledTheStory()
+    {
+        var from = DateTimeOffset.UtcNow.AddHours(-1);
+        string? first = null;
+        var seat = new Analyst(null) { Reading = dir => first = File.ReadLines(Path.Combine(dir, "thread.md")).First() };
+        var (board, outcome) = await Run(seat, "a story", b =>
+        {
+            b.Comment(1, $"The voyage ended with no PR. — harness\n{Markers.Voyage}\n{Markers.VoyageFrom(from)}\n{Markers.Sailed}").Wait();
+            b.Comment(1, $"The voyage ended with no PR. — harness\n{Markers.Voyage}\n{Markers.VoyageFrom(from)}\n{Markers.Sailed}").Wait();
+            b.AddLabels(1, Labels.Stalled).Wait();
+            b.Comment(1, $"Two dead voyages in a row. — harness\n{Markers.Voyage}\n{Markers.DeadStalled}").Wait();
+        });
+        var machine = _ctx!.Options.Machine;
+        Assert.Equal($"Voyages so far: 2 · dead in a row: 2 · stalls since a person last moved it: 1 · analyses today on {machine}: 0", first);
+
+        await End(board, outcome);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        board.Cards[1].Stage = Stages.Analyze;
+        await board.AddLabels(1, Labels.Stalled);
+        await Again(board, seat);
+
+        Assert.Equal($"Voyages so far: 2 · dead in a row: 0 · stalls since a person last moved it: 2 · analyses today on {machine}: 0", first);
+    }
 }

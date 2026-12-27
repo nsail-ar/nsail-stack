@@ -2118,4 +2118,120 @@ public class DevJobRunTests : IDisposable
         Assert.Equal("reset .voyage", fault.Step);
         Assert.Null(next.Found);
     }
+
+    // The counts line of the story.md a seat finds on disk.
+    static string CountsIn(string work)
+    {
+        return File.ReadAllLines(Path.Combine(work, ".voyage", "story.md")).Single(l => l.StartsWith("Voyages so far:", StringComparison.Ordinal));
+    }
+
+    static string Machine => new HarnessOptions().Machine;
+
+    // The account's usage wall meets the seat as it ends.
+    sealed class Spent(IAgent inner) : IAgent
+    {
+        public string Driver => "test";
+
+        public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
+        {
+            return (await inner.Run(run, ct)) with { QuotaRefused = true, QuotaUntil = DateTimeOffset.UtcNow.AddHours(1) };
+        }
+
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
+        {
+            return inner.ScriptEnvironment(name, workDir, ct);
+        }
+
+        public (bool Refused, DateTimeOffset? Until) Quota(string output)
+        {
+            return (false, null);
+        }
+    }
+
+    // AC6, AC11: a voyage that opened the PR, one that pushed a round and one that died make three; the
+    // quota's ending and the voyage starting make none, and a PR closed unmerged takes none back.
+    [Fact]
+    public async Task EveryVoyageThatEndedOnItsOwnCountsHoweverItEnded()
+    {
+        await Seed();
+        var board = Board();
+        var opened = await Run(new Seat("src/a.txt", null, "feat: a story\n\nWords."), board, new Lines());
+        Repo.Open.Add(new PrRef(101, "a story", Story, null, "acme/app"));
+        var pushed = await Run(new Seat("src/b.txt", null, "feat: a story\n\nMore."), board, new Lines());
+        var dead = await Run(new Acting(_ => Task.CompletedTask, file: null, exit: 1), board, new Lines());
+        var walled = await Run(new Spent(new Acting(_ => Task.CompletedTask, file: null, exit: 1)), board, new Lines());
+        string? fourth = null;
+        await Run(new Seat("src/c.txt", null, "feat: a story\n\nAgain.", w => fourth = CountsIn(w)), board, new Lines());
+        Repo.Open.Clear();
+        string? fifth = null;
+        await Run(new Seat("src/d.txt", null, "feat: a story\n\nOnce more.", w => fifth = CountsIn(w)), board, new Lines());
+
+        Assert.Equal("Opened", opened.Event);
+        Assert.Equal("Pushed", pushed.Event);
+        Assert.Equal("dead voyage (exit 1)", dead.Summary);
+        Assert.Equal("quota", walled.Summary);
+        Assert.Equal($"Voyages so far: 3 · dead in a row: 1 · stalls since a person last moved it: 0 · builds today on {Machine}: 0", fourth);
+        Assert.StartsWith("Voyages so far: 4 · dead in a row: 1 ·", fifth);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("PR #101 opened"));
+    }
+
+    // K6: the comment a voyage leaves only to say it ended is no word between two breaks, as the nothing it
+    // said before was not; one that said something on the story still is.
+    [Fact]
+    public async Task AVoyagesBareEndKeepsTheBreaksInARow()
+    {
+        await Seed();
+        var board = Board();
+        var markers = new Markers("review");
+        await board.Comment(1, $"The job broke. — harness\n{Markers.Broke}");
+        await Run(new Seat("src/a.txt", null, "feat: a story\n\nWords."), board, new Lines());
+
+        Assert.Equal(1, markers.InARow(board.Cards[1].Comments, Markers.Broke, "harness"));
+
+        await Run(new Acting(_ => Task.CompletedTask, file: null, exit: 1), board, new Lines());
+
+        Assert.Equal(0, markers.InARow(board.Cards[1].Comments, Markers.Broke, "harness"));
+    }
+
+    // AC12: the builder after a stall's analysis reads the deaths before it spent.
+    [Fact]
+    public async Task TheBuilderAfterADeadStallReadsNoDeathInARow()
+    {
+        await Seed();
+        var board = Board();
+        var dies = new Acting(_ => Task.CompletedTask, file: null, exit: 1);
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+        await board.Lift(1, Labels.Stalled, own: true);
+
+        string? read = null;
+        await Run(new Seat("src/a.txt", null, "feat: a story\n\nWords.", w => read = CountsIn(w)), board, new Lines());
+
+        Assert.Equal($"Voyages so far: 2 · dead in a row: 0 · stalls since a person last moved it: 1 · builds today on {Machine}: 0", read);
+    }
+
+    // AC6, AC14: this machine's builds of the story against its worker's cap; by hand, the number alone.
+    [Fact]
+    public async Task TheBuilderReadsThisMachinesBuildsAgainstTheCap()
+    {
+        await Seed();
+        var history = new JobHistory(Path.Combine(_root, "history"));
+        for (var i = 0; i < 3; i++)
+        {
+            var at = DateTimeOffset.UtcNow.AddHours(-i - 1);
+            history.Record(new JobRecord($"{i}-dev-1", "dev #1", 1, at, at.AddMinutes(1), "handed off", "x.log", "ok", true));
+        }
+        var worker = new WorkerOptions { Type = "Develop", Seat = "gru", DailyCap = 6 };
+        var board = Board();
+
+        string? capped = null;
+        await Run(new Seat("src/a.txt", null, "feat: a story\n\nWords.", w => capped = CountsIn(w)), board, new Lines(), worker);
+        string? manual = null;
+        await Run(new Seat("src/b.txt", null, "feat: a story\n\nMore.", w => manual = CountsIn(w)), board, new Lines(), worker,
+            item: new WorkItem(WorkKind.Dev, 1, null, "manual", "manual", Worker: "develop"));
+
+        Assert.EndsWith($"builds today on {Machine}: 3 of 6", capped);
+        Assert.EndsWith($"builds today on {Machine}: 3", manual);
+    }
 }
