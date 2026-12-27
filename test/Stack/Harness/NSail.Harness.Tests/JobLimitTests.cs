@@ -1045,7 +1045,7 @@ public sealed class JobLimitTests : IDisposable
     [Fact]
     public async Task StopJobsByAndWhyReachTheRecord()
     {
-        var handler = new HarnessHandler(_loop, new HarnessOptions(), null!, null!, null!, null!, null!, null!, null!, null!);
+        var handler = new HarnessHandler(_loop, new HarnessOptions(), null!, null!, null!, null!, null!, null!, null!, null!, null!);
         var (ended, id) = await Running(new Waits(Dev()));
 
         await handler.Handle(new StopJob { Id = id, By = " ", Why = "ya lo terminó una mano" });

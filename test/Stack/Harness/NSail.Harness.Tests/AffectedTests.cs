@@ -183,7 +183,7 @@ public sealed class AffectedTests : IDisposable
             new JobHistory(Path.Combine(_root, "history")), new JobStats(null), ctx, new BuildLeases(1), null!, Options.Create(options), new Lifetime(), new HarnessMetrics(),
             new WatchState(null), new HarnessState(Path.Combine(_root, "state")), NullLogger<HarnessLoop>.Instance);
         var running = (ConcurrentDictionary<string, RunningJob>)typeof(HarnessLoop).GetField("_running", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(loop)!;
-        return (new HarnessHandler(loop, options, null!, null!, null!, null!, null!, repos, null!, ctx), running, workspace);
+        return (new HarnessHandler(loop, options, null!, null!, null!, null!, null!, repos, null!, ctx, null!), running, workspace);
     }
 
     static string Referencing(string project)

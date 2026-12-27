@@ -118,6 +118,17 @@ public sealed class HarnessReportContractTests
     }
 
     [Fact]
+    public void AReplySaysWhenEachSettingWasSetThroughTheWire()
+    {
+        var at = DateTimeOffset.Parse("2026-12-27T10:00:00Z");
+        var reply = new HarnessReply { Settings = new Dictionary<string, JsonElement> { ["Builds"] = JsonSerializer.SerializeToElement(2) }, SettingsAt = new Dictionary<string, DateTimeOffset> { ["Builds"] = at, ["Agents"] = at } };
+
+        Assert.Equal("{\"answers\":null,\"settings\":{\"Builds\":2},\"settingsAt\":{\"Builds\":\"2026-12-27T10:00:00+00:00\",\"Agents\":\"2026-12-27T10:00:00+00:00\"}}", JsonSerializer.Serialize(reply, JsonSerializerOptions.Web));
+        Assert.Equal(reply.SettingsAt, RoundTrip(reply).SettingsAt);
+        Assert.Null(RoundTrip(new HarnessReply()).SettingsAt);
+    }
+
+    [Fact]
     public void AReportWithoutRulingsOrAnswersReadsBothNull()
     {
         const string body = """
