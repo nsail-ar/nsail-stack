@@ -38,13 +38,6 @@ public sealed class UnreadLandingTests
             return Task.FromResult<IReadOnlyList<PrNote>>([.. Notes]);
         }
 
-        public List<PrNote> Notes { get; } = [];
-
-        public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
-        {
-            return Task.FromResult<IReadOnlyList<PrNote>>([.. Notes]);
-        }
-
         public override Task<IReadOnlyList<string>> Files(int pr, CancellationToken ct = default)
         {
             return Task.FromResult(Changed);
