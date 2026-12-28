@@ -76,50 +76,65 @@ public partial class ReleaseIssueTests
         Assert.Equal([41], issue.Children);
     }
 
-    // The line's fixes are built on its branch and its patches cut from it: it stands where the line's first version published.
-    [FactOn("linux")]
-    public async Task AVersionThatOpensItsLineLeavesTheLinesBranchAtTheCommitItPublished()
+    // A rig whose machine publishes Shop itself (the worker's Packages): packed here, pushed to its feed and tagged, with
+    // no workflow pressed.
+    static async Task<RedRig> Packing()
     {
-        using var rig = await Rig();
-        var head = await Lands(rig, 41);
-        var issue = Issue(rig, "1.3", children: 41);
+        var rig = new RedRig();
+        rig.Options.Board.ReleaseLabel = "release";
+        rig.Options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+        rig.Options.Repositories[0].Build = new BuildOptions { Solution = "Shop.sln" };
+        await rig.Start(new RedRig.RigDotnet(rig));
+        var token = Path.Combine(rig.Root, "token");
+        await File.WriteAllTextAsync(token, "s3cret\n");
+        rig.Options.Registry = new RegistryOptions { User = "acme-bot", TokenFile = token };
+        rig.Options.Workers["release"].Packages = new PackagesOptions { Pack = "Shop.sln", Feed = "https://feed.example/index.json" };
+        Executable.Write(Path.Combine(rig.Root, "bin", "dotnet"), "#!/bin/sh\n[ \"$1\" = pack ] || exit 0\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --output ]; then out=$2; fi; shift; done\n: > \"$out/Shop.1.3.0.nupkg\"\n");
+        await rig.Write("Shop.sln", "");
+        return rig;
+    }
 
-        await rig.Run(Asked());
+    // The line's fixes are built on its branch and its patches cut from it: it is born where the line's first version
+    // published, once its tag is there. One already there — a hand's, or the line's first story's — stands where it is,
+    // and a release that opens no line leaves none.
+    [TheoryOn("linux")]
+    [InlineData("1.3", false, "published")]
+    [InlineData("1.3", true, "first")]
+    [InlineData(null, false, null)]
+    public async Task TheLinesBranchIsBornAtTheCommitItsFirstVersionPublishedAt(string? version, bool there, string? at)
+    {
+        using var rig = await Packing();
+        var first = (await rig.Head("main"))!;
+        if (there) await rig.Push(first, "release/shop/1.3");
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, version, children: 41);
+        var job = new ReleaseJob(Asked(), rig.Ctx, new JobHistory(Path.Combine(rig.Root, "history"))) { Feeds = new HttpClient(new Feed()) };
+
+        var outcome = await job.Run(1, rig.Log, CancellationToken.None);
         await Lands(rig, 42);
 
-        Assert.Equal(head, await rig.Head("release/shop/1.3"));
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.EndsWith("published", outcome.Summary, StringComparison.Ordinal);
+        Assert.Equal(at switch { "published" => head, "first" => first, _ => null }, await rig.Head("release/shop/1.3"));
+        var lines = (await Shell.Git(rig.Remote, "for-each-ref", "--format=%(refname:short)", "refs/heads/release")).Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(ReleaseJob.IsLineBranch);
+        Assert.Equal(at is null ? [] : ["release/shop/1.3"], lines);
+        Assert.Equal(at is not null, rig.Ctx.Repos.Lined);
         Assert.DoesNotContain("could not be opened", Said(issue));
     }
 
+    // A workflow that was pressed has published nothing yet, and may never: no branch is left at a commit no version is at.
     [FactOn("linux")]
-    public async Task APreviewOpensNoLinesBranch()
+    public async Task AVersionWhoseWorkflowWasOnlyPressedLeavesNoLinesBranch()
     {
         using var rig = await Rig();
         await Lands(rig, 41);
-        Issue(rig);
+        Issue(rig, "1.3", children: 41);
 
         await rig.Run(Asked());
 
         Assert.Single(rig.Repo.Dispatched);
-        Assert.DoesNotContain("release/shop/1", await Shell.Git(rig.Remote, "for-each-ref", "--format=%(refname:short)", "refs/heads/release"));
-    }
-
-    // One a hand made, or the line's first story before its first version published, is not moved.
-    [FactOn("linux")]
-    public async Task ALinesBranchAlreadyThereStandsWhereItIs()
-    {
-        using var rig = await Rig();
-        var first = (await rig.Head("main"))!;
-        await rig.Push(first, "release/shop/1.3");
-        await Lands(rig, 41);
-        var issue = Issue(rig, "1.3", children: 41);
-
-        var outcome = await rig.Run(Asked());
-
-        Assert.False(outcome.Failed, outcome.Summary);
-        Assert.Single(rig.Repo.Dispatched);
-        Assert.Equal(first, await rig.Head("release/shop/1.3"));
-        Assert.DoesNotContain("could not be opened", Said(issue));
+        Assert.Null(await rig.Head("release/shop/1.3"));
+        Assert.False(rig.Ctx.Repos.Lined);
     }
 
     // Nothing hangs from it: there is nothing to walk, and it closes as it publishes.
@@ -341,8 +356,6 @@ public partial class ReleaseIssueTests
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
         Assert.Null(issue.ClosedAt);
         Assert.Equal(Stages.Qa, issue.Stage);
-        // The line starts at what was published: the day's branch with the fix carried, which main's head is not.
-        Assert.Equal(tip, await rig.Head("release/shop/1.3"));
     }
 
     [FactOn("linux")]

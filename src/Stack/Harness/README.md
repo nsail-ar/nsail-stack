@@ -1103,11 +1103,12 @@ the files it leaves.
     Milestones are untouched: the walk of the published release stamps what shipped, as for any cut.
   - **A line's branch.** A product's line of versions (`X.Y`) has a branch of its own, `release/{product}/{X.Y}`,
     beside the day branches and under none of their rules: it is never pruned and never a red's carry goes there.
-    It is born when a release issue whose version opens the line (`X.Y.0`) publishes, pushed at the commit that
-    release published (a day's branch tip with a red's fix carried, where the cut went that way); one already
-    there stands where it is, and a push that fails is said on the issue (`LineNotOpened`), the release
-    published all the same. A line cut before it had a branch gets one at the line's newest tag
-    (`{prefix}vX.Y.*`) when the first story of a fix release of that line is taken.
+    It is born where the line's first version (`X.Y.0`) is: when this machine publishes a release issue of that
+    version, pushed at the commit it tagged (a day's branch tip with a red's fix carried, where the cut went
+    that way); one already there stands where it is, and a push that fails is said on the issue
+    (`LineNotOpened`), the release published all the same. Pressing a workflow opens none — the version is not
+    there yet, and may never be. A line with a version and no branch gets one at the line's newest tag
+    (`{prefix}vX.Y.*`) when the first story of a fix release of that line is taken, or its fix is cut.
     A story that belongs to a fix release (third number above 0) is built there: its voyage starts from that
     branch's tip and its PR merges into it, gated and read against that branch (no merge queue; its red is its
     own even where main's gate found the same red: neither the gate, nor the builder's guards, nor a round that

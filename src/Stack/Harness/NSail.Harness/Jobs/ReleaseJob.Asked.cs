@@ -386,7 +386,8 @@ public sealed partial class ReleaseJob
             ? HarnessTexts.Fill(ctx.Texts.ReleasePublished, ("tag", tag), ("sha", short8), block)
             : HarnessTexts.Fill(ctx.Texts.ReleaseDispatched, ("workflow", workflow), ("sha", short8), ("version", VersionSaid(release)), block);
         await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}");
-        await OpenLine(release, sha, dir, ct);
+        // The line's branch is born where its first version is: a workflow pressed has published none yet.
+        if (tag is not null) await OpenLine(release, sha, dir, ct);
         await Shelve(n, true, ct);
         var hangs = release.Issue.SubIssues > 0;
         var left = new List<int>();
@@ -412,6 +413,7 @@ public sealed partial class ReleaseJob
         try
         {
             await OpenLine(Workspace, branch, sha, dir, ct);
+            ctx.Repos.Lines();
         }
         catch (InvalidOperationException e)
         {
