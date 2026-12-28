@@ -811,6 +811,14 @@ the files it leaves.
   red after its fix goes round again, three times at most; red on main, it keeps the commit it was found at,
   so its next fix is still carried. A job that can go no further says what it tried and where it stopped, once, and puts `hand` on the red
   (`RedStopped`); no release job takes it until a hand lifts it.
+  A PR of the red's merged since its newest failure into another branch than the default one (a release
+  branch), with no fix on the default branch, is a merge nothing carries from there: the job says so once for
+  that PR (`RedAstray`, `<!-- harness:red-astray:<pr> -->`) and puts `hand` on the red, in whatever stage it
+  stands — a Merged one is planned for that alone. Lifted, a merged PR into the default branch that names the
+  story is proved, carried and cut; with none, the red goes on as one with no fix. A job that still ends idle
+  half an hour after the fix merged (`ReleaseJob.IdleMost`), whatever its reason, says that reason once
+  (`RedIdle`, `<!-- harness:red-idle:<reason> -->`) and puts `hand` on the red too, each time it ends so: a
+  wait that cannot end is a hand's, never planned again every pass. A red with no fix merged is neither.
   Every step reads where the red stands off the board and the repository, so the next release job of the
   product takes the red of one that died from there (its `Why`: `the red #N goes on`), its lock lapsed or released.
   A red sorted with no culprit wears `halving` (the event `Halve`), and the job runs the failed tests on the

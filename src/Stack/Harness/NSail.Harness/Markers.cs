@@ -278,6 +278,20 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // them once.
     public const string Capped = "<!-- harness:capped -->";
 
+    // On the comment that holds a red for a hand because a PR of it merged into another branch than the
+    // default one (ReleaseJob.Astray): said once per PR.
+    public static string RedAstray(int pr)
+    {
+        return $"<!-- harness:red-astray:{pr} -->";
+    }
+
+    // On the comment that holds a red for a hand because its release job still ended idle long after its
+    // fix merged (ReleaseJob.Waited): said once per reason, escaped so none ends the marker.
+    public static string RedIdle(string why)
+    {
+        return $"<!-- harness:red-idle:{Uri.EscapeDataString(why)} -->";
+    }
+
     // On the comment that stalls a story for the analyst where a hand was woken: the cause the analyst's
     // verbs are counted by (Jobs.Verbs).
     public static string Wake(string cause)

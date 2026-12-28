@@ -19,6 +19,8 @@ namespace NSail.Harness.Jobs;
 // It ends short of the cut four ways: the red closes on the default branch's green when no release branch
 // holds its commit, or when the fix does not apply there; the fix is another repository's and waits for its
 // pin; a screened path waits for a hand's word; or the job can go no further, and the red wears `hand`.
+// The red wears `hand` too when a PR of it merged where no fix is read (Astray), and when the job still ends
+// idle long after its fix merged (Waited).
 public sealed partial class ReleaseJob
 {
     // How many steps one job takes over a red: past it something moves the board back and forth.
@@ -33,6 +35,10 @@ public sealed partial class ReleaseJob
     // Past this many failed cases a theory runs whole: a filter naming each says no more.
     const int CasesMost = 20;
 
+    // How long after its fix merged a red's job may still end with nothing done: past it the wait is said
+    // and a hand's.
+    static readonly TimeSpan IdleMost = TimeSpan.FromMinutes(30);
+
     // The red this job works, once it has it.
     int? _red;
     bool _mending;
@@ -43,6 +49,8 @@ public sealed partial class ReleaseJob
     int _steps;
     // Where this job last found the fix still red.
     string? _still;
+    // The fix the step at hand read on the default branch.
+    Merge? _fix;
 
     // A red as the board says it: the tests and the theory cases its newest red failed, the commit that red
     // was found at, and when.
@@ -84,7 +92,7 @@ public sealed partial class ReleaseJob
         }
         if (ended is null && _still is not null) return new JobOutcome(_still, Failed: true);
         if (ended is null) return found is null ? new JobOutcome($"#{red}: this harness runs no worker its next step needs", Idle: true) : new JobOutcome(found, Failed: true);
-        return found is null ? ended : ended with { Summary = $"{found}; {ended.Summary}", Idle = false };
+        return found is null ? await Waited(red, ended, ct) : ended with { Summary = $"{found}; {ended.Summary}", Idle = false };
     }
 
     // The labels a step's seat wears on the story come off however the job ends, but for a lost lock: they
@@ -116,10 +124,12 @@ public sealed partial class ReleaseJob
         for (var n = 0; n < StepsMost; n++)
         {
             ct.ThrowIfCancellationRequested();
+            _fix = null;
             var r = await ReadRed(red, ct);
             if (r.Lit == DateTimeOffset.MinValue) r = r with { Lit = filed };
             if (!r.Open) return new JobOutcome($"#{red} is closed — nothing left of it", Idle: true);
             var landing = await RedLanding.Of(ctx.Repos, ctx.Board, ctx.Markers, red, r.Comments, r.Lit, r.Login, ct, Repo);
+            _fix = landing.Fix;
             if (landing.Fix is { } fix)
             {
                 if (await Carry(p, product, r, fix, step, slot, w, logPath, ct) is { } carried) return carried;
@@ -131,6 +141,7 @@ public sealed partial class ReleaseJob
             if (landing.Waits) return new JobOutcome($"#{red}'s fix is another repository's: it waits for the pin that carries it", Failed: true);
             if (r.Labels.Contains(Labels.Hand)) return new JobOutcome($"#{red} waits for a hand", Failed: true);
             if (r.Labels.Contains(Labels.Screened)) return new JobOutcome($"#{red} waits for a hand's `{Labels.AllowProtected}`", Failed: true);
+            if (landing.Astray is { } off && await Astray(r, off) is { } held) return held;
             // The fix was said to be a pinned repository's, by the halving or the builder: the analysis answers first.
             var routed = r.Stage == Stages.Analyze && (PinCulprit(r) || r.Comments.Any(c => c.At >= r.Lit && ctx.Markers.Says(c, Markers.ElsewhereAsked, r.Login)));
             // The builder's `stalled` only routes the story, unless the analysis held it for a hand since.
@@ -538,6 +549,35 @@ public sealed partial class ReleaseJob
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry)}");
         await Repo.Dispatch(Item.Workflow!, new { tested_sha = tip }, ct);
         return new JobOutcome($"{summary} — {Item.Workflow} dispatched");
+    }
+
+    // A PR of the red's merged into another branch than the default one, with no fix there: no merge is
+    // coming, so it is said once for that PR and the red waits for a hand. Null once said: a hand lifted
+    // it, and the red goes on as one with no fix.
+    async Task<JobOutcome?> Astray(Red r, PrRef off)
+    {
+        var marker = Markers.RedAstray(off.Number);
+        if (r.Comments.Any(c => c.At >= r.Lit && ctx.Markers.Says(c, marker, r.Login))) return null;
+        var said = HarnessTexts.Fill(ctx.Texts.RedAstray, ("pr", off.Number), ("base", off.Base), ("default", Repo.DefaultBranch), ("key", ctx.Names.Key), ("story", r.Story));
+        await ctx.Board.Comment(r.Story, $"{said} {ctx.Texts.Signature}\n{marker}");
+        await ctx.Board.AddLabels(r.Story, Labels.Hand);
+        return new JobOutcome($"#{r.Story}'s fix, PR #{off.Number}, merged into {off.Base} and not into {Repo.DefaultBranch} — a hand's", Failed: true);
+    }
+
+    // An idle ending with the fix merged for IdleMost waits for nothing the job knows will come: the red
+    // wears `hand`, and the ending's own reason is said once on it.
+    async Task<JobOutcome> Waited(int red, JobOutcome ended, CancellationToken ct)
+    {
+        if (!ended.Idle || _fix is not { } fix || DateTimeOffset.UtcNow - fix.At < IdleMost) return ended;
+        var marker = Markers.RedIdle(ended.Summary);
+        var login = await Repo.Login(ct);
+        if (!(await ctx.Board.Comments(red, ct)).Any(c => ctx.Markers.Says(c, marker, login)))
+        {
+            var said = HarnessTexts.Fill(ctx.Texts.RedIdle, ("minutes", (int)(DateTimeOffset.UtcNow - fix.At).TotalMinutes), ("why", ended.Summary));
+            await ctx.Board.Comment(red, $"{said} {ctx.Texts.Signature}\n{marker}");
+        }
+        await ctx.Board.AddLabels(red, Labels.Hand);
+        return new JobOutcome($"{ended.Summary} — {(int)IdleMost.TotalMinutes} min past its merge: a hand's", Failed: true);
     }
 
     // The job can go no further: said once on the red, which waits for a hand.
