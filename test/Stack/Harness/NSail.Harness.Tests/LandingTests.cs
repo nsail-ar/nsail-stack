@@ -57,6 +57,8 @@ public class LandingTests
         });
         var repos = new RepositorySet([(repo, new RepositoryOptions { Name = "acme/app" })]);
 
+        Assert.Empty(await repos.OnLines(1));
+        repos.Lines();
         Assert.Equal(["first", "later"], await repos.OnLines(1));
     }
 
@@ -89,6 +91,7 @@ public class LandingTests
             ["get_DefaultBranch"] = _ => "main",
         });
         var repos = new RepositorySet([(repo, new RepositoryOptions { Name = "acme/app" })]);
+        repos.Lines();
 
         var shas = (await repos.CarryOwed(1, new StoryNames("app", ["story"]))).Select(pr => pr.MergeSha);
 

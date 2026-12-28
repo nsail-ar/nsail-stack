@@ -178,13 +178,41 @@ public class ReleasePlannerTests
             ["PrsOf"] = a => Task.FromResult<IReadOnlyList<PrRef>>([new PrRef(10, "t", $"story/app-{a[0]}", DateTimeOffset.UtcNow, "acme/app", "sha", (int)a[0]! == 3 ? "main" : "release/depot/1.3")]),
             ["get_DefaultBranch"] = _ => "main",
         });
-        var reader = new SnapshotReader(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), null!, options);
+        var repos = new RepositorySet([(repo, options.Repositories[0])]);
+        repos.Lines();
+        var reader = new SnapshotReader(new MemoryBoard(), repos, null!, options);
         var issues = new Fixture().Story(1).Story(2, "Ready", Labels.NoCarry).Story(3).Story(4, "Merged").Build().Issues;
 
         var read = await reader.ReadOwesMain(issues);
 
         Assert.Equal(owes, string.Join(",", read.Keys));
         Assert.All(read.Values, line => Assert.Equal("release/depot/1.3", line));
+    }
+
+    // A pass over a repository with no line's work known asks it for no story's merges.
+    [Theory]
+    [InlineData(false, false, 0)]
+    [InlineData(true, false, 2)]
+    [InlineData(false, true, 2)]
+    public async Task APassAsksForWhatOwesMainOnlyWhereAFixReleaseIsOpenOrALinesBranchWasSeen(bool fixes, bool lines, int asked)
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Board.ReleaseLabel = "release";
+        var reads = 0;
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["PrsOf"] = _ => { reads++; return Task.FromResult<IReadOnlyList<PrRef>>([]); },
+            ["get_DefaultBranch"] = _ => "main",
+        });
+        var repos = new RepositorySet([(repo, options.Repositories[0])]);
+        repos.Fixes(fixes);
+        if (lines) repos.Lines();
+
+        var read = await new SnapshotReader(new MemoryBoard(), repos, null!, options).ReadOwesMain(new Fixture().Story(1).Story(2).Build().Issues);
+
+        Assert.Empty(read);
+        Assert.Equal(asked, reads);
+        Assert.Equal(fixes || lines, repos.Lined);
     }
 
     // Nothing is merged back from a release branch: a story or a PR about one holds no cut.

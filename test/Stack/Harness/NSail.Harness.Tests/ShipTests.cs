@@ -55,7 +55,10 @@ public sealed class ShipTests : IDisposable
     // shop/v1.1.0 is cut from it. `cutBeforeFix` tags today's branch before the second fix merged.
     // `clinicHere` off leaves Clinic's Release worker configured and not enabled on this machine;
     // `secondOnly` links the story to the second fix alone, which the cut holds.
-    async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false, bool unlinked = false, int walks = 1, bool clinicHere = true, bool secondOnly = false, string[]? labels = null)
+    // The repository of the last walk, and how many times it was asked for a story's merged PRs.
+    DevJobRunTests.FileRepository? _walked;
+
+    async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false, bool unlinked = false, int walks = 1, bool clinicHere = true, bool secondOnly = false, string[]? labels = null, bool lined = false)
     {
         Directory.CreateDirectory(_root);
         var remote = Path.Combine(_root, "remote.git");
@@ -95,7 +98,10 @@ public sealed class ShipTests : IDisposable
         var board = new MemoryBoard();
         board.Add(7, title, stage: "Merged", labels: labels ?? []);
         var workspace = new Workspace(Path.Combine(_root, "ws"), remote, null, 1, "Gru", "gru@example.com");
-        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+        var repos = new RepositorySet([(repo, options.Repositories[0])]);
+        if (lined) repos.Lines();
+        _walked = repo;
+        var ctx = new JobContext(board, repos, new Dictionary<string, Workspace> { [repo.Name] = workspace },
             new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         var log = Path.Combine(_root, "ship.log");
         for (var i = 0; i < walks; i++)
@@ -206,6 +212,17 @@ public sealed class ShipTests : IDisposable
                 .Run(1, log, CancellationToken.None);
         }
         return (board, await File.ReadAllTextAsync(log));
+    }
+
+    // A walk in a repository with no line's work known asks for a story's merges no more than the walk itself does.
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task AWalkAsksForAStorysMergesIntoALineOnlyWhereALinesWorkIsKnown(bool lined, int asked)
+    {
+        await Walk("a story", lined: lined);
+
+        Assert.Equal(asked, _walked!.MergedReads);
     }
 
     // The patch holds the story's merge into its line, and never its carry to main.

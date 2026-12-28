@@ -53,6 +53,7 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         try
         {
             dir = await ctx.Workspace.Tags();
+            await ReleaseJob.Sight(ctx.Repos, dir);
             await Remember(dir, products);
         }
         catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)

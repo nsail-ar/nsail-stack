@@ -22,6 +22,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var running = await home.RunningWorkflows(ct);
         var flight = own with { ReleaseWorkflows = own.ReleaseWorkflows.Union(running.Where(Release)).ToHashSet() };
         var issues = (await board.Stories(ct)).ToList();
+        repos.Fixes(issues.Any(i => ReleaseIssues.Is(i, options.Board.ReleaseLabel) && Jobs.ReleaseVersion.Read(i.Version) is { } asked && !Jobs.ReleaseVersion.OpensLine(asked)));
         var prs = new List<StoryPr>();
         var bumps = new List<PinBump>();
         var main = await home.Head(home.DefaultBranch, ct);
@@ -150,11 +151,12 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
 
     // The stories not yet landed whose merge into a line's branch the default branch is still owed
     // (RepositorySet.CarryOwed), each with that branch. One that wears `no-carry` owes nothing. Lines are cut
-    // only where release issues are: with no release label nothing is read.
+    // only where release issues are: with no release label, or no line's work known in the repository
+    // (RepositorySet.Lined), nothing is read.
     internal async Task<IReadOnlyDictionary<int, string>> ReadOwesMain(IReadOnlyList<Issue> issues, CancellationToken ct = default)
     {
         var owes = new Dictionary<int, string>();
-        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel)) return owes;
+        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) || !repos.Lined) return owes;
         var names = options.Names();
         foreach (var i in issues.Where(i => i.SubIssues == 0 && !Stages.Landed.Contains(i.Stage) && !i.Has(Labels.NoCarry) && !ReleaseIssues.Is(i, options.Board.ReleaseLabel)))
         {

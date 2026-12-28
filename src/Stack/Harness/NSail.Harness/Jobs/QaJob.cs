@@ -53,6 +53,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
         await w.WriteLineAsync($"== walk {ctx.Names.Ref(n)} on {ctx.Options.Machine} slot {slot}");
         await ctx.Workspace.Fetch(dir, prune: false, "+refs/tags/*:refs/tags/*");
+        await ReleaseJob.Sight(ctx.Repos, dir);
 
         var labels = await ctx.Board.Labels(n, ct);
         var product = ProductOf(labels, ctx.Options.Products);

@@ -29,6 +29,7 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         var tag = Item.Tag!;
         var p = Item.Product!;
         var dir = await ctx.Workspace.Prepare(slot);
+        await ReleaseJob.Sight(ctx.Repos, dir);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
         await ctx.Workspace.Fetch(dir, prune: false, $"+refs/tags/{p}/*:refs/tags/{p}/*");
         var tags = (await Shell.GitOut(ct, dir, "tag", "-l", $"{p}/v*", "--sort=-v:refname")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

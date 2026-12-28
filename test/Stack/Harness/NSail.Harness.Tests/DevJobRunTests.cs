@@ -54,8 +54,12 @@ public partial class DevJobRunTests : IDisposable
 
         public List<PrRef> Merged { get; } = [];
 
+        // How many times a story's merged PRs were asked for.
+        public int MergedReads { get; private set; }
+
         public Task<IReadOnlyList<PrRef>> PrsOf(int story, string state, CancellationToken ct = default)
         {
+            if (state == "merged") MergedReads++;
             return Task.FromResult<IReadOnlyList<PrRef>>(state switch
             {
                 "open" => [.. Open],
@@ -380,7 +384,9 @@ public partial class DevJobRunTests : IDisposable
         IReadOnlyList<(IRepository, RepositoryOptions)> set = repo.Name != "acme/app"
             ? [(new FileRepository(Remote), options.Repositories[0]), (repo, options.Repositories[1])]
             : [(repo, options.Repositories[0])];
-        var ctx = new JobContext(board, new RepositorySet(set), new Dictionary<string, Workspace> { ["acme/app"] = workspace, [repo.Name] = workspace },
+        var repos = new RepositorySet(set);
+        repos.Fixes(_fixes);
+        var ctx = new JobContext(board, repos, new Dictionary<string, Workspace> { ["acme/app"] = workspace, [repo.Name] = workspace },
             seat, options, lane is null ? [] : [lane], logs, leases ?? new BuildLeases(1))
         {
             Locks = locks,
@@ -478,9 +484,13 @@ public partial class DevJobRunTests : IDisposable
     }
 
     // Story 1 under the release issue 7 of Acme, with this version; main one commit past where the line 1.3 stands.
+    // Whether the board's last pass read an open fix release (RepositorySet.Fixes).
+    bool _fixes;
+
     async Task<(MemoryBoard Board, string Line)> UnderARelease(string version, bool branch = true)
     {
         await Seed();
+        _fixes = !ReleaseVersion.OpensLine(ReleaseVersion.Read(version)!);
         var seed = Path.Combine(_root, "seed");
         var line = (await Shell.Git(seed, "rev-parse", "HEAD")).Trim();
         if (branch) await Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/acme/1.3");
@@ -497,6 +507,54 @@ public partial class DevJobRunTests : IDisposable
     {
         options.Board.ReleaseLabel = "release";
         options.Products["acme"] = new ProductOptions { Name = "Acme", Labels = ["area:acme"] };
+    }
+
+    // Where no pass read an open fix release and no checkout held a line's branch, a voyage asks nothing of lines:
+    // the board is not read for the story's release, and its labels no more than the landing reads them.
+    [Fact]
+    public async Task WithNoLineKnownAVoyageDoesNotReadTheBoardForTheStorysRelease()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new Seat("src/work.txt", null, "feat: work\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(0, board.StoriesReads);
+    }
+
+    [Fact]
+    public async Task WithNoLineKnownALandedStoryIsFoundSoWithOneReadOfItsLabels()
+    {
+        await Seed();
+        var board = Board();
+        board.Cards[1].Stage = Stages.InProgress;
+        Repo.Merged.Add(new PrRef(7, "done", "story/app-1", DateTimeOffset.UtcNow.AddDays(-1), "acme/app"));
+
+        var outcome = await Run(new Seat(null, null), board, new Lines(), configure: Releases);
+
+        Assert.Equal("already landed", outcome.Summary);
+        Assert.Equal(1, board.LabelReads);
+        Assert.Equal(1, Repo.MergedReads);
+    }
+
+    // A line's branch on the remote, which the voyage's checkout holds, is enough: the story's merge into a line is carried
+    // though no open fix release is on the board.
+    [Fact]
+    public async Task ALinesBranchInTheCheckoutIsEnoughForAStoryThatOwesMainToBeCarried()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        _fixes = false;
+        board.Cards.Remove(7);
+        await MergedOnTheLine();
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(0, seat.Runs);
+        Assert.Equal("story/app-1-carry", Assert.Single(Repo.Opened).Branch);
     }
 
     [Fact]

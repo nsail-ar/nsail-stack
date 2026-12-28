@@ -12,6 +12,27 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
 {
     public IRepository Default { get; } = repositories.Single(r => r.Options.Label is null).Repository;
 
+    // Whether the default repository has work on a line's branch (ReleaseJob.LineBranch), as far as this harness
+    // has seen: the board's last read held an open fix release, or a job's checkout a line's branch. Until then
+    // no story is built on a line and none owes the default branch a carry, so what asks for either is answered
+    // with no call.
+    public bool Lined => _fixes || _lines;
+
+    volatile bool _fixes;
+    volatile bool _lines;
+
+    // The board as a pass read it: whether an open release issue asks for a fix of a line.
+    public void Fixes(bool open)
+    {
+        _fixes = open;
+    }
+
+    // A line's branch was seen on the remote: it stays there.
+    public void Lines()
+    {
+        _lines = true;
+    }
+
     // Every repository, the default first.
     public IEnumerable<IRepository> All => repositories.OrderBy(r => r.Options.Label is null ? 0 : 1).Select(r => r.Repository);
 
@@ -95,6 +116,7 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
     // its work as that line's patches hold it. The default branch holds it as another commit, the carry's.
     public async Task<IReadOnlyList<string>> OnLines(int story, CancellationToken ct = default)
     {
+        if (!Lined) return [];
         return [.. (await Default.PrsOf(story, "merged", ct)).Where(pr => pr.MergeSha is not null && Jobs.ReleaseJob.IsLineBranch(pr.Base)).OrderBy(pr => pr.MergedAt).Select(pr => pr.MergeSha!)];
     }
 
@@ -102,6 +124,7 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
     // newest merged carry (StoryNames.IsCarry), oldest first.
     public async Task<IReadOnlyList<PrRef>> CarryOwed(int story, StoryNames names, CancellationToken ct = default)
     {
+        if (!Lined) return [];
         var merged = await Default.PrsOf(story, "merged", ct);
         var carried = merged.Where(pr => names.IsCarry(pr.Head) && pr.OntoDefault(Default.DefaultBranch)).Max(pr => pr.MergedAt);
         return [.. merged.Where(pr => pr.MergeSha is not null && Jobs.ReleaseJob.IsLineBranch(pr.Base) && (carried is null || pr.MergedAt > carried)).OrderBy(pr => pr.MergedAt)];

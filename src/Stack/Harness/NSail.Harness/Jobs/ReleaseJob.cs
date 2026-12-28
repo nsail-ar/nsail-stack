@@ -216,6 +216,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         {
             _line = await LineOn(Workspace, ctx.Options, product, _asked!.Version!, dir, ct) ?? throw new InvalidOperationException($"{p} has no branch for the line of {_asked.Version}, and no tag to make it at");
             head = await Shell.Git(ct, dir, "rev-parse", $"refs/remotes/origin/{_line}^{{commit}}");
+            ctx.Repos.Lines();
         }
         var marks = await Repo.Statuses(ct: ct);
         // The last release is the newest one published: a tag whose cut died before publishing holds
@@ -855,6 +856,15 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     }
 
     [GeneratedRegex(@"^[0-9]+\.[0-9]+$")] private static partial Regex LineName();
+
+    // A line's branch among the remote's branches as a checkout holds them tells the repository has lines
+    // (RepositorySet.Lined). Read from the checkout alone, and only until one was seen.
+    internal static async Task Sight(RepositorySet repos, string dir)
+    {
+        if (repos.Lined) return;
+        var refs = await Shell.GitOut(dir, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/release/");
+        if (refs.Split('\n', StringSplitOptions.RemoveEmptyEntries).Any(r => IsLineBranch(r.Trim()["origin/".Length..]))) repos.Lines();
+    }
 
     // The day's branch, at the cut's head; the oldest beyond the kept few go. A retried cut reuses it, unless
     // it holds a commit main does not (a carried fix): that one stands, and the retry opens the day's next.

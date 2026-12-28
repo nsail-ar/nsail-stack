@@ -140,6 +140,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var home = repo == ctx.Repo;
         var work = home ? dir : await ctx.WorkspaceOf(repo).Prepare(slot);
         var pr = Item.Pr is { } round ? await repo.Pr(round, ct) : null;
+        await ReleaseJob.Sight(ctx.Repos, dir);
         var owed = pr is null && home ? await CarryOwed(n, labels, ct) : [];
         var branch = pr?.HeadRef ?? (owed.Count > 0 ? ctx.Names.CarryBranch(ctx.Repos.OptionsOf(repo).BranchPrefix, n) : ctx.Names.Branch(ctx.Repos.OptionsOf(repo).BranchPrefix, n));
         _onto = pr is not null ? (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch ? null : pr.Base)
@@ -297,11 +298,12 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     }
 
     // The fix release a new voyage builds the story for (ReleaseIssues.PatchOf), in the default repository: the
-    // voyage starts from its line's branch and its PR merges into it. Null for any other story, and while a
-    // merge of the story into a line's branch is owed to the default branch: that voyage is the carry.
+    // voyage starts from its line's branch and its PR merges into it. Null for any other story, while a
+    // merge of the story into a line's branch is owed to the default branch (that voyage is the carry), and
+    // with no line's work known in the repository (RepositorySet.Lined): the board is not read for it.
     async Task<PatchRelease?> PatchOf(int n, IReadOnlySet<string> labels, CancellationToken ct)
     {
-        if (Item.Pr is not null || await ReleaseIssues.PatchOf(ctx.Board, ctx.Options, n, ct) is not { } patch) return null;
+        if (Item.Pr is not null || !ctx.Repos.Lined || await ReleaseIssues.PatchOf(ctx.Board, ctx.Options, n, ct) is not { } patch) return null;
         if (await RepositoryOf(n, labels, ct) != ctx.Repo) return null;
         return (await CarryOwed(n, labels, ct)).Count > 0 ? null : patch;
     }
@@ -908,7 +910,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         // into a line's branch still owed to the default one is no such merge.
         async Task<Ending?> NothingToBuild(string words)
         {
-            if (pushed || (await CarryOwed(n, await board.Labels(n, ct), ct)).Count > 0) return null;
+            if (pushed || ctx.Repos.Lined && (await CarryOwed(n, await board.Labels(n, ct), ct)).Count > 0) return null;
             var evidence = await Landing.NothingToBuild(ctx.Repos, board, n, await board.Labels(n, ct), WorkerTypes.QaBugMarker, ct, ctx.Markers, await ctx.Repo.Login(ct));
             if (evidence is null) return null;
             await Say(Words(words));
@@ -1199,7 +1201,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     {
         if ((await ctx.Repos.PrsOf(n, "open", ct)).Count > 0) return false;
         // A merge into a line's branch is no landing while the default branch is owed it.
-        if ((await CarryOwed(n, await ctx.Board.Labels(n, ct), ct)).Count > 0) return false;
+        if (ctx.Repos.Lined && (await CarryOwed(n, await ctx.Board.Labels(n, ct), ct)).Count > 0) return false;
         var repo = await ctx.Repos.RoutedBy(n, await ctx.Board.Labels(n, ct), ct);
         return (await repo.PrsOf(n, "merged", ct)).Any(p => since is null || p.MergedAt >= since);
     }

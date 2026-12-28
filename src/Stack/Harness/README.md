@@ -1126,6 +1126,9 @@ the files it leaves.
     the reason on the story: its merge into the line is then its landing, and nothing is carried. A merge is
     owed while no carry of the story merged after it, so a story reworked on its line is carried again. The
     carry is no new story: an ancestor's blocker and the WIP limit do not hold it.
+    None of it costs a repository that has no line's work: until a pass reads an open fix release on the board,
+    or a job's checkout holds a line's branch (`RepositorySet.Lined`), a voyage does not read the board for its
+    story's release, a pass asks for no story's merges to find what owes main, and a walk for none into a line.
   - **No builder starts a story whose ancestor is blocked**, while `Board:ReleaseLabel` is set: by a blocker
     linked to that ancestor (a parent, a grandparent…) and not yet resolved — a release that blocks counts for
     this once its cut started (In-Progress) or it published — or, the ancestor being a release, by an open
