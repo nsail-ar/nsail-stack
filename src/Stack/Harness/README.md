@@ -1033,7 +1033,8 @@ the files it leaves.
     scope story's merge — else the job asks for the check on main's head (status
     `harness/suite/{check}/asked`), which makes the check due at once whatever its schedule, and the release
     waits for its green (`release #N (title) waits for its Integration check: ...`). A machine that cannot ship
-    presses the workflow with `tested_sha` and, for a version, `version` (`1.3.0`).
+    presses the workflow with `tested_sha` and, for a version, `version` (`1.3.0`). A cut that published or
+    pressed its workflow leaves the product's cut mark, so the day's cut of that round cuts nothing again.
   - **The issue is the release's log and its stage says where it is.** When the cut starts the job moves it to
     In-Progress and says the version (or a preview), the commit, what the default branch carries beyond the
     scope since the last release (numbers, and titles fenced) and the epics half merged. A red its suite finds

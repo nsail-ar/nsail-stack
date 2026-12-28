@@ -263,6 +263,8 @@ public sealed partial class ReleaseJob
     async Task Published(string? tag, string? workflow, string sha, string dir, CancellationToken ct)
     {
         if (_asked is not { } release) return;
+        // The product was cut: the day's cut of this round finds its mark.
+        _cut = true;
         var n = release.Issue.Number;
         var left = await Unshipped(n, sha, dir, ct);
         IReadOnlyList<int> carried = _before is { } last ? [.. (await ReleaseBrief.Named(dir, last, sha, ctx.Names.Key, [], ct)).Where(s => s != n)] : [];

@@ -412,6 +412,22 @@ public partial class ReleaseIssueTests
         Assert.Equal(("release-shop.yml", sent.Length == 0 ? $"{{ tested_sha = {head} }}" : $"{{ tested_sha = {head}, version = {sent} }}"), Assert.Single(rig.Repo.Dispatched));
     }
 
+    // The issue's cut is the product's cut of the round: the day's cut, due beside it, cuts nothing again.
+    [FactOn("linux")]
+    public async Task TheDaysCutOfTheRoundFindsTheMarkAnIssuesCutLeft()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        Issue(rig, "1.3", children: 41);
+        await rig.Run(Asked());
+
+        var outcome = await rig.Run(rig.DaysCut());
+
+        Assert.Contains(rig.Repo.Marks, m => m.Context == Markers.CutContext("shop") && m.Ok);
+        Assert.Equal("shop's cut of this round was already tried — nothing to do", outcome.Summary);
+        Assert.Single(rig.Repo.Dispatched);
+    }
+
     [FactOn("linux")]
     public async Task APreviewIsNumberedUnderTheVersionAnotherReleaseAsksFor()
     {
