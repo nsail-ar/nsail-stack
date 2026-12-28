@@ -153,6 +153,8 @@ public sealed class AndonStillTests : IDisposable
 
         Assert.Equal(2, Assert.Single(stood).Story);
         Assert.Equal(At, loop.AndonStillSince);
+        Assert.Equal([new StandingAndon("Books", 2, At)], loop.AndonsStill);
+        Assert.Equal("other", loop.AndonHands[1].Machine);
         Assert.Empty(board.Cards[1].Comments);
         Assert.Contains("The release andon (Books)", Assert.Single(board.Cards[2].Comments).Body);
     }

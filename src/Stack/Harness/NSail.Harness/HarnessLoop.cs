@@ -1329,19 +1329,32 @@ public sealed class HarnessLoop(
     // line runs behind it (WorkerPlanner's `open`) and it says so once: in the log, and on its red
     // story when its product has no cut running.
     public static readonly TimeSpan AndonStill = TimeSpan.FromMinutes(15);
-    // Per red story of an andon that stands still, since when; and the ones it was said of.
-    readonly Dictionary<int, DateTimeOffset> _still = [];
+    // Per red story of an andon that stands still, since when; the ones it was said of; and, per red
+    // story of a lit andon a job has locked, the lock as the pass read it.
+    readonly Dictionary<int, StandingAndon> _still = [];
     readonly HashSet<int> _stillSaid = [];
+    readonly Dictionary<int, HeldLock> _hands = [];
 
     // Since when the andon that stands still longest does; null while none does.
     public DateTimeOffset? AndonStillSince
     {
-        get { lock (_gate) return _still.Count > 0 ? _still.Values.Min() : null; }
+        get { lock (_gate) return _still.Count > 0 ? _still.Values.Min(s => s.Since) : null; }
+    }
+
+    // The andons that stand still, the one that does longest first.
+    public IReadOnlyList<StandingAndon> AndonsStill
+    {
+        get { lock (_gate) return [.. _still.Values.OrderBy(s => s.Since)]; }
+    }
+
+    public IReadOnlyDictionary<int, HeldLock> AndonHands
+    {
+        get { lock (_gate) return new Dictionary<int, HeldLock>(_hands); }
     }
 
     DateTimeOffset? StillSinceOf(int story)
     {
-        lock (_gate) return _still.TryGetValue(story, out var since) ? since : null;
+        lock (_gate) return _still.TryGetValue(story, out var still) ? still.Since : null;
     }
 
     // The andons whose stand-still goes past AndonStill on this pass, once for each. Running is what
@@ -1353,12 +1366,17 @@ public sealed class HarnessLoop(
         DateTimeOffset? first = null;
         lock (_gate)
         {
-            var before = new Dictionary<int, DateTimeOffset>(_still);
+            var before = new Dictionary<int, StandingAndon>(_still);
             _still.Clear();
+            _hands.Clear();
+            foreach (var a in plan.Andon)
+            {
+                if (snapshot.LockHolders.TryGetValue(a.Story, out var holder)) _hands[a.Story] = new HeldLock(holder.Machine, holder.Job, holder.At);
+            }
             foreach (var a in Standing(plan.Andon, snapshot.LockHolders, running, cutting))
             {
-                if (StillSince(before.TryGetValue(a.Story, out var at) ? at : null, plan, nothingOfItRuns, now) is not { } since) continue;
-                _still[a.Story] = since;
+                if (StillSince(before.TryGetValue(a.Story, out var was) ? was.Since : null, plan, nothingOfItRuns, now) is not { } since) continue;
+                _still[a.Story] = new StandingAndon(a.Product, a.Story, since);
                 if (now - since < AndonStill || !_stillSaid.Add(a.Story)) continue;
                 due.Add(a);
                 first = first is { } f && f < since ? f : since;

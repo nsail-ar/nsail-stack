@@ -22,3 +22,7 @@ public sealed record Andon(string Product, int Story, DateTimeOffset? Since, str
     public const string Builder = "builder";
     public const string Analysis = "analysis";
 }
+
+// A lit andon that stands still: none of the release's work to start or running and its red story in
+// nobody's hands, since when.
+public sealed record StandingAndon(string Product, int Story, DateTimeOffset Since);
