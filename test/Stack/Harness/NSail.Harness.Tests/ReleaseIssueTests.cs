@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Net;
+using System.Text;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
 using NSail.Harness.Repositories;
@@ -9,7 +11,7 @@ using static NSail.Harness.Tests.RedRig;
 namespace NSail.Harness.Tests;
 
 // The cut a release issue asks for: the version its field names, the issue as the release's log, the
-// red that hangs from it, and its close on publishing.
+// red that hangs from it, and its wait in QA once it published.
 public partial class ReleaseIssueTests
 {
     const string V13 = "shop/v1.3.0";
@@ -370,6 +372,54 @@ public partial class ReleaseIssueTests
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
         Assert.Equal([7], locked);
         Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // Where this machine publishes (the worker's Packages) no workflow is pressed: the packages go to the
+    // feed, the commit is tagged with the issue's version, and the issue says so and waits to be walked.
+    [FactOn("linux")]
+    public async Task WhereThisMachinePublishesTheTagIsTheIssuesVersionAndTheIssueSaysIt()
+    {
+        using var rig = new RedRig();
+        rig.Options.Board.ReleaseLabel = "release";
+        rig.Options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+        rig.Options.Repositories[0].Build = new BuildOptions { Solution = "Shop.sln" };
+        await rig.Start(new RedRig.RigDotnet(rig));
+        var token = Path.Combine(rig.Root, "token");
+        await File.WriteAllTextAsync(token, "s3cret\n");
+        rig.Options.Registry = new RegistryOptions { User = "acme-bot", TokenFile = token };
+        rig.Options.Workers["release"].Packages = new PackagesOptions { Pack = "Shop.sln", Feed = "https://feed.example/index.json" };
+        Executable.Write(Path.Combine(rig.Root, "bin", "dotnet"), "#!/bin/sh\n[ \"$1\" = pack ] || exit 0\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --output ]; then out=$2; fi; shift; done\n: > \"$out/Shop.1.3.0.nupkg\"\n");
+        await rig.Write("Shop.sln", "");
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, "1.3", children: 41);
+        var feed = new Feed();
+        var job = new ReleaseJob(Asked(), rig.Ctx, new JobHistory(Path.Combine(rig.Root, "history"))) { Feeds = new HttpClient(feed) };
+
+        var outcome = await job.Run(1, rig.Log, CancellationToken.None);
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal($"suite green at {head[..8]} — shop/v1.3.0 published", outcome.Summary);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Equal(1, feed.Pushed);
+        Assert.Contains($"{head}\trefs/tags/shop/v1.3.0^{{}}", await Shell.GitOut(rig.Seed, "ls-remote", "--tags", rig.Remote));
+        Assert.Equal([("shop/v1.3.0", "Shop.1.3.0.nupkg")], rig.Repo.Attached);
+        Assert.Contains($"Published `shop/v1.3.0` at `{head[..8]}`.", Said(issue));
+        Assert.Contains(Markers.ReleasePublished, Said(issue));
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Null(issue.ClosedAt);
+        Assert.Contains(rig.Repo.Marks, m => m.Context == Markers.CutContext("shop") && m.Ok);
+    }
+
+    sealed class Feed : HttpMessageHandler
+    {
+        public int Pushed { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Put) Pushed++;
+            var body = request.Method == HttpMethod.Get ? """{ "version": "3.0.0", "resources": [ { "@id": "https://feed.example/push", "@type": "PackagePublish/2.0.0" } ] }""" : "";
+            return Task.FromResult(new HttpResponseMessage(request.Method == HttpMethod.Get ? HttpStatusCode.OK : HttpStatusCode.Created) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
     }
 
     // A red whose release another job holds is that job's: this one neither mends it nor cuts beside it.
