@@ -2031,6 +2031,52 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains("Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: `#1`, `#10`, `#7`.", said);
     }
 
+    // The cut is of the default branch whole: the seat reads each epic of the product it would ship half
+    // done — the stories of it that merged and no release holds yet, and the ones still open that are not
+    // this release's — whether or not the epic wears the release's milestone. One whose merged stories
+    // shipped before has nothing in this cut, and one whose open stories are all the release's is its scope.
+    [Fact]
+    public async Task AReleasesSeatReadsTheEpicsItsCutWouldShipHalfDone()
+    {
+        _releaseLabel = "release";
+        var laid = "";
+        var seat = new Analyst(null) { Reading = dir => laid = File.ReadAllText(Path.Combine(dir, "release.md")) };
+
+        var (_, outcome) = await Run(seat, "Shop, the next one", b =>
+        {
+            AsRelease(b);
+            var milestone = b.Cards[1].Milestone;
+            b.Add(20, "an epic half done", stage: Stages.Backlog, labels: ["area:shop"]).Children.AddRange([21, 22, 23, 24]);
+            b.Add(21, "merged, in no release yet", stage: Stages.Merged);
+            b.Add(22, "open, of no milestone", stage: Stages.Ready);
+            b.Add(23, "open, of the release", stage: Stages.Ready).Milestone = milestone;
+            b.Add(24, "released before", stage: Stages.Released);
+            b.Add(30, "an epic of the release that spans two", stage: Stages.Backlog, labels: ["area:shop"]).Children.AddRange([31, 32, 33, 34]);
+            b.Cards[30].Milestone = milestone;
+            b.Add(31, "merged", stage: Stages.Merged);
+            b.Add(32, "open, the release's by its epic", stage: Stages.Ready);
+            b.Add(33, "open, planned for the next version", stage: Stages.Review).Milestone = b.Plan("shop/v1.4").Number;
+            b.Add(34, "open, in a sprint and the release's by its epic", stage: Stages.Ready).Milestone = b.Titled("Sprint 12").Number;
+            b.Add(40, "an epic whose merged stories shipped", stage: Stages.Backlog, labels: ["area:shop"]).Children.AddRange([41, 42]);
+            b.Add(41, "released before", stage: Stages.Qa);
+            b.Add(42, "open", stage: Stages.Ready);
+            b.Add(50, "an epic whose open stories are the release's", stage: Stages.Backlog, labels: ["area:shop"]).Children.AddRange([51, 52]);
+            b.Add(51, "merged", stage: Stages.Merged);
+            b.Add(52, "open, of the release", stage: Stages.Ready).Milestone = milestone;
+            b.Add(60, "another product's epic", stage: Stages.Backlog, labels: ["area:clinic"]).Children.AddRange([61, 62]);
+            b.Add(61, "merged", stage: Stages.Merged);
+            b.Add(62, "open", stage: Stages.Ready);
+        }, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains("\n\nEpics half done — the cut is of the default branch whole, so each ships the stories of it that merged while others of it are still open and are not this release's; "
+            + "a release that must not ship one so waits for it as a blocker (`blockers.txt`):\n"
+            + "- app#20: in this cut (merged, in no release yet) app#21; open, out of this release app#22 (Ready)\n"
+            + "- app#30: in this cut (merged, in no release yet) app#31; open, out of this release app#33 (Review, wears another milestone)\n\nTitles:", laid);
+        Assert.Contains("app#22 — open, of no milestone", laid);
+        Assert.Contains("app#31 — merged", laid);
+    }
+
     // A release that wears no milestone is a preview: its seat reads so, and it has no milestone to give.
     [Fact]
     public async Task APreviewsAnalysisSaysItIsOneAndGivesNoStoryAMilestone()

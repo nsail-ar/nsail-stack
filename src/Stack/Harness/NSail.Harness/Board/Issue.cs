@@ -3,10 +3,10 @@
 
 namespace NSail.Harness.Board;
 
-// A story as the planner reads it. InVersion: the board names the version it shipped in (on GitHub,
-// a milestone). ParentPercent is -1 when the story has no parent epic; Blockers
-// counts every blocker, closed ones too, and OpenBlockers lists the open ones. TouchedAt is the
-// last comment, label change or column move on it; null when the board does not say.
+// A story as the planner reads it. InVersion: it wears a milestone — the version it shipped in or, where
+// an issue may be a release, the one it is planned for (Milestone). ParentPercent is -1 when the story
+// has no parent epic; Blockers counts every blocker, closed ones too, and OpenBlockers lists the open
+// ones. TouchedAt is the last comment, label change or column move on it; null when the board does not say.
 public sealed record Issue(
     int Number,
     string Title,

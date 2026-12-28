@@ -32,8 +32,9 @@ public sealed partial class AnalyzeJob
     // a preview, wearing none), the milestone with how many issues wear it and when it is due, the
     // product's last published version, the milestone's issues — each with its stage and whether it merged,
     // the ones under it indented — the reds that hang from the release, its blockers, what the default
-    // branch carries beyond both since the last release, and the epics half merged. Titles are the board's
-    // text: laid fenced, a line each under its reference.
+    // branch carries beyond both since the last release, which ships and is walked with the rest, and the
+    // epics the cut would ship half done, each with its stories that go in this cut and the ones still
+    // open out of this release. Titles are the board's text: laid fenced, a line each under its reference.
     async Task<string> ReleaseDossier(int n, string dir, CancellationToken ct)
     {
         if (await ReleaseBrief.Read(ctx, n, ct) is not { } brief)
@@ -108,12 +109,18 @@ public sealed partial class AnalyzeJob
             var all = await brief.Beyond(dir, last, "HEAD", ctx.Names.Key, ct);
             beyond.AddRange(all.Take(ReleaseBrief.Most));
             lines.Add(all.Count == 0 ? $"On the default branch beyond both, since `{last}`: nothing."
-                : $"On the default branch beyond both, since `{last}`: {string.Join(", ", beyond.Select(ctx.Names.Ref))}{(all.Count > ReleaseBrief.Most ? $" and {all.Count - ReleaseBrief.Most} more" : "")}");
+                : $"On the default branch beyond both, since `{last}` — the cut is of the default branch whole, so these ship in it too and are walked too: {string.Join(", ", beyond.Select(ctx.Names.Ref))}{(all.Count > ReleaseBrief.Most ? $" and {all.Count - ReleaseBrief.Most} more" : "")}");
         }
         var half = brief.HalfEpics();
-        lines.Add(half.Count == 0 ? "Epics half merged: none." : $"Epics half merged: {string.Join(", ", half.Select(e => ctx.Names.Ref(e.Number)))}");
+        lines.Add("");
+        lines.Add(half.Count == 0 ? "Epics half done: none."
+            : "Epics half done — the cut is of the default branch whole, so each ships the stories of it that merged while others of it are still open and are not this release's; a release that must not ship one so waits for it as a blocker (`blockers.txt`):");
+        foreach (var (epic, merged, outside) in half)
+        {
+            lines.Add($"- {ctx.Names.Ref(epic.Number)}: in this cut (merged, in no release yet) {string.Join(", ", merged.Select(s => ctx.Names.Ref(s.Number)))}; open, out of this release {string.Join(", ", outside.Select(s => $"{ctx.Names.Ref(s.Number)} ({(s.Stage.Length > 0 ? s.Stage : "no stage")}{(s.Milestone is null ? "" : ", wears another milestone")})"))}");
+        }
 
-        fenced.AddRange((await brief.Titled(ctx.Board, beyond.Concat(half.Select(e => e.Number)).Distinct(), ct)).Select(t => $"{ctx.Names.Ref(t.Number)} — {t.Title.ReplaceLineEndings(" ")}"));
+        fenced.AddRange((await brief.Titled(ctx.Board, beyond.Concat(half.SelectMany(e => e.Merged.Concat(e.Outside).Select(s => s.Number).Prepend(e.Epic.Number))).Distinct(), ct)).Select(t => $"{ctx.Names.Ref(t.Number)} — {t.Title.ReplaceLineEndings(" ")}"));
         return $"{string.Join('\n', lines)}\n\nTitles:\n{Untrusted.Fence(string.Join('\n', fenced.Distinct()))}\n";
     }
 

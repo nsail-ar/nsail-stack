@@ -5,9 +5,9 @@ using NSail.Harness.Planning;
 
 namespace NSail.Harness.Tests;
 
-// A story whose ancestor or release is blocked is not built yet: by a blocker linked to it, or — in a
-// version's milestone — by an earlier line of the same product whose cut has not started. Its analysis
-// goes on.
+// A story under a blocked epic is not built yet, nor one whose release another release blocks, nor — in
+// a version's milestone — one an earlier line of the same product has not started its cut for. A release
+// blocked by anything else waits to cut and holds no building. Its analysis goes on.
 public partial class ReleaseIssueTests
 {
     static bool Built(Plan plan, int story)
@@ -35,17 +35,32 @@ public partial class ReleaseIssueTests
         Assert.Contains("#52 waits: its epic #5 is blocked by #2", plan.Notes);
     }
 
-    // A blocker that is the blocked release's own is part of it: held by itself, the release would never move.
+    // The cut is of the default branch whole, so a release waits for whatever blocks it — a story of
+    // another epic, one of its own milestone — while its milestone's stories are built all the same.
     [Fact]
-    public void ABlockerOfTheBlockedReleasesOwnMilestoneHoldsNoStoryOfIt()
+    public void AReleaseBlockedByAnOrdinaryIssueHoldsItsCutAndNoBuildingOfItsMilestonesStories()
     {
-        var plan = Plan(new Fixture().Story(8, "Backlog", Release, blockers: [41, 43]).Wears(8, M20).Story(41, "Ready").Wears(41, M20).Story(42, "Ready").Wears(42, M20)
+        var plan = Plan(new Fixture().Story(2, "Ready").Story(8, "Ready", Release, title: "Shop 2.0", blockers: [2, 41]).Wears(8, M20).Story(41, "Ready").Wears(41, M20).Story(42, "Merged").Wears(42, M20)
             .Story(4, "Backlog", subs: 1).Wears(4, M20).Story(43, "Ready", parent: 4));
 
+        Assert.True(Built(plan, 2));
         Assert.True(Built(plan, 41));
-        Assert.True(Built(plan, 42));
         Assert.True(Built(plan, 43));
         Assert.DoesNotContain(plan.Notes, n => n.Contains("is blocked by", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Items, i => i.Story == 8 && i.Kind == WorkKind.Release);
+        Assert.Contains("release #8 (Shop 2.0) waits for #4, #41, #2", plan.Notes);
+    }
+
+    // An epic of a release's milestone is an epic still: what blocks the epic holds what hangs from it.
+    [Fact]
+    public void AnEpicOfAReleasesMilestoneBlockedByAnythingHoldsItsOwnStories()
+    {
+        var plan = Plan(new Fixture().Story(2, "Ready").Story(8, "Backlog", Release).Wears(8, M20).Story(4, "Backlog", subs: 1, blockers: [2]).Wears(4, M20).Story(43, "Ready", parent: 4).Wears(43, M20)
+            .Story(44, "Ready").Wears(44, M20));
+
+        Assert.False(Built(plan, 43));
+        Assert.True(Built(plan, 44));
+        Assert.Contains("#43 waits: its epic #4 is blocked by #2", plan.Notes);
     }
 
     // A PR already open finishes: only a story's start waits for the blocker.
@@ -105,16 +120,24 @@ public partial class ReleaseIssueTests
         Assert.True(Built(plan, 81));
     }
 
-    // A release that blocks another frees the other's stories once its cut started; the other's own cut waits for it to publish.
+    // A release blocked by another release goes on that one's branch: its milestone's stories are not built
+    // until that one's cut started; the blocked one's own cut waits for it to publish.
     [Theory]
-    [InlineData("Ready", false)]
-    [InlineData("In-Progress", true)]
-    public void TheStoriesOfAReleaseBlockedByAnotherAreBuiltOnceThatOnesCutStarted(string stage, bool built)
+    [InlineData("Ready", false, false)]
+    [InlineData("In-Progress", false, true)]
+    [InlineData("QA", true, true)]
+    public void TheStoriesOfAReleaseBlockedByAnotherReleaseAreBuiltOnceThatOnesCutStarted(string stage, bool published, bool built)
     {
-        var plan = Plan(new Fixture().Story(7, stage, "release,area:clinic,hand").Story(8, "Backlog", Release, blockers: [7]).Wears(8, M20).Story(81, "Ready").Wears(81, M20));
+        var board = new Fixture().Story(7, stage, "release,area:clinic,hand").Story(8, "Backlog", Release, blockers: [7]).Wears(8, M20).Story(81, "Ready").Wears(81, M20)
+            .Story(80, "Backlog", subs: 1).Wears(80, M20).Story(82, "Ready", parent: 80);
+        if (published) board.ReleasePublished(7);
+
+        var plan = Plan(board);
 
         Assert.Equal(built, Built(plan, 81));
-        Assert.Equal(!built, plan.Notes.Contains("#81 waits: its release #8 is blocked by #7"));
+        Assert.Equal(built, Built(plan, 82));
+        Assert.Equal(!built, plan.Notes.Contains("#81 waits: its release #8 is blocked by the release #7, which has not cut its branch"));
+        Assert.Equal(!built, plan.Notes.Contains("#82 waits: its release #8 is blocked by the release #7, which has not cut its branch"));
     }
 
     // No link is needed within a product: a later line's stories wait for the earlier line's cut to start.
@@ -166,15 +189,15 @@ public partial class ReleaseIssueTests
     [Fact]
     public void AStoryBelongsToTheReleaseOfItsOwnMilestoneElseOfItsNearestAncestorThatWearsOne()
     {
-        var plan = Plan(new Fixture().Story(2, "Ready").Story(3, "Ready")
+        var plan = Plan(new Fixture().Story(2, "Ready", "release,area:clinic,hand").Story(3, "Ready", "release,area:clinic,hand")
             .Story(7, "Ready", Release, title: "Shop 1.3", blockers: [2]).Wears(7, M13).Story(8, "In-Progress", "release,area:shop,hand", title: "Shop 2.0", blockers: [3]).Wears(8, M20)
             .Story(50, "Backlog", subs: 2).Story(51, "Ready", parent: 50).Wears(51, M13).Story(52, "Ready", parent: 50)
             .Story(60, "Backlog", subs: 2).Wears(60, M20).Story(61, "Backlog", subs: 1, parent: 60).Story(62, "Ready", parent: 61).Story(63, "Ready", parent: 60).Wears(63, M13));
 
-        Assert.Contains("#51 waits: its release #7 is blocked by #2", plan.Notes);
+        Assert.Contains("#51 waits: its release #7 is blocked by the release #2, which has not cut its branch", plan.Notes);
         Assert.True(Built(plan, 52));
-        Assert.Contains("#62 waits: its release #8 is blocked by #3", plan.Notes);
-        Assert.Contains("#63 waits: its release #7 is blocked by #2", plan.Notes);
+        Assert.Contains("#62 waits: its release #8 is blocked by the release #3, which has not cut its branch", plan.Notes);
+        Assert.Contains("#63 waits: its release #7 is blocked by the release #2, which has not cut its branch", plan.Notes);
         Assert.Contains("release #7 (Shop 1.3) waits for #51, #63, #2", plan.Notes);
     }
 
@@ -189,6 +212,26 @@ public partial class ReleaseIssueTests
         Assert.True(Built(plan, 81));
         Assert.Contains(plan.Items, i => i.Story == 9 && i.Kind == WorkKind.Release);
         Assert.DoesNotContain(plan.Notes, n => n.Contains("shop/v1", StringComparison.Ordinal));
+    }
+
+    // Only `{a product's tag prefix}v{version}` reads as a version: a person's draft titled `1.0` is no
+    // product's — not the default one's either, which the sample's Shop is — so it holds nothing, tiers
+    // nothing, is no earlier line of anything, and the walk to the nearest ancestor that wears a version
+    // passes over it.
+    [Fact]
+    public void AMilestoneTitledWithNoProductIsNoVersionAndAStoryThatWearsItHasNoRelease()
+    {
+        var plan = Plan(new Fixture().Planned("1.0").Planned("v1.0").Story(1, "Ready").Story(81, "Ready").Wears(81, "1.0").Story(7, "Backlog", Release).Wears(7, M13).Story(82, "Ready").Wears(82, M13)
+            .Story(6, "Ready", "release,area:clinic,hand").Story(8, "Backlog", Release, blockers: [6]).Wears(8, M20)
+            .Story(80, "Backlog", subs: 1).Wears(80, M20).Story(83, "Ready", parent: 80).Wears(83, "1.0")
+            .Story(9, "Backlog", Release, title: "A draft").Wears(9, "1.0"));
+
+        var built = plan.Items.Where(i => i.Kind == WorkKind.Dev).ToList();
+        Assert.Equal([82, 1, 81], built.Select(i => i.Story!.Value));
+        Assert.Equal(["epic", "rest", "rest"], built.Select(i => i.Tier));
+        Assert.Contains("#83 waits: its release #8 is blocked by the release #6, which has not cut its branch", plan.Notes);
+        Assert.Contains("release #9 (A draft): its milestone `1.0` reads as no version of Shop (`shop/v1.3`, `shop/v1.3.0`) — no release job takes it until a person fixes it", plan.Notes);
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("#81 waits", StringComparison.Ordinal) || n.Contains("#82 waits", StringComparison.Ordinal));
     }
 
     // A release's stories go with the epics' from its first one, the ones a level down too.

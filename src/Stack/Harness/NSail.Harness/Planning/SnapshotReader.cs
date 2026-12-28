@@ -48,6 +48,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             WornAbove = ReadWorn(issues, above),
             PublishedReleases = published,
             StampedReleases = stamped,
+            StampedTags = StampedAs(stamped),
             Milestones = milestones,
             NewestVersions = await ReadNewest(releases, milestones, ct),
             HandHeld = await ReadHandHeld(issues, ct),
@@ -134,26 +135,33 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return published;
     }
 
-    // A release the walk of its tag stamped stays stamped: it is not asked again.
-    readonly HashSet<int> _stamped = [];
+    // A release the walk of its tag stamped stays stamped, with the tag the walk named on a preview: it is
+    // not asked again.
+    readonly Dictionary<int, string?> _stamped = [];
 
-    // The published release issues that wear a milestone and say the walk of their tag stamped it
-    // (Markers.ReleaseStamped): the milestone stays open until the issue closes, so the word is what says
-    // the tag was walked.
+    // The published release issues that say the walk of their tag stamped it (Markers.ReleaseStamped): a
+    // version's milestone stays open until the issue closes and a preview wears none, so the word is what
+    // says the tag was walked.
     internal async Task<IReadOnlySet<int>> ReadStamped(IReadOnlyList<Issue> issues, IReadOnlySet<int> published, CancellationToken ct = default)
     {
         var stamped = new HashSet<int>();
-        foreach (var i in issues.Where(i => published.Contains(i.Number) && i.Milestone is not null))
+        foreach (var i in issues.Where(i => published.Contains(i.Number)))
         {
-            if (!_stamped.Contains(i.Number))
+            if (!_stamped.ContainsKey(i.Number))
             {
                 var login = await repos.Default.Login(ct);
-                if (!(await board.Comments(i.Number, ct)).Any(c => _markers.Says(c, Markers.ReleaseStamped, login))) continue;
+                if ((await board.Comments(i.Number, ct)).LastOrDefault(c => _markers.Says(c, Markers.ReleaseStamped, login)) is not { } said) continue;
+                _stamped[i.Number] = Markers.ReleaseTagOf(said.Body);
             }
-            _stamped.Add(i.Number);
             stamped.Add(i.Number);
         }
         return stamped;
+    }
+
+    // The tag the walk named on each of these stamped releases: a preview's, which no milestone names.
+    internal IReadOnlyDictionary<int, string> StampedAs(IReadOnlySet<int> stamped)
+    {
+        return stamped.Where(n => _stamped.GetValueOrDefault(n) is not null).ToDictionary(n => n, n => _stamped[n]!);
     }
 
     // The board's open milestones, read only where an issue may be a release.

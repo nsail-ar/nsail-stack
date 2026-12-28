@@ -27,13 +27,18 @@ namespace NSail.Harness.Planning;
 // release when it publishes. What hangs from a release issue is the reds its own cut files, which are no
 // scope.
 // The release of a story (ReleaseOf) is the one of the milestone it wears, else of the nearest ancestor
-// that wears one, open or closed: a story keeps its epic and wears its milestone.
-// While the label is set, no builder takes a story whose ancestor or release is blocked: by a blocker of
-// its own not yet resolved — a release that blocks counts once its cut started — or, the story standing
-// in a version's milestone, by an open milestone of the same product that opens an earlier line
-// (`X.Y.0`) and whose release has not started its cut nor published, the one with no issue yet
-// included. The `blocked` label says nothing here: only the links do. What is held is a story's start: a
-// round on its open PR goes on, and so does a red's fix, whatever it hangs from.
+// that wears one, open or closed: a story keeps its epic and wears its milestone. Only a milestone whose
+// title reads as a version of a product places a story: any other — a sprint's, a draft titled `1.0` —
+// is nobody's release, and the walk passes over it.
+// While the label is set, no builder takes a story an epic above it is blocked for: by a blocker of that
+// epic not yet resolved — a release that blocks counts once its cut started. A blocker of a release
+// issue holds its cut alone, which is of the default branch whole, whatever is built meanwhile — but
+// another release issue, which holds the building of its milestone's stories too until that release has
+// cut its branch. And a story standing in a version's milestone waits for every open milestone of the
+// same product that opens an earlier line (`X.Y.0`) and whose release has not started its cut nor
+// published, the one with no issue yet included. The `blocked` label says nothing here: only the links
+// do. What is held is a story's start: a round on its open PR goes on, and so does a red's fix, whatever
+// it hangs from.
 public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IReadOnlyDictionary<string, IReadOnlyCollection<string>> products, IReadOnlySet<int> awaitingRelease, Func<Issue, bool> red)
 {
     readonly Dictionary<int, Issue> _byNumber = issues.ToDictionary(i => i.Number);
@@ -87,6 +92,10 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 
     // The release issues the walk of their published tag has stamped (SnapshotReader.ReadStamped).
     public IReadOnlySet<int> Stamped { get; init; } = new HashSet<int>();
+
+    // The tag each stamped preview was cut as (Markers.ReleaseTag): the stories that shipped in it wear
+    // the milestone titled so.
+    public IReadOnlyDictionary<int, string> Tags { get; init; } = new Dictionary<int, string>();
 
     // The open issues that wear each milestone, by its number.
     ILookup<int, Issue> Wearing => _wearing ??= issues.Where(i => i.Milestone is not null).ToLookup(i => i.Milestone!.Number);
@@ -173,12 +182,14 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     }
 
     // A published release issue as the keeper that closes an epic reads it: done once the walk of its tag
-    // stamped it and no open issue is in its milestone nor hangs from it. A preview, which wears no
-    // milestone, is done as an epic is: with its last child.
+    // stamped it — until then what shipped is not in its milestone yet — and no open issue is in its
+    // milestone nor hangs from it. A preview wears no milestone: its stories are the open ones that wear
+    // the one titled as its tag, which the walk gave to what shipped wearing none.
     public Issue Walked(Issue release)
     {
-        if (release.Milestone is not { } worn) return release;
-        var done = Stamped.Contains(release.Number) && release.OpenSubIssues == 0 && Wearing[worn.Number].All(i => i.Number == release.Number) && !Scope(release).Any();
+        var done = Stamped.Contains(release.Number) && release.OpenSubIssues == 0 && (release.Milestone is { } worn
+            ? Wearing[worn.Number].All(i => i.Number == release.Number) && !Scope(release).Any()
+            : Tags.TryGetValue(release.Number, out var tag) && !issues.Any(i => !IsRelease(i) && i.Milestone?.Title == tag));
         return release with { SubIssues = Math.Max(1, release.SubIssues), OwnPercent = done ? 100 : Math.Min(release.OwnPercent, 99) };
     }
 
@@ -248,33 +259,39 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     (Milestone? Milestone, Issue? Release) Placed(Issue story)
     {
         if (label is null || IsRelease(story)) return (null, null);
-        if (story.Milestone is { } own) return (own, ReleaseIn(own));
+        if (Versioned(story.Milestone) is { } own) return (own, ReleaseIn(own));
         var mends = red(story);
         var seen = new HashSet<int> { story.Number };
         for (var at = story.Parent; at != 0 && seen.Add(at);)
         {
             if (!_byNumber.TryGetValue(at, out var open))
             {
-                if (Worn.TryGetValue(at, out var closed)) return (closed, ReleaseIn(closed));
+                if (Versioned(Worn.GetValueOrDefault(at)) is { } closed) return (closed, ReleaseIn(closed));
                 at = Above.GetValueOrDefault(at);
                 continue;
             }
             if (IsRelease(open)) return mends ? (open.Milestone, open) : (null, null);
-            if (open.Milestone is { } worn) return (worn, ReleaseIn(worn));
+            if (Versioned(open.Milestone) is { } worn) return (worn, ReleaseIn(worn));
             mends |= red(open);
             at = open.Parent;
         }
         return (null, null);
     }
 
-    // The milestone of the nearest closed issue the story hangs from that wears one, with no open issue
-    // between them: a closed issue's milestone reaches the first open ones under it.
+    // The milestone, where its title reads as a version of a product: the only kind that places a story.
+    Milestone? Versioned(Milestone? milestone)
+    {
+        return VersionOf(milestone) is null ? null : milestone;
+    }
+
+    // The milestone of the nearest closed issue the story hangs from that wears a version's, with no open
+    // issue between them: a closed issue's milestone reaches the first open ones under it.
     Milestone? Through(Issue story)
     {
         var seen = new HashSet<int> { story.Number };
         for (var at = story.Parent; at != 0 && seen.Add(at) && !_byNumber.ContainsKey(at); at = Above.GetValueOrDefault(at))
         {
-            if (Worn.TryGetValue(at, out var closed)) return closed;
+            if (Versioned(Worn.GetValueOrDefault(at)) is { } closed) return closed;
         }
         return null;
     }
@@ -298,7 +315,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     IEnumerable<Issue> Scope(Issue release)
     {
         if (release.Milestone is not { } worn) return [];
-        return issues.Where(i => i.Number != release.Number && !IsRelease(i) && !red(i) && (i.Milestone ?? Through(i))?.Number == worn.Number).OrderBy(i => i.Number);
+        return issues.Where(i => i.Number != release.Number && !IsRelease(i) && !red(i) && (Versioned(i.Milestone) ?? Through(i))?.Number == worn.Number).OrderBy(i => i.Number);
     }
 
     // What the release's cut still waits for: the stories of its scope not yet resolved.
@@ -310,7 +327,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return waits.Distinct().ToList();
     }
 
-    // Why no builder takes the story yet — an ancestor of it or its release is blocked — or null.
+    // Why no builder takes the story yet — an epic above it is blocked, or its release waits for another
+    // one's branch — or null.
     public string? Blocked(Issue story)
     {
         if (label is null || red(story)) return null;
@@ -319,10 +337,16 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         {
             // What hangs from a red is its fix, which the release it hangs from waits for.
             if (red(above)) return null;
-            if (Held(story, above, "epic") is { } why) return why;
+            foreach (var b in above.OpenBlockers.Where(b => b != above.Number).Distinct().Order())
+            {
+                // A blocker that hangs from the blocked one is part of it: it holds the cut, never its own building.
+                if (b == story.Number || _byNumber.TryGetValue(b, out var inside) && Under(inside, above)) continue;
+                if (_byNumber.TryGetValue(b, out var blocker) && (IsRelease(blocker) && blocker.Stage == Stages.InProgress || Resolved(blocker, []))) continue;
+                return $"#{story.Number} waits: its epic #{above.Number} is blocked by #{b}";
+            }
         }
         var (worn, release) = Placed(story);
-        if (release is not null && Held(story, release, "release") is { } held) return held;
+        if (release is not null && Behind(release) is { } ahead) return $"#{story.Number} waits: its release #{release.Number} is blocked by the release #{ahead.Number}, which has not cut its branch";
         if (worn is not null && (release is null || !Published.Contains(release.Number)) && Earlier(worn) is { } earlier)
         {
             var its = release is null ? $"milestone {Quoted(worn.Title)}" : $"release #{release.Number}";
@@ -332,17 +356,12 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return null;
     }
 
-    // The blocker of the one above that holds the story's start, as the plan says it; null with none.
-    string? Held(Issue story, Issue above, string kind)
+    // The release issue that blocks this one and has neither started its cut nor published: what the
+    // blocked one's milestone holds is built on that one's branch.
+    Issue? Behind(Issue release)
     {
-        foreach (var b in above.OpenBlockers.Where(b => b != above.Number).Distinct().Order())
-        {
-            // A blocker that is part of the blocked one holds its cut, never its own building.
-            if (b == story.Number || _byNumber.TryGetValue(b, out var inside) && (IsRelease(above) ? ReleaseOf(inside)?.Number == above.Number : Under(inside, above))) continue;
-            if (_byNumber.TryGetValue(b, out var blocker) && (IsRelease(blocker) && blocker.Stage == Stages.InProgress || Resolved(blocker, []))) continue;
-            return $"#{story.Number} waits: its {kind} #{above.Number} is blocked by #{b}";
-        }
-        return null;
+        return release.OpenBlockers.Where(b => b != release.Number).Distinct().Order().Select(b => _byNumber.GetValueOrDefault(b)).OfType<Issue>()
+            .FirstOrDefault(b => IsRelease(b) && b.Stage != Stages.InProgress && !Published.Contains(b.Number));
     }
 
     // Whether the story hangs from the other, however deep.

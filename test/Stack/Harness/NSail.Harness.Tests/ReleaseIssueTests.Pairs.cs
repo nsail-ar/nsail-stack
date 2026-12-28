@@ -62,6 +62,21 @@ public partial class ReleaseIssueTests
         }
     }
 
+    // Whether the pass that reads this board closes the published release: stamped as the walk's word on
+    // it says, a preview with the tag that word names.
+    internal static async Task<bool> Closes(MemoryBoard board, int release)
+    {
+        var stamp = board.Cards[release].Comments.LastOrDefault(c => c.Body.Contains(Markers.ReleaseStamped, StringComparison.Ordinal));
+        var snapshot = new BoardSnapshot(await board.Stories(), [], Flight.Empty, [], null, null, new Dictionary<(int, string), TimeSpan>(), DateTimeOffset.UtcNow, Fixture.Repo)
+        {
+            Milestones = await board.Milestones(),
+            PublishedReleases = new HashSet<int> { release },
+            StampedReleases = stamp is null ? new HashSet<int>() : new HashSet<int> { release },
+            StampedTags = stamp is not null && Markers.ReleaseTagOf(stamp.Body) is { } tag ? new Dictionary<int, string> { [release] = tag } : new Dictionary<int, string>(),
+        };
+        return WorkerPlanner.Make(snapshot, ClosingEpics, Asking).Chores.Any(c => c.Story == release && c.Kind == ChoreKind.Close);
+    }
+
     static LockHolder Box(string machine)
     {
         return new(machine, "milestones", "Milestones", DateTimeOffset.UtcNow, machine);
@@ -119,6 +134,26 @@ public partial class ReleaseIssueTests
     }
 
     // Two passes of one harness, and a second harness that read the board before the first filed: one issue.
+    // A title with no product's prefix is no version, the default product's neither: the sample's Shop is one.
+    [Fact]
+    public async Task AMilestoneTitledWithNoProductGetsNoReleaseIssue()
+    {
+        var board = new MemoryBoard();
+        var draft = board.Plan("1.0").Number;
+        board.Plan("v1.0");
+        board.Plan("1.0.0");
+        board.Add(41, "a story of the draft", labels: ["area:shop"]).Milestone = draft;
+        board.Add(42, "another, of no product").Milestone = draft;
+        Assert.Contains(SampleWorkers.Options.Products.Values, p => p.Default);
+
+        var unfiled = await Unfiled(board);
+        await Keep(board, new PairLocks(), "box1", unfiled);
+
+        Assert.Empty(unfiled);
+        Assert.Equal([41, 42], board.Cards.Keys.Order());
+        Assert.Empty(board.WearingAsked);
+    }
+
     [Fact]
     public async Task TwoMachinesPassesFileOneReleaseIssue()
     {
@@ -285,7 +320,7 @@ public partial class ReleaseIssueTests
     }
 
     // The walk of a published tag says it stamped the release on the issue: that word, and not a closed
-    // milestone, is what says the tag was walked, and it is read once.
+    // milestone, is what says the tag was walked, and it is read once. On a preview it names the tag too.
     [Fact]
     public async Task ThePublishedReleasesTheWalkOfTheirTagStampedAreRead()
     {
@@ -299,19 +334,21 @@ public partial class ReleaseIssueTests
         board.Cards[7].Milestone = plan;
         board.Add(8, "Shop 1.4", stage: Stages.Qa, labels: ["release", "area:shop"]).Comments.Add(Stamped("someone"));
         board.Cards[8].Milestone = board.Plan(M14).Number;
-        board.Add(9, "a preview", stage: Stages.Qa, labels: ["release", "area:shop"]).Comments.Add(Stamped("harness"));
+        board.Add(9, "a preview", stage: Stages.Qa, labels: ["release", "area:shop"]).Comments.Add(new(DateTimeOffset.UtcNow, $"The walk is done.\n{Markers.ReleaseStamped}\n{Markers.ReleaseTag("shop/v1.0.1")}", "harness"));
+        board.Add(10, "a preview nobody walked", stage: Stages.Qa, labels: ["release", "area:shop"]);
         var options = Scheduleless(label: true, check: true);
         var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>> { ["get_Name"] = _ => "acme/app", ["Login"] = _ => Task.FromResult("harness") }), options.Repositories[0])]);
         var reader = new SnapshotReader(board, repos, null!, options);
         var issues = await board.Stories();
 
-        var stamped = await reader.ReadStamped(issues, new HashSet<int> { 7, 8, 9 });
+        var stamped = await reader.ReadStamped(issues, new HashSet<int> { 7, 8, 9, 10 });
         board.Cards[7].Comments.Clear();
-        var again = await reader.ReadStamped(issues, new HashSet<int> { 7, 8, 9 });
+        var again = await reader.ReadStamped(issues, new HashSet<int> { 7, 8, 9, 10 });
         var unpublished = await reader.ReadStamped(issues, new HashSet<int>());
 
-        Assert.Equal([7], stamped);
-        Assert.Equal([7], again);
+        Assert.Equal([7, 9], stamped.Order());
+        Assert.Equal([7, 9], again.Order());
+        Assert.Equal("shop/v1.0.1", Assert.Single(reader.StampedAs(again)).Value);
         Assert.Empty(unpublished);
     }
 

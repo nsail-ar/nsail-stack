@@ -226,11 +226,12 @@ public sealed class HarnessTexts
     // in backticks or ReleasePreview; `{beyond}`, `{epics}` and `{carried}` are the blocks under it, each
     // empty with nothing to say. ReleaseLeft is a comment of its own, after the published one. ReleaseFiled
     // is the body of the issue filed for a version's milestone that had none, ReleaseFiledTitle its title;
-    // ReleaseStamped what the walk of the published tag says, `{kept}` empty or ReleaseKept.
+    // ReleaseStamped what the walk of the published tag says, `{kept}` empty or ReleaseKept, and
+    // ReleasePreviewStamped what it says on a preview.
     public string ReleaseStarted { get; set; } = "The release job cuts this release: {version}, at `{sha}`.{beyond}{epics}";
     public string ReleasePreview { get; set; } = "a preview";
     public string ReleaseBeyond { get; set; } = "\n\n**The default branch carries beyond this release's scope**, merged since {last}: {stories}{more}.\n\n{titles}";
-    public string ReleaseHalfEpics { get; set; } = "\n\n**Epics half merged:** {epics}.";
+    public string ReleaseHalfEpics { get; set; } = "\n\n**Epics half done:** {epics}.";
     public string ReleaseRed { get; set; } = "Its suite went red at `{sha}`: the red is #{red}, and the release job works it at once. This release stays open until it publishes.";
     public string ReleaseHeld { get; set; } = "The red of this release, #{red}, waits under `{hold}`: so does this release, until a hand lifts both.";
     public string ReleaseWaiting { get; set; } = "This release wears `{hold}`: its red, #{red}, is mended on the default branch and nothing is cut. With the hold lifted, the release is cut again from there.";
@@ -240,7 +241,8 @@ public sealed class HarnessTexts
     public string ReleaseFiledTitle { get; set; } = "Release {milestone}";
     public string ReleaseFiled { get; set; } = "The release of {product} `{milestone}`: the act of sending that milestone to test. Its scope is the open issues that wear the milestone; Ready arms its cut.";
     public string ReleaseStamped { get; set; } = "The walk of `{tag}` is done: what shipped in it wears this release's milestone.{kept}";
-    public string ReleaseKept { get; set; } = " Shipped in it and left in another open version's milestone: {stories}.";
+    public string ReleasePreviewStamped { get; set; } = "The walk of `{tag}`, this preview's cut, is done: what shipped in it and wore no milestone wears `{tag}`'s.";
+    public string ReleaseKept { get; set; } = " Shipped in it and left in the open milestone each wears: {stories}.";
     public string ReleaseCarried { get; set; } = "\n\n**It carries:** {stories}{more}.";
     public string ReleaseMore { get; set; } = " and {count} more";
     public string ReleaseLeft { get; set; } = "**Not in this version:** {stories} — their work is not in what was cut, and they no longer wear its milestone.";

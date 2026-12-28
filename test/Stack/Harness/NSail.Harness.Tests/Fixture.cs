@@ -32,6 +32,7 @@ sealed class Fixture
     readonly List<Repositories.Release> _published = [];
     readonly List<Milestone> _milestones = [];
     readonly HashSet<int> _stamped = [];
+    readonly Dictionary<int, string> _stampedTags = [];
     readonly Dictionary<int, Milestone> _wornAbove = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
@@ -64,10 +65,11 @@ sealed class Fixture
         return this;
     }
 
-    // A published release issue the walk of its tag stamped.
-    public Fixture Stamped(int release)
+    // A published release issue the walk of its tag stamped; `tag`: the one the walk named on a preview.
+    public Fixture Stamped(int release, string? tag = null)
     {
         _stamped.Add(release);
+        if (tag is not null) _stampedTags[release] = tag;
         return this;
     }
 
@@ -223,6 +225,7 @@ sealed class Fixture
             Above = _above,
             PublishedReleases = _publishedReleases,
             StampedReleases = _stamped,
+            StampedTags = _stampedTags,
             WornAbove = _wornAbove,
             Milestones = _milestones,
             Published = _published,

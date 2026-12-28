@@ -144,18 +144,23 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
         return log.ExitCode == 0 ? ShipJob.Named(log.Output, key) : [];
     }
 
-    // The open epics of the product, out of the release's scope, some of whose children have landed and some have not.
-    public IReadOnlyList<Issue> HalfEpics()
+    // The open epics of the product the cut would ship half done: the default branch is cut whole, so the
+    // stories of an epic that merged and no release holds yet (`Merged`) go in this cut, while others of it
+    // are still to merge and are not this release's (`Outside`: they wear another milestone, or none that
+    // places them here). An epic may span two versions on purpose: whether it holds the release is its
+    // analysis's to say. One whose merged stories all shipped before has nothing in this cut.
+    public IReadOnlyList<(Issue Epic, IReadOnlyList<Issue> Merged, IReadOnlyList<Issue> Outside)> HalfEpics()
     {
         var labels = ReleaseIssues.Products(Options).GetValueOrDefault(Product) ?? [];
-        var scope = Scope();
-        var half = new List<Issue>();
-        foreach (var epic in Stories.Where(s => s.SubIssues > 0 && !s.Has(Label) && !scope.Contains(s.Number)))
+        var tree = Tree;
+        var half = new List<(Issue, IReadOnlyList<Issue>, IReadOnlyList<Issue>)>();
+        foreach (var epic in Stories.Where(s => s.SubIssues > 0 && !s.Has(Label) && !IsRed(s.Title)).OrderBy(s => s.Number))
         {
-            var children = Stories.Where(s => s.Parent == epic.Number).ToList();
+            var children = Stories.Where(s => s.Parent == epic.Number && s.SubIssues == 0).OrderBy(s => s.Number).ToList();
             if (!labels.Any(epic.Has) && !children.Any(c => labels.Any(c.Has))) continue;
-            var landed = epic.OwnPercent > 0 || children.Any(c => Stages.Landed.Contains(c.Stage));
-            if (landed && children.Any(c => !Stages.Landed.Contains(c.Stage))) half.Add(epic);
+            var merged = children.Where(c => c.Stage == Stages.Merged).ToList();
+            var outside = children.Where(c => !Stages.Landed.Contains(c.Stage) && tree.ReleaseOf(c)?.Number != Issue.Number).ToList();
+            if (merged.Count > 0 && outside.Count > 0) half.Add((epic, merged, outside));
         }
         return half;
     }

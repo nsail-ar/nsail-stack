@@ -79,9 +79,10 @@ public partial class ReleaseIssueTests
         Assert.True(rig.Board.Plans[issue.Milestone!.Value].Open);
     }
 
-    // Nothing hangs from it: there is nothing to walk, and it closes as it publishes.
+    // A preview's stories are the ones its cut carries: it waits open where they are walked, and says
+    // the commit it published at, by which the walk of its tag finds it.
     [FactOn("linux")]
-    public async Task AnIssueWithNoMilestoneIsAPreviewNumberedAsTheDaysCutIsAndClosesWithNothingHung()
+    public async Task AnIssueWithNoMilestoneIsAPreviewNumberedAsTheDaysCutIsAndWaitsForWhatItsCutCarries()
     {
         using var rig = await Rig();
         var head = await Lands(rig, 41);
@@ -92,6 +93,24 @@ public partial class ReleaseIssueTests
         Assert.False(outcome.Failed, outcome.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head} }}"), Assert.Single(rig.Repo.Dispatched));
         Assert.Contains($"The release job cuts this release: a preview, at `{head[..8]}`.", Said(issue));
+        Assert.Contains($"{Markers.ReleasePublished}\n{Markers.ReleaseCut(head)}", Said(issue));
+        Assert.Null(issue.ClosedAt);
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // Its cut carries no story and nothing hangs from it: there is nothing to walk, and it closes as it publishes.
+    [FactOn("linux")]
+    public async Task APreviewWhoseCutCarriesNoStoryClosesAsItPublishes()
+    {
+        using var rig = await Rig();
+        await rig.Write("shop/unasked.txt", "work\n");
+        var head = await rig.Land("a change no story asked for", 61, 0);
+        var issue = Issue(rig);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head} }}"), Assert.Single(rig.Repo.Dispatched));
         Assert.Contains(Markers.ReleasePublished, Said(issue));
         Assert.NotNull(issue.ClosedAt);
         Assert.Equal(Stages.Closed, issue.Stage);
@@ -667,7 +686,7 @@ public partial class ReleaseIssueTests
         Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseAsked(asked), StringComparison.Ordinal));
         Assert.False(cut.Failed, cut.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {later} }}"), Assert.Single(rig.Repo.Dispatched));
-        Assert.NotNull(issue.ClosedAt);
+        Assert.Equal(Stages.Qa, issue.Stage);
     }
 
     // The stories of a closed epic that wears the milestone are the release's scope as any other: the

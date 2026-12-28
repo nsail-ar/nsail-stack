@@ -369,6 +369,7 @@ public static class WorkerPlanner
             Prefixes = prefixes,
             Milestones = board.Milestones,
             Stamped = board.StampedReleases,
+            Tags = board.StampedTags,
         };
     }
 

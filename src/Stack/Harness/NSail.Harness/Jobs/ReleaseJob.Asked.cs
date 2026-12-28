@@ -259,7 +259,7 @@ public sealed partial class ReleaseJob
 
     // The cut starts: the issue stands In-Progress while its release runs, and says once per commit what
     // is cut and where, what the default branch carries beyond the release's scope since the product's last
-    // release, and the epics half merged. It informs; it holds nothing.
+    // release, and the epics half done. It informs; it holds nothing.
     async Task Started(string sha, string dir, CancellationToken ct)
     {
         if (_asked is not { } release) return;
@@ -273,7 +273,7 @@ public sealed partial class ReleaseJob
         var said = HarnessTexts.Fill(ctx.Texts.ReleaseStarted, ("version", VersionSaid(release)), ("sha", sha[..Math.Min(8, sha.Length)]),
             ("beyond", titled.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseBeyond, ("last", $"`{_before}`"), ("stories", ReleaseBrief.Refs(titled.Select(t => t.Number))),
                 ("more", More(beyond.Count)), ("titles", ReleaseBrief.Titles(ctx.Names, titled)))),
-            ("epics", half.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseHalfEpics, ("epics", ReleaseBrief.Refs(half.Select(e => e.Number))))));
+            ("epics", half.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseHalfEpics, ("epics", ReleaseBrief.Refs(half.Select(e => e.Epic.Number))))));
         await ctx.Board.Comment(n, $"{said}\n\n{ctx.Texts.Signature}\n{marker}");
     }
 
@@ -341,13 +341,15 @@ public sealed partial class ReleaseJob
         var said = workflow is null
             ? HarnessTexts.Fill(ctx.Texts.ReleasePublished, ("tag", tag), ("sha", short8), block)
             : HarnessTexts.Fill(ctx.Texts.ReleaseDispatched, ("workflow", workflow), ("sha", short8), ("version", VersionSaid(release)), block);
-        await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}");
+        await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}\n{Markers.ReleaseCut(sha)}");
         await Shelve(n, true, ct);
-        var hangs = release.Issue.Milestone is not null || release.Issue.SubIssues > 0;
+        // A preview's stories are the ones its cut carries: with none, and nothing hung from it, nothing is walked.
+        var ships = _before is null || carried.Count > 0;
+        var hangs = ships || release.Issue.Milestone is not null || release.Issue.SubIssues > 0;
         var left = new List<int>();
         try
         {
-            hangs = await Unshipped(n, sha, dir, left, ct);
+            hangs = await Unshipped(n, sha, dir, left, ct) || ships;
             if (left.Count > 0) await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseLeft, ("stories", ReleaseBrief.Refs(left)))} {ctx.Texts.Signature}");
         }
         catch (ProviderException e)
@@ -357,8 +359,8 @@ public sealed partial class ReleaseJob
         if (!hangs) await CloseAsked(n, ct);
     }
 
-    // A published release waits where its stories are walked; a preview with nothing hung from it has
-    // nothing to walk, and closes.
+    // A published release waits where its stories are walked; a preview whose cut carries no story, with
+    // nothing hung from it, has nothing to walk, and closes.
     async Task Shelve(int n, bool hangs, CancellationToken ct)
     {
         if (!hangs) await CloseAsked(n, ct);

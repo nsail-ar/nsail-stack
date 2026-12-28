@@ -21,11 +21,14 @@ namespace NSail.Harness.Jobs;
 // A story wearing only another product's area waits for that product's release, and so does another
 // product's red-suite story, which holds that product's andon until its own cut ships. The version is
 // closed last, and closed is what says the release was walked (SnapshotReader.ReadUnshipped).
-// Where an open release issue's milestone names the tag's version (ReleaseIssues), what ships wears that
-// milestone, by its number: a story in another open version's milestone keeps it and is named, the
-// milestone stays open until the issue closes, and the word on the issue (Markers.ReleaseStamped) is what
-// says the release was walked. Any other cut's version is the milestone titled as its tag, never given
-// to a story that already wears one while an issue may be a release.
+// Where an issue may be a release (ReleaseIssues) a milestone is a plan too, and the stamp writes over
+// none that is open: a story the range only names is stamped when it has landed, is this product's or
+// no product's and wears no milestone; a Merged story the tag holds, when it wears none or a closed one;
+// one that keeps an open milestone that is not this cut's is named. Where an open release issue's
+// milestone names the tag's version, the stamp is that milestone, by its number: it stays open until
+// the issue closes, and the word on the issue (Markers.ReleaseStamped) is what says the release was
+// walked. A preview the tag is the cut of (Markers.ReleaseCut) is told the walk and the tag, whose
+// milestone's stories it waits for.
 public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
 {
     public WorkItem Item { get; } = item;
@@ -45,12 +48,13 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         var open = await ctx.Board.Stories(ct);
         var release = Asked(tag, p, open);
         var kept = new List<int>();
+        var products = Products().Select(q => q.ToLowerInvariant()).ToHashSet();
 
         foreach (var n in Named(log, ctx.Names.Key))
         {
             try
             {
-                await Stamp(n, tag, release, open, kept, w, ct);
+                await Stamp(n, tag, release, open, true, p, products, kept, w, ct);
             }
             // A name in a message that is no story (a PR's number, a typo) ships nothing.
             catch (ProviderException e)
@@ -59,7 +63,6 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
             }
         }
 
-        var products = Products().Select(q => q.ToLowerInvariant()).ToHashSet();
         var moved = new List<int>();
         foreach (var story in (await ctx.Board.Stories(ct)).Where(s => s.Stage == Stages.Merged && !Waits(s.Labels, p, products)))
         {
@@ -94,15 +97,16 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
                 await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: {(held ? "held" : "not held")} by {tag} ({string.Join(", ", prs.Select(pr => $"{pr.Repo}#{pr.Number}").Concat(named.Select(sha => sha[..8])))})");
             }
             if (!held) continue;
-            await Stamp(story.Number, tag, release, open, kept, w, ct);
+            await Stamp(story.Number, tag, release, open, false, p, products, kept, w, ct);
             await ctx.Board.SetStage(story.Number, Stages.Released, ct);
             moved.Add(story.Number);
         }
 
         if (release is null) await ctx.Board.CloseVersion(tag, ct);
-        else await Stamped(release.Number, tag, kept, ct);
+        else await Stamped(release.Number, tag, kept, false, ct);
+        foreach (var preview in await Previews(tag, p, open, dir, ct)) await Stamped(preview, tag, [], true, ct);
         SnapshotReader.MarkShipped(tag);
-        var keeps = kept.Count == 0 ? "" : $"; {ReleaseBrief.Refs(kept.Order())} shipped in it and keep{(kept.Count == 1 ? "s" : "")} another open version's milestone";
+        var keeps = kept.Count == 0 ? "" : $"; {ReleaseBrief.Refs(kept.Order())} shipped in it and keep{(kept.Count == 1 ? "s" : "")} another open milestone";
         return new JobOutcome((moved.Count == 0 ? $"{tag} walked: no Merged story it holds" : $"{tag} walked: {string.Join(", ", moved.Select(n => $"#{n}"))} Released") + keeps);
     }
 
@@ -123,41 +127,74 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         return ReleaseIssues.PrefixesOf(ctx.Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)));
     }
 
-    // The story ships in the version. An issue's release gives it its own milestone — but for a story in
-    // another open milestone that reads as a version, which keeps it and goes to `kept`. Any other cut
-    // gives the milestone titled as its tag, and where an issue may be a release, only to a story that
-    // wears none: a plan is never written over by a stamp.
-    async Task Stamp(int n, string tag, Issue? release, IReadOnlyList<Issue> open, List<int> kept, TextWriter w, CancellationToken ct)
+    // The story ships in the version: it takes the milestone of the release issue that asked for the cut,
+    // by its number, else the one titled as the tag. Where an issue may be a release, an open milestone
+    // is somebody's plan and is never replaced. `named`: the range only names the story — a mention
+    // ships nothing, so it is stamped when it has landed, is this product's or no product's, and wears no
+    // milestone. Else it is a Merged story the tag holds, shipping now: a closed milestone on it is
+    // another cut's stamp and gives way, and one that keeps an open milestone that is not this cut's
+    // goes to `kept`.
+    async Task Stamp(int n, string tag, Issue? release, IReadOnlyList<Issue> open, bool named, string p, IReadOnlySet<string> products, List<int> kept, TextWriter w, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 })
         {
             await ctx.Board.SetVersion(n, tag, ct);
             return;
         }
-        var worn = open.FirstOrDefault(s => s.Number == n) is { } read ? read.Milestone : await ctx.Board.MilestoneOf(n, ct);
-        if (release?.Milestone is not { } mine)
+        var read = open.FirstOrDefault(s => s.Number == n);
+        var worn = read is not null ? read.Milestone : await ctx.Board.MilestoneOf(n, ct);
+        var mine = release?.Milestone;
+        if (named)
         {
-            if (worn is null) await ctx.Board.SetVersion(n, tag, ct);
-            else if (worn.Title != tag) await w.WriteLineAsync($"{ctx.Names.Ref(n)}: keeps the milestone it wears, {tag} is not written over it");
-            return;
+            // A closed story is in no read of the open ones.
+            var why = read is not null && !Stages.Landed.Contains(read.Stage) ? "it has not landed"
+                : worn is not null ? "it wears a milestone"
+                : Waits(read?.Labels ?? await ctx.Board.Labels(n, ct), p, products) ? "it is another product's"
+                : null;
+            if (why is not null)
+            {
+                await w.WriteLineAsync($"{ctx.Names.Ref(n)} named, not stamped: {why}");
+                return;
+            }
         }
-        if (worn?.Number == mine.Number) return;
-        if (worn is { Open: true } && Prefixes().Values.Any(prefix => ReleaseVersion.Titled(prefix, worn.Title) is not null))
+        else if (worn is { Open: true })
         {
+            if (worn.Number == mine?.Number || mine is null && worn.Title == tag) return;
             if (!kept.Contains(n)) kept.Add(n);
-            await w.WriteLineAsync($"{ctx.Names.Ref(n)}: shipped in {tag} and keeps another open version's milestone");
+            await w.WriteLineAsync($"{ctx.Names.Ref(n)}: shipped in {tag} and keeps the open milestone it wears");
             return;
         }
-        await ctx.Board.SetMilestone(n, mine.Number, ct);
+        if (mine is not null) await ctx.Board.SetMilestone(n, mine.Number, ct);
+        else await ctx.Board.SetVersion(n, tag, ct);
     }
 
     // The walk of an issue's release is said on the issue, once: its milestone stays open until it closes.
-    async Task Stamped(int release, string tag, List<int> kept, CancellationToken ct)
+    // On a preview the word names the tag too, which no milestone of its own does.
+    async Task Stamped(int release, string tag, List<int> kept, bool preview, CancellationToken ct)
     {
         var login = await ctx.Repo.Login(ct);
         if ((await ctx.Board.Comments(release, ct)).Any(c => ctx.Markers.Says(c, Markers.ReleaseStamped, login))) return;
         var left = kept.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseKept, ("stories", ReleaseBrief.Refs(kept.Order())));
-        await ctx.Board.Comment(release, $"{HarnessTexts.Fill(ctx.Texts.ReleaseStamped, ("tag", tag), ("kept", left))} {ctx.Texts.Signature}\n{Markers.ReleaseStamped}");
+        var said = preview ? HarnessTexts.Fill(ctx.Texts.ReleasePreviewStamped, ("tag", tag)) : HarnessTexts.Fill(ctx.Texts.ReleaseStamped, ("tag", tag), ("kept", left));
+        await ctx.Board.Comment(release, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseStamped}{(preview ? $"\n{Markers.ReleaseTag(tag)}" : "")}");
+    }
+
+    // The published previews of the product no walk has stamped and whose cut the tag holds: a preview
+    // wears no milestone and its cut numbers it, so the commit it published at is what ties it to a tag.
+    async Task<IReadOnlyList<int>> Previews(string tag, string p, IReadOnlyList<Issue> open, string dir, CancellationToken ct)
+    {
+        if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return [];
+        var products = ReleaseIssues.Products(ctx.Options);
+        var login = await ctx.Repo.Login(ct);
+        var previews = new List<int>();
+        foreach (var issue in open.Where(i => i.Has(label) && i.Milestone is null && i.Stage == Stages.Qa && string.Equals(ReleaseIssues.ProductOf(i.Labels, products), p, StringComparison.OrdinalIgnoreCase)))
+        {
+            var said = await ctx.Board.Comments(issue.Number, ct);
+            if (said.Any(c => ctx.Markers.Says(c, Markers.ReleaseStamped, login))) continue;
+            if (said.Where(c => ctx.Markers.Says(c, Markers.ReleasePublished, login)).Select(c => Markers.ReleaseCutOf(c.Body)).LastOrDefault(sha => sha is not null) is not { } cut) continue;
+            if ((await Shell.Run("git", ["merge-base", "--is-ancestor", cut, tag], dir)).ExitCode == 0) previews.Add(issue.Number);
+        }
+        return previews;
     }
 
     async Task<bool> Holds(PrRef pr, string tag, string log, string dir, CancellationToken ct)

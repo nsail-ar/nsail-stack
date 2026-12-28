@@ -39,6 +39,9 @@ public sealed record BoardSnapshot(
     // The published release issues the walk of their tag has stamped (SnapshotReader.ReadStamped).
     public IReadOnlySet<int> StampedReleases { get; init; } = new HashSet<int>();
 
+    // The tag each of those that is a preview was cut as, which the walk said with its stamp.
+    public IReadOnlyDictionary<int, string> StampedTags { get; init; } = new Dictionary<int, string>();
+
     // The board's open milestones (IBoard.Milestones); none where no issue may be a release.
     public IReadOnlyList<Milestone> Milestones { get; init; } = [];
 

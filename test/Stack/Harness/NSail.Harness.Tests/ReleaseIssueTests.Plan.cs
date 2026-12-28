@@ -241,13 +241,22 @@ public partial class ReleaseIssueTests
         else Assert.Empty(chores);
     }
 
-    // A preview wears no milestone: published with something hung from it, it closes as an epic does.
+    // A preview wears no milestone: its stories are the open ones that wear the milestone titled as its
+    // tag, which the walk gave to what shipped wearing none. It closes once that walk stamped it, they
+    // are closed and so are its reds; a story that shipped in it wearing another milestone holds nothing.
     [Theory]
-    [InlineData(100, true)]
-    [InlineData(50, false)]
-    public void APublishedPreviewClosesWithTheLastIssueThatHangsFromIt(double closed, bool closes)
+    [InlineData(true, null, 0, true)]
+    [InlineData(false, null, 0, false)]
+    [InlineData(true, "shop/v1.0.1", 0, false)]
+    [InlineData(true, "shop/v2.0", 0, true)]
+    [InlineData(true, null, 1, false)]
+    public void APublishedPreviewClosesOnceTheWalkOfItsTagStampedItAndTheStoriesOfThatTagAreClosed(bool stamped, string? worn, int hung, bool closes)
     {
-        var plan = WorkerPlanner.Make(new Fixture().Story(7, "QA", Release, subs: 2, ownPercent: closed).ReleasePublished(7).Build(), ClosingEpics, Asking);
+        var board = new Fixture().Story(7, "QA", Release, subs: hung, ownPercent: 100).OpenSubIssues(7, hung).ReleasePublished(7).Story(41, "QA", "area:shop");
+        if (worn is not null) board.Wears(41, worn);
+        if (stamped) board.Stamped(7, "shop/v1.0.1");
+
+        var plan = WorkerPlanner.Make(board.Build(), ClosingEpics, Asking);
 
         Assert.Equal(closes, plan.Chores.Any(c => c.Story == 7 && c.Kind == ChoreKind.Close));
     }
@@ -317,8 +326,9 @@ public partial class ReleaseIssueTests
         Assert.Contains("release #7 (Shop 1.3) waits for #2", hidden.Notes);
         Assert.True(Built(hidden, 3));
         Assert.Contains("release #7 (Shop 1.3) waits for #3, #2", plan.Notes);
-        Assert.False(Built(plan, 3));
-        Assert.Contains("#3 waits: its release #7 is blocked by #2", plan.Notes);
+        Assert.True(Built(plan, 3));
+        Assert.Equal("epic", plan.Items.Single(i => i.Story == 3 && i.Kind == WorkKind.Dev).Tier);
+        Assert.Equal("rest", hidden.Items.Single(i => i.Story == 3 && i.Kind == WorkKind.Dev).Tier);
     }
 
     // The plan asks the board what a closed issue hangs from once, and only where an issue may be a release.

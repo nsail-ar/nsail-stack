@@ -345,6 +345,34 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // was walked.
     public const string ReleaseStamped = "<!-- harness:release-stamped -->";
 
+    // Beside the word that a release issue published: the commit its cut was made at. A preview's version
+    // is numbered by its cut, so the walk of a tag finds the preview it is the cut of by the commit it holds.
+    public static string ReleaseCut(string sha)
+    {
+        return $"<!-- harness:release-cut:{sha} -->";
+    }
+
+    static readonly Regex ReleaseCutLine = new(@"^<!-- harness:release-cut:([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseCutOf(string body)
+    {
+        return ReleaseCutLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // Beside the word that the walk stamped a preview: the tag it was cut as, whose milestone the stories
+    // that shipped in it wear.
+    public static string ReleaseTag(string tag)
+    {
+        return $"<!-- harness:release-tag:{tag} -->";
+    }
+
+    static readonly Regex ReleaseTagLine = new(@"^<!-- harness:release-tag:([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseTagOf(string body)
+    {
+        return ReleaseTagLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
     // On a release issue with no scope: the commit it asked the check its cut needs at — a green from there
     // on is its — and that it closed with nothing published, after which it asks anew.
     public static string ReleaseAsked(string sha)

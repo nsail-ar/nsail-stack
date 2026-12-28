@@ -3,6 +3,7 @@
 
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSail.Harness.Board;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
@@ -101,6 +102,7 @@ public sealed class ShipTests : IDisposable
         if (secondOnly) repo.Merged.RemoveAt(0);
         var board = new MemoryBoard();
         board.Add(7, title, stage: "Merged", labels: labels ?? []);
+        _cut = second;
         arrange?.Invoke(board);
         var workspace = new Workspace(Path.Combine(_root, "ws"), remote, null, 1, "Gru", "gru@example.com");
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
@@ -116,6 +118,9 @@ public sealed class ShipTests : IDisposable
 
     // What the last walk said of itself.
     JobOutcome? _walked;
+
+    // The commit the walked tag stands at.
+    string _cut = "";
 
     // An open release issue of Shop that wears the milestone titled so.
     static MemoryBoard.Card ReleaseOf(MemoryBoard board, string milestone)
@@ -146,14 +151,16 @@ public sealed class ShipTests : IDisposable
         Assert.Equal("shop/v1.1.0 walked: no Merged story it holds", _walked!.Summary);
     }
 
-    // A story planned in another open version shipped early: it keeps that plan, and the walk names it.
-    // Any other milestone — a sprint's, a closed version's — gives way to the release's.
+    // An open milestone is somebody's plan, whatever its title: a story that ships wearing one keeps it,
+    // and the walk names it. A closed one is another cut's stamp: the story ships now, in this release.
     [Theory]
     [InlineData("shop/v2.0", true, true)]
     [InlineData("clinic/v0.3", true, true)]
+    [InlineData("Sprint 12", true, true)]
+    [InlineData("1.0", true, true)]
     [InlineData("shop/v0.9", false, false)]
-    [InlineData("Sprint 12", true, false)]
-    public async Task AStoryInAnotherOpenVersionsMilestoneKeepsItAndIsNamedAndAnyOtherTakesTheReleases(string worn, bool open, bool keeps)
+    [InlineData("Sprint 11", false, false)]
+    public async Task AStoryThatShipsWearingAnOpenMilestoneKeepsItAndIsNamedAndAClosedOneGivesWayToTheReleases(string worn, bool open, bool keeps)
     {
         var (board, log) = await Walk("a story", secondOnly: true, releases: true, arrange: b =>
         {
@@ -163,24 +170,27 @@ public sealed class ShipTests : IDisposable
 
         Assert.Equal("Released", board.Cards[7].Stage);
         Assert.Equal(keeps ? worn : "shop/v1.1.0", Worn(board, 7));
-        Assert.Equal(keeps, _walked!.Summary.EndsWith("; #7 shipped in it and keeps another open version's milestone", StringComparison.Ordinal));
-        Assert.Equal(keeps, log.Contains("app#7: shipped in shop/v1.1.0 and keeps another open version's milestone", StringComparison.Ordinal));
-        Assert.Equal(keeps, Assert.Single(board.Cards[9].Comments).Body.Contains("Shipped in it and left in another open version's milestone: #7.", StringComparison.Ordinal));
+        Assert.Equal(keeps, _walked!.Summary.EndsWith("; #7 shipped in it and keeps another open milestone", StringComparison.Ordinal));
+        Assert.Equal(keeps, log.Contains("app#7: shipped in shop/v1.1.0 and keeps the open milestone it wears", StringComparison.Ordinal));
+        Assert.Equal(keeps, Assert.Single(board.Cards[9].Comments).Body.Contains("Shipped in it and left in the open milestone each wears: #7.", StringComparison.Ordinal));
         Assert.Equal(2, board.Plans.Count);
+        // What kept another milestone holds this release no longer; what took its own does until it is closed.
+        Assert.Equal(keeps, await ReleaseIssueTests.Closes(board, 9));
     }
 
     // A day's cut and a preview's ship under the milestone titled as their tag, closed once walked: a story
-    // that already wears a milestone keeps it, whatever it is.
+    // that wears an open milestone keeps it, whatever it is, and one that wears a closed one ships in this tag.
     [Theory]
-    [InlineData(null, "shop/v1.1.0")]
-    [InlineData("shop/v2.0", "shop/v2.0")]
-    [InlineData("Sprint 12", "Sprint 12")]
-    public async Task ACutNoIssueAskedForNeverWritesOverAMilestoneAStoryWears(string? worn, string stamped)
+    [InlineData(null, true, "shop/v1.1.0", false)]
+    [InlineData("shop/v2.0", true, "shop/v2.0", true)]
+    [InlineData("Sprint 12", true, "Sprint 12", true)]
+    [InlineData("shop/v0.9", false, "shop/v1.1.0", false)]
+    public async Task ACutNoIssueAskedForNeverWritesOverAnOpenMilestoneAStoryWears(string? worn, bool open, string stamped, bool named)
     {
         var (board, _) = await Walk("a story", secondOnly: true, releases: true, arrange: b =>
         {
             ReleaseOf(b, "shop/v1.2");
-            if (worn is not null) b.Cards[7].Milestone = b.Plan(worn).Number;
+            if (worn is not null) b.Cards[7].Milestone = b.Plan(worn, open).Number;
         });
 
         Assert.Equal("Released", board.Cards[7].Stage);
@@ -188,6 +198,90 @@ public sealed class ShipTests : IDisposable
         Assert.False(Assert.Single(board.Plans.Values, m => m.Title == "shop/v1.1.0").Open);
         Assert.True(Assert.Single(board.Plans.Values, m => m.Title == "shop/v1.2").Open);
         Assert.Empty(board.Cards[9].Comments);
+        Assert.Equal(named, _walked!.Summary.EndsWith("; #7 shipped in it and keeps another open milestone", StringComparison.Ordinal));
+    }
+
+    // A commit's mention ships nothing: of the stories the range only names, the stamp is for one that
+    // landed, is this product's or no product's, and wears no milestone. An open story merely named is
+    // left where it stands, another product's waits for its own cut, and a plan is never written over.
+    [Theory]
+    [InlineData("In-Progress", false, "area:shop", null, null, "it has not landed")]
+    [InlineData("Ready", false, "area:shop", "shop/v2.0", "shop/v2.0", "it has not landed")]
+    [InlineData("Released", false, "area:clinic", null, null, "it is another product's")]
+    [InlineData("Released", false, "area:clinic", "clinic/v0.3", "clinic/v0.3", "it wears a milestone")]
+    [InlineData("Released", false, "area:shop", "Sprint 12", "Sprint 12", "it wears a milestone")]
+    [InlineData("Closed", true, "area:clinic", null, null, "it is another product's")]
+    [InlineData("Closed", true, "", "shop/v2.0", "shop/v2.0", "it wears a milestone")]
+    [InlineData("Released", false, "area:shop", null, "shop/v1.1", null)]
+    [InlineData("QA", false, "", null, "shop/v1.1", null)]
+    [InlineData("Closed", true, "area:shop,area:clinic", null, "shop/v1.1", null)]
+    public async Task AStoryTheRangeOnlyNamesIsStampedOnlyLandedOfThisProductAndWearingNoMilestone(string stage, bool closed, string labels, string? worn, string? stamped, string? why)
+    {
+        var (board, log) = await Walk("a story", releases: true, labels: labels.Split(',', StringSplitOptions.RemoveEmptyEntries), arrange: b =>
+        {
+            ReleaseOf(b, "shop/v1.1");
+            b.Cards[7].Stage = stage;
+            if (closed) b.Cards[7].ClosedAt = DateTimeOffset.UtcNow;
+            if (worn is not null) b.Cards[7].Milestone = b.Plan(worn).Number;
+        });
+
+        Assert.Equal(stage, board.Cards[7].Stage);
+        Assert.Equal(stamped, Worn(board, 7));
+        Assert.Equal(why is not null, log.Contains($"app#7 named, not stamped: {why}", StringComparison.Ordinal));
+        Assert.DoesNotContain(board.Plans.Values, m => m.Title == "shop/v1.1.0");
+        Assert.Equal("shop/v1.1.0 walked: no Merged story it holds", _walked!.Summary);
+    }
+
+    // The stories main carried into the cut with no milestone are walked too, and the release waits for
+    // them: the stamp gives each the release's milestone, which holds the release open until it is closed.
+    // Another product's story the range names is not this cut's, and holds nothing.
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("area:shop", true)]
+    [InlineData("area:clinic", false)]
+    public async Task AReleaseWaitsForTheStoriesThatShippedInItWithNoMilestoneAndForNoOtherProducts(string labels, bool ships)
+    {
+        var (board, _) = await Walk("a story", secondOnly: true, releases: true, labels: labels.Split(',', StringSplitOptions.RemoveEmptyEntries), arrange: b => ReleaseOf(b, "shop/v1.1"));
+
+        Assert.Equal(ships ? "shop/v1.1" : null, Worn(board, 7));
+        Assert.Equal(ships ? "Released" : "Merged", board.Cards[7].Stage);
+        Assert.Contains(Markers.ReleaseStamped, Assert.Single(board.Cards[9].Comments).Body);
+        Assert.Equal(!ships, await ReleaseIssueTests.Closes(board, 9));
+
+        board.Cards[7].ClosedAt = DateTimeOffset.UtcNow;
+
+        Assert.True(await ReleaseIssueTests.Closes(board, 9));
+    }
+
+    // A preview wears no milestone and its cut numbers it: the commit it said it published at ties it to
+    // the tag that holds it. The walk tells it the tag, and it waits for the stories that wear that tag's
+    // milestone, which the walk gave to what shipped wearing none.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APreviewTheTagIsTheCutOfIsToldTheWalkAndItsTagAndWaitsForWhatShippedInIt(bool held)
+    {
+        var (board, _) = await Walk("a story", secondOnly: true, walks: 2, releases: true, arrange: b =>
+        {
+            var preview = b.Add(9, "Shop, as it is", stage: Stages.Qa, labels: ["release", "area:shop"]);
+            preview.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}\n{Markers.ReleaseCut(held ? _cut : new string('1', 40))}", "harness"));
+            b.Add(10, "Shop, armed and not cut", stage: Stages.Ready, labels: ["release", "area:shop"]);
+        });
+
+        Assert.Equal("shop/v1.1.0", Worn(board, 7));
+        Assert.False(Assert.Single(board.Plans).Value.Open);
+        Assert.Empty(board.Cards[10].Comments);
+        Assert.Equal(held ? 2 : 1, board.Cards[9].Comments.Count);
+        if (!held) return;
+        var said = board.Cards[9].Comments[1].Body;
+        Assert.Contains("The walk of `shop/v1.1.0`, this preview's cut, is done: what shipped in it and wore no milestone wears `shop/v1.1.0`'s.", said);
+        Assert.Contains(Markers.ReleaseStamped, said);
+        Assert.Equal("shop/v1.1.0", Markers.ReleaseTagOf(said));
+        Assert.False(await ReleaseIssueTests.Closes(board, 9));
+
+        board.Cards[7].ClosedAt = DateTimeOffset.UtcNow;
+
+        Assert.True(await ReleaseIssueTests.Closes(board, 9));
     }
 
     [Fact]
