@@ -27,6 +27,7 @@ public sealed class AffectedTests : IDisposable
     const string App = "src/App/App.csproj";
     const string KitTests = "test/Kit.Tests/Kit.Tests.csproj";
     const string KitDataTests = "test/Kit.Data.Tests/Kit.Data.Tests.csproj";
+    const string Suite = "test/App.E2E/App.E2E.csproj";
 
     readonly string _root = Directory.CreateTempSubdirectory("affected").FullName;
 
@@ -38,11 +39,34 @@ public sealed class AffectedTests : IDisposable
         Directory.Delete(_root, true);
     }
 
-    // A repository of a kit, an app over it, its unit tests and its database tests, on main.
-    async Task<string> Origin()
+    // The browser suite's last cut: a class that fits a PR's ten minutes, one that does not, and one that
+    // opened no page of the app.
+    static readonly SuiteRecord Record = new()
+    {
+        Worker = "release-app",
+        Suite = Suite,
+        Sha = "cafe1234",
+        Red = ["App.E2E.Pages.Old"],
+        Classes = new Dictionary<string, SuiteClass>
+        {
+            ["App.E2E.Pages"] = new() { Seconds = 120, Projects = ["App"] },
+            ["App.E2E.Slow"] = new() { Seconds = 700, Projects = ["App"] },
+            ["App.E2E.Api"] = new() { Seconds = 30, Projects = [] },
+        },
+    };
+
+    static GateSuites Suites()
+    {
+        return new GateSuites(null, [new GateSuite(Record, new Dictionary<string, string>())]);
+    }
+
+    // A repository of a kit, an app over it, its unit tests and its database tests, on main; with a
+    // browser suite over the app when asked.
+    async Task<string> Origin(bool suite = false)
     {
         var dir = Path.Combine(_root, "origin");
-        Write(dir, Solution, $"<Solution>{string.Concat(new[] { Kit, App, KitTests, KitDataTests }.Select(p => $"<Project Path=\"{p}\" />"))}</Solution>");
+        if (suite) Write(dir, Suite, Referencing("..\\..\\src\\App\\App.csproj"));
+        Write(dir, Solution, $"<Solution>{string.Concat(new[] { Kit, App, KitTests, KitDataTests }.Concat(suite ? [Suite] : []).Select(p => $"<Project Path=\"{p}\" />"))}</Solution>");
         Write(dir, Kit, "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>");
         Write(dir, "src/Kit/Thing.cs", "class Thing {}");
         Write(dir, App, Referencing("..\\Kit\\Kit.csproj"));
@@ -143,6 +167,57 @@ public sealed class AffectedTests : IDisposable
         Assert.Equal(Solution, unread.Build);
     }
 
+    // A fourth file, hidden as the filters are: per browser suite the classes a PR's gate would run for
+    // the work, the ones that fit its minutes, as the filter the gate passes for them. None for a
+    // repository that gives a selected run no minutes, or work no class is selected for.
+    [Fact]
+    public async Task TheClassesAGateWouldRunOfEachBrowserSuiteAreAFileOfTheirOwn()
+    {
+        var dir = await Clone(await Origin(suite: true), Path.Combine(_root, "slot"));
+        var at = await Head(dir);
+        Write(dir, "src/App/Page.cs", "class Page { int y; }");
+        var minutes = Build;
+        minutes.GateMinutes = 10;
+
+        var work = await new DotNetBuilder(minutes, 4).Work(dir, at, suites: Suites());
+        var none = await new DotNetBuilder(Build, 4).Work(dir, at, suites: Suites());
+        var unasked = await new DotNetBuilder(minutes, 4).Work(dir, at);
+
+        Assert.Equal("affected-suites.txt", work.BrowserTest);
+        Assert.Equal($"{Suite}\t{SuiteRecords.Filter(["App.E2E.Pages."], Record.Red)}\n", File.ReadAllText(Path.Combine(dir, "affected-suites.txt")));
+        Assert.Equal($"{Suite}\t(FullyQualifiedName~App.E2E.Pages.)&FullyQualifiedName!=App.E2E.Pages.Old\n", File.ReadAllText(Path.Combine(dir, "affected-suites.txt")));
+        Assert.Equal(("affected.slnf", 2), (work.Build, work.Projects));
+        Assert.Equal("M src/App/Page.cs", (await Shell.Git(dir, "status", "--porcelain")).Trim());
+        Assert.Null(none.BrowserTest);
+        Assert.Null(unasked.BrowserTest);
+
+        await Shell.Git(dir, "checkout", "-q", "--", "src/App/Page.cs");
+        Write(dir, "test/Kit.Tests/Sums.cs", "class Sums {}");
+        Assert.Null((await new DotNetBuilder(minutes, 4).Work(dir, at, suites: Suites())).BrowserTest);
+    }
+
+    // The handler reads the records a PR's gate would select by: this disk's, and the fleet's when the
+    // remote holds any.
+    [Fact]
+    public async Task TheHarnessAnswersWithTheSuitesFileByTheRecordsAGateSelectsBy()
+    {
+        var origin = await Origin(suite: true);
+        var minutes = Build;
+        minutes.GateMinutes = 10;
+        var (handler, running, workspace) = Harness(origin, minutes);
+        var dir = await Clone(origin, workspace.SlotPath(2));
+        Write(dir, "src/App/Page.cs", "class Page { int y; }");
+        running["job-dev"] = new RunningJob("job-dev", new WorkItem(WorkKind.Dev, 5, null, "rest", "rest", Worker: "dev"), 2, DateTimeOffset.UtcNow, Path.Combine(_root, "dev.log"));
+
+        var unrecorded = await handler.Handle(new GetAffected { Holder = "dev-5", Repository = "acme/app" });
+        SuiteRecords.Save(Path.Combine(_root, "work"), "acme/app", Record);
+        var work = await handler.Handle(new GetAffected { Holder = "dev-5", Repository = "acme/app" });
+
+        Assert.Null(unrecorded.BrowserTest);
+        Assert.Equal("affected-suites.txt", work.BrowserTest);
+        Assert.StartsWith($"{Suite}\t(FullyQualifiedName~App.E2E.Pages.)", File.ReadAllText(Path.Combine(dir, "affected-suites.txt")));
+    }
+
     // The handler finds the checkout from the holder alone: the running job's slot in the
     // repository's own slots, the merge-base read against the remote's default branch.
     [Fact]
@@ -172,9 +247,15 @@ public sealed class AffectedTests : IDisposable
         await Assert.ThrowsAsync<BusinessException>(() => handler.Handle(new GetAffected { Holder = "dev-5" }));
     }
 
-    (HarnessHandler Handler, ConcurrentDictionary<string, RunningJob> Running, Workspace Workspace) Harness(string origin)
+    (HarnessHandler Handler, ConcurrentDictionary<string, RunningJob> Running, Workspace Workspace) Harness(string origin, BuildOptions? build = null)
     {
-        var options = new HarnessOptions { Machine = "box", Repositories = [new RepositoryOptions { Name = "acme/app", Build = Build }] };
+        var options = new HarnessOptions
+        {
+            Machine = "box",
+            WorkRoot = Path.Combine(_root, "work"),
+            Repositories = [new RepositoryOptions { Name = "acme/app", Build = build ?? Build }],
+            Workers = { [Record.Worker] = new WorkerOptions { Type = "Release", Product = "App", Enabled = false } },
+        };
         var workspace = new Workspace(Path.Combine(_root, "ws"), origin, null, 2, "Gru", "gru@example.com");
         var repo = new DevJobRunTests.FileRepository("unused");
         var repos = new Repositories.RepositorySet([(repo, options.Repositories[0])]);

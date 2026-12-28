@@ -709,12 +709,16 @@ the files it leaves.
   harness (`POST affected`, the lease token), which finds the checkout from the holder alone: the
   slot of the running job `HARNESS_HOLDER` names, in the repository the checkout's remote names, and
   never a path the caller sends. The answer is solution filters written into that slot
-  (`affected.slnf`, `affected-tests.slnf`, `affected-integration.slnf`, hidden from commits by the
+  (`affected.slnf`, `affected-tests.slnf`, `affected-integration.slnf`, and `affected-suites.txt` beside them, hidden from commits by the
   clone's exclude list). Line 1 is the path to build, the solution itself when nothing narrower can
   be proven; line 2 the path to test as the gate does, without the integration projects; line 3,
   when any is affected, the integration test projects, which the builder runs before it pushes
-  (the gate runs them only under `GateIntegration`; the integration suite runs them all after). Line 2 is empty when only line 3
-  has anything. With nothing a project builds changed, it prints nothing and exits zero. A
+  (the gate runs them only under `GateIntegration`; the integration suite runs them all after); line 4, when the repository sets
+  `GateMinutes` and a suite's record selects a class for the work, `affected-suites.txt`: a line per browser suite the gate's
+  selected run would run classes of — the suite's project, relative to the checkout, a tab, and the test filter the gate would
+  pass for them, the classes that fit the budget by each suite's newest record, the cut's reds left out. It runs nothing, asks no
+  machine whether it can run a browser, knows no gate's clock and reads no story's listed tests. A line before the last one
+  printed is empty when it has nothing, so a caller that reads three lines reads the same three. With nothing a project builds changed, it prints nothing and exits zero. A
   repository whose `Build` is unset has no answer.
   While the kernel reports the machine saturated (`/proc/pressure` over the last minute: memory
   `full` at or over `Pressure:MemoryFull`, default 10, or CPU `some` at or over `Pressure:CpuSome`,
