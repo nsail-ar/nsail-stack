@@ -70,6 +70,24 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // Each product's newest published version (`X.Y.Z`), where the read holds one.
     public IReadOnlyDictionary<string, string> Newest { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+    // The stories whose fix merged into a line's branch and is still owed to the default one, each with that
+    // branch (BoardSnapshot.OwesMain).
+    public IReadOnlyDictionary<int, string> OwesMain { get; init; } = new Dictionary<int, string>();
+
+    // The story that owes the default branch a fix made on an earlier line of the product, and that line: a
+    // release that opens a later line is cut from that branch, and would publish without the fix.
+    (int Story, string Line)? Lacks(Issue release, string product)
+    {
+        if (ReleaseVersion.Read(release.Version) is not { } version || !ReleaseVersion.OpensLine(version)) return null;
+        var prefix = ReleaseJob.BranchPrefix(product.ToLowerInvariant());
+        foreach (var (story, branch) in OwesMain.OrderBy(o => o.Key))
+        {
+            if (!branch.StartsWith(prefix, StringComparison.Ordinal) || ReleaseVersion.Read(branch[prefix.Length..]) is not { } line) continue;
+            if (ReleaseVersion.LineBefore(line, version)) return (story, ReleaseVersion.LineOf(line));
+        }
+        return null;
+    }
+
     public static bool Is(Issue issue, string? label)
     {
         return label is not null && issue.Has(label);
@@ -279,6 +297,11 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             if (Waits(issue) is { Count: > 0 } waits)
             {
                 notes.Add($"{name} waits for {string.Join(", ", waits)}");
+                continue;
+            }
+            if (Lacks(issue, product) is { } owed)
+            {
+                notes.Add($"release #{issue.Number} waits for #{owed.Story}: main lacks the fix of {owed.Line}");
                 continue;
             }
             var others = releases.Where(r => r.Issue.Number != issue.Number && string.Equals(r.Product, product, StringComparison.OrdinalIgnoreCase)).Select(r => r.Issue);

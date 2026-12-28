@@ -1031,7 +1031,10 @@ the files it leaves.
     (`the board's version field (Board:VersionField) is no text field: ...`) and cuts none of the issues it
     holds a value on; a name no field of the project has reads as an empty field, and cannot be told from one. Among a product's open release issues the lower version publishes first, wherever it stands
     (`release #N waits for #M (1.3.0) to publish`); a preview is out of that order, and so is an issue whose
-    version is at or under the product's newest published one, which will never publish. While an open release issue
+    version is at or under the product's newest published one, which will never publish. A release that opens a
+    line (`X.Y.0`) is cut from main, so it waits while a story owes main a fix merged into an earlier line's
+    branch of the product (`release #N waits for #S: main lacks the fix of 1.3`): the story's carry lands, or it
+    wears `no-carry`. While an open release issue
     of a product names a version past its newest tag, no automatic number — the day's cut's, a preview's, a
     red's cut's — takes that version or passes it: the cut is the newest tag's next patch, which the workflow is
     told as `version` where the code host publishes; where that patch is the version asked, the cut is not

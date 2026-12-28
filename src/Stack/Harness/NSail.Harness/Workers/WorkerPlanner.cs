@@ -100,7 +100,7 @@ public static class WorkerPlanner
             notes.Add($"#{pr.Story}: {(pr.Repo == board.Repo ? "" : pr.Repo.Split('/')[1] + " ")}PR #{pr.Number} red only where main's own CI is red — no round until main moves");
         }
 
-        var released = new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options)) { Newest = NewestReleases(board, workers), Above = board.Above, Published = board.PublishedReleases, Cut = options.ReleaseProducts };
+        var released = new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options)) { Newest = NewestReleases(board, workers), Above = board.Above, Published = board.PublishedReleases, Cut = options.ReleaseProducts, OwesMain = board.OwesMain };
         var items = new List<WorkItem>();
         var taken = new HashSet<int>();
         var wip = prsByStory.Keys.Where(n => issues.FirstOrDefault(i => i.Number == n) is { } i && !ReleaseIssues.Is(i, options.ReleaseLabel) && Planner.HoldOf(i, options) is not (Labels.Ruling or Labels.Blocked or Labels.Hand or Labels.Stalled or Labels.Unwalkable))

@@ -360,6 +360,35 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(plan.Notes, n => n.Contains("to publish", StringComparison.Ordinal));
     }
 
+    // Cut from main, a version that opens a later line would publish without a fix its earlier line holds and main does not.
+    [Fact]
+    public void AReleaseThatOpensALineWaitsWhileMainLacksAFixOfAnEarlierLineOfItsProduct()
+    {
+        var plan = Plan(new Fixture().Story(7, "Ready", Release).Version(7, "1.4").Story(3, "Ready", "area:shop").OwesMain(3, "release/shop/1.3"));
+
+        Assert.DoesNotContain(plan.Items, i => i.Kind == WorkKind.Release);
+        Assert.Contains("release #7 waits for #3: main lacks the fix of 1.3", plan.Notes);
+        Assert.Contains(plan.Items, i => i.Story == 3 && i.Kind == WorkKind.Dev);
+    }
+
+    // Another product's line, a line that is not earlier, a fix release (cut from its own line) and a preview wait for no carry.
+    [Theory]
+    [InlineData("1.4", "release/clinic/1.3")]
+    [InlineData("1.4", "release/shop/1.4")]
+    [InlineData("1.4", "release/shop/2.0")]
+    [InlineData("1.4.1", "release/shop/1.3")]
+    [InlineData("", "release/shop/1.3")]
+    [InlineData("1.4", "")]
+    public void AReleaseWaitsForNoCarryThatIsNotOfAnEarlierLineOfItsProduct(string version, string line)
+    {
+        var board = new Fixture().Story(7, "Ready", Release).Version(7, version).Story(3, "Ready", "area:shop");
+
+        var plan = Plan(line.Length > 0 ? board.OwesMain(3, line) : board);
+
+        Assert.Contains(plan.Items, i => i.Kind == WorkKind.Release && i.Story == 7);
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("main lacks", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void OfTwoVersionsOfAProductTheLowerPublishesFirstWhereverItStands()
     {
