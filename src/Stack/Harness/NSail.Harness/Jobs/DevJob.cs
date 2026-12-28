@@ -105,9 +105,10 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new JobOutcome("two dead voyages — stalled", Idle: true);
         }
 
-        // A fix of a line is built on the line's branch: with none on the remote there is nowhere to build it.
+        // A fix of a line is built on the line's branch, made at the line's newest tag where a line cut before
+        // has none: with neither on the remote there is nowhere to build it.
         var patch = await PatchOf(n, labels, ct);
-        if (patch is not null && !await OnRemote(patch.Branch))
+        if (patch is not null && await ReleaseJob.LineOn(ctx.Workspace, ctx.Options, patch.Product, patch.Version, await ctx.Workspace.Tags(), ct) is null)
         {
             await board.RemoveLabel(n, Labels.Claimed);
             var login = await ctx.Repo.Login(ct);
@@ -115,7 +116,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             {
                 await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.LineMissing, ("release", patch.Release.ToString(CultureInfo.InvariantCulture)), ("version", patch.Version), ("branch", patch.Branch))} {ctx.Texts.Signature}\n{Markers.LineMissing}");
             }
-            return new JobOutcome($"waits for {patch.Branch}: release #{patch.Release}'s line has no branch", Idle: true);
+            return new JobOutcome($"waits for {patch.Branch}: release #{patch.Release}'s line has no branch, and no tag to make it at", Idle: true);
         }
 
         // The stage first, the lock after: a board that guards moves refuses one under a lock.
@@ -316,12 +317,6 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return (null, $"`{sha[..8]}`: {CulpritRevert.Conflicts(unmerged, pick.Output)}");
         }
         return ((await Shell.Git(ct, work, "rev-parse", "HEAD")).Trim(), null);
-    }
-
-    async Task<bool> OnRemote(string branch)
-    {
-        var mirror = await ctx.Workspace.Tags();
-        return (await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], mirror)).ExitCode == 0;
     }
 
     // A round of a PR builds where the PR lives. A story with open PRs all in one repository builds

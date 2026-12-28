@@ -1075,9 +1075,15 @@ the files it leaves.
     Milestones are untouched: the walk of the published release stamps what shipped, as for any cut.
   - **A line's branch.** A product's line of versions (`X.Y`) has a branch of its own, `release/{product}/{X.Y}`,
     beside the day branches and under none of their rules: it is never pruned and never a red's carry goes there.
+    It is born when a release issue whose version opens the line (`X.Y.0`) publishes, pushed at the commit that
+    release published (a day's branch tip with a red's fix carried, where the cut went that way); one already
+    there stands where it is, and a push that fails is said on the issue (`LineNotOpened`), the release
+    published all the same. A line cut before it had a branch gets one at the line's newest tag
+    (`{prefix}vX.Y.*`) when the first story of a fix release of that line is taken.
     A story that belongs to a fix release (third number above 0) is built there: its voyage starts from that
     branch's tip and its PR merges into it, gated and read against that branch (no merge queue; its red is its
-    own even where main's gate found the same red). While the repository has no such branch no builder takes
+    own even where main's gate found the same red). While the repository has neither that branch nor a tag of
+    the line no builder takes
     the story, said once on it (`LineMissing`, `harness:line-missing`). A story routed to another repository is
     built there as ever.
     The fix is one story with two PRs. Its PR into the line merged (the reviewer's `Carry` event, said with

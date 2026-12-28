@@ -341,6 +341,7 @@ public sealed partial class ReleaseJob
             ? HarnessTexts.Fill(ctx.Texts.ReleasePublished, ("tag", tag), ("sha", short8), block)
             : HarnessTexts.Fill(ctx.Texts.ReleaseDispatched, ("workflow", workflow), ("sha", short8), ("version", VersionSaid(release)), block);
         await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}");
+        await OpenLine(release, sha, dir, ct);
         await Shelve(n, true, ct);
         var hangs = release.Issue.SubIssues > 0;
         var left = new List<int>();
@@ -354,6 +355,23 @@ public sealed partial class ReleaseJob
             ctx.Logs.CreateLogger("release").LogError("release #{Story}: published, and the stories its cut does not hold were not all taken off it and named ({Left} were): {Error}", n, ReleaseBrief.Refs(left), e.Message);
         }
         if (!hangs) await CloseAsked(n, ct);
+    }
+
+    // A version that opens its line (`X.Y.0`) leaves the line's branch at the commit it published: the line's
+    // fixes are built there and its patches cut from it. A branch that cannot be pushed is said on the issue:
+    // the release stands published.
+    async Task OpenLine(ReleaseBrief release, string sha, string dir, CancellationToken ct)
+    {
+        if (release.Version is not { } version || !ReleaseVersion.OpensLine(version)) return;
+        var branch = LineBranch(release.Product.ToLowerInvariant(), version);
+        try
+        {
+            await OpenLine(Workspace, branch, sha, dir, ct);
+        }
+        catch (InvalidOperationException e)
+        {
+            await ctx.Board.Comment(release.Issue.Number, $"{HarnessTexts.Fill(ctx.Texts.LineNotOpened, ("branch", branch), ("sha", sha[..Math.Min(8, sha.Length)]), ("why", e.Message))} {ctx.Texts.Signature}");
+        }
     }
 
     // A published release waits where its stories are walked; with nothing hung from it there is nothing

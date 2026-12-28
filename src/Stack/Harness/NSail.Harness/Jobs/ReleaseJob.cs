@@ -769,6 +769,37 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         return $"{BranchPrefix(product)}{ReleaseVersion.LineOf(version)}";
     }
 
+    // The line's branch as the checkout's remote refs hold it. A line cut before it had one gets it at the
+    // line's newest tag. Null: the line has neither, and nothing says where its branch would stand.
+    internal static async Task<string?> LineOn(Workspace workspace, HarnessOptions options, string product, string version, string dir, CancellationToken ct)
+    {
+        var branch = LineBranch(product.ToLowerInvariant(), version);
+        if ((await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], dir)).ExitCode == 0) return branch;
+        var prefix = TagPrefixOf(options, product);
+        var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{prefix}v{ReleaseVersion.LineOf(version)}.*")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (ReleaseVersion.Last(prefix, tags) is not { } newest) return null;
+        await OpenLine(workspace, branch, (await Shell.GitOut(ct, dir, "rev-parse", $"refs/tags/{newest}^{{commit}}")).Trim(), dir, ct);
+        return branch;
+    }
+
+    // The line's branch pushed at the commit where the remote has none; one already there stands where it is.
+    // The checkout's remote ref follows: a push by address leaves none.
+    internal static async Task OpenLine(Workspace workspace, string branch, string sha, string dir, CancellationToken ct)
+    {
+        var pushed = await Shell.Run("git", [.. workspace.Guard, "push", "-q", $"--force-with-lease=refs/heads/{branch}:", workspace.Url, $"{sha}:refs/heads/{branch}"], dir,
+            new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(10), ct: ct);
+        var at = pushed.ExitCode == 0 ? sha : await workspace.RemoteTip(dir, branch);
+        await Shell.Git(ct, dir, "update-ref", $"refs/remotes/origin/{branch}", at);
+    }
+
+    // The prefix of the product's tags: its Release worker's, the product's own name with none.
+    internal static string TagPrefixOf(HarnessOptions options, string product)
+    {
+        var cuts = options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(w.Product, product, StringComparison.OrdinalIgnoreCase) && (w.Workflow is not null || w.Ships)).ToList();
+        return (cuts.FirstOrDefault(w => w.Enabled) ?? cuts.FirstOrDefault())?.TagPrefix ?? $"{product.ToLowerInvariant()}/";
+    }
+
     // Whether the release branch is a day's cut (`yyyyMMdd`, or its `-n`) and not a line's.
     internal static bool IsDayBranch(string branch)
     {

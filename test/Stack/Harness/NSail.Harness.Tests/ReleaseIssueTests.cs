@@ -76,6 +76,52 @@ public partial class ReleaseIssueTests
         Assert.Equal([41], issue.Children);
     }
 
+    // The line's fixes are built on its branch and its patches cut from it: it stands where the line's first version published.
+    [FactOn("linux")]
+    public async Task AVersionThatOpensItsLineLeavesTheLinesBranchAtTheCommitItPublished()
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, "1.3", children: 41);
+
+        await rig.Run(Asked());
+        await Lands(rig, 42);
+
+        Assert.Equal(head, await rig.Head("release/shop/1.3"));
+        Assert.DoesNotContain("could not be opened", Said(issue));
+    }
+
+    [FactOn("linux")]
+    public async Task APreviewOpensNoLinesBranch()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        Issue(rig);
+
+        await rig.Run(Asked());
+
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.DoesNotContain("release/shop/1", await Shell.Git(rig.Remote, "for-each-ref", "--format=%(refname:short)", "refs/heads/release"));
+    }
+
+    // One a hand made, or the line's first story before its first version published, is not moved.
+    [FactOn("linux")]
+    public async Task ALinesBranchAlreadyThereStandsWhereItIs()
+    {
+        using var rig = await Rig();
+        var first = (await rig.Head("main"))!;
+        await rig.Push(first, "release/shop/1.3");
+        await Lands(rig, 41);
+        var issue = Issue(rig, "1.3", children: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.Equal(first, await rig.Head("release/shop/1.3"));
+        Assert.DoesNotContain("could not be opened", Said(issue));
+    }
+
     // Nothing hangs from it: there is nothing to walk, and it closes as it publishes.
     [FactOn("linux")]
     public async Task AnIssueWithNoVersionIsAPreviewNumberedAsTheDaysCutIsAndClosesWithNothingHung()
@@ -320,6 +366,8 @@ public partial class ReleaseIssueTests
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
         Assert.Null(issue.ClosedAt);
         Assert.Equal(Stages.Qa, issue.Stage);
+        // The line starts at what was published: the day's branch with the fix carried, which main's head is not.
+        Assert.Equal(tip, await rig.Head("release/shop/1.3"));
     }
 
     [FactOn("linux")]

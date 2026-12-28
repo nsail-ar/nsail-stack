@@ -666,6 +666,29 @@ public partial class DevJobRunTests : IDisposable
         Assert.Empty(Repo.Opened);
     }
 
+    // A line cut before lines had branches: its branch is made where its newest version was tagged, whatever main and later lines hold.
+    [Fact]
+    public async Task AStoryOfAFixReleaseWhoseLineWasCutBeforeItHadABranchIsBuiltOnOneMadeAtTheLinesNewestTag()
+    {
+        var (board, first) = await UnderARelease("1.3.2", branch: false);
+        var seed = Path.Combine(_root, "seed");
+        var patched = await RemoteHead("main");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "the next line");
+        await Shell.Git(seed, "tag", "acme/v1.3.0", first);
+        await Shell.Git(seed, "tag", "acme/v1.3.1", patched!);
+        await Shell.Git(seed, "tag", "acme/v1.4.0");
+        await Shell.Git(seed, "push", "-q", "origin", "main", "acme/v1.3.0", "acme/v1.3.1", "acme/v1.4.0");
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(patched, await RemoteHead("release/acme/1.3"));
+        Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
+        Assert.Equal(patched, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed.Trim()}^")).Trim());
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.LineMissing, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AStoryOfAFixReleaseWhoseLineHasNoBranchIsNotBuiltAndSaysSoOnce()
     {
@@ -676,7 +699,7 @@ public partial class DevJobRunTests : IDisposable
         var again = await Run(seat, board, new Lines(), configure: Releases);
 
         Assert.True(outcome.Idle);
-        Assert.Equal("waits for release/acme/1.3: release #7's line has no branch", outcome.Summary);
+        Assert.Equal("waits for release/acme/1.3: release #7's line has no branch, and no tag to make it at", outcome.Summary);
         Assert.Equal(outcome.Summary, again.Summary);
         Assert.Equal(0, seat.Runs);
         Assert.Empty(Repo.Opened);

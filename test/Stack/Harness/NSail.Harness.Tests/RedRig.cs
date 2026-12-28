@@ -266,9 +266,11 @@ sealed class RedRig : IDisposable
         return (await Shell.Git(Remote, "show", $"{reference}:{file}")).Trim();
     }
 
+    // The day branches on the remote: a line's branch is none of them.
     public async Task<string> Branch()
     {
-        return (await Shell.Git(Remote, "for-each-ref", "--format=%(refname:short)", "refs/heads/release")).Trim();
+        var branches = (await Shell.Git(Remote, "for-each-ref", "--format=%(refname:short)", "refs/heads/release")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return string.Join('\n', branches.Where(ReleaseJob.IsDayBranch));
     }
 
     public string Thread => string.Join("\n====\n", Board.Cards[5].Comments.Select(c => c.Body));
