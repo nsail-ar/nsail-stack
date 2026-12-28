@@ -814,8 +814,9 @@ the files it leaves.
   (`RedStopped`); no release job takes it until a hand lifts it.
   A PR of the red's merged since its newest failure into another branch than the default one (a release
   branch), with no fix on the default branch and no PR of the red open in any repository, is a merge nothing
-  carries from there: the job says so once for that PR (`RedAstray`, `<!-- harness:red-astray:<pr> -->`) and
-  puts `hand` on the red, in whatever stage it stands — a Merged one is planned for that alone. With a PR of
+  carries from there: the job puts `hand` on the red and says so once for that PR (`RedAstray`,
+  `<!-- harness:red-astray:<pr> -->`), the label first, so a job cut short between the two leaves the red held;
+  in whatever stage it stands — a Merged one is planned for that alone. With a PR of
   the red open the job goes on with it, and nothing is said. Lifted, a merged PR into the default branch that names the
   story is proved, carried and cut; with none, the red goes on as one with no fix. A job that still ends idle
   half an hour after the fix merged (`ReleaseJob.IdleMost`), whatever its reason, says that reason once

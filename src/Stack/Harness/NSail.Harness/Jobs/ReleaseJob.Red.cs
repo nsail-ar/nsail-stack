@@ -560,8 +560,9 @@ public sealed partial class ReleaseJob
         var marker = Markers.RedAstray(off.Number);
         if (r.Comments.Any(c => c.At >= r.Lit && ctx.Markers.Says(c, marker, r.Login))) return null;
         var said = HarnessTexts.Fill(ctx.Texts.RedAstray, ("pr", off.Number), ("base", off.Base), ("default", Repo.DefaultBranch), ("key", ctx.Names.Key), ("story", r.Story));
-        await ctx.Board.Comment(r.Story, $"{said} {ctx.Texts.Signature}\n{marker}");
+        // The label first: the marker with no `hand` beside it reads as a hand's lift.
         await ctx.Board.AddLabels(r.Story, Labels.Hand);
+        await ctx.Board.Comment(r.Story, $"{said} {ctx.Texts.Signature}\n{marker}");
         return new JobOutcome($"#{r.Story}'s fix, PR #{off.Number}, merged into {off.Base} and not into {Repo.DefaultBranch} — a hand's", Failed: true);
     }
 

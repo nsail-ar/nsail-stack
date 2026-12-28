@@ -320,6 +320,30 @@ public partial class ReleaseBranchTests
         Assert.Equal(open ? 1 : 0, rig.Repo.Dispatched.Count);
     }
 
+    // The hold's label goes on before its word: a job cut short between the two leaves the red held, and the
+    // job that takes it once a hand lifts it says the word.
+    [FactOn("linux")]
+    public async Task AHoldCutShortBeforeItsWordLeavesTheRedWaitingForAHand()
+    {
+        using var rig = new RedRig();
+        await MergedIntoTheBranch(rig);
+        var card = rig.Board.Cards[5];
+        rig.Board.NextCommentThrows = new ProviderException("the board did not answer");
+
+        await Assert.ThrowsAsync<ProviderException>(() => rig.Run(rig.GoesOn(5)));
+        var held = card.Labels.Contains(Labels.Hand);
+        var waits = await rig.Run(rig.GoesOn(5));
+        card.Labels.Remove(Labels.Hand);
+        var lifted = await rig.Run(rig.GoesOn(5));
+
+        Assert.True(held);
+        Assert.Equal("#5 waits for a hand", waits.Summary);
+        Assert.Equal($"#5's fix, PR #70, merged into {Branch} and not into main — a hand's", lifted.Summary);
+        Assert.Contains(Labels.Hand, card.Labels);
+        Assert.Single(card.Comments, c => rig.Ctx.Markers.Says(c, Markers.RedAstray(70), "harness"));
+        Assert.Empty(rig.Seats.Took);
+    }
+
     // The hand's way on: the PR that put the fix on main names the story, and `hand` is lifted.
     [FactOn("linux")]
     public async Task LiftedWithAMergeIntoMainThatNamesTheStoryTheRedIsCarriedAndCut()
