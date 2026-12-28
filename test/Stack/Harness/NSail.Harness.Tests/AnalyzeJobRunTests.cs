@@ -1980,6 +1980,7 @@ public class AnalyzeJobRunTests : IDisposable
         board.Add(6, "a story of another epic", stage: Stages.Review);
         board.Add(7, "done long ago", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
         board.Add(8, "a story of nobody", stage: Stages.Backlog);
+        board.Add(9, "another of nobody", stage: Stages.Backlog);
     }
 
     [Fact]
@@ -2007,15 +2008,16 @@ public class AnalyzeJobRunTests : IDisposable
     public async Task AReleasesAnalysisLinksItsBlockersAndHangsItsScopeAndSaysWhatItDidNotTake()
     {
         _releaseLabel = "release";
-        var seat = new Analyst(null) { Reading = Leaves(("blockers.txt", "#8\napp#7\nnope\n#99\n#6\n"), ("scope.txt", "#8\n#5\n#1\napp#3\n")) };
+        var seat = new Analyst(null) { Reading = Leaves(("blockers.txt", "#8\napp#7\nnope\n#99\n#6\n#5\n#9\n"), ("scope.txt", "#8\n#5\n#1\napp#3\n")) };
 
         var (board, outcome) = await Run(seat, "Shop, the next one", AsRelease, "release", "area:shop");
 
         Assert.Equal("Ready", outcome.Event);
-        Assert.Equal([6, 8], board.Cards[1].Blockers);
+        Assert.Equal([6, 9], board.Cards[1].Blockers);
         Assert.Equal([3, 4, 8], board.Cards[1].Children);
         var said = Assert.Single(board.Cards[1].Comments).Body;
         Assert.Contains("Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: `nope`, `#7`, `#99`.", said);
+        Assert.Contains("Not linked as blockers of this release (`blockers.txt`), they hang from it and hold it as its scope already: `#8`, `#5`.", said);
         Assert.Contains("Not hung from this release (`scope.txt`), each line is one open story that hangs from no other: `#5`, `#1`.", said);
     }
 

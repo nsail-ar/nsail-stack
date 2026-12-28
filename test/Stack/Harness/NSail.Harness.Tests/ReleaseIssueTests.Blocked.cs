@@ -34,6 +34,19 @@ public partial class ReleaseIssueTests
         Assert.Contains("#52 waits: its epic #5 is blocked by #2", plan.Notes);
     }
 
+    // A blocker that hangs from the blocked epic is part of it: held by itself, the tree would never move.
+    [Fact]
+    public void ABlockerThatHangsFromTheBlockedOneHoldsNoStoryOfItsTree()
+    {
+        var plan = Plan(new Fixture().Story(8, "Backlog", Release, subs: 3, blockers: [41, 43]).Story(41, "Ready", parent: 8).Story(42, "Ready", parent: 8)
+            .Story(4, "Backlog", subs: 1, parent: 8).Story(43, "Ready", parent: 4));
+
+        Assert.True(Built(plan, 41));
+        Assert.True(Built(plan, 42));
+        Assert.True(Built(plan, 43));
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("is blocked by", StringComparison.Ordinal));
+    }
+
     // An epic wears `blocked` while it waits for its own children: only a link holds them.
     [Fact]
     public void TheBlockedLabelAloneOnAnEpicHoldsNothing()

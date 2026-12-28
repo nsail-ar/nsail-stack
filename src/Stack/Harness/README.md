@@ -999,8 +999,9 @@ the files it leaves.
     story's stage and whether it merged, its blockers, what the default branch carries beyond both, the epics
     half merged; titles fenced) and ends `ready`, which arms it, or `ruling` (`hand` as ever). It may write
     `blockers.txt` (issues to link as blockers) and `scope.txt` (stories to hang from the release), one issue a
-    line, `#123`; a line that names no open issue, or in `scope.txt` a story that hangs from another parent, is
-    left out and said in the analysis's comment. A story's outputs (`body.md`, `parts/`, `root/`, `tests.txt`,
+    line, `#123`; a line that names no open issue, in `scope.txt` a story that hangs from another parent, or in
+    `blockers.txt` one that hangs from the release already (it holds it as its scope), is left out and said in
+    the analysis's comment. A story's outputs (`body.md`, `parts/`, `root/`, `tests.txt`,
     `fix.txt`, `triage.txt`, `protected.txt`) are ignored with a line in the job's log; any other verdict is refused.
   - **Scope and arming.** It waits in Backlog; Ready arms it, and a hold (`ruling`, `blocked`, `stalled`, `hand`,
     `unwalkable`) disarms it. Its scope is every story that hangs from it, however deep, and every story linked
@@ -1045,7 +1046,8 @@ the files it leaves.
     this once its cut started (In-Progress) — or, the ancestor being a release, by an open release of the same
     product that opens an earlier line (`X.Y.0`) and has neither started its cut nor a published tag: a later
     version is not coded until every earlier line has cut. A fix release (third number above 0) holds no other
-    line. The `blocked` label says nothing here, only the links; the analysis still takes the story, and a red or
+    line. A blocker that itself hangs from the blocked ancestor is part of it and holds none of its stories. The
+    `blocked` label says nothing here, only the links; the analysis still takes the story, and a red or
     a bug is never held. The note names both: `#N waits: its epic #E is blocked by #B`. A release's stories,
     however deep, are ordered and tiered with the epics' (`epic`) from its first one.
 - **No state of its own.** A verdict lives on what it judged: the gate, a product's suite, the day's

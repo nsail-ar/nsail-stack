@@ -123,17 +123,24 @@ public sealed partial class AnalyzeJob
         return string.Join(" ", said);
     }
 
-    // `blockers.txt`: each open issue the board reads is linked as a blocker of the release.
+    // `blockers.txt`: each open issue the board reads is linked as a blocker of the release. One that
+    // hangs from the release already holds it as its scope, and a link would hold that story's own building.
     async Task<string?> LinkBlockers(int n, string written, CancellationToken ct)
     {
         var (numbers, unread) = Numbered(written, ctx.Names.Key);
         var refused = unread.ToList();
+        var inside = new List<string>();
         var linked = await ctx.Board.BlockedBy(n, ct);
         foreach (var blocker in numbers.Where(b => !linked.Contains(b)))
         {
             try
             {
                 if (blocker == n || !(await ctx.Board.Story(blocker, ct)).Open) throw new ProviderException("not an open issue", 422);
+                if (await HangsFrom(blocker, n, ct))
+                {
+                    inside.Add($"#{blocker}");
+                    continue;
+                }
                 await ctx.Board.Block(n, blocker, ct);
             }
             catch (ProviderException)
@@ -141,7 +148,18 @@ public sealed partial class AnalyzeJob
                 refused.Add($"#{blocker}");
             }
         }
-        return NotTaken(ctx.Texts.ReleaseBlockersRefused, refused);
+        return string.Join(" ", new[] { NotTaken(ctx.Texts.ReleaseBlockersRefused, refused), NotTaken(ctx.Texts.ReleaseBlockersInside, inside) }.OfType<string>()) is { Length: > 0 } said ? said : null;
+    }
+
+    // Whether the story hangs from the release, however deep.
+    async Task<bool> HangsFrom(int story, int release, CancellationToken ct)
+    {
+        var seen = new HashSet<int> { story };
+        for (var above = await ctx.Board.Parent(story, ct); above is not null && seen.Add(above.Number); above = await ctx.Board.Parent(above.Number, ct))
+        {
+            if (above.Number == release) return true;
+        }
+        return false;
     }
 
     // `scope.txt`: each open story that hangs from nothing is hung from the release. One that hangs from
@@ -181,7 +199,9 @@ public sealed partial class AnalyzeJob
             var path = Path.Combine(outDir, file);
             return File.Exists(path) ? File.ReadAllText(path) : "";
         }
-        foreach (var said in new[] { await LinkBlockers(n, Written("blockers.txt"), ct), await HangScope(n, Written("scope.txt"), ct) })
+        // The scope first: a blocker it has just hung is one that hangs from the release.
+        var hung = await HangScope(n, Written("scope.txt"), ct);
+        foreach (var said in new[] { await LinkBlockers(n, Written("blockers.txt"), ct), hung })
         {
             if (said is not null) comment = $"{comment.TrimEnd()}\n\n{said}";
         }

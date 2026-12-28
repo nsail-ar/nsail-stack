@@ -238,6 +238,7 @@ public sealed class HarnessTexts
     public string ReleaseLeft { get; set; } = "\n\n**Not in this version:** {stories} — their work is not in what was cut, and they no longer hang from this release.";
     public string ReleaseVerdict { get; set; } = "The analysis of a release ends `ready` or `ruling`, each with its `comment.md`, or `hand`: a release is never split, sent elsewhere, closed or done by its analysis.";
     public string ReleaseBlockersRefused { get; set; } = "Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: {lines}.";
+    public string ReleaseBlockersInside { get; set; } = "Not linked as blockers of this release (`blockers.txt`), they hang from it and hold it as its scope already: {lines}.";
     public string ReleaseScopeRefused { get; set; } = "Not hung from this release (`scope.txt`), each line is one open story that hangs from no other: {lines}. One that hangs from another comes with that parent, or holds the release as a blocker.";
     public string ReleaseNothingNew { get; set; } = "Nothing reaches {product} since `{last}`: there is no preview to cut. Closed with nothing published.";
     public string ReleaseRefused { get; set; } = "This release is not cut: {why}.\n\n`hand`: no release job takes it until a hand lifts it.";

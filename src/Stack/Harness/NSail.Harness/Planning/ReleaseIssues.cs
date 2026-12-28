@@ -121,6 +121,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             var kind = IsRelease(above) ? "release" : "epic";
             foreach (var b in above.OpenBlockers.Where(b => b != above.Number).Distinct().Order())
             {
+                // A blocker that hangs from the blocked one is part of it: it holds the cut, never its own building.
+                if (b == story.Number || _byNumber.TryGetValue(b, out var inside) && Under(inside, above)) continue;
                 if (_byNumber.TryGetValue(b, out var blocker) && (IsRelease(blocker) ? blocker.Stage == Stages.InProgress : Resolved(blocker, []))) continue;
                 return $"#{story.Number} waits: its {kind} #{above.Number} is blocked by #{b}";
             }
@@ -130,6 +132,17 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             }
         }
         return null;
+    }
+
+    // Whether the story hangs from the other, however deep.
+    bool Under(Issue story, Issue other)
+    {
+        var seen = new HashSet<int> { story.Number };
+        for (var at = story; at.Parent != 0 && _byNumber.TryGetValue(at.Parent, out var above) && seen.Add(above.Number); at = above)
+        {
+            if (above.Number == other.Number) return true;
+        }
+        return false;
     }
 
     // The release of the same product that opens the earliest line before this one's and has neither
