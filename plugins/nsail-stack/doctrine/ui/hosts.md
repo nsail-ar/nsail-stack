@@ -618,8 +618,9 @@ hears a movable item (`Movable`) dragged along its row and dropped**: the item a
 first day now falls on, in whole days, measured by the browser (`nsapp.fractionAcross`). The
 timeline moves nothing — the caller redraws with the new dates. A drop on the item's own first
 day, on another row or one the browser could not measure reports nothing, and an item not
-movable, or with nobody listening, does not drag. The drag takes no tab stop and no key reports a
-day, so a listener offers its own keyboard path to the same move.
+movable, or with nobody listening, does not drag. A drop waits for the measure of its grab, a
+round trip away on a slow circuit, so a quick drag is not lost. The drag takes no tab stop and no
+key reports a day, so a listener offers its own keyboard path to the same move.
 
 **An item's `Color` reaches a `style` only through `NsColorText`**, as a block's does; an item
 without one wears the house's primary.

@@ -294,6 +294,30 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         await Until(r => r.NowInView);
         await _page.EvaluateAsync("by => document.querySelector('.ns-timeline').scrollLeft += by", scrolled);
 
+        await DragFiveDays();
+    }
+
+    // Slower than any drag: the bar is dropped before the grab's measure is back.
+    [Fact]
+    public async Task AMovableBar_DroppedBeforeItsGrabIsMeasured_StillMoves()
+    {
+        await Open("/?host=panel");
+        await Until(r => r.NowInView);
+        await _page.EvaluateAsync("""
+            () => {
+                const measure = nsapp.fractionAcross;
+                nsapp.fractionAcross = (track, x) => {
+                    const fraction = measure(track, x);
+                    return new Promise(done => setTimeout(() => done(fraction), 1000));
+                };
+            }
+            """);
+
+        await DragFiveDays();
+    }
+
+    async Task DragFiveDays()
+    {
         var day = await _page.Locator(".ns-timeline-day").First.EvaluateAsync<double>("e => e.getBoundingClientRect().width");
         var bar = await _page.Locator(".ns-timeline-movable").BoundingBoxAsync() ?? throw new InvalidOperationException("no bar");
         var y = bar.Y + bar.Height / 2;
