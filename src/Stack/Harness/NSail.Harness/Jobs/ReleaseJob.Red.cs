@@ -471,10 +471,10 @@ public sealed partial class ReleaseJob
             }
         }
 
-        if (_waiting is not null)
+        if (Withheld is { } withheld)
         {
-            await w.WriteLineAsync(Waiting);
-            return await Closed($"; {Waiting}");
+            await w.WriteLineAsync(withheld);
+            return await Closed($"; {withheld}");
         }
         if (await HoldingBranch(p, r, step, dir) is not { } branch)
         {

@@ -132,6 +132,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         if (ByIssue && await ReadAsked(p, dir, Item.Story!.Value, ct) is { } unasked) return unasked;
         // A red taken on from another job may be a release issue's: the cut that ends it is that release.
         if (Item.Story is { } hung && !ByIssue && await Rejoin(p, hung, dir, ct) is { } elsewhere) return elsewhere;
+        if (_asked is not { Version: not null } && ctx.Options.Board.ReleaseLabel is { Length: > 0 }) _unasked = await Unasked(p, product, dir);
         // What the cut needs is read before anything is claimed or marked: a cut that only waited
         // leaves the day due.
         string? at = null;
@@ -246,7 +247,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
 
         var unpublished = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry);
         string? version = null;
-        if (!check)
+        if (!check && _unasked is null)
         {
             (version, var numberless) = await VersionOf(p, dir, step, w, ct);
             if (numberless is not null)
@@ -283,7 +284,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
                 await Hang(red, head, ct);
                 // A cut no workflow takes up has no last green to send: what it ships next is a green head.
                 // Nor has a release issue's: what it publishes is its scope, on a green head.
-                if (!check && step.Worker.Workflow is not null && _asked is null) said = (await CutLastGreen(p, dir, last, StatusMark.Newest(marks, Markers.SuiteContext(p), ok: true)?.Sha, said, ct)).Summary;
+                if (!check && step.Worker.Workflow is not null && _asked is null && _unasked is null) said = (await CutLastGreen(p, dir, last, StatusMark.Newest(marks, Markers.SuiteContext(p), ok: true)?.Sha, said, ct)).Summary;
                 return await Mend(p, product, red, step, slot, w, logPath, said, ct);
             }
             if (check && step.Worker.Publish is { } publish && await PublishOutput(publish, dir, head, w, ct) is { } notPublished)
@@ -300,6 +301,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             // (its PR open, no merge the head holds) is left alone for a while, not run in a loop.
             var open = await CloseFixedRed(product, head, dir, null, ct);
             return new JobOutcome($"suite green at {head[..8]}{(judged ? " already" : "")}{(open is { } n ? $"; could not close #{n}" : "")}", Idle: judged && open is null, Failed: open is not null);
+        }
+        if (_unasked is not null)
+        {
+            await w.WriteLineAsync(_unasked);
+            return new JobOutcome($"suite green at {head[..8]} — {_unasked}");
         }
         if (version is not null) return await Publish(p, product, version, head, dir, step, w, $"suite green at {head[..8]}", ct);
         if (step.Worker.Workflow is null) return new JobOutcome($"suite green at {head[..8]} — this machine cannot ship it and no workflow does: {unpublished}", Failed: true);
@@ -856,6 +862,18 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     }
 
     [GeneratedRegex(@"^[0-9]+\.[0-9]+$")] private static partial Regex LineName();
+
+    // Why a cut no release issue names a version for publishes nothing, once read: the product has a line's branch.
+    // What the default branch holds is then one line among others: a number taken on its own may be a line's, and
+    // waits for no fix of a line the default branch still lacks. The suite runs all the same, and its red is mended.
+    string? _unasked;
+
+    static async Task<string?> Unasked(string p, string product, string dir)
+    {
+        var refs = await Shell.GitOut(dir, "for-each-ref", "--format=%(refname:short)", $"refs/remotes/origin/{BranchPrefix(p)}");
+        var line = refs.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(r => r["origin/".Length..]).FirstOrDefault(IsLineBranch);
+        return line is null ? null : $"nothing is published: {product} has a line's branch (`{line}`), and what it publishes from then on is a release issue's, by the version the issue names";
+    }
 
     // A line's branch among the remote's branches as a checkout holds them tells the repository has lines
     // (RepositorySet.Lined). Read from the checkout alone, and only until one was seen.

@@ -1067,7 +1067,15 @@ the files it leaves.
     version under it: what it carries is counted from that tag, and where this machine publishes the release
     page its notes start there (`previous_tag_name`). The workflow is pressed on the default branch as ever,
     with a `tested_sha` that is the line's tip, a commit main does not hold. A cut from main follows the newest
-    release that is no fix on a line's branch main does not hold.
+    release that is no fix on a line's branch main does not hold. A fix is cut only from a branch that holds its
+    line's newest version: where a version of the line was published from another commit, the release is said
+    and takes `hand`, naming that tag.
+    Once a product has a line's branch, only a release issue that names its version publishes it. A cut no
+    version was asked for — the day's cut, a red's cut of its day's branch, the last green sent after a red —
+    still runs its suite and mends its red, and publishes nothing, numbers nothing and presses no workflow; its
+    outcome says so (`nothing is published: {Product} has a line's branch ...`). An issue with no version, a
+    preview, is not cut there either: said once, `hand`. What main holds is released by an issue that names
+    its version, which waits for the fixes main still lacks.
   - **The issue is the release's log and its stage says where it is.** When the cut starts the job moves it to
     In-Progress and says the version (or a preview), the commit, what the default branch — for a fix, its
     line's branch (`LineBeyond`) — carries beyond the

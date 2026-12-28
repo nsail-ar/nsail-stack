@@ -142,11 +142,15 @@ public sealed partial class ReleaseJob
 
     string Waiting => _waiting is { } held ? $"release #{held.Issue} waits under `{held.Hold}`: nothing is cut" : "";
 
+    // Why a red's mend ends at the default branch's green with nothing cut; null where its release is cut.
+    string? Withheld => _waiting is not null ? Waiting : _unasked;
+
     // Why the release cannot be cut as the issue asks for it; null for one that can.
     async Task<string?> Unfit(ReleaseBrief brief, string dir, CancellationToken ct)
     {
         if (brief.Issue.VersionMistyped) return "the board's version field (`Board:VersionField`) is no text field, and its version cannot be read";
-        if (brief.Issue.Version is not { } written) return null;
+        if (brief.Issue.Version is not { } written) return await Unasked(brief.Product.ToLowerInvariant(), brief.Product, dir) is null ? null
+            : $"it names no version, and {brief.Product} has a line's branch: what the default branch holds is published by the version a release issue names (`1.4`), a fix of a line by its own (`1.3.1`)";
         if (brief.Version is not { } version) return $"its version {Quoted(written)} does not read as one (`1.3`, `1.3.0`)";
         var products = ReleaseIssues.Products(ctx.Options);
         if (brief.Stories.FirstOrDefault(i => i.Number < brief.Issue.Number && i.Has(brief.Label) && ReleaseVersion.Read(i.Version) == version
@@ -170,9 +174,15 @@ public sealed partial class ReleaseJob
             return $"it names a version ({version}) and no story hangs from it nor blocks it: a release of whatever the default branch holds is a preview, an issue with no version";
         }
         var branch = LineBranch(brief.Product.ToLowerInvariant(), version);
-        if (fix && within.Length == 0 && (await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], dir)).ExitCode != 0)
+        var cutFrom = fix && (await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], dir)).ExitCode == 0;
+        if (fix && within.Length == 0 && !cutFrom)
         {
             return $"it is a fix of {line}, cut from `{branch}`, and {brief.Product} has neither that branch nor a version of that line to make it at";
+        }
+        // A version of the line published from elsewhere is not in the branch: a fix cut there would lack it.
+        if (cutFrom && ReleaseVersion.Last(brief.Prefix, within) is { } held && !await Holds(dir, $"refs/remotes/origin/{branch}", $"{held}^{{commit}}"))
+        {
+            return $"`{branch}` does not hold `{held}`, the newest version of its line: a fix is cut from the branch that holds every version of the line before it";
         }
         return null;
     }

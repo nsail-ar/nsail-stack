@@ -188,6 +188,99 @@ public partial class ReleaseIssueTests
         Assert.Empty(rig.Suites);
     }
 
+    // A version of the line published from a commit its branch does not hold: a fix cut from the branch would lack it.
+    [FactOn("linux")]
+    public async Task AFixWhoseLinesBranchLacksTheLinesNewestVersionIsSaidAndWaitsForAHand()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        await Tag(rig, (await rig.Head("main"))!, "shop/v1.0.1");
+        await FixedOnTheLine(rig, 41);
+        var issue = Issue(rig, "1.0.2", children: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.True(outcome.Failed);
+        Assert.Contains("`release/shop/1.0` does not hold `shop/v1.0.1`, the newest version of its line", Assert.Single(issue.Comments).Body);
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Empty(rig.Suites);
+    }
+
+    const string Unasked = "nothing is published: Shop has a line's branch (`release/shop/1.0`), and what it publishes from then on is a release issue's, by the version the issue names";
+
+    // Once a product has a line's branch, what main holds is one line among others: the day's cut runs its suite and
+    // publishes nothing, numbered by no one.
+    [FactOn("linux")]
+    public async Task OnceAProductHasALinesBranchTheDaysCutRunsItsSuiteAndPublishesNothing()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var head = (await rig.Head("main"))!;
+
+        var outcome = await rig.Run(rig.DaysCut());
+
+        Assert.Equal($"suite green at {head[..8]} — {Unasked}", outcome.Summary);
+        Assert.False(outcome.Failed);
+        Assert.Single(rig.Suites);
+        Assert.Empty(rig.Repo.Dispatched);
+    }
+
+    // The same day's cut gone red sends no last green to the workflow either.
+    [FactOn("linux")]
+    public async Task OnceAProductHasALinesBranchARedDaysCutSendsNoLastGreen()
+    {
+        using var rig = await Rig();
+        var green = await Lands(rig, 41);
+        await rig.Repo.SetStatus(green, Markers.SuiteContext("shop"), "success", "green");
+        await rig.Push(green, Line);
+        await rig.Break();
+
+        // The red's mend, which follows, is not this test's: it ends at the analyst no one seated.
+        await Record.ExceptionAsync(() => rig.Run(rig.DaysCut()));
+
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Contains(rig.Board.Cards.Values, c => c.Title.StartsWith(ShopRed, StringComparison.Ordinal));
+    }
+
+    // A red's fix green on main ends there: the day's branch that holds the red is not cut.
+    [FactOn("linux")]
+    public async Task OnceAProductHasALinesBranchARedsFixIsMendedOnMainAndNothingIsCut()
+    {
+        using var rig = await Rig();
+        await rig.Push((await rig.Head("main"))!, Line);
+        var broken = await rig.Break();
+        await rig.Push(broken, "release/shop/20261222");
+        var red = rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
+        await rig.Write($"tests/{Price}", "green, now 2\n");
+        await rig.Land();
+
+        var outcome = await rig.Run(rig.GoesOn(5));
+
+        Assert.Contains(Unasked, outcome.Summary);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.NotNull(red.ClosedAt);
+        Assert.Equal(broken, await rig.Head("release/shop/20261222"));
+    }
+
+    // An issue with no version asks for whatever main holds, numbered on its own: refused once the product has a line.
+    [FactOn("linux")]
+    public async Task OnceAProductHasALinesBranchAnIssueWithNoVersionIsNotCutAndWaitsForAHand()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var issue = Issue(rig);
+
+        var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
+
+        Assert.True(outcome.Failed);
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Contains("it names no version, and Shop has a line's branch", Assert.Single(issue.Comments).Body);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Empty(rig.Suites);
+    }
+
     // A later line's versions are no measure of a fix: it is the next of its own line.
     [FactOn("linux")]
     public async Task AFixIsCutThoughALaterLineOfItsProductPublished()
