@@ -97,7 +97,9 @@ public partial class ReleaseIssueTests
         Assert.Contains(Price, red.Value.Body);
         Assert.Contains($"it is built on `{Line}`", red.Value.Body);
         Assert.Equal([red.Key], issue.Children);
+        // It is the release's by the milestone it wears, and built where the release's stories are.
         Assert.Equal(issue.Milestone, red.Value.Milestone);
+        Assert.Equal(Line, (await ReleaseIssues.PatchOf(rig.Board, rig.Options, red.Key, CancellationToken.None))?.Branch);
         Assert.Contains($"Its suite went red at `{broken[..8]}`, the tip of `{Line}`: the fix is #{red.Key}", Said(issue));
         Assert.Equal($"Shop's suite red at {broken[..8]}, the tip of {Line}: #{red.Key} fixes it there, and release #7 waits for it", outcome.Summary);
         // The red is a story of its scope like any other: the release waits for it, and files no second one.
@@ -183,6 +185,28 @@ public partial class ReleaseIssueTests
         Assert.Contains($"#{red.Key} fixes it there, and release #7 waits for it", outcome.Summary);
         Assert.Equal($"release #7 waits for #{red.Key}", same.Summary);
         Assert.DoesNotContain(Labels.Hand, issue.Labels);
+    }
+
+    // A closed story is in no read of the open ones: it is the fix's by the milestone it wears, as an open one is,
+    // and never by what it hangs from.
+    [TheoryOn("linux")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AClosedStoryIsAFixsByTheMilestoneItWearsAndNotByHangingFromItsIssue(bool wears)
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var tip = await FixedOnTheLine(rig, 41);
+        rig.Board.Cards[41].Stage = Stages.Released;
+        rig.Board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
+        var issue = Issue(rig, "shop/v1.0.1", scope: wears ? [41] : []);
+        issue.Children.Add(41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal(!wears, outcome.Failed);
+        if (wears) Assert.Contains(tip, Assert.Single(rig.Repo.Dispatched).Inputs);
+        else Assert.Contains("it names a version (1.0.1) and no issue wears its milestone nor blocks it", Said(issue));
     }
 
     // A verdict main's suite left on the commit a line stands at is not the line's: the fix's suite runs whole.
@@ -465,6 +489,22 @@ public partial class ReleaseIssueTests
         Assert.Equal(cut, plan.Items.Any(i => i.Kind == WorkKind.Release && i.Story == 7));
         Assert.Equal(!cut, plan.Notes.Any(n => n.EndsWith(" waits for #3", StringComparison.Ordinal)));
         Assert.DoesNotContain(plan.Notes, n => n.Contains("never had the line", StringComparison.Ordinal));
+    }
+
+    // What QA finds in a fix hangs from its release issue. Wearing the fix's milestone it is the fix's scope and holds
+    // its cut; wearing none it holds nothing, and the plan says it is no scope.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFindingHungFromAFixsReleaseIssueIsItsScopeOnlyWhereItWearsItsMilestone(bool wears)
+    {
+        var board = new Fixture().Story(3, "Ready", "area:shop,bug", parent: 7).Story(7, "Ready", Release, title: "Shop 1.3.2", subs: 1).Wears(7, "shop/v1.3.2").Tagged("shop/v1.3.1");
+
+        var plan = Plan(wears ? board.Wears(3, "shop/v1.3.2") : board);
+
+        Assert.Equal(!wears, plan.Items.Any(i => i.Kind == WorkKind.Release && i.Story == 7));
+        Assert.Equal(wears, plan.Notes.Contains("release #7 (Shop 1.3.2) waits for #3"));
+        Assert.Equal(!wears, plan.Notes.Contains("release #7 (Shop 1.3.2): #3 hangs from it and wears another milestone or none — no scope of the release, which is the issues that wear its milestone"));
     }
 
     // A version under the product's newest, of a line it never had, is refused in the plan's notes; one whose line is

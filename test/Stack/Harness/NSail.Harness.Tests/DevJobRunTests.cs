@@ -581,6 +581,25 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal(line, await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^"));
     }
 
+    // What belongs to a fix is what wears its milestone. A story hung from the fix's release issue — the red its cut
+    // filed, what QA found in it — is built on the line where it wears that milestone, and on the default branch
+    // where it wears none: hanging there places nothing.
+    [Theory]
+    [InlineData(true, "release/acme/1.3")]
+    [InlineData(false, null)]
+    public async Task AStoryHungFromAFixsReleaseIssueIsBuiltOnItsLineOnlyWhereItWearsItsMilestone(bool wears, string? onto)
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        board.Cards[7].Children.Add(1);
+        if (!wears) board.Cards[1].Milestone = null;
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(onto, Assert.Single(Repo.Onto));
+    }
+
     // A release that opens its line is cut from main, and so are its stories built; so is any story where no release label is set.
     [Theory]
     [InlineData("1.4", true)]

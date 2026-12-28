@@ -584,6 +584,28 @@ public partial class ReleaseIssueTests
         Assert.Contains(head, Assert.Single(rig.Repo.Dispatched).Inputs);
     }
 
+    // A fix is cut from its line's branch: what the default branch carries of a later version is not in it, and
+    // refuses nothing.
+    [TheoryOn("linux")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFixReleaseIsCutFromItsLineWhileMainCarriesAStoryOfALaterVersion(bool later)
+    {
+        using var rig = await Rig();
+        await rig.Push((await rig.Head("main"))!, Line);
+        if (later) await Lands(rig, 45);
+        var tip = await FixedOnTheLine(rig, 41);
+        Issue(rig, "shop/v1.1", n: 8, stage: Stages.Backlog, scope: later ? [45] : []);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+        Assert.DoesNotContain("#45", Said(issue));
+    }
+
     // The plan the job came from may be older than a story given the release's milestone since.
     [FactOn("linux")]
     public async Task AStoryThatHasNotLandedHoldsTheJobToo()
