@@ -960,7 +960,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             var held = await Shell.Run("git", ["merge-base", "--is-ancestor", green, last], dir);
             if (held.ExitCode == 0) return new JobOutcome($"{summary}; the last green ({green[..8]}) is already in {last}", Failed: true);
         }
-        await Repo.Dispatch(Item.Workflow!, new { tested_sha = green }, ct);
+        await Repo.Dispatch(Item.Workflow!, Inputs(green), ct);
         return new JobOutcome($"{summary}; {Item.Workflow} dispatched on the last green, {green[..8]}", Failed: true);
     }
 

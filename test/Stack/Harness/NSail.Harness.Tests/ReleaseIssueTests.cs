@@ -857,6 +857,26 @@ public partial class ReleaseIssueTests
         Assert.Equal(("release-shop.yml", sent.Length == 0 ? $"{{ tested_sha = {head} }}" : $"{{ tested_sha = {head}, version = {sent} }}"), Assert.Single(rig.Repo.Dispatched));
     }
 
+    // The head went red and the workflow is pressed on the last green: it is told the same number the
+    // green head would have been, so on its own it does not take the version the milestone asks for.
+    [TheoryOn("linux")]
+    [InlineData("1.1", "1.0.1")]
+    [InlineData("2.0", "")]
+    public async Task ARedAutomaticCutSendsItsLastGreenUnderTheVersionAnOpenMilestoneAsksFor(string asked, string sent)
+    {
+        using var rig = await Rig();
+        await rig.Write("shop/later.txt", "later");
+        var green = await rig.Commit("feat(shop): later (#41)");
+        rig.Repo.Marks.Add(new StatusMark(green, Markers.SuiteContext("shop"), true, DateTimeOffset.UtcNow));
+        await rig.Break();
+        rig.Board.Plan($"shop/v{asked}");
+        rig.Seats.Analyst = (_, _) => Task.CompletedTask;
+
+        await rig.Run(rig.DaysCut());
+
+        Assert.Equal(("release-shop.yml", sent.Length == 0 ? $"{{ tested_sha = {green} }}" : $"{{ tested_sha = {green}, version = {sent} }}"), rig.Repo.Dispatched[0]);
+    }
+
     // A red of the check is mended by its failed tests alone, which leaves no green: behind main's head it
     // says nothing of the head, though the commit it stands on holds the whole scope.
     [FactOn("linux")]
