@@ -52,7 +52,7 @@ dotnet test NSail.sln
 ```
 
 The data tests need PostgreSQL on `localhost`, user `postgres` or the one `PGUSER` names,
-password in `PGPASSWORD`.
+password in `PGPASSWORD`. The browser tests install the Chromium of their Playwright pin themselves.
 `src/Stack/Sample` is the example app ([sample.md](src/Stack/Sample/docs/sample.md)).
 
 Every merge to `main` publishes every Stack project to the organization's GitHub Packages feed

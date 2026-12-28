@@ -337,7 +337,9 @@ process over that database delivers it.
   `SingleDb` the cell's database with the tenant in the column, under `MultiDb` the tenant's
   own database. The drain is a per-tenant background job, so the sweep, the install's default
   language and the suspended-tenant skip are the ones
-  [data-tenancy.md](data-tenancy.md) already describes.
+  [data-tenancy.md](data-tenancy.md) already describes. `Background:JobsOff` stops the drain with
+  every other job, so a copied queue is not delivered twice, and a message sent on that install
+  waits in its row.
 - **The actor travels, the gate does not run twice.** The envelope carries the actor's own ids
   and never a credential, and the drain re-enters them, so what the handler writes names the
   person who asked. The delivery itself is ungated — the grants were answered at the send, and

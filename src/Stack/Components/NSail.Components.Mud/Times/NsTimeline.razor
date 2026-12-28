@@ -9,80 +9,83 @@
 @inject IJSRuntime JS
 @inject LanguageProvider Language
 
-@* The timeline's own scroller: a range wider than its surface and rows taller than the window
-   scroll in here, never the page. Every position below is a grid line counted in days and rows;
-   ns-mud.css decides how wide a day and how tall a row is. *@
-<div class="ns-timeline" @ref="_scroll">
-    <div class="ns-timeline-grid" style="@GridStyle()">
+@* The timeline's own scroller: a range wider than its surface and rows taller than the room that
+   surface has left scroll in here, never the page. Every position below is a grid line counted in
+   days and rows; ns-mud.css decides how wide a day and how tall a row is, and ns.js
+   (openTimeline) how much room is left, measured on the seat around the scroller. *@
+<div class="ns-timeline-seat">
+    <div class="ns-timeline" @ref="_scroll">
+        <div class="ns-timeline-grid" style="@GridStyle()">
 
-        <div class="ns-timeline-corner" @ref="_corner"></div>
+            <div class="ns-timeline-corner"></div>
 
-        @foreach (var month in _months)
-        {
-            <div class="ns-timeline-month" style="@Columns(month.First, month.Last)">
-                <span>@_dates[month.First].ToString("MMMM yyyy", Culture)</span>
-            </div>
-        }
-
-        @for (var i = 0; i < _dates.Count; i++)
-        {
-            <div class="ns-timeline-day" style="@Column(i)" title="@_dates[i].ToString("D", Culture)">@_dates[i].Day</div>
-        }
-
-        @foreach (var row in _rows)
-        {
-            if (row.Item is not { } item)
+            @foreach (var month in _months)
             {
-                <div class="ns-timeline-group" style="@Row(row.Index)">
-                    <span>@row.Label</span>
+                <div class="ns-timeline-month" style="@Columns(month.First, month.Last)">
+                    <span>@_dates[month.First].ToString("MMMM yyyy", Culture)</span>
                 </div>
-                continue;
             }
 
-            var index = row.Index;
-            var movable = IsMovable(item);
-
-            <div class="ns-timeline-label" style="@Row(index)" title="@item.Label">@item.Label</div>
-
-            @* Captured by position, as NsTimeGrid's columns are: a @ref runs only when its
-               element is inserted, so a capture by item would keep the first render's. *@
-            <div class="ns-timeline-track" style="@Row(index)" @ref="_tracks[index]"
-                 @ondragover:preventDefault="movable" @ondrop="DropOn(index, movable)"></div>
-
-            @if (row.Drawn)
+            @for (var i = 0; i < _dates.Count; i++)
             {
-                @if (OnClick.HasDelegate)
+                <div class="ns-timeline-day" style="@Column(i)" title="@_dates[i].ToString("D", Culture)">@_dates[i].Day</div>
+            }
+
+            @foreach (var row in _rows)
+            {
+                if (row.Item is not { } item)
                 {
-                    <button type="button" class="@BarClasses(row)" style="@BarStyle(row)" aria-label="@item.Label" title="@item.Tooltip"
-                            draggable="@Draggable(movable)" @onclick="() => OnClick.InvokeAsync(item)"
-                            @ondragstart="DragFrom(index, movable)" @ondragend="DragEnd(movable)"
-                            @ondragover:preventDefault="movable" @ondrop="DropOn(index, movable)"></button>
+                    <div class="ns-timeline-group" style="@Row(row.Index)">
+                        <span>@row.Label</span>
+                    </div>
+                    continue;
                 }
-                else
+
+                var index = row.Index;
+                var movable = IsMovable(item);
+
+                <div class="ns-timeline-label" style="@Row(index)" title="@item.Label">@item.Label</div>
+
+                @* Captured by position, as NsTimeGrid's columns are: a @ref runs only when its
+                   element is inserted, so a capture by item would keep the first render's. *@
+                <div class="ns-timeline-track" style="@Row(index)" @ref="_tracks[index]"
+                     @ondragover:preventDefault="movable" @ondrop="DropOn(index, movable)"></div>
+
+                @if (row.Drawn)
                 {
-                    <div class="@BarClasses(row)" style="@BarStyle(row)" title="@item.Tooltip"
-                         draggable="@Draggable(movable)"
-                         @ondragstart="DragFrom(index, movable)" @ondragend="DragEnd(movable)"
-                         @ondragover:preventDefault="movable" @ondrop="DropOn(index, movable)"></div>
+                    @if (OnClick.HasDelegate)
+                    {
+                        <button type="button" class="@BarClasses(row)" style="@BarStyle(row)" aria-label="@item.Label" title="@item.Tooltip"
+                                draggable="@Draggable(movable)" @onclick="() => OnClick.InvokeAsync(item)"
+                                @ondragstart="DragFrom(index, movable)" @ondragend="DragEnd(movable)"
+                                @ondragover:preventDefault="movable" @ondrop="DropOn(index, movable)"></button>
+                    }
+                    else
+                    {
+                        <div class="@BarClasses(row)" style="@BarStyle(row)" title="@item.Tooltip"
+                             draggable="@Draggable(movable)"
+                             @ondragstart="DragFrom(index, movable)" @ondragend="DragEnd(movable)"
+                             @ondragover:preventDefault="movable" @ondrop="DropOn(index, movable)"></div>
+                    }
                 }
             }
-        }
 
-        @if (_links.Count > 0)
-        {
-            <svg class="ns-timeline-links" style="@LinksStyle()" viewBox="@ViewBox()" preserveAspectRatio="none" aria-hidden="true">
-                @foreach (var link in _links)
-                {
-                    <path class="@LinkClasses(link.Style)" d="@link.Path" />
-                }
-            </svg>
-        }
+            @if (_links.Count > 0)
+            {
+                <svg class="ns-timeline-links" style="@LinksStyle()" viewBox="@ViewBox()" preserveAspectRatio="none" aria-hidden="true">
+                    @foreach (var link in _links)
+                    {
+                        <path class="@LinkClasses(link.Style)" d="@link.Path" />
+                    }
+                </svg>
+            }
 
-        @if (NowIndex() is { } now)
-        {
-            <div class="ns-timeline-now" style="@Column(now)"></div>
-        }
+            @if (NowIndex() is { } now)
+            {
+                <div class="ns-timeline-now" style="@Column(now)"></div>
+            }
 
+        </div>
     </div>
 </div>
 
@@ -101,10 +104,9 @@
     List<LinkLayout> _links = [];
     readonly Dictionary<int, ElementReference> _tracks = [];
     ElementReference _scroll;
-    ElementReference _corner;
     DateOnly? _opened;
     NsTimelineItem? _dragged;
-    int _grabbed;
+    Task<int?> _grabbed = Task.FromResult<int?>(null);
 
     /// <summary>First day the timeline shows — one column per day through To. The timeline opens
     /// on Now, or on this day when Now is null or outside the range, and opens again only when
@@ -219,12 +221,9 @@
 
         _opened = From;
 
-        // Today's middle, centred in the width the names leave open; else the first day.
-        var now = NowIndex();
-        var fraction = now is { } day ? (day + 0.5) / _dates.Count : 0d;
-        var bias = now is null ? 0d : 0.5;
-
-        await JS.InvokeVoidAsync("nsapp.scrollToFractionAcross", _scroll, _corner, fraction, bias);
+        // Where today's line stands, and whether the timeline has a size yet to scroll in (a tab
+        // nobody opened has none), are the browser's to answer.
+        await JS.InvokeVoidAsync("nsapp.openTimeline", _scroll);
     }
 
     RowLayout Lay(NsTimelineItem item, int index)
@@ -294,17 +293,14 @@
         return movable ? EventCallback.Factory.Create<DragEventArgs>(this, e => Drop(index, e)) : default;
     }
 
-    async Task Grab(int index, DragEventArgs e)
+    // The day is kept as the measure still on its way: a quick drag is dropped before a slow
+    // circuit brings it back.
+    Task Grab(int index, DragEventArgs e)
     {
-        _dragged = null;
-
-        if (await DayAt(index, e) is not { } day)
-        {
-            return;
-        }
-
         _dragged = _rows[index].Item;
-        _grabbed = day;
+        _grabbed = DayAt(index, e);
+
+        return _grabbed;
     }
 
     // A drop counts only on the dragged item's own row: the drag moves it along its row, and
@@ -312,6 +308,7 @@
     async Task Drop(int index, DragEventArgs e)
     {
         var dragged = _dragged;
+        var grabbed = _grabbed;
         _dragged = null;
 
         if (dragged is null || index >= _rows.Count || !ReferenceEquals(_rows[index].Item, dragged))
@@ -319,12 +316,12 @@
             return;
         }
 
-        if (await DayAt(index, e) is not { } day || day == _grabbed)
+        if (await DayAt(index, e) is not { } day || await grabbed is not { } from || day == from)
         {
             return;
         }
 
-        await OnMove.InvokeAsync(new NsTimelineMove(dragged, dragged.Start.AddDays(day - _grabbed)));
+        await OnMove.InvokeAsync(new NsTimelineMove(dragged, dragged.Start.AddDays(day - from)));
     }
 
     // The column under the pointer, read against the row's track, which spans every day: how

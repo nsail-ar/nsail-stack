@@ -8,12 +8,11 @@ using NSail.Localization;
 
 namespace NSail.Components.Tests;
 
-/// <summary>Where the timeline opens, and when it opens again. The measurement is the arguments
-/// recorded for nsapp.scrollToFractionAcross: how wide a day is on screen is the browser's
-/// answer.</summary>
+/// <summary>When the timeline asks the browser to open it, and when it asks again. Where it lands
+/// is the browser's answer, read in NsTimelineBrowserTests.</summary>
 public sealed class NsTimelineOpeningTests : BunitContext
 {
-    const string Scroll = "nsapp.scrollToFractionAcross";
+    const string Open = "nsapp.openTimeline";
 
     // Ten days, the 1st to the 10th.
     static readonly DateOnly First = new(2026, 12, 1);
@@ -26,26 +25,26 @@ public sealed class NsTimelineOpeningTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
 
-    [Theory]
-    [InlineData(0, 0.05)]
-    [InlineData(3, 0.35)]
-    [InlineData(9, 0.95)]
-    public void NowInsideTheDays_OpensCentredOnTheMiddleOfItsDay(int day, double fraction)
+    // One call, whether it has a size yet or not: a closed tab is the browser's to wait out.
+    [Fact]
+    public void OnArrival_ItOpensOnce()
     {
-        Timeline(First.AddDays(day));
+        Timeline(First.AddDays(3));
 
-        Assert.Equal([(fraction, 0.5)], Openings());
+        Assert.Single(JSInterop.Invocations[Open]);
     }
 
     [Theory]
-    [InlineData(-1)]
-    [InlineData(10)]
-    [InlineData(null)]
-    public void NowOutsideTheDaysOrNull_OpensOnTheFirstDay(int? day)
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(9, true)]
+    [InlineData(10, false)]
+    [InlineData(null, false)]
+    public void TheLineItOpensOn_IsDrawnOnlyWhereTodayIsWithinItsDays(int? day, bool drawn)
     {
-        Timeline(day is { } days ? First.AddDays(days) : null);
+        var cut = Timeline(day is { } days ? First.AddDays(days) : null);
 
-        Assert.Equal([(0d, 0d)], Openings());
+        Assert.Equal(drawn ? 1 : 0, cut.FindAll(".ns-timeline-now").Count);
     }
 
     [Fact]
@@ -55,12 +54,11 @@ public sealed class NsTimelineOpeningTests : BunitContext
 
         cut.Render(p => p.Add(x => x.From, First.AddDays(-10)));
 
-        Assert.Equal([(0.35, 0.5), (0.675, 0.5)], Openings());
+        Assert.Equal(2, JSInterop.Invocations[Open].Count);
 
         cut.Render(p => p.Add(x => x.From, First.AddDays(5)));
 
-        Assert.Equal((0d, 0d), Openings()[^1]);
-        Assert.Equal(3, Openings().Count);
+        Assert.Equal(3, JSInterop.Invocations[Open].Count);
     }
 
     [Fact]
@@ -74,7 +72,7 @@ public sealed class NsTimelineOpeningTests : BunitContext
             .Add(x => x.Now, First.AddDays(4))
             .Add(x => x.Groups, [new NsTimelineGroup("Obra", [new NsTimelineItem("b", "B", First, Last)])]));
 
-        Assert.Single(Openings());
+        Assert.Single(JSInterop.Invocations[Open]);
     }
 
     IRenderedComponent<NsTimeline> Timeline(DateOnly? now)
@@ -84,12 +82,5 @@ public sealed class NsTimelineOpeningTests : BunitContext
             .Add(x => x.To, Last)
             .Add(x => x.Now, now)
             .Add(x => x.Groups, [new NsTimelineGroup(null, [new NsTimelineItem("a", "A", First, Last)])]));
-    }
-
-    List<(double Fraction, double Bias)> Openings()
-    {
-        return JSInterop.Invocations[Scroll]
-            .Select(i => (Math.Round(Assert.IsType<double>(i.Arguments[2]), 6), Assert.IsType<double>(i.Arguments[3])))
-            .ToList();
     }
 }

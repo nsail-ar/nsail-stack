@@ -826,6 +826,11 @@ reads nothing and cannot write at all.
   circuit and a held push feed have no request either, and are asked on the send and on the
   feed (A suspended tenant's requests, above). It is not a failed pass and not a pass: a
   failure is the job's problem, a suspension is the install's answer about the customer.
+- **An install that is a copy runs no job.** `Background:JobsOff` stops every job of the host, per
+  tenant and install-wide, because the copy would send the original's reminders, invoices and
+  charges a second time. All or nothing, so no job added later runs on a copy because nobody
+  listed it. The runner starts no loop and says so in one Warning at startup. `DeferredWork` still
+  runs: a person's act on this install asked for it, and no other install repeats it.
 - **A pass holds a lock, so two replicas never run one together.** The runner takes a Postgres
   advisory lock per job and tenant (`AdvisoryLocks`, under the keys `FirstTouch`'s `AdvisoryLock`
   uses) on a session apart from the job's, inside the pass's budget and held until the pass ends.
@@ -930,6 +935,9 @@ reads nothing and cannot write at all.
     failures is not the job working; a suspended install is the job doing what it was told; a
     yielded pass resets nothing. It counts from boot until the first current sweep, so a job
     running for nobody, or whose roster cannot be read, is late too.
+
+  With `Background:JobsOff` no job reports any of the three: a job off on purpose is neither late
+  nor running for nobody.
 
   The install is **not** a metric attribute: it is already a resource attribute (`service.name`,
   `nsail.tenant`, `deployment.environment` — baseservices.md), and re-emitting it would be

@@ -43,6 +43,20 @@ block; a grid inspecting what was under the pointer would restate the block's ma
 takes no tab stop: twenty-four hours times seven days of focusable cells is not a keyboard path,
 so a listener offers its own (a «Nuevo» in its header).
 
+## `NsTimeline` — the room is measured, not declared
+
+A ceiling at the window's height left the box taller than the panel holding it, so the panel
+scrolled too and carried the dates away. `NsTimeGrid`'s `Fits` does not reach here: it takes the
+room through its flex parent, and a timeline stands under plain boxes (an `NsLoad`, a `div`, an
+`NsStack`), which pass no height down. No parameter either: a page that had to ask would leave the
+defect in whoever forgets. So `ns.js` makes the timeline's seat taller than any surface for the
+length of one reading, and what overflows then says both which scroller bounds it and what else
+stands on it. It fits in the next frame, never inside the `ResizeObserver`'s callback, where
+resizing a box no deeper than the one watched raises the browser's loop error.
+
+It opens from `ns.js` for the same reason: a hidden tab stays mounted under `display: none`, where
+every width is zero, and only the browser knows when that ends.
+
 ## `NsDashboard`
 
 The host marks each card's slot and hides the item whose slot stayed empty — no card opts in,

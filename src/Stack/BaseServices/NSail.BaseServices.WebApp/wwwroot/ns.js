@@ -304,16 +304,175 @@
         return getComputedStyle(el).direction === "rtl" ? 1 - fraction : fraction;
     }
 
-    // scrollToFraction's other axis, for a scroller whose first column is pinned: the fraction is
-    // of what scrolls past that column, and the bias of the width it leaves open. Right-to-left
-    // counts scrollLeft down from zero.
-    function scrollToFractionAcross(target, pinned, fraction, bias) {
-        if (!target || !pinned)
-            return;
-        var width = pinned.getBoundingClientRect().width;
-        var left = Math.max(0, fraction * (target.scrollWidth - width) - (target.clientWidth - width) * bias);
-        target.scrollLeft = getComputedStyle(target).direction === "rtl" ? -left : left;
+    // A timeline is as tall as its rows up to the room its surface has left, and opens on today's
+    // line. Both are read here: how much of a panel its title bar, tabs, filters and footer take
+    // is the browser's answer, and so is when a timeline drawn in a closed tab first has a size.
+    //
+    // The room is measured by making the timeline's seat taller than any surface: the scroller
+    // that overflows then is the one that bounds it (one that grew along with it bounds nothing),
+    // and what it holds beyond the seat is everything else on it. The boxes between the two are
+    // read as well, because one that shrinks to its own place overflows before the surface does.
+    // With no such scroller the stylesheet's ceiling stands, the window's.
+    //
+    // Never fitted inside a ResizeObserver's callback, which only asks for the next frame: a fit
+    // resizes boxes no deeper than the ones watched, and the browser answers that with its loop
+    // error. The next frame's fit runs before its layout, and one that finds the same room moves
+    // nothing, so it ends there.
+    var TIMELINE_PROBE = 100000;
+    var TIMELINE_FLOOR_ROWS = 2 + 5; // months and days, then the rows a timeline always shows
+    var timelines = new Map();
+    var timelinesQueued = new Set();
+    var timelineFrame = false;
+
+    function timelineSurface(seat, path) {
+        for (var box = seat.parentElement; box && box !== document.body; box = box.parentElement) {
+            path.push(box);
+            if (box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))
+                return box;
+        }
+        return null;
     }
+
+    function timelineRoom(timeline, path) {
+        var seat = timeline.seat;
+        var room = null;
+        seat.style.paddingBottom = TIMELINE_PROBE + "px";
+        var surface = timelineSurface(seat, path);
+        if (surface) {
+            // Without the scrollbar only the probe brings, which would re-wrap what is beside it.
+            var overflow = surface.style.getPropertyValue("overflow-y");
+            var priority = surface.style.getPropertyPriority("overflow-y");
+            surface.style.setProperty("overflow-y", "hidden", "important");
+            var height = boxHeight(timeline.box);
+            room = Math.min.apply(null, path
+                .filter(function (box) { return box.scrollHeight > box.clientHeight; })
+                .map(function (box) { return box.clientHeight - (box.scrollHeight - TIMELINE_PROBE - height); }));
+            surface.style.removeProperty("overflow-y");
+            if (overflow)
+                surface.style.setProperty("overflow-y", overflow, priority);
+        }
+        seat.style.removeProperty("padding-bottom");
+        return room;
+    }
+
+    function fitTimeline(timeline) {
+        var box = timeline.box;
+        if (!box.clientWidth)
+            return;
+        var path = [];
+        var room = timelineRoom(timeline, path);
+        if (room === null) {
+            box.style.removeProperty("max-height");
+            watchTimeline(timeline, []);
+            return;
+        }
+        var floor = getComputedStyle(box.firstElementChild).gridTemplateRows.split(" ")
+            .slice(0, TIMELINE_FLOOR_ROWS)
+            .reduce(function (sum, row) { return sum + parseFloat(row); }, box.offsetHeight - box.clientHeight);
+        // A pixel short: the heights read are whole numbers of boxes that need not be.
+        box.style.maxHeight = Math.max(floor, Math.min(Math.floor(room) - 1, window.innerHeight)) + "px";
+        watchTimeline(timeline, path);
+    }
+
+    // The room moves with the size of every box from the timeline up to its surface and of the
+    // boxes beside them, and with one added or removed there. A box that draws none of its own
+    // (display: contents, as a tab's panel) answers through its children.
+    function watchTimeline(timeline, path) {
+        var boxes = new Set([timeline.seat]);
+        timeline.added.disconnect();
+
+        function watchChildren(parent) {
+            timeline.added.observe(parent, { childList: true });
+            Array.prototype.forEach.call(parent.children, function (child) {
+                boxes.add(child);
+                if (path.indexOf(child) < 0 && getComputedStyle(child).display === "contents")
+                    watchChildren(child);
+            });
+        }
+
+        path.forEach(function (box) {
+            boxes.add(box);
+            watchChildren(box);
+        });
+        timeline.watched.forEach(function (box) {
+            if (!boxes.has(box))
+                timeline.sized.unobserve(box);
+        });
+        boxes.forEach(function (box) {
+            if (!timeline.watched.has(box))
+                timeline.sized.observe(box);
+        });
+        timeline.watched = boxes;
+    }
+
+    function queueTimeline(timeline) {
+        timelinesQueued.add(timeline);
+        if (timelineFrame)
+            return;
+        timelineFrame = true;
+        requestAnimationFrame(function () {
+            timelineFrame = false;
+            var queued = Array.from(timelinesQueued);
+            timelinesQueued.clear();
+            dropTimelines();
+            queued.forEach(function (timeline) {
+                if (timelines.has(timeline.box))
+                    fitTimeline(timeline);
+            });
+        });
+    }
+
+    function dropTimelines() {
+        timelines.forEach(function (timeline, box) {
+            if (box.isConnected)
+                return;
+            timeline.sized.disconnect();
+            timeline.added.disconnect();
+            timelines.delete(box);
+        });
+    }
+
+    // Today's line centred in the width the names leave open, else the first day. Right-to-left
+    // counts the days from the right and scrollLeft down from zero.
+    function arriveTimeline(timeline) {
+        var box = timeline.box;
+        if (!timeline.arriving || !box.clientWidth)
+            return;
+        timeline.arriving = false;
+        var now = box.querySelector(".ns-timeline-now");
+        if (!now) {
+            box.scrollLeft = 0;
+            return;
+        }
+        var rtl = getComputedStyle(box).direction === "rtl";
+        var middle = now.offsetLeft + now.offsetWidth / 2;
+        var names = box.querySelector(".ns-timeline-corner").offsetWidth;
+        var left = Math.max(0, (rtl ? box.firstElementChild.offsetWidth - middle : middle) - (box.clientWidth + names) / 2);
+        box.scrollLeft = rtl ? -left : left;
+    }
+
+    // Opens a timeline (NsTimeline's box) as on arrival: now, or when it is first shown.
+    function openTimeline(box) {
+        if (!box)
+            return;
+        dropTimelines();
+        var timeline = timelines.get(box);
+        if (!timeline) {
+            timeline = { box: box, seat: box.parentElement, arriving: false, watched: new Set() };
+            timeline.sized = new ResizeObserver(function () {
+                arriveTimeline(timeline);
+                queueTimeline(timeline);
+            });
+            timeline.added = new MutationObserver(function () { queueTimeline(timeline); });
+            timelines.set(box, timeline);
+            watchTimeline(timeline, []);
+        }
+        timeline.arriving = true;
+        fitTimeline(timeline);
+        arriveTimeline(timeline);
+    }
+
+    window.addEventListener("resize", function () { timelines.forEach(queueTimeline); });
 
     // Firefox starts no drag that carries no data, and Blazor's dragstart sets none: a
     // timeline's movable bar is handed an empty payload so its drag begins everywhere.
@@ -2739,5 +2898,5 @@
         scans.delete(id);
     }
 
-    window.nsapp = { appReady, onAppReady, onBootFailed, canBoot, refuseBoot, onBootRefused, scrollToFraction, scrollToFractionAcross, scrollToId, fractionAt, fractionAcross, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, placeOpenRow, lineEntries };
+    window.nsapp = { appReady, onAppReady, onBootFailed, canBoot, refuseBoot, onBootRefused, scrollToFraction, openTimeline, scrollToId, fractionAt, fractionAcross, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, placeOpenRow, lineEntries };
 })();

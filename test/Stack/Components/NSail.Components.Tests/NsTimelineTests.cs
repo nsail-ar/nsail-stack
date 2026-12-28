@@ -103,7 +103,7 @@ public sealed class NsTimelineTests : BunitContext
     {
         var cut = Timeline([new(null, [Item("a", 0, 2)])], [new("a", "a")], now: First);
 
-        Assert.Equal("ns-timeline", cut.Find("div").ClassName);
+        Assert.Equal("ns-timeline", cut.Find(".ns-timeline-seat > div").ClassName);
         Assert.Equal("--ns-timeline-days: 10; --ns-timeline-rows: 1", cut.Find(".ns-timeline-grid").GetAttribute("style"));
         Assert.DoesNotContain("px", cut.Markup);
     }
@@ -216,6 +216,28 @@ public sealed class NsTimelineTests : BunitContext
 
         Assert.Equal([new NsTimelineMove(item, First.AddDays(5))], _moved);
         Assert.Equal("grid-column: 4 / 7; grid-row: 3", cut.Find(".ns-timeline-bar").GetAttribute("style"));
+    }
+
+    /// <summary>The browser's answer to the grab is a round trip away, and a quick drag is dropped
+    /// and over before it comes.</summary>
+    [Fact]
+    public async Task ADropBeforeTheGrabIsMeasured_ReportsTheMove()
+    {
+        var grabbed = JSInterop.Setup<double>("nsapp.fractionAcross", i => Equals(i.Arguments[1], 100d));
+        Measures(200, 0.65);
+
+        var item = Item("a", 2, 4) with { Movable = true };
+        var cut = Timeline([new(null, [item])], moves: true);
+
+        var grab = cut.InvokeAsync(() => cut.Find(".ns-timeline-bar").DragStartAsync(new DragEventArgs { ClientX = 100 }));
+        var drop = cut.InvokeAsync(() => cut.Find(".ns-timeline-track").DropAsync(new DragEventArgs { ClientX = 200 }));
+        await cut.InvokeAsync(() => cut.Find(".ns-timeline-bar").DragEndAsync(new DragEventArgs()));
+        Assert.Empty(_moved);
+
+        grabbed.SetResult(0.35);
+        await Task.WhenAll(grab, drop);
+
+        Assert.Equal([new NsTimelineMove(item, First.AddDays(5))], _moved);
     }
 
     [Fact]

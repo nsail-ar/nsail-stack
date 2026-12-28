@@ -5,9 +5,15 @@ using System.ComponentModel.DataAnnotations;
 
 namespace NSail.Background;
 
-/// <summary>The <c>Background</c> section: the budgets of the job runner and the deferred queue.</summary>
+/// <summary>The <c>Background</c> section: whether the install runs its jobs, and the budgets of
+/// the job runner and the deferred queue.</summary>
 public class BackgroundOptions : IValidatableObject
 {
+    /// <summary>Runs none of the install's background jobs, the durable queue's drain included,
+    /// for an install that is a copy of another. <see cref="DeferredWork"/> still runs. Read at
+    /// startup.</summary>
+    public bool JobsOff { get; set; }
+
     /// <summary>How long one pass of a job (one tenant's, for a per-tenant job) may run before
     /// the runner abandons it, unless <see cref="JobTimeouts"/> names the job. A slow pass holds
     /// one of the sweep's <see cref="SweepParallelism"/> seats for that long.</summary>

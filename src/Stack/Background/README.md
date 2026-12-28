@@ -52,7 +52,7 @@ The runners read three things from the host:
 
 | Source | Used for |
 |---|---|
-| `Background` (`BackgroundOptions`) | `JobTimeout` (default 5 min) is the budget of one pass of a job, one tenant's for a per-tenant job; `JobTimeouts` overrides it per job, keyed by the job type's simple name, or by its `Type.ToString()` (the full name, a generic's arguments included) where two registered jobs share the simple one (a key by that shared simple name stops the host); `DeferredTimeout` (default 30 s) is a deferred item's. Each is 1 ms to 1 day; outside that the host does not start. `SweepParallelism` (default 2, 1 to 64) is how many tenant passes of one job's sweep run at once; 1 sweeps them one after another. |
+| `Background` (`BackgroundOptions`) | `JobsOff` (default `false`) set to `true` runs no job at all, below. `JobTimeout` (default 5 min) is the budget of one pass of a job, one tenant's for a per-tenant job; `JobTimeouts` overrides it per job, keyed by the job type's simple name, or by its `Type.ToString()` (the full name, a generic's arguments included) where two registered jobs share the simple one (a key by that shared simple name stops the host); `DeferredTimeout` (default 30 s) is a deferred item's. Each is 1 ms to 1 day; outside that the host does not start. `SweepParallelism` (default 2, 1 to 64) is how many tenant passes of one job's sweep run at once; 1 sweeps them one after another. |
 | `Language:Default` | The culture every job pass and every deferred item runs in, since no request sets one. Absent configuration keeps the ambient culture. |
 | `Tenancy` (`NSail.Data`) | The roster a per-tenant job sweeps (`Tenancy:Tenants`, `Tenancy:TenantsFile`, or the provisioned databases under a per-tenant connection). Under `SingleDb` a declared roster also refuses a request's slug off it with a 404 ([Data](../Data/README.md)). |
 
@@ -67,7 +67,14 @@ The runners read three things from the host:
 - `AddBackgroundJob<T>()` calls `AddSecurity()`, registers the job scoped and adds one hosted
   runner however many jobs are contributed. Registering the same job twice does not double its
   loop.
-- Each job has its own loop and runs once at startup, then every `Interval`. A per-tenant job's
+- `Background:JobsOff` set to `true` is for an install that is a copy of another, whose reminders,
+  invoices and charges would go out twice. No job runs, at startup or later, per tenant or
+  install-wide; the host says so in one Warning at startup, and no job reports a metric, so no
+  alert reads it as late. It is all or nothing and read at startup; the section is validated all
+  the same. Deferred work still runs, because a person's act asked for it. The durable queue's
+  drain is a job, so a `[Queue]` message, copied or newly sent, waits in its row until the install
+  runs with its jobs on.
+- Each job has its own loop and, unless `JobsOff` is set, runs once at startup, then every `Interval`. A per-tenant job's
   tick runs `SweepParallelism` tenant passes at once and starts one tenant further along the
   roster than the tick before, so a slow tenant holds one seat and not every tenant after it, and
   no tenant always waits last. A failing pass is logged and counted; the loop continues. A suspended tenant is skipped, neither a pass nor a
