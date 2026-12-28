@@ -110,6 +110,7 @@ public sealed partial class ReleaseJob
     // Why the release cannot be cut as the issue asks for it; null for one that can.
     async Task<string?> Unfit(ReleaseBrief brief, string dir, CancellationToken ct)
     {
+        if (brief.Issue.VersionMistyped) return "the board's version field (`Board:VersionField`) is no text field, and its version cannot be read";
         if (brief.Issue.Version is not { } written) return null;
         if (brief.Version is not { } version) return $"its version {Quoted(written)} does not read as one (`1.3`, `1.3.0`)";
         var products = ReleaseIssues.Products(ctx.Options);

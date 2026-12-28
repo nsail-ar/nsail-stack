@@ -340,6 +340,16 @@ public partial class ReleaseIssueTests
         Assert.Empty(HarnessLoop.PlannerOptionsOf(off).Products);
     }
 
+    // A version field of another type reads as no version: cut so, every release would be a preview.
+    [Fact]
+    public void WhereTheVersionFieldIsNoTextFieldNoReleaseIsCutAndThePlanSaysIt()
+    {
+        var plan = Plan(new Fixture().Story(7, "Ready", Release).VersionMistyped(7).Story(8, "Backlog", Release).VersionMistyped(8).Story(9, "Ready", "release,area:clinic"));
+
+        Assert.Equal([9], plan.Items.Where(i => i.Kind == WorkKind.Release).Select(i => i.Story!.Value));
+        Assert.Contains("the board's version field (Board:VersionField) is no text field: the version of #7, #8 cannot be read — no release job takes them", plan.Notes);
+    }
+
     // An issue left asking for a version the product already published will never publish it.
     [Fact]
     public void AnIssueAskingForAVersionAlreadyPublishedHoldsNoLaterOne()

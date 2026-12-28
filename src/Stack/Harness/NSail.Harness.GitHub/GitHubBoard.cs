@@ -60,6 +60,13 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         return null;
     }
 
+    // A field of another type answers the text fragment with an empty object, where an empty text field
+    // answers null.
+    internal static bool VersionMistypedIn(JsonElement n, int project)
+    {
+        return ItemsOn(n, project).Any(item => item.TryGetProperty("version", out var value) && value.ValueKind == JsonValueKind.Object && !value.TryGetProperty("text", out _));
+    }
+
     internal static string? StatusIn(JsonElement n, int project)
     {
         foreach (var item in ItemsOn(n, project))
@@ -109,7 +116,7 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
             var page = data.GetProperty("repository").GetProperty("issues");
             foreach (var n in page.GetProperty("nodes").EnumerateArray())
             {
-                issues.Add(ParseIssue(n, options.Project));
+                issues.Add(ParseIssue(n, options.Project, options.VersionField is { Length: > 0 }));
             }
             var info = page.GetProperty("pageInfo");
             cursor = info.GetProperty("hasNextPage").GetBoolean() ? info.GetProperty("endCursor").GetString() : null;
@@ -119,7 +126,8 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         return issues.OrderBy(i => i.Number).ToList();
     }
 
-    internal static Issue ParseIssue(JsonElement n, int project)
+    // `versioned`: a version field is configured, so the value the query's `version` alias answered is its own.
+    internal static Issue ParseIssue(JsonElement n, int project, bool versioned = false)
     {
         var labels = n.GetProperty("labels").GetProperty("nodes").EnumerateArray()
             .Select(l => l.GetProperty("name").GetString()!).ToHashSet();
@@ -151,6 +159,7 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
                 ? assigned.GetProperty("nodes").EnumerateArray().Select(a => a.GetProperty("login").GetString()!).ToList()
                 : [],
             Version = VersionIn(n, project),
+            VersionMistyped = versioned && VersionMistypedIn(n, project),
             OpenSubIssues = subs.TryGetProperty("completed", out var done) ? Math.Max(0, subs.GetProperty("total").GetInt32() - done.GetInt32()) : 0,
         };
     }

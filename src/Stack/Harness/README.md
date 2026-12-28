@@ -1021,7 +1021,9 @@ the files it leaves.
   - **Version.** What the board's version field says on the issue (`Board:VersionField`, a text field of the
     project: `1.3`, `1.3.0`, with a `v` before it or none; `1.3` is `1.3.0`) is the version published, under the
     worker's tag prefix. With the field empty, or no field configured, the release is a preview, numbered as the
-    day's cut is. Among a product's open release issues the lower version publishes first, wherever it stands
+    day's cut is. A field of that name that is no text field answers no version: the plan says so
+    (`the board's version field (Board:VersionField) is no text field: ...`) and cuts none of the issues it
+    holds a value on; a name no field of the project has reads as an empty field, and cannot be told from one. Among a product's open release issues the lower version publishes first, wherever it stands
     (`release #N waits for #M (1.3.0) to publish`); a preview is out of that order, and so is an issue whose
     version is at or under the product's newest published one, which will never publish. While an open release issue
     of a product names a version past its newest tag, no automatic number — the day's cut's, a preview's, a

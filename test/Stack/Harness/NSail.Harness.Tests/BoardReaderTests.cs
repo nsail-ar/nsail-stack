@@ -135,14 +135,14 @@ public class BoardReaderTests
     [Fact]
     public void AnIssueParsesWithWhatItsVersionFieldSaysAndItsOpenSubIssues()
     {
-        static Issue Parse(string version)
+        static Issue Parse(string version, bool versioned = true)
         {
             return GitHubBoard.ParseIssue(JsonDocument.Parse($$$"""
                 {"number":5,"title":"t","milestone":null,
                  "labels":{"nodes":[]},"subIssuesSummary":{"total":5,"completed":3,"percentCompleted":60},"parent":null,"blockedBy":{"nodes":[]},
                  "projectItems":{"nodes":[{"id":"i0","project":{"number":2},"fieldValueByName":{"name":"Ready"},"version":{"text":"9.9"}},
                                           {"id":"i1","project":{"number":1},"fieldValueByName":{"name":"Ready"},"version":{{{version}}}}]}}
-                """).RootElement, 1);
+                """).RootElement, 1, versioned);
         }
 
         var named = Parse("""{"text":" v1.3 "}""");
@@ -152,6 +152,11 @@ public class BoardReaderTests
         Assert.Null(Parse("null").Version);
         Assert.Null(Parse("""{"text":"  "}""").Version);
         Assert.Null(Parse("{}").Version);
+        // A field of another type answers an empty object: said, where a version field is configured at all.
+        Assert.True(Parse("{}").VersionMistyped);
+        Assert.False(Parse("{}", versioned: false).VersionMistyped);
+        Assert.False(Parse("null").VersionMistyped);
+        Assert.False(named.VersionMistyped);
     }
 
     // A comment or a label moves the issue's updatedAt; a column move moves only its project item's.

@@ -214,7 +214,12 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         var notes = new List<string>();
         if (label is null) return (due, notes);
         var releases = issues.Where(i => IsRelease(i) && !Published.Contains(i.Number)).OrderBy(i => i.Number).Select(i => (Issue: i, Product: ProductOf(i.Labels, products))).ToList();
-        foreach (var (issue, product) in releases.Where(r => Armed(r.Issue)))
+        // A version field of another type reads as no version, which would cut each of them as a preview.
+        if (releases.Where(r => r.Issue.VersionMistyped).Select(r => $"#{r.Issue.Number}").ToList() is { Count: > 0 } mistyped)
+        {
+            notes.Add($"the board's version field (Board:VersionField) is no text field: the version of {string.Join(", ", mistyped)} cannot be read — no release job takes them");
+        }
+        foreach (var (issue, product) in releases.Where(r => Armed(r.Issue) && !r.Issue.VersionMistyped))
         {
             var name = $"release #{issue.Number} ({Titled(issue.Title)})";
             if (product is null)

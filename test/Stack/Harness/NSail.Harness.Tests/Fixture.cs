@@ -154,6 +154,14 @@ sealed class Fixture
         return this;
     }
 
+    // An issue on which the board's version field answered a value that is no text.
+    public Fixture VersionMistyped(int n)
+    {
+        var at = _issues.FindIndex(i => i.Number == n);
+        _issues[at] = _issues[at] with { VersionMistyped = true };
+        return this;
+    }
+
     // A release issue whose cut said it published.
     public Fixture ReleasePublished(int release)
     {
