@@ -12,7 +12,8 @@ namespace NSail.Harness.Planning;
 // share one story, and an older landing fixed an earlier one, or did not fix this one. Waits: the fix is
 // another repository's and the default branch's pin does not hold it yet, so nothing is done here for it.
 // Astray: with no fix and no pin to wait for, the red's newest PR merged since that failure into another
-// branch than the default one: no merge of it is coming there, which the job says (ReleaseJob.Astray).
+// branch than the default one: with no PR of the red open, no merge of it is coming there, which the job
+// says (ReleaseJob.Astray).
 // The red of a product another repository releases (WorkerOptions.Repository, `home`) is fixed there, and
 // its landing is that repository's merge.
 public sealed record RedLanding(Merge? Fix, bool Waits, PrRef? Astray = null)
