@@ -6,11 +6,12 @@
 # Line 1 is the path to build: a filter, or the solution itself when nothing narrower can be proven.
 # Line 2 is the path to test as the gate does, the integration projects left out. Line 3, when any
 # integration test project is affected, is the filter over those: the database suites the builder
-# runs before it pushes, since no gate runs them. Line 4, when the repository gives a PR's selected
-# run its minutes and a suite's record selects a class for this work, is a file with a line per
-# browser suite: its project, relative to the checkout, a tab, and the test filter over the classes the
-# gate would run of it. A line before the last one printed is printed empty when it has nothing, so
-# each line keeps its meaning. With nothing to build it prints nothing, says so and exits zero.
+# runs before it pushes, which a PR's gate runs only under GateIntegration. Line 4, when the
+# repository gives a PR's selected run its minutes and a suite's record selects a class for this
+# work, is a file with a line per browser suite: its project, relative to the checkout, a tab, and the
+# test filter over the classes the gate would run of it. A line before the last one printed is printed
+# empty when it has nothing, so each line keeps its meaning. With nothing to build it prints nothing,
+# says so and exits zero.
 #   dotnet build "$(affected | sed -n 1p)"
 set -u
 
@@ -53,7 +54,7 @@ whole=""
 [ "$projects" = "$of" ] && whole=" (the whole solution)"
 echo "affected: ${projects:-?} of ${of:-?} projects$whole" >&2
 [ -n "$test" ] || echo "affected: no test project the gate runs is affected" >&2
-[ -n "$suites" ] && echo "affected: ${integration:-?} integration test project(s), line 3: yours to run before you push (no gate runs them), the integration suite's after" >&2
+[ -n "$suites" ] && echo "affected: ${integration:-?} integration test project(s), line 3: yours to run before you push (the gate runs them only under GateIntegration), the integration suite's after" >&2
 [ -n "$browser" ] && echo "affected: line 4: what the gate's selected run would run of each browser suite, a line each: its project, a tab, the test filter" >&2
 printf '%s\n' "$top/$build"
 if [ -n "$test" ]; then printf '%s\n' "$top/$test"; elif [ -n "$suites$browser" ]; then printf '\n'; fi
