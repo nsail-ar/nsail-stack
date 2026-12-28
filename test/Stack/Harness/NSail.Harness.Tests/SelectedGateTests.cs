@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.Extensions.Logging.Abstractions;
 using NSail.Harness.Builds;
+using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Tests;
 
@@ -154,7 +158,83 @@ public sealed class SelectedGateTests : IDisposable
         Assert.Equal(["SlowTests", "WalkTests"], selected.Left.Where(l => l.Why == LeftWhy.Whole).Select(l => l.Piece.Short));
     }
 
+    // The shape of AListedClassIsSpentBeforeTheChangedAndReachedOnes through the gate's job, over a clone:
+    // the list is the one the harness wrote on the story's thread.
+    [FactOn("unix")]
+    public async Task AGateJobRunsFirstTheClassItsStorysThreadLists()
+    {
+        var (bin, at) = await Changed(() =>
+        {
+            Write("src/Kits/Sales/Sales.Shared/Quotes/CreateQuotePage.razor", "@page \"/sales/quotes/new\"\n");
+            Write(Shared, "class KnownReds { int two; }");
+        });
+        await Shell.Git(Repo, "checkout", "-q", "-b", "story/app-5");
+        await Shell.Git(Repo, "branch", "-f", "main", at);
+        var options = new HarnessOptions
+        {
+            WorkRoot = Path.Combine(_root, "work"),
+            Repositories = [new RepositoryOptions { Name = "acme/app", Build = Build(10) }],
+            Workers =
+            {
+                ["verify-pr"] = new WorkerOptions { Type = "Verify", Minutes = 45 },
+                ["w"] = new WorkerOptions { Type = "Release", Product = "Optical", Enabled = false },
+            },
+        };
+        SuiteRecords.Save(options.WorkRoot, "acme/app", Record());
+        var repo = new Host(Repo);
+        repo.Open.Add(new PrRef(7, "a story", "story/app-5", null, "acme/app"));
+        var board = new MemoryBoard();
+        board.Add(5, stage: "In Progress").Comments.Add(new Board.StoryComment(DateTimeOffset.UtcNow, StoryTests.Marker([new StoryTest("test/Apps/Optical/Optical.E2E", "SlowTests")]), "harness"));
+        var workspace = new Workspace(Path.Combine(_root, "ws"), Repo, null, 1, "Gru", "gru@example.com");
+        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+            new NoAgent(), options, [new Scripted(bin)], NullLoggerFactory.Instance, new BuildLeases(1))
+        {
+            Pressure = new FixedPressure(null),
+        };
+
+        var outcome = await new GateJob(new WorkItem(WorkKind.Gate, 5, 7, "gate", "no gate at this head", Worker: "verify-pr"), ctx).Run(1, Path.Combine(_root, "gate.log"), CancellationToken.None);
+
+        Assert.Equal("green, its selected run green", outcome.Summary);
+        Assert.Contains("Optical.E2E.DrawerTests.", Tested());
+        Assert.Contains("Optical.E2E.SlowTests.", Tested());
+        Assert.DoesNotContain("Optical.E2E.SalesTests.", Tested());
+    }
+
+    // The code host over the repository in git: it takes the gate's status.
+    sealed class Host(string remote) : DevJobRunTests.FileRepository(remote)
+    {
+        public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
+        {
+            return Task.CompletedTask;
+        }
+    }
+
+    // The scripted dotnet, first on every lane's PATH.
+    sealed class Scripted(string bin) : ILaneEnvironment
+    {
+        public void Lane(IDictionary<string, string> env, bool credentials)
+        {
+            env["PATH"] = $"{bin}:{env["PATH"]}";
+        }
+
+        public void Seat(IDictionary<string, string> env)
+        {
+        }
+    }
+
     async Task<SelectedRun> Gate(Action change, int minutes = 10, int clock = 45, StoryTest[]? listed = null)
+    {
+        var (bin, at) = await Changed(change);
+        var env = new Dictionary<string, string> { ["PATH"] = $"{bin}:{Environment.GetEnvironmentVariable("PATH")}" };
+        var suites = new GateSuites(null, [new GateSuite(Record(), env)]) { Listed = listed ?? [] };
+        var builder = new DotNetBuilder(Build(minutes), 1);
+        var result = await builder.Gate(Repo, at, env, TimeSpan.FromMinutes(clock), TextWriter.Null, suites: suites);
+        Assert.Equal(0, result.ExitCode);
+        return suites.Selected;
+    }
+
+    // The repository with the change committed over its base, and the folder of its scripted dotnet.
+    async Task<(string Bin, string Base)> Changed(Action change)
     {
         var bin = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
         Executable.Write(Path.Combine(bin, "dotnet"), $"#!/bin/sh\necho \"$* reached=${{HARNESS_SUITE_REACHED-}}\" >> '{Path.Combine(_root, "said")}'\nexit 0\n");
@@ -170,10 +250,13 @@ public sealed class SelectedGateTests : IDisposable
         var at = await Commit("base");
         change();
         await Commit("change");
+        return (bin, at);
+    }
 
-        var env = new Dictionary<string, string> { ["PATH"] = $"{bin}:{Environment.GetEnvironmentVariable("PATH")}" };
+    static SuiteRecord Record()
+    {
         var pages = Enumerable.Range(0, 60).Select(i => new SuitePage($"/p/{i}", i < 12 ? "Sales.Shared" : "Iam.Shared")).ToList();
-        var record = new SuiteRecord
+        return new SuiteRecord
         {
             Worker = "w",
             Suite = Suite,
@@ -187,11 +270,11 @@ public sealed class SelectedGateTests : IDisposable
                 ["Optical.E2E.SlowTests"] = new() { Seconds = 500, Projects = ["Iam.Shared"] },
             },
         };
-        var suites = new GateSuites(null, [new GateSuite(record, env)]) { Listed = listed ?? [] };
-        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx", Roots = ["src", "test"], Parts = ["src/Kits/*", "test/Kits/*", "src/Apps/*"], GateMinutes = minutes }, 1);
-        var result = await builder.Gate(Repo, at, env, TimeSpan.FromMinutes(clock), TextWriter.Null, suites: suites);
-        Assert.Equal(0, result.ExitCode);
-        return suites.Selected;
+    }
+
+    static BuildOptions Build(int minutes)
+    {
+        return new BuildOptions { Solution = "S.slnx", Roots = ["src", "test"], Parts = ["src/Kits/*", "test/Kits/*", "src/Apps/*"], GateMinutes = minutes };
     }
 
     async Task<string> Commit(string message)
