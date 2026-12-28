@@ -175,7 +175,7 @@ runs out on fails as `RequestFailed` with no status, retryable
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Transport` | empty | Empty or `InProcess`: the durable row is the queue, drained by a background job of this process. `Postgres`, `RabbitMq`, `AmazonSqs`, `AzureServiceBus` are refused at startup |
+| `Transport` | empty | Empty or `InProcess`: the durable row is the queue, drained by a background job of this process; with `Background:JobsOff` nothing drains it and each message waits in its row ([Background](../Background/README.md)). `Postgres`, `RabbitMq`, `AmazonSqs`, `AzureServiceBus` are refused at startup |
 | `MaxAttempts` | `5` | Failed deliveries (at least 1) before the row is dead-lettered; a row of a type this process has no consumer for waits a long backoff, spends no attempt and is not dead-lettered; it is delivered once a process registers the name stored on the row, and a message renamed or moved leaves rows nothing reaches, so drain a `[Queue]` message's pending rows before renaming it |
 | `Backoff` | `00:00:30` | Wait before the first retry; doubles per attempt |
 | `Interval` | `00:00:10` | How often the drain looks for due rows, per tenant; 1 ms to 1 day |

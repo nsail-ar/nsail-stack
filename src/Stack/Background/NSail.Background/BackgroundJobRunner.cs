@@ -77,6 +77,15 @@ sealed class BackgroundJobRunner : BackgroundService
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // No loop, so the meter is told of no job and reports no series an alert could read as
+        // late. The setting's name is in the template: the export seam drops string attributes.
+        if (_options.JobsOff)
+        {
+            _logger.LogWarning("Background:JobsOff is true, so this host runs none of its background jobs and delivers no queued message.");
+
+            return Task.CompletedTask;
+        }
+
         return Task.WhenAll(_jobs.Types.Select(jobType => Loop(jobType, stoppingToken)));
     }
 
