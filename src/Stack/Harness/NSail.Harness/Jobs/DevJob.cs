@@ -180,6 +180,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             var picks = string.Join(", ", owed.Select(p => $"`{p.MergeSha![..8]}`"));
             _carry = HarnessTexts.Fill(ctx.Texts.CarryOf, ("story", ctx.Names.Ref(n)), ("branch", line), ("picked", picks), ("prs", string.Join(", ", owed.Select(p => $"#{p.Number}"))), ("default", repo.DefaultBranch));
             _carried = Markers.Carried(owed.Select(p => p.Number));
+            if (await CarryShut(n, repo, line, log, ct) is { } shut) return shut;
             var listed = await Listed(work, owed, ctx.Repos.OptionsOf(repo).Build?.CarryRead ?? []);
             var main = (await Shell.GitOut(work, "rev-parse", $"{ctx.Workspace.Tip}^{{commit}}")).Trim();
             var (head, refused) = await Pick(work, main, from, owed, ct);
@@ -315,6 +316,23 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if (Item.Pr is not null || !ctx.Repos.Lined || await ReleaseIssues.PatchOf(ctx.Board, ctx.Options, n, ct) is not { } patch) return null;
         if (await RepositoryOf(n, labels, ct) != ctx.Repo) return null;
         return (await CarryOwed(n, labels, ct)).Count > 0 ? null : patch;
+    }
+
+    // The story's newest carry, closed by a hand with no merge: the harness does not open it again. The story takes
+    // `hand`, said once per PR; a hand that lifts the label asks for the carry again.
+    async Task<JobOutcome?> CarryShut(int n, IRepository repo, string line, ILogger log, CancellationToken ct)
+    {
+        var login = await ctx.Repo.Login(ct);
+        var comments = (await ctx.Board.Comments(n, ct)).Where(c => ctx.Markers.Wrote(c, login)).ToList();
+        if (comments.Select(c => Markers.CarryPrIn(c.Body)).LastOrDefault(pr => pr is not null) is not { } number) return null;
+        if (comments.Any(c => c.Body.Contains(Markers.CarryShut(number), StringComparison.Ordinal))) return null;
+        var carry = await repo.Pr(number, ct);
+        if (carry.Open || carry.Merged) return null;
+        await ctx.Board.AddLabels(n, Labels.Hand);
+        await ctx.Board.RemoveLabel(n, Labels.Claimed);
+        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.CarryShut, ("default", repo.DefaultBranch), ("pr", number), ("branch", line))} {ctx.Texts.Signature}\n{Markers.CarryShut(number)}");
+        await ctx.Fire(Item, "Unfinished", n, log, ct);
+        return new JobOutcome($"the carry, PR #{number}, was closed with no merge — held for a hand", Idle: true);
     }
 
     async Task<JobOutcome?> Waived(int n, ILogger log, CancellationToken ct)
@@ -1153,6 +1171,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 var story = HarnessTexts.Fill(ctx.Texts.PrStory, ("story", $"{ctx.Repo.Name}#{n}"));
                 var number = await repo.CreatePr(branch, ctx.Names.PrTitle(n, prTitle.Length > 0 ? prTitle : title),
                     $"{(lines.Length > 1 ? lines[1].Trim() : "")}\n\n{(_carry is null ? "" : $"{_carry}\n{_carried}\n\n")}{story}\n{Markers.TurnFrom(claimedAt)}".TrimStart(), ct, _onto);
+                if (_carry is not null) await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.CarryOpened, ("default", repo.DefaultBranch), ("pr", number))} {ctx.Texts.Signature}\n{Markers.CarryPr(number)}");
                 return new Ending($"PR #{number} opened; the gate decides", "Opened");
             }
             if (!pushed)

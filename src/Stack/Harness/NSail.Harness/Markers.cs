@@ -269,6 +269,25 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     static readonly Regex CarriedLine = new(@"^<!-- harness:carried:([0-9]{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
 
+    // On the story, the carry's PR as the harness opened it (DevJob), and that one a hand closed with no merge was
+    // said: a carry closed so is not opened again until a hand lifts the hold, and is said once.
+    public static string CarryPr(int pr)
+    {
+        return $"<!-- harness:carry-pr:{pr.ToString(CultureInfo.InvariantCulture)} -->";
+    }
+
+    public static int? CarryPrIn(string text)
+    {
+        return CarryPrLine.Matches(text) is { Count: > 0 } found ? int.Parse(found[^1].Groups[1].Value, CultureInfo.InvariantCulture) : null;
+    }
+
+    static readonly Regex CarryPrLine = new(@"^<!-- harness:carry-pr:([0-9]{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string CarryShut(int pr)
+    {
+        return $"<!-- harness:carry-shut:{pr.ToString(CultureInfo.InvariantCulture)} -->";
+    }
+
     // On a red: the commit it was found at (ReleaseJob.ReportRed), which a fix still red on main keeps.
     public static string RedAt(string sha)
     {

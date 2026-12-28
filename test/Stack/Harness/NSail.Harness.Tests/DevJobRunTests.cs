@@ -54,6 +54,9 @@ public partial class DevJobRunTests : IDisposable
 
         public List<PrRef> Merged { get; } = [];
 
+        // The PRs closed with no merge.
+        public List<PrRef> Shut { get; } = [];
+
         // A PR's description, by its number.
         public Dictionary<int, string> Bodies { get; } = [];
 
@@ -90,9 +93,9 @@ public partial class DevJobRunTests : IDisposable
         // The head as the remote holds the PR's branch.
         public virtual async Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
-            var pr = Open.Concat(Merged).Single(p => p.Number == number);
+            var pr = Open.Concat(Merged).Concat(Shut).Single(p => p.Number == number);
             var head = Directory.Exists(remote) ? await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/heads/{pr.Head}"], remote) : null;
-            return new PullRequest(pr.Number, pr.Title, Open.Contains(pr), pr.Head, head is { ExitCode: 0 } ? head.Output.Trim() : "", false, Bodies.GetValueOrDefault(pr.Number, ""), Base: Bases.GetValueOrDefault(pr.Number, ""));
+            return new PullRequest(pr.Number, pr.Title, Open.Contains(pr), pr.Head, head is { ExitCode: 0 } ? head.Output.Trim() : "", false, Bodies.GetValueOrDefault(pr.Number, ""), Base: Bases.GetValueOrDefault(pr.Number, "")) { Merged = Merged.Contains(pr) };
         }
 
         public virtual Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
@@ -756,6 +759,36 @@ public partial class DevJobRunTests : IDisposable
         Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("`main` already holds the change merged into `release/acme/1.3`", StringComparison.Ordinal));
         Assert.StartsWith("nothing to carry", outcome.Summary, StringComparison.Ordinal);
+    }
+
+    // The carry's PR is on the story as it was opened. Closed by a hand with no merge, it is not opened again: the story
+    // takes `hand`, said once, and the carry is picked again when a hand lifts it.
+    [Fact]
+    public async Task ACarryAHandClosedIsNotOpenedAgainUntilAHandLiftsTheHold()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+        await Run(seat, board, new Lines(), configure: Releases);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("The carry to `main` is PR #101.", StringComparison.Ordinal) && c.Body.EndsWith(Markers.CarryPr(101), StringComparison.Ordinal));
+        Repo.Shut.Add(new PrRef(101, "app#1: fix: the price", "story/app-1-carry", null, "acme/app"));
+        board.Cards[1].Stage = Stages.Ready;
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.True(outcome.Idle);
+        Assert.Single(Repo.Opened);
+        Assert.Contains(Labels.Hand, board.Cards[1].Labels);
+        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+        Assert.Equal(Stages.Ready, board.Cards[1].Stage);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("PR #101, was closed with no merge", StringComparison.Ordinal));
+
+        board.Cards[1].Labels.Remove(Labels.Hand);
+        await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal(2, Repo.Opened.Count);
+        Assert.Equal(0, seat.Runs);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("was closed with no merge", StringComparison.Ordinal));
     }
 
     // Settled, the merge is owed no more: sent back for more work, the story is built on its line again.
