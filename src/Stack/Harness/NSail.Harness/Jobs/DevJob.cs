@@ -38,6 +38,9 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
     // What a carry's PR says it is: the fix of which story, from which merge into which line.
     string? _carry;
+
+    // The merges into the line that carry brings, as its PR's description names them (Markers.Carried).
+    string _carried = "";
     // The story's open PRs when the voyage claimed it: one opened since is another job's (ParallelBuild).
     IReadOnlySet<(string Repo, int Number)> _openAtClaim = new HashSet<(string, int)>();
     // Whether this voyage's one `Markers.Sailed` comment is settled: said, or owed by no voyage.
@@ -172,12 +175,14 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             var line = owed[^1].Base;
             var picks = string.Join(", ", owed.Select(p => $"`{p.MergeSha![..8]}`"));
             _carry = HarnessTexts.Fill(ctx.Texts.CarryOf, ("story", ctx.Names.Ref(n)), ("branch", line), ("picked", picks), ("prs", string.Join(", ", owed.Select(p => $"#{p.Number}"))), ("default", repo.DefaultBranch));
+            _carried = Markers.Carried(owed.Select(p => p.Number));
             var listed = await Listed(work, owed, ctx.Repos.OptionsOf(repo).Build?.CarryRead ?? []);
             var main = (await Shell.GitOut(work, "rev-parse", $"{ctx.Workspace.Tip}^{{commit}}")).Trim();
             var (head, refused) = await Pick(work, main, from, owed, ct);
             if (head == main)
             {
-                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.CarryHeld, ("default", repo.DefaultBranch), ("branch", line), ("picked", picks))} {ctx.Texts.Signature}");
+                // Said with each merge it settles: owed no more, a later merge into the line is carried on its own.
+                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.CarryHeld, ("default", repo.DefaultBranch), ("branch", line), ("picked", picks))} {ctx.Texts.Signature}\n{_carried}");
                 await board.RemoveLabel(n, Labels.Claimed);
                 await ctx.Fire(Item, "Landed", n, log, ct);
                 return new JobOutcome($"nothing to carry: {repo.DefaultBranch} already holds {picks}");
@@ -308,11 +313,11 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         return (await CarryOwed(n, labels, ct)).Count > 0 ? null : patch;
     }
 
-    // The story's merges into a line's branch that the default branch is still owed (RepositorySet.CarryOwed):
-    // what its next voyage carries there. None for a story that wears `no-carry`.
+    // The story's merges into a line's branch that the default branch is still owed (Carries): what its next
+    // voyage carries there. None for a story that wears `no-carry`.
     async Task<IReadOnlyList<PrRef>> CarryOwed(int n, IReadOnlySet<string> labels, CancellationToken ct)
     {
-        return labels.Contains(Labels.NoCarry) ? [] : await ctx.Repos.CarryOwed(n, ctx.Names, ct);
+        return labels.Contains(Labels.NoCarry) ? [] : await Carries.Owed(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, n, ct);
     }
 
     // The files the merges change that match one of the globs, as the line holds them.
@@ -1128,7 +1133,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 var prTitle = ctx.Names.Untitled(lines[0]);
                 var story = HarnessTexts.Fill(ctx.Texts.PrStory, ("story", $"{ctx.Repo.Name}#{n}"));
                 var number = await repo.CreatePr(branch, ctx.Names.PrTitle(n, prTitle.Length > 0 ? prTitle : title),
-                    $"{(lines.Length > 1 ? lines[1].Trim() : "")}\n\n{(_carry is null ? "" : $"{_carry}\n\n")}{story}\n{Markers.TurnFrom(claimedAt)}".TrimStart(), ct, _onto);
+                    $"{(lines.Length > 1 ? lines[1].Trim() : "")}\n\n{(_carry is null ? "" : $"{_carry}\n{_carried}\n\n")}{story}\n{Markers.TurnFrom(claimedAt)}".TrimStart(), ct, _onto);
                 return new Ending($"PR #{number} opened; the gate decides", "Opened");
             }
             if (!pushed)

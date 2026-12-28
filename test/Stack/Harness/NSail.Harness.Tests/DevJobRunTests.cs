@@ -54,6 +54,9 @@ public partial class DevJobRunTests : IDisposable
 
         public List<PrRef> Merged { get; } = [];
 
+        // A PR's description, by its number.
+        public Dictionary<int, string> Bodies { get; } = [];
+
         // How many times a story's merged PRs were asked for.
         public int MergedReads { get; private set; }
 
@@ -89,7 +92,7 @@ public partial class DevJobRunTests : IDisposable
         {
             var pr = Open.Concat(Merged).Single(p => p.Number == number);
             var head = Directory.Exists(remote) ? await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/heads/{pr.Head}"], remote) : null;
-            return new PullRequest(pr.Number, pr.Title, Open.Contains(pr), pr.Head, head is { ExitCode: 0 } ? head.Output.Trim() : "", false, Base: Bases.GetValueOrDefault(pr.Number, ""));
+            return new PullRequest(pr.Number, pr.Title, Open.Contains(pr), pr.Head, head is { ExitCode: 0 } ? head.Output.Trim() : "", false, Bodies.GetValueOrDefault(pr.Number, ""), Base: Bases.GetValueOrDefault(pr.Number, ""));
         }
 
         public virtual Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
@@ -631,6 +634,8 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal("app#1: fix: the price", pr.Title);
         Assert.Contains($"Carry of the fix of app#1 as it merged into `release/acme/1.3` (`{fix[..8]}`; #8), onto `main`.", pr.Body);
         Assert.Contains("Picked with no hand in it.", pr.Body);
+        Assert.Contains($"onto `main`.\n{Markers.Carried([8])}\n", pr.Body);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("harness:carried", StringComparison.Ordinal));
         Assert.Null(Assert.Single(Repo.Onto));
         var head = await RemoteHead("story/app-1-carry");
         Assert.Equal(await RemoteHead("main"), (await Shell.Git(Remote, "rev-parse", $"{head}^")).Trim());
@@ -751,6 +756,24 @@ public partial class DevJobRunTests : IDisposable
         Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("`main` already holds the change merged into `release/acme/1.3`", StringComparison.Ordinal));
         Assert.StartsWith("nothing to carry", outcome.Summary, StringComparison.Ordinal);
+    }
+
+    // Settled, the merge is owed no more: sent back for more work, the story is built on its line again.
+    [Fact]
+    public async Task AStoryWhoseFixMainAlreadyHeldIsBuiltOnItsLineAgainWhenItComesBack()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine(mains: "the fix\n");
+        await Run(new Seat("src/other.txt", null, "fix: something else\n\nWords."), board, new Lines(), configure: Releases);
+        board.Cards[1].Stage = Stages.Ready;
+        var seat = new Seat("src/more.txt", null, "fix: what QA found\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(1, seat.Runs);
+        Assert.Equal("story/app-1", Assert.Single(Repo.Opened).Branch);
+        Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
     }
 
     // A builder that says there is nothing to build on a carry it could not pick does not land the story: main lacks the fix.

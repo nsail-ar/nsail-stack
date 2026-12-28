@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Reflection;
+using NSail.Harness.Jobs;
 
 namespace NSail.Harness.Tests;
 
@@ -62,24 +63,36 @@ public class LandingTests
         Assert.Equal(["first", "later"], await repos.OnLines(1));
     }
 
-    // Each merge into a line is owed to main until a carry merged after it; a later merge into the line is owed anew.
+    // Each merge into a line is owed to main until something settles it: a carry merged onto main whose description
+    // names it, or the harness's word on the story. A carry settles what it names and nothing else, whenever it
+    // merged: the merge into the line that came while it was open is owed still.
     [Theory]
-    [InlineData("line", "first")]
-    [InlineData("line carry", "")]
-    [InlineData("line carry line", "second")]
-    [InlineData("line line", "first second")]
-    [InlineData("day main", "")]
-    public async Task AMergeIntoALineIsOwedToMainUntilACarryMergedAfterIt(string merges, string owed)
+    [InlineData("line", "", "first")]
+    [InlineData("line carry:1", "", "")]
+    [InlineData("line carry:1 line", "", "second")]
+    [InlineData("line line", "", "first second")]
+    [InlineData("line line carry:1", "", "second")]
+    [InlineData("line line carry:1,2", "", "")]
+    [InlineData("line carry:", "", "first")]
+    [InlineData("line line", "harness:1", "second")]
+    [InlineData("line", "someone:1", "first")]
+    [InlineData("day main", "", "")]
+    public async Task AMergeIntoALineIsOwedToMainUntilACarryThatNamesItMergedOrTheHarnessSettledIt(string merges, string said, string owed)
     {
         var at = 0;
         var lines = 0;
+        var bodies = new Dictionary<int, string>();
         PrRef Of(string which)
         {
             at++;
+            if (which.StartsWith("carry:", StringComparison.Ordinal))
+            {
+                bodies[at] = $"Carry of the fix.\n{Markers.Carried(which[6..].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse))}\n\nStory: acme/app#1";
+                return new PrRef(at, "t", "story/app-1-carry", Merged.AddHours(at), "acme/app", "carried", "main");
+            }
             return which switch
             {
                 "line" => new PrRef(at, "t", "story/app-1", Merged.AddHours(at), "acme/app", ++lines == 1 ? "first" : "second", "release/shop/1.3"),
-                "carry" => new PrRef(at, "t", "story/app-1-carry", Merged.AddHours(at), "acme/app", "carried", "main"),
                 "day" => new PrRef(at, "t", "story/app-1", Merged.AddHours(at), "acme/app", "aday", "release/shop/20261222"),
                 _ => new PrRef(at, "t", "story/app-1", Merged.AddHours(at), "acme/app", "onmain", "main"),
             };
@@ -88,12 +101,21 @@ public class LandingTests
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
             ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>(prs),
+            ["Pr"] = a => Task.FromResult(new PullRequest((int)a[0]!, "t", false, "story/app-1-carry", "", false, bodies[(int)a[0]!]) { Merged = true }),
+            ["Login"] = _ => Task.FromResult("harness"),
             ["get_DefaultBranch"] = _ => "main",
         });
         var repos = new RepositorySet([(repo, new RepositoryOptions { Name = "acme/app" })]);
         repos.Lines();
+        var board = new MemoryBoard();
+        board.Add(1, "a story");
+        if (said.Length > 0)
+        {
+            board.Actor = said.Split(':')[0];
+            await board.Comment(1, $"Nothing to carry.\n{Markers.Carried([int.Parse(said.Split(':')[1])])}");
+        }
 
-        var shas = (await repos.CarryOwed(1, new StoryNames("app", ["story"]))).Select(pr => pr.MergeSha);
+        var shas = (await Carries.Owed(repos, board, new Markers("review"), new StoryNames("app", ["story"]), 1)).Select(pr => pr.MergeSha);
 
         Assert.Equal(owed.Split(' ', StringSplitOptions.RemoveEmptyEntries), shas);
     }

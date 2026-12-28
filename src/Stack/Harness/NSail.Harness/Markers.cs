@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -252,6 +253,21 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     {
         return $"<!-- harness:carry-read:{sha} -->";
     }
+
+    // A merge into a line's branch settled for the default branch, by its PR's number (Carries): in the description of
+    // the carry that brings it there, and on the story where the harness says the default branch takes no carry of it.
+    // One line per merge.
+    public static string Carried(IEnumerable<int> prs)
+    {
+        return string.Join("\n", prs.Select(pr => $"<!-- harness:carried:{pr.ToString(CultureInfo.InvariantCulture)} -->"));
+    }
+
+    public static IReadOnlyList<int> CarriedIn(string text)
+    {
+        return [.. CarriedLine.Matches(text).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))];
+    }
+
+    static readonly Regex CarriedLine = new(@"^<!-- harness:carried:([0-9]{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
 
     // On a red: the commit it was found at (ReleaseJob.ReportRed), which a fix still red on main keeps.
     public static string RedAt(string sha)

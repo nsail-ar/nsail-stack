@@ -150,7 +150,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     }
 
     // The stories not yet landed whose merge into a line's branch the default branch is still owed
-    // (RepositorySet.CarryOwed), each with that branch. One that wears `no-carry` owes nothing. Lines are cut
+    // (Carries), each with that branch. One that wears `no-carry` owes nothing. Lines are cut
     // only where release issues are: with no release label, or no line's work known in the repository
     // (RepositorySet.Lined), nothing is read.
     internal async Task<IReadOnlyDictionary<int, string>> ReadOwesMain(IReadOnlyList<Issue> issues, CancellationToken ct = default)
@@ -160,7 +160,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var names = options.Names();
         foreach (var i in issues.Where(i => i.SubIssues == 0 && !Stages.Landed.Contains(i.Stage) && !i.Has(Labels.NoCarry) && !ReleaseIssues.Is(i, options.Board.ReleaseLabel)))
         {
-            if (await repos.CarryOwed(i.Number, names, ct) is { Count: > 0 } owed) owes[i.Number] = owed[^1].Base;
+            if (await Jobs.Carries.Owed(repos, board, _markers, names, i.Number, ct) is { Count: > 0 } owed) owes[i.Number] = owed[^1].Base;
         }
         return owes;
     }

@@ -176,6 +176,7 @@ public class ReleasePlannerTests
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
             ["PrsOf"] = a => Task.FromResult<IReadOnlyList<PrRef>>([new PrRef(10, "t", $"story/app-{a[0]}", DateTimeOffset.UtcNow, "acme/app", "sha", (int)a[0]! == 3 ? "main" : "release/depot/1.3")]),
+            ["Login"] = _ => Task.FromResult("harness"),
             ["get_DefaultBranch"] = _ => "main",
         });
         var repos = new RepositorySet([(repo, options.Repositories[0])]);
