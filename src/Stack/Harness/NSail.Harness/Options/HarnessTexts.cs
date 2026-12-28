@@ -89,6 +89,8 @@ public sealed class HarnessTexts
     public string ElsewhereInto { get; set; } = "Built first in its other repositories: {parts}. The story waits `blocked` for them and is analyzed again against the tree that holds them.";
     public string ElsewhereTwice { get; set; } = "This story's parts in other repositories have not all landed ({parts}): more would file them twice, so an analysis of it waits for them.";
     public string StallStill { get; set; } = "Nothing moved since the stall before this one ({stalled} UTC): no commit on its branch, no part or blocker landed. It is not sent to Ready again: `stalled` holds it until a hand lifts the label.";
+    // Under an analysis's words: the lines of its `tests.txt` the harness did not take.
+    public string TestsRefused { get; set; } = "Not taken into the tests to run, no such project or class in the tree: {lines}.";
 
     public string Unlinked { get; set; } = "A release walked this Merged story and found no merged PR of it to link: a PR links by a title that opens with `{key}#N:` or by a branch named {branches}. Until one does, no release moves it to Released; a hand can move it.";
 

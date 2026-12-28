@@ -144,7 +144,13 @@ public class AnalyzeJobRunTests : IDisposable
         await Shell.Git(seed, "checkout", "-q", "-b", "main");
         // The repository ignores the analysis's folder, as a product's does: cleaning the slot leaves it.
         await File.WriteAllTextAsync(Path.Combine(seed, ".gitignore"), ".analysis/\n");
-        await Shell.Git(seed, "add", ".gitignore");
+        // A test project with a class in a folder of it, and a folder that holds no project.
+        Directory.CreateDirectory(Path.Combine(seed, "test", "Shop.Tests", "Sales"));
+        await File.WriteAllTextAsync(Path.Combine(seed, "test", "Shop.Tests", "Shop.Tests.csproj"), "<Project />\n");
+        await File.WriteAllTextAsync(Path.Combine(seed, "test", "Shop.Tests", "Sales", "CounterSaleTests.cs"), "public sealed class CounterSaleTests\n{\n}\n");
+        Directory.CreateDirectory(Path.Combine(seed, "docs"));
+        await File.WriteAllTextAsync(Path.Combine(seed, "docs", "notes.md"), "Notes.\n");
+        await Shell.Git(seed, "add", ".gitignore", "test", "docs");
         await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "M");
         await Shell.Git(seed, "push", "-q", "origin", "main");
     }
@@ -250,6 +256,50 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Superset(new HashSet<string> { Labels.NoWalk, "area:shop" }, board.Cards[1].Labels);
         Assert.DoesNotContain(Labels.P1, board.Cards[1].Labels);
         Assert.DoesNotContain("other", board.Cards[1].Labels);
+    }
+
+    // What the seat leaves in its out folder beside its verdict, by path.
+    static Action<string> Leaves(params (string Path, string Text)[] files)
+    {
+        return dir =>
+        {
+            foreach (var (path, text) in files)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, path))!);
+                File.WriteAllText(Path.Combine(dir, path), text);
+            }
+        };
+    }
+
+    [Fact]
+    public async Task AReadysTestsTheTreeHoldsGoOnItsCommentForAGateAndTheRestAreRefusedInWords()
+    {
+        var seat = new Analyst(null) { Reading = Leaves(("tests.txt", "test/Shop.Tests CounterSaleTests\ntest/Shop.Tests\none two three\ntest/Shop.Tests NoSuchTests\ntest/Gone.Tests\ndocs\n")) };
+
+        var board = await Analyze(seat);
+
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Equal([new StoryTest("test/Shop.Tests", "CounterSaleTests"), new StoryTest("test/Shop.Tests")], StoryTests.Of([said]));
+        Assert.Contains("Not taken into the tests to run, no such project or class in the tree: `one two three`, `test/Shop.Tests NoSuchTests`, `test/Gone.Tests`, `docs`.", said);
+        Assert.StartsWith("Claim, Done, Readers.", said);
+    }
+
+    [Fact]
+    public async Task AReadyWithNoTestsTxtSaysNoListSoAnEarlierOneStands()
+    {
+        var board = await Analyze(new Analyst(null));
+
+        Assert.Null(StoryTests.Of(board.Cards[1].Comments.Select(c => c.Body)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("test/Gone.Tests\n")]
+    public async Task ATestsTxtThatIsEmptyOrWhollyRefusedSaysTheEmptyList(string written)
+    {
+        var board = await Analyze(new Analyst(null) { Reading = Leaves(("tests.txt", written)) });
+
+        Assert.Empty(StoryTests.Of(board.Cards[1].Comments.Select(c => c.Body))!);
     }
 
     [Fact]

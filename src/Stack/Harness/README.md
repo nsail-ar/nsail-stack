@@ -205,6 +205,14 @@ the files it leaves.
     the verdict `elsewhere` files there. A `ready`'s `labels.txt` is the story's whole routing: a routing
     label (a repository's `Label`) the story wears and the file does not carry comes off, so `RepositorySet.RoutedBy`
     stops sending its voyages there; a `labels.txt` with no label the board knows removes nothing.
+  - A `ready`'s `tests.txt` names the tests the story's change must run, a line each: a test project's folder
+    from the repository's root and, after a space, a class of it; a bare folder is the whole project (`StoryTests`).
+    The harness takes each one the analyst's checkout holds — the folder with a project file in it and, where a
+    class is named, a source file under it that declares the class — and says the list on the analysis's comment
+    (`harness:tests:<project>[ <class>]|…`) for a gate of the story's PR; the lines it does not take, those that
+    do not read among them, are named in the same comment (`TestsRefused`). The checkout is the default
+    repository's, so a test of another repository is never taken. The newest list stands: an analysis with no
+    `tests.txt` says none and leaves the earlier one, and one whose file is empty or wholly refused says an empty list.
   - An analyst ends a story whose work the default branch already holds with `VERDICT: done`. When no PR of
     the story did that work (another story's merge fixed it), its `fix.txt` names the commits that did, one sha
     per line: the harness checks the default branch holds each and writes them on the story, and from there they

@@ -213,6 +213,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                     await Post();
                     return await HoldForHand(n, $"{HarnessTexts.Fill(ctx.Texts.StallStill, ("stalled", $"{before:yyyy-MM-dd HH:mm}"))} {ctx.Texts.Signature}", ct);
                 }
+                if (ListedTests(File.Exists(Path.Combine(outDir, "tests.txt")) ? Read("tests.txt") : null, dir) is { } listed) comment = $"{comment.TrimEnd()}{(listed.Refused is null ? "" : $"\n\n{listed.Refused}")}\n\n{StoryTests.Marker(listed.Accepted)}";
                 if (read is not null) comment = $"{comment.TrimEnd()}\n\n{read}";
                 var (triage, unsorted) = await Triaged(n, title, dir, Read("triage.txt"), ct);
                 if (unsorted is not null)
@@ -632,6 +633,27 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             return (filed, new Ending($"filing broke after {filed.Count} of {parts.Count} parts — stalled and ruling", Failed: true));
         }
         return (filed, null);
+    }
+
+    // The tests a `tests.txt` lists that the checkout holds — the project's folder with its project file
+    // and, where a class is named, a source file under it that declares it — and what the harness says of the
+    // lines it did not take. Null with no `tests.txt`: an earlier list stands.
+    (IReadOnlyList<StoryTest> Accepted, string? Refused)? ListedTests(string? written, string checkout)
+    {
+        if (written is null) return null;
+        var (tests, unread) = StoryTests.Read(Markers.StripStory(written));
+        var accepted = tests.Where(t => InTree(checkout, t)).ToList();
+        var refused = unread.Concat(tests.Except(accepted).Select(t => t.Class is null ? t.Project : $"{t.Project} {t.Class}")).ToList();
+        return (accepted, refused.Count == 0 ? null : HarnessTexts.Fill(ctx.Texts.TestsRefused, ("lines", string.Join(", ", refused.Select(l => $"`{l.Replace("`", "")}`")))));
+    }
+
+    static bool InTree(string checkout, StoryTest test)
+    {
+        var folder = Path.Combine(checkout, test.Project);
+        if (!Directory.Exists(folder) || !Directory.EnumerateFiles(folder, "*.csproj").Any()) return false;
+        if (test.Class is not { } name) return true;
+        var declared = new Regex($@"\bclass\s+{Regex.Escape(name)}\b");
+        return Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories).Any(f => declared.IsMatch(File.ReadAllText(f)));
     }
 
     static string Refs(IEnumerable<int> stories)
