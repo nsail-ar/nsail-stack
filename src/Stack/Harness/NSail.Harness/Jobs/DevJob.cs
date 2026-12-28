@@ -28,6 +28,10 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // How often a voyage's seat is sent back to a red of its repository's guards; past it the push goes up red.
     const int GuardReturns = 2;
 
+    // What a job stopped while its guards judged has to deliver the ending its seat left: within what the
+    // host's stop gives its running jobs to end (HarnessLoop.StopAsync).
+    static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(45);
+
     // The branch the story's PR merges into when it is not the default one: a red pin's.
     string? _onto;
     // The story's open PRs when the voyage claimed it: one opened since is another job's (ParallelBuild).
@@ -38,6 +42,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     bool _walled;
     // Whether the voyage's push did not reach the remote as the push of the story's voyage before it did not.
     bool _undelivered;
+    // Whether the job was stopped while the guards judged what its seat had ended on: no run of the seat was cut.
+    bool _stoppedJudging;
 
     public WorkItem Item { get; } = item;
 
@@ -172,8 +178,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
         catch
         {
-            // A cancelled or crashed run, its guards included, never reaches Deliver: the slot's next Prepare resets
-            // it. One that lost its lock pushes nothing: the story is another harness's.
+            // A cancelled or crashed run of the seat, its first or one it was sent back for, never reaches Deliver:
+            // the slot's next Prepare resets it. One that lost its lock pushes nothing: the story is another harness's.
             if (ctx.Lost(Item)) throw;
             try
             {
@@ -184,6 +190,15 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 log.LogError(e, "#{Story}: the rescue push failed", n);
             }
             throw;
+        }
+
+        // A stop that came while the guards judged cut no seat: the voyage had ended, and its ending is delivered
+        // as it would have been with no guards to wait for, in the time a stopped job has left.
+        using var grace = new CancellationTokenSource();
+        if (_stoppedJudging)
+        {
+            grace.CancelAfter(StopGrace);
+            ct = grace.Token;
         }
 
         // A story closed while the seat ran (a red main's fixed by its green gate, on any machine) has
@@ -458,8 +473,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // the same dossier with the order after its prompt. Nothing else holds the push: a run that judged nothing,
     // a red no return is left for, a return that committed nothing and whatever breaks here leave it to the gate,
     // and the log says which. The seat's ending stays where it left it, so a return that dies delivers what the
-    // first ending offered, and one that ends on anything but a PR's words is delivered as that ending. Returns
-    // the seat's last run.
+    // first ending offered, and one that ends on anything but a PR's words is delivered as that ending. A stop
+    // of the job while they wait or run delivers the ending too (_stoppedJudging). Returns the seat's last run.
     async Task<AgentResult> Guarded(int n, string title, IRepository repo, AgentRun seat, AgentResult result, string since, DateTimeOffset axe, DateTimeOffset until, ILogger log, CancellationToken ct)
     {
         var build = ctx.Repos.OptionsOf(repo).Build;
@@ -467,6 +482,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var dir = seat.WorkDir;
         var turns = SeatTurns - (result.Turns ?? 0);
         string? judged = null;
+        var returning = false;
         try
         {
             for (var returns = 0; ; returns++)
@@ -485,6 +501,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 log.LogInformation("#{Story}: the guards are red at {Head} — back to its seat, return {Return} of {Returns}", n, head[..8], returns + 1, GuardReturns);
                 await File.AppendAllTextAsync(seat.LogPath, $"== guards: red at {head[..8]} — back to the seat, return {returns + 1} of {GuardReturns}{Environment.NewLine}", ct);
                 var order = HarnessTexts.Fill(ctx.Texts.GuardsRed, ("projects", string.Join(", ", build.Guards.Select(g => $"`{g}`"))), ("failures", failures));
+                ct.ThrowIfCancellationRequested();
+                returning = true;
                 result = await ctx.RunSeat(seat with
                 {
                     Prompt = result.Session is null ? $"{seat.Prompt.TrimEnd()}\n\n{order}" : order,
@@ -492,8 +510,18 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                     MaxTurns = turns,
                     Timeout = until - DateTimeOffset.UtcNow,
                 }, ct);
+                returning = false;
                 turns -= result.Turns ?? 0;
             }
+        }
+        catch (Exception) when (ct.IsCancellationRequested && !returning && !ctx.Lost(Item))
+        {
+            // The stop cut the judging, not a run of the seat: what the seat left is the voyage's ending. A stop
+            // that cuts a seat sent back is the rescue's, as one that cuts its first run is.
+            _stoppedJudging = true;
+            log.LogInformation("#{Story}: stopped while its guards judged — the ending its seat left is delivered", n);
+            await File.AppendAllTextAsync(seat.LogPath, $"== guards: stopped while they judged — the ending the seat left is delivered{Environment.NewLine}", CancellationToken.None);
+            return result;
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {

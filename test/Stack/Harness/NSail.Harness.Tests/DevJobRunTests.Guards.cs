@@ -517,4 +517,105 @@ public partial class DevJobRunTests
         Assert.Equal(turn, Assert.Single(leases.Holders()));
         Assert.Equal(0, leases.Waiting);
     }
+
+    // The guards' tests hold until the job is stopped, and say when they started.
+    string HeldTests()
+    {
+        var started = Path.Combine(_root, "tests.started");
+        File.WriteAllText(Path.Combine(DotnetState, "test.sh"), $": > '{started}'\nsleep 60\n");
+        return started;
+    }
+
+    static async Task Until(Func<bool> met)
+    {
+        for (var i = 0; !met(); i++)
+        {
+            Assert.True(i < 600, "what the test waits for never came");
+            await Task.Delay(50);
+        }
+    }
+
+    [FactOn("unix")]
+    public async Task AStopWhileTheGuardsRunDeliversTheEndingTheSeatLeftAndRescuesNothing()
+    {
+        var dotnet = await SeedGuarded();
+        var started = HeldTests();
+        var seat = new Returning(null, null, Offers);
+        var board = Board();
+        using var stop = new CancellationTokenSource();
+
+        var job = Run(seat, board, new Lines(), build: Guards(), lane: dotnet, stop: stop.Token);
+        await Until(() => File.Exists(started) || job.IsCompleted);
+        await stop.CancelAsync();
+        var outcome = await job;
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.NotNull(await RemoteHead(Story));
+        Assert.Null(await RemoteHead(Rescue));
+        Assert.Single(Repo.Opened);
+        Assert.Contains("== guards: stopped while they judged — the ending the seat left is delivered", JobLog);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.Sailed));
+    }
+
+    [FactOn("unix")]
+    public async Task AStopWhileTheGuardsWaitForTheirBuildTurnDeliversTheEndingTheSeatLeft()
+    {
+        var dotnet = await SeedGuarded();
+        var leases = new BuildLeases(1);
+        await leases.Acquire("gate-9", 0, CancellationToken.None);
+        var seat = new Returning(null, null, Offers);
+        using var stop = new CancellationTokenSource();
+
+        var job = Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet, leases: leases, stop: stop.Token);
+        await Until(() => leases.Waiting == 1 || job.IsCompleted);
+        await stop.CancelAsync();
+        var outcome = await job;
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Empty(Dotnets);
+        Assert.NotNull(await RemoteHead(Story));
+        Assert.Null(await RemoteHead(Rescue));
+        Assert.Equal(0, leases.Waiting);
+    }
+
+    [FactOn("unix")]
+    public async Task AStopThatCutsASeatSentBackIsTheRescuesAndNoPrIsOpened()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        using var stop = new CancellationTokenSource();
+        var cut = "";
+        var seat = new Returning(null, null, Offers, async run =>
+        {
+            cut = await Commit(run, "src/App/OrdersTests.cs");
+            await stop.CancelAsync();
+            throw new OperationCanceledException(stop.Token);
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet, stop: stop.Token));
+
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.Equal(cut, await RemoteHead(Rescue));
+        Assert.Null(await RemoteHead(Story));
+        Assert.Empty(Repo.Opened);
+    }
+
+    [FactOn("unix")]
+    public async Task AJobThatLostItsLockDeliversNothingWhenItIsStoppedWhileItsGuardsRun()
+    {
+        var dotnet = await SeedGuarded();
+        var started = HeldTests();
+        var seat = new Returning(null, null, Offers);
+        using var stop = new CancellationTokenSource();
+
+        var job = Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet, lost: true, stop: stop.Token);
+        await Until(() => File.Exists(started) || job.IsCompleted);
+        await stop.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => job);
+        Assert.Null(await RemoteHead(Story));
+        Assert.Null(await RemoteHead(Rescue));
+        Assert.Empty(Repo.Opened);
+    }
 }

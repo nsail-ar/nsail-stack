@@ -359,7 +359,7 @@ public partial class DevJobRunTests : IDisposable
 
     FileRepository Repo => _repo ??= new FileRepository(Remote);
 
-    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false, BuildOptions? build = null, ILaneEnvironment? lane = null, BuildLeases? leases = null, WorkItem? within = null)
+    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false, BuildOptions? build = null, ILaneEnvironment? lane = null, BuildLeases? leases = null, WorkItem? within = null, CancellationToken stop = default)
     {
         var options = new HarnessOptions
         {
@@ -383,7 +383,7 @@ public partial class DevJobRunTests : IDisposable
         var job = new DevJob(item ?? new WorkItem(WorkKind.Dev, 1, null, "rest", "rest", Worker: "develop"), ctx, new JobHistory(Path.Combine(_root, "history")));
         if (lost) ctx.Lose(job.Item);
         using var step = within is null ? null : ctx.Within(job.Item, within);
-        return await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+        return await job.Run(1, Path.Combine(_root, "job.log"), stop);
     }
 
     static MemoryBoard Board()

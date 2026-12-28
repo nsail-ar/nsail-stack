@@ -229,7 +229,10 @@ the files it leaves.
     still red after the last, a return that committed nothing, and a red the voyage has no time or turns left to
     answer deliver the push as it is, the log saying the guards were still red; a seat that ended with none left, or
     that the usage wall or its agent's API ended, is not judged at all. A return that ends on anything but a PR's words (a hand-off, a
-    wall, a question) ends the job as that ending does, with no further run. The guards are the branch's code run as
+    wall, a question) ends the job as that ending does, with no further run. A stop of the job while the guards wait
+    for their turn or run cuts no seat: the voyage had ended, and what its seat left is delivered as with no guards,
+    in the time a stopped job has to end (`DevJob.StopGrace`); a stop that cuts a seat sent back is a cut voyage's,
+    rescue and all, and a job that lost its lock delivers nothing. The guards are the branch's code run as
     the seat's account, so the clones are rewritten after them as after a seat's run, before the push.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
     board's `area:` and driver labels, `no-walk` and the labels under a prefix `AnalysisLabelPrefixes` names (none by
