@@ -2221,6 +2221,7 @@ public sealed class HarnessLoop(
             RoundsElsewhere = rounds.Count > 0 && !rounds.Any(w => w.Enabled),
             ReleaseLabel = string.IsNullOrWhiteSpace(o.Board.ReleaseLabel) ? null : o.Board.ReleaseLabel,
             Products = ReleaseIssues.Products(o),
+            ReleaseWalked = o.Texts.ReleaseWalked,
         };
     }
 

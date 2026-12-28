@@ -22,7 +22,8 @@ namespace NSail.Harness.Workers;
 // to its cut in one turn (ReleaseJob.Mend).
 // A release issue (ReleaseIssues) is no story: no keeper moves it and no worker takes it but its analysis,
 // in Analyze; armed, with its scope resolved, it is its product's release worker's, after that product's
-// open red and before its day's cut.
+// open red and before its day's cut. Published, it waits where stories are walked, no worker's, until the
+// keeper that closes an epic whose children are all closed (Filter.EpicDone) closes it.
 // A lit andon plans the release's work and nothing else, until it has stood with none of it to start
 // or running for long enough (`open`): then the line runs behind it, the release's work still first.
 // Inside a worker, stories go by the configured Order (epic progress, then age). A story gets one
@@ -57,9 +58,11 @@ public static class WorkerPlanner
         foreach (var keeper in workers.Where(w => w.Kind is null && may(w)))
         {
             // A story a job works is that job's to move.
-            foreach (var i in issues.Where(i => !ReleaseIssues.Is(i, options.ReleaseLabel) && !Busy(i, flight, options) && !(SuiteRed(i, options) && board.LockHolders.ContainsKey(i.Number)) && !Settling(keeper, i, board, options) && keeper.Takes(i, null, null, lookup)))
+            foreach (var i in issues.Where(i => Keeps(keeper, i, board, options) && !Busy(i, flight, options) && !(SuiteRed(i, options) && board.LockHolders.ContainsKey(i.Number)) && !Settling(keeper, i, board, options) && keeper.Takes(i, null, null, lookup)))
             {
                 chores.AddRange(ChoresOf(keeper, Executed, i).Select(c => c with { NoPr = keeper.Filter.Pr == "none" }));
+                // Said after the keeper's own chores: once closed, the issue is in no later read.
+                if (ReleaseIssues.Is(i, options.ReleaseLabel)) chores.Add(new Chore(ChoreKind.Comment, i.Number, options.ReleaseWalked, $"{keeper.Name}: {Executed}"));
             }
         }
 
@@ -97,7 +100,7 @@ public static class WorkerPlanner
             notes.Add($"#{pr.Story}: {(pr.Repo == board.Repo ? "" : pr.Repo.Split('/')[1] + " ")}PR #{pr.Number} red only where main's own CI is red — no round until main moves");
         }
 
-        var released = new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options)) { Newest = NewestReleases(board, workers), Above = board.Above };
+        var released = new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options)) { Newest = NewestReleases(board, workers), Above = board.Above, Published = board.PublishedReleases };
         var items = new List<WorkItem>();
         var taken = new HashSet<int>();
         var wip = prsByStory.Keys.Where(n => issues.FirstOrDefault(i => i.Number == n) is { } i && !ReleaseIssues.Is(i, options.ReleaseLabel) && Planner.HoldOf(i, options) is not (Labels.Ruling or Labels.Blocked or Labels.Hand or Labels.Stalled or Labels.Unwalkable))
@@ -529,6 +532,13 @@ public static class WorkerPlanner
     }
 
     // A worker's actions on a story, as chores the loop applies: what is already so is left out.
+    // A release issue is no keeper's but, once it published, the one's that closes an epic whose children
+    // are all closed: an unpublished one closes by its cut alone.
+    static bool Keeps(Worker keeper, Issue i, BoardSnapshot board, PlannerOptions options)
+    {
+        return !ReleaseIssues.Is(i, options.ReleaseLabel) || keeper.Filter.EpicDone == true && board.PublishedReleases.Contains(i.Number);
+    }
+
     static IEnumerable<Chore> ChoresOf(Worker w, string evt, Issue i)
     {
         if (!w.On.TryGetValue(evt, out var actions)) yield break;

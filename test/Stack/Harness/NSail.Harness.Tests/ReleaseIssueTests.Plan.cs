@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Microsoft.Extensions.Configuration;
+using NSail.Harness.Board;
 using NSail.Harness.Jobs;
 using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
 using NSail.Harness.Workers;
 
 namespace NSail.Harness.Tests;
@@ -154,6 +156,88 @@ public partial class ReleaseIssueTests
 
         Assert.Equal(due, plan.Items.Any(i => i.Story == 7 && i.Kind == WorkKind.Release));
         Assert.Equal(!due, plan.Notes.Contains("release #7 (Shop 1.3) waits for #3"));
+    }
+
+    // Published, the issue waits where its stories are walked: no worker's, no keeper's while one is open.
+    [Fact]
+    public void APublishedReleaseInQaIsNotPlannedAgainAndNoWorkerTakesIt()
+    {
+        var plan = WorkerPlanner.Make(new Fixture().Story(41, "QA", "area:shop", parent: 7).Story(7, "QA", Release, title: "Shop 1.3", subs: 2, ownPercent: 50).Version(7, "1.3").ReleasePublished(7).Build(),
+            ClosingEpics, Asking);
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+        Assert.DoesNotContain(plan.Chores, c => c.Story == 7);
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("#7", StringComparison.Ordinal));
+    }
+
+    // The keeper that closes an epic whose children are all closed closes a published release, and says the
+    // version is walked; one that has not published closes by its cut alone.
+    [Theory]
+    [InlineData(true, 100, true)]
+    [InlineData(true, 50, false)]
+    [InlineData(false, 100, false)]
+    public void APublishedReleaseClosesWhenItsLastChildClosesAndNotBefore(bool published, double closed, bool closes)
+    {
+        var board = new Fixture().Story(7, published ? "QA" : "In-Progress", Release, title: "Shop 1.3", subs: 2, ownPercent: closed).Version(7, "1.3");
+        if (published) board.ReleasePublished(7);
+
+        var plan = WorkerPlanner.Make(board.Build(), ClosingEpics, Asking);
+
+        var chores = plan.Chores.Where(c => c.Story == 7).Select(c => (c.Kind, c.Value)).ToList();
+        if (closes) Assert.Equal([(ChoreKind.MoveStage, "Closed"), (ChoreKind.Close, ""), (ChoreKind.Comment, "Every story that hangs from this release is closed: the version is walked.")], chores);
+        else Assert.Empty(chores);
+    }
+
+    // What holds another release is that this one published, not that its stories are walked.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReleaseThatPublishedHoldsNoReleaseItBlocksNorALaterVersion(bool published)
+    {
+        var board = new Fixture().Story(41, "QA", "area:shop", parent: 7).Story(7, "QA", Release, title: "Shop 1.3", subs: 1).Version(7, "1.3")
+            .Story(8, "Ready", Release, title: "Shop 1.4", blockers: [7]).Version(8, "1.4");
+        if (published) board.ReleasePublished(7);
+
+        var plan = Plan(board);
+
+        Assert.Equal(published, plan.Items.Any(i => i.Story == 8 && i.Kind == WorkKind.Release));
+        Assert.Equal(!published, plan.Notes.Contains("release #8 (Shop 1.4) waits for #7"));
+    }
+
+    [Fact]
+    public async Task TheReleasesThatStandInQaAndSayTheyPublishedAreRead()
+    {
+        var board = new MemoryBoard();
+        board.Add(7, "Shop 1.3", stage: Stages.Qa, labels: ["release", "area:shop"]).Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", "harness"));
+        board.Add(8, "Shop 1.4", stage: Stages.Qa, labels: ["release", "area:shop"]).Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", "someone"));
+        board.Add(9, "Shop 1.5", stage: Stages.Ready, labels: ["release", "area:shop"]).Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", "harness"));
+        board.Add(10, "a story", stage: Stages.Qa);
+        var options = Scheduleless(label: true, check: true);
+        var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>> { ["get_Name"] = _ => "acme/app", ["Login"] = _ => Task.FromResult("harness") }), options.Repositories[0])]);
+
+        var published = await new SnapshotReader(board, repos, null!, options).ReadPublished(await board.Stories());
+
+        Assert.Equal([7], published);
+    }
+
+    static readonly IReadOnlyList<Worker> ClosingEpics = Worker.Compile(WithEpicsDone());
+
+    // The sample's workers and the keeper a deployment closes its epics with.
+    static HarnessOptions WithEpicsDone()
+    {
+        const string keeper = "Harness:Workers:epics-done";
+        var o = new ConfigurationBuilder().AddJsonFile(Path.Combine(AppContext.BaseDirectory, "harness-settings.json")).AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [$"{keeper}:Type"] = "UpdateBoard",
+            [$"{keeper}:Priority"] = "121",
+            [$"{keeper}:Filter:Status"] = "!Closed",
+            [$"{keeper}:Filter:SubIssues"] = ">0",
+            [$"{keeper}:Filter:EpicDone"] = "true",
+            [$"{keeper}:On:Executed:0:MoveTo"] = "Closed",
+            [$"{keeper}:On:Executed:1:Close"] = "true",
+        }).Build().GetSection(HarnessOptions.Section).Get<HarnessOptions>()!;
+        foreach (var w in o.Workers.Values.Where(w => !w.Enabled)) w.Enabled = true;
+        return o;
     }
 
     // A closed epic is in no read of the open stories: what hangs from it is the release's all the same.

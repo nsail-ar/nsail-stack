@@ -993,7 +993,13 @@ the files it leaves.
   run by release issues alone: its Release workers, and the check they `Need`, then name no `When.Schedule`,
   nothing is ever due on its own, and the start refuses a schedule-less Release only where the label is unset too.
   - **It is no story but the epic of its stories.** No builder, walk, keeper or chore takes it, it counts in
-    no WIP, and nothing that closes or moves an epic touches it. Its analysis takes it in Analyze, whatever
+    no WIP, and nothing that closes or moves an epic touches it until it has published. Its life: Backlog,
+    Analyze, Ready (armed), In-Progress (its cut runs), QA once it published — open while its stories are
+    walked, no worker's, never cut again — and Closed when every issue that hangs from it is closed: the keeper
+    that closes an epic whose children are all closed (`Filter.EpicDone`) closes it and says the version is
+    walked, so the issue's state is whether the version is walked. What says a release published is the job's
+    comment on it, not its state: published and still open, it holds no release it blocks and no later version.
+    Its analysis takes it in Analyze, whatever
     hangs from it, with the same seat and prompt: the seat reads `release.md` (the product, the version asked
     and whether its tag is free, the last published version, the tree that hangs from the release with each
     story's stage and whether it merged, its blockers, what the default branch carries beyond both, the epics
@@ -1045,15 +1051,16 @@ the files it leaves.
     is hung from it and named on it, and worked at once as any cut's red; the issue stays open and In-Progress.
     A red left under `hand` or `stalled` puts the same hold on the issue, said once, and the issue keeps its
     stage. On publishing the job takes off the release every open story hung from it whose merge is not in the
-    cut, names them (`Not in this version: #a`), says the tag and the stories it carries, and closes the issue
-    in Closed. Where the code host publishes (the worker's `Workflow`), pressing it is the publishing as far as
-    the issue goes: a workflow that fails there is a new issue's release. One reopened after it published is never
-    cut again: said once, `hand`. Milestones are untouched: the walk of the published release stamps what
-    shipped, as for any cut.
+    cut, names them (`Not in this version: #a`), says the tag and the stories it carries, and moves the issue to
+    QA, open; one nothing hangs from has nothing to walk and closes at once. Where the code host publishes
+    (the worker's `Workflow`), pressing it is the publishing as far as the issue goes: a workflow that fails
+    there is a new issue's release. One armed again after it published is never cut again: said once, `hand`.
+    Milestones are untouched: the walk of the published release stamps what shipped, as for any cut.
   - **No builder starts a story whose ancestor is blocked**, while `Board:ReleaseLabel` is set: by a blocker
     linked to that ancestor (a parent, a grandparent…) and not yet resolved — a release that blocks counts for
-    this once its cut started (In-Progress) — or, the ancestor being a release, by an open release of the same
-    product that opens an earlier line (`X.Y.0`) and has neither started its cut nor a published tag: a later
+    this once its cut started (In-Progress) or it published — or, the ancestor being a release, by an open
+    release of the same product that opens an earlier line (`X.Y.0`) and has neither started its cut nor
+    published: a later
     version is not coded until every earlier line has cut. A fix release (third number above 0) holds no other
     line. A blocker that itself hangs from the blocked ancestor is part of it and holds none of its stories. The
     `blocked` label says nothing here, only the links. Only a story's start is held: its analysis takes it, a

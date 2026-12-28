@@ -29,9 +29,13 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
 
     public string? Tag => Version is { } version ? ReleaseVersion.TagOf(Prefix, version) : null;
 
+    // The release issues that published and are still open while their stories are walked.
+    public IReadOnlySet<int> Published { get; init; } = new HashSet<int>();
+
     public ReleaseIssues Tree => new(Stories, Label, ReleaseIssues.Products(Options), new HashSet<int>(), i => IsRed(i.Title))
     {
         Above = Below.Where(b => Stories.All(s => s.Number != b.Story.Number)).ToDictionary(b => b.Story.Number, b => b.Parent),
+        Published = Published,
     };
 
     // The stories that hang from it but the reds its own cut filed.
@@ -57,7 +61,19 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
         return new ReleaseBrief(issue, product, worker, stories, children, await ctx.Board.BlockedBy(n, ct), label, ctx.Options)
         {
             Below = await Descend(ctx.Board, n, children, stories, ct),
+            Published = await PublishedOf(ctx, stories.Where(i => i.Number != n && i.Has(label)), ct),
         };
+    }
+
+    // Those of these release issues that stand where stories are walked and say they published.
+    public static async Task<IReadOnlySet<int>> PublishedOf(JobContext ctx, IEnumerable<Issue> releases, CancellationToken ct)
+    {
+        var published = new HashSet<int>();
+        foreach (var other in releases.Where(i => i.Stage == Stages.Qa))
+        {
+            if (await ReleaseIssues.SaysPublished(ctx.Board, other.Number, ctx.Markers, await ctx.Repo.Login(ct), ct)) published.Add(other.Number);
+        }
+        return published;
     }
 
     // The read of the open stories holds no closed one, and a closed story's merge is scope as an open

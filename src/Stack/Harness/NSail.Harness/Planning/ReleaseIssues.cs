@@ -12,8 +12,10 @@ namespace NSail.Harness.Planning;
 // the label of exactly one product (Harness:Products). It is no story but the epic of its stories: its
 // analysis takes it in Analyze and nothing else does but its product's release job, once it is armed —
 // it stands in Ready under no hold — and its scope is resolved. The job moves it to In-Progress when its
-// cut starts, where it is still that job's alone while the release runs: until it publishes and closes,
-// or is held.
+// cut starts, where it is still that job's alone while the release runs: until it publishes or is held.
+// Published (Markers.ReleasePublished, the one thing that says so), it waits open where stories are
+// walked (Stages.Qa), never cut again, and the keeper that closes an epic whose children are all closed
+// closes it: its state is whether the version is walked.
 // The scope is every story that hangs from it, however deep, and every story that blocks it. A story is
 // resolved when it is closed or has landed (Stages.Landed; in a pinned repository, once a release of it
 // holds the merge), one with stories of its own when each of them is, a sub-issue the board does not
@@ -49,6 +51,16 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             if (_byNumber.TryGetValue(at, out var open)) return open;
         }
         return null;
+    }
+
+    // The release issues that published and are still open while their stories are walked
+    // (SnapshotReader.ReadPublished): each counts as published wherever a closed one did.
+    public IReadOnlySet<int> Published { get; init; } = new HashSet<int>();
+
+    // Whether the release job said on the issue that its cut published.
+    public static async Task<bool> SaysPublished(IBoard board, int issue, Markers markers, string login, CancellationToken ct)
+    {
+        return (await board.Comments(issue, ct)).Any(c => markers.Says(c, Markers.ReleasePublished, login));
     }
 
     // Each product's newest published version (`X.Y.Z`), where the read holds one.
@@ -115,7 +127,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     bool Resolved(Issue story, HashSet<int> seen)
     {
         if (!seen.Add(story.Number)) return true;
-        if (IsRelease(story)) return false;
+        if (IsRelease(story)) return Published.Contains(story.Number);
         if (story.SubIssues > 0) return story.OpenSubIssues <= Children[story.Number].Count(c => c.Parent == story.Number) && Children[story.Number].All(c => Resolved(c, seen));
         return Stages.Landed.Contains(story.Stage) && !awaitingRelease.Contains(story.Number);
     }
@@ -145,10 +157,10 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             {
                 // A blocker that hangs from the blocked one is part of it: it holds the cut, never its own building.
                 if (b == story.Number || _byNumber.TryGetValue(b, out var inside) && Under(inside, above)) continue;
-                if (_byNumber.TryGetValue(b, out var blocker) && (IsRelease(blocker) ? blocker.Stage == Stages.InProgress : Resolved(blocker, []))) continue;
+                if (_byNumber.TryGetValue(b, out var blocker) && (IsRelease(blocker) && blocker.Stage == Stages.InProgress || Resolved(blocker, []))) continue;
                 return $"#{story.Number} waits: its {kind} #{above.Number} is blocked by #{b}";
             }
-            if (IsRelease(above) && Earlier(above) is { } earlier)
+            if (IsRelease(above) && !Published.Contains(above.Number) && Earlier(above) is { } earlier)
             {
                 return $"#{story.Number} waits: its release #{above.Number} is blocked by #{earlier.Issue.Number} ({earlier.Version} has not cut its branch)";
             }
@@ -173,7 +185,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     {
         if (ProductOf(release.Labels, products) is not { } product || ReleaseVersion.Read(release.Version) is not { } version) return null;
         (Issue Issue, string Version)? first = null;
-        foreach (var other in issues.Where(i => i.Number != release.Number && IsRelease(i) && i.Stage != Stages.InProgress && ProductOf(i.Labels, products) == product))
+        foreach (var other in issues.Where(i => i.Number != release.Number && IsRelease(i) && i.Stage != Stages.InProgress && !Published.Contains(i.Number) && ProductOf(i.Labels, products) == product))
         {
             if (ReleaseVersion.Read(other.Version) is not { } named || !ReleaseVersion.OpensLine(named) || !ReleaseVersion.LineBefore(named, version)) continue;
             if (Newest.TryGetValue(product, out var published) && ReleaseVersion.Compare(published, named) >= 0) continue;
@@ -190,7 +202,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         var due = new Dictionary<string, Issue>();
         var notes = new List<string>();
         if (label is null) return (due, notes);
-        var releases = issues.Where(IsRelease).OrderBy(i => i.Number).Select(i => (Issue: i, Product: ProductOf(i.Labels, products))).ToList();
+        var releases = issues.Where(i => IsRelease(i) && !Published.Contains(i.Number)).OrderBy(i => i.Number).Select(i => (Issue: i, Product: ProductOf(i.Labels, products))).ToList();
         foreach (var (issue, product) in releases.Where(r => Armed(r.Issue)))
         {
             var name = $"release #{issue.Number} ({Titled(issue.Title)})";

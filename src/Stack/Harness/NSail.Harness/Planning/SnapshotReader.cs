@@ -41,6 +41,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             MergedStories = await ReadMerged(issues, prs, flight, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
             Above = await ReadAbove(issues, ct),
+            PublishedReleases = await ReadPublished(issues, ct),
             HandHeld = await ReadHandHeld(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct),
             Published = releases,
@@ -86,6 +87,24 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             }
         }
         return above;
+    }
+
+    // A release that published stays published: it is not asked again.
+    readonly HashSet<int> _published = [];
+
+    // The release issues that stand where stories are walked and say they published (ReleaseIssues.SaysPublished):
+    // the stage alone says nothing, a hand may have put one there.
+    internal async Task<IReadOnlySet<int>> ReadPublished(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var published = new HashSet<int>();
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return published;
+        foreach (var i in issues.Where(i => i.Stage == Stages.Qa && i.Has(label)))
+        {
+            if (!_published.Contains(i.Number) && !await ReleaseIssues.SaysPublished(board, i.Number, _markers, await repos.Default.Login(ct), ct)) continue;
+            _published.Add(i.Number);
+            published.Add(i.Number);
+        }
+        return published;
     }
 
     // How many closed issues in a row a tree is followed through.

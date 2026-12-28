@@ -53,8 +53,9 @@ public partial class ReleaseIssueTests
         return string.Join("\n====\n", card.Comments.Select(c => c.Body));
     }
 
+    // Published, the issue is the version's walk: open where stories are walked until each of its own closes.
     [FactOn("linux")]
-    public async Task TheVersionItsFieldNamesIsTheOneItsCutPublishes()
+    public async Task TheVersionItsFieldNamesIsTheOneItsCutPublishesAndTheIssueWaitsOpenInQa()
     {
         using var rig = await Rig();
         var head = await Lands(rig, 41);
@@ -67,13 +68,15 @@ public partial class ReleaseIssueTests
         Assert.Contains($"The release job cuts this release: `{V13}`, at `{head[..8]}`.", Said(issue));
         Assert.Contains($"`release-shop.yml` was pressed at `{head[..8]}` for `{V13}`", Said(issue));
         Assert.Contains("**It carries:** #41.", Said(issue));
-        Assert.NotNull(issue.ClosedAt);
-        Assert.Equal(Stages.Closed, issue.Stage);
+        Assert.Contains(Markers.ReleasePublished, Said(issue));
+        Assert.Null(issue.ClosedAt);
+        Assert.Equal(Stages.Qa, issue.Stage);
         Assert.Equal([41], issue.Children);
     }
 
+    // Nothing hangs from it: there is nothing to walk, and it closes as it publishes.
     [FactOn("linux")]
-    public async Task AnIssueWithNoVersionIsAPreviewNumberedAsTheDaysCutIs()
+    public async Task AnIssueWithNoVersionIsAPreviewNumberedAsTheDaysCutIsAndClosesWithNothingHung()
     {
         using var rig = await Rig();
         var head = await Lands(rig, 41);
@@ -84,7 +87,66 @@ public partial class ReleaseIssueTests
         Assert.False(outcome.Failed, outcome.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head} }}"), Assert.Single(rig.Repo.Dispatched));
         Assert.Contains($"The release job cuts this release: a preview, at `{head[..8]}`.", Said(issue));
+        Assert.Contains(Markers.ReleasePublished, Said(issue));
         Assert.NotNull(issue.ClosedAt);
+        Assert.Equal(Stages.Closed, issue.Stage);
+    }
+
+    // A preview with stories hung from it is walked as a version is.
+    [FactOn("linux")]
+    public async Task APreviewWithStoriesHungWaitsOpenInQaToo()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, children: 41);
+
+        await rig.Run(Asked());
+
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.Null(issue.ClosedAt);
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // The move that follows the published word did not land: the next turn finishes it and cuts nothing.
+    [FactOn("linux")]
+    public async Task AnIssueThatPublishedAndStillStandsInProgressGoesToQaAndIsNotCutAgain()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, "1.3", children: 41);
+        await rig.Run(Asked());
+        issue.Stage = Stages.InProgress;
+        await Lands(rig, 42);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.True(outcome.Idle, outcome.Summary);
+        Assert.Equal("release #7 published already: it waits in QA for its stories' walk", outcome.Summary);
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+    }
+
+    // A release that blocks another holds it until it publishes, not until its stories are walked.
+    [FactOn("linux")]
+    public async Task AReleaseBlockedByOneThatPublishedIsCutThoughThatOneIsStillOpen()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        await Lands(rig, 42);
+        Issue(rig, "1.3", children: 41);
+        var next = Issue(rig, "1.4", n: 8, children: 42);
+        next.OpenBlockers.Add(7);
+        var held = await rig.Run(Asked(8));
+        await rig.Run(Asked());
+
+        var outcome = await rig.Run(Asked(8));
+
+        Assert.Equal("release #8 waits for #7", held.Summary);
+        Assert.Null(rig.Board.Cards[7].ClosedAt);
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(2, rig.Repo.Dispatched.Count);
+        Assert.Equal(Stages.Qa, next.Stage);
     }
 
     [FactOn("linux")]
@@ -254,8 +316,8 @@ public partial class ReleaseIssueTests
         Assert.Contains($"Its suite went red at `{broken[..8]}`: the red is #{red}", Said(issue));
         var tip = await rig.Head(await rig.Branch());
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
-        Assert.NotNull(issue.ClosedAt);
-        Assert.Equal(Stages.Closed, issue.Stage);
+        Assert.Null(issue.ClosedAt);
+        Assert.Equal(Stages.Qa, issue.Stage);
     }
 
     [FactOn("linux")]
@@ -284,7 +346,7 @@ public partial class ReleaseIssueTests
 
     // The job that takes a release's red on from another's finds the issue by what was said on it.
     [FactOn("linux")]
-    public async Task TheJobThatTakesItsRedOnPublishesItsVersionAndClosesIt()
+    public async Task TheJobThatTakesItsRedOnPublishesItsVersion()
     {
         using var rig = await Rig();
         await Lands(rig, 41);
@@ -307,7 +369,7 @@ public partial class ReleaseIssueTests
         var tip = await rig.Head("release/shop/20261222");
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
         Assert.Equal([7], locked);
-        Assert.NotNull(issue.ClosedAt);
+        Assert.Equal(Stages.Qa, issue.Stage);
     }
 
     // A story hung from the release after its cut began is not in what published: the release lets it go.
@@ -331,7 +393,7 @@ public partial class ReleaseIssueTests
 
         Assert.Contains("**Not in this version:** #42", Said(issue));
         Assert.Equal([41], issue.Children);
-        Assert.NotNull(issue.ClosedAt);
+        Assert.Equal(Stages.Qa, issue.Stage);
     }
 
     [FactOn("linux")]
@@ -382,7 +444,7 @@ public partial class ReleaseIssueTests
         Assert.Single(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration"));
         Assert.False(cut.Failed, cut.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
-        Assert.NotNull(issue.ClosedAt);
+        Assert.Equal(Stages.Qa, issue.Stage);
     }
 
     // A `feat` since shop/v1.0.0 would number the day's cut 1.1.0: the version an open release asks for is

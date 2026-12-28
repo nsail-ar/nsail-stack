@@ -30,6 +30,9 @@ public sealed record BoardSnapshot(
     // (SnapshotReader.ReadAbove); none where no issue may be a release.
     public IReadOnlyDictionary<int, int> Above { get; init; } = new Dictionary<int, int>();
 
+    // The release issues that published and stand open where stories are walked (SnapshotReader.ReadPublished).
+    public IReadOnlySet<int> PublishedReleases { get; init; } = new HashSet<int>();
+
     // The release keys whose issue's cut waits for the check its worker needs, and why
     // (HarnessLoop.ReleaseHolds).
     public IReadOnlyDictionary<string, string> ReleaseHolds { get; init; } = new Dictionary<string, string>();

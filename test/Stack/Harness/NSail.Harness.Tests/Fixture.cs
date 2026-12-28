@@ -28,6 +28,7 @@ sealed class Fixture
     readonly Dictionary<string, string> _unshipped = [];
     readonly Dictionary<string, string> _releaseHolds = [];
     readonly Dictionary<int, int> _above = [];
+    readonly HashSet<int> _publishedReleases = [];
     readonly List<Repositories.Release> _published = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
@@ -153,6 +154,13 @@ sealed class Fixture
         return this;
     }
 
+    // A release issue whose cut said it published.
+    public Fixture ReleasePublished(int release)
+    {
+        _publishedReleases.Add(release);
+        return this;
+    }
+
     // A closed issue, in no read of the open ones, and what it hangs from.
     public Fixture Above(int closed, int parent)
     {
@@ -186,6 +194,7 @@ sealed class Fixture
             ShippedFixes = _shippedFixes,
             ReleaseHolds = _releaseHolds,
             Above = _above,
+            PublishedReleases = _publishedReleases,
             Published = _published,
         };
     }

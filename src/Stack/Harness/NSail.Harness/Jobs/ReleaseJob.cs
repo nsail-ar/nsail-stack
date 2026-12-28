@@ -389,15 +389,17 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         return version;
     }
 
-    // The lowest version an open release issue of the product asks for past its newest tag, this job's own
-    // issue aside.
+    // The lowest version an open release issue of the product that has not published asks for past its
+    // newest tag, this job's own issue aside.
     async Task<(int Issue, string Version)?> LowestAsked(string p, JobStep step, string prefix, string? newest, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label || step.Worker.Repository is not null) return null;
         var products = ReleaseIssues.Products(ctx.Options);
         var last = newest is null ? null : ReleaseVersion.Read(newest[$"{prefix}v".Length..]);
         (int Issue, string Version)? lowest = null;
-        foreach (var issue in (await ctx.Board.Stories(ct)).Where(i => i.Has(label) && i.Number != _asked?.Issue.Number))
+        var open = (await ctx.Board.Stories(ct)).Where(i => i.Has(label) && i.Number != _asked?.Issue.Number).ToList();
+        var published = await ReleaseBrief.PublishedOf(ctx, open, ct);
+        foreach (var issue in open.Where(i => !published.Contains(i.Number)))
         {
             if (!string.Equals(ReleaseIssues.ProductOf(issue.Labels, products), step.Worker.Product ?? p, StringComparison.OrdinalIgnoreCase)) continue;
             if (ReleaseVersion.Read(issue.Version) is not { } version || last is not null && ReleaseVersion.Compare(version, last) <= 0) continue;

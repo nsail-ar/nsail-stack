@@ -233,6 +233,7 @@ public sealed class HarnessTexts
     public string ReleaseHeld { get; set; } = "The red of this release, #{red}, waits under `{hold}`: so does this release, until a hand lifts both.";
     public string ReleasePublished { get; set; } = "Published `{tag}` at `{sha}`.{carried}{left}";
     public string ReleaseDispatched { get; set; } = "`{workflow}` was pressed at `{sha}` for {version}: the code host cuts and publishes it.{carried}{left}";
+    public string ReleaseWalked { get; set; } = "Every story that hangs from this release is closed: the version is walked.";
     public string ReleaseCarried { get; set; } = "\n\n**It carries:** {stories}{more}.";
     public string ReleaseMore { get; set; } = " and {count} more";
     public string ReleaseLeft { get; set; } = "\n\n**Not in this version:** {stories} — their work is not in what was cut, and they no longer hang from this release.";

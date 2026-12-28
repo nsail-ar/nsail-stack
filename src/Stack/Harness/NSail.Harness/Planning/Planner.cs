@@ -44,6 +44,9 @@ public sealed record PlannerOptions(bool Gate = false)
     public string? ReleaseLabel { get; init; }
     public IReadOnlyDictionary<string, IReadOnlyCollection<string>> Products { get; init; } = new Dictionary<string, IReadOnlyCollection<string>>();
 
+    // What is said on a published release issue when it closes with its last story (HarnessTexts.ReleaseWalked).
+    public string ReleaseWalked { get; init; } = new HarnessTexts().ReleaseWalked;
+
     // The products whose browser suite every pin's gate runs (PinSuites.Fleet), and those of them this
     // machine lacks — worker off, no record of its cut here, or a record with more reds than a whole run
     // leaves out (PinSuites.Skipped): a machine that lacks one plans no pin's first gate.
