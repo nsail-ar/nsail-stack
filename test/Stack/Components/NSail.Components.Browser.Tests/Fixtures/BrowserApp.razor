@@ -1,0 +1,33 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@page "/"
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using Microsoft.AspNetCore.Components.Web
+@using NSail.BaseServices.WebApp
+@using NSail.Components
+
+@* The document every product serves, with the stylesheets and the script the packages ship.
+   Nothing is prerendered: a screen on the page is a screen that answers. *@
+<NsApp>
+    <Head>
+        <NsAssets />
+    </Head>
+    <Body>
+        <TimelineScreen Host="@(Host ?? "panel")" Rows="@(Rows ?? 30)" Now="@(Now ?? "2026-12-28")"
+                        @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    </Body>
+</NsApp>
+
+@code {
+
+    [SupplyParameterFromQuery]
+    string? Host { get; set; }
+
+    [SupplyParameterFromQuery]
+    int? Rows { get; set; }
+
+    [SupplyParameterFromQuery]
+    string? Now { get; set; }
+}

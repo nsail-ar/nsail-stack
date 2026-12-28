@@ -1,0 +1,124 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using System.Globalization
+@using Microsoft.AspNetCore.Components.Web
+@using MudBlazor
+@using NSail.Components
+
+@* One timeline in each place a screen puts it: a panel's content, a panel's second tab, and a
+   page with no scroller of its own. The room is changed from the header, which takes the same
+   height whatever is pressed. *@
+<NsTheme Brand="@_brand" />
+<MudPopoverProvider />
+
+<NsMainLayout>
+    <Content>
+        @if (Host == "open")
+        {
+            <div>@Timeline</div>
+        }
+        else
+        {
+            <NsPanel>
+                <Header>
+                    <h1>Project</h1>
+                    <button type="button" @onclick="() => _filters = !_filters">Filters</button>
+                    <button type="button" @onclick="() => _line = !_line">Line</button>
+                    <button type="button" @onclick="() => _from = _from.AddMonths(-1)">Earlier</button>
+                    <button type="button" @onclick="() => _rows++">Row</button>
+                    <output>@_moved</output>
+                </Header>
+                <Content>
+                    @if (Host == "tab")
+                    {
+                        <NsTabs>
+                            <NsTab Title="Data"><p>Data</p></NsTab>
+                            <NsTab Title="Schedule">@Surface</NsTab>
+                        </NsTabs>
+                    }
+                    else
+                    {
+                        @Surface
+                    }
+                </Content>
+                <Footer>
+                    <button type="button">Save</button>
+                </Footer>
+            </NsPanel>
+        }
+    </Content>
+</NsMainLayout>
+
+@code {
+
+    readonly Brand _brand = new();
+    DateOnly _from = new(2026, 8, 30);
+    DateOnly _first = new(2026, 12, 26);
+    bool _filters;
+    bool _line;
+    int _rows;
+    string? _moved;
+
+    [Parameter]
+    public string Host { get; set; } = "";
+
+    [Parameter]
+    public int Rows { get; set; }
+
+    [Parameter]
+    public string Now { get; set; } = "";
+
+    // Plain boxes stand between the timeline and its surface, as on the products' screens.
+    RenderFragment Surface => @<text>
+        <div style="min-height: 40px">Status</div>
+        @if (_filters)
+        {
+            <div class="filters" style="min-height: 72px">More filters</div>
+        }
+        <section>
+            <div>@Timeline</div>
+            @if (_line)
+            {
+                <p class="line" style="min-height: 24px">A line below</p>
+            }
+        </section>
+    </text>;
+
+    RenderFragment Timeline => @<NsTimeline From="_from" To="new DateOnly(2027, 1, 31)" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)"
+                                            Groups="Groups()" Links="_links" OnMove="Move" />;
+
+    readonly NsTimelineLink[] _links = [new("0", "1")];
+
+    protected override void OnInitialized()
+    {
+        _rows = Rows;
+    }
+
+    // The first item moves and ends where the second, joined to it, starts.
+    NsTimelineGroup[] Groups()
+    {
+        return
+        [
+            new NsTimelineGroup(null,
+            [
+                .. Enumerable.Range(0, _rows).Select(i => new NsTimelineItem(
+                    i.ToString(CultureInfo.InvariantCulture),
+                    $"Task {i}",
+                    i == 0 ? _first : new DateOnly(2026, 12, 30),
+                    i == 0 ? _first.AddDays(1) : new DateOnly(2027, 1, 2))
+                {
+                    Movable = i == 0,
+                }),
+            ]),
+        ];
+    }
+
+    void Move(NsTimelineMove move)
+    {
+        _first = move.Day;
+        _moved = move.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    }
+}

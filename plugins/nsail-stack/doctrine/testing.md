@@ -45,7 +45,7 @@ holds every product's cut of that round, as a failed browser suite holds its own
 | Kit handler harnesses | **handler doctrine against real Postgres** — round trips, Problem contracts (AlreadyExists names the typed value, dangling refs answer NotFound), invariants (double entry balances), `@me` denial through the real evaluator | `test/Kits/.../WebApi.Tests` on `NSail.Data.Testing` |
 | Shared/bUnit | screen behavior through real DOM events (dirty tracking, validation speaking first, vocabulary gating) | `test/Kits/.../Shared.Tests`, `test/Stack/Components` |
 | App tests | **composition seams** — where a product wires kits: contributors, outlets, starter packs, the screens' own message payloads | `test/Apps/...` |
-| Browser e2e | **what only a real browser sees** — WASM-vs-server divergence, surface geometry, and the golden paths end to end. A THIN layer on purpose: the bulk of a flow is proven at message level by the scenarios, and a screen's contract by bUnit | `test/Apps/.../E2E` on Playwright |
+| Browser e2e | **what only a real browser sees** — WASM-vs-server divergence, surface geometry, and the golden paths end to end. A THIN layer on purpose: the bulk of a flow is proven at message level by the scenarios, and a screen's contract by bUnit | `test/Apps/.../E2E` on Playwright; a Stack component's own geometry in `test/Stack/Components/NSail.Components.Browser.Tests`, which serves the component on a host of its own and runs with the Stack unit tests |
 
 The kits are covered. **The Apps layer is where defects pool** — a screen sending
 `Guid.Empty`, a pack missing a verb — because a handler test cannot see what a screen
