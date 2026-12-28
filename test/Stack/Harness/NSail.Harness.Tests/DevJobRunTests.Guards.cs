@@ -47,12 +47,15 @@ public partial class DevJobRunTests
     }
 
     // A builder's seat whose each run does the next thing it was given, the last one again past them, ends as
-    // Ended says when it says, and says the session it was and the turns it took when it is given any.
+    // Ended says when it says, or as EndsAs says of that run, and says the session it was and the turns it took
+    // when it is given any.
     sealed class Returning(string? session, int? turns, params Func<AgentRun, Task>[] does) : IAgent
     {
         public List<AgentRun> Runs { get; } = [];
 
         public AgentResult Ended { get; init; } = new(0, false, null, false, null);
+
+        public Func<AgentRun, AgentResult?>? EndsAs { get; init; }
 
         public string Driver => "test";
 
@@ -60,6 +63,7 @@ public partial class DevJobRunTests
         {
             Runs.Add(run);
             await does[Math.Min(Runs.Count, does.Length) - 1](run);
+            if (EndsAs?.Invoke(run) is { } ended) return ended;
             return Ended with { Session = session, Turns = turns };
         }
 
@@ -673,5 +677,72 @@ public partial class DevJobRunTests
         Assert.Contains("== guards: green — over a checkout with 2 uncommitted file(s), which the push does not carry: ", JobLog);
         Assert.Contains("src/App/Draft.cs", JobLog);
         Assert.Contains("src/App/App.csproj", JobLog);
+    }
+
+    // The driver's answer to a session it does not hold: an error before any turn, the id asked for said back.
+    static AgentResult NoSuchSession(AgentRun run)
+    {
+        return new AgentResult(1, false, null, false, null) { Session = run.Continues, Turns = 0 };
+    }
+
+    [FactOn("unix")]
+    public async Task ASessionThatCannotBeResumedIsSaidAndTheSeatIsSeatedAfreshOnceWithNoReturnCounted()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning("session-1", 40, Offers, _ => Task.CompletedTask, run => Commit(run, "src/App/Try1.cs"), _ => Task.CompletedTask, run => Commit(run, "src/App/Try2.cs"))
+        {
+            EndsAs = run => run.Continues is null ? null : NoSuchSession(run),
+        };
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(new[] { "none", "session-1", "none", "session-1", "none" }, seat.Runs.Select(r => r.Continues ?? "none").ToArray());
+        Assert.StartsWith("The harness ran", seat.Runs[1].Prompt);
+        Assert.StartsWith("build 1", seat.Runs[2].Prompt);
+        Assert.Contains("Failed Arch.Tests.Guards.EveryAssertAllIsGuarded", seat.Runs[2].Prompt);
+        Assert.Equal(seat.Runs[0].WorkDir, seat.Runs[2].WorkDir);
+        Assert.Equal(seat.Runs[0].MaxTurns - 40, seat.Runs[2].MaxTurns);
+        Assert.Equal(seat.Runs[0].MaxTurns - 80, seat.Runs[4].MaxTurns);
+        Assert.Equal(2, JobLog.Split("== guards: the session could not be resumed — the seat is seated again on its dossier and the order").Length - 1);
+        Assert.Contains("== guards: still red after 2 returns", JobLog);
+        Assert.Equal(3, Dotnets.Count(d => d.StartsWith("test ")));
+    }
+
+    [FactOn("unix")]
+    public async Task AResumedRunWhoseProcessEndedWithNoResultIsSeatedAfresh()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning("session-1", 40, Offers, _ => Task.CompletedTask, Fixes)
+        {
+            EndsAs = run => run.Continues is null ? null : new AgentResult(1, false, null, false, null, new AgentApiFailure(null, 1)),
+        };
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(3, seat.Runs.Count);
+        Assert.Null(seat.Runs[2].Continues);
+        Assert.Contains("== guards: the session could not be resumed", JobLog);
+        Assert.Contains("== guards: green", JobLog);
+    }
+
+    [FactOn("unix")]
+    public async Task AResumedRunItsAgentsApiEndedIsNotSeatedAgain()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning("session-1", 40, Offers, _ => Task.CompletedTask)
+        {
+            EndsAs = run => run.Continues is null ? null : new AgentResult(1, false, null, false, null, new AgentApiFailure(529)) { Session = run.Continues, Turns = 0 },
+        };
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.DoesNotContain("could not be resumed", JobLog);
     }
 }

@@ -469,12 +469,13 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
     // The repository's guards (BuildOptions.Guards) judge the commits a seat offers as a PR before they are
     // pushed. A red is handed back to the same seat in the same voyage, within the voyage's own time and turns,
-    // GuardReturns times at most: its session goes on where the driver keeps one, else it is seated again on
-    // the same dossier with the order after its prompt. Nothing else holds the push: a run that judged nothing,
-    // a red no return is left for, a return that committed nothing and whatever breaks here leave it to the gate,
-    // and the log says which. The seat's ending stays where it left it, so a return that dies delivers what the
-    // first ending offered, and one that ends on anything but a PR's words is delivered as that ending. A stop
-    // of the job while they wait or run delivers the ending too (_stoppedJudging). Returns the seat's last run.
+    // GuardReturns times at most: its session goes on where the driver keeps one, else, or where the session
+    // could not be resumed (Unresumed), it is seated again on the same dossier with the order after its prompt.
+    // Nothing else holds the push: a run that judged nothing, a red no return is left for, a return that
+    // committed nothing and whatever breaks here leave it to the gate, and the log says which. The seat's ending
+    // stays where it left it, so a return that dies delivers what the first ending offered, and one that ends on
+    // anything but a PR's words is delivered as that ending. A stop of the job while they wait or run delivers
+    // the ending too (_stoppedJudging). Returns the seat's last run.
     async Task<AgentResult> Guarded(int n, string title, IRepository repo, AgentRun seat, AgentResult result, string since, DateTimeOffset axe, DateTimeOffset until, ILogger log, CancellationToken ct)
     {
         var build = ctx.Repos.OptionsOf(repo).Build;
@@ -503,13 +504,16 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 var order = HarnessTexts.Fill(ctx.Texts.GuardsRed, ("projects", string.Join(", ", build.Guards.Select(g => $"`{g}`"))), ("failures", failures));
                 ct.ThrowIfCancellationRequested();
                 returning = true;
-                result = await ctx.RunSeat(seat with
+                var afresh = seat with { Prompt = $"{seat.Prompt.TrimEnd()}\n\n{order}", MaxTurns = turns, Timeout = until - DateTimeOffset.UtcNow };
+                var back = result.Session is { } session ? afresh with { Prompt = order, Continues = session } : afresh;
+                result = await ctx.RunSeat(back, ct);
+                if (Unresumed(back, result))
                 {
-                    Prompt = result.Session is null ? $"{seat.Prompt.TrimEnd()}\n\n{order}" : order,
-                    Continues = result.Session,
-                    MaxTurns = turns,
-                    Timeout = until - DateTimeOffset.UtcNow,
-                }, ct);
+                    // The same return, seated as a driver that keeps no session is: once, and no return is counted for it.
+                    log.LogWarning("#{Story}: the session could not be resumed — its seat is seated again on its dossier and the order", n);
+                    await File.AppendAllTextAsync(seat.LogPath, $"== guards: the session could not be resumed — the seat is seated again on its dossier and the order{Environment.NewLine}", ct);
+                    result = await ctx.RunSeat(afresh with { Timeout = until - DateTimeOffset.UtcNow }, ct);
+                }
                 returning = false;
                 turns -= result.Turns ?? 0;
             }
@@ -547,12 +551,20 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
     }
 
+    // Whether a run that was to go on in a session never did: its driver ended in an error before any turn, as
+    // one asked for a session it does not hold does, or its process ended with no result at all. A run the usage
+    // wall, the clock or the agent's API ended is not one.
+    static bool Unresumed(AgentRun run, AgentResult result)
+    {
+        return run.Continues is not null && result is { ExitCode: not 0, TimedOut: false, QuotaRefused: false } && (result.Turns ?? 0) == 0 && result.ApiFailure is null or { Exit: not null };
+    }
+
     // One run of the guards over the checkout as the seat left it, what it left uncommitted included and said, in
     // the seat's environment and account, under a build turn of the job's own as a build its seat starts takes
-    // one, or under the turn its job already holds. What the failed tests said, or null
-    // when the seat has no red of its own to answer: green, a red that is all main's (MainsOwn), or a run that
-    // judged nothing (no turn or no end within GuardMinutes or what is left of the voyage's time, a build that
-    // broke, a test host that died), which the log says.
+    // one, or under the turn its job already holds. What the failed tests said, or null when the seat has no red
+    // of its own to answer: green, a red that is all main's (MainsOwn), or a run that judged nothing (no turn or
+    // no end within GuardMinutes or what is left of the voyage's time, a build that broke, a test host that
+    // died), which the log says.
     async Task<string?> GuardsRed(string title, IRepository repo, IBuilder builder, BuildOptions build, AgentRun seat, string head, DateTimeOffset until, CancellationToken ct)
     {
         TimeSpan Clock()

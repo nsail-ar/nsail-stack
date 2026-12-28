@@ -224,7 +224,9 @@ the files it leaves.
     waits, and the same seat is sent back in the same voyage with what failed (`HarnessTexts.GuardsRed`, the names and
     what each said as a red verdict carries them): its session goes on where the driver keeps one
     (`AgentResult.Session`, which Claude Code resumes by its id), else it is seated again in the same checkout on the
-    same dossier with the order after its prompt. The order leaves a red the seat judges is not the story's to its
+    same dossier with the order after its prompt. A session that could not be resumed (the run ended in an error
+    before any turn, or its process ended with no result) is said in the log, and the seat is seated again that
+    same way, once, with no return counted for it. The order leaves a red the seat judges is not the story's to its
     `pr.md`, left in place, never to another ending. Either way the voyage's time and turns keep counting, the story and
     the PR hear nothing of it, no voyage is counted, and the seat's first ending stays where it left it, so a return
     that dies delivers what that ending offered. A seat is sent back `DevJob.GuardReturns` times at most: guards
