@@ -627,6 +627,31 @@ without one wears the house's primary.
 
 ---
 
+## `NsMonthGrid`
+
+The whole weeks of a month, each day with its entries; **knows no domain, computes no pixel in
+C#, reads no clock**. `Month` is any day of the month drawn and `FirstDayOfWeek` is Monday unless
+the caller names another; days of the months beside it complete the first and last week, muted. The
+arrows that change the month are the screen's.
+
+`Items` are `NsMonthGridItem(Day, Label)`, drawn in their day in the order handed. Past `Limit` a
+day shows the first ones and says how many are left. **An entry outside the days drawn shows
+nowhere.** `Now` is the day marked as today, by a ring and a weight and never by color alone; null
+marks none. `Tints` qualifies a day as a whole, as `NsTimeGrid`'s does: a wash under its entries
+and its label beside its number. **An entry's `Color` and a tint's reach a `style` only through
+`NsColorText`**.
+
+**`OnClick` makes every entry a native button and `OnDayClick` every day's number and count of
+entries left**, each reporting its own alone; with nobody listening nothing is a button. A day is
+spoken by its full date and how many entries it has, listened to or not.
+
+**Too narrow for seven columns of text, the seven columns stay and each day shows its count
+instead of its entries.** The width asked is the grid's own, so a side panel on a wide window
+narrows as a phone does. There the day's button takes the whole day and no entry can be pressed,
+so a screen listening to `OnClick` listens to `OnDayClick` too and shows the day's entries from it.
+
+---
+
 ## `NsDashboard`
 
 The host rendering the cards each module contributes, gated per card and ordered by weight; the
