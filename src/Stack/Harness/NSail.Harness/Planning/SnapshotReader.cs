@@ -120,6 +120,22 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // to ship: a line's patch published before a later version is walked before it, not skipped.
     static readonly ConcurrentDictionary<string, bool> Shipped = new();
 
+    // Whether a release of the product published after the merge shipped it. A fix of a line (third number above
+    // 0) is cut from its line's branch and ships only what its tag holds: one published since says nothing of a
+    // merge it does not hold, and the releases before it are asked. Tags are asked only where the repository has
+    // a line's work (RepositorySet.Lined).
+    async Task<bool> ShippedSince(Merge merge, Release newest, IReadOnlyList<Release> releases, string prefix, IRepository repo, CancellationToken ct)
+    {
+        if (newest.PublishedAt <= merge.At) return false;
+        if (!repos.Lined) return true;
+        foreach (var release in releases.Where(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal) && r.PublishedAt > merge.At).Prepend(newest).DistinctBy(r => r.Tag))
+        {
+            if (Jobs.ReleaseVersion.Read(release.Tag[prefix.Length..]) is not { } version || Jobs.ReleaseVersion.OpensLine(version)) return true;
+            if (await repo.Holds(release.Tag, merge.Sha, ct)) return true;
+        }
+        return false;
+    }
+
     // The newest page of releases answers first; a product idle past it is asked for by its prefix.
     async Task<Release?> Newest(IReadOnlyList<Release> releases, string prefix, IRepository repo, CancellationToken ct)
     {
@@ -470,9 +486,10 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                 // A release of another repository publishes there, under its own tags.
                 var prefix = $"{release.TagPrefixOf(product)}v";
                 // A check has no tag to ask for.
+                var publishes = release.Repository is { } other ? repos.Of(other) : repos.Default;
                 var newest = release.Workflow is null && !release.Ships ? null
-                    : await Newest(release.Repository is null ? releases : [], prefix, release.Repository is { } other ? repos.Of(other) : repos.Default, ct);
-                if (newest is not null && newest.PublishedAt > merge.At)
+                    : await Newest(release.Repository is null ? releases : [], prefix, publishes, ct);
+                if (newest is not null && await ShippedSince(merge, newest, release.Repository is null ? releases : [], prefix, publishes, ct))
                 {
                     shipped.Add(i.Number);
                     continue;

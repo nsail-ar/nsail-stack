@@ -1067,7 +1067,9 @@ the files it leaves.
     version under it: what it carries is counted from that tag, and where this machine publishes the release
     page its notes start there (`previous_tag_name`). The workflow is pressed on the default branch as ever,
     with a `tested_sha` that is the line's tip, a commit main does not hold. A cut from main follows the newest
-    release that is no fix on a line's branch main does not hold. Before anything runs the cut reads
+    release that is no fix on a line's branch main does not hold. Nor does a fix ship a red of main's it does
+    not hold: a red's fix merged on main is shipped by a release published since only if that release is cut
+    from main, or its tag holds the fix. Before anything runs the cut reads
     the stories that hang from the release: one whose work merged and is in no merge into a line's branch the
     tip holds — built on main before it was hung, or in another repository — stops it, said on the issue with
     the story and where its work merged, `hand`; a fix is never published without a story it still names. A fix is cut only from a branch that holds its
