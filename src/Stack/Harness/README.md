@@ -208,7 +208,8 @@ the files it leaves.
     them would otherwise meet as a red gate a round later. They run when a seat ended offering its commits as a PR (a
     `pr.md` and no ending read before it, with commits to push that the protected-paths screen lets through), in the
     seat's checkout as it left it, its environment and its account, with the repository's `Configuration` and
-    `RestoreArgs` (`IBuilder.Guards`), under a build turn of the job's own, as a build its seat starts takes one, and
+    `RestoreArgs` (`IBuilder.Guards`), under a build turn of the job's own, as a build its seat starts takes one
+    (a builder run as a step of a release, which holds the turn through its steps, runs them under that one), and
     within `GuardMinutes`, which is also the most they wait for that turn, and never past the voyage's own time; their
     output is in the job's log. Green:
     the push goes up, and the log alone says they ran. A run that names no failed test (out of its time, no turn, a

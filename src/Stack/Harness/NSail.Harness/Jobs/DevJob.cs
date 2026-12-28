@@ -520,7 +520,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     }
 
     // One run of the guards over the checkout as the seat left it, in the seat's environment and account, under
-    // a build turn of the job's own as a build its seat starts takes one. What the failed tests said, or null
+    // a build turn of the job's own as a build its seat starts takes one, or under the turn its job already holds. What the failed tests said, or null
     // when the seat has no red of its own to answer: green, a red that is all main's (MainsOwn), or a run that
     // judged nothing (no turn or no end within GuardMinutes or what is left of the voyage's time, a build that
     // broke, a test host that died), which the log says.
@@ -547,9 +547,12 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return null;
         }
 
-        BuildLease lease;
-        using (var wait = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        // A builder run as a step of a job that holds the build turn (JobContext.Within) builds under that turn, as
+        // what its seat builds does: its guards queue for none of their own.
+        BuildLease? lease = null;
+        if (!seat.Env.ContainsKey("HARNESS_LEASE_HELD"))
         {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var line = Clock();
             wait.CancelAfter(line);
             try
@@ -566,7 +569,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var clock = Clock();
         try
         {
-            await w.WriteLineAsync("== build turn taken");
+            await w.WriteLineAsync(lease is null ? "== under the build turn its job holds" : "== build turn taken");
             run = await builder.Guards(seat.WorkDir, new Dictionary<string, string>(seat.Env) { ["HARNESS_LEASE_HELD"] = "1" }, clock, w, ct, ctx.Options.RunCodeAs);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
@@ -575,7 +578,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
         finally
         {
-            ctx.Leases.Release(lease.Id);
+            if (lease is not null) ctx.Leases.Release(lease.Id);
             // The guards are the branch's code, run as the seat's account in its checkout: the push that follows runs git there.
             await ctx.Restore();
         }

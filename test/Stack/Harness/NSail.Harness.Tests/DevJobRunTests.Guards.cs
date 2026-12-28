@@ -496,4 +496,25 @@ public partial class DevJobRunTests
         Assert.Equal(2, seat.Runs.Count);
         Assert.Contains("== guards: main's red could not be read (the board did not answer): the red is taken as the branch's", JobLog);
     }
+
+    // A release holds the one build turn through its steps: the guards of a builder it runs as one wait for no other.
+    [FactOn("unix")]
+    public async Task TheGuardsOfABuilderRunWithinAReleaseTakeNoBuildTurnOfTheirOwn()
+    {
+        var dotnet = await SeedGuarded();
+        var release = new WorkItem(WorkKind.Release, null, null, "release", "release", Worker: "release-acme");
+        var leases = new BuildLeases(1);
+        var turn = await leases.Acquire(JobContext.HolderOf(release), 0, CancellationToken.None);
+        var seat = new Returning(null, null, Offers);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(minutes: 1), lane: dotnet, leases: leases, within: release);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(3, Dotnets.Length);
+        Assert.All(Dotnets, d => Assert.EndsWith("held=1", d));
+        Assert.Contains("== under the build turn its job holds", JobLog);
+        Assert.Contains("== guards: green", JobLog);
+        Assert.Equal(turn, Assert.Single(leases.Holders()));
+        Assert.Equal(0, leases.Waiting);
+    }
 }
