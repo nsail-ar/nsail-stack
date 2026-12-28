@@ -493,11 +493,12 @@ public class ReviewDecideTests : IDisposable
     }
 
     // The prompt a reviewer gets on a PR already read with findings at each of its head's last commits before it.
-    async Task<(string Prompt, string Last)> PromptAfter(int reads, string prompt)
+    async Task<(string Prompt, string Last)> PromptAfter(int reads, string prompt, string narrow = "Narrow: read __READS__, since __LAST__.\n", string onto = "")
     {
         var seat = new Reader();
-        var (job, repo, _) = Arrange(seat: seat, reviewer: new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = prompt, NarrowPrompt = "Narrow: read __READS__, since __LAST__.\n" });
+        var (job, repo, _) = Arrange(seat: seat, reviewer: new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = prompt, NarrowPrompt = narrow });
         await Remote(repo);
+        repo.Base = onto;
         var last = "";
         for (var back = reads; back > 0; back--)
         {
@@ -533,5 +534,15 @@ public class ReviewDecideTests : IDisposable
         var (prompt, _) = await PromptAfter(1, "Review.\n\n__NARROW__\n\nReport.");
 
         Assert.Equal("Review.\n\n\n\nReport.", prompt);
+    }
+
+    [Theory]
+    [InlineData("Review.\n\n__NARROW__\n\nReport.")]
+    [InlineData("Review.\n\nReport.")]
+    public async Task ANarrowReadsWordsNameTheBranchThePrMergesIntoWhereverTheyLand(string prompt)
+    {
+        var (said, _) = await PromptAfter(2, prompt, narrow: "Narrow: what origin/__BASE__ brought is context.", onto: Release);
+
+        Assert.Contains($"Narrow: what origin/{Release} brought is context.", said);
     }
 }

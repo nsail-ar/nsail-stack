@@ -140,13 +140,14 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
     async Task<string> Prompt(string doctrine, int pr, string onto, int? story, int reads, string? last, CancellationToken ct)
     {
+        // The branch the PR merges into: the slot's preparation fetched every branch of the remote, so the
+        // seat reads it as `origin/<it>`.
+        var onBase = onto.Length > 0 ? onto : Repo.DefaultBranch;
         var text = await SeatPrompt.Read(doctrine, Seat, new Dictionary<string, string>
         {
             ["PR"] = pr.ToString(CultureInfo.InvariantCulture),
             ["REPO"] = Repo.Name,
-            // The branch the PR merges into: the slot's preparation fetched every branch of the remote, so the
-            // seat reads it as `origin/<it>`.
-            ["BASE"] = onto.Length > 0 ? onto : Repo.DefaultBranch,
+            ["BASE"] = onBase,
             ["FINDINGS"] = FindingsFile,
             ["AGAINST"] = story is { } s ? $"against its story, {ctx.Names.Ref(s)} (`.voyage/story.md`)" : "against its own description",
         }, ct);
@@ -157,6 +158,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             {
                 ["READS"] = reads.ToString(CultureInfo.InvariantCulture),
                 ["LAST"] = last ?? "",
+                ["BASE"] = onBase,
             }, ct);
         }
         if (text.Contains(NarrowSlot, StringComparison.Ordinal)) return text.Replace(NarrowSlot, narrow?.Trim() ?? "", StringComparison.Ordinal);
