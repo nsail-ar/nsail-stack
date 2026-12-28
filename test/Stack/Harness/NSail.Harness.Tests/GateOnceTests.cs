@@ -208,22 +208,80 @@ public class GateOnceTests
         Assert.Contains(Markers.Gate(false, Sha), Assert.Single(read.Said).Body);
     }
 
-    // A line's branch may stand on a commit of main that main's gate found red: no fix of main's moves it.
-    [Fact]
-    public async Task ARedOfAPrIntoALinesBranchIsItsOwnThoughMainIsRedThereWithTheSame()
+    // The PR as its code host holds it, on a remote of its own: its head, and the branch it merges into.
+    sealed class Based(string remote, string head, string onto) : DevJobRunTests.FileRepository(remote)
     {
-        const string tip = "11ae11ae11ae11ae";
-        var red = new ShellResult(1, "  Failed NSail.A.T.One [57 ms]\n", TimedOut: false);
-        MainGateJob.FoundRed(tip, GateJob.FailureSet(red.Output, "/w/slots/slot-1"));
-        var repo = new OneThread();
-        var (job, log) = Gate(repo, "box-b");
-        job.Onto = "release/shop/1.3";
+        public List<(string Sha, string State)> Statuses { get; } = [];
 
-        var judged = await job.Judge(Pr, Sha, tip, "/w/slots/slot-1", red, log, CancellationToken.None);
+        public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
+        {
+            return Task.FromResult(new PullRequest(number, "story", true, "story/nsail-4237", head, false, Base: onto));
+        }
 
-        Assert.True(judged.Failed);
-        Assert.Contains(Markers.Gate(false, Sha), Assert.Single(repo.Said).Body);
-        Assert.Equal((Sha, "failure"), Assert.Single(repo.Statuses));
+        public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<PrNote>>([.. Said.Where(s => s.Pr == pr).Select(s => new PrNote(DateTimeOffset.UtcNow, s.Body, "harness"))]);
+        }
+
+        public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
+        {
+            Statuses.Add((sha, state));
+            return Task.CompletedTask;
+        }
+    }
+
+    // A line's branch may stand on a commit of main that main's gate found red: no fix of main's moves it. The gate
+    // reads the branch off the PR: the same head, red with the same, waits for main when it merges there.
+    [TheoryOn("linux")]
+    [InlineData("release/shop/1.3", false)]
+    [InlineData("main", true)]
+    public async Task ARedOfAPrIntoALinesBranchIsItsOwnThoughMainIsRedThereWithTheSame(string onto, bool waits)
+    {
+        var root = Directory.CreateTempSubdirectory("gate-line").FullName;
+        try
+        {
+            var origin = Directory.CreateDirectory(Path.Combine(root, "origin")).FullName;
+            await Shell.Git(origin, "init", "-q", "-b", "main");
+            await Shell.Git(origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base");
+            var tip = (await Shell.Git(origin, "rev-parse", "HEAD")).Trim();
+            await Shell.Git(origin, "branch", "release/shop/1.3");
+            await Shell.Git(origin, "checkout", "-q", "-b", "story/nsail-4237");
+            await Shell.Git(origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "the fix");
+            var head = (await Shell.Git(origin, "rev-parse", "HEAD")).Trim();
+            await Shell.Git(origin, "checkout", "-q", "main");
+            var gate = Path.Combine(root, "gate.sh");
+            Executable.Write(gate, "#!/bin/sh\necho '  Failed NSail.A.T.One [57 ms]'\nexit 1\n");
+            MainGateJob.FoundRed(tip, GateJob.FailureSet("  Failed NSail.A.T.One [57 ms]\n", root));
+            var options = new HarnessOptions
+            {
+                Machine = "box-b",
+                WorkRoot = Path.Combine(root, "work"),
+                Repositories = [new RepositoryOptions { Name = "acme/app" }],
+                Workers = { ["verify-pr"] = new WorkerOptions { Type = "Verify", Minutes = 45, Command = gate } },
+            };
+            var repo = new Based(origin, head, onto);
+            var board = new MemoryBoard();
+            board.Add(4237, "a story", stage: "In Progress");
+            var workspace = new Workspace(Path.Combine(root, "ws"), origin, null, 1, "Gru", "gru@example.com");
+            var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+                new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
+            {
+                Pressure = new FixedPressure(null),
+            };
+            var job = new GateJob(new WorkItem(WorkKind.Gate, 4237, Pr, "gate", "no gate at this head", Worker: "verify-pr"), ctx);
+
+            var outcome = await job.Run(1, Path.Combine(root, "gate.log"), CancellationToken.None);
+
+            Assert.Equal(waits, outcome.Idle);
+            Assert.Equal(!waits, outcome.Failed);
+            Assert.Contains(waits ? Markers.GateWaits(head, tip) : Markers.Gate(false, head), Assert.Single(repo.Said).Body);
+            Assert.Equal((head, waits ? "pending" : "failure"), Assert.Single(repo.Statuses));
+        }
+        finally
+        {
+            foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]
