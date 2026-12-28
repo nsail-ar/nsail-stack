@@ -25,7 +25,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         """;
 
     const string MergedQuery = """
-        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){pullRequests(first:100,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC},after:$c){pageInfo{hasNextPage endCursor} nodes{number title headRefName mergedAt updatedAt mergeCommit{oid} headRepository{nameWithOwner} author{login}}}}}
+        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){pullRequests(first:100,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC},after:$c){pageInfo{hasNextPage endCursor} nodes{number title headRefName baseRefName mergedAt updatedAt mergeCommit{oid} headRepository{nameWithOwner} author{login}}}}}
         """;
 
     readonly string repo = options.Name;
@@ -162,7 +162,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             return;
         }
         var sha = pr.GetProperty("mergeCommit").ValueKind == JsonValueKind.Object ? pr.GetProperty("mergeCommit").GetProperty("oid").GetString() : null;
-        _merged[number] = (new PrRef(number, title, head, pr.GetProperty("mergedAt").GetDateTimeOffset(), repo, sha), story);
+        _merged[number] = (new PrRef(number, title, head, pr.GetProperty("mergedAt").GetDateTimeOffset(), repo, sha,
+            pr.TryGetProperty("baseRefName", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString()! : ""), story);
     }
 
     // The planner's own rule (SnapshotReader.IsCrews) over the REST shape.
@@ -283,7 +284,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         // The provider's list shows a merge a moment late: this harness's own is known at once.
         if (names.StoryOf(read.Title, head) is { } story && merged.ValueKind == JsonValueKind.Object && merged.TryGetProperty("sha", out var commit) && commit.ValueKind == JsonValueKind.String)
         {
-            _merged[pr] = (new PrRef(pr, read.Title, head, DateTimeOffset.UtcNow, repo, commit.GetString()), story);
+            _merged[pr] = (new PrRef(pr, read.Title, head, DateTimeOffset.UtcNow, repo, commit.GetString(), read.Base), story);
         }
         try
         {
@@ -301,7 +302,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
 
     public async Task<Merge?> MergeOf(int story, CancellationToken ct = default)
     {
-        var newest = (await Merged(ct)).Where(m => m.Story == story).Select(m => m.Pr).MaxBy(pr => pr.MergedAt);
+        // A PR merged into any other branch put nothing on the default one.
+        var newest = (await Merged(ct)).Where(m => m.Story == story && m.Pr.OntoDefault(options.DefaultBranch)).Select(m => m.Pr).MaxBy(pr => pr.MergedAt);
         return newest is { MergeSha: { } sha, MergedAt: { } at } ? new Merge(sha, at) : null;
     }
 

@@ -166,6 +166,9 @@ the files it leaves.
     story is a lit andon's fix goes at once.
     A story's merged PRs are read off the repository's own list of merged PRs, whole once and then
     only what changed since (never the search index, whose budget every job on the token shares).
+    The story's merge (`IRepository.MergeOf`) is the newest of them that went into the repository's default
+    branch: a PR merged into any other (a release branch) put nothing there, so nothing that waits for the
+    story to land — its cut, its walk, main's gate, a pin, a blocked story — reads it as landed.
     A PR no gate judges (an ungated repository's, or any where the settings name no Verify worker over PRs) whose red CI failed only
     tests or build errors that main's newest completed CI run failed too waits for main the same way,
     read again each pass; nothing re-runs it. The red-main story's own PR never waits so: its red is its round.
