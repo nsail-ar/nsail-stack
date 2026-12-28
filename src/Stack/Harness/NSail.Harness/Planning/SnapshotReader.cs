@@ -111,7 +111,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     const int AboveMost = 6;
 
     // A release is shipped once its version is closed on the board; the ones known shipped are
-    // not asked again, so a pass costs a call only while a new release waits for its walk.
+    // not asked again, so a pass costs a call only while a new release waits for its walk. A product's
+    // releases are read newest first down to the first one shipped, and the oldest above it is the one
+    // to ship: a line's patch published before a later version is walked before it, not skipped.
     static readonly ConcurrentDictionary<string, bool> Shipped = new();
 
     // The newest page of releases answers first; a product idle past it is asked for by its prefix.
@@ -120,17 +122,26 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return releases.FirstOrDefault(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)) ?? await repo.LatestRelease(prefix, ct);
     }
 
-    async Task<Dictionary<string, string>> ReadUnshipped(IReadOnlyList<Release> releases, CancellationToken ct)
+    internal async Task<Dictionary<string, string>> ReadUnshipped(IReadOnlyList<Release> releases, CancellationToken ct)
     {
         var result = new Dictionary<string, string>();
         // A check ships nothing and a release of another repository publishes there: neither has a tag here to ask for.
         foreach (var worker in options.Releases.Where(r => r.Product is not null && r.Repository is null && (r.Workflow is not null || r.Ships)).DistinctBy(r => r.Product!.ToLowerInvariant()))
         {
             var product = worker.Product!.ToLowerInvariant();
-            if (await Newest(releases, $"{worker.TagPrefixOf(product)}v", repos.Default, ct) is not { } newest) continue;
-            if (Shipped.ContainsKey(newest.Tag)) continue;
-            if (await board.VersionClosed(newest.Tag, ct)) Shipped[newest.Tag] = true;
-            else result[product] = newest.Tag;
+            var prefix = $"{worker.TagPrefixOf(product)}v";
+            var own = releases.Where(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+            if (own.Count == 0 && await repos.Default.LatestRelease(prefix, ct) is { } idle) own.Add(idle);
+            foreach (var release in own)
+            {
+                if (Shipped.ContainsKey(release.Tag)) break;
+                if (await board.VersionClosed(release.Tag, ct))
+                {
+                    Shipped[release.Tag] = true;
+                    break;
+                }
+                result[product] = release.Tag;
+            }
         }
         return result;
     }

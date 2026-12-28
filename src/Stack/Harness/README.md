@@ -392,7 +392,7 @@ the files it leaves.
     the head `harness/review` success (a check a branch rule can require), its word on the PR is
     `approved` — the `Checks` state no reviewer and no round takes — and it ends `Approved`; the story's
     move once a hand merges is a keeper's (`Pr: none`, `PrMerged: true`). A Release also walks each release of its product once
-    published: every story its commits name ships in its version (a milestone), every Merged story
+    published — oldest first, back to the last one walked, so a line's patch and a later version published before either walk are both walked: every story its commits name ships in its version (a milestone), every Merged story
     whose PRs the tag holds (or, with no PR of its own, the commits its analysis named) moves to Released — but for another
     product's red-suite story, which ships with its own product's cut, and for this product's, which moves when the tag holds
     its newest fix (`StoryLanding`): the one story carries every red of its product while open — and

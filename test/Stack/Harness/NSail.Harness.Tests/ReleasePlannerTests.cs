@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
 using NSail.Harness.Workers;
 
 namespace NSail.Harness.Tests;
@@ -124,6 +125,44 @@ public class ReleasePlannerTests
 
         Assert.DoesNotContain(plan.Items, i => i.Story == 1);
         Assert.Contains(plan.Notes, n => n.StartsWith("#1: dev2 holds its lock", StringComparison.Ordinal));
+    }
+
+    static async Task<string?> NextToShip(MemoryBoard board, params string[] newestFirst)
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Workers["release-depot"] = new WorkerOptions { Type = "Release", Enabled = true, Product = "Depot", Workflow = "release-depot.yml" };
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>> { ["LatestRelease"] = _ => Task.FromResult<Release?>(null) });
+        var reader = new SnapshotReader(board, new RepositorySet([(repo, options.Repositories[0])]), null!, options);
+        var releases = newestFirst.Select((tag, i) => new Release(tag, DateTimeOffset.UtcNow.AddHours(-i))).ToList();
+        return (await reader.ReadUnshipped(releases, CancellationToken.None)).GetValueOrDefault("depot");
+    }
+
+    // A line's patch published before a later version, both before the walk: neither is skipped.
+    [Fact]
+    public async Task EveryReleasePublishedSinceTheLastOneWalkedIsShippedOldestFirst()
+    {
+        var board = new MemoryBoard();
+        board.ClosedVersions.Add("depot/v1.3.1");
+        string[] published = ["depot/v1.4.0", "depot/v1.3.2", "depot/v1.3.1", "depot/v1.3.0"];
+
+        var first = await NextToShip(board, published);
+        board.ClosedVersions.Add("depot/v1.3.2");
+        var second = await NextToShip(board, published);
+        board.ClosedVersions.Add("depot/v1.4.0");
+        var third = await NextToShip(board, published);
+
+        Assert.Equal("depot/v1.3.2", first);
+        Assert.Equal("depot/v1.4.0", second);
+        Assert.Null(third);
+    }
+
+    [Fact]
+    public async Task AReleaseUnderOneAlreadyWalkedIsNotGoneBackFor()
+    {
+        var board = new MemoryBoard();
+        board.ClosedVersions.Add("depot/v2.1.0");
+
+        Assert.Null(await NextToShip(board, "depot/v2.1.0", "depot/v2.0.0"));
     }
 
     // Nothing is merged back from a release branch: a story or a PR about one holds no cut.

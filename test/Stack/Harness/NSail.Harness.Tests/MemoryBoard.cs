@@ -340,6 +340,28 @@ sealed class MemoryBoard : IBoard
         return Task.FromResult(Versions.Contains(version));
     }
 
+    // The versions closed, and each story's stamps in the order they were set.
+    public HashSet<string> ClosedVersions { get; } = [];
+
+    public List<(int Story, string Version)> Stamps { get; } = [];
+
+    public Task<bool> VersionClosed(string version, CancellationToken ct = default)
+    {
+        return Task.FromResult(ClosedVersions.Contains(version));
+    }
+
+    public Task SetVersion(int story, string version, CancellationToken ct = default)
+    {
+        Stamps.Add((story, version));
+        return Task.CompletedTask;
+    }
+
+    public Task CloseVersion(string version, CancellationToken ct = default)
+    {
+        ClosedVersions.Add(version);
+        return Task.CompletedTask;
+    }
+
     public Task<IReadOnlyList<FiledStory>> Labelled(string label, CancellationToken ct = default)
     {
         return Task.FromResult<IReadOnlyList<FiledStory>>(Cards.Where(c => c.Value.Labels.Contains(label))
