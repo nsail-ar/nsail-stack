@@ -256,6 +256,7 @@ public sealed class HarnessTexts
     public string ReleaseScopeRefused { get; set; } = "Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: {lines}. One that wears another milestone is that one's, or holds the release as a blocker; a release that wears none is a preview, with none to give.";
     public string ReleaseAsked { get; set; } = "This release names no story: it is cut where {check}'s suite first goes green from `{sha}` on, and that suite is asked for there.";
     public string ReleaseNothingNew { get; set; } = "Nothing reaches {product} since `{last}`: there is no preview to cut. Closed with nothing published.";
+    public string ReleaseChanged { get; set; } = "This release was analyzed as {read} and asks for {asks} now: nothing is cut, and it goes back to Analyze.";
     public string ReleaseRefused { get; set; } = "This release is not cut: {why}.\n\n`hand`: no release job takes it until a hand lifts it.";
     public string ReleaseUnpublished { get; set; } = "This release's cut went green and {what} was not published: {step}.\n\n`hand`: it is not cut again until a hand lifts it.";
 

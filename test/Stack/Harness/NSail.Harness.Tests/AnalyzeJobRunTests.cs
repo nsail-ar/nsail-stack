@@ -2004,6 +2004,7 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains("app#5 — a story `under` the epic", laid);
         // A story's outputs mean nothing on a release: its body stands, no screen holds it, and the log says so.
         Assert.StartsWith("Claim, Done, Readers.", Assert.Single(board.Cards[1].Comments).Body);
+        Assert.Equal("1.3.0", Markers.ReleaseAnalyzedOf(board.Cards[1].Comments[0].Body));
         Assert.Equal("", board.Cards[1].Body);
         Assert.DoesNotContain(Labels.Screened, board.Cards[1].Labels);
         Assert.Contains("app#1: protected.txt, body.md are a story's outputs, a release has none — ignored", await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
@@ -2103,6 +2104,7 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains("The milestone's issues: none — a preview has no scope but its blockers.\n", laid);
         Assert.Null(board.Cards[8].Milestone);
         Assert.Contains("Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: `#8`.", Assert.Single(board.Cards[1].Comments).Body);
+        Assert.Equal("preview", Markers.ReleaseAnalyzedOf(board.Cards[1].Comments[0].Body));
     }
 
     [Theory]

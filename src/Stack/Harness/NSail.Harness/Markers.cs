@@ -402,6 +402,27 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return ReleaseTagLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
     }
 
+    // Beside a release's analysis: what the issue asked for as the seat read it (ReleaseBrief.Asks). A cut
+    // whose issue asks for something else by then is not made.
+    public static string ReleaseAnalyzed(string asks)
+    {
+        return $"<!-- harness:release-analyzed:{asks} -->";
+    }
+
+    static readonly Regex ReleaseAnalyzedLine = new(@"^<!-- harness:release-analyzed:([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseAnalyzedOf(string body)
+    {
+        return ReleaseAnalyzedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // On a release issue, once: its analysis read one thing and the issue asks for another, so it is
+    // analyzed again.
+    public static string ReleaseChanged(string read, string asks)
+    {
+        return $"<!-- harness:release-changed:{read}:{asks} -->";
+    }
+
     // On a release issue with no scope: the commit it asked the check its cut needs at — a green from there
     // on is its — and that it closed with nothing published, after which it asks anew.
     public static string ReleaseAsked(string sha)

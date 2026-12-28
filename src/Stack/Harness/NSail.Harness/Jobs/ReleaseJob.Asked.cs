@@ -56,6 +56,7 @@ public sealed partial class ReleaseJob
         if (!ReleaseIssues.Armed(brief.Issue)) return new JobOutcome($"release #{n} is no longer armed", Idle: true);
         if (word is not null) return await Refused(brief, "it published already, and a release is cut once: what follows it is a new issue's", comments, login);
         if (await Unsaid(brief, comments, login, dir, ct) is { } finished) return finished;
+        if (await Changed(brief, comments, login, ct) is { } changed) return changed;
         if (await Unfit(brief, dir, ct) is { } why) return await Refused(brief, why, comments, login);
         if (brief.Tree.Waits(brief.Issue) is { Count: > 0 } waits)
         {
@@ -100,6 +101,7 @@ public sealed partial class ReleaseJob
                 return null;
             }
             if (await Unsaid(brief, comments, login, dir, ct) is { } finished) return finished;
+            if (await Changed(brief, comments, login, ct) is not null) return null;
             if (await Unfit(brief, dir, ct) is { } why)
             {
                 await Refused(brief, why, comments, login);
@@ -150,6 +152,27 @@ public sealed partial class ReleaseJob
         var said = HarnessTexts.Fill(ctx.Texts.ReleaseOverdue, ("workflow", Item.Workflow), ("sha", short8), ("version", VersionSaid(brief)), ("minutes", $"{wait.TotalMinutes:0}"));
         await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseOverdue(pressed.Sha)}");
         return new JobOutcome($"release #{n}: {Item.Workflow}, pressed at {short8}, brought no version out in {wait.TotalMinutes:0} min — a hand's", Failed: true);
+    }
+
+    // The issue asks for something else than its analysis read (Markers.ReleaseAnalyzed) — its milestone
+    // was changed or taken off since: nothing is cut, and it goes back to Analyze, said once. Null where
+    // it asks for the same, and for an issue no analysis armed.
+    async Task<JobOutcome?> Changed(ReleaseBrief brief, IReadOnlyList<StoryComment> comments, string login, CancellationToken ct)
+    {
+        var n = brief.Issue.Number;
+        if (comments.Where(c => ctx.Markers.Wrote(c, login)).Select(c => Markers.ReleaseAnalyzedOf(c.Body)).LastOrDefault(a => a is not null) is not { } read || read == brief.Asks) return null;
+        var marker = Markers.ReleaseChanged(read, brief.Asks);
+        if (!comments.Any(c => ctx.Markers.Says(c, marker, login)))
+        {
+            await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseChanged, ("read", AsksFor(read, brief.Prefix)), ("asks", AsksFor(brief.Asks, brief.Prefix)))} {ctx.Texts.Signature}\n{marker}");
+        }
+        await ctx.Board.SetStage(n, Stages.Analyze, ct);
+        return new JobOutcome($"release #{n} was analyzed as {read} and asks for {brief.Asks} now: not cut — back to {Stages.Analyze}");
+    }
+
+    string AsksFor(string asks, string prefix)
+    {
+        return asks switch { "preview" => ctx.Texts.ReleasePreview, "none" => "no version", _ => $"`{ReleaseVersion.TagOf(prefix, asks)}`" };
     }
 
     // A cut this machine made for the issue and stopped before saying: its tag stands where the issue said

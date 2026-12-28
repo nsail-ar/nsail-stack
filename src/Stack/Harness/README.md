@@ -1066,7 +1066,10 @@ the files it leaves.
     it merged and what hangs from it, what hangs from the release, its blockers, what the default branch
     carries beyond both — which ships in the cut too, and is walked too —, and the epics the cut would ship
     half done; titles fenced) and ends `ready`, which arms it, or `ruling`
-    (`hand` as ever). The cut is of the default branch whole, so an epic of the product is half done when
+    (`hand` as ever). Its comment records what the issue asked for as the seat read it
+    (`harness:release-analyzed`: the version, or a preview): a cut whose issue asks for something else by
+    then — its milestone changed, or taken off — is not made, and the issue goes back to Analyze, said once
+    (`HarnessTexts.ReleaseChanged`). The cut is of the default branch whole, so an epic of the product is half done when
     some of its stories merged and no release holds them yet — they go in this cut — while others are still
     to merge and are not this release's, whether or not the epic wears the release's milestone
     (`ReleaseBrief.HalfEpics`; one whose merged stories all shipped before is not). `release.md` lists each

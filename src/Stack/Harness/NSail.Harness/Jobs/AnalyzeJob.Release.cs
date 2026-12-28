@@ -23,6 +23,9 @@ public sealed partial class AnalyzeJob
     // Whether the story is a release issue, read once when the job starts.
     bool _release;
 
+    // What the release asked for when its seat's `release.md` was laid (ReleaseBrief.Asks).
+    string? _asks;
+
     bool IsRelease(IReadOnlySet<string> labels)
     {
         return ctx.Options.Board.ReleaseLabel is { Length: > 0 } label && labels.Contains(label);
@@ -41,6 +44,7 @@ public sealed partial class AnalyzeJob
         {
             return "Product: none — it wears the label of no one product, or no release worker cuts the one it names. Nothing cuts it until it wears exactly one product's label.\n";
         }
+        _asks = brief.Asks;
         var last = (await ctx.Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag;
         var lines = new List<string> { $"Product: {brief.Product}" };
         var fenced = new List<string>();
@@ -213,7 +217,8 @@ public sealed partial class AnalyzeJob
     }
 
     // A release's `ready` or `ruling`: its lists applied and what was not taken said under the seat's
-    // comment, the labels it may wear but one that routes a story to another repository.
+    // comment, the labels it may wear but one that routes a story to another repository. The comment
+    // records what the release asked for as the seat read it.
     async Task<string> ReleaseOutputs(int n, string comment, string outDir, string logPath, CancellationToken ct)
     {
         string Written(string file)
@@ -240,6 +245,6 @@ public sealed partial class AnalyzeJob
         }
         var left = StoryOutputs.Where(o => File.Exists(Path.Combine(outDir, o)) || Directory.Exists(Path.Combine(outDir, o))).ToList();
         if (left.Count > 0) await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: {string.Join(", ", left)} are a story's outputs, a release has none — ignored\n", ct);
-        return comment;
+        return _asks is null ? comment : $"{comment.TrimEnd()}\n\n{Markers.ReleaseAnalyzed(_asks)}";
     }
 }

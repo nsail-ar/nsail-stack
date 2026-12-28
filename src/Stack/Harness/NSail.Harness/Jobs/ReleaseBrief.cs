@@ -34,6 +34,10 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
 
     public string? Tag => Version is { } version ? ReleaseVersion.TagOf(Prefix, version) : null;
 
+    // What the issue asks for, as its analysis records it (Markers.ReleaseAnalyzed): its version, `preview`
+    // with no milestone, `none` under a milestone that reads as no version.
+    public string Asks => Issue.Milestone is null ? "preview" : Version ?? "none";
+
     // The release issues that published and are still open while their stories are walked.
     public IReadOnlySet<int> Published { get; init; } = new HashSet<int>();
 

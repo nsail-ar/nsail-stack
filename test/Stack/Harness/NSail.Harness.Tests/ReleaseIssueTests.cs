@@ -660,6 +660,35 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
+    // The analysis armed the issue for one version; its milestone is changed or taken off before the cut:
+    // nothing is cut — a preview least of all — and the issue goes back to Analyze, said once.
+    [TheoryOn("linux")]
+    [InlineData("1.3.0", null, "This release was analyzed as `shop/v1.3.0` and asks for a preview now")]
+    [InlineData("1.3.0", M14, "This release was analyzed as `shop/v1.3.0` and asks for `shop/v1.4.0` now")]
+    [InlineData("preview", M13, "This release was analyzed as a preview and asks for `shop/v1.3.0` now")]
+    [InlineData("1.3.0", M13, null)]
+    [InlineData("preview", null, null)]
+    [InlineData(null, null, null)]
+    public async Task ACutWhoseIssueAsksForSomethingElseThanItsAnalysisReadIsNotMadeAndGoesBackToAnalyze(string? read, string? milestone, string? said)
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = milestone is null ? Issue(rig) : Issue(rig, milestone, scope: 41);
+        if (read is not null) await rig.Board.Comment(7, $"Ready.\n\n{Markers.ReleaseAnalyzed(read)}");
+
+        var outcome = await rig.Run(Asked());
+        issue.Stage = said is null ? issue.Stage : Stages.Ready;
+        await rig.Run(Asked());
+
+        Assert.Equal(said is null ? 1 : 0, rig.Repo.Dispatched.Count);
+        Assert.Equal(said is null ? Stages.InProgress : Stages.Analyze, issue.Stage);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+        if (said is null) return;
+        Assert.StartsWith($"release #7 was analyzed as {read} and asks for ", outcome.Summary);
+        Assert.Single(issue.Comments, c => c.Body.StartsWith(said, StringComparison.Ordinal));
+        Assert.Empty(rig.Suites);
+    }
+
     // A rig whose release worker publishes from this machine: its packages go to a feed.
     static async Task<RedRig> Publisher()
     {
