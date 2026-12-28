@@ -131,6 +131,14 @@ public class BoardReaderTests
         Assert.False(issue.InVersion);
     }
 
+    // An issue holds as many blockers as the code host links to one: a release blocked by more than a page
+    // of the read would be cut over the ones left out.
+    [Fact]
+    public void TheReadAsksForEveryBlockerAnIssueMayHave()
+    {
+        Assert.Contains("blockedBy(first:50)", GitHubBoard.IssuesQuery);
+    }
+
     // The version field is the project item's text; of an issue's sub-issues the summary says how many are still open.
     [Fact]
     public void AnIssueParsesWithWhatItsVersionFieldSaysAndItsOpenSubIssues()

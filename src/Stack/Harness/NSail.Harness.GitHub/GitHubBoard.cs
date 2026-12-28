@@ -12,8 +12,8 @@ namespace NSail.Harness.GitHub;
 public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions options) : IBoard
 {
 
-    const string IssuesQuery = """
-        query($o:String!,$n:String!,$c:String,$sf:String!,$vf:String!){repository(owner:$o,name:$n){issues(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title createdAt updatedAt projectItems(first:10){nodes{id updatedAt project{number} fieldValueByName(name:$sf){... on ProjectV2ItemFieldSingleSelectValue{name}} version:fieldValueByName(name:$vf){... on ProjectV2ItemFieldTextValue{text}}}} milestone{number} labels(first:30){nodes{name}} subIssuesSummary{total completed percentCompleted} parent{number subIssuesSummary{percentCompleted}} blockedBy(first:30){nodes{number state}} assignees(first:10){nodes{login}}}}}}
+    internal const string IssuesQuery = """
+        query($o:String!,$n:String!,$c:String,$sf:String!,$vf:String!){repository(owner:$o,name:$n){issues(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title createdAt updatedAt projectItems(first:10){nodes{id updatedAt project{number} fieldValueByName(name:$sf){... on ProjectV2ItemFieldSingleSelectValue{name}} version:fieldValueByName(name:$vf){... on ProjectV2ItemFieldTextValue{text}}}} milestone{number} labels(first:30){nodes{name}} subIssuesSummary{total completed percentCompleted} parent{number subIssuesSummary{percentCompleted}} blockedBy(first:50){nodes{number state}} assignees(first:10){nodes{login}}}}}}
         """;
 
     const string ClosedQuery = """
