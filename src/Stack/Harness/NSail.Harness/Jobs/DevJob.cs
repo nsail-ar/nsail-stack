@@ -806,10 +806,11 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
     // The main a red of the guards is all of, when it is: every failed test is one main's gate found red at the
     // commit of its base branch the voyage's branch stands on, as the gate reads a PR's red (GateJob.AllMains).
-    // The red-main story's own red is its work, and so is a red whose main no gate is known to have found red.
+    // The red-main story's own red is its work, and so is a red whose main no gate is known to have found red, and
+    // one on a line's branch: that base moves by no fix of main's, though it may stand on a commit main's gate found red.
     async Task<string?> MainsOwn(string title, IRepository repo, string dir, IReadOnlySet<string> failed, TextWriter w, CancellationToken ct)
     {
-        if (failed.Count == 0 || !ctx.Repos.IsDefault(repo.Name) || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
+        if (failed.Count == 0 || !ctx.Repos.IsDefault(repo.Name) || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal) || ReleaseJob.IsLineBranch(_onto ?? "")) return null;
         try
         {
             var main = (await Shell.GitOut(dir, "merge-base", "HEAD", await ctx.WorkspaceOf(repo).RemoteTip(dir, _onto))).Trim();
@@ -971,10 +972,10 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         // A round that pushed nothing on a PR whose head's red is all main's own at the main its gate merged
         // (the gate judged it before main's red was known to it) is no voyage: the harness takes the red
         // back and the head waits for main to move, as one the gate found so. The red-main story's own red
-        // is its work, never main's.
+        // is its work, never main's; nor is the red of a PR into a line's branch, which waits for no move of main.
         async Task<(int Pr, string Head, string Main)?> OnMainsRed(int? pr)
         {
-            if (pushed || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
+            if (pushed || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal) || ReleaseJob.IsLineBranch(_onto ?? "")) return null;
             var number = pr ?? (await repo.PrsOf(n, "open", ct)).FirstOrDefault(p => p.Head == branch)?.Number;
             if (number is not { } open) return null;
             var head = (await repo.Pr(open, ct)).HeadSha;

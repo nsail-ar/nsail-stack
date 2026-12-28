@@ -2070,6 +2070,22 @@ public partial class DevJobRunTests : IDisposable
         Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.Voyage));
     }
 
+    // The same round on a PR into a line's branch: its base moves by no fix of main's, so the red is the head's own and
+    // nothing waits for main.
+    [Fact]
+    public async Task ARoundThatPushedNothingOnARedOfAPrIntoALinesBranchDoesNotWaitForMain()
+    {
+        var (board, head, _) = await RedOnMainsRed();
+        await Shell.Git(Remote, "update-ref", "refs/heads/release/acme/1.3", "refs/heads/main");
+        Repo.Bases[7] = "release/acme/1.3";
+
+        var outcome = await Run(new Acting(_ => Task.CompletedTask, file: "handoff.md"), board, new Lines(), item: Round(head));
+
+        Assert.DoesNotContain("red only where main is red", outcome.Summary);
+        Assert.Empty(((GatedRepository)Repo).Statuses);
+        Assert.DoesNotContain(Repo.Said, s => s.Body.Contains("harness:gate:waits:", StringComparison.Ordinal));
+    }
+
     // nsail#4817, PR #5354: a red of the head's own (and the red-main story's own red) whose round pushes
     // nothing and says why in words buys the head one more gate: the red is taken back, the status reads
     // pending, and the story is told with no voyage marker.

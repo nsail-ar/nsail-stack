@@ -1102,7 +1102,8 @@ the files it leaves.
     (`{prefix}vX.Y.*`) when the first story of a fix release of that line is taken.
     A story that belongs to a fix release (third number above 0) is built there: its voyage starts from that
     branch's tip and its PR merges into it, gated and read against that branch (no merge queue; its red is its
-    own even where main's gate found the same red). While the repository has neither that branch nor a tag of
+    own even where main's gate found the same red: neither the gate, nor the builder's guards, nor a round that
+    pushed nothing takes it for main's, and nothing of it waits for main to move). While the repository has neither that branch nor a tag of
     the line no builder takes
     the story, said once on it (`LineMissing`, `harness:line-missing`). A story routed to another repository is
     built there as ever.
@@ -1122,7 +1123,8 @@ the files it leaves.
     `harness:carry-read:<sha>`). Seated for either reason, the builder is told the listed files of the fix and
     that they are carried under the same names as on the line's branch, never re-created (`CarryListed`), with
     what the deployment adds about them (`CarryListedNote`). The story is Merged when the carry is: until then its merge into
-    the line is no landing, whatever a seat says. A fix main must not get wears `no-carry`, a hand's label with
+    the line is no landing, whatever a seat says: a builder's "nothing to build" does not land it, and an analysis
+    that ends `done` is refused (`DoneOwesMain`). A fix main must not get wears `no-carry`, a hand's label with
     the reason on the story: its merge into the line is then its landing, and nothing is carried. The label counts
     whenever it is put on: a carry open by then is closed with the reason and never landed (`CarryClosed`), and a
     story back in Ready for its carry goes to Merged with no seat (`CarryWaived`). A merge

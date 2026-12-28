@@ -557,6 +557,30 @@ public partial class DevJobRunTests
         Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("guards", StringComparison.OrdinalIgnoreCase));
     }
 
+    // A story built on a line's branch that stands on a commit main's gate found red: the line moves by no fix of main's,
+    // so the red is the branch's and goes back to the seat.
+    [FactOn("unix")]
+    public async Task ARedOnALinesBranchIsTheBranchsThoughMainsGateFoundItsBaseRed()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var main = await MainRedOn("Failed Arch.Tests.Guards.EveryAssertAllIsGuarded", "Failed Arch.Tests.Guards.Another");
+        await Shell.Git(Remote, "update-ref", "refs/heads/release/acme/1.3", main);
+        _fixes = true;
+        var board = Board();
+        var release = board.Add(7, "Acme, a release", stage: Stages.Backlog, labels: ["release", "area:acme"]);
+        release.Version = "1.3.1";
+        release.Children.Add(1);
+        var seat = new Returning(null, null, Offers, Fixes);
+
+        var outcome = await Run(seat, board, new Lines(), build: Guards(), lane: dotnet, configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.DoesNotContain("red only where main is red", JobLog);
+    }
+
     [FactOn("unix")]
     public async Task ARedWithATestMainDoesNotHoldRedGoesBackToTheSeatWhichSaysARedNotItsOwnInItsPrWords()
     {
