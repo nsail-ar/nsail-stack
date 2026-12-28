@@ -173,10 +173,10 @@ public sealed partial class ReleaseJob
     }
 
     // What a cut's workflow is pressed with: the sha its suite passed and, for a release issue that names
-    // one, the version to publish it as.
+    // one or an automatic cut kept under one, the version to publish it as.
     object Inputs(string sha)
     {
-        return _asked?.Version is { } version ? new { tested_sha = sha, version } : new { tested_sha = sha };
+        return (_asked?.Version ?? _under) is { } version ? new { tested_sha = sha, version } : new { tested_sha = sha };
     }
 
     string VersionSaid(ReleaseBrief release)

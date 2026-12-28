@@ -517,8 +517,8 @@ public sealed partial class ReleaseJob
     async Task<JobOutcome?> Again(string p, string product, Red r, string branch, string tip, string dir, JobStep step, TextWriter w, string logPath, CancellationToken ct)
     {
         var what = $"the fix of #{r.Story}";
-        var unpublished = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry);
-        var version = unpublished is null ? _asked?.Version ?? await NextVersion(p, dir, step, w, ct) : null;
+        var (version, numberless) = await VersionOf(p, dir, step, w, ct);
+        if (numberless is not null) return new JobOutcome($"{what} waits on {branch}: {numberless}", Idle: true);
         ShellResult? result = null;
         if (r.Failed is { } failed)
         {

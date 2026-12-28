@@ -59,6 +59,17 @@ public static partial class ReleaseVersion
         return version;
     }
 
+    // The number of an automatic cut while a release issue asks for `asked`: the one that follows the
+    // newest tag while it stays under the asked one, else the newest tag's next patch; null when that
+    // patch is the asked version or past it, and no number is free under it.
+    public static async Task<string?> NextUnder(string prefix, IReadOnlyCollection<string> tags, IEnumerable<string> subjects, string key, Func<string, Task<bool>> held, string asked, bool patches = false)
+    {
+        var next = await Next(prefix, tags, subjects, key, held, patches);
+        if (Compare(next, asked) < 0) return next;
+        var patch = await Unclaimed(prefix, After(prefix, Last(prefix, tags), [], key, patches: true), tags, held);
+        return Compare(patch, asked) < 0 ? patch : null;
+    }
+
     // The version a release issue's field names: `X.Y.Z`, or `X.Y` for its `.0`, with a `v` before it or
     // none; null when it reads as no version.
     public static string? Read(string? written)

@@ -242,7 +242,15 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
 
         var unpublished = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry);
-        var version = check || unpublished is not null ? null : _asked?.Version ?? await NextVersion(p, dir, step, w, ct);
+        string? version = null;
+        if (!check)
+        {
+            (version, var numberless) = await VersionOf(p, dir, step, w, ct);
+            if (numberless is not null)
+            {
+                return _asked is { } unnumbered ? await Refused(unnumbered, numberless, await ctx.Board.Comments(unnumbered.Issue.Number, ct), await Repo.Login(ct)) : new JobOutcome(numberless, Idle: true);
+            }
+        }
         await Started(head, dir, ct);
 
         var judged = false;
@@ -337,15 +345,70 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     // and the commits that reach the product since the newest one.
     internal async Task<string> NextVersion(string p, string dir, JobStep step, TextWriter w, CancellationToken ct)
     {
+        return (await Numbered(p, dir, step, w, false, ct))!;
+    }
+
+    // The number an automatic cut was kept to under the version a release issue asks for: the workflow that
+    // publishes the cut is told, since on its own it would number it past that version.
+    string? _under;
+
+    // The version this machine publishes the cut as — the one its release issue names, else the next
+    // automatic one — or none where the workflow publishes it. `Numberless`: why no automatic number is free.
+    async Task<(string? Version, string? Numberless)> VersionOf(string p, string dir, JobStep step, TextWriter w, CancellationToken ct)
+    {
+        var ships = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry) is null;
+        if (_asked?.Version is { } named) return (ships ? named : null, null);
+        // A workflow numbers its own cut: this machine reads the number only where a release issue may ask for one.
+        if (!ships && ctx.Options.Board.ReleaseLabel is not { Length: > 0 }) return (null, null);
+        if (await Numbered(p, dir, step, w, true, ct) is not { } next) return (null, _numberless);
+        return (ships ? next : null, null);
+    }
+
+    string? _numberless;
+
+    // `under`: the number stays under the lowest version an open release issue of the product asks for
+    // (LowestAsked) — an automatic cut never takes that version nor passes it. Null: none is free under it.
+    async Task<string?> Numbered(string p, string dir, JobStep step, TextWriter w, bool under, CancellationToken ct)
+    {
         const StringSplitOptions lines = StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries;
         var prefix = step.Worker.TagPrefixOf(p);
         var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{prefix}v*")).Split('\n', lines);
         var newest = ReleaseVersion.Last(prefix, tags);
         IReadOnlyList<string> subjects = newest is null ? []
             : (await Shell.GitOut(ct, dir, ["log", "--format=%s", $"{newest}..HEAD", "--", .. await Paths(dir, step, ct)])).Split('\n', lines);
-        var version = await ReleaseVersion.Next(prefix, tags, subjects, ctx.Names.Key, tag => ctx.Board.HasVersion(tag, ct), patches: step.Worker.Packages is not null);
-        await w.WriteLineAsync($"version {version} ({ReleaseVersion.TagOf(prefix, version)}): after {newest ?? "no tag"}, {subjects.Count} commit(s) reaching {p} since");
+        var patches = step.Worker.Packages is not null;
+        var version = await ReleaseVersion.Next(prefix, tags, subjects, ctx.Names.Key, tag => ctx.Board.HasVersion(tag, ct), patches);
+        var kept = "";
+        if (under && await LowestAsked(p, step, prefix, newest, ct) is { } asked && ReleaseVersion.Compare(version, asked.Version) >= 0)
+        {
+            if (await ReleaseVersion.NextUnder(prefix, tags, subjects, ctx.Names.Key, tag => ctx.Board.HasVersion(tag, ct), asked.Version, patches) is not { } free)
+            {
+                _numberless = $"release #{asked.Issue} asks for {p} {asked.Version}, the next number after {newest ?? "no tag"}: no automatic cut of {p} is numbered until it publishes";
+                await w.WriteLineAsync(_numberless);
+                return null;
+            }
+            _under = version = free;
+            kept = $", kept under {asked.Version}, which release #{asked.Issue} asks for";
+        }
+        await w.WriteLineAsync($"version {version} ({ReleaseVersion.TagOf(prefix, version)}): after {newest ?? "no tag"}, {subjects.Count} commit(s) reaching {p} since{kept}");
         return version;
+    }
+
+    // The lowest version an open release issue of the product asks for past its newest tag, this job's own
+    // issue aside.
+    async Task<(int Issue, string Version)?> LowestAsked(string p, JobStep step, string prefix, string? newest, CancellationToken ct)
+    {
+        if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label || step.Worker.Repository is not null) return null;
+        var products = ReleaseIssues.Products(ctx.Options);
+        var last = newest is null ? null : ReleaseVersion.Read(newest[$"{prefix}v".Length..]);
+        (int Issue, string Version)? lowest = null;
+        foreach (var issue in (await ctx.Board.Stories(ct)).Where(i => i.Has(label) && i.Number != _asked?.Issue.Number))
+        {
+            if (!string.Equals(ReleaseIssues.ProductOf(issue.Labels, products), step.Worker.Product ?? p, StringComparison.OrdinalIgnoreCase)) continue;
+            if (ReleaseVersion.Read(issue.Version) is not { } version || last is not null && ReleaseVersion.Compare(version, last) <= 0) continue;
+            if (lowest is null || ReleaseVersion.Compare(version, lowest.Value.Version) < 0) lowest = (issue.Number, version);
+        }
+        return lowest;
     }
 
     // The cut, on this machine: the product published once at the version, each image built and

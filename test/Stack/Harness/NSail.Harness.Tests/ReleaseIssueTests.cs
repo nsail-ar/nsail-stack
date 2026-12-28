@@ -385,6 +385,48 @@ public partial class ReleaseIssueTests
         Assert.NotNull(issue.ClosedAt);
     }
 
+    // A `feat` since shop/v1.0.0 would number the day's cut 1.1.0: the version an open release asks for is
+    // that release's, so the cut takes the newest tag's next patch — and none when that is the asked one.
+    [TheoryOn("linux")]
+    [InlineData("1.1", "1.0.1")]
+    [InlineData("1.2", "")]
+    [InlineData("2.0", "")]
+    [InlineData("1.0.1", null)]
+    public async Task AnAutomaticCutNeverTakesNorPassesTheVersionAnOpenReleaseAsksFor(string asked, string? sent)
+    {
+        using var rig = await Rig();
+        await rig.Write("shop/later.txt", "later");
+        var head = await rig.Commit("feat(shop): later (#41)");
+        Issue(rig, asked, stage: Stages.Backlog);
+
+        var outcome = await rig.Run(rig.DaysCut());
+
+        if (sent is null)
+        {
+            Assert.True(outcome.Idle, outcome.Summary);
+            Assert.Equal("release #7 asks for shop 1.0.1, the next number after shop/v1.0.0: no automatic cut of shop is numbered until it publishes", outcome.Summary);
+            Assert.Empty(rig.Repo.Dispatched);
+            Assert.Empty(rig.Suites);
+            return;
+        }
+        Assert.Equal(("release-shop.yml", sent.Length == 0 ? $"{{ tested_sha = {head} }}" : $"{{ tested_sha = {head}, version = {sent} }}"), Assert.Single(rig.Repo.Dispatched));
+    }
+
+    [FactOn("linux")]
+    public async Task APreviewIsNumberedUnderTheVersionAnotherReleaseAsksFor()
+    {
+        using var rig = await Rig();
+        await rig.Write("shop/later.txt", "later");
+        var head = await rig.Commit("feat(shop): later (#41)");
+        Issue(rig, "1.1", stage: Stages.Backlog);
+        var preview = Issue(rig, n: 8);
+
+        await rig.Run(Asked(8));
+
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.NotNull(preview.ClosedAt);
+    }
+
     [FactOn("linux")]
     public async Task WithNoReleaseLabelTheDaysCutIsWhatItWas()
     {
