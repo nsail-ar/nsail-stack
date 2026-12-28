@@ -3944,8 +3944,8 @@ div.mud-input-slot.mud-input-root::placeholder {
    rows taller than the room its surface has left scroll down inside it, so its dates and its
    sideways scrollbar stay with the bars. The height is a ceiling: rows that fit are the box's
    height. The one written here is the window's under the app bar, for a surface that does not
-   scroll of its own; ns.js (openTimeline) writes the surface's over it. Every row is the same height, which is what lets the links' SVG count rows in
-   its own viewBox.
+   scroll of its own; ns.js (openTimeline) writes the surface's over it. Every row is the same
+   height, which is what lets the links' SVG count rows in its own viewBox.
 
    What is pinned wins over what scrolls under it: links 1, bars, marks and the today line 2,
    names 3, dates 4, the corner 5. */
