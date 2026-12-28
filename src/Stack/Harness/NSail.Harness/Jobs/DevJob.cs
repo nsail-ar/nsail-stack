@@ -547,8 +547,9 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
     }
 
-    // One run of the guards over the checkout as the seat left it, in the seat's environment and account, under
-    // a build turn of the job's own as a build its seat starts takes one, or under the turn its job already holds. What the failed tests said, or null
+    // One run of the guards over the checkout as the seat left it, what it left uncommitted included and said, in
+    // the seat's environment and account, under a build turn of the job's own as a build its seat starts takes
+    // one, or under the turn its job already holds. What the failed tests said, or null
     // when the seat has no red of its own to answer: green, a red that is all main's (MainsOwn), or a run that
     // judged nothing (no turn or no end within GuardMinutes or what is left of the voyage's time, a build that
     // broke, a test host that died), which the log says.
@@ -594,9 +595,11 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
 
         GuardRun run;
+        IReadOnlyList<string> uncommitted = [];
         var clock = Clock();
         try
         {
+            uncommitted = await Uncommitted(seat.WorkDir);
             await w.WriteLineAsync(lease is null ? "== under the build turn its job holds" : "== build turn taken");
             run = await builder.Guards(seat.WorkDir, new Dictionary<string, string>(seat.Env) { ["HARNESS_LEASE_HELD"] = "1" }, clock, w, ct, ctx.Options.RunCodeAs);
         }
@@ -612,16 +615,37 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
 
         var result = run.Result;
-        if (result is { ExitCode: 0, TimedOut: false }) return await Said("== guards: green");
+        if (result is { ExitCode: 0, TimedOut: false })
+        {
+            return await Said(uncommitted.Count == 0 ? "== guards: green" : $"== guards: green — over a checkout with {uncommitted.Count} uncommitted file(s), which the push does not carry: {string.Join(", ", uncommitted.Take(UncommittedNamed))}");
+        }
         var said = run.Tested ? GateJob.Detail(result.Output, seat.WorkDir) : "";
         if (said.Length > 0)
         {
             if (await MainsOwn(title, repo, seat.WorkDir, GateJob.FailureSet(result.Output, seat.WorkDir), w, ct) is { } main) return await Said($"== guards: red only where main is red at {main[..8]} — the push is delivered and the gate judges it");
-            return $"```\n{GateJob.Failures(result.Output)}\n```\n\n{HarnessTexts.Fill(ctx.Texts.RedDetail, ("entries", said))}";
+            var red = $"```\n{GateJob.Failures(result.Output)}\n```\n\n{HarnessTexts.Fill(ctx.Texts.RedDetail, ("entries", said))}";
+            if (uncommitted.Count == 0) return red;
+            var files = uncommitted.Take(UncommittedNamed).Select(f => $"- `{f}`").ToList();
+            if (uncommitted.Count > UncommittedNamed) files.Add($"- … and {uncommitted.Count - UncommittedNamed} more");
+            return $"{red}\n\n{HarnessTexts.Fill(ctx.Texts.GuardsUncommitted, ("files", string.Join('\n', files)))}";
         }
         if (!result.TimedOut) return await Unjudged($"{(run.Tested ? "its tests ended with none named as failed" : "it broke before its tests")} ({result.Failure(3, GateJob.IsFailureLine)})");
         var pressure = ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading ? $", the machine under pressure ({reading})" : "";
         return await Unjudged($"out of its {clock.TotalMinutes:0.#} min{pressure}");
+    }
+
+    // How many uncommitted files a guards' run names one by one.
+    const int UncommittedNamed = 30;
+
+    // What the checkout holds that no commit does, as git's status lists it past the clone's excludes: the guards
+    // judge the tree, and the push carries the commits alone.
+    static async Task<IReadOnlyList<string>> Uncommitted(string dir)
+    {
+        return (await Shell.GitOut(dir, "status", "--porcelain")).Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => l.Contains(' ', StringComparison.Ordinal))
+            .Select(l => l[l.IndexOf(' ', StringComparison.Ordinal)..].Trim())
+            .ToList();
     }
 
     // The main a red of the guards is all of, when it is: every failed test is one main's gate found red at the

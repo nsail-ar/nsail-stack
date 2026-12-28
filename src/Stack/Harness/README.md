@@ -207,7 +207,9 @@ the files it leaves.
     commits before it pushes them — tests that read the tree and need nothing running, which a builder that skipped
     them would otherwise meet as a red gate a round later. They run when a seat ended offering its commits as a PR (a
     `pr.md` and no ending read before it, with commits to push that the protected-paths screen lets through), in the
-    seat's checkout as it left it, its environment and its account, with the repository's `Configuration` and
+    seat's checkout as it left it (what it left uncommitted is judged too, though the push carries the commits alone:
+    a red's order names those files, `HarnessTexts.GuardsUncommitted`, and a green's log line says they were there),
+    its environment and its account, with the repository's `Configuration` and
     `RestoreArgs` (`IBuilder.Guards`), under a build turn of the job's own, as a build its seat starts takes one
     (a builder run as a step of a release, which holds the turn through its steps, runs them under that one), and
     within `GuardMinutes`, which is also the most they wait for that turn, and never past the voyage's own time; their

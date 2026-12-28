@@ -173,6 +173,7 @@ public partial class DevJobRunTests
             test => Assert.StartsWith("test guards.slnf --configuration Debug --no-build ", test));
         Assert.All(Dotnets, d => Assert.EndsWith("held=1", d));
         Assert.Equal(0, leases.Held);
+        Assert.DoesNotContain("uncommitted", JobLog);
         Assert.Contains("== guards: green", JobLog);
         Assert.Contains("Arch.Tests.csproj", await File.ReadAllTextAsync(Path.Combine(seat.Runs[0].WorkDir, "guards.slnf")));
         Assert.DoesNotContain("App.csproj", await File.ReadAllTextAsync(Path.Combine(seat.Runs[0].WorkDir, "guards.slnf")));
@@ -617,5 +618,60 @@ public partial class DevJobRunTests
         Assert.Null(await RemoteHead(Story));
         Assert.Null(await RemoteHead(Rescue));
         Assert.Empty(Repo.Opened);
+    }
+
+    // A first run that offers its commit as a PR and leaves a file it wrote and one it changed out of it.
+    static async Task OffersWithWorkLeftUncommitted(AgentRun run)
+    {
+        await Offers(run);
+        await File.WriteAllTextAsync(Path.Combine(run.WorkDir, "src", "App", "Draft.cs"), "draft\n");
+        await File.AppendAllTextAsync(Path.Combine(run.WorkDir, "src", "App", "App.csproj"), "\n");
+    }
+
+    [FactOn("unix")]
+    public async Task ARedOverACheckoutWithUncommittedWorkNamesTheFilesThePushDoesNotCarry()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning(null, null, OffersWithWorkLeftUncommitted, Fixes);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        var order = seat.Runs[1].Prompt;
+        Assert.Contains("**Not committed when it ran:**", order);
+        Assert.Contains("the push carries your commits alone", order);
+        Assert.Contains("- `src/App/Draft.cs`", order);
+        Assert.Contains("- `src/App/App.csproj`", order);
+        Assert.DoesNotContain("- `src/App/Orders.cs`", order);
+        Assert.DoesNotContain(".voyage", order[order.IndexOf("**Not committed", StringComparison.Ordinal)..]);
+    }
+
+    [FactOn("unix")]
+    public async Task ARedOverACleanCheckoutSaysNothingOfUncommittedWork()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning(null, null, Offers, Fixes);
+
+        await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.DoesNotContain("Not committed", seat.Runs[1].Prompt);
+        Assert.DoesNotContain("uncommitted", JobLog);
+    }
+
+    [FactOn("unix")]
+    public async Task AGreenOverACheckoutWithUncommittedWorkSaysSoInTheLog()
+    {
+        var dotnet = await SeedGuarded();
+        var seat = new Returning(null, null, OffersWithWorkLeftUncommitted);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.Contains("== guards: green — over a checkout with 2 uncommitted file(s), which the push does not carry: ", JobLog);
+        Assert.Contains("src/App/Draft.cs", JobLog);
+        Assert.Contains("src/App/App.csproj", JobLog);
     }
 }
