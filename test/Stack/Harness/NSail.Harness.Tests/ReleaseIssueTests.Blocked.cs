@@ -47,6 +47,27 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(plan.Notes, n => n.Contains("is blocked by", StringComparison.Ordinal));
     }
 
+    // A PR already open finishes: only a story's start waits for the blocker.
+    [Fact]
+    public void ARoundOnAnOpenPrGoesOnUnderABlockedEpic()
+    {
+        var plan = Plan(new Fixture().Story(2, "Ready").Story(5, "Backlog", subs: 2, blockers: [2]).Story(6, "In-Progress", parent: 5).Pr(6, 60, CiState.Red).Story(9, "Ready", parent: 5));
+
+        Assert.True(Built(plan, 6));
+        Assert.False(Built(plan, 9));
+        Assert.Equal(["#9 waits: its epic #5 is blocked by #2"], plan.Notes.Where(n => n.Contains("is blocked by", StringComparison.Ordinal)));
+    }
+
+    // The red a release's cut filed hangs from it, and so do the parts its fix was split into.
+    [Fact]
+    public void TheFixOfAReleasesRedIsNeverHeld()
+    {
+        var plan = Plan(new Fixture().Story(2, "Ready").Story(8, "In-Progress", Release, subs: 1, blockers: [2])
+            .Story(5, "Backlog", title: "Regression red on main (Shop)", subs: 1, parent: 8).Story(51, "Ready", parent: 5));
+
+        Assert.True(Built(plan, 51));
+    }
+
     // An epic wears `blocked` while it waits for its own children: only a link holds them.
     [Fact]
     public void TheBlockedLabelAloneOnAnEpicHoldsNothing()

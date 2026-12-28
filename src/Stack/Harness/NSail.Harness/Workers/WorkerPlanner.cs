@@ -166,8 +166,9 @@ public static class WorkerPlanner
                     if (w.Kind == WorkKind.Analyze && (handHeld.Contains(i.Number) || Labels.NotAnalyzed.Any(i.Has))) continue;
                     var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup);
                     if (!w.Takes(asks ? i with { SubIssues = 0 } : i, w.Filter.Pr == "open" ? pr : null, state, lookup)) continue;
-                    // An ancestor's blocker holds the building: never the analysis, nor a bug's fix.
-                    if (w.Kind == WorkKind.Dev && !bug && released.Blocked(i) is { } blocked)
+                    // An ancestor's blocker holds a story's start: never its analysis, a round on its open PR,
+                    // a bug's fix or the andon's own work.
+                    if (w.TakesNew && !bug && !owned && released.Blocked(i) is { } blocked)
                     {
                         if (!notes.Contains(blocked)) notes.Add(blocked);
                         continue;

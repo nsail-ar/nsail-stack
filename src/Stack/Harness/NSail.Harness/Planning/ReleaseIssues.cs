@@ -25,7 +25,8 @@ namespace NSail.Harness.Planning;
 // While the label is set, no builder takes a story whose ancestor is blocked: by a blocker of its own
 // not yet resolved — a release that blocks counts once its cut started — or, the ancestor being a
 // release, by a release of the same product that opens an earlier line (`X.Y.0`) and has not started
-// its cut nor published. The `blocked` label says nothing here: only the links do.
+// its cut nor published. The `blocked` label says nothing here: only the links do. What is held is a
+// story's start: a round on its open PR goes on, and so does a red's fix, whatever it hangs from.
 public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IReadOnlyDictionary<string, IReadOnlyCollection<string>> products, IReadOnlySet<int> awaitingRelease, Func<Issue, bool> red)
 {
     readonly Dictionary<int, Issue> _byNumber = issues.ToDictionary(i => i.Number);
@@ -118,6 +119,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         var seen = new HashSet<int> { story.Number };
         for (var at = story; at.Parent != 0 && _byNumber.TryGetValue(at.Parent, out var above) && seen.Add(above.Number); at = above)
         {
+            // What hangs from a red is its fix, which the release it hangs from waits for.
+            if (red(above)) return null;
             var kind = IsRelease(above) ? "release" : "epic";
             foreach (var b in above.OpenBlockers.Where(b => b != above.Number).Distinct().Order())
             {
