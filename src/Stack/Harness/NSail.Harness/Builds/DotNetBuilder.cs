@@ -989,7 +989,9 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
         var filter = Filter(dir, GuardFilterName, guards);
         if (await run.Dotnet(["restore", filter, .. options.RestoreArgs]) is { ExitCode: not 0 } restore) return new GuardRun(restore, Tested: false);
         if (await run.Dotnet(["build", filter, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } built) return new GuardRun(built, Tested: false);
-        return new GuardRun(await run.Dotnet(UnitTestArgs(filter)), Tested: true);
+        var tests = run.Mark;
+        var tested = await run.Dotnet(UnitTestArgs(filter));
+        return new GuardRun(tested with { Output = run.Since(tests) }, Tested: true);
     }
 
     public async Task<ShellResult> Publish(string dir, string project, string version, string output, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)

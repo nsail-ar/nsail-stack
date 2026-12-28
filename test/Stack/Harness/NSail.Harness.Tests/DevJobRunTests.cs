@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.Logging;
 using NSail.Harness.Agents;
+using NSail.Harness.Builds;
 using NSail.Harness.GitHub;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
@@ -359,7 +360,7 @@ public partial class DevJobRunTests : IDisposable
 
     FileRepository Repo => _repo ??= new FileRepository(Remote);
 
-    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false, BuildOptions? build = null, ILaneEnvironment? lane = null, BuildLeases? leases = null, WorkItem? within = null, CancellationToken stop = default)
+    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false, BuildOptions? build = null, ILaneEnvironment? lane = null, BuildLeases? leases = null, WorkItem? within = null, CancellationToken stop = default, TimeSpan? guardTime = null, PressureReading? pressure = null)
     {
         var options = new HarnessOptions
         {
@@ -379,7 +380,13 @@ public partial class DevJobRunTests : IDisposable
             ? [(new FileRepository(Remote), options.Repositories[0]), (repo, options.Repositories[1])]
             : [(repo, options.Repositories[0])];
         var ctx = new JobContext(board, new RepositorySet(set), new Dictionary<string, Workspace> { ["acme/app"] = workspace, [repo.Name] = workspace },
-            seat, options, lane is null ? [] : [lane], logs, leases ?? new BuildLeases(1)) { Locks = locks, Delay = (span, _) => { _waits.Add(span); return Task.CompletedTask; } };
+            seat, options, lane is null ? [] : [lane], logs, leases ?? new BuildLeases(1))
+        {
+            Locks = locks,
+            Delay = (span, _) => { _waits.Add(span); return Task.CompletedTask; },
+            Pressure = new FixedPressure(pressure),
+            Builder = Builders.For(build, () => options.BuildNodes) is { } builder && guardTime is { } most ? CutGuards.Of(builder, most) : Builders.For(build, () => options.BuildNodes),
+        };
         var job = new DevJob(item ?? new WorkItem(WorkKind.Dev, 1, null, "rest", "rest", Worker: "develop"), ctx, new JobHistory(Path.Combine(_root, "history")));
         if (lost) ctx.Lose(job.Item);
         using var step = within is null ? null : ctx.Within(job.Item, within);

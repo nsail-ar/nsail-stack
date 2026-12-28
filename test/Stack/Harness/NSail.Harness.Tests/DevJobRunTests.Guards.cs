@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Reflection;
 using NSail.Harness.Agents;
+using NSail.Harness.Builds;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
 
@@ -279,19 +281,112 @@ public partial class DevJobRunTests
         Assert.Contains("== guards: still red: the return committed nothing", JobLog);
     }
 
+    // The repository's builder, its guards cut after a time shorter than any GuardMinutes names.
+    public class CutGuards : DispatchProxy
+    {
+        IBuilder _builder = null!;
+        TimeSpan _after;
+
+        public static IBuilder Of(IBuilder builder, TimeSpan after)
+        {
+            var proxy = Create<IBuilder, CutGuards>();
+            var cut = (CutGuards)(object)proxy;
+            cut._builder = builder;
+            cut._after = after;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == nameof(IBuilder.Guards)) args![2] = _after;
+            return method.Invoke(_builder, args);
+        }
+    }
+
+    // The guards' tests say what they are given and then run past any clock a test sets.
+    void TestsThatNeverEnd(string said = "")
+    {
+        File.WriteAllText(Path.Combine(DotnetState, "said.txt"), said + "\n");
+        File.WriteAllText(Path.Combine(DotnetState, "test.sh"), $"cat '{Path.Combine(DotnetState, "said.txt")}'\nsleep 60\n");
+    }
+
     [FactOn("unix")]
-    public async Task GuardsOutOfTheirTimeAreNoRedAndThePushIsDelivered()
+    public async Task GuardsCutByTheirTimeWithNoFailedTestNamedAreNoRedAndThePushIsDelivered()
     {
         var dotnet = await SeedGuarded();
-        Dotnet("test", 1, Red);
+        TestsThatNeverEnd();
         var seat = new Returning(null, null, Offers);
 
-        var outcome = await Run(seat, Board(), new Lines(), build: Guards(minutes: 0), lane: dotnet);
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet, guardTime: TimeSpan.FromSeconds(2));
 
         Assert.Equal("Opened", outcome.Event);
         Assert.Single(seat.Runs);
+        Assert.Single(Dotnets, d => d.StartsWith("test "));
         Assert.NotNull(await RemoteHead(Story));
-        Assert.Contains("== guards: not judged — out of its 0 min", JobLog);
+        Assert.Contains("== guards: not judged — out of its 10 min; the push is delivered and the gate judges it", JobLog);
+    }
+
+    // A test the run named as failed before its clock cut it failed: the gate reads the same run red.
+    [FactOn("unix")]
+    public async Task GuardsCutByTheirTimeAfterNamingAFailedTestAreRedByIt()
+    {
+        var dotnet = await SeedGuarded();
+        TestsThatNeverEnd(Red);
+        var seat = new Returning(null, null, Offers, Fixes);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet, guardTime: TimeSpan.FromSeconds(2));
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.Contains("Failed Arch.Tests.Guards.EveryAssertAllIsGuarded", seat.Runs[1].Prompt);
+        Assert.Contains("== guards: green", JobLog);
+    }
+
+    [FactOn("unix")]
+    public async Task GuardsCutByTheirTimeOnASaturatedMachineJudgeNothingWhateverTheyNamed()
+    {
+        var dotnet = await SeedGuarded();
+        TestsThatNeverEnd(Red);
+        var seat = new Returning(null, null, Offers);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet, guardTime: TimeSpan.FromSeconds(2), pressure: new PressureReading(23.4, 12));
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.Contains("== guards: not judged — out of its 10 min, the machine under pressure (", JobLog);
+    }
+
+    // NuGet says a download it tries again in the words a failed test is named in.
+    const string Retried = "  Failed to download package 'Acme.Lib.1.0.0' from 'https://feed.example/acme.lib.1.0.0.nupkg'.\n  Retrying 'FindPackagesByIdAsync' for source 'https://feed.example/'.";
+
+    [FactOn("unix")]
+    public async Task ALineOfTheRestoreThatReadsAsAFailedTestIsNoRedWhenTheTestsNameNone()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("restore", 0, Retried);
+        Dotnet("test", 1, "The active test run was aborted. Reason: Test host process crashed");
+        var seat = new Returning(null, null, Offers);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.Contains("== guards: not judged — its tests ended with none named as failed", JobLog);
+    }
+
+    [FactOn("unix")]
+    public async Task ARedsOrderCarriesTheTestsFailuresAndNoLineOfTheRestore()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("restore", 0, Retried);
+        Dotnet("test", 1, Red);
+        var seat = new Returning(null, null, Offers, Fixes);
+
+        await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.Contains("Failed Arch.Tests.Guards.EveryAssertAllIsGuarded", seat.Runs[1].Prompt);
+        Assert.DoesNotContain("Failed to download", seat.Runs[1].Prompt);
     }
 
     [FactOn("unix")]

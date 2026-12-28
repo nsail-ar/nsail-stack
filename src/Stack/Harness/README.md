@@ -216,7 +216,9 @@ the files it leaves.
     output is in the job's log. Green:
     the push goes up, and the log alone says they ran. A run that names no failed test (out of its time, no turn, a
     restore or a build that broke, a test host that died) judges nothing: the push goes up, the log says why, and the
-    gate stays the judge, so the guards are never a way for a round to fail. A red whose every failed test main's
+    gate stays the judge, so the guards are never a way for a round to fail. A failed test is read off the test
+    step's own output, never off the restore's or the build's. A run cut by its time that had named failed tests is
+    red by them, as a gate's is, unless the machine was saturated (`Pressure`), which judges nothing. A red whose every failed test main's
     gate found red at the commit of the base branch the voyage's branch stands on is main's, as a PR's gate reads it
     (`red only where main is red`): the push goes up and no seat is sent back; the red-main story's own red is its
     work, and so is one whose main no gate is known to have found red, or whose reds could not be read. Any other

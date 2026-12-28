@@ -631,6 +631,10 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         {
             return await Said(uncommitted.Count == 0 ? "== guards: green" : $"== guards: green — over a checkout with {uncommitted.Count} uncommitted file(s), which the push does not carry: {string.Join(", ", uncommitted.Take(UncommittedNamed))}");
         }
+        // A run out of its time on a machine the kernel reports saturated is the machine's, as the gate reads one
+        // (GateJob.Judge): whatever it named, it judged nothing. On any other, a test a cut run named as failed
+        // failed, and is its red as it is the gate's.
+        if (result.TimedOut && ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading) return await Unjudged($"out of its {clock.TotalMinutes:0.#} min, the machine under pressure ({reading})");
         var said = run.Tested ? GateJob.Detail(result.Output, seat.WorkDir) : "";
         if (said.Length > 0)
         {
@@ -642,8 +646,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return $"{red}\n\n{HarnessTexts.Fill(ctx.Texts.GuardsUncommitted, ("files", string.Join('\n', files)))}";
         }
         if (!result.TimedOut) return await Unjudged($"{(run.Tested ? "its tests ended with none named as failed" : "it broke before its tests")} ({result.Failure(3, GateJob.IsFailureLine)})");
-        var pressure = ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading ? $", the machine under pressure ({reading})" : "";
-        return await Unjudged($"out of its {clock.TotalMinutes:0.#} min{pressure}");
+        return await Unjudged($"out of its {clock.TotalMinutes:0.#} min");
     }
 
     // How many uncommitted files a guards' run names one by one.
