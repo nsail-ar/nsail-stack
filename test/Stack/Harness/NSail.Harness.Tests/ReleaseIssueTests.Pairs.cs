@@ -168,10 +168,57 @@ public partial class ReleaseIssueTests
     }
 
     static Task Keep(MemoryBoard board, IStoryLock locks, string machine, IReadOnlyList<(Milestone Milestone, string Product, bool Published)> unfiled, ISet<int>? settled = null, IReadOnlyList<Milestone>? closed = null,
-        IReadOnlyList<int>? columnless = null)
+        IReadOnlyList<int>? columnless = null, Func<Milestone, string, CancellationToken, Task<bool>>? asked = null)
     {
         return ReleasePairs.Keep(board, locks, Box(machine), unfiled, closed ?? [], "release", Asking.Products, new HarnessTexts(), settled ?? new HashSet<int>(), NullLogger.Instance, CancellationToken.None,
-            columnless);
+            columnless, asked);
+    }
+
+    // The pass read the releases before the tag published and the milestones after its walk opened the
+    // stamp: under the lock the code host is asked again, and the stamp of a tag just published gets no issue.
+    [Theory]
+    [InlineData("shop/v1.3.0", false)]
+    [InlineData("shop/v1.4.0", false)]
+    [InlineData("shop/v1.2.9", true)]
+    [InlineData(null, true)]
+    public async Task UnderTheLockTheCodeHostIsAskedAgainAndAVersionJustPublishedGetsNoIssue(string? newest, bool filed)
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13);
+        var asked = new List<string>();
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["LatestRelease"] = a =>
+            {
+                asked.Add((string)a[0]!);
+                return Task.FromResult(newest is null ? null : new Release(newest, DateTimeOffset.UtcNow));
+            },
+        });
+        var prefixes = new Dictionary<string, string> { ["Shop"] = "shop/" };
+        var settled = new HashSet<int>();
+        var stale = await Unfiled(board);
+
+        await Keep(board, new PairLocks(), "box1", stale, settled, asked: (m, p, ct) => ReleasePairs.Published(repo, prefixes, m, p, ct));
+        await Keep(board, new PairLocks(), "box1", stale, settled, asked: (m, p, ct) => ReleasePairs.Published(repo, prefixes, m, p, ct));
+
+        Assert.False(Assert.Single(stale).Published);
+        Assert.Equal(filed ? 1 : 0, board.Cards.Count);
+        Assert.Equal(filed ? [] : [plan.Number], settled);
+        Assert.Equal(["shop/v"], asked);
+    }
+
+    // The milestones are listed before the releases are: a stamp opened after its tag published is read
+    // against releases that name the tag.
+    [Fact]
+    public async Task APassListsTheMilestonesBeforeItReadsTheReleases()
+    {
+        var board = new MemoryBoard();
+        board.Plan(M13);
+        var listed = -1;
+
+        await Passes(board, "shop/v91.0.0", () => listed = board.MilestonesAsked).Read(Flight.Empty);
+
+        Assert.Equal(1, listed);
     }
 
     // The release issues of a version's milestone a pass finds in no column.
@@ -499,8 +546,9 @@ public partial class ReleaseIssueTests
         Assert.Equal([plan.Number], board.WearingAsked);
     }
 
-    // A reader of everything a pass reads, over this board and a repository whose newest release is `tag`.
-    static SnapshotReader Passes(MemoryBoard board, string tag)
+    // A reader of everything a pass reads, over this board and a repository whose newest release is `tag`;
+    // `listing` runs when the repository's releases are asked for.
+    static SnapshotReader Passes(MemoryBoard board, string tag, Action? listing = null)
     {
         var options = Scheduleless(label: true, check: true);
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
@@ -511,7 +559,11 @@ public partial class ReleaseIssueTests
             ["Head"] = _ => Task.FromResult("1111111111111111111111111111111111111111"),
             ["OpenPrs"] = _ => Task.FromResult<IReadOnlyList<OpenPr>>([]),
             ["Login"] = _ => Task.FromResult(board.Actor),
-            ["Releases"] = _ => Task.FromResult<IReadOnlyList<Release>>([new Release(tag, DateTimeOffset.UtcNow.AddHours(-1))]),
+            ["Releases"] = _ =>
+            {
+                listing?.Invoke();
+                return Task.FromResult<IReadOnlyList<Release>>([new Release(tag, DateTimeOffset.UtcNow.AddHours(-1))]);
+            },
             ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
             ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
             ["Statuses"] = _ => Task.FromResult<IReadOnlyList<StatusMark>>([]),

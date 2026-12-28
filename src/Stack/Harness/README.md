@@ -1053,7 +1053,9 @@ the files it leaves.
     is filed once, however many machines and passes read the milestone bare; one left in no column — its
     column write failed — is put in Backlog by the next pass. A milestone of a version the
     product has published or passed (at or under its newest tag) is the stamp of a cut already made: open or
-    not, it gets no issue, holds no later line and keeps no number. A pair no job can cut — two open release
+    not, it gets no issue, holds no later line and keeps no number — a pass lists the milestones before it
+    reads the releases, and asks the code host for the product's newest release again under the lock before
+    it files. A pair no job can cut — two open release
     issues in one milestone, a release issue whose product is not the milestone's, a milestone whose title
     reads as no version of the issue's product — is said in the plan's notes (`release #N (title): ... — no
     release job takes it until a person fixes it`) and planned by no pass; a job that reaches one says it

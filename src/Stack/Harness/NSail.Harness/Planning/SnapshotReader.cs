@@ -28,13 +28,15 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var main = await home.Head(home.DefaultBranch, ct);
         var unlinked = new List<UnlinkedPr>();
         foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, unlinked: unlinked));
+        // Before the releases: the stamp of a tag is opened after the tag publishes, so a milestone in this
+        // list is never newer than the releases it is read against.
+        var milestones = await ReadMilestones(ct);
         var releases = await home.Releases(ct);
         var lit = new Dictionary<int, DateTimeOffset>();
         var awaited = new Dictionary<int, string>();
         var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited);
         var published = await ReadPublished(issues, ct);
         var stamped = await ReadStamped(issues, published, ct);
-        var milestones = await ReadMilestones(ct);
         var above = await ReadAbove(issues, ct);
         return new BoardSnapshot(issues, prs, flight, candidates, null, releases.FirstOrDefault()?.PublishedAt,
             await ReadLockAges(issues, flight, now, ct), now, home.Name)
