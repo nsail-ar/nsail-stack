@@ -1059,8 +1059,9 @@ the files it leaves.
     it files. A pair no job can cut — two open release
     issues in one milestone, a release issue whose product is not the milestone's, a milestone whose title
     reads as no version of the issue's product — is said in the plan's notes (`release #N (title): ... — no
-    release job takes it until a person fixes it`) and planned by no pass; a job that reaches one says it
-    once on the issue and puts `hand` on it. The harness opens no milestone a person plans with and removes
+    release job takes it until a person fixes it`) and planned by no pass; once its issue is armed the pass
+    says it once on the issue (`HarnessTexts.ReleaseRefused`) and puts `hand` on it — a person fixes the
+    pair and lifts the label. The harness opens no milestone a person plans with and removes
     none. It closes a milestone when its release issue closes — in the pass whose keeper closes the issue,
     or the next one for an issue a hand closed — and never before.
   - **Its analysis** takes it in Analyze, whatever

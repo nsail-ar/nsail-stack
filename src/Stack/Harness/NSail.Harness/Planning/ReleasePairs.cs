@@ -35,6 +35,39 @@ public static class ReleasePairs
         return await repo.LatestRelease(start, ct) is { } last && Jobs.ReleaseVersion.Read(last.Tag[start.Length..]) is { } newest && Jobs.ReleaseVersion.Compare(newest, version) >= 0;
     }
 
+    // A pair no release job can cut is said once on its armed issue, as a release job's refusal is — `hand`
+    // first, then the word unless the issue carries it — under a lock named for the issue, so the fleet
+    // says it once. The pair is a person's to fix and the label theirs to lift.
+    public static async Task Refuse(IBoard board, IStoryLock locks, LockHolder holder, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<(int Release, string Why)> refusals,
+        HarnessTexts texts, ILogger log, CancellationToken ct)
+    {
+        foreach (var (release, why) in refusals)
+        {
+            var name = $"release-{release}";
+            try
+            {
+                if (!await locks.TryAcquire(name, holder, ct)) continue;
+                try
+                {
+                    var marker = Markers.ReleaseRefused(why);
+                    var me = await login(ct);
+                    await board.AddLabels(release, Labels.Hand);
+                    if ((await board.Comments(release, ct)).Any(c => markers.Says(c, marker, me))) continue;
+                    await board.Comment(release, $"{HarnessTexts.Fill(texts.ReleaseRefused, ("why", why))} {texts.Signature}\n{marker}");
+                    log.LogInformation("release #{Release} is not cut: {Why} — said, a hand's", release, why);
+                }
+                finally
+                {
+                    await locks.Release(name, holder, ct);
+                }
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("release #{Release} is no pair a job can cut and was not told so: {Error}", release, e.Message);
+            }
+        }
+    }
+
     // How many times the milestone's list is asked for an issue just filed before its lock is let go.
     public const int ShownAsks = 5;
 

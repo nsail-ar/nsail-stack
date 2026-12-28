@@ -186,6 +186,15 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return unfiled;
     }
 
+    // The armed release issues whose pair no release job can cut, and why (Mispaired): the pass says each
+    // once on its issue, with `hand` (ReleasePairs.Refuse). From its cut on a release is none of them.
+    public IReadOnlyList<(int Release, string Why)> Refusals()
+    {
+        if (label is null) return [];
+        return [.. issues.Where(i => IsRelease(i) && Armed(i) && !Published.Contains(i.Number) && !Dispatched.ContainsKey(i.Number) && !Unsettled.Contains(i.Number)).OrderBy(i => i.Number)
+            .Select(i => (i.Number, Why: Mispaired(i))).Where(r => r.Why is not null).Select(r => (r.Number, r.Why!))];
+    }
+
     // The open release issues of a version's milestone that stand in no column: one a pass filed whose
     // column write failed is put in the board's first stage by the next (ReleasePairs).
     public IReadOnlyList<int> Columnless()

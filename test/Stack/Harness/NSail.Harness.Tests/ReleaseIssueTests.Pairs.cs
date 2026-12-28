@@ -486,8 +486,9 @@ public partial class ReleaseIssueTests
         Assert.Equal([stamp.Number, newest.Number], board.WearingAsked);
     }
 
-    // A pair no release job can cut is a person's to fix: said in the plan, cut by nobody, and neither the
-    // issue nor the milestone is touched.
+    // A pair no release job can cut is a person's to fix: said in the plan, cut by nobody, and the keeper
+    // neither files for the milestone nor closes it. The pass says it once on the armed issue, with `hand`:
+    // not again on a later pass, nor when the label is lifted with the pair as it was.
     [Theory]
     [InlineData("twins", "release #7 (Shop 1.3): #8 is a release of the milestone `shop/v1.3` too, and a milestone has one release issue — no release job takes it until a person fixes it")]
     [InlineData("twins", "release #8 (Shop 1.3 again): #7 is a release of the milestone `shop/v1.3` too, and a milestone has one release issue — no release job takes it until a person fixes it")]
@@ -511,6 +512,35 @@ public partial class ReleaseIssueTests
         Assert.Equal(pair == "twins" ? [7, 8] : [7], board.Cards.Keys.Order());
         Assert.True(board.Plans[1].Open);
         Assert.Empty(board.WearingAsked);
+        Assert.All(board.Cards.Values, c => Assert.Empty(c.Comments));
+
+        var locks = new PairLocks();
+        var first = await Refuse(board, locks);
+        var second = await Refuse(board, locks);
+        foreach (var card in board.Cards.Values) card.Labels.Remove(Labels.Hand);
+        var lifted = await Refuse(board, locks);
+
+        Assert.Equal(pair == "twins" ? [7, 8] : [7], first);
+        Assert.Empty(second);
+        Assert.Equal(first, lifted);
+        Assert.Empty(await locks.Named());
+        foreach (var n in first)
+        {
+            var why = pair == "twins"
+                ? $"#{(n == 7 ? 8 : 7)} is a release of the milestone `shop/v1.3` too, and a milestone has one release issue"
+                : note[(note.IndexOf("): ", StringComparison.Ordinal) + 3)..note.IndexOf(" — no release job", StringComparison.Ordinal)];
+            Assert.StartsWith($"This release is not cut: {why}.", Assert.Single(board.Cards[n].Comments).Body);
+            Assert.Contains(Labels.Hand, board.Cards[n].Labels);
+        }
+    }
+
+    // What a pass tells the armed release issues of no pair, and to which.
+    static async Task<IReadOnlyList<int>> Refuse(MemoryBoard board, IStoryLock locks)
+    {
+        var snapshot = await Read(board);
+        var refusals = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Refusals();
+        await ReleasePairs.Refuse(board, locks, Box("box1"), new Markers("review"), _ => Task.FromResult(board.Actor), refusals, new HarnessTexts(), NullLogger.Instance, CancellationToken.None);
+        return [.. refusals.Select(r => r.Release)];
     }
 
     // With no release label no milestone is read into anything: none is asked for, none is owed an issue,
