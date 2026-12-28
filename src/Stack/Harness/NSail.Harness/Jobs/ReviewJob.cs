@@ -21,6 +21,10 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 {
     const string FindingsFile = ".review.md";
 
+    // Where a prompt places a narrow read's words: filled with them, or with nothing on a read that is not
+    // narrow. A prompt without it gets them after its last line.
+    const string NarrowSlot = "__NARROW__";
+
     public WorkItem Item { get; } = item;
 
     JobStep Step => ctx.StepOf(Item);
@@ -146,16 +150,17 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             ["FINDINGS"] = FindingsFile,
             ["AGAINST"] = story is { } s ? $"against its story, {ctx.Names.Ref(s)} (`.voyage/story.md`)" : "against its own description",
         }, ct);
+        string? narrow = null;
         if (reads >= 2 && (Seat.NarrowPrompt ?? Seat.NarrowPromptFile) is not null)
         {
-            var narrow = await SeatPrompt.Read(doctrine, Seat.NarrowPrompt, Seat.NarrowPromptFile, new Dictionary<string, string>
+            narrow = await SeatPrompt.Read(doctrine, Seat.NarrowPrompt, Seat.NarrowPromptFile, new Dictionary<string, string>
             {
                 ["READS"] = reads.ToString(CultureInfo.InvariantCulture),
                 ["LAST"] = last ?? "",
             }, ct);
-            text = $"{text.TrimEnd()}\n\n{narrow}";
         }
-        return text;
+        if (text.Contains(NarrowSlot, StringComparison.Ordinal)) return text.Replace(NarrowSlot, narrow?.Trim() ?? "", StringComparison.Ordinal);
+        return narrow is null ? text : $"{text.TrimEnd()}\n\n{narrow}";
     }
 
     internal async Task<Ending> Decide(int prNumber, int? n, string sha, string head, string findings, AgentResult result, ILogger log, CancellationToken ct)

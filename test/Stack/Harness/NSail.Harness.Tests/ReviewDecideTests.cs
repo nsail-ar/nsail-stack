@@ -491,4 +491,47 @@ public class ReviewDecideTests : IDisposable
         Assert.Equal("PR #7 against origin/main", seat.Prompt);
         Assert.Equal("cut.txt\nfix.txt", seat.Read);
     }
+
+    // The prompt a reviewer gets on a PR already read with findings at each of its head's last commits before it.
+    async Task<(string Prompt, string Last)> PromptAfter(int reads, string prompt)
+    {
+        var seat = new Reader();
+        var (job, repo, _) = Arrange(seat: seat, reviewer: new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = prompt, NarrowPrompt = "Narrow: read __READS__, since __LAST__.\n" });
+        await Remote(repo);
+        var last = "";
+        for (var back = reads; back > 0; back--)
+        {
+            last = (await Shell.Git(repo.CloneUrl, "rev-parse", $"story/app-1~{back}")).Trim();
+            repo.Before.Add(new PrNote(DateTimeOffset.UtcNow.AddHours(-back), $"One.\n\n<!-- harness:review:findings:{last} -->", "bot"));
+        }
+
+        await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+
+        return (seat.Prompt, last);
+    }
+
+    // The scope a narrow read carries comes before what the prompt says of the report.
+    [Fact]
+    public async Task ANarrowReadsWordsGoWhereThePromptPlacesThem()
+    {
+        var (prompt, last) = await PromptAfter(2, "Review.\n\n__NARROW__\n\nReport.");
+
+        Assert.Equal($"Review.\n\nNarrow: read 2, since {last}.\n\nReport.", prompt);
+    }
+
+    [Fact]
+    public async Task APromptThatPlacesNoNarrowWordsGetsThemLast()
+    {
+        var (prompt, last) = await PromptAfter(2, "Review.\n\nReport.");
+
+        Assert.Equal($"Review.\n\nReport.\n\nNarrow: read 2, since {last}.\n", prompt);
+    }
+
+    [Fact]
+    public async Task AReadThatIsNotNarrowLeavesThePlaceOfTheNarrowWordsEmpty()
+    {
+        var (prompt, _) = await PromptAfter(1, "Review.\n\n__NARROW__\n\nReport.");
+
+        Assert.Equal("Review.\n\n\n\nReport.", prompt);
+    }
 }
