@@ -396,6 +396,30 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
+    // The version is out whatever the board refuses afterwards: the issue says so before anything leaves it.
+    [FactOn("linux")]
+    public async Task APublishedVersionIsSaidOnItsIssueThoughTheStoryItDidNotShipCannotBeTakenOff()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, "1.3", children: 41);
+        rig.Board.Add(42, "came late", stage: Stages.Ready, labels: ["area:shop"]);
+        rig.Board.StageRead = (story, _) =>
+        {
+            if (!issue.Children.Contains(42)) issue.Children.Add(42);
+            return Task.FromResult(rig.Board.Cards[story].Stage);
+        };
+        rig.Board.NextRemoveChildThrows = new ProviderException("the board refused", 502);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Contains(Markers.ReleasePublished, Said(issue));
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Equal([41, 42], issue.Children);
+        Assert.DoesNotContain("Not in this version", Said(issue));
+    }
+
     [FactOn("linux")]
     public async Task AReleaseReopenedAfterPublishingIsRefusedOnceAndNeverCutAgain()
     {

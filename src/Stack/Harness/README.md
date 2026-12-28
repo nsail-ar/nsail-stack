@@ -1050,9 +1050,10 @@ the files it leaves.
     scope since the last release (numbers, and titles fenced) and the epics half merged. A red its suite finds
     is hung from it and named on it, and worked at once as any cut's red; the issue stays open and In-Progress.
     A red left under `hand` or `stalled` puts the same hold on the issue, said once, and the issue keeps its
-    stage. On publishing the job takes off the release every open story hung from it whose merge is not in the
-    cut, names them (`Not in this version: #a`), says the tag and the stories it carries, and moves the issue to
-    QA, open; one nothing hangs from has nothing to walk and closes at once. Where the code host publishes
+    stage. On publishing the job says the tag and the stories it carries and moves the issue to QA, open; then
+    it takes off the release every open story hung from it whose merge is not in the cut and names them
+    (`Not in this version: #a`) — a step the board refuses is logged and leaves the version published as said;
+    one nothing hangs from has nothing to walk and closes at once. Where the code host publishes
     (the worker's `Workflow`), pressing it is the publishing as far as the issue goes: a workflow that fails
     there is a new issue's release. One armed again after it published is never cut again: said once, `hand`.
     Milestones are untouched: the walk of the published release stamps what shipped, as for any cut.

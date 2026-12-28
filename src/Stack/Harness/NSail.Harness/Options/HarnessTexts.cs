@@ -223,20 +223,20 @@ public sealed class HarnessTexts
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit.";
 
     // What the release job says on the issue that asked for its cut (ReleaseIssues): `{version}` is the tag
-    // in backticks or ReleasePreview; `{beyond}`, `{epics}`, `{carried}` and `{left}` are the blocks under it,
-    // each empty with nothing to say.
+    // in backticks or ReleasePreview; `{beyond}`, `{epics}` and `{carried}` are the blocks under it, each
+    // empty with nothing to say. ReleaseLeft is a comment of its own, after the published one.
     public string ReleaseStarted { get; set; } = "The release job cuts this release: {version}, at `{sha}`.{beyond}{epics}";
     public string ReleasePreview { get; set; } = "a preview";
     public string ReleaseBeyond { get; set; } = "\n\n**The default branch carries beyond this release's scope**, merged since {last}: {stories}{more}.\n\n{titles}";
     public string ReleaseHalfEpics { get; set; } = "\n\n**Epics half merged:** {epics}.";
     public string ReleaseRed { get; set; } = "Its suite went red at `{sha}`: the red is #{red}, and the release job works it at once. This release stays open until it publishes.";
     public string ReleaseHeld { get; set; } = "The red of this release, #{red}, waits under `{hold}`: so does this release, until a hand lifts both.";
-    public string ReleasePublished { get; set; } = "Published `{tag}` at `{sha}`.{carried}{left}";
-    public string ReleaseDispatched { get; set; } = "`{workflow}` was pressed at `{sha}` for {version}: the code host cuts and publishes it.{carried}{left}";
+    public string ReleasePublished { get; set; } = "Published `{tag}` at `{sha}`.{carried}";
+    public string ReleaseDispatched { get; set; } = "`{workflow}` was pressed at `{sha}` for {version}: the code host cuts and publishes it.{carried}";
     public string ReleaseWalked { get; set; } = "Every story that hangs from this release is closed: the version is walked.";
     public string ReleaseCarried { get; set; } = "\n\n**It carries:** {stories}{more}.";
     public string ReleaseMore { get; set; } = " and {count} more";
-    public string ReleaseLeft { get; set; } = "\n\n**Not in this version:** {stories} — their work is not in what was cut, and they no longer hang from this release.";
+    public string ReleaseLeft { get; set; } = "**Not in this version:** {stories} — their work is not in what was cut, and they no longer hang from this release.";
     public string ReleaseVerdict { get; set; } = "The analysis of a release ends `ready` or `ruling`, each with its `comment.md`, or `hand`: a release is never split, sent elsewhere, closed or done by its analysis.";
     public string ReleaseBlockersRefused { get; set; } = "Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: {lines}.";
     public string ReleaseBlockersInside { get; set; } = "Not linked as blockers of this release (`blockers.txt`), they hang from it and hold it as its scope already: {lines}.";

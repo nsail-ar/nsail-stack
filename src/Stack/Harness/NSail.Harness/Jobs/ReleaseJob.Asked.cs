@@ -302,28 +302,36 @@ public sealed partial class ReleaseJob
         return new JobOutcome($"nothing new for {p} since {last} — release #{n} closed with nothing published");
     }
 
-    // The release's cut published (`tag`), or its workflow pressed (`workflow`): what was hung from it
-    // since and is not in the cut leaves it, the issue says what was cut and what it carries, and waits
-    // open where stories are walked — the keeper that closes an epic closes it with its last story.
+    // The release's cut published (`tag`), or its workflow pressed (`workflow`): the issue says what was
+    // cut and what it carries, and waits open where stories are walked — the keeper that closes an epic
+    // closes it with its last story. What was hung from it since and is not in the cut leaves it only
+    // then: a published version stands said on its issue whatever the board refuses afterwards.
     async Task Published(string? tag, string? workflow, string sha, string dir, CancellationToken ct)
     {
         if (_asked is not { } release) return;
         // The product was cut: the day's cut of this round finds its mark.
         _cut = true;
         var n = release.Issue.Number;
-        var (left, hangs) = await Unshipped(n, sha, dir, ct);
         IReadOnlyList<int> carried = _before is { } last ? [.. (await ReleaseBrief.Named(dir, last, sha, ctx.Names.Key, [], ct)).Where(s => s != n)] : [];
         var short8 = sha[..Math.Min(8, sha.Length)];
-        var blocks = new (string, object?)[]
-        {
-            ("carried", carried.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseCarried, ("stories", ReleaseBrief.Refs(carried.Take(ReleaseBrief.Most))), ("more", More(carried.Count)))),
-            ("left", left.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseLeft, ("stories", ReleaseBrief.Refs(left)))),
-        };
+        var block = ("carried", (object?)(carried.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseCarried, ("stories", ReleaseBrief.Refs(carried.Take(ReleaseBrief.Most))), ("more", More(carried.Count)))));
         var said = workflow is null
-            ? HarnessTexts.Fill(ctx.Texts.ReleasePublished, [("tag", tag), ("sha", short8), .. blocks])
-            : HarnessTexts.Fill(ctx.Texts.ReleaseDispatched, [("workflow", workflow), ("sha", short8), ("version", VersionSaid(release)), .. blocks]);
+            ? HarnessTexts.Fill(ctx.Texts.ReleasePublished, ("tag", tag), ("sha", short8), block)
+            : HarnessTexts.Fill(ctx.Texts.ReleaseDispatched, ("workflow", workflow), ("sha", short8), ("version", VersionSaid(release)), block);
         await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}");
-        await Shelve(n, hangs, ct);
+        await Shelve(n, true, ct);
+        var hangs = release.Issue.SubIssues > 0;
+        var left = new List<int>();
+        try
+        {
+            hangs = await Unshipped(n, sha, dir, left, ct);
+            if (left.Count > 0) await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseLeft, ("stories", ReleaseBrief.Refs(left)))} {ctx.Texts.Signature}");
+        }
+        catch (ProviderException e)
+        {
+            ctx.Logs.CreateLogger("release").LogError("release #{Story}: published, and the stories its cut does not hold were not all taken off it and named ({Left} were): {Error}", n, ReleaseBrief.Refs(left), e.Message);
+        }
+        if (!hangs) await CloseAsked(n, ct);
     }
 
     // A published release waits where its stories are walked; with nothing hung from it there is nothing
@@ -343,11 +351,10 @@ public sealed partial class ReleaseJob
     // The open stories that hang from the release and whose work the cut does not hold (one hung after
     // the cut began): each is taken off it, so a closed release keeps no open story it did not ship. One
     // with stories of its own, open or closed, leaves when any open one under it is not in the cut.
-    // `Hangs`: whether anything still hangs from the release.
-    async Task<(IReadOnlyList<int> Left, bool Hangs)> Unshipped(int n, string sha, string dir, CancellationToken ct)
+    // `left` takes each as it leaves. Whether anything still hangs from the release.
+    async Task<bool> Unshipped(int n, string sha, string dir, List<int> left, CancellationToken ct)
     {
-        if (await ReleaseBrief.Read(ctx, n, ct) is not { } now) return ([], false);
-        var left = new List<int>();
+        if (await ReleaseBrief.Read(ctx, n, ct) is not { } now) return false;
         foreach (var child in now.Hung)
         {
             var under = now.Under(child.Number);
@@ -362,6 +369,6 @@ public sealed partial class ReleaseJob
             await ctx.Board.RemoveChild(n, child.Number, ct);
             left.Add(child.Number);
         }
-        return (left, now.Issue.SubIssues > left.Count);
+        return now.Issue.SubIssues > left.Count;
     }
 }

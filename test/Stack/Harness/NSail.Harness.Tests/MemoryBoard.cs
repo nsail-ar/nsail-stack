@@ -304,8 +304,13 @@ sealed class MemoryBoard : IBoard
         return Task.CompletedTask;
     }
 
+    public Exception? NextRemoveChildThrows { get; set; }
+
     public Task RemoveChild(int story, int child, CancellationToken ct = default)
     {
+        var refused = NextRemoveChildThrows;
+        NextRemoveChildThrows = null;
+        if (refused is not null) throw refused;
         Cards[story].Children.Remove(child);
         return Task.CompletedTask;
     }
