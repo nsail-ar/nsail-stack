@@ -166,6 +166,9 @@ the files it leaves.
     story is a lit andon's fix goes at once.
     A story's merged PRs are read off the repository's own list of merged PRs, whole once and then
     only what changed since (never the search index, whose budget every job on the token shares).
+    The story's merge (`IRepository.MergeOf`) is the newest of them that went into the repository's default
+    branch: a PR merged into any other (a release branch) put nothing there, so nothing that waits for the
+    story to land — its cut, its walk, main's gate, a pin, a blocked story — reads it as landed.
     A PR no gate judges (an ungated repository's, or any where the settings name no Verify worker over PRs) whose red CI failed only
     tests or build errors that main's newest completed CI run failed too waits for main the same way,
     read again each pass; nothing re-runs it. The red-main story's own PR never waits so: its red is its round.
@@ -811,6 +814,14 @@ the files it leaves.
   red after its fix goes round again, three times at most; red on main, it keeps the commit it was found at,
   so its next fix is still carried. A job that can go no further says what it tried and where it stopped, once, and puts `hand` on the red
   (`RedStopped`); no release job takes it until a hand lifts it.
+  A PR of the red's merged since its newest failure into another branch than the default one (a release
+  branch), with no fix on the default branch, is a merge nothing carries from there: the job says so once for
+  that PR (`RedAstray`, `<!-- harness:red-astray:<pr> -->`) and puts `hand` on the red, in whatever stage it
+  stands — a Merged one is planned for that alone. Lifted, a merged PR into the default branch that names the
+  story is proved, carried and cut; with none, the red goes on as one with no fix. A job that still ends idle
+  half an hour after the fix merged (`ReleaseJob.IdleMost`), whatever its reason, says that reason once
+  (`RedIdle`, `<!-- harness:red-idle:<reason> -->`) and puts `hand` on the red too, each time it ends so: a
+  wait that cannot end is a hand's, never planned again every pass. A red with no fix merged is neither.
   Every step reads where the red stands off the board and the repository, so the next release job of the
   product takes the red of one that died from there (its `Why`: `the red #N goes on`), its lock lapsed or released.
   A red sorted with no culprit wears `halving` (the event `Halve`), and the job runs the failed tests on the

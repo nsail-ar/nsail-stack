@@ -229,6 +229,37 @@ public class ReleaseAndonTests
         Assert.Equal(new ReleaseCandidate(1, "release-shop.yml", "bump"), Assert.Single(landed));
     }
 
+    // A red in Merged with no merge on the default branch, and the merged PRs of it the repository lists.
+    static async Task<List<ReleaseCandidate>> Unlanded(string labels, params PrRef[] merged)
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Workers["release-shop"] = new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Workflow = "release-shop.yml" };
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["get_DefaultBranch"] = _ => "main",
+            ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
+            ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>(merged),
+            ["Login"] = _ => Task.FromResult("harness"),
+        });
+        var board = new MemoryBoard();
+        board.Add(1, ShopRed, stage: "Merged");
+        var reader = new SnapshotReader(board, new RepositorySet([(repo, options.Repositories[0])]), null!, options);
+        var issues = new Fixture().Story(1, "Merged", labels, title: ShopRed).Build().Issues.ToList();
+        return (await reader.ReadRedFixes(issues, Flight.Empty, [], CancellationToken.None)).Candidates;
+    }
+
+    // The fix merged into a release branch: no merge is coming on the default one, and the job is sent to
+    // say so, once (it leaves `hand`). With no PR merged anywhere the story was only moved, and nothing is sent.
+    [Fact]
+    public async Task AMergedRedWhoseOnlyPrMergedIntoAnotherBranchGoesToItsReleaseJobUntilAHandHoldsIt()
+    {
+        var astray = new PrRef(70, "app#1: the fix", "story/app-1", DateTimeOffset.UtcNow, "acme/app", "onbranch", "release/shop/20261222");
+
+        Assert.Equal(new ReleaseCandidate(1, "release-shop.yml", null), Assert.Single(await Unlanded("", astray)));
+        Assert.Empty(await Unlanded("hand", astray));
+        Assert.Empty(await Unlanded(""));
+    }
+
     [Fact]
     public async Task AReleaseOfTheProductAfterTheMergeShipsTheFix()
     {

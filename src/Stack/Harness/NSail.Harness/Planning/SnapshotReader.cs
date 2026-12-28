@@ -328,10 +328,11 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // product, whose worker this machine runs: the product's next release job takes it from wherever the
     // board and the repository say it stands (ReleaseJob.Mend), a merged fix's twice at most by a workflow
     // since the merge. One whose fix waits for a pin is none until the default branch holds that pin
-    // (RedLanding), and one blocked on anything else is none until it lifts. Shipped: the product published
-    // a release after the fix merged, whatever the walk of that release has or has not moved yet. Shipped is
-    // read for every product a Release worker names, enabled on this machine or not, as the andon
-    // is lit (ReleaseAndon.Read).
+    // (RedLanding), and one blocked on anything else is none until it lifts. A Merged one with no fix on the
+    // default branch is one only when a PR of it merged into another branch, which the job says
+    // (RedLanding.Astray). Shipped: the product published a release after the fix merged, whatever the walk
+    // of that release has or has not moved yet. Shipped is read for every product a Release worker names,
+    // enabled on this machine or not, as the andon is lit (ReleaseAndon.Read).
     // Lit, when given, takes when each open red's newest red was reported (ReleaseJob.LitAt): the andon's
     // two hours run from it. Awaited takes the open PR of its own each red has (AwaitedOf, among prs).
     internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct, DateTimeOffset? at = null, Dictionary<int, DateTimeOffset>? lit = null,
@@ -355,6 +356,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                     if (!takes) continue;
                     var landing = await Landing(i, null, release);
                     if (landing.Fix is { } carried) result.Add(new ReleaseCandidate(i.Number, wf, carried.Sha));
+                    else if (landing.Astray is not null) result.Add(new ReleaseCandidate(i.Number, wf, null));
                     continue;
                 }
                 var product = release.Product!;

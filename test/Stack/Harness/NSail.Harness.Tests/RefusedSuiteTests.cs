@@ -89,6 +89,7 @@ public sealed class RefusedSuiteTests : IAsyncLifetime
                 ["Releases"] = _ => Task.FromResult<IReadOnlyList<Release>>([]),
                 ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
                 ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
+                ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>([]),
                 ["MainFailure"] = _ => Task.FromResult<CiFailure?>(null),
                 ["Statuses"] = _ => Task.FromResult<IReadOnlyList<StatusMark>>([new(head, Markers.CutContext("shop"), true, DateTimeOffset.UtcNow)]),
             };

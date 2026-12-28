@@ -70,6 +70,7 @@ public sealed partial class RedCulpritTests
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
             ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
+            ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>([]),
             ["RunsSince"] = _ => Task.FromResult(0),
             ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
             ["Login"] = _ => Task.FromResult("harness"),
