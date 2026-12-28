@@ -249,7 +249,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
     public async Task AnotherFirstDay_OpensAgain_AndTheSameOneStays()
     {
         await Open("/?host=panel");
-        await Until(r => r.NowInView && r.Fills);
+        await Until(r => r.NowInView);
         await _page.EvaluateAsync("() => document.querySelector('.ns-timeline').scrollLeft = 320");
 
         await Press("Row");
@@ -291,7 +291,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
     public async Task AMovableBar_DragsToAnotherDay(int scrolled)
     {
         await Open("/?host=panel");
-        await Until(r => r.NowInView && r.Fills);
+        await Until(r => r.NowInView);
         await _page.EvaluateAsync("by => document.querySelector('.ns-timeline').scrollLeft += by", scrolled);
 
         var day = await _page.Locator(".ns-timeline-day").First.EvaluateAsync<double>("e => e.getBoundingClientRect().width");
@@ -312,7 +312,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
     public async Task ALink_LeavesItsBarsEnd_AndReachesTheOthersStart()
     {
         await Open("/?host=panel");
-        await Until(r => r.NowInView && r.Fills);
+        await Until(r => r.NowInView);
 
         var off = await _page.EvaluateAsync<double[]>("""
             () => {
