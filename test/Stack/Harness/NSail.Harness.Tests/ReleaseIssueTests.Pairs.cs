@@ -1,0 +1,346 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using Microsoft.Extensions.Logging.Abstractions;
+using NSail.Harness.Planning;
+using NSail.Harness.Workers;
+
+namespace NSail.Harness.Tests;
+
+// A version's milestone and its release issue, kept in step: the issue filed once for a milestone that
+// has none, the milestone closed with its issue, and the pair a person must fix said and left alone.
+public partial class ReleaseIssueTests
+{
+    // The fleet's named locks, shared by every harness that takes one.
+    sealed class PairLocks : IStoryLock
+    {
+        readonly Dictionary<string, LockHolder> _named = [];
+
+        public Task<bool> TryAcquire(int story, LockHolder holder, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<LockHolder?> Holder(int story, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default)
+        {
+            return Task.FromResult(_named.TryAdd(name, holder));
+        }
+
+        public Task<bool> Release(string name, LockHolder owner, CancellationToken ct = default)
+        {
+            return Task.FromResult(_named.Remove(name));
+        }
+
+        public Task<bool> Renew(string name, LockHolder owner, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<IReadOnlyDictionary<string, LockHolder>> Named(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyDictionary<string, LockHolder>>(_named.ToDictionary());
+        }
+    }
+
+    static LockHolder Box(string machine)
+    {
+        return new(machine, "milestones", "Milestones", DateTimeOffset.UtcNow, machine);
+    }
+
+    // The board as a pass reads it; `tags`: the releases published.
+    static async Task<BoardSnapshot> Read(MemoryBoard board, params string[] tags)
+    {
+        return new BoardSnapshot(await board.Stories(), [], Flight.Empty, [], null, null, new Dictionary<(int, string), TimeSpan>(), DateTimeOffset.UtcNow, Fixture.Repo)
+        {
+            Milestones = await board.Milestones(),
+            Published = [.. tags.Select(t => new Release(t, DateTimeOffset.UtcNow.AddDays(-1)))],
+        };
+    }
+
+    // The milestones a pass finds owed a release issue.
+    static async Task<IReadOnlyList<(Milestone Milestone, string Product, bool Published)>> Unfiled(MemoryBoard board, PlannerOptions? options = null, params string[] tags)
+    {
+        var snapshot = await Read(board, tags);
+        return WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, options ?? Asking).Unfiled();
+    }
+
+    static Task Keep(MemoryBoard board, IStoryLock locks, string machine, IReadOnlyList<(Milestone Milestone, string Product, bool Published)> unfiled, ISet<int>? settled = null, IReadOnlyList<Milestone>? closed = null)
+    {
+        return ReleasePairs.Keep(board, locks, Box(machine), unfiled, closed ?? [], "release", Asking.Products, new HarnessTexts(), settled ?? new HashSet<int>(), NullLogger.Instance, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AnOpenVersionMilestoneWithNoReleaseIssueGetsOneFiledInBacklog()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13, due: DateTimeOffset.UtcNow.AddDays(20));
+        board.Plan("Sprint 12");
+        board.Plan("books/v1.0");
+        board.Plan("shop/v2.0-rc1");
+        board.Plan("clinic/v0.9", open: false);
+        board.Add(41, "a story of the version", labels: ["area:shop"]).Milestone = plan.Number;
+
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board));
+
+        var (number, filed) = Assert.Single(board.Cards, c => c.Key != 41);
+        Assert.Equal("Release shop/v1.3", filed.Title);
+        Assert.Equal(["area:shop", "release"], filed.Labels.Order());
+        Assert.Equal(plan.Number, filed.Milestone);
+        Assert.Equal(Stages.Backlog, filed.Stage);
+        Assert.Null(filed.ClosedAt);
+        Assert.Contains("`shop/v1.3`", filed.Body);
+        Assert.Equal([plan.Number], board.WearingAsked);
+        // The harness opens no milestone and removes none.
+        Assert.Equal(5, board.Plans.Count);
+        Assert.Equal(4, board.Plans.Values.Count(m => m.Open));
+        // The pair is in step: the next pass finds nothing owed, and the plan reads the issue as that version's release.
+        Assert.Empty(await Unfiled(board));
+        Assert.Equal(number, Assert.Single(await board.Stories(), i => i.Has("release")).Number);
+    }
+
+    // Two passes of one harness, and a second harness that read the board before the first filed: one issue.
+    [Fact]
+    public async Task TwoMachinesPassesFileOneReleaseIssue()
+    {
+        var board = new MemoryBoard();
+        board.Plan(M13);
+        var locks = new PairLocks();
+        var stale = await Unfiled(board);
+
+        await Keep(board, locks, "box1", stale);
+        await Keep(board, locks, "box1", stale);
+        await Keep(board, locks, "box2", stale);
+
+        Assert.Equal("Release shop/v1.3", Assert.Single(board.Cards).Value.Title);
+        Assert.Empty(await locks.Named());
+    }
+
+    // While another harness holds the milestone's lock it is that one's to file.
+    [Fact]
+    public async Task AMilestoneAnotherMachineIsFilingForIsLeftToIt()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13);
+        var locks = new PairLocks();
+        await locks.TryAcquire($"milestone-{plan.Number}", Box("box1"));
+
+        await Keep(board, locks, "box2", await Unfiled(board));
+
+        Assert.Empty(board.Cards);
+        Assert.Empty(board.WearingAsked);
+    }
+
+    // A release issue closes with its version walked, or by a hand: its milestone is closed then, and no
+    // issue is filed for a milestone that had one.
+    [Fact]
+    public async Task WhenAReleaseIssueClosesItsMilestoneIsClosedAndNoOtherIssueIsFiled()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13);
+        var release = board.Add(7, "Release shop/v1.3", stage: Stages.Qa, labels: ["release", "area:shop"]);
+        release.Milestone = plan.Number;
+        board.Add(41, "walked", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow).Milestone = plan.Number;
+        var open = await Unfiled(board);
+        release.ClosedAt = DateTimeOffset.UtcNow;
+
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board));
+
+        Assert.Empty(open);
+        Assert.False(board.Plans[plan.Number].Open);
+        Assert.Equal([7, 41], board.Cards.Keys.Order());
+        Assert.Empty(await Unfiled(board));
+    }
+
+    // The pass whose keeper closes a walked release closes its milestone with it, and leaves the milestone
+    // open where the issue's close did not land.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ThePassThatClosesAWalkedReleaseClosesItsMilestoneWithIt(bool landed)
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13);
+        var release = board.Add(7, "Release shop/v1.3", stage: Stages.Qa, labels: ["release", "area:shop"]);
+        release.Milestone = plan.Number;
+        board.Add(8, "an epic done", stage: Stages.Qa).Milestone = board.Plan("Sprint 12").Number;
+        var snapshot = await Read(board) with { PublishedReleases = new HashSet<int> { 7 }, StampedReleases = new HashSet<int> { 7 } };
+
+        var chores = WorkerPlanner.Make(snapshot, ClosingEpics, Asking).Chores;
+        var closed = WorkerPlanner.Released(snapshot, snapshot.Issues, ClosingEpics, Asking).MilestonesOf(chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story).Append(8));
+        if (landed) release.ClosedAt = DateTimeOffset.UtcNow;
+        await Keep(board, new PairLocks(), "box1", [], closed: closed);
+
+        Assert.Equal([plan.Number], closed.Select(m => m.Number));
+        Assert.Equal(!landed, board.Plans[plan.Number].Open);
+        Assert.Equal([7, 8], board.Cards.Keys.Order());
+    }
+
+    // The stamp of a cut already made may be left open: its version is published, so it is owed no issue,
+    // and it is asked about once.
+    [Fact]
+    public async Task AnOpenMilestoneOfAPublishedVersionGetsNoReleaseIssue()
+    {
+        var board = new MemoryBoard();
+        var stamp = board.Plan("shop/v0.15.2");
+        var newest = board.Plan("shop/v1.5.0");
+        board.Add(41, "shipped long ago", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow).Milestone = stamp.Number;
+        var settled = new HashSet<int>();
+        var locks = new PairLocks();
+
+        var unfiled = await Unfiled(board, null, "shop/v1.5.0", "shop/v1.4.0", "clinic/v0.1.0");
+        await Keep(board, locks, "box1", unfiled, settled);
+        await Keep(board, locks, "box1", unfiled, settled);
+
+        Assert.Equal([(stamp.Number, true), (newest.Number, true)], unfiled.Select(u => (u.Milestone.Number, u.Published)));
+        Assert.Equal([41], board.Cards.Keys);
+        Assert.True(board.Plans[stamp.Number].Open);
+        Assert.Equal([stamp.Number, newest.Number], board.WearingAsked);
+    }
+
+    // A pair no release job can cut is a person's to fix: said in the plan, cut by nobody, and neither the
+    // issue nor the milestone is touched.
+    [Theory]
+    [InlineData("twins", "release #7 (Shop 1.3): #8 is a release of the milestone `shop/v1.3` too, and a milestone has one release issue — no release job takes it until a person fixes it")]
+    [InlineData("twins", "release #8 (Shop 1.3 again): #7 is a release of the milestone `shop/v1.3` too, and a milestone has one release issue — no release job takes it until a person fixes it")]
+    [InlineData("other", "release #7 (Shop 1.3): its milestone `clinic/v2.0` is Clinic's, and the issue wears Shop's label — no release job takes it until a person fixes it")]
+    [InlineData("unread", "release #7 (Shop 1.3): its milestone `Sprint 12` reads as no version of Shop (`shop/v1.3`, `shop/v1.3.0`) — no release job takes it until a person fixes it")]
+    public async Task AReleaseIssueAndAMilestoneThatAreNoPairAreSaidAndPlannedByNoPass(string pair, string note)
+    {
+        var title = pair switch { "other" => "clinic/v2.0", "unread" => "Sprint 12", _ => M13 };
+        var fixture = new Fixture().Story(41, "Merged").Wears(41, title).Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, title);
+        if (pair == "twins") fixture.Story(8, "Ready", Release, title: "Shop 1.3 again").Wears(8, title);
+        var board = new MemoryBoard();
+        board.Plan(title);
+        board.Add(7, "Shop 1.3", labels: ["release", "area:shop"]).Milestone = 1;
+        if (pair == "twins") board.Add(8, "Shop 1.3 again", labels: ["release", "area:shop"]).Milestone = 1;
+
+        var plan = Plan(fixture);
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board));
+
+        Assert.DoesNotContain(plan.Items, i => i.Kind == WorkKind.Release);
+        Assert.Contains(note, plan.Notes);
+        Assert.Equal(pair == "twins" ? [7, 8] : [7], board.Cards.Keys.Order());
+        Assert.True(board.Plans[1].Open);
+        Assert.Empty(board.WearingAsked);
+    }
+
+    // With no release label no milestone is read into anything: none is asked for, none is owed an issue,
+    // and a story is built whatever it wears.
+    [Fact]
+    public async Task WithNoReleaseLabelNoMilestoneIsReadAndNoIssueIsFiled()
+    {
+        var board = new MemoryBoard();
+        board.Plan(M13);
+        board.Plan(M20);
+        board.Add(81, "a story", labels: ["area:shop"]).Milestone = 2;
+        var off = Scheduleless(label: false, check: true);
+
+        var read = await new SnapshotReader(board, null!, null!, off).ReadMilestones();
+        var asked = board.MilestonesAsked;
+        var unfiled = await Unfiled(board, HarnessLoop.PlannerOptionsOf(off));
+        var plan = SampleWorkers.Plan(new Fixture().Planned(M13).Story(81, "Ready").Wears(81, M20).Build());
+
+        Assert.Empty(read);
+        Assert.Equal(0, asked);
+        Assert.Empty(unfiled);
+        Assert.Null(HarnessLoop.PlannerOptionsOf(off).ReleaseLabel);
+        Assert.Empty(HarnessLoop.PlannerOptionsOf(off).ReleasePrefixes);
+        Assert.True(Built(plan, 81));
+        Assert.DoesNotContain(board.Cards, c => c.Key != 81);
+    }
+
+    [Fact]
+    public async Task WithAReleaseLabelTheOpenMilestonesAreReadOnceAPass()
+    {
+        var board = new MemoryBoard();
+        board.Plan(M13);
+        board.Plan("done", open: false);
+        var on = Scheduleless(label: true, check: true);
+
+        var read = await new SnapshotReader(board, null!, null!, on).ReadMilestones();
+
+        Assert.Equal([M13], read.Select(m => m.Title));
+        Assert.Equal(1, board.MilestonesAsked);
+        Assert.Equal("shop/", HarnessLoop.PlannerOptionsOf(on).ReleasePrefixes["Shop"]);
+    }
+
+    // The walk of a published tag says it stamped the release on the issue: that word, and not a closed
+    // milestone, is what says the tag was walked, and it is read once.
+    [Fact]
+    public async Task ThePublishedReleasesTheWalkOfTheirTagStampedAreRead()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13).Number;
+        StoryComment Stamped(string by)
+        {
+            return new(DateTimeOffset.UtcNow, $"The walk is done.\n{Markers.ReleaseStamped}", by);
+        }
+        board.Add(7, "Shop 1.3", stage: Stages.Qa, labels: ["release", "area:shop"]).Comments.Add(Stamped("harness"));
+        board.Cards[7].Milestone = plan;
+        board.Add(8, "Shop 1.4", stage: Stages.Qa, labels: ["release", "area:shop"]).Comments.Add(Stamped("someone"));
+        board.Cards[8].Milestone = board.Plan(M14).Number;
+        board.Add(9, "a preview", stage: Stages.Qa, labels: ["release", "area:shop"]).Comments.Add(Stamped("harness"));
+        var options = Scheduleless(label: true, check: true);
+        var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>> { ["get_Name"] = _ => "acme/app", ["Login"] = _ => Task.FromResult("harness") }), options.Repositories[0])]);
+        var reader = new SnapshotReader(board, repos, null!, options);
+        var issues = await board.Stories();
+
+        var stamped = await reader.ReadStamped(issues, new HashSet<int> { 7, 8, 9 });
+        board.Cards[7].Comments.Clear();
+        var again = await reader.ReadStamped(issues, new HashSet<int> { 7, 8, 9 });
+        var unpublished = await reader.ReadStamped(issues, new HashSet<int>());
+
+        Assert.Equal([7], stamped);
+        Assert.Equal([7], again);
+        Assert.Empty(unpublished);
+    }
+
+    // A product idle past the newest page of releases is asked for by its prefix where an open milestone
+    // reads as a version of it, so the stamp of its last cut is not read as a version still to come.
+    [Fact]
+    public async Task TheNewestVersionOfAProductTheNewestReleasesDoNotNameIsAskedForWhereAMilestoneNamesIt()
+    {
+        var asked = new List<string>();
+        var options = Scheduleless(label: true, check: true);
+        var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["get_Name"] = _ => "acme/app",
+            ["LatestRelease"] = a =>
+            {
+                asked.Add((string)a[0]!);
+                return Task.FromResult<Release?>(new Release("shop/v1.5.0", DateTimeOffset.UtcNow.AddDays(-40)));
+            },
+        }), options.Repositories[0])]);
+        var reader = new SnapshotReader(new MemoryBoard(), repos, null!, options);
+        IReadOnlyList<Milestone> milestones = [new Milestone(1, "shop/v0.15.2"), new Milestone(2, "Sprint 12")];
+
+        var newest = await reader.ReadNewest([new Release("clinic/v2.0.0", DateTimeOffset.UtcNow)], milestones);
+        var named = await reader.ReadNewest([new Release("shop/v1.6.0", DateTimeOffset.UtcNow)], milestones);
+        var none = await reader.ReadNewest([], [new Milestone(2, "Sprint 12")]);
+
+        Assert.Equal("1.5.0", Assert.Single(newest).Value);
+        Assert.Empty(named);
+        Assert.Empty(none);
+        Assert.Equal(["shop/v"], asked);
+    }
+}

@@ -9,7 +9,7 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness.Jobs;
 
 // The cut a release issue asks for (ReleaseIssues), which is the product's cut but for what the issue
-// decides: its version is the one its field names (a preview's, the next one), it is cut with nothing
+// decides: its version is the one its milestone names (a preview's, the next one), it is cut with nothing
 // new under the product's paths when it names a version, and a red sends no last green. The issue
 // stands In-Progress from the cut's start and is its log: what is cut and where, the red it found, the
 // hold that red waits under, the tag and what it carries — and it closes on publishing, never to be cut
@@ -47,7 +47,7 @@ public sealed partial class ReleaseJob
             // Its cut said it published and the move that follows did not land.
             if (brief.Issue.Stage == Stages.InProgress)
             {
-                await Shelve(n, brief.Issue.SubIssues > 0, ct);
+                await Shelve(n, brief.Issue.Milestone is not null || brief.Issue.SubIssues > 0, ct);
                 return new JobOutcome($"release #{n} published already: it waits in {Stages.Qa} for its stories' walk", Idle: true);
             }
             return await Refused(brief, "it published already, and a release is cut once: what follows it is a new issue's", comments, login);
@@ -110,11 +110,12 @@ public sealed partial class ReleaseJob
     // Why the release cannot be cut as the issue asks for it; null for one that can.
     async Task<string?> Unfit(ReleaseBrief brief, string dir, CancellationToken ct)
     {
-        if (brief.Issue.VersionMistyped) return "the board's version field (`Board:VersionField`) is no text field, and its version cannot be read";
-        if (brief.Issue.Version is not { } written) return null;
-        if (brief.Version is not { } version) return $"its version {Quoted(written)} does not read as one (`1.3`, `1.3.0`)";
+        if (brief.Issue.Milestone is not { } worn) return null;
+        var pairs = brief.Tree;
+        if (pairs.Mispaired(brief.Issue) is { } mispaired) return mispaired;
+        if (brief.Version is not { } version) return $"its milestone {Quoted(worn.Title)} reads as no version of {brief.Product} ({ReleaseIssues.Grammar(brief.Prefix)})";
         var products = ReleaseIssues.Products(ctx.Options);
-        if (brief.Stories.FirstOrDefault(i => i.Number < brief.Issue.Number && i.Has(brief.Label) && ReleaseVersion.Read(i.Version) == version
+        if (brief.Stories.FirstOrDefault(i => i.Number < brief.Issue.Number && i.Has(brief.Label) && pairs.VersionOf(i) == version
             && ReleaseIssues.ProductOf(i.Labels, products) == brief.Product) is { } older)
         {
             return $"#{older.Number} asks for {brief.Product} {version} too, and is the older";
@@ -126,9 +127,9 @@ public sealed partial class ReleaseJob
         {
             return $"`{brief.Tag}` is under {brief.Product}'s newest version, `{newest}`";
         }
-        if (brief.Hung.Count == 0 && brief.Issue.SubIssues <= brief.Children.Count && brief.Blockers.Count == 0)
+        if (brief.Members.Count == 0 && brief.Blockers.Count == 0)
         {
-            return $"it names a version ({version}) and no story hangs from it nor blocks it: a release of whatever the default branch holds is a preview, an issue with no version";
+            return $"it names a version ({version}) and no issue wears its milestone nor blocks it: a release of whatever the default branch holds is a preview, an issue with no milestone";
         }
         if (!ReleaseVersion.OpensLine(version) && await Ahead(brief, version, dir, ct) is { Count: > 0 } ahead)
         {
@@ -137,7 +138,7 @@ public sealed partial class ReleaseJob
         return null;
     }
 
-    // The stories the default branch carries since the product's last release that hang from a release of
+    // The stories the default branch carries since the product's last release that are of a release of
     // a later version of the same product: a fix cut from the default branch would ship them.
     async Task<IReadOnlyList<int>> Ahead(ReleaseBrief brief, string version, string dir, CancellationToken ct)
     {
@@ -151,7 +152,7 @@ public sealed partial class ReleaseJob
             var at = brief.Stories.FirstOrDefault(s => s.Number == story) ?? (await Above(story, ct) is { } above ? brief.Stories.FirstOrDefault(s => s.Number == above) : null);
             var release = at is null ? null : at.Has(brief.Label) ? at : tree.ReleaseOf(at);
             if (release is not null && release.Number != brief.Issue.Number && ReleaseIssues.ProductOf(release.Labels, products) == brief.Product
-                && ReleaseVersion.Read(release.Version) is { } later && ReleaseVersion.Compare(later, version) > 0)
+                && tree.VersionOf(release) is { } later && ReleaseVersion.Compare(later, version) > 0)
             {
                 ahead.Add(story);
             }
@@ -326,8 +327,8 @@ public sealed partial class ReleaseJob
 
     // The release's cut published (`tag`), or its workflow pressed (`workflow`): the issue says what was
     // cut and what it carries, and waits open where stories are walked — the keeper that closes an epic
-    // closes it with its last story. What was hung from it since and is not in the cut leaves it only
-    // then: a published version stands said on its issue whatever the board refuses afterwards.
+    // closes it once its version is walked. What took its milestone since and is not in the cut leaves it
+    // only then: a published version stands said on its issue whatever the board refuses afterwards.
     async Task Published(string? tag, string? workflow, string sha, string dir, CancellationToken ct)
     {
         if (_asked is not { } release) return;
@@ -342,7 +343,7 @@ public sealed partial class ReleaseJob
             : HarnessTexts.Fill(ctx.Texts.ReleaseDispatched, ("workflow", workflow), ("sha", short8), ("version", VersionSaid(release)), block);
         await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}");
         await Shelve(n, true, ct);
-        var hangs = release.Issue.SubIssues > 0;
+        var hangs = release.Issue.Milestone is not null || release.Issue.SubIssues > 0;
         var left = new List<int>();
         try
         {
@@ -356,8 +357,8 @@ public sealed partial class ReleaseJob
         if (!hangs) await CloseAsked(n, ct);
     }
 
-    // A published release waits where its stories are walked; with nothing hung from it there is nothing
-    // to walk, and it closes.
+    // A published release waits where its stories are walked; a preview with nothing hung from it has
+    // nothing to walk, and closes.
     async Task Shelve(int n, bool hangs, CancellationToken ct)
     {
         if (!hangs) await CloseAsked(n, ct);
@@ -370,14 +371,15 @@ public sealed partial class ReleaseJob
         await ctx.Board.Close(n, ct);
     }
 
-    // The open stories that hang from the release and whose work the cut does not hold (one hung after
-    // the cut began): each is taken off it, so a closed release keeps no open story it did not ship. One
-    // with stories of its own, open or closed, leaves when any open one under it is not in the cut.
-    // `left` takes each as it leaves. Whether anything still hangs from the release.
+    // The open stories that wear the release's milestone and whose work the cut does not hold (one that
+    // took it after the cut began): each loses the milestone, so a version keeps no open story it did not
+    // ship. One with stories of its own, open or closed, leaves when any open one under it is not in the
+    // cut. `left` takes each as it leaves. Whether the release waits to be walked: one that wears a
+    // milestone always does, a preview while anything hangs from it.
     async Task<bool> Unshipped(int n, string sha, string dir, List<int> left, CancellationToken ct)
     {
         if (await ReleaseBrief.Read(ctx, n, ct) is not { } now) return false;
-        foreach (var child in now.Hung)
+        foreach (var child in now.Members)
         {
             var under = now.Under(child.Number);
             if (!child.Open && under.Count == 0) continue;
@@ -388,9 +390,9 @@ public sealed partial class ReleaseJob
                 shipped &= await ctx.LandingOf(leaf, ct) is { } landing && await Holds(dir, sha, landing.Sha);
             }
             if (shipped) continue;
-            await ctx.Board.RemoveChild(n, child.Number, ct);
+            await ctx.Board.SetMilestone(child.Number, null, ct);
             left.Add(child.Number);
         }
-        return now.Issue.SubIssues > left.Count;
+        return now.Issue.Milestone is not null || now.Issue.SubIssues > 0;
     }
 }

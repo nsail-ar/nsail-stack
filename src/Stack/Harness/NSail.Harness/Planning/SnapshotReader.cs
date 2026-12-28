@@ -31,6 +31,10 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var lit = new Dictionary<int, DateTimeOffset>();
         var awaited = new Dictionary<int, string>();
         var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited);
+        var published = await ReadPublished(issues, ct);
+        var stamped = await ReadStamped(issues, published, ct);
+        var milestones = await ReadMilestones(ct);
+        var above = await ReadAbove(issues, ct);
         return new BoardSnapshot(issues, prs, flight, candidates, null, releases.FirstOrDefault()?.PublishedAt,
             await ReadLockAges(issues, flight, now, ct), now, home.Name)
         {
@@ -40,10 +44,14 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Unlinked = unlinked,
             MergedStories = await ReadMerged(issues, prs, flight, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
-            Above = await ReadAbove(issues, ct),
-            PublishedReleases = await ReadPublished(issues, ct),
+            Above = above,
+            WornAbove = ReadWorn(issues, above),
+            PublishedReleases = published,
+            StampedReleases = stamped,
+            Milestones = milestones,
+            NewestVersions = await ReadNewest(releases, milestones, ct),
             HandHeld = await ReadHandHeld(issues, ct),
-            Unshipped = await ReadUnshipped(releases, ct),
+            Unshipped = await Unstamped(await ReadUnshipped(releases, ct), issues, stamped, ct),
             Published = releases,
             ShippedFixes = shipped,
             RedsLit = lit,
@@ -74,7 +82,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                 {
                     try
                     {
-                        known = ((await board.Parent(at, ct))?.Number ?? 0, DateTimeOffset.UtcNow);
+                        var parent = await board.Parent(at, ct);
+                        known = (parent?.Number ?? 0, DateTimeOffset.UtcNow);
+                        if (parent is not null) _worn[parent.Number] = parent.Milestone;
                     }
                     catch (ProviderException)
                     {
@@ -87,6 +97,23 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             }
         }
         return above;
+    }
+
+    // The milestone of each issue the board answered as a parent, as it last said it.
+    readonly ConcurrentDictionary<int, Milestone?> _worn = new();
+
+    // The milestone each of those closed issues wears, where it wears one: a story with no milestone of its
+    // own is placed by its nearest ancestor's (ReleaseIssues.ReleaseOf), closed or not. The parent of an open
+    // story comes with the story's own read, the ones above it with the answer that named them.
+    internal IReadOnlyDictionary<int, Milestone> ReadWorn(IReadOnlyList<Issue> issues, IReadOnlyDictionary<int, int> above)
+    {
+        var worn = new Dictionary<int, Milestone>();
+        foreach (var closed in above.Keys)
+        {
+            var milestone = issues.FirstOrDefault(i => i.Parent == closed) is { } child ? child.ParentMilestone : _worn.GetValueOrDefault(closed);
+            if (milestone is not null) worn[closed] = milestone;
+        }
+        return worn;
     }
 
     // A release that published stays published: it is not asked again.
@@ -105,6 +132,75 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             published.Add(i.Number);
         }
         return published;
+    }
+
+    // A release the walk of its tag stamped stays stamped: it is not asked again.
+    readonly HashSet<int> _stamped = [];
+
+    // The published release issues that wear a milestone and say the walk of their tag stamped it
+    // (Markers.ReleaseStamped): the milestone stays open until the issue closes, so the word is what says
+    // the tag was walked.
+    internal async Task<IReadOnlySet<int>> ReadStamped(IReadOnlyList<Issue> issues, IReadOnlySet<int> published, CancellationToken ct = default)
+    {
+        var stamped = new HashSet<int>();
+        foreach (var i in issues.Where(i => published.Contains(i.Number) && i.Milestone is not null))
+        {
+            if (!_stamped.Contains(i.Number))
+            {
+                var login = await repos.Default.Login(ct);
+                if (!(await board.Comments(i.Number, ct)).Any(c => _markers.Says(c, Markers.ReleaseStamped, login))) continue;
+            }
+            _stamped.Add(i.Number);
+            stamped.Add(i.Number);
+        }
+        return stamped;
+    }
+
+    // The board's open milestones, read only where an issue may be a release.
+    internal async Task<IReadOnlyList<Milestone>> ReadMilestones(CancellationToken ct = default)
+    {
+        return string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) ? [] : await board.Milestones(ct);
+    }
+
+    // The newest published version of each product an open milestone reads as a version of and the newest
+    // page of releases names nowhere: a product idle past that page is asked for by its prefix, so the
+    // milestone of a cut it already made is never read as one still to make.
+    internal async Task<IReadOnlyDictionary<string, string>> ReadNewest(IReadOnlyList<Release> releases, IReadOnlyList<Milestone> milestones, CancellationToken ct = default)
+    {
+        var newest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (milestones.Count == 0) return newest;
+        foreach (var (product, prefix) in Prefixes())
+        {
+            var start = $"{prefix}v";
+            if (releases.Any(r => r.Tag.StartsWith(start, StringComparison.Ordinal)) || !milestones.Any(m => Jobs.ReleaseVersion.Titled(prefix, m.Title) is not null)) continue;
+            if (await repos.Default.LatestRelease(start, ct) is { } last && Jobs.ReleaseVersion.Read(last.Tag[start.Length..]) is { } version) newest[product] = version;
+        }
+        return newest;
+    }
+
+    IReadOnlyDictionary<string, string> Prefixes()
+    {
+        return ReleaseIssues.PrefixesOf(options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    // A tag is walked, too, once its release issue says the walk stamped it, and once the milestone of
+    // its version is closed under its short title (`X.Y` for `X.Y.0`): neither is asked for again.
+    async Task<Dictionary<string, string>> Unstamped(Dictionary<string, string> unshipped, IReadOnlyList<Issue> issues, IReadOnlySet<int> stamped, CancellationToken ct)
+    {
+        if (unshipped.Count == 0 || options.Board.ReleaseLabel is not { Length: > 0 } label) return unshipped;
+        var prefixes = Prefixes();
+        var products = ReleaseIssues.Products(options);
+        foreach (var (product, tag) in unshipped.ToList())
+        {
+            if (prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)) is not { Key: { } name, Value: { } prefix }) continue;
+            if (Jobs.ReleaseVersion.Titled(prefix, tag) is not { } version) continue;
+            var said = issues.Any(i => stamped.Contains(i.Number) && i.Has(label) && string.Equals(ReleaseIssues.ProductOf(i.Labels, products), name, StringComparison.OrdinalIgnoreCase)
+                && Jobs.ReleaseVersion.Titled(prefix, i.Milestone?.Title) == version);
+            if (!said && !(Jobs.ReleaseVersion.ShortTitle(prefix, version) is { } title && await board.VersionClosed(title, ct))) continue;
+            Shipped[tag] = true;
+            unshipped.Remove(product);
+        }
+        return unshipped;
     }
 
     // How many closed issues in a row a tree is followed through.

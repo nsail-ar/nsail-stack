@@ -1966,25 +1966,29 @@ public class AnalyzeJobRunTests : IDisposable
         }
     }
 
-    // A release issue with a story merged, an epic of one story not built, and a blocker in review.
+    // A release issue whose milestone a merged story and an epic of one story not built wear, with a
+    // blocker in review and a story that hangs from it and wears no milestone.
     static void AsRelease(MemoryBoard board)
     {
         var release = board.Cards[1];
-        release.Version = "1.3";
-        release.Children.AddRange([3, 4]);
+        var milestone = board.Plan("shop/v1.3", due: new DateTimeOffset(2027, 1, 15, 0, 0, 0, TimeSpan.Zero)).Number;
+        release.Milestone = milestone;
+        release.Children.Add(8);
         release.Blockers.Add(6);
         release.OpenBlockers.Add(6);
-        board.Add(3, "the price keeps its row", stage: Stages.Merged);
-        board.Add(4, "an epic of the release", stage: Stages.Backlog).Children.Add(5);
+        board.Add(3, "the price keeps its row", stage: Stages.Merged).Milestone = milestone;
+        board.Add(4, "an epic of the release", stage: Stages.Backlog).Milestone = milestone;
+        board.Cards[4].Children.Add(5);
         board.Add(5, "a story `under` the epic", stage: Stages.Ready);
         board.Add(6, "a story of another epic", stage: Stages.Review);
         board.Add(7, "done long ago", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
         board.Add(8, "a story of nobody", stage: Stages.Backlog);
         board.Add(9, "another of nobody", stage: Stages.Backlog);
+        board.Add(10, "a story of a sprint", stage: Stages.Backlog).Milestone = board.Plan("Sprint 12").Number;
     }
 
     [Fact]
-    public async Task AReleaseIsAnalyzedWhateverHangsFromItAndItsSeatReadsWhatItWouldCut()
+    public async Task AReleaseIsAnalyzedWhateverHangsFromItAndItsSeatReadsItsMilestonesIssues()
     {
         _releaseLabel = "release";
         var laid = "";
@@ -1993,8 +1997,9 @@ public class AnalyzeJobRunTests : IDisposable
         var (board, outcome) = await Run(seat, "Shop, the next one", AsRelease, "release", "area:shop");
 
         Assert.Equal("Ready", outcome.Event);
-        Assert.Contains("Product: Shop\nVersion: `shop/v1.3.0` — its tag is free.\nLast published: none\n", laid);
-        Assert.Contains("What hangs from it:\n- app#3 (Merged, merged)\n- app#4 (Backlog, not merged)\n  - app#5 (Ready, not merged)\n\nBlockers:\n- app#6 (Review, not merged)\n", laid);
+        Assert.Contains("Product: Shop\nVersion: `shop/v1.3.0` — its tag is free.\nMilestone: `shop/v1.3`, worn by 3 issue(s), this one among them, due 2027-01-15.\nLast published: none\n", laid);
+        Assert.Contains("The milestone's issues, the release's scope:\n- app#3 (Merged, merged)\n- app#4 (Backlog, not merged)\n  - app#5 (Ready, not merged)\n\n"
+            + "What hangs from it (the reds of its cut; its scope is its milestone's issues):\n- app#8 (Backlog, not merged) — it does not wear the release's milestone: no scope\n\nBlockers:\n- app#6 (Review, not merged)\n", laid);
         Assert.Contains(Untrusted.Line, laid);
         Assert.Contains("app#5 — a story `under` the epic", laid);
         // A story's outputs mean nothing on a release: its body stands, no screen holds it, and the log says so.
@@ -2005,20 +2010,53 @@ public class AnalyzeJobRunTests : IDisposable
     }
 
     [Fact]
-    public async Task AReleasesAnalysisLinksItsBlockersAndHangsItsScopeAndSaysWhatItDidNotTake()
+    public async Task AReleasesAnalysisLinksItsBlockersAndGivesItsMilestoneToItsScopeAndSaysWhatItDidNotTake()
     {
         _releaseLabel = "release";
-        var seat = new Analyst(null) { Reading = Leaves(("blockers.txt", "#8\napp#7\nnope\n#99\n#6\n#5\n#9\n"), ("scope.txt", "#8\n#5\n#1\napp#3\n")) };
+        var seat = new Analyst(null) { Reading = Leaves(("blockers.txt", "#8\napp#7\nnope\n#99\n#6\n#5\n#9\n"), ("scope.txt", "#8\n#5\n#1\napp#3\n#10\n#7\n")) };
 
         var (board, outcome) = await Run(seat, "Shop, the next one", AsRelease, "release", "area:shop");
 
         Assert.Equal("Ready", outcome.Event);
         Assert.Equal([6, 9], board.Cards[1].Blockers);
-        Assert.Equal([3, 4, 8], board.Cards[1].Children);
+        var milestone = board.Cards[1].Milestone;
+        Assert.Equal([1, 3, 4, 5, 8], board.Cards.Where(c => c.Value.Milestone == milestone).Select(c => c.Key).Order());
+        Assert.Equal("Sprint 12", board.Plans[board.Cards[10].Milestone!.Value].Title);
+        // A story given the milestone keeps what it hangs from.
+        Assert.Equal([8], board.Cards[1].Children);
+        Assert.Equal([5], board.Cards[4].Children);
         var said = Assert.Single(board.Cards[1].Comments).Body;
         Assert.Contains("Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: `nope`, `#7`, `#99`.", said);
-        Assert.Contains("Not linked as blockers of this release (`blockers.txt`), they hang from it and hold it as its scope already: `#8`, `#5`.", said);
-        Assert.Contains("Not hung from this release (`scope.txt`), each line is one open story that hangs from no other: `#5`, `#1`.", said);
+        Assert.Contains("Not linked as blockers of this release (`blockers.txt`), they are in its milestone and hold it as its scope already: `#8`, `#5`.", said);
+        Assert.Contains("Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: `#1`, `#10`, `#7`.", said);
+    }
+
+    // A release that wears no milestone is a preview: its seat reads so, and it has no milestone to give.
+    [Fact]
+    public async Task APreviewsAnalysisSaysItIsOneAndGivesNoStoryAMilestone()
+    {
+        _releaseLabel = "release";
+        var laid = "";
+        var seat = new Analyst(null)
+        {
+            Reading = dir =>
+            {
+                laid = File.ReadAllText(Path.Combine(dir, "release.md"));
+                Leaves(("scope.txt", "#8\n"))(dir);
+            },
+        };
+
+        var (board, outcome) = await Run(seat, "Shop, the next one", b =>
+        {
+            AsRelease(b);
+            b.Cards[1].Milestone = null;
+        }, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains("Product: Shop\nVersion: none — it wears no milestone: a preview, which cuts the default branch as it is, numbered as the next cut is.\nLast published: none\n", laid);
+        Assert.Contains("The milestone's issues: none — a preview has no scope but its blockers.\n", laid);
+        Assert.Null(board.Cards[8].Milestone);
+        Assert.Contains("Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: `#8`.", Assert.Single(board.Cards[1].Comments).Body);
     }
 
     [Theory]

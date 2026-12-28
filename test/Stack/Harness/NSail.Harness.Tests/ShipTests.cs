@@ -11,7 +11,7 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness.Tests;
 
 // Which stories a release walk reads: the ones its commits name, and the ones no other product's
-// release is owed.
+// release is owed — and the milestone each one wears once it shipped.
 public sealed class ShipTests : IDisposable
 {
     const string ShopRed = "Regression red on main (Shop)";
@@ -54,8 +54,10 @@ public sealed class ShipTests : IDisposable
     // merge is in no later tag; the second merged on today's branch, cut from main after that, and
     // shop/v1.1.0 is cut from it. `cutBeforeFix` tags today's branch before the second fix merged.
     // `clinicHere` off leaves Clinic's Release worker configured and not enabled on this machine;
-    // `secondOnly` links the story to the second fix alone, which the cut holds.
-    async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false, bool unlinked = false, int walks = 1, bool clinicHere = true, bool secondOnly = false, string[]? labels = null)
+    // `secondOnly` links the story to the second fix alone, which the cut holds. `releases`: an issue may be
+    // a release; `arrange` lays the board before the walk.
+    async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false, bool unlinked = false, int walks = 1, bool clinicHere = true, bool secondOnly = false, string[]? labels = null,
+        bool releases = false, Action<MemoryBoard>? arrange = null)
     {
         Directory.CreateDirectory(_root);
         var remote = Path.Combine(_root, "remote.git");
@@ -86,6 +88,11 @@ public sealed class ShipTests : IDisposable
                 ["release-clinic"] = new WorkerOptions { Type = "Release", Product = "Clinic", Workflow = "release-clinic.yml", Enabled = clinicHere },
             },
         };
+        if (releases)
+        {
+            options.Board.ReleaseLabel = "release";
+            options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+        }
         var at = DateTimeOffset.UtcNow.AddHours(-3);
         var repo = new DevJobRunTests.FileRepository(remote) { Landed = new Merge(second, at.AddHours(2)) };
         repo.Merged.Add(new PrRef(11, "app#7: fix the first red", "story/app-7", at, "acme/app", first));
@@ -94,16 +101,102 @@ public sealed class ShipTests : IDisposable
         if (secondOnly) repo.Merged.RemoveAt(0);
         var board = new MemoryBoard();
         board.Add(7, title, stage: "Merged", labels: labels ?? []);
+        arrange?.Invoke(board);
         var workspace = new Workspace(Path.Combine(_root, "ws"), remote, null, 1, "Gru", "gru@example.com");
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
             new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         var log = Path.Combine(_root, "ship.log");
         for (var i = 0; i < walks; i++)
         {
-            await new ShipJob(new WorkItem(WorkKind.Ship, null, null, "release", "shop/v1.1.0 published", "release-shop.yml", Worker: "release-shop", ProductName: "Shop", Tag: "shop/v1.1.0"), ctx)
+            _walked = await new ShipJob(new WorkItem(WorkKind.Ship, null, null, "release", "shop/v1.1.0 published", "release-shop.yml", Worker: "release-shop", ProductName: "Shop", Tag: "shop/v1.1.0"), ctx)
                 .Run(1, log, CancellationToken.None);
         }
         return (board, await File.ReadAllTextAsync(log));
+    }
+
+    // What the last walk said of itself.
+    JobOutcome? _walked;
+
+    // An open release issue of Shop that wears the milestone titled so.
+    static MemoryBoard.Card ReleaseOf(MemoryBoard board, string milestone)
+    {
+        var release = board.Add(9, $"Release {milestone}", stage: Stages.Qa, labels: ["release", "area:shop"]);
+        release.Milestone = board.Titled(milestone).Number;
+        return release;
+    }
+
+    static string? Worn(MemoryBoard board, int story)
+    {
+        return board.Cards[story].Milestone is { } n ? board.Plans[n].Title : null;
+    }
+
+    // The stamp of an issue's release is its own milestone, by its number and whatever its title: it
+    // stays open until the issue closes, and the word on the issue says the tag was walked, once.
+    [Fact]
+    public async Task WhatAnIssuesReleaseShipsWearsItsMilestoneWhichStaysOpenAndTheIssueSaysTheWalkOnce()
+    {
+        var (board, _) = await Walk("a story", secondOnly: true, walks: 2, releases: true, arrange: b => ReleaseOf(b, "shop/v1.1"));
+
+        Assert.Equal("Released", board.Cards[7].Stage);
+        Assert.Equal("shop/v1.1", Worn(board, 7));
+        Assert.True(Assert.Single(board.Plans).Value.Open);
+        var said = Assert.Single(board.Cards[9].Comments).Body;
+        Assert.Contains("The walk of `shop/v1.1.0` is done: what shipped in it wears this release's milestone.", said);
+        Assert.Contains(Markers.ReleaseStamped, said);
+        Assert.Equal("shop/v1.1.0 walked: no Merged story it holds", _walked!.Summary);
+    }
+
+    // A story planned in another open version shipped early: it keeps that plan, and the walk names it.
+    // Any other milestone — a sprint's, a closed version's — gives way to the release's.
+    [Theory]
+    [InlineData("shop/v2.0", true, true)]
+    [InlineData("clinic/v0.3", true, true)]
+    [InlineData("shop/v0.9", false, false)]
+    [InlineData("Sprint 12", true, false)]
+    public async Task AStoryInAnotherOpenVersionsMilestoneKeepsItAndIsNamedAndAnyOtherTakesTheReleases(string worn, bool open, bool keeps)
+    {
+        var (board, log) = await Walk("a story", secondOnly: true, releases: true, arrange: b =>
+        {
+            ReleaseOf(b, "shop/v1.1.0");
+            b.Cards[7].Milestone = b.Plan(worn, open).Number;
+        });
+
+        Assert.Equal("Released", board.Cards[7].Stage);
+        Assert.Equal(keeps ? worn : "shop/v1.1.0", Worn(board, 7));
+        Assert.Equal(keeps, _walked!.Summary.EndsWith("; #7 shipped in it and keeps another open version's milestone", StringComparison.Ordinal));
+        Assert.Equal(keeps, log.Contains("app#7: shipped in shop/v1.1.0 and keeps another open version's milestone", StringComparison.Ordinal));
+        Assert.Equal(keeps, Assert.Single(board.Cards[9].Comments).Body.Contains("Shipped in it and left in another open version's milestone: #7.", StringComparison.Ordinal));
+        Assert.Equal(2, board.Plans.Count);
+    }
+
+    // A day's cut and a preview's ship under the milestone titled as their tag, closed once walked: a story
+    // that already wears a milestone keeps it, whatever it is.
+    [Theory]
+    [InlineData(null, "shop/v1.1.0")]
+    [InlineData("shop/v2.0", "shop/v2.0")]
+    [InlineData("Sprint 12", "Sprint 12")]
+    public async Task ACutNoIssueAskedForNeverWritesOverAMilestoneAStoryWears(string? worn, string stamped)
+    {
+        var (board, _) = await Walk("a story", secondOnly: true, releases: true, arrange: b =>
+        {
+            ReleaseOf(b, "shop/v1.2");
+            if (worn is not null) b.Cards[7].Milestone = b.Plan(worn).Number;
+        });
+
+        Assert.Equal("Released", board.Cards[7].Stage);
+        Assert.Equal(stamped, Worn(board, 7));
+        Assert.False(Assert.Single(board.Plans.Values, m => m.Title == "shop/v1.1.0").Open);
+        Assert.True(Assert.Single(board.Plans.Values, m => m.Title == "shop/v1.2").Open);
+        Assert.Empty(board.Cards[9].Comments);
+    }
+
+    [Fact]
+    public async Task WithNoReleaseLabelAStoryShipsUnderItsTagsMilestoneWhateverItWore()
+    {
+        var (board, _) = await Walk("a story", secondOnly: true, arrange: b => b.Cards[7].Milestone = b.Plan("Sprint 12").Number);
+
+        Assert.Equal("shop/v1.1.0", Worn(board, 7));
+        Assert.False(Assert.Single(board.Plans.Values, m => m.Title == "shop/v1.1.0").Open);
     }
 
     static async Task<string> Commit(string seed, string message)

@@ -343,7 +343,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         return (await Numbered(p, dir, step, w, false, ct))!;
     }
 
-    // The number an automatic cut was kept to under the version a release issue asks for: the workflow that
+    // The number an automatic cut was kept to under the version an open milestone asks for: the workflow that
     // publishes the cut is told, since on its own it would number it past that version.
     string? _under;
 
@@ -361,7 +361,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
 
     string? _numberless;
 
-    // `under`: the number stays under the lowest version an open release issue of the product asks for
+    // `under`: the number stays under the lowest version an open milestone of the product asks for
     // (LowestAsked) — an automatic cut never takes that version nor passes it. Null: none is free under it.
     async Task<string?> Numbered(string p, string dir, JobStep step, TextWriter w, bool under, CancellationToken ct)
     {
@@ -378,32 +378,35 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         {
             if (await ReleaseVersion.NextUnder(prefix, tags, subjects, ctx.Names.Key, tag => ctx.Board.HasVersion(tag, ct), asked.Version, patches) is not { } free)
             {
-                _numberless = $"release #{asked.Issue} asks for {p} {asked.Version}, the next number after {newest ?? "no tag"}: no automatic cut of {p} is numbered until it publishes";
+                _numberless = $"{asked.By} asks for {p} {asked.Version}, the next number after {newest ?? "no tag"}: no automatic cut of {p} is numbered until it publishes";
                 await w.WriteLineAsync(_numberless);
                 return null;
             }
             _under = version = free;
-            kept = $", kept under {asked.Version}, which release #{asked.Issue} asks for";
+            kept = $", kept under {asked.Version}, which {asked.By} asks for";
         }
         await w.WriteLineAsync($"version {version} ({ReleaseVersion.TagOf(prefix, version)}): after {newest ?? "no tag"}, {subjects.Count} commit(s) reaching {p} since{kept}");
         return version;
     }
 
-    // The lowest version an open release issue of the product that has not published asks for past its
-    // newest tag, this job's own issue aside.
-    async Task<(int Issue, string Version)?> LowestAsked(string p, JobStep step, string prefix, string? newest, CancellationToken ct)
+    // The lowest version an open milestone of the product asks for past its newest tag — one whose release
+    // issue published aside, and this job's own — with who asks: its release issue, or the milestone while
+    // none is filed.
+    async Task<(string By, string Version)?> LowestAsked(string p, JobStep step, string prefix, string? newest, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label || step.Worker.Repository is not null) return null;
-        var products = ReleaseIssues.Products(ctx.Options);
         var last = newest is null ? null : ReleaseVersion.Read(newest[$"{prefix}v".Length..]);
-        (int Issue, string Version)? lowest = null;
-        var open = (await ctx.Board.Stories(ct)).Where(i => i.Has(label) && i.Number != _asked?.Issue.Number).ToList();
+        (string By, string Version)? lowest = null;
+        var stories = await ctx.Board.Stories(ct);
+        var open = stories.Where(i => i.Has(label) && i.Number != _asked?.Issue.Number).ToList();
         var published = await ReleaseBrief.PublishedOf(ctx, open, ct);
-        foreach (var issue in open.Where(i => !published.Contains(i.Number)))
+        foreach (var milestone in (await ctx.Board.Milestones(ct)).Concat(stories.Select(i => i.Milestone).OfType<Board.Milestone>().Where(m => m.Open)).DistinctBy(m => m.Number))
         {
-            if (!string.Equals(ReleaseIssues.ProductOf(issue.Labels, products), step.Worker.Product ?? p, StringComparison.OrdinalIgnoreCase)) continue;
-            if (ReleaseVersion.Read(issue.Version) is not { } version || last is not null && ReleaseVersion.Compare(version, last) <= 0) continue;
-            if (lowest is null || ReleaseVersion.Compare(version, lowest.Value.Version) < 0) lowest = (issue.Number, version);
+            if (milestone.Number == _asked?.Issue.Milestone?.Number) continue;
+            if (ReleaseVersion.Titled(prefix, milestone.Title) is not { } version || last is not null && ReleaseVersion.Compare(version, last) <= 0) continue;
+            var release = open.Where(i => i.Milestone?.Number == milestone.Number).MinBy(i => i.Number);
+            if (release is not null && published.Contains(release.Number)) continue;
+            if (lowest is null || ReleaseVersion.Compare(version, lowest.Value.Version) < 0) lowest = (release is null ? $"the milestone `{milestone.Title}`" : $"release #{release.Number}", version);
         }
         return lowest;
     }

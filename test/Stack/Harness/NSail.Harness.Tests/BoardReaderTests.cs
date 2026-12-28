@@ -139,32 +139,44 @@ public class BoardReaderTests
         Assert.Contains("blockedBy(first:50)", GitHubBoard.IssuesQuery);
     }
 
-    // The version field is the project item's text; of an issue's sub-issues the summary says how many are still open.
+    // The milestone comes with the issue in the one query of the open issues — its number, title, due
+    // date, state and how many issues wear it — and so does its parent's, which places it where the
+    // parent is closed. No field of the project names a version.
     [Fact]
-    public void AnIssueParsesWithWhatItsVersionFieldSaysAndItsOpenSubIssues()
+    public void TheReadAsksForEachIssuesMilestoneAndItsParentsInTheOneQuery()
     {
-        static Issue Parse(string version, bool versioned = true)
+        Assert.Contains("milestone{number title dueOn state issues{totalCount}}", GitHubBoard.IssuesQuery);
+        Assert.Contains("parent{number milestone{number title state} subIssuesSummary{percentCompleted}}", GitHubBoard.IssuesQuery);
+        Assert.StartsWith("query($o:String!,$n:String!,$c:String,$sf:String!){", GitHubBoard.IssuesQuery);
+        Assert.DoesNotContain("version", GitHubBoard.IssuesQuery);
+    }
+
+    // Of an issue's sub-issues the summary says how many are still open.
+    [Fact]
+    public void AnIssueParsesWithTheMilestoneItWearsItsParentsAndItsOpenSubIssues()
+    {
+        static Issue Parse(string milestone, string parent = "null")
         {
             return GitHubBoard.ParseIssue(JsonDocument.Parse($$$"""
-                {"number":5,"title":"t","milestone":null,
-                 "labels":{"nodes":[]},"subIssuesSummary":{"total":5,"completed":3,"percentCompleted":60},"parent":null,"blockedBy":{"nodes":[]},
-                 "projectItems":{"nodes":[{"id":"i0","project":{"number":2},"fieldValueByName":{"name":"Ready"},"version":{"text":"9.9"}},
-                                          {"id":"i1","project":{"number":1},"fieldValueByName":{"name":"Ready"},"version":{{{version}}}}]}}
-                """).RootElement, 1, versioned);
+                {"number":5,"title":"t","milestone":{{{milestone}}},
+                 "labels":{"nodes":[]},"subIssuesSummary":{"total":5,"completed":3,"percentCompleted":60},"parent":{{{parent}}},"blockedBy":{"nodes":[]},
+                 "projectItems":{"nodes":[{"id":"i1","project":{"number":1},"fieldValueByName":{"name":"Ready"}}]}}
+                """).RootElement, 1);
         }
 
-        var named = Parse("""{"text":" v1.3 "}""");
+        var worn = Parse("""{"number":12,"title":"shop/v1.3","dueOn":"2027-01-15T08:00:00Z","state":"OPEN","issues":{"totalCount":7}}""",
+            """{"number":9,"milestone":{"number":4,"title":"shop/v1.2","state":"CLOSED"},"subIssuesSummary":{"percentCompleted":40}}""");
+        var bare = Parse("""{"number":13,"title":"Sprint 12","dueOn":null,"state":"CLOSED","issues":{"totalCount":0}}""", """{"number":9,"milestone":null,"subIssuesSummary":{"percentCompleted":40}}""");
 
-        Assert.Equal("v1.3", named.Version);
-        Assert.Equal(2, named.OpenSubIssues);
-        Assert.Null(Parse("null").Version);
-        Assert.Null(Parse("""{"text":"  "}""").Version);
-        Assert.Null(Parse("{}").Version);
-        // A field of another type answers an empty object: said, where a version field is configured at all.
-        Assert.True(Parse("{}").VersionMistyped);
-        Assert.False(Parse("{}", versioned: false).VersionMistyped);
-        Assert.False(Parse("null").VersionMistyped);
-        Assert.False(named.VersionMistyped);
+        Assert.Equal(new Milestone(12, "shop/v1.3", true, new DateTimeOffset(2027, 1, 15, 8, 0, 0, TimeSpan.Zero), 7), worn.Milestone);
+        Assert.True(worn.InVersion);
+        Assert.Equal(new Milestone(4, "shop/v1.2", false), worn.ParentMilestone);
+        Assert.Equal(2, worn.OpenSubIssues);
+        Assert.Equal(new Milestone(13, "Sprint 12", false), bare.Milestone);
+        Assert.Null(bare.ParentMilestone);
+        Assert.Null(Parse("null").Milestone);
+        Assert.False(Parse("null").InVersion);
+        Assert.Null(Parse("null").ParentMilestone);
     }
 
     // A comment or a label moves the issue's updatedAt; a column move moves only its project item's.

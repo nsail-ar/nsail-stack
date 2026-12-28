@@ -1429,6 +1429,9 @@ public sealed class HarnessLoop(
 
     readonly HashSet<(int Story, string Sha)> _stuckSaid = [];
 
+    // The open milestones found to be the stamp of a cut already made, with no release issue: not asked again (ReleasePairs).
+    readonly HashSet<int> _stamps = [];
+
     // A stuck story is said once in the log for each head it sticks at; every pass's plan notes it.
     List<StuckStory> NoteStuck(Plan plan)
     {
@@ -1745,6 +1748,12 @@ public sealed class HarnessLoop(
                 _stuckSaid.ExceptWith((await WakeStuck(board, jobs.Markers, jobs.Repo.Login, stuck, o.Texts, log, stop)).Select(w => (w.Story, w.Sha)));
                 await SayUnlinked(jobs.Repos, locks, jobs.Markers, new LockHolder(o.Machine, "unlinked", "Unlinked", DateTimeOffset.UtcNow, _instance), snapshot.Unlinked,
                     $"{HarnessTexts.Fill(o.Texts.UnlinkedPr, ("links", LinksOf(o)))} {o.Texts.Signature}", log, stop);
+                if (PlannerOptionsOf(o) is { ReleaseLabel: { } releases } asking)
+                {
+                    var pairs = WorkerPlanner.Released(snapshot, snapshot.Issues, workers, asking);
+                    await ReleasePairs.Keep(board, locks, new LockHolder(o.Machine, "milestones", "Milestones", DateTimeOffset.UtcNow, _instance), pairs.Unfiled(),
+                        pairs.MilestonesOf(plan.Chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story)), releases, asking.Products, o.Texts, _stamps, log, stop);
+                }
                 call = PassCall.Start;
                 if (open)
                 {
@@ -2221,6 +2230,7 @@ public sealed class HarnessLoop(
             RoundsElsewhere = rounds.Count > 0 && !rounds.Any(w => w.Enabled),
             ReleaseLabel = string.IsNullOrWhiteSpace(o.Board.ReleaseLabel) ? null : o.Board.ReleaseLabel,
             Products = string.IsNullOrWhiteSpace(o.Board.ReleaseLabel) ? new Dictionary<string, IReadOnlyCollection<string>>() : ReleaseIssues.Products(o),
+            ReleasePrefixes = string.IsNullOrWhiteSpace(o.Board.ReleaseLabel) ? new Dictionary<string, string>() : ReleaseIssues.PrefixesOf(o.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
             ReleaseWalked = o.Texts.ReleaseWalked,
         };
     }

@@ -23,7 +23,7 @@ sealed class MemoryBoard : IBoard
         public List<int> Blockers = [];
         public List<int> OpenBlockers = [];
         public List<int> Children = [];
-        public string? Version;
+        public int? Milestone;
     }
 
     public Dictionary<int, Card> Cards { get; } = [];
@@ -45,7 +45,8 @@ sealed class MemoryBoard : IBoard
                 Cards.Where(p => p.Value.Children.Contains(c.Key)).Select(p => p.Key).FirstOrDefault(), 0)
             {
                 TouchedAt = c.Value.TouchedAt,
-                Version = c.Value.Version,
+                Milestone = Worn(c.Value),
+                ParentMilestone = Cards.Where(p => p.Value.Children.Contains(c.Key)).Select(p => Worn(p.Value)).FirstOrDefault(),
                 OpenSubIssues = c.Value.Children.Count(k => !Cards.TryGetValue(k, out var child) || child.ClosedAt is null),
             }).ToList();
         return Task.FromResult(open);
@@ -318,13 +319,13 @@ sealed class MemoryBoard : IBoard
     public Task<FamilyStory?> Parent(int story, CancellationToken ct = default)
     {
         AskedAbove.Add(story);
-        return Task.FromResult(Cards.Where(c => c.Value.Children.Contains(story)).Select(c => new FamilyStory(c.Key, c.Value.Title, c.Value.ClosedAt is null)).FirstOrDefault());
+        return Task.FromResult(Cards.Where(c => c.Value.Children.Contains(story)).Select(c => new FamilyStory(c.Key, c.Value.Title, c.Value.ClosedAt is null) { Milestone = Worn(c.Value) }).FirstOrDefault());
     }
 
     public Task<IReadOnlyList<FamilyStory>> SubIssues(int story, CancellationToken ct = default)
     {
         Asked.Add(story);
-        return Task.FromResult<IReadOnlyList<FamilyStory>>(Cards[story].Children.Select(c => new FamilyStory(c, Cards[c].Title, Cards[c].ClosedAt is null) { SubIssues = Cards[c].Children.Count }).ToList());
+        return Task.FromResult<IReadOnlyList<FamilyStory>>(Cards[story].Children.Select(c => new FamilyStory(c, Cards[c].Title, Cards[c].ClosedAt is null) { SubIssues = Cards[c].Children.Count, Milestone = Worn(Cards[c]) }).ToList());
     }
 
     // The stories whose sub-issues were asked for, and those whose parent was, in order.
@@ -337,7 +338,94 @@ sealed class MemoryBoard : IBoard
 
     public Task<bool> HasVersion(string version, CancellationToken ct = default)
     {
-        return Task.FromResult(Versions.Contains(version));
+        return Task.FromResult(Versions.Contains(version) || Plans.Values.Any(m => m.Title == version));
+    }
+
+    // The board's milestones, by number.
+    public Dictionary<int, Milestone> Plans { get; } = [];
+
+    public Milestone Plan(string title, bool open = true, DateTimeOffset? due = null)
+    {
+        var milestone = new Milestone(Plans.Count + 1, title, open, due);
+        Plans[milestone.Number] = milestone;
+        return milestone;
+    }
+
+    // The milestone titled so, opened where the board holds none.
+    public Milestone Titled(string title)
+    {
+        return Plans.Values.FirstOrDefault(m => m.Title == title) ?? Plan(title);
+    }
+
+    // The milestone a card wears, with how many issues wear it.
+    Milestone? Worn(Card card)
+    {
+        return card.Milestone is { } n ? Plans[n] with { Issues = Cards.Values.Count(c => c.Milestone == n) } : null;
+    }
+
+    // How many times the open milestones were asked for, and the milestones whose issues were.
+    public int MilestonesAsked { get; private set; }
+
+    public List<int> WearingAsked { get; } = [];
+
+    public Task<IReadOnlyList<Milestone>> Milestones(CancellationToken ct = default)
+    {
+        MilestonesAsked++;
+        return Task.FromResult<IReadOnlyList<Milestone>>(Plans.Values.Where(m => m.Open).OrderBy(m => m.Number).Select(m => m with { Issues = Cards.Values.Count(c => c.Milestone == m.Number) }).ToList());
+    }
+
+    public Task<Milestone?> MilestoneOf(int story, CancellationToken ct = default)
+    {
+        return Task.FromResult(Worn(Cards[story]));
+    }
+
+    // A provider's refusal thrown by the next SetMilestone.
+    public Exception? NextSetMilestoneThrows { get; set; }
+
+    public Task SetMilestone(int story, int? milestone, CancellationToken ct = default)
+    {
+        var refused = NextSetMilestoneThrows;
+        NextSetMilestoneThrows = null;
+        if (refused is not null) throw refused;
+        if (milestone is { } n && !Plans.ContainsKey(n)) throw new ProviderException($"no milestone {n}", 422);
+        Cards[story].Milestone = milestone;
+        return Task.CompletedTask;
+    }
+
+    public Task CloseMilestone(int milestone, CancellationToken ct = default)
+    {
+        Plans[milestone] = Plans[milestone] with { Open = false };
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<FamilyStory>> Wearing(int milestone, string? label = null, CancellationToken ct = default)
+    {
+        WearingAsked.Add(milestone);
+        return Task.FromResult<IReadOnlyList<FamilyStory>>(Cards.Where(c => c.Value.Milestone == milestone && (label is null || c.Value.Labels.Contains(label))).OrderBy(c => c.Key)
+            .Select(c => new FamilyStory(c.Key, c.Value.Title, c.Value.ClosedAt is null) { SubIssues = c.Value.Children.Count, Milestone = Worn(c.Value) }).ToList());
+    }
+
+    public async Task<int> CreateStory(string title, string body, IReadOnlyCollection<string> labels, int milestone, CancellationToken ct = default)
+    {
+        var n = await CreateStory(title, body, labels, ct);
+        Cards[n].Milestone = milestone;
+        return n;
+    }
+
+    public Task<bool> VersionClosed(string version, CancellationToken ct = default)
+    {
+        return Task.FromResult(Plans.Values.Any(m => m.Title == version && !m.Open));
+    }
+
+    public Task SetVersion(int story, string version, CancellationToken ct = default)
+    {
+        Cards[story].Milestone = Titled(version).Number;
+        return Task.CompletedTask;
+    }
+
+    public Task CloseVersion(string version, CancellationToken ct = default)
+    {
+        return CloseMilestone(Titled(version).Number, ct);
     }
 
     public Task<IReadOnlyList<FiledStory>> Labelled(string label, CancellationToken ct = default)

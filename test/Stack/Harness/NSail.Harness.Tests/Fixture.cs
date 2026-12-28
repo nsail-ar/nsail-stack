@@ -30,6 +30,9 @@ sealed class Fixture
     readonly Dictionary<int, int> _above = [];
     readonly HashSet<int> _publishedReleases = [];
     readonly List<Repositories.Release> _published = [];
+    readonly List<Milestone> _milestones = [];
+    readonly HashSet<int> _stamped = [];
+    readonly Dictionary<int, Milestone> _wornAbove = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
     public Fixture Story(int n, string stage = "Ready", string labels = "", string? title = null,
@@ -45,11 +48,26 @@ sealed class Fixture
         return this;
     }
 
-    // What the board's version field says on the story.
-    public Fixture Version(int story, string version)
+    // The milestone the story wears, by its title: opened where the board holds none titled so.
+    public Fixture Wears(int story, string title)
     {
+        Planned(title);
         var at = _issues.FindIndex(i => i.Number == story);
-        _issues[at] = _issues[at] with { Version = version };
+        _issues[at] = _issues[at] with { Milestone = _milestones.First(m => m.Title == title) };
+        return this;
+    }
+
+    // An open milestone of the board, whatever wears it.
+    public Fixture Planned(string title)
+    {
+        if (_milestones.All(m => m.Title != title)) _milestones.Add(new Milestone(_milestones.Count + 1, title));
+        return this;
+    }
+
+    // A published release issue the walk of its tag stamped.
+    public Fixture Stamped(int release)
+    {
+        _stamped.Add(release);
         return this;
     }
 
@@ -154,14 +172,6 @@ sealed class Fixture
         return this;
     }
 
-    // An issue on which the board's version field answered a value that is no text.
-    public Fixture VersionMistyped(int n)
-    {
-        var at = _issues.FindIndex(i => i.Number == n);
-        _issues[at] = _issues[at] with { VersionMistyped = true };
-        return this;
-    }
-
     // A release issue whose cut said it published.
     public Fixture ReleasePublished(int release)
     {
@@ -173,6 +183,15 @@ sealed class Fixture
     public Fixture Above(int closed, int parent)
     {
         _above[closed] = parent;
+        return this;
+    }
+
+    // A closed issue, in no read of the open ones, and the milestone it wears.
+    public Fixture ClosedWears(int closed, string title, int parent = 0)
+    {
+        Planned(title);
+        _above[closed] = parent;
+        _wornAbove[closed] = _milestones.First(m => m.Title == title);
         return this;
     }
 
@@ -203,6 +222,9 @@ sealed class Fixture
             ReleaseHolds = _releaseHolds,
             Above = _above,
             PublishedReleases = _publishedReleases,
+            StampedReleases = _stamped,
+            WornAbove = _wornAbove,
+            Milestones = _milestones,
             Published = _published,
         };
     }

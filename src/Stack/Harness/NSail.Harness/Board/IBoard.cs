@@ -77,6 +77,14 @@ public interface IBoard
     // The labels travel in the create call: a cut after it leaves a story the next pass can find.
     Task<int> CreateStory(string title, string body, IReadOnlyCollection<string> labels, CancellationToken ct = default);
 
+    // The same, the story wearing the milestone from its first moment where the board can file it so.
+    async Task<int> CreateStory(string title, string body, IReadOnlyCollection<string> labels, int milestone, CancellationToken ct = default)
+    {
+        var story = await CreateStory(title, body, labels, ct);
+        await SetMilestone(story, milestone, ct);
+        return story;
+    }
+
     // The open story titled exactly so (exact) or whose title starts so (the oldest), if any, narrowed to those carrying
     // all of labels when given; a consistent read, never a lagging index. Identity is the title: labels are edited by hand.
     Task<int?> FindOpen(string title, IReadOnlyCollection<string> labels, bool exact = true, CancellationToken ct = default);
@@ -139,6 +147,38 @@ public interface IBoard
     Task CloseVersion(string version, CancellationToken ct = default)
     {
         return Task.CompletedTask;
+    }
+
+    // The milestones people plan with, by their number on the board (Milestone). A board that keeps none
+    // answers none and ignores the rest: the harness opens no milestone here and removes none.
+    // The open ones.
+    Task<IReadOnlyList<Milestone>> Milestones(CancellationToken ct = default)
+    {
+        return Task.FromResult<IReadOnlyList<Milestone>>([]);
+    }
+
+    // The milestone the story wears, open or closed as the story may be; null with none.
+    Task<Milestone?> MilestoneOf(int story, CancellationToken ct = default)
+    {
+        return Task.FromResult<Milestone?>(null);
+    }
+
+    // The story wears the milestone; null takes off the one it wears.
+    Task SetMilestone(int story, int? milestone, CancellationToken ct = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    Task CloseMilestone(int milestone, CancellationToken ct = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    // Every issue that wears the milestone, open or closed, narrowed to those carrying the label when one
+    // is given: a consistent read, never a lagging index.
+    Task<IReadOnlyList<FamilyStory>> Wearing(int milestone, string? label = null, CancellationToken ct = default)
+    {
+        return Task.FromResult<IReadOnlyList<FamilyStory>>([]);
     }
 
     // Every story wearing the label, open or closed, with its body: how a watcher finds the story it

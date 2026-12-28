@@ -44,7 +44,11 @@ public sealed record PlannerOptions(bool Gate = false)
     public string? ReleaseLabel { get; init; }
     public IReadOnlyDictionary<string, IReadOnlyCollection<string>> Products { get; init; } = new Dictionary<string, IReadOnlyCollection<string>>();
 
-    // What is said on a published release issue when it closes with its last story (HarnessTexts.ReleaseWalked).
+    // What the tags of each product a Release worker of the fleet cuts from the default repository start
+    // with (ReleaseIssues.PrefixesOf): a milestone titled so names that product's version.
+    public IReadOnlyDictionary<string, string> ReleasePrefixes { get; init; } = new Dictionary<string, string>();
+
+    // What is said on a published release issue when it closes, its version walked (HarnessTexts.ReleaseWalked).
     public string ReleaseWalked { get; init; } = new HarnessTexts().ReleaseWalked;
 
     // The products whose browser suite every pin's gate runs (PinSuites.Fleet), and those of them this

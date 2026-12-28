@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Text.RegularExpressions;
+using NSail.Harness.Board;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
@@ -20,6 +21,11 @@ namespace NSail.Harness.Jobs;
 // A story wearing only another product's area waits for that product's release, and so does another
 // product's red-suite story, which holds that product's andon until its own cut ships. The version is
 // closed last, and closed is what says the release was walked (SnapshotReader.ReadUnshipped).
+// Where an open release issue's milestone names the tag's version (ReleaseIssues), what ships wears that
+// milestone, by its number: a story in another open version's milestone keeps it and is named, the
+// milestone stays open until the issue closes, and the word on the issue (Markers.ReleaseStamped) is what
+// says the release was walked. Any other cut's version is the milestone titled as its tag, never given
+// to a story that already wears one while an issue may be a release.
 public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
 {
     public WorkItem Item { get; } = item;
@@ -36,12 +42,15 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         var range = last is null ? tag : $"{last}..{tag}";
         var log = await Shell.Git(ct, dir, "log", "--format=%B", range);
         await w.WriteLineAsync($"== ship {tag} (since {last ?? "the first commit"}) on {ctx.Options.Machine}");
+        var open = await ctx.Board.Stories(ct);
+        var release = Asked(tag, p, open);
+        var kept = new List<int>();
 
         foreach (var n in Named(log, ctx.Names.Key))
         {
             try
             {
-                await ctx.Board.SetVersion(n, tag, ct);
+                await Stamp(n, tag, release, open, kept, w, ct);
             }
             // A name in a message that is no story (a PR's number, a typo) ships nothing.
             catch (ProviderException e)
@@ -85,14 +94,70 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
                 await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: {(held ? "held" : "not held")} by {tag} ({string.Join(", ", prs.Select(pr => $"{pr.Repo}#{pr.Number}").Concat(named.Select(sha => sha[..8])))})");
             }
             if (!held) continue;
-            await ctx.Board.SetVersion(story.Number, tag, ct);
+            await Stamp(story.Number, tag, release, open, kept, w, ct);
             await ctx.Board.SetStage(story.Number, Stages.Released, ct);
             moved.Add(story.Number);
         }
 
-        await ctx.Board.CloseVersion(tag, ct);
+        if (release is null) await ctx.Board.CloseVersion(tag, ct);
+        else await Stamped(release.Number, tag, kept, ct);
         SnapshotReader.MarkShipped(tag);
-        return new JobOutcome(moved.Count == 0 ? $"{tag} walked: no Merged story it holds" : $"{tag} walked: {string.Join(", ", moved.Select(n => $"#{n}"))} Released");
+        var keeps = kept.Count == 0 ? "" : $"; {ReleaseBrief.Refs(kept.Order())} shipped in it and keep{(kept.Count == 1 ? "s" : "")} another open version's milestone";
+        return new JobOutcome((moved.Count == 0 ? $"{tag} walked: no Merged story it holds" : $"{tag} walked: {string.Join(", ", moved.Select(n => $"#{n}"))} Released") + keeps);
+    }
+
+    // The open release issue whose milestone names the tag's version for the product: the walk is of its
+    // cut. Null for a preview's cut and a day's, and where no issue is a release.
+    Issue? Asked(string tag, string p, IReadOnlyList<Issue> open)
+    {
+        if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
+        if (Prefixes().FirstOrDefault(q => q.Key.Equals(p, StringComparison.OrdinalIgnoreCase)) is not { Key: { } product, Value: { } prefix }) return null;
+        if (ReleaseVersion.Titled(prefix, tag) is not { } version) return null;
+        var products = ReleaseIssues.Products(ctx.Options);
+        return open.Where(i => i.Has(label) && i.Milestone is not null && string.Equals(ReleaseIssues.ProductOf(i.Labels, products), product, StringComparison.OrdinalIgnoreCase)
+            && ReleaseVersion.Titled(prefix, i.Milestone.Title) == version).MinBy(i => i.Number);
+    }
+
+    IReadOnlyDictionary<string, string> Prefixes()
+    {
+        return ReleaseIssues.PrefixesOf(ctx.Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    // The story ships in the version. An issue's release gives it its own milestone — but for a story in
+    // another open milestone that reads as a version, which keeps it and goes to `kept`. Any other cut
+    // gives the milestone titled as its tag, and where an issue may be a release, only to a story that
+    // wears none: a plan is never written over by a stamp.
+    async Task Stamp(int n, string tag, Issue? release, IReadOnlyList<Issue> open, List<int> kept, TextWriter w, CancellationToken ct)
+    {
+        if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 })
+        {
+            await ctx.Board.SetVersion(n, tag, ct);
+            return;
+        }
+        var worn = open.FirstOrDefault(s => s.Number == n) is { } read ? read.Milestone : await ctx.Board.MilestoneOf(n, ct);
+        if (release?.Milestone is not { } mine)
+        {
+            if (worn is null) await ctx.Board.SetVersion(n, tag, ct);
+            else if (worn.Title != tag) await w.WriteLineAsync($"{ctx.Names.Ref(n)}: keeps the milestone it wears, {tag} is not written over it");
+            return;
+        }
+        if (worn?.Number == mine.Number) return;
+        if (worn is { Open: true } && Prefixes().Values.Any(prefix => ReleaseVersion.Titled(prefix, worn.Title) is not null))
+        {
+            if (!kept.Contains(n)) kept.Add(n);
+            await w.WriteLineAsync($"{ctx.Names.Ref(n)}: shipped in {tag} and keeps another open version's milestone");
+            return;
+        }
+        await ctx.Board.SetMilestone(n, mine.Number, ct);
+    }
+
+    // The walk of an issue's release is said on the issue, once: its milestone stays open until it closes.
+    async Task Stamped(int release, string tag, List<int> kept, CancellationToken ct)
+    {
+        var login = await ctx.Repo.Login(ct);
+        if ((await ctx.Board.Comments(release, ct)).Any(c => ctx.Markers.Says(c, Markers.ReleaseStamped, login))) return;
+        var left = kept.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseKept, ("stories", ReleaseBrief.Refs(kept.Order())));
+        await ctx.Board.Comment(release, $"{HarnessTexts.Fill(ctx.Texts.ReleaseStamped, ("tag", tag), ("kept", left))} {ctx.Texts.Signature}\n{Markers.ReleaseStamped}");
     }
 
     async Task<bool> Holds(PrRef pr, string tag, string log, string dir, CancellationToken ct)

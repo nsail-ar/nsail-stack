@@ -143,6 +143,75 @@ public class GitHubLiveTests
         });
     }
 
+    // A release issue is filed wearing its milestone and its labels in one call; the open milestones are
+    // listed each with its due date and how many issues wear it; the issues of one are listed, open or
+    // closed, by a label; and a milestone is taken off an issue, given back, and closed.
+    [FactWithGitHub]
+    public Task AnIssueIsFiledWearingAMilestoneAndItsLabelsAndTheOpenMilestonesListIt()
+    {
+        return GitHubLiveRun.Do(async run =>
+        {
+            var board = run.Board();
+            var due = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(30).AddHours(12), TimeSpan.Zero);
+            var milestone = await run.Milestone(due);
+            await board.CreateLabel(run.Name);
+
+            var issue = await run.Issue(board, milestone, run.Name);
+
+            await run.Until(async () => (await board.Wearing(milestone, run.Name)).Count > 0, "the milestone lists the issue under its label");
+            var worn = Assert.Single(await board.Wearing(milestone, run.Name));
+            Assert.Equal((issue, run.Name, true, milestone, run.Name), (worn.Number, worn.Title, worn.Open, worn.Milestone!.Number, worn.Milestone.Title));
+            Assert.Equal([issue], (await board.Wearing(milestone)).Select(s => s.Number));
+            Assert.Empty(await board.Wearing(milestone, $"{run.Name}-none"));
+            Assert.Contains(run.Name, await board.Labels(issue));
+            Assert.Equal(milestone, (await board.MilestoneOf(issue))!.Number);
+            await run.Until(async () => (await board.Milestones()).Any(m => m.Number == milestone && m.Issues == 1), "the open milestones list it with its one issue");
+            var listed = (await board.Milestones()).Single(m => m.Number == milestone);
+            Assert.Equal((run.Name, true), (listed.Title, listed.Open));
+            Assert.InRange(listed.Due!.Value, due.AddDays(-1), due.AddDays(1));
+
+            await board.SetMilestone(issue, null);
+            await run.Until(async () => await board.MilestoneOf(issue) is null, "the issue wears no milestone");
+            await board.SetMilestone(issue, milestone);
+            await run.Until(async () => (await board.MilestoneOf(issue))?.Number == milestone, "the issue wears the milestone again");
+
+            await board.Close(issue);
+            await run.Until(async () => (await board.Wearing(milestone, run.Name)).Any(s => !s.Open), "the milestone lists the closed issue");
+            await board.CloseMilestone(milestone);
+            await run.Until(async () => (await board.Milestones()).All(m => m.Number != milestone), "a closed milestone is not listed open");
+            Assert.False((await board.MilestoneOf(issue))!.Open);
+        });
+    }
+
+    // The one query of the open issues answers each with the milestone it wears — number, title, due date,
+    // state, how many issues wear it — and with its parent's.
+    [FactWithGitHub]
+    public Task TheOpenIssuesAreReadEachWithItsMilestoneAndItsParents()
+    {
+        return GitHubLiveRun.Do(async run =>
+        {
+            var board = run.Board();
+            var due = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(30).AddHours(12), TimeSpan.Zero);
+            var milestone = await run.Milestone(due);
+            var parent = await run.Issue(board, milestone);
+            var child = await run.Issue(board);
+            await board.AddChild(parent, child);
+
+            await run.Until(async () => (await board.Stories()).Any(i => i.Number == child && i.ParentMilestone is not null), "the read holds the sub-issue with its parent's milestone");
+            await run.Until(async () => (await board.Stories()).Any(i => i.Number == parent && i.Milestone is { Issues: 1 }), "the read holds the issue with its milestone and its one issue");
+            var read = await board.Stories();
+            var (above, below) = (read.Single(i => i.Number == parent), read.Single(i => i.Number == child));
+            Assert.Equal((milestone, run.Name, true), (above.Milestone!.Number, above.Milestone.Title, above.Milestone.Open));
+            Assert.InRange(above.Milestone.Due!.Value, due.AddDays(-1), due.AddDays(1));
+            Assert.True(above.InVersion);
+            Assert.Null(above.ParentMilestone);
+            Assert.Null(below.Milestone);
+            Assert.False(below.InVersion);
+            Assert.Equal(parent, below.Parent);
+            Assert.Equal((milestone, run.Name, true), (below.ParentMilestone!.Number, below.ParentMilestone.Title, below.ParentMilestone.Open));
+        });
+    }
+
     [FactWithGitHub]
     public Task APrIsRefusedAMergeWithAnOldShaAndMergedWithItsHeads()
     {

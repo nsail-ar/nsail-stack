@@ -10,7 +10,7 @@ using static NSail.Harness.Tests.RedRig;
 
 namespace NSail.Harness.Tests;
 
-// The cut a release issue asks for: the version its field names, the issue as the release's log, the
+// The cut a release issue asks for: the version its milestone names, the issue as the release's log, the
 // red that hangs from it, and its wait in QA once it published.
 public partial class ReleaseIssueTests
 {
@@ -33,11 +33,13 @@ public partial class ReleaseIssueTests
         return new WorkItem(WorkKind.Release, issue, null, "release", ReleaseJob.AskedBy(issue), "release-shop.yml", Worker: "release", ProductName: "Shop");
     }
 
-    static MemoryBoard.Card Issue(RedRig rig, string? version = null, int n = 7, string stage = Stages.Ready, params int[] children)
+    // A release issue: `milestone` titles the one it wears — none, a preview — and each story of `scope` wears it too.
+    static MemoryBoard.Card Issue(RedRig rig, string? milestone = null, int n = 7, string stage = Stages.Ready, params int[] scope)
     {
         var card = rig.Board.Add(n, "Shop, the next one", stage: stage, labels: ["release", "area:shop"]);
-        card.Version = version;
-        card.Children.AddRange(children);
+        if (milestone is null) return card;
+        card.Milestone = rig.Board.Titled(milestone).Number;
+        foreach (var story in scope) rig.Board.Cards[story].Milestone = card.Milestone;
         return card;
     }
 
@@ -57,11 +59,11 @@ public partial class ReleaseIssueTests
 
     // Published, the issue is the version's walk: open where stories are walked until each of its own closes.
     [FactOn("linux")]
-    public async Task TheVersionItsFieldNamesIsTheOneItsCutPublishesAndTheIssueWaitsOpenInQa()
+    public async Task TheVersionItsMilestoneNamesIsTheOneItsCutPublishesAndTheIssueWaitsOpenInQa()
     {
         using var rig = await Rig();
         var head = await Lands(rig, 41);
-        var issue = Issue(rig, "v1.3", children: 41);
+        var issue = Issue(rig, M13, scope: 41);
 
         var outcome = await rig.Run(Asked());
 
@@ -73,12 +75,13 @@ public partial class ReleaseIssueTests
         Assert.Contains(Markers.ReleasePublished, Said(issue));
         Assert.Null(issue.ClosedAt);
         Assert.Equal(Stages.Qa, issue.Stage);
-        Assert.Equal([41], issue.Children);
+        Assert.Equal(issue.Milestone, rig.Board.Cards[41].Milestone);
+        Assert.True(rig.Board.Plans[issue.Milestone!.Value].Open);
     }
 
     // Nothing hangs from it: there is nothing to walk, and it closes as it publishes.
     [FactOn("linux")]
-    public async Task AnIssueWithNoVersionIsAPreviewNumberedAsTheDaysCutIsAndClosesWithNothingHung()
+    public async Task AnIssueWithNoMilestoneIsAPreviewNumberedAsTheDaysCutIsAndClosesWithNothingHung()
     {
         using var rig = await Rig();
         var head = await Lands(rig, 41);
@@ -94,13 +97,14 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Closed, issue.Stage);
     }
 
-    // A preview with stories hung from it is walked as a version is.
+    // A preview with something hung from it waits open, as an epic does, until that closes.
     [FactOn("linux")]
     public async Task APreviewWithStoriesHungWaitsOpenInQaToo()
     {
         using var rig = await Rig();
         await Lands(rig, 41);
-        var issue = Issue(rig, children: 41);
+        var issue = Issue(rig);
+        issue.Children.Add(41);
 
         await rig.Run(Asked());
 
@@ -115,7 +119,7 @@ public partial class ReleaseIssueTests
     {
         using var rig = await Rig();
         await Lands(rig, 41);
-        var issue = Issue(rig, "1.3", children: 41);
+        var issue = Issue(rig, M13, scope: 41);
         await rig.Run(Asked());
         issue.Stage = Stages.InProgress;
         await Lands(rig, 42);
@@ -136,8 +140,8 @@ public partial class ReleaseIssueTests
         using var rig = await Rig();
         await Lands(rig, 41);
         await Lands(rig, 42);
-        Issue(rig, "1.3", children: 41);
-        var next = Issue(rig, "1.4", n: 8, children: 42);
+        Issue(rig, M13, scope: 41);
+        var next = Issue(rig, M14, n: 8, scope: 42);
         next.OpenBlockers.Add(7);
         var held = await rig.Run(Asked(8));
         await rig.Run(Asked());
@@ -172,13 +176,14 @@ public partial class ReleaseIssueTests
         Assert.Contains(head, Assert.Single(rig.Repo.Dispatched).Inputs);
     }
 
+    // A milestone whose other issues are all closed is a scope resolved, not an empty one.
     [FactOn("linux")]
-    public async Task AVersionIsCutWithNothingNewUnderTheProductsPaths()
+    public async Task AVersionWhoseMilestonesIssuesAreAllClosedIsCutWithNothingNewUnderTheProductsPaths()
     {
         using var rig = await Rig();
         var first = await rig.Head("main");
         rig.Board.Add(41, "a story that shipped in a preview", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: ["area:shop"]);
-        Issue(rig, "1.3", children: 41);
+        Issue(rig, M13, scope: 41);
 
         await rig.Run(Asked());
 
@@ -186,20 +191,24 @@ public partial class ReleaseIssueTests
     }
 
     [TheoryOn("linux")]
-    [InlineData("1.3-rc1", "its version `1.3-rc1` does not read as one (`1.3`, `1.3.0`)")]
-    [InlineData("shop/v1.3.0", "its version `shop/v1.3.0` does not read as one (`1.3`, `1.3.0`)")]
-    [InlineData("1.0.0", "`shop/v1.0.0` is tagged already")]
-    [InlineData("0.9", "`shop/v0.9.0` is under Shop's newest version, `shop/v1.0.0`")]
-    [InlineData("empty", "it names a version (1.3.0) and no story hangs from it nor blocks it")]
-    [InlineData("reds", "it names a version (1.3.0) and no story hangs from it nor blocks it")]
+    [InlineData("shop/v1.3-rc1", "its milestone `shop/v1.3-rc1` reads as no version of Shop (`shop/v1.3`, `shop/v1.3.0`)")]
+    [InlineData("v1.3", "its milestone `v1.3` reads as no version of Shop (`shop/v1.3`, `shop/v1.3.0`)")]
+    [InlineData("Sprint 12", "its milestone `Sprint 12` reads as no version of Shop (`shop/v1.3`, `shop/v1.3.0`)")]
+    [InlineData("shop/v1.0.0", "`shop/v1.0.0` is tagged already")]
+    [InlineData("shop/v0.9", "`shop/v0.9.0` is under Shop's newest version, `shop/v1.0.0`")]
+    [InlineData("empty", "it names a version (1.3.0) and no issue wears its milestone nor blocks it")]
+    [InlineData("reds", "it names a version (1.3.0) and no issue wears its milestone nor blocks it")]
     [InlineData("twice", "#6 asks for Shop 1.3.0 too, and is the older")]
-    public async Task AVersionThatCannotBeCutIsSaidOnceAndWaitsForAHand(string version, string why)
+    [InlineData("twin", "#6 is a release of the milestone `shop/v1.3` too, and a milestone has one release issue")]
+    public async Task AVersionThatCannotBeCutIsSaidOnceAndWaitsForAHand(string milestone, string why)
     {
         using var rig = await Rig();
         await Lands(rig, 41);
-        if (version == "twice") Issue(rig, "v1.3.0", n: 6, stage: Stages.Backlog);
-        if (version == "reds") rig.Board.Add(9, ShopRed, stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
-        var issue = Issue(rig, version.Any(char.IsDigit) ? version : "1.3", children: version switch { "empty" => [], "reds" => [9], _ => [41] });
+        if (milestone == "twice") Issue(rig, "shop/v1.3.0", n: 6, stage: Stages.Backlog);
+        if (milestone == "twin") Issue(rig, M13, n: 6, stage: Stages.Backlog);
+        if (milestone == "reds") rig.Board.Add(9, ShopRed, stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
+        var issue = Issue(rig, milestone is "empty" or "reds" or "twice" or "twin" ? M13 : milestone, scope: milestone switch { "empty" => [], "reds" => [9], _ => [41] });
+        if (milestone == "reds") issue.Children.Add(9);
 
         var outcome = await rig.Run(Asked());
         await rig.Board.RemoveLabel(7, Labels.Hand);
@@ -221,7 +230,7 @@ public partial class ReleaseIssueTests
     {
         using var rig = await Rig();
         var head = await Lands(rig, 41);
-        var issue = Issue(rig, "1.3");
+        var issue = Issue(rig, M13);
         issue.Blockers.Add(41);
 
         await rig.Run(Asked());
@@ -238,8 +247,8 @@ public partial class ReleaseIssueTests
         using var rig = await Rig();
         var head = await Lands(rig, 41);
         if (later) head = await Lands(rig, 45);
-        Issue(rig, "1.1", n: 8, stage: Stages.Backlog, children: later ? [45] : []);
-        var issue = Issue(rig, "1.0.1", children: 41);
+        Issue(rig, "shop/v1.1", n: 8, stage: Stages.Backlog, scope: later ? [45] : []);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
 
         var outcome = await rig.Run(Asked());
 
@@ -254,14 +263,14 @@ public partial class ReleaseIssueTests
         Assert.Contains(Labels.Hand, issue.Labels);
     }
 
-    // The plan the job came from may be older than a story hung from the release since.
+    // The plan the job came from may be older than a story given the release's milestone since.
     [FactOn("linux")]
     public async Task AStoryThatHasNotLandedHoldsTheJobToo()
     {
         using var rig = await Rig();
         await Lands(rig, 41);
         rig.Board.Add(42, "not built yet", stage: Stages.Ready);
-        var issue = Issue(rig, "1.3", children: [41, 42]);
+        var issue = Issue(rig, M13, scope: [41, 42]);
 
         var outcome = await rig.Run(Asked());
 
@@ -278,7 +287,7 @@ public partial class ReleaseIssueTests
         await Lands(rig, 41, "the price in the version");
         await Lands(rig, 42, "a price `nobody` asked for");
         await Lands(rig, 43, "a blocker's work");
-        var issue = Issue(rig, "1.3", children: 41);
+        var issue = Issue(rig, M13, scope: 41);
         issue.Blockers.Add(43);
 
         await rig.Run(Asked());
@@ -299,7 +308,7 @@ public partial class ReleaseIssueTests
         using var rig = await Rig();
         await Lands(rig, 41);
         var broken = await rig.Break();
-        var issue = Issue(rig, "1.3", children: 41);
+        var issue = Issue(rig, M13, scope: 41);
         var seen = new List<(string Stage, bool Open, IReadOnlyList<int> Children)>();
         rig.Seats.Analyst = Ready();
         rig.Seats.Reviewer = Reads("clean");
@@ -314,7 +323,7 @@ public partial class ReleaseIssueTests
         Assert.False(outcome.Failed, outcome.Summary);
         var red = Assert.Single(rig.Board.Cards, c => c.Value.Title == ShopRed).Key;
         Assert.Equal((Stages.InProgress, true), (seen[0].Stage, seen[0].Open));
-        Assert.Equal([41, red], seen[0].Children);
+        Assert.Equal([red], seen[0].Children);
         Assert.Contains($"Its suite went red at `{broken[..8]}`: the red is #{red}", Said(issue));
         var tip = await rig.Head(await rig.Branch());
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
@@ -328,7 +337,7 @@ public partial class ReleaseIssueTests
         using var rig = await Rig();
         await Lands(rig, 41);
         await rig.Break();
-        var issue = Issue(rig, "1.3", children: 41);
+        var issue = Issue(rig, M13, scope: 41);
         rig.Seats.Analyst = async (_, _) =>
         {
             var found = rig.Board.Cards.Single(c => c.Value.Title == ShopRed).Key;
@@ -355,7 +364,8 @@ public partial class ReleaseIssueTests
         var broken = await rig.Break();
         await rig.Push(broken, "release/shop/20261222");
         rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
-        var issue = Issue(rig, "1.3", stage: Stages.InProgress, children: [41, 5]);
+        var issue = Issue(rig, M13, stage: Stages.InProgress, scope: 41);
+        issue.Children.Add(5);
         issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
         await rig.Write($"tests/{Price}", "green, now 2\n");
         await rig.Land();
@@ -391,7 +401,7 @@ public partial class ReleaseIssueTests
         Executable.Write(Path.Combine(rig.Root, "bin", "dotnet"), "#!/bin/sh\n[ \"$1\" = pack ] || exit 0\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --output ]; then out=$2; fi; shift; done\n: > \"$out/Shop.1.3.0.nupkg\"\n");
         await rig.Write("Shop.sln", "");
         var head = await Lands(rig, 41);
-        var issue = Issue(rig, "1.3", children: 41);
+        var issue = Issue(rig, M13, scope: 41);
         var feed = new Feed();
         var job = new ReleaseJob(Asked(), rig.Ctx, new JobHistory(Path.Combine(rig.Root, "history"))) { Feeds = new HttpClient(feed) };
 
@@ -431,7 +441,8 @@ public partial class ReleaseIssueTests
         var broken = await rig.Break();
         await rig.Push(broken, "release/shop/20261222");
         var red = rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
-        var issue = Issue(rig, "1.3", stage: Stages.InProgress, children: [41, 5]);
+        var issue = Issue(rig, M13, stage: Stages.InProgress, scope: 41);
+        issue.Children.Add(5);
         issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
         await rig.Write($"tests/{Price}", "green, now 2\n");
         await rig.Land();
@@ -457,7 +468,8 @@ public partial class ReleaseIssueTests
         var broken = await rig.Break();
         await rig.Push(broken, "release/shop/20261222");
         var red = rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
-        var issue = Issue(rig, "1.3", stage: Stages.InProgress, children: [41, 5]);
+        var issue = Issue(rig, M13, stage: Stages.InProgress, scope: 41);
+        issue.Children.Add(5);
         issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
         issue.Labels.Add(hold);
         await rig.Write($"tests/{Price}", "green, now 2\n");
@@ -478,27 +490,24 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
-    // A story hung from the release after its cut began is not in what published: the release lets it go.
+    // A story given the release's milestone after its cut began is not in what published: it loses the milestone.
     [FactOn("linux")]
-    public async Task OnPublishingTheStoriesItDidNotShipAreTakenOffItAndNamed()
+    public async Task OnPublishingTheStoriesItDidNotShipLoseItsMilestoneAndAreNamed()
     {
         using var rig = await Rig();
         await Lands(rig, 41);
-        var issue = Issue(rig, "1.3", children: 41);
+        var issue = Issue(rig, M13, scope: 41);
         rig.Board.StageRead = (story, _) =>
         {
-            if (!rig.Board.Cards.ContainsKey(42))
-            {
-                rig.Board.Add(42, "came late", stage: Stages.Ready, labels: ["area:shop"]);
-                issue.Children.Add(42);
-            }
+            if (!rig.Board.Cards.ContainsKey(42)) rig.Board.Add(42, "came late", stage: Stages.Ready, labels: ["area:shop"]).Milestone = issue.Milestone;
             return Task.FromResult(rig.Board.Cards[story].Stage);
         };
 
         await rig.Run(Asked());
 
-        Assert.Contains("**Not in this version:** #42", Said(issue));
-        Assert.Equal([41], issue.Children);
+        Assert.Contains("**Not in this version:** #42 — their work is not in what was cut, and they no longer wear its milestone.", Said(issue));
+        Assert.Null(rig.Board.Cards[42].Milestone);
+        Assert.Equal(issue.Milestone, rig.Board.Cards[41].Milestone);
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
@@ -508,21 +517,21 @@ public partial class ReleaseIssueTests
     {
         using var rig = await Rig();
         await Lands(rig, 41);
-        var issue = Issue(rig, "1.3", children: 41);
-        rig.Board.Add(42, "came late", stage: Stages.Ready, labels: ["area:shop"]);
+        var issue = Issue(rig, M13, scope: 41);
+        var late = rig.Board.Add(42, "came late", stage: Stages.Ready, labels: ["area:shop"]);
         rig.Board.StageRead = (story, _) =>
         {
-            if (!issue.Children.Contains(42)) issue.Children.Add(42);
+            late.Milestone = issue.Milestone;
             return Task.FromResult(rig.Board.Cards[story].Stage);
         };
-        rig.Board.NextRemoveChildThrows = new ProviderException("the board refused", 502);
+        rig.Board.NextSetMilestoneThrows = new ProviderException("the board refused", 502);
 
         var outcome = await rig.Run(Asked());
 
         Assert.False(outcome.Failed, outcome.Summary);
         Assert.Contains(Markers.ReleasePublished, Said(issue));
         Assert.Equal(Stages.Qa, issue.Stage);
-        Assert.Equal([41, 42], issue.Children);
+        Assert.Equal(issue.Milestone, late.Milestone);
         Assert.DoesNotContain("Not in this version", Said(issue));
     }
 
@@ -555,7 +564,7 @@ public partial class ReleaseIssueTests
         using var rig = await Rig();
         var first = await rig.Head("main");
         var head = await Lands(rig, 41);
-        var issue = Issue(rig, "1.3", children: 41);
+        var issue = Issue(rig, M13, scope: 41);
         rig.Options.Workers["release"].Needs = "Integration";
         rig.Repo.Marks.Add(new StatusMark(first!, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
 
@@ -577,26 +586,33 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
-    // A `feat` since shop/v1.0.0 would number the day's cut 1.1.0: the version an open release asks for is
-    // that release's, so the cut takes the newest tag's next patch — and none when that is the asked one.
+    // A `feat` since shop/v1.0.0 would number the day's cut 1.1.0: the version an open milestone asks for is
+    // that milestone's — its release issue filed or not yet — so the cut takes the newest tag's next patch,
+    // and none when that is the asked one. The open stamp of a cut already made asks for nothing.
     [TheoryOn("linux")]
-    [InlineData("1.1", "1.0.1")]
-    [InlineData("1.2", "")]
-    [InlineData("2.0", "")]
-    [InlineData("1.0.1", null)]
-    public async Task AnAutomaticCutNeverTakesNorPassesTheVersionAnOpenReleaseAsksFor(string asked, string? sent)
+    [InlineData("1.1", true, "1.0.1")]
+    [InlineData("1.1", false, "1.0.1")]
+    [InlineData("1.2", true, "")]
+    [InlineData("2.0", false, "")]
+    [InlineData("1.0.1", true, null)]
+    [InlineData("1.0.1", false, null)]
+    [InlineData("1.0", false, "")]
+    [InlineData("0.9.4", false, "")]
+    public async Task AnAutomaticCutNeverTakesNorPassesTheVersionAnOpenMilestoneAsksFor(string asked, bool filed, string? sent)
     {
         using var rig = await Rig();
         await rig.Write("shop/later.txt", "later");
         var head = await rig.Commit("feat(shop): later (#41)");
-        Issue(rig, asked, stage: Stages.Backlog);
+        rig.Board.Plan("clinic/v1.0.1");
+        rig.Board.Plan($"shop/v{asked}");
+        if (filed) Issue(rig, $"shop/v{asked}", stage: Stages.Backlog);
 
         var outcome = await rig.Run(rig.DaysCut());
 
         if (sent is null)
         {
             Assert.True(outcome.Idle, outcome.Summary);
-            Assert.Equal("release #7 asks for shop 1.0.1, the next number after shop/v1.0.0: no automatic cut of shop is numbered until it publishes", outcome.Summary);
+            Assert.Equal($"{(filed ? "release #7" : "the milestone `shop/v1.0.1`")} asks for shop 1.0.1, the next number after shop/v1.0.0: no automatic cut of shop is numbered until it publishes", outcome.Summary);
             Assert.Empty(rig.Repo.Dispatched);
             Assert.Empty(rig.Suites);
             return;
@@ -611,7 +627,7 @@ public partial class ReleaseIssueTests
     {
         using var rig = await Rig();
         var landed = await Lands(rig, 41);
-        Issue(rig, "1.3", children: 41);
+        Issue(rig, M13, scope: 41);
         rig.Options.Workers["release"].Needs = "Integration";
         rig.Repo.Marks.Add(new StatusMark(landed, Markers.SuiteContext("integration"), false, DateTimeOffset.UtcNow));
         var red = await rig.Run(Asked());
@@ -654,8 +670,8 @@ public partial class ReleaseIssueTests
         Assert.NotNull(issue.ClosedAt);
     }
 
-    // A closed epic's stories are the release's scope as any other: the verdict of the check must stand on
-    // a commit that holds what each landed, and one still open holds the cut.
+    // The stories of a closed epic that wears the milestone are the release's scope as any other: the
+    // verdict of the check must stand on a commit that holds what each landed, and one still open holds the cut.
     [FactOn("linux")]
     public async Task WhatHangsFromAClosedEpicOfTheReleaseIsItsScope()
     {
@@ -667,7 +683,7 @@ public partial class ReleaseIssueTests
         rig.Board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
         var epic = rig.Board.Add(5, "an epic", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
         epic.Children.Add(41);
-        Issue(rig, "1.3", children: 5);
+        Issue(rig, M13, scope: 5);
 
         var asks = await rig.Run(Asked());
         rig.Board.Add(42, "a story still open", labels: ["area:shop"]);
@@ -688,7 +704,7 @@ public partial class ReleaseIssueTests
     {
         using var rig = await Rig();
         await Lands(rig, 41);
-        Issue(rig, "1.3", children: 41);
+        Issue(rig, M13, scope: 41);
         await rig.Run(Asked());
 
         var outcome = await rig.Run(rig.DaysCut());
@@ -704,7 +720,7 @@ public partial class ReleaseIssueTests
         using var rig = await Rig();
         await rig.Write("shop/later.txt", "later");
         var head = await rig.Commit("feat(shop): later (#41)");
-        Issue(rig, "1.1", stage: Stages.Backlog);
+        Issue(rig, "shop/v1.1", stage: Stages.Backlog);
         var preview = Issue(rig, n: 8);
 
         await rig.Run(Asked(8));

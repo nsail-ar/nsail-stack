@@ -340,6 +340,11 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     public const string ReleasePublished = "<!-- harness:release-published -->";
 
+    // On a release issue, what the walk of its published tag said once: the stories that shipped wear its
+    // milestone (ShipJob). The milestone stays open until the issue closes, so this is what says the tag
+    // was walked.
+    public const string ReleaseStamped = "<!-- harness:release-stamped -->";
+
     // On a release issue with no scope: the commit it asked the check its cut needs at — a green from there
     // on is its — and that it closed with nothing published, after which it asks anew.
     public static string ReleaseAsked(string sha)

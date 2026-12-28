@@ -8,24 +8,29 @@ using NSail.Harness.Planning;
 namespace NSail.Harness.Jobs;
 
 // A release issue (ReleaseIssues) as its cut and its analysis read it: its product and the worker that
-// cuts it, the open stories of the board, what hangs from it (open or closed, its own reds among them)
-// and every blocker linked to it.
+// cuts it, the open stories of the board, the issues that wear its milestone (open or closed), what hangs
+// from it (its own reds) and every blocker linked to it.
 internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions Worker, IReadOnlyList<Issue> Stories, IReadOnlyList<FamilyStory> Children, IReadOnlyList<int> Blockers, string Label, HarnessOptions Options)
 {
     // The most stories a list names; past it the list says how many more there are.
     public const int Most = 30;
 
-    // How deep under the release its tree is followed.
+    // How deep under a story of the scope its tree is followed.
     const int Deepest = 8;
 
-    // Everything that hangs from the release, however deep, open or closed, each with what it hangs from
-    // and a parent before its own (Descend).
+    // The issues that wear the release's milestone, open or closed, but itself, another open release issue
+    // and the reds: none for a preview, which wears no milestone.
+    public IReadOnlyList<FamilyStory> Members { get; init; } = [];
+
+    // Each of those and everything that hangs from it, however deep, open or closed, with what it hangs
+    // from: the release, for the ones that wear its milestone, and one of them that hangs from another is
+    // there under both (Descend).
     public IReadOnlyList<(FamilyStory Story, int Parent)> Below { get; init; } = [];
 
     public string Prefix => Worker.TagPrefixOf(Product.ToLowerInvariant());
 
-    // The version its field names; null for a preview, and for a field that reads as none.
-    public string? Version => ReleaseVersion.Read(Issue.Version);
+    // The version its milestone's title names; null for a preview, and for a title that reads as none.
+    public string? Version => ReleaseVersion.Titled(Prefix, Issue.Milestone?.Title);
 
     public string? Tag => Version is { } version ? ReleaseVersion.TagOf(Prefix, version) : null;
 
@@ -34,12 +39,11 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
 
     public ReleaseIssues Tree => new(Stories, Label, ReleaseIssues.Products(Options), new HashSet<int>(), i => IsRed(i.Title))
     {
-        Above = Below.Where(b => Stories.All(s => s.Number != b.Story.Number)).ToDictionary(b => b.Story.Number, b => b.Parent),
+        Above = Below.Where(b => b.Parent != Issue.Number && Stories.All(s => s.Number != b.Story.Number)).ToDictionary(b => b.Story.Number, b => b.Parent),
+        Worn = Below.Where(b => b.Story.Milestone is not null && Stories.All(s => s.Number != b.Story.Number)).DistinctBy(b => b.Story.Number).ToDictionary(b => b.Story.Number, b => b.Story.Milestone!),
         Published = Published,
+        Prefixes = ReleaseIssues.PrefixesOf(Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
     };
-
-    // The stories that hang from it but the reds its own cut filed.
-    public IReadOnlyList<FamilyStory> Hung => [.. Children.Where(c => !IsRed(c.Title))];
 
     public bool IsRed(string title)
     {
@@ -58,9 +62,12 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
             && string.Equals(w.Product, product, StringComparison.OrdinalIgnoreCase) && (w.Workflow is not null || w.Ships)).ToList();
         if ((cuts.FirstOrDefault(w => w.Enabled) ?? cuts.FirstOrDefault()) is not { } worker) return null;
         var children = await ctx.Board.SubIssues(n, ct);
+        IReadOnlyList<FamilyStory> members = issue.Milestone is null ? []
+            : [.. (await ctx.Board.Wearing(issue.Milestone.Number, null, ct)).Where(m => m.Number != n && !ReleaseJob.IsSuiteRed(ctx.Options, m.Title) && !stories.Any(s => s.Number == m.Number && s.Has(label)))];
         return new ReleaseBrief(issue, product, worker, stories, children, await ctx.Board.BlockedBy(n, ct), label, ctx.Options)
         {
-            Below = await Descend(ctx.Board, n, children, stories, ct),
+            Members = members,
+            Below = await Descend(ctx.Board, n, members, stories, ct),
             Published = await PublishedOf(ctx, stories.Where(i => i.Number != n && i.Has(label)), ct),
         };
     }
@@ -79,17 +86,18 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
     // The read of the open stories holds no closed one, and a closed story's merge is scope as an open
     // one's is: the board is asked for what hangs from each story that has sub-issues — an open one says
     // so in the read, a closed one where the board gave its count, and is asked where it gave none.
-    static async Task<IReadOnlyList<(FamilyStory Story, int Parent)>> Descend(IBoard board, int n, IReadOnlyList<FamilyStory> children, IReadOnlyList<Issue> stories, CancellationToken ct)
+    // `members`: the issues that wear the release's milestone, laid as if they hung from it.
+    static async Task<IReadOnlyList<(FamilyStory Story, int Parent)>> Descend(IBoard board, int n, IReadOnlyList<FamilyStory> members, IReadOnlyList<Issue> stories, CancellationToken ct)
     {
         var open = stories.ToDictionary(s => s.Number);
-        var seen = new HashSet<int> { n };
-        var below = children.Where(c => seen.Add(c.Number)).Select(c => (Story: c, Parent: n, Depth: 1)).ToList();
+        var asked = new HashSet<int> { n };
+        var below = members.Where(c => c.Number != n).DistinctBy(c => c.Number).Select(c => (Story: c, Parent: n, Depth: 1)).ToList();
         for (var at = 0; at < below.Count; at++)
         {
             var (story, _, depth) = below[at];
             var has = open.TryGetValue(story.Number, out var read) ? read.SubIssues > 0 : story.SubIssues != 0;
-            if (!has || depth >= Deepest) continue;
-            below.AddRange((await board.SubIssues(story.Number, ct)).Where(c => seen.Add(c.Number)).Select(c => (c, story.Number, depth + 1)));
+            if (!has || depth >= Deepest || !asked.Add(story.Number)) continue;
+            below.AddRange((await board.SubIssues(story.Number, ct)).Where(c => c.Number != n).Select(c => (c, story.Number, depth + 1)));
         }
         return [.. below.Select(b => (b.Story, b.Parent))];
     }
@@ -97,18 +105,20 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
     // The open stories under this one, however deep, through the closed ones between them.
     public IReadOnlyList<Issue> Under(int story)
     {
-        var under = new List<Issue>();
         var within = new HashSet<int> { story };
-        foreach (var (below, parent) in Below)
+        for (var grew = true; grew;)
         {
-            if (!within.Contains(parent)) continue;
-            within.Add(below.Number);
-            if (Stories.FirstOrDefault(s => s.Number == below.Number) is { } open) under.Add(open);
+            grew = false;
+            foreach (var (below, parent) in Below)
+            {
+                if (within.Contains(parent) && within.Add(below.Number)) grew = true;
+            }
         }
-        return under;
+        return [.. Stories.Where(s => s.Number != story && within.Contains(s.Number))];
     }
 
-    // Every story the release names: what hangs from it, however deep, open or closed, and what blocks it.
+    // Every story the release names: what wears its milestone, open or closed, with what hangs from each,
+    // however deep, and what blocks it.
     public IReadOnlySet<int> Scope()
     {
         var scope = Below.Select(b => b.Story.Number).Concat(Blockers).ToHashSet();
