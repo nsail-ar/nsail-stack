@@ -11,8 +11,5 @@ public sealed class GitHubBoardOptions
     public string Repository { get; set; } = "";
     public int Project { get; set; }
     public string StatusField { get; set; } = "Status";
-
-    // The project's text field that names a release issue's version (ReleaseIssues); none, and every release is a preview.
-    public string? VersionField { get; set; }
     public TimeSpan RetryDelay { get; set; } = TimeSpan.FromSeconds(1);
 }

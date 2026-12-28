@@ -383,7 +383,7 @@ public partial class DevJobRunTests : IDisposable
             Repositories = [new RepositoryOptions { Name = "acme/app", Build = build }],
             ProtectedPaths = [".github/workflows/**"],
             Seats = { ["gru"] = new AgentOptions { Signature = "— Gru", Model = "m", Prompt = "build __ISSUE__" } },
-            Workers = { ["develop"] = worker ?? new WorkerOptions { Type = "Develop", Seat = "gru" }, ["release-acme"] = new WorkerOptions { Type = "Release", Product = "Acme", Enabled = false } },
+            Workers = { ["develop"] = worker ?? new WorkerOptions { Type = "Develop", Seat = "gru" }, ["release-acme"] = new WorkerOptions { Type = "Release", Product = "Acme", Workflow = "release-acme.yml", Enabled = false } },
         };
         configure?.Invoke(options);
         var repo = Repo;
@@ -508,8 +508,8 @@ public partial class DevJobRunTests : IDisposable
         await Shell.Git(seed, "push", "-q", "origin", "main");
         var board = Board();
         var release = board.Add(7, "Acme, a release", stage: Stages.Backlog, labels: ["release", "area:acme"]);
-        release.Version = version;
-        release.Children.Add(1);
+        release.Milestone = board.Titled($"acme/v{version}").Number;
+        board.Cards[1].Milestone = release.Milestone;
         return (board, line);
     }
 
@@ -903,14 +903,14 @@ public partial class DevJobRunTests : IDisposable
         var again = await Run(seat, board, new Lines(), configure: Releases);
 
         Assert.True(outcome.Idle);
-        Assert.Equal("waits for release/acme/1.3: release #7's line has no branch, and no tag to make it at", outcome.Summary);
+        Assert.Equal("waits for release/acme/1.3: the line of 1.3.1 has no branch, and no tag to make it at", outcome.Summary);
         Assert.Equal(outcome.Summary, again.Summary);
         Assert.Equal(0, seat.Runs);
         Assert.Empty(Repo.Opened);
         Assert.Equal(Stages.Ready, board.Cards[1].Stage);
         Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
         var said = Assert.Single(board.Cards[1].Comments).Body;
-        Assert.Contains("the fix release #7 (`1.3.1`), whose stories are built on `release/acme/1.3`", said);
+        Assert.Contains("the fix release `1.3.1`, whose stories are built on `release/acme/1.3`", said);
         Assert.Contains(Markers.LineMissing, said);
     }
 

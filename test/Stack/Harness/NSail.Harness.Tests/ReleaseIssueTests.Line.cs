@@ -52,9 +52,10 @@ public partial class ReleaseIssueTests
         await OnALine(rig);
         var tip = await FixedOnTheLine(rig, 41);
         var main = await rig.Head("main");
-        var issue = Issue(rig, "1.0.1", children: 41);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
 
-        var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
+        var outcome = await Out(rig, "shop/v1.0.1");
 
         Assert.False(outcome.Failed, outcome.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
@@ -67,7 +68,7 @@ public partial class ReleaseIssueTests
         Assert.Contains("**It carries:** #41.", Said(issue));
         Assert.DoesNotContain("#45", Said(issue));
         // The story is in the cut by its merge into the line, which its carry on main is not.
-        Assert.Equal([41], issue.Children);
+        Assert.Equal(issue.Milestone, rig.Board.Cards[41].Milestone);
         Assert.Equal(Stages.Qa, issue.Stage);
         // The line's verdict is no mark of main's suite, and the day's cut of main is still due.
         Assert.DoesNotContain(rig.Repo.Marks, m => m.Sha == tip);
@@ -81,7 +82,7 @@ public partial class ReleaseIssueTests
         using var rig = await Rig();
         await OnALine(rig);
         var broken = await FixedOnTheLine(rig, 41, $"tests/{Price}", "red\n");
-        var issue = Issue(rig, "1.0.1", children: 41);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
 
         var outcome = await rig.Run(Asked());
         var same = await rig.Run(Asked());
@@ -93,7 +94,8 @@ public partial class ReleaseIssueTests
         Assert.Contains($"`{Line}`'s tip, cut for `shop/v1.0.1`", red.Value.Body);
         Assert.Contains(Price, red.Value.Body);
         Assert.Contains($"it is built on `{Line}`", red.Value.Body);
-        Assert.Equal([41, red.Key], issue.Children);
+        Assert.Equal([red.Key], issue.Children);
+        Assert.Equal(issue.Milestone, red.Value.Milestone);
         Assert.Contains($"Its suite went red at `{broken[..8]}`, the tip of `{Line}`: the fix is #{red.Key}", Said(issue));
         Assert.Equal($"Shop's suite red at {broken[..8]}, the tip of {Line}: #{red.Key} fixes it there, and release #7 waits for it", outcome.Summary);
         // The red is a story of its scope like any other: the release waits for it, and files no second one.
@@ -110,6 +112,7 @@ public partial class ReleaseIssueTests
 
         Assert.False(again.Failed, again.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {mended}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
+        await Out(rig, "shop/v1.0.1");
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
@@ -120,7 +123,7 @@ public partial class ReleaseIssueTests
         using var rig = await Rig();
         await OnALine(rig);
         var broken = await FixedOnTheLine(rig, 41, $"tests/{Price}", "red\n");
-        var issue = Issue(rig, "1.0.1", children: 41);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
         await rig.Run(Asked());
         var red = Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
         red.Value.Stage = Stages.Merged;
@@ -131,7 +134,7 @@ public partial class ReleaseIssueTests
         Assert.Contains($"Shop's suite is red again at `{broken[..8]}`, the tip of `{Line}`: #{red.Key}, filed for that red, is resolved and nothing moved the branch", Said(issue));
         Assert.Contains(Labels.Hand, issue.Labels);
         Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
-        Assert.Equal([41, red.Key], issue.Children);
+        Assert.Equal([red.Key], issue.Children);
     }
 
     // A hand closed the red's story with the branch where it was: the same commit's red is not filed a second time.
@@ -141,7 +144,7 @@ public partial class ReleaseIssueTests
         using var rig = await Rig();
         await OnALine(rig);
         var broken = await FixedOnTheLine(rig, 41, $"tests/{Price}", "red\n");
-        var issue = Issue(rig, "1.0.1", children: 41);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
         await rig.Run(Asked());
         var red = Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
         red.Value.Stage = Stages.Closed;
@@ -156,28 +159,27 @@ public partial class ReleaseIssueTests
         Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
     }
 
-    // The red's story is given its stage before it is hung. A link the board refuses fails the job with the story filed,
-    // in Analyze and unhung; the next job files no second one and hangs that one.
+    // The red's story is born wearing the release's milestone, which is what makes it the release's, and staged before
+    // it is hung. A link the board refuses leaves it so: the release names it and waits for it, and files no second one.
     [FactOn("linux")]
-    public async Task ARedTheBoardRefusedToHangIsStagedAndTheNextJobHangsIt()
+    public async Task ARedTheBoardRefusedToHangIsTheReleasesByItsMilestone()
     {
         using var rig = await Rig();
         await OnALine(rig);
         await FixedOnTheLine(rig, 41, $"tests/{Price}", "red\n");
-        var issue = Issue(rig, "1.0.1", children: 41);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
         rig.Board.NextAddChildThrows = new ProviderException("the board refused the link", 502);
 
-        await Assert.ThrowsAsync<ProviderException>(() => rig.Run(Asked()));
+        var outcome = await rig.Run(Asked());
+        var same = await rig.Run(Asked());
 
         var red = Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
         Assert.Equal(Stages.Analyze, red.Value.Stage);
-        Assert.Equal([41], issue.Children);
-
-        var outcome = await rig.Run(Asked());
-
-        Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
-        Assert.Equal([41, red.Key], issue.Children);
+        Assert.Equal(issue.Milestone, red.Value.Milestone);
+        Assert.Empty(issue.Children);
+        Assert.Contains($"the fix is #{red.Key}", Said(issue));
         Assert.Contains($"#{red.Key} fixes it there, and release #7 waits for it", outcome.Summary);
+        Assert.Equal($"release #7 waits for #{red.Key}", same.Summary);
         Assert.DoesNotContain(Labels.Hand, issue.Labels);
     }
 
@@ -189,7 +191,7 @@ public partial class ReleaseIssueTests
         await OnALine(rig);
         var tip = await FixedOnTheLine(rig, 41);
         rig.Repo.Marks.Add(new StatusMark(tip, Markers.SuiteContext("shop"), true, DateTimeOffset.UtcNow));
-        Issue(rig, "1.0.1", children: 41);
+        Issue(rig, "shop/v1.0.1", scope: 41);
 
         await rig.Run(Asked());
 
@@ -201,8 +203,8 @@ public partial class ReleaseIssueTests
     // main alone, or in another repository, is not in that branch: the fix is not cut without it, nothing runs, and the
     // release waits for a hand with the story named.
     [TheoryOn("linux")]
-    [InlineData("acme/app", "`release/shop/1.0` does not hold the work of #41 (merged: `main`), which hangs from this release")]
-    [InlineData("acme/lib", "`release/shop/1.0` does not hold the work of #41 (merged: acme/lib), which hangs from this release")]
+    [InlineData("acme/app", "`release/shop/1.0` does not hold the work of #41 (merged: `main`), which is in this release's scope")]
+    [InlineData("acme/lib", "`release/shop/1.0` does not hold the work of #41 (merged: acme/lib), which is in this release's scope")]
     public async Task AFixWhoseStoryIsNotOnItsLineIsNotCutAndWaitsForAHand(string repo, string why)
     {
         using var rig = await Rig();
@@ -213,7 +215,7 @@ public partial class ReleaseIssueTests
             rig.Repo.Merged.Add(new PrRef(61, "app#41: a story", "story/app-41", DateTimeOffset.UtcNow, repo, "abc"));
             rig.Board.Add(41, "a story", stage: Stages.Merged, labels: ["area:shop"]);
         }
-        var issue = Issue(rig, "1.0.1", children: 41);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
 
         var outcome = await rig.Run(Asked());
         await rig.Run(Asked());
@@ -222,7 +224,7 @@ public partial class ReleaseIssueTests
         Assert.Equal(first, await rig.Head(Line));
         Assert.Contains(why, Assert.Single(issue.Comments).Body);
         Assert.Contains(Labels.Hand, issue.Labels);
-        Assert.Equal([41], issue.Children);
+        Assert.Equal(issue.Milestone, rig.Board.Cards[41].Milestone);
         Assert.Empty(rig.Suites);
         Assert.Empty(rig.Repo.Dispatched);
     }
@@ -236,7 +238,7 @@ public partial class ReleaseIssueTests
         await OnALine(rig);
         await FixedOnTheLine(rig, 41);
         if (tagged is not null) await Tag(rig, (await rig.Head(Line))!, tagged);
-        var issue = Issue(rig, version, children: 41);
+        var issue = Issue(rig, $"shop/v{version}", scope: 41);
 
         var outcome = await rig.Run(Asked());
 
@@ -255,7 +257,7 @@ public partial class ReleaseIssueTests
         await OnALine(rig);
         await Tag(rig, (await rig.Head("main"))!, "shop/v1.0.1");
         await FixedOnTheLine(rig, 41);
-        var issue = Issue(rig, "1.0.2", children: 41);
+        var issue = Issue(rig, "shop/v1.0.2", scope: 41);
 
         var outcome = await rig.Run(Asked());
 
@@ -277,7 +279,7 @@ public partial class ReleaseIssueTests
         await OnALine(rig);
         if (higher is not null) await Tag(rig, (await rig.Head("main"))!, higher);
         await FixedOnTheLine(rig, 41);
-        Issue(rig, "1.0.1", children: 41);
+        Issue(rig, "shop/v1.0.1", scope: 41);
         var job = new ReleaseJob(Asked(), rig.Ctx, new JobHistory(Path.Combine(rig.Root, "history"))) { Feeds = new HttpClient(new Feed()) };
 
         var outcome = await job.Run(1, rig.Log, CancellationToken.None);
@@ -370,9 +372,10 @@ public partial class ReleaseIssueTests
         await Tag(rig, (await rig.Head("main"))!, "shop/v1.1.0");
         rig.Repo.Older.Add(rig.Repo.Newest!);
         rig.Repo.Newest = new Release("shop/v1.1.0", DateTimeOffset.UtcNow);
-        var issue = Issue(rig, "1.0.1", children: 41);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
 
-        var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
+        var outcome = await Out(rig, "shop/v1.0.1");
 
         Assert.False(outcome.Failed, outcome.Summary);
         Assert.Contains(tip, Assert.Single(rig.Repo.Dispatched).Inputs);
@@ -391,7 +394,7 @@ public partial class ReleaseIssueTests
         await OnALine(rig);
         var tip = await FixedOnTheLine(rig, 41);
         rig.Repo.Marks.Add(new StatusMark((await rig.Head("main"))!, Markers.SuiteContext("integration"), false, DateTimeOffset.UtcNow));
-        var issue = Issue(rig, "1.0.1", children: 41);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
 
         var outcome = await rig.Run(Asked());
 
@@ -417,9 +420,10 @@ public partial class ReleaseIssueTests
         rig.Repo.Older.AddRange([new Release("shop/v1.1.0", DateTimeOffset.UtcNow.AddHours(-2)), rig.Repo.Newest!]);
         rig.Repo.Newest = new Release("shop/v1.0.1", DateTimeOffset.UtcNow);
         var head = await Lands(rig, 43);
-        var issue = Issue(rig, "1.2", children: 43);
+        var issue = Issue(rig, "shop/v1.2", scope: 43);
 
-        var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
+        var outcome = await Out(rig, "shop/v1.2.0");
 
         Assert.False(outcome.Failed, outcome.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.2.0 }}"), Assert.Single(rig.Repo.Dispatched));

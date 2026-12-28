@@ -124,9 +124,9 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             var login = await ctx.Repo.Login(ct);
             if (!(await board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, Markers.LineMissing, login)))
             {
-                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.LineMissing, ("release", patch.Release.ToString(CultureInfo.InvariantCulture)), ("version", patch.Version), ("branch", patch.Branch))} {ctx.Texts.Signature}\n{Markers.LineMissing}");
+                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.LineMissing, ("version", patch.Version), ("branch", patch.Branch))} {ctx.Texts.Signature}\n{Markers.LineMissing}");
             }
-            return new JobOutcome($"waits for {patch.Branch}: release #{patch.Release}'s line has no branch, and no tag to make it at", Idle: true);
+            return new JobOutcome($"waits for {patch.Branch}: the line of {patch.Version} has no branch, and no tag to make it at", Idle: true);
         }
 
         // The stage first, the lock after: a board that guards moves refuses one under a lock.

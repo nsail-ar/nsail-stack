@@ -311,8 +311,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         if (version is not null) return await Publish(p, product, version, head, dir, step, w, $"suite green at {head[..8]}", ct);
         if (step.Worker.Workflow is null) return new JobOutcome($"suite green at {head[..8]} — this machine cannot ship it and no workflow does: {unpublished}", Failed: true);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {unpublished}");
-        await Repo.Dispatch(Item.Workflow!, Inputs(head), ct);
-        await Published(null, Item.Workflow, head, dir, ct);
+        await Press(head, ct);
         return new JobOutcome($"suite green at {head[..8]} — {Item.Workflow} dispatched");
     }
 
@@ -391,7 +390,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         return (await Numbered(p, dir, step, w, false, ct))!;
     }
 
-    // The number an automatic cut was kept to under the version a release issue asks for: the workflow that
+    // The number an automatic cut was kept to under the version an open milestone asks for: the workflow that
     // publishes the cut is told, since on its own it would number it past that version.
     string? _under;
 
@@ -409,7 +408,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
 
     string? _numberless;
 
-    // `under`: the number stays under the lowest version an open release issue of the product asks for
+    // `under`: the number stays under the lowest version an open milestone of the product asks for
     // (LowestAsked) — an automatic cut never takes that version nor passes it. Null: none is free under it.
     async Task<string?> Numbered(string p, string dir, JobStep step, TextWriter w, bool under, CancellationToken ct)
     {
@@ -426,32 +425,35 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         {
             if (await ReleaseVersion.NextUnder(prefix, tags, subjects, ctx.Names.Key, tag => ctx.Board.HasVersion(tag, ct), asked.Version, patches) is not { } free)
             {
-                _numberless = $"release #{asked.Issue} asks for {p} {asked.Version}, the next number after {newest ?? "no tag"}: no automatic cut of {p} is numbered until it publishes";
+                _numberless = $"{asked.By} asks for {p} {asked.Version}, the next number after {newest ?? "no tag"}: no automatic cut of {p} is numbered until it publishes";
                 await w.WriteLineAsync(_numberless);
                 return null;
             }
             _under = version = free;
-            kept = $", kept under {asked.Version}, which release #{asked.Issue} asks for";
+            kept = $", kept under {asked.Version}, which {asked.By} asks for";
         }
         await w.WriteLineAsync($"version {version} ({ReleaseVersion.TagOf(prefix, version)}): after {newest ?? "no tag"}, {subjects.Count} commit(s) reaching {p} since{kept}");
         return version;
     }
 
-    // The lowest version an open release issue of the product that has not published asks for past its
-    // newest tag, this job's own issue aside.
-    async Task<(int Issue, string Version)?> LowestAsked(string p, JobStep step, string prefix, string? newest, CancellationToken ct)
+    // The lowest version an open milestone of the product asks for past its newest tag — one whose release
+    // issue published aside, and this job's own — with who asks: its release issue, or the milestone while
+    // none is filed.
+    async Task<(string By, string Version)?> LowestAsked(string p, JobStep step, string prefix, string? newest, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label || step.Worker.Repository is not null) return null;
-        var products = ReleaseIssues.Products(ctx.Options);
         var last = newest is null ? null : ReleaseVersion.Read(newest[$"{prefix}v".Length..]);
-        (int Issue, string Version)? lowest = null;
-        var open = (await ctx.Board.Stories(ct)).Where(i => i.Has(label) && i.Number != _asked?.Issue.Number).ToList();
+        (string By, string Version)? lowest = null;
+        var stories = await ctx.Board.Stories(ct);
+        var open = stories.Where(i => i.Has(label) && i.Number != _asked?.Issue.Number).ToList();
         var published = await ReleaseBrief.PublishedOf(ctx, open, ct);
-        foreach (var issue in open.Where(i => !published.Contains(i.Number)))
+        foreach (var milestone in (await ctx.Board.Milestones(ct)).Concat(stories.Select(i => i.Milestone).OfType<Board.Milestone>().Where(m => m.Open)).DistinctBy(m => m.Number))
         {
-            if (!string.Equals(ReleaseIssues.ProductOf(issue.Labels, products), step.Worker.Product ?? p, StringComparison.OrdinalIgnoreCase)) continue;
-            if (ReleaseVersion.Read(issue.Version) is not { } version || last is not null && ReleaseVersion.Compare(version, last) <= 0) continue;
-            if (lowest is null || ReleaseVersion.Compare(version, lowest.Value.Version) < 0) lowest = (issue.Number, version);
+            if (milestone.Number == _asked?.Issue.Milestone?.Number) continue;
+            if (ReleaseVersion.Titled(prefix, milestone.Title) is not { } version || last is not null && ReleaseVersion.Compare(version, last) <= 0) continue;
+            var release = open.Where(i => i.Milestone?.Number == milestone.Number).MinBy(i => i.Number);
+            if (release is not null && published.Contains(release.Number)) continue;
+            if (lowest is null || ReleaseVersion.Compare(version, lowest.Value.Version) < 0) lowest = (release is null ? $"the milestone `{milestone.Title}`" : $"release #{release.Number}", version);
         }
         return lowest;
     }
@@ -462,13 +464,19 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     async Task<JobOutcome> Publish(string p, string product, string version, string sha, string dir, JobStep step, TextWriter w, string summary, CancellationToken ct)
     {
         var tag = ReleaseVersion.TagOf(step.Worker.TagPrefixOf(p), version);
+        // A cut of the issue that stopped after its tag left it on this commit: nothing is shipped twice.
+        if (_asked is { } release && await Standing(release.Prefix, release.Tag, sha, dir, ct) is { } stood)
+        {
+            await w.WriteLineAsync($"{stood} already stands on {sha[..8]}: its page and the issue's word are done");
+            return await Finish(release, stood, sha, dir, ct);
+        }
         if (await Ship(p, product, version, tag, sha, dir, step, w, ct) is { } failed)
         {
             await w.WriteLineAsync($"{tag} not published: {failed}");
             await Unpublished(tag, failed);
             return new JobOutcome($"{summary} — {tag} not published: {failed}", Failed: true);
         }
-        await Published(tag, null, sha, dir, ct);
+        await Published(tag, sha, dir, ct);
         return new JobOutcome($"{summary} — {tag} published");
     }
 
@@ -575,9 +583,6 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         return null;
     }
 
-    // The packages' cut: packed from the build the suite ran (the npm workspaces at the version too),
-    // pushed to the feed, then the tag, the release's page with every package attached, and the PR
-    // that moves the default repository's pin. Null when everything shipped; else what failed.
     // Whether the tag, as the checkout holds it, is the product's highest version. The code host shows one release
     // of the repository as its latest: a fix of an older line published after a later version is not it.
     static async Task<bool> Highest(string tag, string version, string dir, CancellationToken ct)
@@ -588,6 +593,9 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         return ReleaseVersion.Last(prefix, [.. tags, tag]) == tag;
     }
 
+    // The packages' cut: packed from the build the suite ran (the npm workspaces at the version too),
+    // pushed to the feed, then the tag, the release's page with every package attached, and the PR
+    // that moves the default repository's pin. Null when everything shipped; else what failed.
     async Task<string?> ShipPackages(string p, PackagesOptions packages, string version, string tag, string sha, string dir, JobStep step, TextWriter w, CancellationToken ct)
     {
         var until = DateTimeOffset.UtcNow.AddMinutes(step.Minutes);
@@ -1091,7 +1099,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             var held = await Shell.Run("git", ["merge-base", "--is-ancestor", green, last], dir);
             if (held.ExitCode == 0) return new JobOutcome($"{summary}; the last green ({green[..8]}) is already in {last}", Failed: true);
         }
-        await Repo.Dispatch(Item.Workflow!, new { tested_sha = green }, ct);
+        await Repo.Dispatch(Item.Workflow!, Inputs(green), ct);
         return new JobOutcome($"{summary}; {Item.Workflow} dispatched on the last green, {green[..8]}", Failed: true);
     }
 

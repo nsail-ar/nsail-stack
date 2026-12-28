@@ -148,13 +148,13 @@ public class ReleasePlannerTests
     public async Task EveryReleasePublishedSinceTheLastOneWalkedIsShippedOldestFirst()
     {
         var board = new MemoryBoard();
-        board.ClosedVersions.Add("depot/v1.3.1");
+        await board.CloseVersion("depot/v1.3.1");
         string[] published = ["depot/v1.4.0", "depot/v1.3.2", "depot/v1.3.1", "depot/v1.3.0"];
 
         var first = await NextToShip(board, published);
-        board.ClosedVersions.Add("depot/v1.3.2");
+        await board.CloseVersion("depot/v1.3.2");
         var second = await NextToShip(board, published);
-        board.ClosedVersions.Add("depot/v1.4.0");
+        await board.CloseVersion("depot/v1.4.0");
         var third = await NextToShip(board, published);
 
         Assert.Equal("depot/v1.3.2", first);
@@ -171,7 +171,7 @@ public class ReleasePlannerTests
 
         var first = await NextToShip(board, "depot/v2.2.0", "depot/v2.1.0", "depot/v2.0.0");
         var later = await NextToShip(board, "depot/v2.4.0", "depot/v2.3.0", "depot/v2.2.0", "depot/v2.1.0", "depot/v2.0.0");
-        board.ClosedVersions.UnionWith(["depot/v2.2.0", "depot/v2.3.0", "depot/v2.4.0"]);
+        foreach (var walked in new[] { "depot/v2.2.0", "depot/v2.3.0", "depot/v2.4.0" }) await board.CloseVersion(walked);
         var last = await NextToShip(board, "depot/v2.4.0", "depot/v2.3.0", "depot/v2.2.0", "depot/v2.1.0", "depot/v2.0.0");
 
         Assert.Equal("depot/v2.2.0", first);
@@ -185,7 +185,7 @@ public class ReleasePlannerTests
     public async Task AReleaseWhoseWalkKeepsFailingIsGivenUpAndTheOnesAfterItAreWalked()
     {
         var board = new MemoryBoard();
-        board.ClosedVersions.Add("depot/v5.0.0");
+        await board.CloseVersion("depot/v5.0.0");
         string[] published = ["depot/v5.2.0", "depot/v5.1.0", "depot/v5.0.0"];
         SnapshotReader.Walking("depot/v5.1.0");
         SnapshotReader.Walking("depot/v5.1.0");

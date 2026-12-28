@@ -569,8 +569,8 @@ public partial class DevJobRunTests
         _fixes = true;
         var board = Board();
         var release = board.Add(7, "Acme, a release", stage: Stages.Backlog, labels: ["release", "area:acme"]);
-        release.Version = "1.3.1";
-        release.Children.Add(1);
+        release.Milestone = board.Titled("acme/v1.3.1").Number;
+        board.Cards[1].Milestone = release.Milestone;
         var seat = new Returning(null, null, Offers, Fixes);
 
         var outcome = await Run(seat, board, new Lines(), build: Guards(), lane: dotnet, configure: Releases);

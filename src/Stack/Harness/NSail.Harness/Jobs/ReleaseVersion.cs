@@ -70,8 +70,24 @@ public static partial class ReleaseVersion
         return Compare(patch, asked) < 0 ? patch : null;
     }
 
-    // The version a release issue's field names: `X.Y.Z`, or `X.Y` for its `.0`, with a `v` before it or
-    // none; null when it reads as no version.
+    // The version a milestone's title names for the product whose tags start with `prefix`:
+    // `{prefix}vX.Y.Z`, or `{prefix}vX.Y` for its `.0`; null when the title reads as no version of it.
+    public static string? Titled(string prefix, string? title)
+    {
+        var start = $"{prefix}v";
+        if (title is null || !title.StartsWith(start, StringComparison.Ordinal) || title.Length == start.Length || !char.IsAsciiDigit(title[start.Length])) return null;
+        return Read(title[start.Length..]);
+    }
+
+    // The other title a milestone of the version may bear, `{prefix}vX.Y`; null for a version that is no
+    // line's first.
+    public static string? ShortTitle(string prefix, string version)
+    {
+        return OpensLine(version) ? $"{prefix}v{version[..version.LastIndexOf('.')]}" : null;
+    }
+
+    // The version a text names: `X.Y.Z`, or `X.Y` for its `.0`, with a `v` before it or none; null when
+    // it reads as no version.
     public static string? Read(string? written)
     {
         var numbers = (written ?? "").Trim();

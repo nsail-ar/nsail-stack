@@ -29,10 +29,16 @@ sealed class Fixture
     readonly Dictionary<string, string> _releaseHolds = [];
     readonly Dictionary<int, int> _above = [];
     readonly HashSet<int> _publishedReleases = [];
+    readonly Dictionary<int, ReleaseDispatch> _dispatched = [];
+    readonly HashSet<int> _unsettled = [];
     readonly List<Repositories.Release> _published = [];
     readonly Dictionary<int, string> _owesMain = [];
     readonly HashSet<int> _waived = [];
     readonly List<string> _givenUp = [];
+    readonly List<Milestone> _milestones = [];
+    readonly HashSet<int> _stamped = [];
+    readonly Dictionary<int, string> _stampedTags = [];
+    readonly Dictionary<int, Milestone> _wornAbove = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
     public Fixture Story(int n, string stage = "Ready", string labels = "", string? title = null,
@@ -48,11 +54,27 @@ sealed class Fixture
         return this;
     }
 
-    // What the board's version field says on the story.
-    public Fixture Version(int story, string version)
+    // The milestone the story wears, by its title: opened where the board holds none titled so.
+    public Fixture Wears(int story, string title)
     {
+        Planned(title);
         var at = _issues.FindIndex(i => i.Number == story);
-        _issues[at] = _issues[at] with { Version = version };
+        _issues[at] = _issues[at] with { Milestone = _milestones.First(m => m.Title == title) };
+        return this;
+    }
+
+    // An open milestone of the board, whatever wears it.
+    public Fixture Planned(string title)
+    {
+        if (_milestones.All(m => m.Title != title)) _milestones.Add(new Milestone(_milestones.Count + 1, title));
+        return this;
+    }
+
+    // A published release issue the walk of its tag stamped; `tag`: the one the walk named on a preview.
+    public Fixture Stamped(int release, string? tag = null)
+    {
+        _stamped.Add(release);
+        if (tag is not null) _stampedTags[release] = tag;
         return this;
     }
 
@@ -157,11 +179,18 @@ sealed class Fixture
         return this;
     }
 
-    // An issue on which the board's version field answered a value that is no text.
-    public Fixture VersionMistyped(int n)
+    // A release issue that pressed its workflow this long ago and has not published; `said`: that nothing
+    // came of it; `tag`: the release the code host shows for it.
+    public Fixture Pressed(int release, TimeSpan ago, bool said = false, string? tag = null)
     {
-        var at = _issues.FindIndex(i => i.Number == n);
-        _issues[at] = _issues[at] with { VersionMistyped = true };
+        _dispatched[release] = new ReleaseDispatch(new string('a', 40), null, null, _now - ago, said, tag);
+        return this;
+    }
+
+    // A release issue In-Progress that says it published.
+    public Fixture Unsettled(int release)
+    {
+        _unsettled.Add(release);
         return this;
     }
 
@@ -200,6 +229,15 @@ sealed class Fixture
         return this;
     }
 
+    // A closed issue, in no read of the open ones, and the milestone it wears.
+    public Fixture ClosedWears(int closed, string title, int parent = 0)
+    {
+        Planned(title);
+        _above[closed] = parent;
+        _wornAbove[closed] = _milestones.First(m => m.Title == title);
+        return this;
+    }
+
     public Fixture AwaitingRelease(int story)
     {
         _awaitingRelease.Add(story);
@@ -227,6 +265,12 @@ sealed class Fixture
             ReleaseHolds = _releaseHolds,
             Above = _above,
             PublishedReleases = _publishedReleases,
+            Dispatched = _dispatched,
+            UnsettledReleases = _unsettled,
+            StampedReleases = _stamped,
+            StampedTags = _stampedTags,
+            WornAbove = _wornAbove,
+            Milestones = _milestones,
             Published = _published,
             OwesMain = _owesMain,
             Waived = _waived,
