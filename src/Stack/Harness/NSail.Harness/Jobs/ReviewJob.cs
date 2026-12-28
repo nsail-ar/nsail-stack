@@ -125,7 +125,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         }
 
         var result = await ctx.RunSeat(new AgentRun(
-            await Prompt(doctrine, prNumber, pr.Base, n, reads, last, ct),
+            await Prompt(doctrine, prNumber, pr.Base, n, reads, last, ct, await CarryOf(pr, n, ct)),
             dir, Seat.Model,
             Access: AgentAccess.Reader,
             MaxTurns: 200,
@@ -138,7 +138,16 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return ending.Outcome(result.QuotaRefused ? result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1) : null);
     }
 
-    async Task<string> Prompt(string doctrine, int pr, string onto, int? story, int reads, string? last, CancellationToken ct)
+    // What a carry's reviewer reads it against besides its story: the story's newest merge into a line's branch,
+    // whose change the PR brings to the default one. Empty for any other PR.
+    async Task<string> CarryOf(PullRequest pr, int? story, CancellationToken ct)
+    {
+        if (story is not { } n || !ctx.Names.IsCarry(pr.HeadRef) || !ctx.Repos.IsDefault(Repo.Name)) return "";
+        var merged = (await Repo.PrsOf(n, "merged", ct)).Where(p => p.MergeSha is not null && ReleaseJob.IsLineBranch(p.Base)).MaxBy(p => p.MergedAt);
+        return merged is null ? "" : $", as the carry of what merged into `{merged.Base}` as `{merged.MergeSha}` (PR #{merged.Number}): the same change, on `origin/{Repo.DefaultBranch}`";
+    }
+
+    async Task<string> Prompt(string doctrine, int pr, string onto, int? story, int reads, string? last, CancellationToken ct, string carry = "")
     {
         // The branch the PR merges into: the slot's preparation fetched every branch of the remote, so the
         // seat reads it as `origin/<it>`.
@@ -149,7 +158,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             ["REPO"] = Repo.Name,
             ["BASE"] = onBase,
             ["FINDINGS"] = FindingsFile,
-            ["AGAINST"] = story is { } s ? $"against its story, {ctx.Names.Ref(s)} (`.voyage/story.md`)" : "against its own description",
+            ["AGAINST"] = story is { } s ? $"against its story, {ctx.Names.Ref(s)} (`.voyage/story.md`){carry}" : "against its own description",
         }, ct);
         string? narrow = null;
         if (reads >= 2 && (Seat.NarrowPrompt ?? Seat.NarrowPromptFile) is not null)

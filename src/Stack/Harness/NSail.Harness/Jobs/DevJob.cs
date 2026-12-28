@@ -35,6 +35,9 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // The branch the story's PR merges into when it is not the default one: a red pin's, or the line's of the
     // fix release the story belongs to. A fix already merged there is carried to the default branch instead.
     string? _onto;
+
+    // What a carry's PR says it is: the fix of which story, from which merge into which line.
+    string? _carry;
     // The story's open PRs when the voyage claimed it: one opened since is another job's (ParallelBuild).
     IReadOnlySet<(string Repo, int Number)> _openAtClaim = new HashSet<(string, int)>();
     // Whether this voyage's one `Markers.Sailed` comment is settled: said, or owed by no voyage.
@@ -159,12 +162,16 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
 
         // A fix merged into its line's branch goes to the default one as it merged there: picked, it needs no
-        // seat, and its PR is the harness's. One that does not apply is a builder's, told why, on the branch as an
-        // earlier voyage left it. The pick is onto the default branch's tip, whatever that branch holds.
+        // seat, and its PR is the harness's. One that does not apply is a builder's, told why, and so is one
+        // that touches a file the repository always has a carry read for (BuildOptions.CarryRead): the builder
+        // goes on from the pick, or from what an earlier voyage left on the branch. The pick is onto the
+        // default branch's tip, whatever that branch holds.
         if (owed.Count > 0)
         {
             var line = owed[^1].Base;
             var picks = string.Join(", ", owed.Select(p => $"`{p.MergeSha![..8]}`"));
+            _carry = HarnessTexts.Fill(ctx.Texts.CarryOf, ("story", ctx.Names.Ref(n)), ("branch", line), ("picked", picks), ("prs", string.Join(", ", owed.Select(p => $"#{p.Number}"))), ("default", repo.DefaultBranch));
+            var listed = await Listed(work, owed, ctx.Repos.OptionsOf(repo).Build?.CarryRead ?? []);
             var main = (await Shell.GitOut(work, "rev-parse", $"{ctx.Workspace.Tip}^{{commit}}")).Trim();
             var (head, refused) = await Pick(work, main, from, owed, ct);
             if (head == main)
@@ -174,21 +181,27 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 await ctx.Fire(Item, "Landed", n, log, ct);
                 return new JobOutcome($"nothing to carry: {repo.DefaultBranch} already holds {picks}");
             }
-            if (head is not null)
+            if (head is not null && listed.Count == 0)
             {
                 await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)} {title} — {picks} of {line} picked onto {repo.DefaultBranch}: no seat runs{Environment.NewLine}", ct);
-                var words = HarnessTexts.Fill(ctx.Texts.CarryBody, ("story", ctx.Names.Ref(n)), ("branch", line), ("picked", picks), ("default", repo.DefaultBranch));
-                await File.WriteAllTextAsync(Path.Combine(voyage, "out", "pr.md"), $"{ctx.Names.Untitled(owed[^1].Title)}\n\n{words}", ct);
-                await board.Comment(n, $"{words} {ctx.Texts.Signature}\n{Markers.Carry(head)}");
+                await File.WriteAllTextAsync(Path.Combine(voyage, "out", "pr.md"), $"{ctx.Names.Untitled(owed[^1].Title)}\n\n{ctx.Texts.CarryBody}", ct);
+                await board.Comment(n, $"{_carry} {ctx.Texts.CarryBody} {ctx.Texts.Signature}\n{Markers.Carry(head)}");
                 _sailed = true;
                 var carried = await Deliver(n, title, repo, work, branch, startedAt, main, claimedAt, new AgentResult(0, false, null, false, null), log, ct);
                 return carried.Outcome(null);
             }
+            // The branch an earlier voyage pushed holds that builder's carry: the pick does not replace it.
+            if (head is not null && startedAt is not null) await Shell.Git(ct, work, "reset", "-q", "--hard", from);
             var newest = owed[^1].MergeSha!;
+            var marker = head is null ? Markers.CarryConflict(newest) : Markers.CarryRead(newest);
             var login = await ctx.Repo.Login(ct);
-            if (!(await board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, Markers.CarryConflict(newest), login)))
+            if (!(await board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, marker, login)))
             {
-                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.CarryConflict, ("branch", line), ("default", repo.DefaultBranch), ("why", refused!), ("carry", branch))} {ctx.Texts.Signature}\n{Markers.CarryConflict(newest)}");
+                var why = head is null
+                    ? HarnessTexts.Fill(ctx.Texts.CarryConflict, ("branch", line), ("default", repo.DefaultBranch), ("why", refused!), ("carry", branch))
+                    : HarnessTexts.Fill(ctx.Texts.CarryRead, ("branch", line), ("default", repo.DefaultBranch), ("picked", picks), ("carry", branch));
+                var files = listed.Count == 0 ? "" : $" {HarnessTexts.Fill(ctx.Texts.CarryListed, ("branch", line), ("files", string.Join(", ", listed.Select(f => $"`{f}`"))), ("note", ctx.Texts.CarryListedNote.Length > 0 ? $" {ctx.Texts.CarryListedNote}" : ""))}";
+                await board.Comment(n, $"{why}{files} {ctx.Texts.Signature}\n{marker}");
             }
         }
 
@@ -298,6 +311,18 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     async Task<IReadOnlyList<PrRef>> CarryOwed(int n, IReadOnlySet<string> labels, CancellationToken ct)
     {
         return labels.Contains(Labels.NoCarry) ? [] : await ctx.Repos.CarryOwed(n, ctx.Names, ct);
+    }
+
+    // The files the merges change that match one of the globs, as the line holds them.
+    static async Task<IReadOnlyList<string>> Listed(string work, IReadOnlyList<PrRef> owed, IReadOnlyList<string> globs)
+    {
+        if (globs.Count == 0) return [];
+        var files = new List<string>();
+        foreach (var sha in owed.Select(p => p.MergeSha!))
+        {
+            files.AddRange((await Shell.GitOut(work, "diff", "--name-only", "-z", "--no-renames", $"{sha}^", sha)).Split('\0'));
+        }
+        return [.. SeatOutput.Protected(files, globs).Distinct(StringComparer.Ordinal)];
     }
 
     // The merges picked onto `main` on the checkout: the head they leave — `main` itself when it already holds
@@ -1101,7 +1126,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 var prTitle = ctx.Names.Untitled(lines[0]);
                 var story = HarnessTexts.Fill(ctx.Texts.PrStory, ("story", $"{ctx.Repo.Name}#{n}"));
                 var number = await repo.CreatePr(branch, ctx.Names.PrTitle(n, prTitle.Length > 0 ? prTitle : title),
-                    $"{(lines.Length > 1 ? lines[1].Trim() : "")}\n\n{story}\n{Markers.TurnFrom(claimedAt)}".TrimStart(), ct, _onto);
+                    $"{(lines.Length > 1 ? lines[1].Trim() : "")}\n\n{(_carry is null ? "" : $"{_carry}\n\n")}{story}\n{Markers.TurnFrom(claimedAt)}".TrimStart(), ct, _onto);
                 return new Ending($"PR #{number} opened; the gate decides", "Opened");
             }
             if (!pushed)

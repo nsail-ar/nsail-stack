@@ -236,7 +236,8 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     // On the comment that opened the carry of a fix from its line's branch (DevJob): the head the harness
     // pushed, picked with no hand in it, which lands on green with no read while it is the PR's head. And on the
-    // one that says a merge into a line does not apply on the default branch: said once per merge.
+    // ones that say a merge into a line does not apply on the default branch, or touches files a carry is always
+    // read for: each said once per merge.
     public static string Carry(string sha)
     {
         return $"<!-- harness:carry:{sha} -->";
@@ -245,6 +246,11 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     public static string CarryConflict(string sha)
     {
         return $"<!-- harness:carry-conflict:{sha} -->";
+    }
+
+    public static string CarryRead(string sha)
+    {
+        return $"<!-- harness:carry-read:{sha} -->";
     }
 
     // On a red: the commit it was found at (ReleaseJob.ReportRed), which a fix still red on main keeps.

@@ -238,11 +238,17 @@ public sealed class HarnessTexts
     public string ReleaseCarried { get; set; } = "\n\n**It carries:** {stories}{more}.";
     public string ReleaseMore { get; set; } = " and {count} more";
     // A fix made on a line's branch (`{branch}`) and its way to the default one (`{default}`). LineLanded is the
-    // reviewer's word once the PR into the line merged; CarryBody the carry's PR, `{picked}` the merges it picks;
-    // CarryMerged its landing with no read; CarryConflict why a builder is seated for it; CarryHeld that the
-    // default branch already holds the change.
+    // reviewer's word once the PR into the line merged; CarryOf what the carry's PR says it is, `{picked}` the
+    // merges it carries and `{prs}` their PRs; CarryBody the rest of a PR picked with no hand; CarryMerged its
+    // landing with no read; CarryConflict and CarryRead why a builder is seated for it; CarryHeld that the
+    // default branch already holds the change. CarryListed names the files of the fix that the repository's
+    // `Build.CarryRead` lists (`{files}`), and CarryListedNote is what a deployment adds about them (`{note}`).
     public string LineLanded { get; set; } = "Merged into `{branch}`: PR #{pr} — {title}. The fix is owed to `{default}`, by a PR of its own: this story is back in **Ready** for that carry, and is Merged once it lands. A fix that must not go there wears `no-carry`, with the reason said here.";
-    public string CarryBody { get; set; } = "The fix of {story} as it merged into `{branch}` ({picked}), picked onto `{default}` with no hand in it. Its gate is its proof: green, it lands with no read.";
+    public string CarryOf { get; set; } = "Carry of the fix of {story} as it merged into `{branch}` ({picked}; {prs}), onto `{default}`.";
+    public string CarryBody { get; set; } = "Picked with no hand in it. Its gate is its proof: green, it lands with no read.";
+    public string CarryRead { get; set; } = "The fix merged into `{branch}` ({picked}) picks onto `{default}`, and it touches files a carry is always read for. A builder carries it on `{carry}`, and its PR is read as any other.";
+    public string CarryListed { get; set; } = "These files are carried under the same names as on `{branch}`, never re-created: {files}.{note}";
+    public string CarryListedNote { get; set; } = "";
     public string CarryMerged { get; set; } = "Merged with no read: PR #{pr} — {title}, the fix carried from its line's branch as it merged there.";
     public string CarryConflict { get; set; } = "The fix merged into `{branch}` does not apply on `{default}`: {why}. A builder carries it: the same fix on `{default}`, by a PR of its own from `{carry}`, and nothing else.";
     public string CarryHeld { get; set; } = "`{default}` already holds the change merged into `{branch}` ({picked}): there is nothing to carry, and the story goes to **Merged**.";

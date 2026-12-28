@@ -571,7 +571,8 @@ public partial class DevJobRunTests : IDisposable
         var pr = Assert.Single(Repo.Opened);
         Assert.Equal("story/app-1-carry", pr.Branch);
         Assert.Equal("app#1: fix: the price", pr.Title);
-        Assert.Contains($"as it merged into `release/acme/1.3` (`{fix[..8]}`), picked onto `main`", pr.Body);
+        Assert.Contains($"Carry of the fix of app#1 as it merged into `release/acme/1.3` (`{fix[..8]}`; #8), onto `main`.", pr.Body);
+        Assert.Contains("Picked with no hand in it.", pr.Body);
         Assert.Null(Assert.Single(Repo.Onto));
         var head = await RemoteHead("story/app-1-carry");
         Assert.Equal(await RemoteHead("main"), (await Shell.Git(Remote, "rev-parse", $"{head}^")).Trim());
@@ -599,6 +600,65 @@ public partial class DevJobRunTests : IDisposable
         Assert.Contains("it conflicts in `src/fix.txt`", said);
         Assert.Contains("from `story/app-1-carry`", said);
         Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("harness:carry:", StringComparison.Ordinal));
+    }
+
+    static Action<HarnessOptions> CarryRead(params string[] globs)
+    {
+        return options =>
+        {
+            Releases(options);
+            options.Repositories[0].Build = new BuildOptions { CarryRead = [.. globs] };
+            options.Texts.CarryListedNote = "Keep each migration's id.";
+        };
+    }
+
+    // A pick that applies in text proves nothing of a file that must reach main as the line holds it: a builder checks it, and it is read.
+    [Fact]
+    public async Task ACleanPickThatTouchesAFileACarryIsAlwaysReadForSeatsTheBuilderOnThePickAndIsNotMarkedToLandUnread()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        var fix = await MergedOnTheLine();
+        var seat = new Seat("src/checked.txt", null, "fix: the price, carried\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: CarryRead("docs/**", "**/fix.txt"));
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(1, seat.Runs);
+        var pr = Assert.Single(Repo.Opened);
+        Assert.Equal("story/app-1-carry", pr.Branch);
+        Assert.Contains($"Carry of the fix of app#1 as it merged into `release/acme/1.3` (`{fix[..8]}`; #8), onto `main`.", pr.Body);
+        Assert.Contains($"(cherry picked from commit {fix})", await Shell.Git(Remote, "log", "-1", "--format=%B", $"{seat.Committed.Trim()}^"));
+        var said = Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.CarryRead(fix), StringComparison.Ordinal)).Body;
+        Assert.Contains("it touches files a carry is always read for", said);
+        Assert.Contains("These files are carried under the same names as on `release/acme/1.3`, never re-created: `src/fix.txt`. Keep each migration's id.", said);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("harness:carry:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ACleanPickThatTouchesNoListedFileIsOpenedWithNoSeatWhateverTheRepositoryLists()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: CarryRead("**/Migrations/**"));
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(0, seat.Runs);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("harness:carry:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ACarryThatDoesNotApplyNamesTheListedFilesOfTheFixToo()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine(mains: "main wrote this\n");
+        var seat = new Seat("src/carried.txt", null, "fix: the price, on main\n\nWords.");
+
+        await Run(seat, board, new Lines(), configure: CarryRead("src/*.txt"));
+
+        var said = Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("does not apply on `main`", StringComparison.Ordinal)).Body;
+        Assert.Contains("never re-created: `src/fix.txt`. Keep each migration's id.", said);
     }
 
     [Fact]

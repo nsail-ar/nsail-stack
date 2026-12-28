@@ -1093,7 +1093,15 @@ the files it leaves.
     as any PR, it lands on its green with no read while its head is the one the harness picked (`CarryMerged`),
     and is read as any other once a hand moves it. A pick that does not apply seats the builder on that branch,
     from main, told the files in conflict (`CarryConflict`); a main that already holds the change lands the
-    story with nothing opened (`CarryHeld`). The story is Merged when the carry is: until then its merge into
+    story with nothing opened (`CarryHeld`). A carry's PR says whose fix it is, from which merge into which line
+    (`CarryOf`), and its reviewer's prompt names that merge beside the story (`__AGAINST__`).
+    `CarryRead` (a repository's `Build`; none by default) lists path globs of files that must reach main as the
+    line holds them, where a pick that applies in text proves nothing (a generated file git merges at another
+    place). A fix that touches one never lands unread: the builder is seated on the pick — or on what an
+    earlier voyage left on the carry's branch — and its PR is read as any other (`HarnessTexts.CarryRead`,
+    `harness:carry-read:<sha>`). Seated for either reason, the builder is told the listed files of the fix and
+    that they are carried under the same names as on the line's branch, never re-created (`CarryListed`), with
+    what the deployment adds about them (`CarryListedNote`). The story is Merged when the carry is: until then its merge into
     the line is no landing, whatever a seat says. A fix main must not get wears `no-carry`, a hand's label with
     the reason on the story: its merge into the line is then its landing, and nothing is carried. A merge is
     owed while no carry of the story merged after it, so a story reworked on its line is carried again. The
