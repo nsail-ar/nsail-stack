@@ -840,4 +840,46 @@ public partial class DevJobRunTests
         Assert.Equal(2, seat.Runs.Count);
         Assert.DoesNotContain("could not be resumed", JobLog);
     }
+
+    // The harness writes the guards' filter as its own account, in a checkout the seat's account wrote.
+    [FactOn("unix")]
+    public async Task ALinkWhereTheGuardsFilterIsWrittenIsRefusedAndWhatItNamesIsLeftAsItWas()
+    {
+        var dotnet = await SeedGuarded();
+        var outside = Path.Combine(_root, "outside.txt");
+        await File.WriteAllTextAsync(outside, "not the seat's\n");
+        var seat = new Returning(null, null, async run =>
+        {
+            await Offers(run);
+            File.CreateSymbolicLink(Path.Combine(run.WorkDir, "guards.slnf"), outside);
+        });
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal("not the seat's\n", await File.ReadAllTextAsync(outside));
+        Assert.Empty(Dotnets);
+        Assert.Contains("== guards: not judged — it broke before its tests (", JobLog);
+        Assert.Contains("guards.slnf is a link in the checkout", JobLog);
+    }
+
+    [FactOn("unix")]
+    public async Task AFileWhereTheGuardsFilterIsWrittenIsReplacedNotWrittenThrough()
+    {
+        var dotnet = await SeedGuarded();
+        var outside = Path.Combine(_root, "outside.txt");
+        await File.WriteAllTextAsync(outside, "not the seat's\n");
+        var seat = new Returning(null, null, async run =>
+        {
+            await Offers(run);
+            Assert.Equal(0, (await Shell.Run("ln", [outside, Path.Combine(run.WorkDir, "guards.slnf")], run.WorkDir)).ExitCode);
+        });
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal("not the seat's\n", await File.ReadAllTextAsync(outside));
+        Assert.Contains("== guards: green", JobLog);
+        Assert.Contains("Arch.Tests.csproj", await File.ReadAllTextAsync(Path.Combine(seat.Runs[0].WorkDir, "guards.slnf")));
+    }
 }

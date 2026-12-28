@@ -985,6 +985,11 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
         if (guards.Count == 0) return new GuardRun(run.Fail($"No project of the solution is named {string.Join(", ", options.Guards)}."), Tested: false);
         run.Say($"Guards: {guards.Count} test project(s):\n{string.Join('\n', guards)}");
 
+        // The filter is written where the seat writes: a link there is followed nowhere, and whatever else
+        // stands there is removed, so the write makes a file of its own.
+        var written = Path.Combine(dir, Path.GetDirectoryName(options.Solution) ?? "", GuardFilterName);
+        if (new FileInfo(written).LinkTarget is not null) return new GuardRun(run.Fail($"{GuardFilterName} is a link in the checkout: no filter is written through it."), Tested: false);
+        File.Delete(written);
         await Hide(dir);
         var filter = Filter(dir, GuardFilterName, guards);
         if (await run.Dotnet(["restore", filter, .. options.RestoreArgs]) is { ExitCode: not 0 } restore) return new GuardRun(restore, Tested: false);
