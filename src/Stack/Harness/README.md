@@ -648,7 +648,7 @@ the files it leaves.
   a selected run to make (`GateMinutes`, above) says its green once the build and unit tests are, naming what the
   run will run and owing its word (`harness:gate:selected:owed:<sha>:<until>`), and lets its story's lock go so the
   review reads beside the run, in the same job, slot and build. The run's own verdict comes after
-  (`Selected run (harness)`): each piece it ran and its minutes, and each left to the cut and why — past the budget,
+  (`Selected run (harness)`): each piece it ran and its minutes, and each left to the cut, why, and the minutes its record gives it (none where no record times it) — past the budget,
   the whole solution affected, no record, past the clock, this machine cannot run it (and what it lacks). A gate with nothing selected says so and adds
   no minute; one red at its build or unit tests selected nothing yet and says nothing of it.
 - **A clean read lands only once that run is green**, read off the thread when the read ends: one that ends after the

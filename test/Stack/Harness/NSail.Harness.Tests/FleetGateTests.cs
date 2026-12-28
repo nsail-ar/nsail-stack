@@ -42,9 +42,9 @@ public sealed class FleetGateTests : IDisposable
         Assert.Equal(0, result.ExitCode);
         Assert.Empty(suites.Selected.Ran);
         Assert.Equal([(WebTests, LeftWhy.Machine), (Other, LeftWhy.NoRecord), (E2E, LeftWhy.Machine)], suites.Selected.Left.Select(l => (l.Piece.Name, l.Why)));
-        Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `App.Web.Tests` (this machine cannot run it: localhost:5434 does not answer), "
+        Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `App.Web.Tests` (this machine cannot run it: localhost:5434 does not answer, ~0.5 min), "
             + "`Other.E2E` (no record), "
-            + "`App.E2E` 1 class(es): `Pages` (this machine cannot run it: the browser does not launch here: exit 1: Error: Executable doesn't exist at /home/gate/chrome).", GateJob.Covered(suites.Selected, new HarnessTexts(), 10));
+            + "`App.E2E` 1 class(es): `Pages` (this machine cannot run it: the browser does not launch here: exit 1: Error: Executable doesn't exist at /home/gate/chrome, ~0.3 min).", GateJob.Covered(suites.Selected, new HarnessTexts(), 10));
         var lines = File.ReadAllLines(said);
         Assert.Contains(lines, l => l.StartsWith("exec ", StringComparison.Ordinal) && l.Contains("App.E2E.runtimeconfig.json", StringComparison.Ordinal) && l.EndsWith("install chromium", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.StartsWith("test ", StringComparison.Ordinal));

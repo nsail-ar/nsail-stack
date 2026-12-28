@@ -122,7 +122,7 @@ public class SelectedRunTests
         Assert.Equal("SlowTests", Assert.Single(past).Short);
         var run = new SelectedRun();
         run.Left.AddRange(past.Append(pieces[1]).Select(p => (p, LeftWhy.Budget)));
-        Assert.Contains("`NSail.Site.E2E` 2 class(es): `SlowTests`, `CartTests` (past the PR's 10 min)", GateJob.Covered(run, new HarnessTexts(), 10));
+        Assert.Contains("`NSail.Site.E2E` 2 class(es): `SlowTests`, `CartTests` (past the PR's 10 min, ~10.0 min)", GateJob.Covered(run, new HarnessTexts(), 10));
     }
 
     [Fact]
@@ -189,10 +189,27 @@ public class SelectedRunTests
         var said = GateJob.Covered(run, new HarnessTexts(), 10);
 
         Assert.Equal("Selected run, 7.0 min: `NSail.Optical.Web.Tests` (2.5 min), `NSail.Site.E2E` 2 class(es) (4.5 min). "
-            + "Left to the cut: `NSail.Therapy.Web.Tests` (past the PR's 10 min), `NSail.Market.Web.Tests` (no record), "
+            + "Left to the cut: `NSail.Therapy.Web.Tests` (past the PR's 10 min, ~15.0 min), `NSail.Market.Web.Tests` (no record), "
             + "`NSail.Shop.E2E` 9 class(es) (the whole solution is affected), "
             + "`NSail.Books.Web.Tests` (this machine cannot run it: localhost:5434 does not answer), "
-            + "`NSail.Books.E2E` 1 class(es) (this machine cannot run it: the browser does not launch here: Executable doesn't exist).", said);
+            + "`NSail.Books.E2E` 1 class(es) (this machine cannot run it: the browser does not launch here: Executable doesn't exist, ~0.7 min).", said);
+    }
+
+    // What was left says how much it was: the minutes the record gives the pieces of each group together,
+    // and none for a piece no record times; a configured reason keeps its words.
+    [Fact]
+    public void WhatWasLeftSaysTheMinutesItsRecordGivesItAndNoneWithNoRecord()
+    {
+        const string site = "test/Apps/Site/NSail.Site.E2E/NSail.Site.E2E.csproj";
+        var run = new SelectedRun();
+        run.Left.Add((new SelectedPiece(site, 540, 1, PieceRank.Reached, "Site.E2E.SlowTests."), LeftWhy.Budget));
+        run.Left.Add((new SelectedPiece(site, 300, 1, PieceRank.Reached, "Site.E2E.CartTests."), LeftWhy.Budget));
+        run.Left.Add((new SelectedPiece(site, 90, 1, PieceRank.Reached, "Site.E2E.MenuTests."), LeftWhy.Clock));
+        run.Left.Add((new SelectedPiece(MarketTests, 0), LeftWhy.NoRecord));
+
+        Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `NSail.Site.E2E` 2 class(es): `SlowTests`, `CartTests` (past the PR's 10 min, ~14.0 min), "
+            + "`NSail.Site.E2E` 1 class(es): `MenuTests` (past the gate's clock, ~1.5 min), `NSail.Market.Web.Tests` (no record).", GateJob.Covered(run, new HarnessTexts(), 10));
+        Assert.Contains("(over budget; about 14.0 minutes)", GateJob.Covered(run, new HarnessTexts { GateLeftBudget = "over budget", GateLeftMinutes = "{why}; about {minutes} minutes" }, 10));
     }
 
     // A change that selects nothing adds nothing, and the verdict says so.

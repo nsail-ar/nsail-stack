@@ -646,7 +646,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // What a selected run covered, as a verdict says it: each piece it ran and the minutes it took, and
-    // each it left to the cut and why, a suite's classes by name.
+    // each it left to the cut, why, and the minutes its record gives it, a suite's classes by name.
     internal static string Covered(SelectedRun run, HarnessTexts texts, int budget)
     {
         if (run.Ran.Count == 0 && run.Left.Count == 0) return texts.GateSelectedNone;
@@ -662,17 +662,23 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         if (run.Left.Count > 0)
         {
-            var left = string.Join(", ", run.Left.GroupBy(l => (l.Piece.Name, l.Why)).Select(l => $"{Left([.. l.Select(p => p.Piece)])} ({l.Key.Why switch
+            var left = string.Join(", ", run.Left.GroupBy(l => (l.Piece.Name, l.Why)).Select(l => $"{Left([.. l.Select(p => p.Piece)])} ({Timed(l.Key.Why switch
             {
                 LeftWhy.Budget => HarnessTexts.Fill(texts.GateLeftBudget, ("minutes", budget)),
                 LeftWhy.Whole => texts.GateLeftWhole,
                 LeftWhy.NoRecord => texts.GateLeftNoRecord,
                 LeftWhy.Machine => HarnessTexts.Fill(texts.GateLeftMachine, ("why", run.Unable.GetValueOrDefault(l.First().Piece) ?? "")),
                 _ => texts.GateLeftClock,
-            }})"));
+            }, l.Sum(p => p.Piece.Seconds))})"));
             said.Add(HarnessTexts.Fill(texts.GateSelectedLeft, ("left", left)));
         }
         return string.Join(' ', said);
+
+        // A piece no record times says no minutes.
+        string Timed(string why, double seconds)
+        {
+            return seconds > 0 ? HarnessTexts.Fill(texts.GateLeftMinutes, ("why", why), ("minutes", Minutes(TimeSpan.FromSeconds(seconds)))) : why;
+        }
 
         static string Left(IReadOnlyList<SelectedPiece> pieces)
         {

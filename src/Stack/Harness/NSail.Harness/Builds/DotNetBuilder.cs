@@ -457,13 +457,13 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
             if (affected is null)
             {
                 var whole = gated.Except(listed.Integration, StringComparer.OrdinalIgnoreCase).ToList();
-                selected.Left.AddRange(whole.Select(p => (new SelectedPiece(p, 0), LeftWhy.Whole)));
+                selected.Left.AddRange(Timed(whole).Select(p => (p, LeftWhy.Whole)));
                 if (whole.Count > 0) run.Say($"Integration: {whole.Count} project(s) built and not run here, the whole solution is affected: the integration suite runs them.");
                 gated = [.. listed.Integration];
             }
             if (suites.IntegrationUnable is { } unable)
             {
-                foreach (var p in gated) selected.LeftByMachine(new SelectedPiece(p, 0), unable);
+                foreach (var p in Timed(gated)) selected.LeftByMachine(p, unable);
                 if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, this machine cannot run them ({unable}): the integration suite runs them.");
             }
             else if (budget <= 0)
@@ -620,6 +620,12 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
 
         if (suites.Whole) return await EverySuite(run, dir, projects, suites.Browser, suites.Every);
         return result;
+
+        // Integration projects left before any is planned, at the seconds their record gives each: none with no record.
+        IReadOnlyList<SelectedPiece> Timed(IReadOnlyList<string> left)
+        {
+            return SelectedRun.Integration(left, suites.Integration) ?? [.. left.Select(p => new SelectedPiece(p, 0))];
+        }
 
         PieceRank RankOf(string project)
         {
