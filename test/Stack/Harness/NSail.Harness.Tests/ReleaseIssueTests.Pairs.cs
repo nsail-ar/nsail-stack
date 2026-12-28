@@ -167,9 +167,44 @@ public partial class ReleaseIssueTests
         return WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, options ?? Asking).Unfiled();
     }
 
-    static Task Keep(MemoryBoard board, IStoryLock locks, string machine, IReadOnlyList<(Milestone Milestone, string Product, bool Published)> unfiled, ISet<int>? settled = null, IReadOnlyList<Milestone>? closed = null)
+    static Task Keep(MemoryBoard board, IStoryLock locks, string machine, IReadOnlyList<(Milestone Milestone, string Product, bool Published)> unfiled, ISet<int>? settled = null, IReadOnlyList<Milestone>? closed = null,
+        IReadOnlyList<int>? columnless = null)
     {
-        return ReleasePairs.Keep(board, locks, Box(machine), unfiled, closed ?? [], "release", Asking.Products, new HarnessTexts(), settled ?? new HashSet<int>(), NullLogger.Instance, CancellationToken.None);
+        return ReleasePairs.Keep(board, locks, Box(machine), unfiled, closed ?? [], "release", Asking.Products, new HarnessTexts(), settled ?? new HashSet<int>(), NullLogger.Instance, CancellationToken.None,
+            columnless);
+    }
+
+    // The release issues of a version's milestone a pass finds in no column.
+    static async Task<IReadOnlyList<int>> Columnless(MemoryBoard board)
+    {
+        var snapshot = await Read(board);
+        return WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Columnless();
+    }
+
+    // The issue is filed and its column write fails: the next pass puts it in Backlog, unless a person
+    // placed it meanwhile; a release issue of no version's milestone is not the keeper's to place.
+    [Theory]
+    [InlineData(false, Stages.Backlog)]
+    [InlineData(true, Stages.Analyze)]
+    public async Task AFiledReleaseIssueLeftInNoColumnIsPutInBacklogByTheNextPass(bool placed, string stage)
+    {
+        var board = new MemoryBoard();
+        board.Plan(M13);
+        board.Add(9, "a release of no milestone, by hand", stage: "", labels: ["release", "area:shop"]);
+        board.NextSetStageThrows = new ProviderException("the board refused the column", 502);
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board));
+        var (number, filed) = Assert.Single(board.Cards, c => c.Key != 9);
+        var left = filed.Stage;
+
+        var columnless = await Columnless(board);
+        if (placed) filed.Stage = Stages.Analyze;
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board), columnless: columnless);
+
+        Assert.Equal("", left);
+        Assert.Equal([number], columnless);
+        Assert.Equal(stage, filed.Stage);
+        Assert.Equal("", board.Cards[9].Stage);
+        Assert.Equal(2, board.Cards.Count);
     }
 
     [Fact]

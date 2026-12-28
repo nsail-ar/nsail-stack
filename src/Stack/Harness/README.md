@@ -1050,7 +1050,8 @@ the files it leaves.
     version of a product a Release worker cuts from the default repository, and that no release issue wears,
     open or closed, gets its release issue: titled `Release {milestone}` (`HarnessTexts.ReleaseFiledTitle`,
     `ReleaseFiled`), wearing the release label, the product's first label and the milestone, in Backlog. It
-    is filed once, however many machines and passes read the milestone bare. A milestone of a version the
+    is filed once, however many machines and passes read the milestone bare; one left in no column — its
+    column write failed — is put in Backlog by the next pass. A milestone of a version the
     product has published or passed (at or under its newest tag) is the stamp of a cut already made: open or
     not, it gets no issue, holds no later line and keeps no number. A pair no job can cut — two open release
     issues in one milestone, a release issue whose product is not the milestone's, a milestone whose title

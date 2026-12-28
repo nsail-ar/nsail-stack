@@ -16,12 +16,27 @@ namespace NSail.Harness.Planning;
 // finds their issue closed by a hand. One of a version the product already published, with no issue, is
 // the stamp of a cut already made: it is left as it is, and not asked for again (`settled`), as one this
 // harness closed is not while the pass's list of the open ones still names it.
+// A release issue of a version's milestone that stands in no column (`columnless`) — one filed here whose
+// column write failed — is put in the first stage, the board asked again before the write.
 // The harness opens no milestone a person plans with and removes none.
 public static class ReleasePairs
 {
     public static async Task Keep(IBoard board, IStoryLock locks, LockHolder holder, IReadOnlyList<(Milestone Milestone, string Product, bool Published)> unfiled, IReadOnlyList<Milestone> closed, string label,
-        IReadOnlyDictionary<string, IReadOnlyCollection<string>> products, HarnessTexts texts, ISet<int> settled, ILogger log, CancellationToken ct)
+        IReadOnlyDictionary<string, IReadOnlyCollection<string>> products, HarnessTexts texts, ISet<int> settled, ILogger log, CancellationToken ct, IReadOnlyList<int>? columnless = null)
     {
+        foreach (var release in columnless ?? [])
+        {
+            try
+            {
+                if ((await board.StageOf(release, ct)).Length > 0) continue;
+                await board.SetStage(release, Stages.Backlog, ct);
+                log.LogInformation("release #{Release} stood in no column — put in {Stage}", release, Stages.Backlog);
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("release #{Release} stands in no column and was not put in {Stage}: {Error}", release, Stages.Backlog, e.Message);
+            }
+        }
         var owed = closed.Select(m => (Milestone: m, Product: (string?)null, Published: false))
             .Concat(unfiled.Where(u => !settled.Contains(u.Milestone.Number)).Select(u => (u.Milestone, (string?)u.Product, u.Published)));
         foreach (var (milestone, product, published) in owed)

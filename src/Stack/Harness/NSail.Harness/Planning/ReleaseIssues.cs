@@ -186,6 +186,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return unfiled;
     }
 
+    // The open release issues of a version's milestone that stand in no column: one a pass filed whose
+    // column write failed is put in the board's first stage by the next (ReleasePairs).
+    public IReadOnlyList<int> Columnless()
+    {
+        return label is null ? [] : [.. issues.Where(i => IsRelease(i) && i.Stage.Length == 0 && VersionOf(i.Milestone) is not null).Select(i => i.Number).Order()];
+    }
+
     // The open milestone of each of these release issues — the one its walk stamped, else the one it
     // wears: the pass that closes the issue closes its milestone with it (ReleasePairs).
     public IReadOnlyList<Milestone> MilestonesOf(IEnumerable<int> releases)
