@@ -543,6 +543,29 @@ public partial class ReleaseIssueTests
         return [.. refusals.Select(r => r.Release)];
     }
 
+    // A milestone titled as a version of a product a Release worker cuts and Harness:Products does not
+    // name: said in the plan's notes, owed no issue, and nothing is asked of the board for it.
+    [Fact]
+    public async Task AVersionMilestoneOfAProductHarnessProductsDoesNotNameIsSaidAndOwedNoIssue()
+    {
+        var board = new MemoryBoard();
+        board.Plan(M13);
+        var unnamed = new PlannerOptions { ReleaseLabel = "release", Products = new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase) };
+        var locks = new PairLocks();
+
+        var named = await Unfiled(board);
+        var unfiled = await Unfiled(board, unnamed);
+        var plan = SampleWorkers.Plan(await Read(board), unnamed);
+        await Keep(board, locks, "box1", unfiled);
+
+        Assert.Single(named);
+        Assert.Empty(unfiled);
+        Assert.Contains("milestone `shop/v1.3` reads as Shop 1.3.0, and Harness:Products names no label of Shop — no release issue is filed for it", plan.Notes);
+        Assert.DoesNotContain(SampleWorkers.Plan(await Read(board), Asking).Notes, n => n.StartsWith("milestone ", StringComparison.Ordinal));
+        Assert.Empty(board.Cards);
+        Assert.Empty(board.WearingAsked);
+    }
+
     // With no release label no milestone is read into anything: none is asked for, none is owed an issue,
     // and a story is built whatever it wears.
     [Fact]

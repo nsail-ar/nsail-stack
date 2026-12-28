@@ -171,16 +171,23 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return Newest.TryGetValue(product, out var published) && ReleaseVersion.Compare(published, version) >= 0;
     }
 
+    // Whether Harness:Products names the product with a label: the one a release issue filed for it wears.
+    bool Labelled(string product)
+    {
+        return products.TryGetValue(product, out var labels) && labels.Count > 0;
+    }
+
     // The open milestones that read as a version of a product a Release worker cuts and that no open
     // release issue wears: each is owed its release issue, unless a closed one wears it (ReleasePairs).
     // `Published`: the product has published that version or one past it, and no issue is filed for it.
+    // One of a product Harness:Products names with no label is owed none: the plan says it (Plan).
     public IReadOnlyList<(Milestone Milestone, string Product, bool Published)> Unfiled()
     {
         var unfiled = new List<(Milestone, string, bool)>();
         if (label is null) return unfiled;
         foreach (var milestone in Milestones.Where(m => m.Open).OrderBy(m => m.Number))
         {
-            if (VersionOf(milestone) is not { } named || Wearing[milestone.Number].Any(IsRelease)) continue;
+            if (VersionOf(milestone) is not { } named || !Labelled(named.Product) || Wearing[milestone.Number].Any(IsRelease)) continue;
             unfiled.Add((milestone, named.Product, Passed(named.Product, named.Version)));
         }
         return unfiled;
@@ -446,6 +453,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         var due = new Dictionary<string, Issue>();
         var notes = new List<string>();
         if (label is null) return (due, notes);
+        foreach (var milestone in Milestones.Where(m => m.Open).OrderBy(m => m.Number))
+        {
+            if (VersionOf(milestone) is { } named && !Labelled(named.Product) && !Wearing[milestone.Number].Any(IsRelease) && !Passed(named.Product, named.Version))
+            {
+                notes.Add($"milestone {Quoted(milestone.Title)} reads as {named.Product} {named.Version}, and Harness:Products names no label of {named.Product} — no release issue is filed for it");
+            }
+        }
         var releases = issues.Where(i => IsRelease(i) && !Published.Contains(i.Number)).OrderBy(i => i.Number).Select(i => (Issue: i, Product: ProductOf(i.Labels, products))).ToList();
         foreach (var (issue, _) in releases)
         {
