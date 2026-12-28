@@ -44,6 +44,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     bool _undelivered;
     // Whether the job was stopped while the guards judged what its seat had ended on: no run of the seat was cut.
     bool _stoppedJudging;
+    // Whether the usage wall ended a run the seat was sent back for: the ending delivered is an earlier run's.
+    bool _returnWalled;
 
     public WorkItem Item { get; } = item;
 
@@ -213,7 +215,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
         var ending = await Deliver(n, title, repo, work, branch, startedAt, from, claimedAt, result, log, ct);
         if (!_sailed) await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VoyageEnded, ("machine", ctx.Options.Machine), ("outcome", ending.Summary))} {ctx.Texts.Signature}\n{Markers.Sailed}\n{Markers.SailedOnly}");
-        return ending.Outcome(_walled ? quotaUntil : null);
+        return ending.Outcome(_walled || _returnWalled ? quotaUntil : null);
     }
 
     // The analyst's last comment on the story: the one signed by a seat an Analyze worker sits.
@@ -515,6 +517,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                     result = await ctx.RunSeat(afresh with { Timeout = until - DateTimeOffset.UtcNow }, ct);
                 }
                 returning = false;
+                _returnWalled = result.QuotaRefused;
                 turns -= result.Turns ?? 0;
             }
         }

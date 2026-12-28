@@ -899,4 +899,78 @@ public partial class DevJobRunTests
         Assert.DoesNotContain(data, order);
         Assert.All(order.Split('\n').Where(l => l.Contains("EveryFileIsGuarded")), line => Assert.InRange(line.Length, 1, 420));
     }
+
+    [FactOn("unix")]
+    public async Task AUsageWallMetOnAReturnIsReportedThoughThePrIsDelivered()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var until = DateTimeOffset.UtcNow.AddHours(3);
+        var seat = new Returning(null, null, Offers, _ => Task.CompletedTask)
+        {
+            EndsAs = run => run.Prompt.Contains("The harness ran") ? new AgentResult(1, false, until, true, null) : null,
+        };
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.NotNull(await RemoteHead(Story));
+        Assert.Equal(until, outcome.QuotaUntil);
+    }
+
+    // A return that dies leaves the first ending where it was: the PR it offered is opened whatever ended the return.
+    async Task TheReturnDiesAndThePrIsOpened(AgentResult died)
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning(null, null, Offers, run => Commit(run, "src/App/Half.cs"))
+        {
+            EndsAs = run => run.Prompt.Contains("The harness ran") ? died : null,
+        };
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.Single(Repo.Opened);
+        Assert.Null(outcome.QuotaUntil);
+        Assert.Single(Dotnets, d => d.StartsWith("test "));
+        Assert.Contains("== guards: not run: ", JobLog);
+    }
+
+    [FactOn("unix")]
+    public Task AReturnItsAgentsApiEndedStillOpensThePrTheSeatOffered()
+    {
+        return TheReturnDiesAndThePrIsOpened(new AgentResult(1, false, null, false, null, new AgentApiFailure(529)));
+    }
+
+    [FactOn("unix")]
+    public Task AReturnItsClockCutStillOpensThePrTheSeatOffered()
+    {
+        return TheReturnDiesAndThePrIsOpened(new AgentResult(-1, true, null, false, null));
+    }
+
+    // What a seat sent back does to its own ending is its ending: with the PR's words gone there is none.
+    [FactOn("unix")]
+    public async Task AReturnThatRemovesItsPrWordsEndsAsAVoyageThatLeftNoEnding()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var kept = "";
+        var seat = new Returning(null, null, Offers, async run =>
+        {
+            kept = await Commit(run, "src/App/OrdersTests.cs");
+            File.Delete(Path.Combine(run.WorkDir, ".voyage", "out", "pr.md"));
+        });
+        var board = Board();
+
+        var outcome = await Run(seat, board, new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.Single(Dotnets, d => d.StartsWith("test "));
+        Assert.Empty(Repo.Opened);
+        Assert.True(outcome.Failed);
+        Assert.Equal(kept, await RemoteHead(Story));
+    }
 }

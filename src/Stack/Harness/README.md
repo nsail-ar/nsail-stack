@@ -235,7 +235,9 @@ the files it leaves.
     that dies delivers what that ending offered. A seat is sent back `DevJob.GuardReturns` times at most: guards
     still red after the last, a return that committed nothing, and a red the voyage has no time or turns left to
     answer deliver the push as it is, the log saying the guards were still red; a seat that ended with none left, or
-    that the usage wall or its agent's API ended, is not judged at all. A return that ends on anything but a PR's words (a hand-off, a
+    that the usage wall or its agent's API ended, is not judged at all. A return the usage wall ended delivers the
+    ending left before it, and the job's outcome still carries the wall, so no agent starts into it.
+    A return that ends on anything but a PR's words (a hand-off, a
     wall, a question) ends the job as that ending does, with no further run. A stop of the job while the guards wait
     for their turn or run cuts no seat: the voyage had ended, and what its seat left is delivered as with no guards,
     in the time a stopped job has to end (`DevJob.StopGrace`); a stop that cuts a seat sent back is a cut voyage's,
