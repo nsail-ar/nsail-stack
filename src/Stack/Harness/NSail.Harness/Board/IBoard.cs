@@ -98,6 +98,12 @@ public interface IBoard
         return Task.CompletedTask;
     }
 
+    // Takes the child off the story it hangs under.
+    Task RemoveChild(int story, int child, CancellationToken ct = default)
+    {
+        return Task.CompletedTask;
+    }
+
     // The story this one hangs under; null with none, or on a board that keeps no such tree.
     Task<FamilyStory?> Parent(int story, CancellationToken ct = default)
     {

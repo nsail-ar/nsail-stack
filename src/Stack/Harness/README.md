@@ -51,6 +51,7 @@ the files it leaves.
     all fail, the project item that call added is removed, so no story reads as columnless. The project's and its columns' ids are read
     on every write, since a column recreated on the board takes a new id; a board with no column by the stage's name fails
     `SetStage`, and `TrySetStage` answers it `false` with a warning, as it does a provider's failure.
+    `Board:VersionField` names the project's text field read as an issue's version; with none, no issue carries one.
     A story the harness files is born with its labels and found again by its title among the open
     issues (the list API, never the search index), so labels stay free to edit.
     The harness creates its own labels: a `Live` start reads the board's and creates each one of `Labels.All`

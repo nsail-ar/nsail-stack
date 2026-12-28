@@ -131,6 +131,29 @@ public class BoardReaderTests
         Assert.False(issue.InVersion);
     }
 
+    // The version field is the project item's text; of an issue's sub-issues the summary says how many are still open.
+    [Fact]
+    public void AnIssueParsesWithWhatItsVersionFieldSaysAndItsOpenSubIssues()
+    {
+        static Issue Parse(string version)
+        {
+            return GitHubBoard.ParseIssue(JsonDocument.Parse($$$"""
+                {"number":5,"title":"t","milestone":null,
+                 "labels":{"nodes":[]},"subIssuesSummary":{"total":5,"completed":3,"percentCompleted":60},"parent":null,"blockedBy":{"nodes":[]},
+                 "projectItems":{"nodes":[{"id":"i0","project":{"number":2},"fieldValueByName":{"name":"Ready"},"version":{"text":"9.9"}},
+                                          {"id":"i1","project":{"number":1},"fieldValueByName":{"name":"Ready"},"version":{{{version}}}}]}}
+                """).RootElement, 1);
+        }
+
+        var named = Parse("""{"text":" v1.3 "}""");
+
+        Assert.Equal("v1.3", named.Version);
+        Assert.Equal(2, named.OpenSubIssues);
+        Assert.Null(Parse("null").Version);
+        Assert.Null(Parse("""{"text":"  "}""").Version);
+        Assert.Null(Parse("{}").Version);
+    }
+
     // A comment or a label moves the issue's updatedAt; a column move moves only its project item's.
     [Fact]
     public void AStoryWasTouchedAtTheLatestOfItsIssueAndItsItemOnTheProject()

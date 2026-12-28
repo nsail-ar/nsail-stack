@@ -23,6 +23,7 @@ sealed class MemoryBoard : IBoard
         public List<int> Blockers = [];
         public List<int> OpenBlockers = [];
         public List<int> Children = [];
+        public string? Version;
     }
 
     public Dictionary<int, Card> Cards { get; } = [];
@@ -40,7 +41,13 @@ sealed class MemoryBoard : IBoard
     public Task<IReadOnlyList<Issue>> Stories(CancellationToken ct = default)
     {
         IReadOnlyList<Issue> open = Cards.Where(c => c.Value.ClosedAt is null)
-            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, 0, c.Value.OpenBlockers.ToList(), -1, false, 0, 0) { TouchedAt = c.Value.TouchedAt }).ToList();
+            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, c.Value.Children.Count, c.Value.OpenBlockers.ToList(), -1, false,
+                Cards.Where(p => p.Value.Children.Contains(c.Key)).Select(p => p.Key).FirstOrDefault(), 0)
+            {
+                TouchedAt = c.Value.TouchedAt,
+                Version = c.Value.Version,
+                OpenSubIssues = c.Value.Children.Count(k => !Cards.TryGetValue(k, out var child) || child.ClosedAt is null),
+            }).ToList();
         return Task.FromResult(open);
     }
 
@@ -290,6 +297,12 @@ sealed class MemoryBoard : IBoard
     public Task AddChild(int story, int child, CancellationToken ct = default)
     {
         Cards[story].Children.Add(child);
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveChild(int story, int child, CancellationToken ct = default)
+    {
+        Cards[story].Children.Remove(child);
         return Task.CompletedTask;
     }
 

@@ -28,6 +28,12 @@ public sealed record Issue(
     // Who the story is assigned to, by their login on the board.
     public IReadOnlyList<string> Assignees { get; init; } = [];
 
+    // What the board's version field says on it (a release issue's: ReleaseIssues); null where it says nothing.
+    public string? Version { get; init; }
+
+    // How many of its sub-issues are open, wherever they live.
+    public int OpenSubIssues { get; init; }
+
     public bool Has(string label)
     {
         return Labels.Contains(label);
