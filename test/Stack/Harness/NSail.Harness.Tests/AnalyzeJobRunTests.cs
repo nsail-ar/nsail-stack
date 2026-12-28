@@ -648,6 +648,25 @@ public class AnalyzeJobRunTests : IDisposable
     }
 
     [Fact]
+    public async Task APartRefinedInFullSaysItsOwnTestsOnItsStoryAndOneYetToBeAnalyzedSaysNone()
+    {
+        var seat = Splitter();
+        seat.Parts[0]["tests.txt"] = "test/Shop.Tests CounterSaleTests\ntest/Gone.Tests\n";
+        seat.Parts[1]["tests.txt"] = "test/Shop.Tests\n";
+
+        var (board, outcome) = await Run(seat, "a story");
+
+        Assert.Equal("Split", outcome.Event);
+        var said = board.Cards[100].Comments;
+        Assert.Equal(2, said.Count);
+        Assert.StartsWith("Claim, Done, Readers.", said[0].Body);
+        Assert.StartsWith(new HarnessTexts().PartTests, said[1].Body);
+        Assert.Contains("no such project or class in the tree: `test/Gone.Tests`. — harness", said[1].Body);
+        Assert.Equal([new StoryTest("test/Shop.Tests", "CounterSaleTests")], StoryTests.Of([said[1].Body]));
+        Assert.Empty(board.Cards[101].Comments);
+    }
+
+    [Fact]
     public async Task AShapedPartThatMustTouchAProtectedPathWaitsForAllowProtected()
     {
         var seat = Splitter();
@@ -775,6 +794,18 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.StartsWith("Claim, Done, Readers.", story.Comments[0].Body);
         Assert.Contains("#100", story.Comments[^1].Body);
         Assert.Contains(Markers.Elsewhere, story.Comments[^1].Body);
+    }
+
+    [Fact]
+    public async Task APartSentElsewhereSaysNoTestsSinceTheCheckoutIsNotItsRepositorys()
+    {
+        var seat = Sender();
+        seat.Parts[0]["tests.txt"] = "test/Shop.Tests\n";
+
+        var (board, outcome) = await Run(seat, "a story", Known, "area:shop");
+
+        Assert.Equal("Elsewhere", outcome.Event);
+        Assert.Null(StoryTests.Of(board.Cards[100].Comments.Select(c => c.Body)));
     }
 
     [Fact]

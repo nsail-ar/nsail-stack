@@ -244,7 +244,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 // The move is the Ready event's (WorkerTypes), once the lock is off.
                 return new Ending("Ready", "Ready");
             case "VERDICT: split" when !stalled && !ctx.Texts.IsRed(title) && comment.Trim().Length > 0 && StoryParts.Read(outDir) is { } parts:
-                return await Split(n, parts, Post, ct);
+                return await Split(n, parts, dir, Post, ct);
             case "VERDICT: elsewhere" when await PartsAway(n, ct) is { Count: > 0 } pending:
                 // A second batch of parts would file the first one twice.
                 refusal = HarnessTexts.Fill(ctx.Texts.ElsewhereTwice, ("parts", Refs(pending)));
@@ -499,10 +499,10 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
     // Each part is filed under the story, inheriting its area and priority. The story's own move is the
     // Split event's (WorkerTypes).
-    async Task<Ending> Split(int n, IReadOnlyList<StoryPart> parts, Func<string[], Task> post, CancellationToken ct)
+    async Task<Ending> Split(int n, IReadOnlyList<StoryPart> parts, string dir, Func<string[], Task> post, CancellationToken ct)
     {
         var inherited = (await ctx.Board.Labels(n, ct)).Where(l => l == Labels.P1 || l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal)).ToList();
-        var (filed, broke) = await FileParts(n, parts, inherited, child: true, ct);
+        var (filed, broke) = await FileParts(n, parts, inherited, child: true, dir, ct);
         if (broke is not null) return broke;
         await post(["Split"]);
         await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.SplitInto, ("parts", Refs(filed)))} {ctx.Texts.Signature}");
@@ -518,7 +518,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     {
         var board = ctx.Board;
         var inherited = (await board.Labels(n, ct)).Where(l => l == Labels.P1).ToList();
-        var (filed, broke) = await FileParts(n, parts, inherited, child: false, ct);
+        var (filed, broke) = await FileParts(n, parts, inherited, child: false, null, ct);
         if (broke is not null) return broke;
         var own = StoryParts.Resolve(body, filed);
         await board.UpdateBody(n, own, ct);
@@ -604,8 +604,10 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // Each part filed in order, so a later one can name an earlier one: a part that waits on another
     // story goes to Backlog blocked, and is analyzed once what it waits on has landed; one with its
     // refinery comment goes to Ready; any other to Analyze. A filing cut short is not sent again — the
-    // next analysis would file the first parts twice — and holds the story for a hand.
-    async Task<(IReadOnlyList<int> Filed, Ending? Broke)> FileParts(int n, IReadOnlyList<StoryPart> parts, IReadOnlyList<string> inherited, bool child, CancellationToken ct)
+    // next analysis would file the first parts twice — and holds the story for a hand. A part refined in full
+    // says the tests its `tests.txt` lists on its own story, read against `checkout`; with none, the parts are
+    // another repository's and no list of theirs is read.
+    async Task<(IReadOnlyList<int> Filed, Ending? Broke)> FileParts(int n, IReadOnlyList<StoryPart> parts, IReadOnlyList<string> inherited, bool child, string? checkout, CancellationToken ct)
     {
         var board = ctx.Board;
         var known = (await KnownLabels(ct)).ToList();
@@ -621,6 +623,10 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 filed.Add(story);
                 if (child) await board.AddChild(n, story, ct);
                 if (shaped) await board.Comment(story, JobContext.Stamped(refinery, Seat));
+                if (shaped && checkout is not null && ListedTests(part.Tests, checkout) is { } listed)
+                {
+                    await board.Comment(story, $"{ctx.Texts.PartTests}{(listed.Refused is null ? "" : $" {listed.Refused}")} {ctx.Texts.Signature}\n{StoryTests.Marker(listed.Accepted)}");
+                }
                 var waits = await WrittenBlockers.Link(board, story, $"{body}\n{refinery}", ctx.Names.Key, ct, ctx.Repos);
                 if (waits.Count == 0 && shaped) await Hold(story, part.Protected, ct);
                 await board.SetStage(story, waits.Count > 0 ? Stages.Backlog : shaped ? Stages.Ready : Stages.Analyze, ct);

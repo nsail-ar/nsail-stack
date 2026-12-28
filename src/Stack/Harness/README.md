@@ -223,11 +223,13 @@ the files it leaves.
   - An analyst ends a story that is several which must land apart (a change in one repository and its use in
     another) with `VERDICT: split`: its `comment.md` says why, and `parts/<n>/` (numbered from 1, between
     `StoryParts.Fewest` and `StoryParts.Most`) each hold a `title.txt`, a `body.md` and, where the part has them, `labels.txt`,
-    `comment.md` (its refinery comment) and `protected.txt`. A part names an earlier one as `__PART_<n>__`, which
+    `comment.md` (its refinery comment), `protected.txt` and `tests.txt`. A part names an earlier one as `__PART_<n>__`, which
     becomes that story's reference: the seat never knows a number the board has not given. The harness files the
     parts in order as sub-issues of the story, with its area and priority: a part that waits on another story goes to Backlog
     wearing `blocked` and is analyzed once its blocker has landed, one with its refinery comment goes to Ready (under the
-    protected-paths hold, if it lists one), any other to Analyze. The story itself takes the `Split` event (Backlog by
+    protected-paths hold, if it lists one), any other to Analyze. A part with its refinery comment and a `tests.txt` has its list
+    said on its own story, read and refused as a `ready`'s, in a comment of the harness's (`PartTests`); any other part's list
+    is its own analysis's to write. The story itself takes the `Split` event (Backlog by
     default) and is never analyzed or built again: it is an epic. A release red and a `stalled` story are never split,
     and a split the harness cannot file whole (a part missing its title or body, one naming itself or a later part)
     counts as an analysis with no verdict. One the board cut short after its first part waits `stalled` and
@@ -237,7 +239,7 @@ the files it leaves.
     only the analyst, reading the code, knows a part belongs there. `body.md` is the story's own half, its
     `labels.txt` the story's, `comment.md` says why, and `parts/<n>/` (from 1, as a split's) are the other
     repositories' halves, each wearing exactly one of those labels in its `labels.txt` — any other is no
-    verdict. The parts are filed beside the story, not under it, with its priority and not its areas, each
+    verdict. A part's `tests.txt` is not read here: the checkout is not its repository's. The parts are filed beside the story, not under it, with its priority and not its areas, each
     where a split's part goes; the story drops every routing label (its half is the default repository's),
     waits `blocked` on the parts and takes the `Elsewhere` event (Backlog by default), so the keeper that
     lifts `blocked` (`unblock-backlog` in NSail's configuration) sends it back to Analyze once they land —

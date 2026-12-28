@@ -91,6 +91,8 @@ public sealed class HarnessTexts
     public string StallStill { get; set; } = "Nothing moved since the stall before this one ({stalled} UTC): no commit on its branch, no part or blocker landed. It is not sent to Ready again: `stalled` holds it until a hand lifts the label.";
     // Under an analysis's words: the lines of its `tests.txt` the harness did not take.
     public string TestsRefused { get; set; } = "Not taken into the tests to run, no such project or class in the tree: {lines}.";
+    // On the story of a split's part refined in full, with the list its own `tests.txt` names.
+    public string PartTests { get; set; } = "Filed with the tests its analysis lists, which a gate of its PR runs first.";
 
     public string Unlinked { get; set; } = "A release walked this Merged story and found no merged PR of it to link: a PR links by a title that opens with `{key}#N:` or by a branch named {branches}. Until one does, no release moves it to Released; a hand can move it.";
 
