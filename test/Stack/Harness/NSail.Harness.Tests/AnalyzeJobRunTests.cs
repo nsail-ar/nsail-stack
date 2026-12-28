@@ -31,6 +31,9 @@ public class AnalyzeJobRunTests : IDisposable
     DevJobRunTests.FileRepository? _routed;
     bool _routedGated;
 
+    // The label prefixes the analysis may set beside its own, when a test names them.
+    string[] _labelPrefixes = [];
+
     public void Dispose()
     {
         if (!Directory.Exists(_root)) return;
@@ -173,6 +176,7 @@ public class AnalyzeJobRunTests : IDisposable
             Seats = { ["timo"] = new AgentOptions { Signature = "— Timo", Model = "m", Prompt = "analyze __ISSUE__; the screen holds __PROTECTED__" } },
             Workers = { ["analyze"] = new WorkerOptions { Type = "Analyze", Seat = "timo" }, ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop" } },
             HarnessLabels = ["area:stack"],
+            AnalysisLabelPrefixes = [.. _labelPrefixes],
         };
         if (_cloudflareToken is not null)
         {
@@ -256,6 +260,24 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Superset(new HashSet<string> { Labels.NoWalk, "area:shop" }, board.Cards[1].Labels);
         Assert.DoesNotContain(Labels.P1, board.Cards[1].Labels);
         Assert.DoesNotContain("other", board.Cards[1].Labels);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheAnalystSetsALabelTheBoardKnowsUnderAPrefixTheConfigurationNamesAndUnderNoOther(bool configured)
+    {
+        _labelPrefixes = configured ? ["", "size:"] : [];
+        var known = "";
+        var seat = new Analyst(null, labels: "size:S\nsize:XL\nother\nruling\n") { Reading = dir => known = File.ReadAllText(Path.Combine(dir, "labels-known.txt")) };
+
+        var (board, outcome) = await Run(seat, "a story", b => b.Add(3, stage: Stages.Closed, labels: ["size:S", "size:L", Labels.Ruling]));
+
+        Assert.Equal("Ready", outcome.Event);
+        string[] set = configured ? ["size:S"] : [];
+        Assert.Equal(set.ToHashSet(), board.Cards[1].Labels);
+        Assert.Equal(configured, known.Split(' ').Contains("size:L"));
+        Assert.DoesNotContain("other", known.Split(' '));
     }
 
     // What the seat leaves in its out folder beside its verdict, by path.

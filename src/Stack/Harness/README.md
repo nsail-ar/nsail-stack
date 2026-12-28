@@ -200,7 +200,9 @@ the files it leaves.
     The push names the remote by its address (`IRepository.CloneUrl`), never by `origin`: the clone's config, which
     resolves that name, is the seats' to write.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
-    board's `area:` and driver labels and `no-walk`; `labels-known.txt` lists what that story's may
+    board's `area:` and driver labels, `no-walk` and the labels under a prefix `AnalysisLabelPrefixes` names (none by
+    default; `size:` where a deployment sizes its stories), each only when the board knows it and never a lock, a hold
+    or `p1` (`Labels.SeatForbidden`); `labels-known.txt` lists what that story's may
     set. A product's red routed by its labels to another repository than its worker's own is refused (`RedRouted`): that fix is a part
     the verdict `elsewhere` files there. A `ready`'s `labels.txt` is the story's whole routing: a routing
     label (a repository's `Label`) the story wears and the file does not carry comes off, so `RepositorySet.RoutedBy`
