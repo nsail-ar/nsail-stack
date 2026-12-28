@@ -145,7 +145,8 @@ public class GitHubLiveTests
 
     // A release issue is filed wearing its milestone and its labels in one call; the open milestones are
     // listed each with its due date and how many issues wear it; the issues of one are listed, open or
-    // closed, by a label; and a milestone is taken off an issue, given back, and closed.
+    // closed, by a label; a milestone is taken off an issue, given back, and closed; and one asked for by
+    // its title answers with its number, open and then closed.
     [FactWithGitHub]
     public Task AnIssueIsFiledWearingAMilestoneAndItsLabelsAndTheOpenMilestonesListIt()
     {
@@ -169,6 +170,9 @@ public class GitHubLiveTests
             var listed = (await board.Milestones()).Single(m => m.Number == milestone);
             Assert.Equal((run.Name, true), (listed.Title, listed.Open));
             Assert.InRange(listed.Due!.Value, due.AddDays(-1), due.AddDays(1));
+            var titled = await board.Version(run.Name);
+            Assert.Equal((milestone, true), (titled!.Number, titled.Open));
+            Assert.Null(await board.Version($"{run.Name}-none"));
 
             await board.SetMilestone(issue, null);
             await run.Until(async () => await board.MilestoneOf(issue) is null, "the issue wears no milestone");
@@ -180,6 +184,7 @@ public class GitHubLiveTests
             await board.CloseMilestone(milestone);
             await run.Until(async () => (await board.Milestones()).All(m => m.Number != milestone), "a closed milestone is not listed open");
             Assert.False((await board.MilestoneOf(issue))!.Open);
+            await run.Until(async () => await board.Version(run.Name) is { Open: false }, "the milestone asked for by its title is closed");
         });
     }
 
