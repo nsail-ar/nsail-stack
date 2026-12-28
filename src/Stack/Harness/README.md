@@ -1100,7 +1100,8 @@ the files it leaves.
     A red left under `hand` or `stalled` puts the same hold on the issue, said once, and the issue keeps its
     stage. While the issue wears `hand` or `ruling` its red is still mended to the default branch's green, but
     nothing is cut, said once; with the hold lifted the release is cut again from the default branch. A red
-    whose release another job holds waits for it. On publishing — from this machine at once, or once the
+    whose release another job holds waits for it, and so does one whose release pressed its workflow and
+    still waits for the version: nothing is pressed beside a press. On publishing — from this machine at once, or once the
     workflow it pressed brought the version out (below) — the job says the tag and the stories it carries; then
     every open story that wears its milestone and whose merge is not in the cut loses the milestone and is named
     (`Not in this version: #a`) — a step the board refuses is logged and leaves the version published as said —,

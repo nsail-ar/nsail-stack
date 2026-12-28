@@ -579,6 +579,30 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
+    // The red's job comes back while the workflow its release pressed has not brought the version out: it
+    // waits for it, and presses nothing.
+    [FactOn("linux")]
+    public async Task ARedsJobPressesNothingWhileItsReleaseWaitsForItsPress()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        await rig.Break();
+        var issue = Issue(rig, M13, scope: 41);
+        rig.Seats.Analyst = Ready();
+        rig.Seats.Reviewer = Reads("clean");
+        rig.Seats.Builder = BuildsIt(Fixed);
+        await rig.Run(Asked());
+        var red = Assert.Single(rig.Board.Cards, c => c.Value.Title == ShopRed).Key;
+        var tip = Pressed(issue);
+
+        var again = await rig.Run(rig.GoesOn(red));
+
+        Assert.True(again.Idle, again.Summary);
+        Assert.Equal($"release #7, whose red #{red} is, pressed release-shop.yml at {tip[..8]} and waits for its version: #{red} waits for it", again.Summary);
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.Single(issue.Comments, c => Markers.ReleaseDispatchedOf(c.Body) is not null);
+    }
+
     [FactOn("linux")]
     public async Task ARedLeftForAHandHoldsItsReleaseTheSameWayWhereItStands()
     {

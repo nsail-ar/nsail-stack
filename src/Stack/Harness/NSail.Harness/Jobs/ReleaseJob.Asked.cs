@@ -70,7 +70,8 @@ public sealed partial class ReleaseJob
     // names the red and has not published. One whose version cannot be cut is held, and the red goes on
     // as any other. One that wears `hand` or `ruling` — a person's, or the `hand` it took from that red —
     // is not published: the red is mended to the default branch's green and nothing is cut (Waiting). An
-    // outcome: the issue is another job's, and so is its red.
+    // outcome: the issue is another job's, and so is its red — or it pressed its workflow and waits for the
+    // version, and nothing is pressed beside that.
     async Task<JobOutcome?> Rejoin(string p, int red, string dir, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
@@ -80,6 +81,10 @@ public sealed partial class ReleaseJob
             var comments = await ctx.Board.Comments(issue.Number, ct);
             if (!comments.Any(c => ctx.Markers.Says(c, Markers.ReleaseRed(red), login)) || comments.Any(c => ctx.Markers.Says(c, Markers.ReleasePublished, login))) continue;
             if (await ReleaseBrief.Read(ctx, issue.Number, ct) is not { } brief || brief.Product.ToLowerInvariant() != p) continue;
+            if (ReleaseDispatch.Last(comments, ctx.Markers, login) is { Said: false } pressed)
+            {
+                return new JobOutcome($"release #{issue.Number}, whose red #{red} is, pressed {Item.Workflow} at {pressed.Sha[..Math.Min(8, pressed.Sha.Length)]} and waits for its version: #{red} waits for it", Idle: true);
+            }
             if (!await ctx.Take(Item, issue.Number))
             {
                 return new JobOutcome($"release #{issue.Number}, whose red #{red} is, is another job's: #{red} waits for it", Idle: true);
