@@ -139,33 +139,45 @@ public partial class ReleaseIssueTests
     public async Task AFixsSuiteIsRunThoughMainsSuiteStoodGreenOnTheCommitItsLineIsAt()
     {
         using var rig = await Rig();
-        var first = (await rig.Head("main"))!;
-        rig.Repo.Marks.Add(new StatusMark(first, Markers.SuiteContext("shop"), true, DateTimeOffset.UtcNow));
-        await Lands(rig, 41);
+        await OnALine(rig);
+        var tip = await FixedOnTheLine(rig, 41);
+        rig.Repo.Marks.Add(new StatusMark(tip, Markers.SuiteContext("shop"), true, DateTimeOffset.UtcNow));
         Issue(rig, "1.0.1", children: 41);
 
         await rig.Run(Asked());
 
-        Assert.Equal([first], rig.Suites.Select(s => s.Split(' ')[1]));
+        Assert.Equal([tip], rig.Suites.Select(s => s.Split(' ')[1]));
         Assert.Single(rig.Repo.Dispatched);
     }
 
-    // A line cut before lines had branches: the fix is cut from one made at the line's newest tag, and what
-    // landed on main alone is not in it.
-    [FactOn("linux")]
-    public async Task AFixOfALineWithNoBranchIsCutFromOneMadeAtTheLinesNewestTag()
+    // A line cut before lines had branches gets one at the line's newest tag. A story of the fix whose work merged on
+    // main alone, or in another repository, is not in that branch: the fix is not cut without it, nothing runs, and the
+    // release waits for a hand with the story named.
+    [TheoryOn("linux")]
+    [InlineData("acme/app", "`release/shop/1.0` does not hold the work of #41 (merged: `main`), which hangs from this release")]
+    [InlineData("acme/lib", "`release/shop/1.0` does not hold the work of #41 (merged: acme/lib), which hangs from this release")]
+    public async Task AFixWhoseStoryIsNotOnItsLineIsNotCutAndWaitsForAHand(string repo, string why)
     {
         using var rig = await Rig();
         var first = (await rig.Head("main"))!;
-        await Lands(rig, 41);
+        if (repo == "acme/app") await Lands(rig, 41);
+        else
+        {
+            rig.Repo.Merged.Add(new PrRef(61, "app#41: a story", "story/app-41", DateTimeOffset.UtcNow, repo, "abc"));
+            rig.Board.Add(41, "a story", stage: Stages.Merged, labels: ["area:shop"]);
+        }
         var issue = Issue(rig, "1.0.1", children: 41);
 
         var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
 
-        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.True(outcome.Failed);
         Assert.Equal(first, await rig.Head(Line));
-        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {first}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
-        Assert.Contains("**Not in this version:** #41", Said(issue));
+        Assert.Contains(why, Assert.Single(issue.Comments).Body);
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Equal([41], issue.Children);
+        Assert.Empty(rig.Suites);
+        Assert.Empty(rig.Repo.Dispatched);
     }
 
     [TheoryOn("linux")]

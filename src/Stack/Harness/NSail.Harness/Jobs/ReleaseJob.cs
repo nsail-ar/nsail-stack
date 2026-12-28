@@ -218,6 +218,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             _line = await LineOn(Workspace, ctx.Options, product, _asked!.Version!, dir, ct) ?? throw new InvalidOperationException($"{p} has no branch for the line of {_asked.Version}, and no tag to make it at");
             head = await Shell.Git(ct, dir, "rev-parse", $"refs/remotes/origin/{_line}^{{commit}}");
             ctx.Repos.Lines();
+            if (await Astray(_asked, head, dir, ct) is { } astray) return await Refused(_asked, astray, await ctx.Board.Comments(_asked.Issue.Number, ct), await Repo.Login(ct));
         }
         var marks = await Repo.Statuses(ct: ct);
         // The last release is the newest one published: a tag whose cut died before publishing holds

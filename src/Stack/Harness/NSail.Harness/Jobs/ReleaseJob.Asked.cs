@@ -435,6 +435,30 @@ public sealed partial class ReleaseJob
         await ctx.Board.Close(n, ct);
     }
 
+    // Why a fix cannot be cut at its line's tip: a story that hangs from the release has its work merged, and none
+    // of it is a merge into a line's branch the tip holds — it was built on the default branch, or in another
+    // repository. Cut so, the version would publish without it. Null where the tip holds every story's work; a
+    // story with nothing merged has none to hold.
+    async Task<string?> Astray(ReleaseBrief release, string tip, string dir, CancellationToken ct)
+    {
+        var astray = new List<string>();
+        foreach (var story in release.Below.Select(b => b.Story.Number).Distinct().Order())
+        {
+            var merged = await ctx.Repos.PrsOf(story, "merged", ct);
+            if (merged.Count == 0) continue;
+            var held = false;
+            foreach (var pr in merged.Where(pr => pr.MergeSha is not null && pr.Repo == Repo.Name && IsLineBranch(pr.Base)))
+            {
+                held |= await Holds(dir, tip, pr.MergeSha!);
+            }
+            if (held) continue;
+            var where = merged.Select(pr => pr.Repo != Repo.Name ? pr.Repo : $"`{(pr.OntoDefault(Repo.DefaultBranch) ? Repo.DefaultBranch : pr.Base)}`").Distinct();
+            astray.Add($"#{story} (merged: {string.Join(", ", where)})");
+        }
+        if (astray.Count == 0) return null;
+        return $"`{_line}` does not hold the work of {string.Join(", ", astray)}, which hang{(astray.Count == 1 ? "s" : "")} from this release: a fix publishes what merged into its line's branch. A story that is not of this version leaves the release; one that is gets its change merged into `{_line}`";
+    }
+
     // Whether the cut holds the story's work: its merge into a line's branch, for a fix built there, or its
     // landing on the default branch.
     async Task<bool> ShipsIn(int story, string sha, string dir, CancellationToken ct)
