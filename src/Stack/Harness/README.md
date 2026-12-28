@@ -904,10 +904,15 @@ the files it leaves.
   `Title`, its `Wait` (`hand`, `cut`, `fix`, `builder`, `analysis`: the `Andon` constants), the
   `Hold` label it wears when the wait is a hand, its `Stage`, and `AwaitsPr`, the PR proved before its cap reverts; a report without them reads them
   null. A lit andon
-  with none of the release's work planned or running waits on something outside the harness (a hand,
+  with none of the release's work planned or running, and its red in nobody's hands, waits on something outside the harness (a hand,
   a publication): past `HarnessLoop.AndonStill` it says so once: a warning in the log (it is a call to a person, and nothing of the harness fails), the status page (`AndonStillSince` on
   `/status`) and a comment on the red story (`HarnessTexts.AndonStill`), which is left unsaid while that
-  product's cut runs on the code host. Main's gate, the release's while an andon is lit, is no sign that the
+  product's cut runs on the code host. A red is in someone's hands (`HarnessLoop.Standing`) while any machine holds its story's
+  lock, which the release job holds from the red's first step to its cut, or while a release job of its product runs, here or on
+  the fleet (its cut's claim): the job that finds a red works it to its cut as the day's cut or the rehearsal it started as. Each
+  andon stands still on its own: one in hands says nothing while another's is said, and `AndonStillSince` is since when the one
+  standing longest does (`AndonsStill` on `/status` has each, with its own). The status page says it under the andon that stands
+  still alone, and under one whose red story a job has locked it says whose job (machine, job, last renewal). Main's gate, the release's while an andon is lit, is no sign that the
   release moves: every merge of the line moves main. The andon stays lit; nothing unsticks it but what it waits for. It lifts when
   the red story ships (its walk moves it to Released, or its product published a release after the fix merged, read on every
   machine whether it cuts that product or not) or a hand closes it; a story a hand holds

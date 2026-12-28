@@ -1324,33 +1324,71 @@ public sealed class HarnessLoop(
         _lit = lit;
     }
 
-    // A lit andon with none of the release's work planned or running waits on something outside the
-    // harness (a hand, a publication). Past this long the line runs behind it (WorkerPlanner's `open`)
-    // and it says so once: in the log, and on each red story whose product has no cut running.
+    // A lit andon with none of the release's work planned or running, and its red in nobody's hands
+    // (Standing), waits on something outside the harness (a hand, a publication). Past this long the
+    // line runs behind it (WorkerPlanner's `open`) and it says so once: in the log, and on its red
+    // story when its product has no cut running.
     public static readonly TimeSpan AndonStill = TimeSpan.FromMinutes(15);
-    DateTimeOffset? _stillSince;
-    bool _stillSaid;
+    // Per red story of an andon that stands still, since when; the ones it was said of; and, per red
+    // story of a lit andon a job has locked, the lock as the pass read it.
+    readonly Dictionary<int, StandingAndon> _still = [];
+    readonly HashSet<int> _stillSaid = [];
+    readonly Dictionary<int, HeldLock> _hands = [];
 
+    // Since when the andon that stands still longest does; null while none does.
     public DateTimeOffset? AndonStillSince
     {
-        get { lock (_gate) return _stillSince; }
+        get { lock (_gate) return _still.Count > 0 ? _still.Values.Min(s => s.Since) : null; }
     }
 
-    // True on the pass a stand-still goes past AndonStill, once for each.
-    bool NoteStill(Plan plan, DateTimeOffset now)
+    // The andons that stand still, the one that does longest first.
+    public IReadOnlyList<StandingAndon> AndonsStill
     {
-        var since = StillSince(AndonStillSince, plan, !_running.Values.Any(r => OfTheRelease(r.Item)), now);
-        lock (_gate) _stillSince = since;
-        if (since is null)
+        get { lock (_gate) return [.. _still.Values.OrderBy(s => s.Since)]; }
+    }
+
+    public IReadOnlyDictionary<int, HeldLock> AndonHands
+    {
+        get { lock (_gate) return new Dictionary<int, HeldLock>(_hands); }
+    }
+
+    DateTimeOffset? StillSinceOf(int story)
+    {
+        lock (_gate) return _still.TryGetValue(story, out var still) ? still.Since : null;
+    }
+
+    // The andons whose stand-still goes past AndonStill on this pass, once for each. Running is what
+    // this machine runs, cutting the products whose release job a harness of the fleet runs (Cutting).
+    internal IReadOnlyList<Andon> NoteStill(Plan plan, BoardSnapshot snapshot, IReadOnlyList<WorkItem> running, IReadOnlySet<string> cutting, DateTimeOffset now)
+    {
+        var nothingOfItRuns = !running.Any(OfTheRelease);
+        var due = new List<Andon>();
+        DateTimeOffset? first = null;
+        lock (_gate)
         {
-            _stillSaid = false;
-            return false;
+            var before = new Dictionary<int, StandingAndon>(_still);
+            _still.Clear();
+            _hands.Clear();
+            foreach (var a in plan.Andon)
+            {
+                if (snapshot.LockHolders.TryGetValue(a.Story, out var holder)) _hands[a.Story] = new HeldLock(holder.Machine, holder.Job, holder.At);
+            }
+            foreach (var a in Standing(plan.Andon, snapshot.LockHolders, running, cutting))
+            {
+                if (StillSince(before.TryGetValue(a.Story, out var was) ? was.Since : null, plan, nothingOfItRuns, now) is not { } since) continue;
+                _still[a.Story] = new StandingAndon(a.Product, a.Story, since);
+                if (now - since < AndonStill || !_stillSaid.Add(a.Story)) continue;
+                due.Add(a);
+                first = first is { } f && f < since ? f : since;
+            }
+            _stillSaid.IntersectWith(_still.Keys);
         }
-        if (_stillSaid || now - since < AndonStill) return false;
-        _stillSaid = true;
-        log.LogWarning("release andon ({Products}): nothing of it to start and nothing of it running since {Since:HH:mm} UTC, so the line runs behind it — waits for {Waits}",
-            string.Join(", ", plan.Andon.Select(a => a.Product)), since.Value.UtcDateTime, string.Join("; ", plan.Andon.Select(a => a.Waits)));
-        return true;
+        if (first is { } stood)
+        {
+            log.LogWarning("release andon ({Products}): nothing of it to start and nothing of it running since {Since:HH:mm} UTC, so the line runs behind it — waits for {Waits}",
+                string.Join(", ", due.Select(a => a.Product)), stood.UtcDateTime, string.Join("; ", due.Select(a => a.Waits)));
+        }
+        return due;
     }
 
     // The analyst's MCP server reaches the read door at PublicUrl, and the door answers a loopback Host alone.
@@ -1452,6 +1490,26 @@ public sealed class HarnessLoop(
         return plan.Andon.Count > 0 && !plan.Items.Any(OfTheRelease) && nothingOfItRuns ? since ?? now : null;
     }
 
+    // The andons whose red is in nobody's hands: no machine holds the red story's lock, and no release
+    // job of the product runs here or on the fleet. The release job that finds a red works it to its
+    // cut as the job it started as, under its own tier and with no story of its own; another machine's
+    // shows here as the red story's lock, which it holds from the red's first step to its cut, or as
+    // its cut's claim while its suite still runs.
+    internal static IReadOnlyList<Andon> Standing(IReadOnlyList<Andon> lit, IReadOnlyDictionary<int, LockHolder> locks, IReadOnlyList<WorkItem> running, IReadOnlySet<string> cutting)
+    {
+        return lit.Where(a => !locks.ContainsKey(a.Story) && !cutting.Contains(a.Product.ToLowerInvariant())
+            && !running.Any(r => r.Kind == WorkKind.Release && string.Equals(r.Product, a.Product, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
+    // The products, lowercase, whose release job a harness of the fleet runs now: its claim along the
+    // main it cuts, a rehearsal's included.
+    internal static IReadOnlySet<string> Cutting(IReadOnlyList<Worker> workers, IReadOnlyList<StatusMark> home, IReadOnlyDictionary<string, IReadOnlyList<StatusMark>> foreign, DateTimeOffset now)
+    {
+        return workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null)
+            .Where(w => CutHeld(w.Options.Repository is { } r && foreign.TryGetValue(r, out var f) ? f : home, w.Options.Product!.ToLowerInvariant(), DateTimeOffset.MinValue, now))
+            .Select(w => w.Options.Product!.ToLowerInvariant()).ToHashSet();
+    }
+
     // Said once on each red story of a stand-still, where a person looks: not while the product's cut
     // runs on the code host (a publication is nobody's to unblock), nor when the story's last word
     // already says it (a harness that restarted says nothing twice).
@@ -1465,7 +1523,7 @@ public sealed class HarnessLoop(
                 var cut = _workers.FirstOrDefault(w => w.Kind == WorkKind.Release && string.Equals(w.Options.Product, a.Product, StringComparison.OrdinalIgnoreCase))?.Options.ReleaseKey;
                 if (cut is not null && snapshot.Flight.ReleaseWorkflows.Contains(cut)) continue;
                 if (jobs.Markers.InARow(await board.Comments(a.Story, ct), Markers.AndonStill, login) > 0) continue;
-                var said = HarnessTexts.Fill(o.Texts.AndonStill, ("product", a.Product), ("since", $"{AndonStillSince:HH:mm}"), ("waits", a.Waits));
+                var said = HarnessTexts.Fill(o.Texts.AndonStill, ("product", a.Product), ("since", $"{StillSinceOf(a.Story):HH:mm}"), ("waits", a.Waits));
                 await board.Comment(a.Story, $"{said} {o.Texts.Signature}\n{Markers.AndonStill}");
             }
         }
@@ -1589,7 +1647,8 @@ public sealed class HarnessLoop(
             var unjudged = await reader.ReadUnjudged(read.Issues, marks, stop);
             call = PassCall.Planning;
             var (rehearsals, rehearsalNotes) = DueRehearsals(workers, marks, history.Jobs(), DateTimeOffset.UtcNow);
-            var (due, cutNotes) = DueReleases(workers, marks, await ForeignMarks(stop), DateTimeOffset.UtcNow);
+            var foreign = await ForeignMarks(stop);
+            var (due, cutNotes) = DueReleases(workers, marks, foreign, DateTimeOffset.UtcNow);
             var snapshot = read with
             {
                 DueRehearsals = rehearsals,
@@ -1625,7 +1684,7 @@ public sealed class HarnessLoop(
             }
             NoteAndon(plan.Andon);
             var stuck = NoteStuck(plan);
-            var stood = NoteStill(plan, started);
+            var stood = NoteStill(plan, snapshot, runningItems, Cutting(workers, marks, foreign, DateTimeOffset.UtcNow), started);
             // Past the agent's quota wall only the agents stop: gates, builds and releases go on.
             if (AgentsOffUntil is not null) limits = limits with { Agents = 0 };
             // A restart's drain still takes what ends before the jobs it waits for; any other pause takes nothing.
@@ -1651,7 +1710,7 @@ public sealed class HarnessLoop(
                 await SweepClosed(stop);
                 call = PassCall.Chores;
                 var dropped = await BoardChores.Do(board, ChoresToDo(plan, take.Where(i => !IsGate(i)).ToList()), BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, o.Texts, log, stop);
-                if (stood) await SayStill(plan, snapshot, o, stop);
+                if (stood.Count > 0) await SayStill(plan with { Andon = stood }, snapshot, o, stop);
                 _stuckSaid.ExceptWith((await WakeStuck(board, jobs.Markers, jobs.Repo.Login, stuck, o.Texts, log, stop)).Select(w => (w.Story, w.Sha)));
                 await SayUnlinked(jobs.Repos, locks, jobs.Markers, new LockHolder(o.Machine, "unlinked", "Unlinked", DateTimeOffset.UtcNow, _instance), snapshot.Unlinked,
                     $"{HarnessTexts.Fill(o.Texts.UnlinkedPr, ("links", LinksOf(o)))} {o.Texts.Signature}", log, stop);

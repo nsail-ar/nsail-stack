@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Harness.Planning;
+
 namespace NSail.Harness.Api;
 
 // Where the harness stands: whether it starts work, what runs, and its last pass.
@@ -38,6 +40,10 @@ public sealed record HarnessStatus
 
     // Since when a lit release andon has had nothing to start and nothing running.
     public DateTimeOffset? AndonStillSince { get; init; }
+
+    // The lit andons that stand still, each since when, the one that does longest first: AndonStillSince
+    // is its. A report without them reads none.
+    public IReadOnlyList<StandingAndon> AndonsStill { get; init; } = [];
     public required IReadOnlyList<RunningJob> Running { get; init; }
     public Pass? Last { get; init; }
 }
