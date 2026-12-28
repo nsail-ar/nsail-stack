@@ -86,6 +86,13 @@ public static partial class ReleaseVersion
         return NumbersOf("", $"v{version}") is { Patch: 0 };
     }
 
+    // The line of a version: its first two numbers (`X.Y`).
+    public static string LineOf(string version)
+    {
+        var n = NumbersOf("", $"v{version}") ?? throw new ArgumentException($"{version} is not a version (x.y.z)", nameof(version));
+        return string.Create(CultureInfo.InvariantCulture, $"{n.Major}.{n.Minor}");
+    }
+
     public static bool LineBefore(string a, string b)
     {
         var (x, y) = (NumbersOf("", $"v{a}"), NumbersOf("", $"v{b}"));

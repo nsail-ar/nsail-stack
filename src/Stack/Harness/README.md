@@ -881,7 +881,8 @@ the files it leaves.
     (`Suite`, `Integration`), else the whole theory, which the log says. A named test no longer there by that
     name is said in the verdict (`harness:named-gone:<sha>`), and the fix is then read whatever its sort;
   - the read, whose findings go back to the builder; a clean one lands at once, with no merge queue;
-  - the carry: when the product's newest `release/{product}/*` holds the commit the red was found at
+  - the carry: when the product's newest day branch (`release/{product}/{day}`; a line's branch,
+    `release/{product}/{X.Y}`, is never the carry's) holds the commit the red was found at
     (`harness:red-at`), the fix — or, when it was made in a pinned repository, the commit that moved the
     pin — is cherry-picked there alone, so the cut takes nothing else of main, the failed tests run on the
     branch, and their green cuts it as any cut. Several products' reds one fix closes are each carried by
@@ -927,7 +928,7 @@ the files it leaves.
   revert is said by its commit and the files in conflict, or by
   git's first line when it names none. While that story is out of Released, QA and Closed, the release's work
   goes first and holds no merge: main never waits for a release. A push never writes over a release branch that holds
-  a commit main lacks: a cut retried the same day opens the day's next (`release/{product}/{day}-2`). The andon is the fleet's: it is read
+  a commit main lacks: a cut retried the same day opens the day's next (`release/{product}/{day}-2`). A cut that opens its day's branch deletes the day branches past the newest few (`ReleaseJob.BranchesKept`), and never a line's branch. The andon is the fleet's: it is read
   off the board against every product a Release worker of the default repository names, enabled on the
   machine or not (`PlannerOptions.ReleaseProducts`); a Release worker of another repository lights none.
   The line runs on (analysis, builds, gates, reads, merges, walks, other products' cuts) and the

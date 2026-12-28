@@ -239,6 +239,44 @@ public partial class ReleaseBranchTests
         Assert.Contains(head, Assert.Single(rig.Repo.Dispatched).Inputs);
     }
 
+    // A line's branch sorts under any day, and would be the first to go.
+    [FactOn("linux")]
+    public async Task ADaysCutDeletesTheOldestDayBranchesAndNeverALinesBranch()
+    {
+        using var rig = new RedRig();
+        var first = await rig.Start();
+        foreach (var branch in (string[])["release/shop/1.0", "release/shop/20261201", "release/shop/20261202", "release/shop/20261203"]) await rig.Push(first, branch);
+        await rig.Write("shop/later.txt", "later");
+        var head = await rig.Commit("feat(shop): later (#41)");
+
+        var outcome = await rig.Run(rig.DaysCut());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(first, await rig.Head("release/shop/1.0"));
+        Assert.Null(await rig.Head("release/shop/20261201"));
+        Assert.Equal(first, await rig.Head("release/shop/20261202"));
+        Assert.Equal(head, await rig.Head($"release/shop/{DateTimeOffset.UtcNow:yyyyMMdd}"));
+    }
+
+    // A line's branch named above the day's (`3.0` sorts over `2026…`) is not the newest release branch.
+    [FactOn("linux")]
+    public async Task AFixIsCarriedToTheNewestDaysBranchWhateverLinesBranchesStandBesideIt()
+    {
+        using var rig = new RedRig();
+        var (broken, _) = await Cut(rig);
+        var first = (await Shell.Git(rig.Remote, "rev-parse", $"{broken}~1")).Trim();
+        await rig.Push(first, "release/shop/3.0");
+        await rig.Write($"tests/{Price}", "green, now 2\n");
+        await rig.Land();
+
+        var outcome = await rig.Run(rig.GoesOn(5));
+
+        var tip = await rig.Head(Branch);
+        Assert.Equal($"the fix of #5 green on {Branch} at {tip![..8]} — release-shop.yml dispatched", outcome.Summary);
+        Assert.NotEqual(broken, tip);
+        Assert.Equal(first, await rig.Head("release/shop/3.0"));
+    }
+
     // The red's fix merged into the release branch by a PR of its own: main holds no merge of the red.
     static async Task<string> OntoTheBranch(RedRig rig, int number = 70)
     {

@@ -762,6 +762,21 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         return $"release/{product}/";
     }
 
+    // The branch of a version's line (`X.Y`): where its fixes are built and its patches are cut. It shares the
+    // day branches' prefix and is never pruned.
+    internal static string LineBranch(string product, string version)
+    {
+        return $"{BranchPrefix(product)}{ReleaseVersion.LineOf(version)}";
+    }
+
+    // Whether the release branch is a day's cut (`yyyyMMdd`, or its `-n`) and not a line's.
+    internal static bool IsDayBranch(string branch)
+    {
+        return IsBranch(branch) && DayBranch().IsMatch(branch[(branch.LastIndexOf('/') + 1)..]);
+    }
+
+    [GeneratedRegex(@"^[0-9]{8}(-[0-9]+)?$")] private static partial Regex DayBranch();
+
     // The day's branch, at the cut's head; the oldest beyond the kept few go. A retried cut reuses it, unless
     // it holds a commit main does not (a carried fix): that one stands, and the retry opens the day's next.
     async Task<string> OpenBranch(string p, string dir, TextWriter w, CancellationToken ct)
@@ -840,11 +855,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
     }
 
-    // The product's release branches on the remote, newest first.
+    // The product's day branches on the remote, newest first: a line's branch is none of them.
     static async Task<IReadOnlyList<string>> Branches(string p, string dir)
     {
         var refs = await Shell.Git(dir, "for-each-ref", "--sort=-refname", "--format=%(refname:short)", $"refs/remotes/origin/{BranchPrefix(p)}");
-        return refs.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(r => r.Trim()["origin/".Length..]).ToList();
+        return refs.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(r => r.Trim()["origin/".Length..]).Where(IsDayBranch).ToList();
     }
 
     // The suite under the job's build turn, which a red keeps for its fix (Mend). Keep: whether a whole run
