@@ -111,6 +111,10 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new JobOutcome("two dead voyages — stalled", Idle: true);
         }
 
+        // `no-carry` put on a story whose merge into its line waited for its carry is honoured then: that merge is
+        // its landing, settled as it is said, and no seat runs. A QA bug since the merge is new work, built as any.
+        if (Item.Pr is null && ctx.Repos.Lined && labels.Contains(Labels.NoCarry) && await Waived(n, log, ct) is { } waived) return waived;
+
         // A fix of a line is built on the line's branch, made at the line's newest tag where a line cut before
         // has none: with neither on the remote there is nowhere to build it.
         var patch = await PatchOf(n, labels, ct);
@@ -311,6 +315,20 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if (Item.Pr is not null || !ctx.Repos.Lined || await ReleaseIssues.PatchOf(ctx.Board, ctx.Options, n, ct) is not { } patch) return null;
         if (await RepositoryOf(n, labels, ct) != ctx.Repo) return null;
         return (await CarryOwed(n, labels, ct)).Count > 0 ? null : patch;
+    }
+
+    async Task<JobOutcome?> Waived(int n, ILogger log, CancellationToken ct)
+    {
+        if ((await ctx.Repos.PrsOf(n, "open", ct)).Count > 0) return null;
+        var owed = await Carries.Owed(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, n, ct);
+        if (owed.Count == 0) return null;
+        var login = await ctx.Repo.Login(ct);
+        var comments = (await ctx.Board.Comments(n, ct)).Where(c => ctx.Markers.Says(c, WorkerTypes.QaBugMarker, login) || !c.Body.Contains(WorkerTypes.QaBugMarker, StringComparison.Ordinal)).ToList();
+        if (Landing.Evidence([], [owed[^1]], 0, comments, WorkerTypes.QaBugMarker) is null || await Carries.Waived(ctx, n, ct) is not { } settled) return null;
+        await ctx.Board.Comment(n, settled);
+        await ctx.Board.RemoveLabel(n, Labels.Claimed);
+        await ctx.Fire(Item, "Landed", n, log, ct);
+        return new JobOutcome($"{Labels.NoCarry}: its merge into {owed[^1].Base} is its landing");
     }
 
     // The story's merges into a line's branch that the default branch is still owed (Carries): what its next

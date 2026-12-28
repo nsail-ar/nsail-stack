@@ -190,6 +190,31 @@ public class ReleasePlannerTests
         Assert.All(read.Values, line => Assert.Equal("release/depot/1.3", line));
     }
 
+    // Story 1 wears `no-carry` over a merge into a line nothing settled; 2 the same, settled by the harness's word; 3 wears
+    // it over a merge onto main; 4 merged into a line and wears no label; 5 is not in Ready.
+    [Fact]
+    public async Task TheStoriesNoCarryLandsAreTheOnesInReadyThatWearItOverAMergeIntoALineNothingSettled()
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Board.ReleaseLabel = "release";
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["PrsOf"] = a => Task.FromResult<IReadOnlyList<PrRef>>([new PrRef(10 + (int)a[0]!, "t", $"story/app-{a[0]}", DateTimeOffset.UtcNow, "acme/app", "sha", (int)a[0]! == 3 ? "main" : "release/depot/1.3")]),
+            ["Login"] = _ => Task.FromResult("harness"),
+            ["get_DefaultBranch"] = _ => "main",
+        });
+        var repos = new RepositorySet([(repo, options.Repositories[0])]);
+        repos.Lines();
+        var board = new MemoryBoard();
+        board.Add(2, "a story");
+        await board.Comment(2, $"Nothing to carry.\n{Markers.Carried([12])}");
+        var issues = new Fixture().Story(1, "Ready", Labels.NoCarry).Story(2, "Ready", Labels.NoCarry).Story(3, "Ready", Labels.NoCarry).Story(4).Story(5, "In-Progress", Labels.NoCarry).Build().Issues;
+
+        var read = await new SnapshotReader(board, repos, null!, options).ReadWaived(issues);
+
+        Assert.Equal([1], read);
+    }
+
     // A pass over a repository with no line's work known asks it for no story's merges.
     [Theory]
     [InlineData(false, false, 0)]

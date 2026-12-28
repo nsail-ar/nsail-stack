@@ -807,6 +807,32 @@ public partial class DevJobRunTests : IDisposable
         Assert.Empty(Repo.Opened);
     }
 
+    // The label put on after the merge into the line, the story back in Ready for its carry: it lands there and then, with
+    // no seat, and the merge is settled. Back in Ready after that, it is built as any story of its release.
+    [Fact]
+    public async Task AFixThatTakesNoCarryAfterItsLineHeldItLandsWithNoSeatAndIsBuiltAgainWhenItComesBack()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        board.Cards[1].Labels.Add(Labels.NoCarry);
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("no-carry: its merge into release/acme/1.3 is its landing", outcome.Summary);
+        Assert.Equal(Stages.Merged, board.Cards[1].Stage);
+        Assert.Equal(0, seat.Runs);
+        Assert.Empty(Repo.Opened);
+        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("its merge into `release/acme/1.3` (#8) is its landing", StringComparison.Ordinal) && c.Body.EndsWith(Markers.Carried([8]), StringComparison.Ordinal));
+
+        board.Cards[1].Stage = Stages.Ready;
+        await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal(1, seat.Runs);
+        Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
+    }
+
     // A line cut before lines had branches: its branch is made where its newest version was tagged, whatever main and later lines hold.
     [Fact]
     public async Task AStoryOfAFixReleaseWhoseLineWasCutBeforeItHadABranchIsBuiltOnOneMadeAtTheLinesNewestTag()

@@ -51,6 +51,16 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var sha = pr.HeadSha;
         var n = ctx.Names.StoryOf(pr.Title, head);
 
+        // `no-carry` put on a story whose carry is open: the carry is closed, never landed, and the story's
+        // merge into its line is its landing.
+        if (n is { } waived && ctx.Names.IsCarry(head) && ctx.Repos.IsDefault(Repo.Name) && (pr.Base.Length == 0 || pr.Base == Repo.DefaultBranch)
+            && (await board.Labels(waived, ct)).Contains(Labels.NoCarry))
+        {
+            await Repo.ClosePr(prNumber, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.CarryClosed, ("story", ctx.Names.Ref(waived)), ("default", Repo.DefaultBranch)), Seat), ct);
+            if (await Carries.Waived(ctx, waived, ct) is { } settled) await board.Comment(waived, settled);
+            return new Ending($"PR #{prNumber} closed: {ctx.Names.Ref(waived)} wears {Labels.NoCarry}", "Clean").Outcome(null);
+        }
+
         // A head already read clean, whose green lapsed under it: it lands with no second read once
         // gated again.
         if (Step.Worker.Merge && n is { } approved
@@ -374,7 +384,9 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             return new Ending($"merged into {read.Base} — Ready, for its carry to {Repo.DefaultBranch}", "Carry");
         }
 
-        await board.Comment(story, JobContext.Signed(what, Seat));
+        // A merge into a line that `no-carry` makes the story's landing is settled as it is said.
+        var settles = ctx.Repos.IsDefault(Repo.Name) && ReleaseJob.IsLineBranch(read.Base) ? $"\n{Markers.Carried([pr])}" : "";
+        await board.Comment(story, $"{JobContext.Signed(what, Seat)}{settles}");
         return new Ending("landed", "Clean");
     }
 

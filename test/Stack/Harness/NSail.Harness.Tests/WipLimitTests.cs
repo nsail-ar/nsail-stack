@@ -54,6 +54,19 @@ public class WipLimitTests
         Assert.DoesNotContain(SampleWorkers.Plan(Full().Build(), options).Items, i => i.Story == 3);
     }
 
+    // Nor the landing `no-carry` makes of a merge into a line: no seat runs for it.
+    [Fact]
+    public void TheWipLimitDoesNotHoldTheLandingOfAFixThatTookNoCarryAfterItsLineHeldIt()
+    {
+        var options = new PlannerOptions(Gate: true) { WipLimit = 2 };
+        var board = new Fixture().Story(1, "In-Progress").Pr(1, 10, gate: CiState.Pending).Story(2, "In-Progress").Pr(2, 20, gate: CiState.Pending).Story(3, "Ready", Labels.NoCarry).Story(4).Waived(3);
+
+        var plan = SampleWorkers.Plan(board.Build(), options);
+
+        Assert.Contains(plan.Items, i => i.Story == 3 && i.Kind == WorkKind.Dev);
+        Assert.DoesNotContain(plan.Items, i => i.Story == 4);
+    }
+
     [Fact]
     public void TheLimitsNoteNamesTheStoryItHolds()
     {

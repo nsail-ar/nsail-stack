@@ -31,6 +31,7 @@ sealed class Fixture
     readonly HashSet<int> _publishedReleases = [];
     readonly List<Repositories.Release> _published = [];
     readonly Dictionary<int, string> _owesMain = [];
+    readonly HashSet<int> _waived = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
     public Fixture Story(int n, string stage = "Ready", string labels = "", string? title = null,
@@ -184,6 +185,13 @@ sealed class Fixture
         return this;
     }
 
+    // A story in Ready that wears `no-carry` over a merge into a line's branch nothing settled yet.
+    public Fixture Waived(int story)
+    {
+        _waived.Add(story);
+        return this;
+    }
+
     public Fixture AwaitingRelease(int story)
     {
         _awaitingRelease.Add(story);
@@ -213,6 +221,7 @@ sealed class Fixture
             PublishedReleases = _publishedReleases,
             Published = _published,
             OwesMain = _owesMain,
+            Waived = _waived,
         };
     }
 }

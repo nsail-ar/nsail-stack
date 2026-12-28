@@ -217,6 +217,7 @@ public class ReviewDecideTests : IDisposable
         Assert.Equal(ends, ending.Event);
         Assert.Equal([7], repo.Merges);
         Assert.Equal(ends == "Carry", board.Cards[1].Comments.Any(c => c.Body.Contains("Merged into `release/shop/1.4`: PR #7", StringComparison.Ordinal) && c.Body.Contains("owed to `main`", StringComparison.Ordinal)));
+        Assert.Equal(noCarry, board.Cards[1].Comments.Any(c => c.Body.EndsWith(Markers.Carried([7]), StringComparison.Ordinal)));
     }
 
     [Fact]

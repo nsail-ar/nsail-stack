@@ -257,6 +257,8 @@ public sealed class HarnessTexts
     public string CarryListedNote { get; set; } = "";
     public string CarryMerged { get; set; } = "Merged with no read: PR #{pr} — {title}, the fix carried from its line's branch as it merged there.";
     public string CarryConflict { get; set; } = "The fix merged into `{branch}` does not apply on `{default}`: {why}. A builder carries it: the same fix on `{default}`, by a PR of its own from `{carry}`, and nothing else.";
+    public string CarryWaived { get; set; } = "This story wears `no-carry`: its merge into `{branch}` ({prs}) is its landing, `{default}` takes no carry of it, and the story goes to **Merged**.";
+    public string CarryClosed { get; set; } = "Closed with no merge: {story} wears `no-carry`, so `{default}` takes no carry of this fix. The reason is on the story.";
     public string CarryHeld { get; set; } = "`{default}` already holds the change merged into `{branch}` ({picked}): there is nothing to carry, and the story goes to **Merged**.";
     // What a builder's job says once on a story of a fix release (#{release}, {version}) whose line has no branch
     // and no tag to make it at. LineNotOpened: what a published release that opens its line says when that branch

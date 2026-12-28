@@ -35,4 +35,14 @@ internal static class Carries
         }
         return [.. onLines.Where(pr => !settled.Contains(pr.Number))];
     }
+
+    // What a story that wears `no-carry` still had owed, settled in the harness's words for its thread; null with
+    // nothing owed. The label is honoured whenever it is put on, not only at the merge into the line.
+    public static async Task<string?> Waived(JobContext ctx, int story, CancellationToken ct)
+    {
+        var owed = await Owed(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, story, ct);
+        if (owed.Count == 0) return null;
+        var said = HarnessTexts.Fill(ctx.Texts.CarryWaived, ("branch", owed[^1].Base), ("default", ctx.Repos.Default.DefaultBranch), ("prs", string.Join(", ", owed.Select(pr => $"#{pr.Number}"))));
+        return $"{said} {ctx.Texts.Signature}\n{Markers.Carried(owed.Select(pr => pr.Number))}";
+    }
 }

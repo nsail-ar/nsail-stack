@@ -47,6 +47,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             HandHeld = await ReadHandHeld(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct),
             OwesMain = owes,
+            Waived = await ReadWaived(issues, ct),
             Published = releases,
             ShippedFixes = shipped,
             RedsLit = lit,
@@ -163,6 +164,20 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (await Jobs.Carries.Owed(repos, board, _markers, names, i.Number, ct) is { Count: > 0 } owed) owes[i.Number] = owed[^1].Base;
         }
         return owes;
+    }
+
+    // The stories in Ready that wear `no-carry` over a merge into a line's branch nothing settled yet: the label
+    // came after the merge, and their builder's job lands them with no seat (DevJob).
+    internal async Task<IReadOnlySet<int>> ReadWaived(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var waived = new HashSet<int>();
+        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) || !repos.Lined) return waived;
+        var names = options.Names();
+        foreach (var i in issues.Where(i => i.SubIssues == 0 && i.Stage == Stages.Ready && i.Has(Labels.NoCarry) && !ReleaseIssues.Is(i, options.Board.ReleaseLabel)))
+        {
+            if ((await Jobs.Carries.Owed(repos, board, _markers, names, i.Number, ct)).Count > 0) waived.Add(i.Number);
+        }
+        return waived;
     }
 
     // A walk this harness finished: its version is closed, and the next pass need not ask.
