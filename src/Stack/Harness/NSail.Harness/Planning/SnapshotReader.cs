@@ -33,6 +33,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var awaited = new Dictionary<int, string>();
         var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited);
         var owes = await ReadOwesMain(issues, ct);
+        var givenUp = new List<string>();
         return new BoardSnapshot(issues, prs, flight, candidates, null, releases.FirstOrDefault()?.PublishedAt,
             await ReadLockAges(issues, flight, now, ct), now, home.Name)
         {
@@ -45,7 +46,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Above = await ReadAbove(issues, ct),
             PublishedReleases = await ReadPublished(issues, ct),
             HandHeld = await ReadHandHeld(issues, ct),
-            Unshipped = await ReadUnshipped(releases, ct),
+            Unshipped = await ReadUnshipped(releases, ct, flight.ShipTags, givenUp),
+            WalksGivenUp = givenUp,
             OwesMain = owes,
             Waived = await ReadWaived(issues, ct),
             Published = releases,
@@ -117,8 +119,22 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // A release is shipped once its version is closed on the board; the ones known shipped are
     // not asked again, so a pass costs a call only while a new release waits for its walk. A product's
     // releases are read newest first down to the first one shipped, and the oldest above it is the one
-    // to ship: a line's patch published before a later version is walked before it, not skipped.
+    // to ship: a line's patch published before a later version is walked before it, not skipped, and a walk
+    // that died is taken up again before the release that came after it. What stands under a shipped one is
+    // never gone back for. With no release of the product found shipped there is no telling where its walks
+    // stopped: only the newest is walked, and the older ones are held as shipped from then on.
     static readonly ConcurrentDictionary<string, bool> Shipped = new();
+
+    // How many times this harness started each release's walk (ShipJob). One started WalksMost times and still not
+    // shipped is given up for the life of the process: the releases after it are walked, and the plan says it.
+    static readonly ConcurrentDictionary<string, int> Walks = new();
+
+    internal const int WalksMost = 3;
+
+    public static void Walking(string tag)
+    {
+        Walks.AddOrUpdate(tag, 1, (_, tries) => tries + 1);
+    }
 
     // Whether a release of the product published after the merge shipped it. A fix of a line (third number above
     // 0) is cut from its line's branch and ships only what its tag holds: one published since says nothing of a
@@ -142,7 +158,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return releases.FirstOrDefault(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)) ?? await repo.LatestRelease(prefix, ct);
     }
 
-    internal async Task<Dictionary<string, string>> ReadUnshipped(IReadOnlyList<Release> releases, CancellationToken ct)
+    // `walking`: the tags whose walk is under way, never given up meanwhile. `givenUp` takes each one that is.
+    internal async Task<Dictionary<string, string>> ReadUnshipped(IReadOnlyList<Release> releases, CancellationToken ct, IReadOnlySet<string>? walking = null, List<string>? givenUp = null)
     {
         var result = new Dictionary<string, string>();
         // A check ships nothing and a release of another repository publishes there: neither has a tag here to ask for.
@@ -152,16 +169,27 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var prefix = $"{worker.TagPrefixOf(product)}v";
             var own = releases.Where(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)).ToList();
             if (own.Count == 0 && await repos.Default.LatestRelease(prefix, ct) is { } idle) own.Add(idle);
+            var unshipped = new List<string>();
+            var floor = false;
             foreach (var release in own)
             {
-                if (Shipped.ContainsKey(release.Tag)) break;
-                if (await board.VersionClosed(release.Tag, ct))
+                if (Shipped.ContainsKey(release.Tag) || await board.VersionClosed(release.Tag, ct))
                 {
                     Shipped[release.Tag] = true;
+                    floor = true;
                     break;
                 }
-                result[product] = release.Tag;
+                unshipped.Add(release.Tag);
             }
+            if (!floor)
+            {
+                foreach (var old in unshipped.Skip(1)) Shipped[old] = true;
+                unshipped = [.. unshipped.Take(1)];
+            }
+            unshipped.Reverse();
+            var next = unshipped.FindIndex(tag => walking?.Contains(tag) == true || Walks.GetValueOrDefault(tag) < WalksMost);
+            givenUp?.AddRange(next < 0 ? unshipped : unshipped.Take(next));
+            if (next >= 0) result[product] = unshipped[next];
         }
         return result;
     }

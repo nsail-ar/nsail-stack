@@ -127,17 +127,23 @@ public class ReleasePlannerTests
         Assert.Contains(plan.Notes, n => n.StartsWith("#1: dev2 holds its lock", StringComparison.Ordinal));
     }
 
-    static async Task<string?> NextToShip(MemoryBoard board, params string[] newestFirst)
+    static Task<string?> NextToShip(MemoryBoard board, params string[] newestFirst)
+    {
+        return NextToShip(board, null, null, newestFirst);
+    }
+
+    static async Task<string?> NextToShip(MemoryBoard board, IReadOnlySet<string>? walking, List<string>? givenUp, params string[] newestFirst)
     {
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
         options.Workers["release-depot"] = new WorkerOptions { Type = "Release", Enabled = true, Product = "Depot", Workflow = "release-depot.yml" };
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>> { ["LatestRelease"] = _ => Task.FromResult<Release?>(null) });
         var reader = new SnapshotReader(board, new RepositorySet([(repo, options.Repositories[0])]), null!, options);
         var releases = newestFirst.Select((tag, i) => new Release(tag, DateTimeOffset.UtcNow.AddHours(-i))).ToList();
-        return (await reader.ReadUnshipped(releases, CancellationToken.None)).GetValueOrDefault("depot");
+        return (await reader.ReadUnshipped(releases, CancellationToken.None, walking, givenUp)).GetValueOrDefault("depot");
     }
 
-    // A line's patch published before a later version, both before the walk: neither is skipped.
+    // A line's patch published before a later version, both before the walk: neither is skipped. The one left unwalked
+    // under a release already walked (1.3.0) is never gone back for.
     [Fact]
     public async Task EveryReleasePublishedSinceTheLastOneWalkedIsShippedOldestFirst()
     {
@@ -156,13 +162,52 @@ public class ReleasePlannerTests
         Assert.Null(third);
     }
 
+    // With no release of the product found walked there is no telling where its walks stopped: its newest is walked and
+    // its history never. From then on the ones that come are walked oldest first, above those.
     [Fact]
-    public async Task AReleaseUnderOneAlreadyWalkedIsNotGoneBackFor()
+    public async Task WithNoReleaseOfTheProductWalkedOnlyItsNewestIsWalkedAndItsOlderOnesNever()
     {
         var board = new MemoryBoard();
-        board.ClosedVersions.Add("depot/v2.1.0");
 
-        Assert.Null(await NextToShip(board, "depot/v2.1.0", "depot/v2.0.0"));
+        var first = await NextToShip(board, "depot/v2.2.0", "depot/v2.1.0", "depot/v2.0.0");
+        var later = await NextToShip(board, "depot/v2.4.0", "depot/v2.3.0", "depot/v2.2.0", "depot/v2.1.0", "depot/v2.0.0");
+        board.ClosedVersions.UnionWith(["depot/v2.2.0", "depot/v2.3.0", "depot/v2.4.0"]);
+        var last = await NextToShip(board, "depot/v2.4.0", "depot/v2.3.0", "depot/v2.2.0", "depot/v2.1.0", "depot/v2.0.0");
+
+        Assert.Equal("depot/v2.2.0", first);
+        Assert.Equal("depot/v2.2.0", later);
+        Assert.Null(last);
+    }
+
+    // A release whose walk this harness started three times with none finished does not hold the ones after it: it is
+    // given up, and said. One whose walk is under way is not given up meanwhile.
+    [Fact]
+    public async Task AReleaseWhoseWalkKeepsFailingIsGivenUpAndTheOnesAfterItAreWalked()
+    {
+        var board = new MemoryBoard();
+        board.ClosedVersions.Add("depot/v5.0.0");
+        string[] published = ["depot/v5.2.0", "depot/v5.1.0", "depot/v5.0.0"];
+        SnapshotReader.Walking("depot/v5.1.0");
+        SnapshotReader.Walking("depot/v5.1.0");
+        var twice = await NextToShip(board, published);
+        SnapshotReader.Walking("depot/v5.1.0");
+        var givenUp = new List<string>();
+
+        var underWay = await NextToShip(board, new HashSet<string> { "depot/v5.1.0" }, [], published);
+        var after = await NextToShip(board, null, givenUp, published);
+
+        Assert.Equal("depot/v5.1.0", twice);
+        Assert.Equal("depot/v5.1.0", underWay);
+        Assert.Equal("depot/v5.2.0", after);
+        Assert.Equal(["depot/v5.1.0"], givenUp);
+    }
+
+    [Fact]
+    public void AWalkGivenUpIsSaidInThePlan()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().WalkGivenUp("shop/v1.3.1").Build(), new PlannerOptions(Gate: true));
+
+        Assert.Contains("shop/v1.3.1's walk was started 3 times here and none finished: it is not walked again until the harness restarts, its version stays open, and the releases after it are walked", plan.Notes);
     }
 
     // Story 1 merged into a line with no carry since; 2 the same and wears `no-carry`; 3 merged onto main only; 4 already landed.

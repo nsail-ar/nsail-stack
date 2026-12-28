@@ -28,6 +28,7 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
     {
         var tag = Item.Tag!;
         var p = Item.Product!;
+        SnapshotReader.Walking(tag);
         var dir = await ctx.Workspace.Prepare(slot);
         await ReleaseJob.Sight(ctx.Repos, dir);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };

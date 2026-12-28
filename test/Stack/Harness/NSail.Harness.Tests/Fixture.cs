@@ -32,6 +32,7 @@ sealed class Fixture
     readonly List<Repositories.Release> _published = [];
     readonly Dictionary<int, string> _owesMain = [];
     readonly HashSet<int> _waived = [];
+    readonly List<string> _givenUp = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
     public Fixture Story(int n, string stage = "Ready", string labels = "", string? title = null,
@@ -185,6 +186,13 @@ sealed class Fixture
         return this;
     }
 
+    // A published release whose walk this harness gave up.
+    public Fixture WalkGivenUp(string tag)
+    {
+        _givenUp.Add(tag);
+        return this;
+    }
+
     // A story in Ready that wears `no-carry` over a merge into a line's branch nothing settled yet.
     public Fixture Waived(int story)
     {
@@ -222,6 +230,7 @@ sealed class Fixture
             Published = _published,
             OwesMain = _owesMain,
             Waived = _waived,
+            WalksGivenUp = _givenUp,
         };
     }
 }

@@ -51,6 +51,10 @@ public static class WorkerPlanner
             notes.Add($"release andon ({a.Product}): its work goes first until its cut ships — waits for {a.Waits}");
             if (a is { AwaitsPr: { } own, RevertsAt: { } reverts } && reverts <= board.ReadAt) notes.Add($"#{a.Story}: past its two hours, its own {own} is open and not red — it is proved before any culprit is reverted");
         }
+        foreach (var tag in board.WalksGivenUp)
+        {
+            notes.Add($"{tag}'s walk was started {SnapshotReader.WalksMost} times here and none finished: it is not walked again until the harness restarts, its version stays open, and the releases after it are walked");
+        }
         var lookup = new StoryLookup(issues, board.Prs, board.MergedStories, board.AwaitingRelease);
         var flight = board.Flight;
         var prsByStory = board.Prs.GroupBy(p => p.Story).ToDictionary(g => g.Key, g => g.OrderBy(p => p.Number).ToList());
