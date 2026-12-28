@@ -41,6 +41,7 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         {
             try
             {
+                if (await ShipsOnItsLine(n, tag, dir, ct)) continue;
                 await ctx.Board.SetVersion(n, tag, ct);
             }
             // A name in a message that is no story (a PR's number, a typo) ships nothing.
@@ -80,7 +81,8 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
                     continue;
                 }
                 held = true;
-                foreach (var pr in prs) held &= await Holds(pr, tag, log, dir, ct);
+                foreach (var pr in prs.Where(pr => !Paired(pr))) held &= await Holds(pr, tag, log, dir, ct);
+                held &= await HoldsEitherHalf(prs.Where(Paired).ToList(), tag, log, dir, ct);
                 foreach (var sha in named) held &= await Holds(sha, tag, log, dir);
                 await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: {(held ? "held" : "not held")} by {tag} ({string.Join(", ", prs.Select(pr => $"{pr.Repo}#{pr.Number}").Concat(named.Select(sha => sha[..8])))})");
             }
@@ -104,6 +106,37 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         var file = await Shell.Run("git", ["show", $"{tag}:{pin.File}"], dir);
         if (file.ExitCode != 0 || Regex.Match(file.Output, pin.Pattern) is not { Success: true } m) return false;
         return await repo.Holds(pin.Ref.Replace("{version}", m.Groups[1].Value, StringComparison.Ordinal), sha, ct);
+    }
+
+    // A fix made on a line's branch is two PRs of one story: the one into the line, and its carry to the default
+    // branch. A tag holds that work when it holds either half whole: the line's patch holds the first, a later
+    // version the second.
+    bool Paired(PrRef pr)
+    {
+        return ReleaseJob.IsLineBranch(pr.Base) || ctx.Names.IsCarry(pr.Head);
+    }
+
+    async Task<bool> HoldsEitherHalf(IReadOnlyList<PrRef> pair, string tag, string log, string dir, CancellationToken ct)
+    {
+        if (pair.Count == 0) return true;
+        foreach (var half in pair.GroupBy(pr => ctx.Names.IsCarry(pr.Head)))
+        {
+            var held = true;
+            foreach (var pr in half) held &= await Holds(pr, tag, log, dir, ct);
+            if (held) return true;
+        }
+        return false;
+    }
+
+    // A story fixed on a line's branch ships in that line's patch: a tag whose history lacks that merge names
+    // the story by its carry, and leaves the story's version to the patch.
+    async Task<bool> ShipsOnItsLine(int story, string tag, string dir, CancellationToken ct)
+    {
+        foreach (var sha in await ctx.Repos.OnLines(story, ct))
+        {
+            if ((await Shell.Run("git", ["merge-base", "--is-ancestor", sha, tag], dir, ct: ct)).ExitCode != 0) return true;
+        }
+        return false;
     }
 
     // A commit of the default repository: in the tag's history, or carried by a cherry-pick naming it.

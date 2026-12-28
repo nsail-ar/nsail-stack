@@ -45,6 +45,22 @@ public class LandingTests
     }
 
     [Fact]
+    public async Task AStorysMergesOnLinesAreTheOnesIntoALinesBranchOldestFirst()
+    {
+        PrRef Onto(int number, string sha, string onto, int hours)
+        {
+            return new PrRef(number, "t", "story/app-1", Merged.AddHours(hours), "acme/app", sha, onto);
+        }
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>([Onto(4, "later", "release/shop/1.3", 2), Onto(1, "onmain", "main", 0), Onto(2, "aday", "release/shop/20261222", 0), Onto(3, "first", "release/shop/1.3", 1)]),
+        });
+        var repos = new RepositorySet([(repo, new RepositoryOptions { Name = "acme/app" })]);
+
+        Assert.Equal(["first", "later"], await repos.OnLines(1));
+    }
+
+    [Fact]
     public void TheNewestMergeIsTheOneThatCounts()
     {
         var bug = new StoryComment(Merged.AddHours(1), Bug, "crew-bot");

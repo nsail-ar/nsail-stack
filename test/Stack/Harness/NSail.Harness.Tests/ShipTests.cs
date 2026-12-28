@@ -163,6 +163,83 @@ public sealed class ShipTests : IDisposable
         Assert.Equal(stage == "Released", log.Contains("app#7: held by shop/v1.1.0", StringComparison.Ordinal));
     }
 
+    // main: `first` (shop/v1.3.0), then story 7's carry (#15), cut as shop/v1.4.0. The line 1.3, off
+    // shop/v1.3.0, holds story 7's own merge (#14), cut as shop/v1.3.1. The releases are walked in the order given.
+    async Task<(MemoryBoard Board, string Log)> WalkALine(params string[] tags)
+    {
+        Directory.CreateDirectory(_root);
+        var remote = Path.Combine(_root, "remote.git");
+        await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", remote);
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(_root, "clone", "-q", remote, seed);
+        await Commit(seed, "first");
+        await Shell.Git(seed, "tag", "shop/v1.3.0");
+        await Shell.Git(seed, "checkout", "-q", "-b", "release/shop/1.3");
+        var onLine = await Commit(seed, "app#7: fix: the price (#14)");
+        await Shell.Git(seed, "tag", "shop/v1.3.1");
+        await Shell.Git(seed, "checkout", "-q", "main");
+        var carry = await Commit(seed, "app#7: fix: the price (#15)");
+        await Shell.Git(seed, "tag", "shop/v1.4.0");
+        await Shell.Git(seed, "push", "-q", "origin", "--all");
+        await Shell.Git(seed, "push", "-q", "origin", "--tags");
+
+        var options = new HarnessOptions
+        {
+            Machine = "box",
+            WorkRoot = Path.Combine(_root, "work"),
+            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Workers = { ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml" } },
+        };
+        var at = DateTimeOffset.UtcNow.AddHours(-3);
+        var repo = new DevJobRunTests.FileRepository(remote) { Landed = new Merge(carry, at.AddHours(1)) };
+        repo.Merged.Add(new PrRef(14, "app#7: fix: the price", "story/app-7", at, "acme/app", onLine, "release/shop/1.3"));
+        repo.Merged.Add(new PrRef(15, "app#7: fix: the price", "story/app-7-carry", at.AddHours(1), "acme/app", carry));
+        var board = new MemoryBoard();
+        board.Add(7, "a story", stage: "Merged");
+        var workspace = new Workspace(Path.Combine(_root, "ws"), remote, null, 1, "Gru", "gru@example.com");
+        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+            new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+        var log = Path.Combine(_root, "ship.log");
+        foreach (var tag in tags)
+        {
+            await new ShipJob(new WorkItem(WorkKind.Ship, null, null, "release", $"{tag} published", "release-shop.yml", Worker: "release-shop", ProductName: "Shop", Tag: tag), ctx)
+                .Run(1, log, CancellationToken.None);
+        }
+        return (board, await File.ReadAllTextAsync(log));
+    }
+
+    // The patch holds the story's merge into its line, and never its carry to main.
+    [Fact]
+    public async Task AStoryFixedOnALineIsReleasedByThePatchThatHoldsItsMergeThere()
+    {
+        var (board, log) = await WalkALine("shop/v1.3.1");
+
+        Assert.Equal("Released", board.Cards[7].Stage);
+        Assert.Contains("app#7: held by shop/v1.3.1", log);
+        Assert.Equal((7, "shop/v1.3.1"), board.Stamps[^1]);
+    }
+
+    // The later version's commits name the story by its carry: its range is main's since the line left it.
+    [Fact]
+    public async Task ALaterVersionThatNamesTheCarryLeavesTheStoryInItsPatchsVersion()
+    {
+        var (board, log) = await WalkALine("shop/v1.3.1", "shop/v1.4.0");
+
+        Assert.Contains("== ship shop/v1.4.0 (since shop/v1.3.1)", log);
+        Assert.All(board.Stamps, s => Assert.Equal((7, "shop/v1.3.1"), s));
+        Assert.Contains("shop/v1.4.0", board.ClosedVersions);
+    }
+
+    [Fact]
+    public async Task AVersionWalkedBeforeThePatchReleasesTheStoryByItsCarryAndThePatchNamesItsVersion()
+    {
+        var (board, log) = await WalkALine("shop/v1.4.0", "shop/v1.3.1");
+
+        Assert.Equal("Released", board.Cards[7].Stage);
+        Assert.Contains("app#7: held by shop/v1.4.0", log);
+        Assert.Equal([(7, "shop/v1.4.0"), (7, "shop/v1.3.1")], board.Stamps);
+    }
+
     [Fact]
     public async Task AMergedStoryWithNoLinkedPrIsSaidInTheLogAndOnItsThreadOnce()
     {

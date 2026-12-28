@@ -19,7 +19,7 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
     // The sign-in's variables, resolved at most once in this span: a `${vars:…}` is a call to the code host.
     static readonly TimeSpan VariablesAge = TimeSpan.FromHours(1);
 
-    readonly Dictionary<int, (DateTimeOffset? Touched, DateTimeOffset? Cut, string? Merge)> _landings = [];
+    readonly Dictionary<int, (DateTimeOffset? Touched, DateTimeOffset? Cut, string? Merge, IReadOnlyList<string> Lines)> _landings = [];
     readonly Dictionary<string, (DateTimeOffset At, IReadOnlyDictionary<string, string> Values)> _variables = [];
     Answers _answers = new("");
 
@@ -73,11 +73,11 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         foreach (var story in stories)
         {
             if (QaJob.ProductOf(story.Labels, ctx.Options.Products) is null) continue;
-            var merge = await MergeOf(story, lastCut, ct);
+            var (merge, lines) = await MergeOf(story, lastCut, ct);
             var answers = new List<(ProductOptions Product, string Answer)>();
             foreach (var r in runs.Where(r => Names(story, r.Product)))
             {
-                answers.Add((r.Product, await Live(dir, merge, r.Tag)));
+                answers.Add((r.Product, await Live(dir, merge, r.Tag, lines)));
             }
             var lacking = answers.Where(a => QaJob.Behind([a], a.Product, story.Labels) is not null).Select(a => a.Product).ToList();
             if (lacking.Count > 0)
@@ -130,6 +130,15 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         if (tags != _answers.Tags) _answers = new Answers(tags);
     }
 
+    async Task<string> Live(string dir, string? merge, string? tag, IReadOnlyList<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            if (await Live(dir, line, tag) == "yes") return "yes";
+        }
+        return await Live(dir, merge, tag);
+    }
+
     // A ref git does not know yet ("unknown") is asked again.
     async Task<string> Live(string dir, string? merge, string? tag)
     {
@@ -165,13 +174,15 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         return Uri.TryCreate(tenant, UriKind.Absolute, out var u) ? u.Host : tenant;
     }
 
-    // Where a story's work reached the default branch, asked again only once the story or the newest cut moved.
-    async Task<string?> MergeOf(Issue story, DateTimeOffset? lastCut, CancellationToken ct)
+    // Where a story's work reached the default branch, and its merges into a line's branch, asked again only
+    // once the story or the newest cut moved.
+    async Task<(string? Merge, IReadOnlyList<string> Lines)> MergeOf(Issue story, DateTimeOffset? lastCut, CancellationToken ct)
     {
-        if (_landings.TryGetValue(story.Number, out var known) && known.Touched == story.TouchedAt && known.Cut == lastCut) return known.Merge;
+        if (_landings.TryGetValue(story.Number, out var known) && known.Touched == story.TouchedAt && known.Cut == lastCut) return (known.Merge, known.Lines);
         var merge = (await ctx.LandingOf(story.Number, ct))?.Sha;
-        _landings[story.Number] = (story.TouchedAt, lastCut, merge);
-        return merge;
+        var lines = await ctx.Repos.OnLines(story.Number, ct);
+        _landings[story.Number] = (story.TouchedAt, lastCut, merge, lines);
+        return (merge, lines);
     }
 
     async Task<IReadOnlyDictionary<string, string>> Variables(string worker, DateTimeOffset now, CancellationToken ct)
@@ -198,7 +209,17 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
 
     // "yes" when the story's last merge is inside the tag, or carried into it by a cherry-pick naming it (a cut
     // from a release branch); "no" when neither; "unknown" when either is missing (no merge the default branch
-    // holds: a pinned repository's merge waits for its pin).
+    // holds: a pinned repository's merge waits for its pin). A story fixed on a line's branch is live in a build
+    // that holds its merge there (`lines`) too: the line's patch holds that one, and not its carry to the default branch.
+    internal static async Task<string> LiveIn(string dir, string? merge, string? tag, IReadOnlyList<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            if (await LiveIn(dir, line, tag) == "yes") return "yes";
+        }
+        return await LiveIn(dir, merge, tag);
+    }
+
     internal static async Task<string> LiveIn(string dir, string? merge, string? tag)
     {
         if (merge is null || tag is null) return "unknown";

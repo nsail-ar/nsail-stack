@@ -91,6 +91,13 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
         return landing;
     }
 
+    // The story's merges into a line's branch of the default repository (ReleaseJob.LineBranch), oldest first:
+    // its work as that line's patches hold it. The default branch holds it as another commit, the carry's.
+    public async Task<IReadOnlyList<string>> OnLines(int story, CancellationToken ct = default)
+    {
+        return [.. (await Default.PrsOf(story, "merged", ct)).Where(pr => pr.MergeSha is not null && Jobs.ReleaseJob.IsLineBranch(pr.Base)).OrderBy(pr => pr.MergedAt).Select(pr => pr.MergeSha!)];
+    }
+
     // The pin a PR headed so moves, and the version it moves it to: null for any other head.
     public (PinOptions Pin, string Repository, string Version)? BumpOf(string head)
     {

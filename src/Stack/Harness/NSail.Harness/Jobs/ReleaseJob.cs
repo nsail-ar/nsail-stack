@@ -777,6 +777,14 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
 
     [GeneratedRegex(@"^[0-9]{8}(-[0-9]+)?$")] private static partial Regex DayBranch();
 
+    // Whether the release branch is a line's (`release/{product}/{X.Y}`).
+    public static bool IsLineBranch(string branch)
+    {
+        return IsBranch(branch) && LineName().IsMatch(branch[(branch.LastIndexOf('/') + 1)..]);
+    }
+
+    [GeneratedRegex(@"^[0-9]+\.[0-9]+$")] private static partial Regex LineName();
+
     // The day's branch, at the cut's head; the oldest beyond the kept few go. A retried cut reuses it, unless
     // it holds a commit main does not (a carried fix): that one stands, and the retry opens the day's next.
     async Task<string> OpenBranch(string p, string dir, TextWriter w, CancellationToken ct)

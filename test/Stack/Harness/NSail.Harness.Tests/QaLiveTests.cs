@@ -93,7 +93,9 @@ public class QaLiveTests : IDisposable
     // main: a release `shop/v1.0.0`, then the story's merge and `shop/v1.1.0` cut on it — the newest tag holds the story.
     // Carried: a release branch off `shop/v1.0.0` with a fix of its own cut as `shop/v1.0.1`, then the merge
     // cherry-picked onto it and `shop/v1.0.2` cut there.
-    async Task<string> Released(bool carried = false)
+    // On a line: the story was fixed on `release/shop/1.0`, off `shop/v1.0.0`, and `shop/v1.0.1` cut there; main's
+    // merge is its carry.
+    async Task<string> Released(bool carried = false, bool onLine = false)
     {
         Directory.CreateDirectory(_root);
         await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
@@ -120,13 +122,25 @@ public class QaLiveTests : IDisposable
             await Shell.Git(seed, "tag", "shop/v1.0.2");
             await Shell.Git(seed, "push", "-q", "origin", "release/shop/1");
         }
+        if (onLine)
+        {
+            await Shell.Git(seed, "checkout", "-q", "-b", "release/shop/1.0", "shop/v1.0.0");
+            await File.WriteAllTextAsync(Path.Combine(seed, "story.txt"), "the story\n");
+            await Shell.Git(seed, "add", "story.txt");
+            await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "nsail#1 (#4)");
+            await Shell.Git(seed, "tag", "shop/v1.0.1");
+            _onLine = (await Shell.Run("git", ["rev-parse", "HEAD"], seed)).Output.Trim();
+            await Shell.Git(seed, "push", "-q", "origin", "release/shop/1.0");
+        }
         await Shell.Git(seed, "push", "-q", "origin", "main", "--tags");
         return merge;
     }
 
-    async Task<(JobOutcome Outcome, MemoryBoard Board, Walker Walker, string Log)> Walk(Tenant tenant, ProductOptions? shop = null, bool carried = false)
+    string? _onLine;
+
+    async Task<(JobOutcome Outcome, MemoryBoard Board, Walker Walker, string Log)> Walk(Tenant tenant, ProductOptions? shop = null, bool carried = false, bool onLine = false)
     {
-        var merge = await Released(carried);
+        var merge = await Released(carried, onLine);
         var board = new MemoryBoard();
         board.Add(1, stage: Stages.Released, labels: ["area:shop"]);
         var options = new HarnessOptions
@@ -139,6 +153,7 @@ public class QaLiveTests : IDisposable
             Products = { ["shop"] = shop ?? Shop() },
         };
         var repo = new DevJobRunTests.FileRepository(Remote) { Landed = new Merge(merge, DateTimeOffset.UtcNow.AddHours(-1)) };
+        if (_onLine is { } fixedThere) repo.Merged.Add(new PrRef(4, "nsail#1: the story", "story/nsail-1", DateTimeOffset.UtcNow.AddHours(-2), "acme/app", fixedThere, "release/shop/1.0"));
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "QA", "qa@example.com");
         var walker = new Walker();
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
@@ -187,6 +202,18 @@ public class QaLiveTests : IDisposable
         Assert.Equal("Ok", outcome.Event);
         Assert.Contains("Shop test runs shop/v1.0.2: this story is in it: yes", walker.Prompt);
         Assert.Equal(Stages.Qa, board.Cards[1].Stage);
+    }
+
+    // The patch holds the merge into its line's branch, and neither the carry on main nor a pick naming it.
+    [Theory]
+    [InlineData("1.0.1", "Ok")]
+    [InlineData("1.1.0", "Ok")]
+    [InlineData("1.0.0", "NotLive")]
+    public async Task AStoryFixedOnALineIsLiveOnThePatchThatHoldsItsMergeThereAndOnAVersionThatHoldsItsCarry(string serves, string walked)
+    {
+        var (outcome, _, _, _) = await Walk(new Tenant(serves), onLine: true);
+
+        Assert.Equal(walked, outcome.Event);
     }
 
     // A release branch's cut past the fork and before the pick: its own commits are read and none names the merge.

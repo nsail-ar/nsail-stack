@@ -21,6 +21,18 @@ public class StoryNamesTests
     }
 
     [Fact]
+    public void ACarrysBranchIsTheStorysOwnWithItsSuffixAndReadsAsTheStorys()
+    {
+        var carry = _names.CarryBranch("story", 12);
+
+        Assert.Equal("story/app-12-carry", carry);
+        Assert.Equal(12, _names.BranchStory(carry));
+        Assert.True(_names.IsCarry(carry));
+        Assert.False(_names.IsCarry("story/app-12"));
+        Assert.False(_names.IsCarry("rigging/app-12-carry"));
+    }
+
+    [Fact]
     public void AnOutOfRangeReferenceInTextIsSkipped()
     {
         Assert.Equal([12], WrittenBlockers.Named("blocked by #99999999999 and #12", "app"));

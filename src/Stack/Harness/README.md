@@ -393,7 +393,10 @@ the files it leaves.
     `approved` — the `Checks` state no reviewer and no round takes — and it ends `Approved`; the story's
     move once a hand merges is a keeper's (`Pr: none`, `PrMerged: true`). A Release also walks each release of its product once
     published — oldest first, back to the last one walked, so a line's patch and a later version published before either walk are both walked: every story its commits name ships in its version (a milestone), every Merged story
-    whose PRs the tag holds (or, with no PR of its own, the commits its analysis named) moves to Released — but for another
+    whose PRs the tag holds (or, with no PR of its own, the commits its analysis named) moves to Released — a story fixed on a
+    line's branch is two PRs, the one into the line and its carry to main (`{prefix}/{key}-{n}-carry`), and a tag that holds
+    either holds it: the line's patch holds the first and names the story's version, which a later version that holds only
+    the carry leaves as it is — but for another
     product's red-suite story, which ships with its own product's cut, and for this product's, which moves when the tag holds
     its newest fix (`StoryLanding`): the one story carries every red of its product while open — and
     the closed version says it was walked. A Merged story it would take with no merged PR it can link (no `{key}#N:`
@@ -448,7 +451,8 @@ the files it leaves.
     not what it serves, so a walk can reach it before its deploy, and every walk's log says
     `{product} read at newest tag (no header)`; the start refuses a product that does neither, or both, naming it,
     rather than guess its build. A build runs the story when its history holds the story's merge on main, or a
-    `cherry picked from commit <that merge>` (a cut from a release branch, which carries the fix as a pick). A tenant
+    `cherry picked from commit <that merge>` (a cut from a release branch, which carries the fix as a pick), or the
+    story's merge into a line's branch (`release/{product}/{X.Y}`: a patch holds that merge, and never its carry to main). A tenant
     that names a header and says no build (a failed sign-in, no answer) is not live, and says why. Whether a story
     is live is read by the pass, not by a job (`LiveBuilds`): a pass that plans walks reads each tenant once, side
     by side, on a machine whose Test worker may run (the sign-in's variables are resolved there at most hourly), and

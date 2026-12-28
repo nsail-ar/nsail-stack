@@ -318,6 +318,31 @@ public sealed class LiveBuildsTests : IDisposable
         Assert.Equal("Shop: 2 stories wait, `shop.test` runs `shop/v1.0.0`, they need `shop/v1.0.2`", Assert.Single(third.Notes));
     }
 
+    // Story 4 was fixed on the line 1.1 (shop/v1.1.1) and carried to main by a squash that names no pick (shop/v1.3.0).
+    [Theory]
+    [InlineData("1.1.1", false)]
+    [InlineData("1.3.0", false)]
+    [InlineData("1.2.0", true)]
+    public async Task AStoryFixedOnALineWaitsForNoBuildThatHoldsItsMergeThereOrItsCarry(string serves, bool waits)
+    {
+        var live = await Live();
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "-b", "release/shop/1.1", "shop/v1.1.0");
+        var onLine = await Commit(seed, "four", "nsail#4 (#8)");
+        await Shell.Git(seed, "tag", "shop/v1.1.1");
+        await Shell.Git(seed, "checkout", "-q", "main");
+        var carry = await Commit(seed, "four", "nsail#4 (#9)");
+        await Shell.Git(seed, "tag", "shop/v1.3.0");
+        await Shell.Git(seed, "push", "-q", "origin", "main", "release/shop/1.1", "--tags");
+        _repo.Merges[4] = new Merge(carry, DateTimeOffset.UtcNow);
+        _repo.Merged.Add(new PrRef(8, "nsail#4: four", "story/nsail-4", DateTimeOffset.UtcNow.AddHours(-1), "acme/app", onLine, "release/shop/1.1"));
+        _tenants.Serve["shop.test"] = serves;
+
+        var read = await Pass(live, [Story(4, "area:shop")]);
+
+        Assert.Equal(waits, read.Held.Contains(4));
+    }
+
     // Two Test workers, each with its own product's sign-in: a tenant is asked with the one that walks it.
     [Fact]
     public async Task ATenantIsAskedWithTheSignInOfTheWorkerThatWalksIt()
