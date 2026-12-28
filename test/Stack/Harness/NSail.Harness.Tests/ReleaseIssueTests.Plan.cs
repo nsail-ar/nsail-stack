@@ -73,6 +73,27 @@ public partial class ReleaseIssueTests
         Assert.Equal(!taken && !hand, plan.Notes.Any(n => n.EndsWith($" waits for release-shop.yml to bring its version out: pressed {minutes} min ago, said after 60", StringComparison.Ordinal)));
     }
 
+    // From its press on a release goes by what the press recorded: its milestone renamed since, it waits
+    // for its version and is taken once the wait is over, as any that pressed, and is no pair to say. Once
+    // the wait was said the cut is to make again, and the pair is read as it stands.
+    [Theory]
+    [InlineData(10, false, false)]
+    [InlineData(61, false, true)]
+    [InlineData(90, true, false)]
+    public void AReleaseWhoseMilestoneWasRenamedAfterItsPressWaitsAndIsTakenAsAnyThatPressed(int minutes, bool said, bool taken)
+    {
+        var board = new Fixture().Story(3, "Merged", "area:shop").Wears(3, "Sprint 12").Story(7, "In-Progress", Release).Wears(7, "Sprint 12").Pressed(7, TimeSpan.FromMinutes(minutes), said);
+
+        var plan = Plan(board);
+        var snapshot = board.Build();
+        var refusals = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Refusals();
+
+        Assert.Equal(taken, plan.Items.Any(i => i.Story == 7 && i.Kind == WorkKind.Release));
+        Assert.Equal(said, plan.Notes.Any(n => n.Contains("reads as no version of Shop", StringComparison.Ordinal)));
+        Assert.Equal(said ? [7] : [], refusals.Select(r => r.Release));
+        Assert.Equal(!taken && !said, plan.Notes.Any(n => n.Contains(" waits for release-shop.yml to bring its version out", StringComparison.Ordinal)));
+    }
+
     // A release that said it published and still stands In-Progress has steps to do: its job is due
     // whatever it wears, waits for or is paired with.
     [Theory]

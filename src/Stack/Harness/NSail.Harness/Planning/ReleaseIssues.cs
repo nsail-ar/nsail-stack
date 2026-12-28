@@ -159,6 +159,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             : null;
     }
 
+    // Whether the release is in its cut: a press it still waits on or whose version is out, or its word
+    // that it published with steps left. A press said overdue is over: the cut is to make again.
+    bool Cutting(Issue release)
+    {
+        return Unsettled.Contains(release.Number) || Dispatched.GetValueOrDefault(release.Number) is { } pressed && (pressed.Tag is not null || !pressed.Said);
+    }
+
     // How a milestone of the product is titled, as a refusal says it.
     public static string Grammar(string prefix)
     {
@@ -198,7 +205,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     public IReadOnlyList<(int Release, string Why)> Refusals()
     {
         if (label is null) return [];
-        return [.. issues.Where(i => IsRelease(i) && Armed(i) && !Published.Contains(i.Number) && !Dispatched.ContainsKey(i.Number) && !Unsettled.Contains(i.Number)).OrderBy(i => i.Number)
+        return [.. issues.Where(i => IsRelease(i) && Armed(i) && !Published.Contains(i.Number) && !Cutting(i)).OrderBy(i => i.Number)
             .Select(i => (i.Number, Why: Mispaired(i))).Where(r => r.Why is not null).Select(r => (r.Number, r.Why!))];
     }
 
@@ -464,7 +471,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         foreach (var (issue, _) in releases)
         {
             // From its cut on a release goes by what the cut recorded, whatever its pair reads as since.
-            if (Mispaired(issue) is { } why && !Dispatched.ContainsKey(issue.Number) && !Unsettled.Contains(issue.Number)) notes.Add($"release #{issue.Number} ({Titled(issue.Title)}): {why} — no release job takes it until a person fixes it");
+            if (!Cutting(issue) && Mispaired(issue) is { } why) notes.Add($"release #{issue.Number} ({Titled(issue.Title)}): {why} — no release job takes it until a person fixes it");
             // What hangs from a release is its reds: any other child is in its scope only by the milestone.
             if (Children[issue.Number].Where(c => !red(c) && c.Milestone?.Number != (issue.Milestone?.Number ?? 0)).Select(c => $"#{c.Number}").ToList() is { Count: > 0 } strays)
             {
@@ -478,7 +485,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         {
             // A cut that is out, or said so with steps still to do, is finished whatever holds the issue since.
             var owed = Unsettled.Contains(issue.Number) || Dispatched.GetValueOrDefault(issue.Number) is { Tag: not null };
-            if (!owed && (!Armed(issue) || Mispaired(issue) is not null)) continue;
+            if (!owed && (!Armed(issue) || !Cutting(issue) && Mispaired(issue) is not null)) continue;
             var name = $"release #{issue.Number} ({Titled(issue.Title)})";
             if (product is null)
             {
