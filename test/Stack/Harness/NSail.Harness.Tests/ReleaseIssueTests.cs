@@ -275,31 +275,6 @@ public partial class ReleaseIssueTests
         Assert.Contains(head, Assert.Single(rig.Repo.Dispatched).Inputs);
     }
 
-    // A fix cut from the default branch would ship what a later version already merged there.
-    [TheoryOn("linux")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AFixReleaseIsRefusedWhileMainCarriesAStoryOfALaterVersion(bool later)
-    {
-        using var rig = await Rig();
-        var head = await Lands(rig, 41);
-        if (later) head = await Lands(rig, 45);
-        Issue(rig, "1.1", n: 8, stage: Stages.Backlog, children: later ? [45] : []);
-        var issue = Issue(rig, "1.0.1", children: 41);
-
-        var outcome = await rig.Run(Asked());
-
-        Assert.Equal(later, outcome.Failed);
-        if (!later)
-        {
-            Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
-            return;
-        }
-        Assert.Empty(rig.Repo.Dispatched);
-        Assert.Contains("this fix must be cut from 1.0's branch, which the Harness does not do yet: the default branch already carries #45, of a later version of Shop", Assert.Single(issue.Comments).Body);
-        Assert.Contains(Labels.Hand, issue.Labels);
-    }
-
     // The plan the job came from may be older than a story hung from the release since.
     [FactOn("linux")]
     public async Task AStoryThatHasNotLandedHoldsTheJobToo()

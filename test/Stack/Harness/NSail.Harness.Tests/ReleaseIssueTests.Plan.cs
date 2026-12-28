@@ -389,6 +389,25 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(plan.Notes, n => n.Contains("main lacks", StringComparison.Ordinal));
     }
 
+    // A fix is cut from its line's branch: it orders the fixes of that line, and neither holds another line's version nor is held by one.
+    [Theory]
+    [InlineData("1.4", "1.3.1", null, null)]
+    [InlineData("1.4.1", "1.3.1", null, null)]
+    [InlineData("1.3.2", "1.3.1", null, "release #7 waits for #8 (1.3.1) to publish")]
+    [InlineData("1.3.2", "1.3.1", "shop/v1.4.0", "release #7 waits for #8 (1.3.1) to publish")]
+    [InlineData("1.3.2", "1.3.1", "shop/v1.3.1", null)]
+    [InlineData("1.3.1", "1.3", null, "release #7 waits for #8 (1.3.0) to publish")]
+    public void AFixReleaseWaitsForAnEarlierVersionOfItsOwnLineAndHoldsNoOtherLine(string version, string other, string? tagged, string? waits)
+    {
+        var board = new Fixture().Story(7, "Ready", Release).Version(7, version).Story(8, "Backlog", Release).Version(8, other);
+
+        var plan = Plan(tagged is null ? board : board.Tagged(tagged));
+
+        Assert.Equal(waits is null, plan.Items.Any(i => i.Kind == WorkKind.Release && i.Story == 7));
+        if (waits is not null) Assert.Contains(waits, plan.Notes);
+        else Assert.DoesNotContain(plan.Notes, n => n.Contains("to publish", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void OfTwoVersionsOfAProductTheLowerPublishesFirstWhereverItStands()
     {

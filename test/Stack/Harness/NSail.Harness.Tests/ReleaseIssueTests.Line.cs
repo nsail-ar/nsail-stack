@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using NSail.Harness.Jobs;
+using NSail.Harness.Lanes;
+using NSail.Harness.Repositories;
+using static NSail.Harness.Tests.RedRig;
+
+namespace NSail.Harness.Tests;
+
+// A fix release (`X.Y.Z`, Z above 0) is cut from its line's branch and never from main: the whole suite on that
+// branch's tip, a red there a story of the release, and the versions of other lines no measure of it.
+public partial class ReleaseIssueTests
+{
+    const string Line = "release/shop/1.0";
+
+    // Shop's line 1.0 has its branch where `shop/v1.0.0` stands, and main went on with a later version's story.
+    static async Task OnALine(RedRig rig)
+    {
+        await rig.Push((await rig.Head("main"))!, Line);
+        await rig.Write("shop/later.txt", "later\n");
+        await rig.Commit("app#45: feat(shop): a later version's (#65)");
+    }
+
+    // The story fixed on the line by its own PR, which writes the file there, and carried to main by another:
+    // Merged. The line's tip.
+    static async Task<string> FixedOnTheLine(RedRig rig, int story, string? file = null, string text = "fixed\n")
+    {
+        await Shell.Git(rig.Seed, "fetch", "-q", "origin");
+        await Shell.Git(rig.Seed, "checkout", "-q", "--detach", $"origin/{Line}");
+        await rig.Write(file ?? $"shop/fix-{story}.txt", text);
+        var tip = await rig.Commit($"app#{story}: fix(shop): the price (#{80 + story})", Line);
+        await Shell.Git(rig.Seed, "checkout", "-q", "main");
+        rig.Repo.Merged.Add(new PrRef(80 + story, $"app#{story}: fix(shop): the price", $"story/app-{story}", DateTimeOffset.UtcNow.AddMinutes(-10), "acme/app", tip, Line));
+        await rig.Write($"shop/carried-{story}.txt", "fixed\n");
+        var carry = await rig.Commit($"app#{story}: fix(shop): the price (#{90 + story})");
+        rig.Repo.Merged.Add(new PrRef(90 + story, $"app#{story}: fix(shop): the price", $"story/app-{story}-carry", DateTimeOffset.UtcNow, "acme/app", carry));
+        if (rig.Board.Cards.TryGetValue(story, out var card)) card.Stage = Stages.Merged;
+        else rig.Board.Add(story, "the price", stage: Stages.Merged, labels: ["area:shop"]);
+        return tip;
+    }
+
+    static Task Tag(RedRig rig, string sha, string tag)
+    {
+        return Shell.Git(rig.Seed, "push", "-q", "origin", $"{sha}:refs/tags/{tag}");
+    }
+
+    [FactOn("linux")]
+    public async Task AFixIsCutAtTheTipOfItsLinesBranchWhateverMainHolds()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var tip = await FixedOnTheLine(rig, 41);
+        var main = await rig.Head("main");
+        var issue = Issue(rig, "1.0.1", children: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
+        // The whole suite, on the line's tip; no day's branch is opened, and neither branch moves.
+        Assert.Equal([$"{tip} "], rig.Suites.Select(s => $"{s.Split(' ')[1]} {FilterOf(s)}"));
+        Assert.Equal("", await rig.Branch());
+        Assert.Equal(tip, await rig.Head(Line));
+        Assert.Equal(main, await rig.Head("main"));
+        Assert.Contains($"The release job cuts this release: `shop/v1.0.1`, at `{tip[..8]}`.", Said(issue));
+        Assert.Contains("**It carries:** #41.", Said(issue));
+        Assert.DoesNotContain("#45", Said(issue));
+        // The story is in the cut by its merge into the line, which its carry on main is not.
+        Assert.Equal([41], issue.Children);
+        Assert.Equal(Stages.Qa, issue.Stage);
+        // The line's verdict is no mark of main's suite, and the day's cut of main is still due.
+        Assert.DoesNotContain(rig.Repo.Marks, m => m.Sha == tip);
+        Assert.DoesNotContain(rig.Repo.Marks, m => m.Context == Markers.CutContext("shop"));
+    }
+
+    // The red is of the line, not of main: a story of the release a builder fixes there, and no red the release job mends.
+    [FactOn("linux")]
+    public async Task ARedOnAFixsLineIsABugStoryOfTheReleaseAndItsLandingCutsItAgain()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var broken = await FixedOnTheLine(rig, 41, $"tests/{Price}", "red\n");
+        var issue = Issue(rig, "1.0.1", children: 41);
+
+        var outcome = await rig.Run(Asked());
+        var same = await rig.Run(Asked());
+
+        var red = Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
+        Assert.Equal($"fix: Shop 1.0.1 is red at {broken[..8]} on {Line}", red.Value.Title);
+        Assert.Equal(["bug", "area:shop"], red.Value.Labels);
+        Assert.Equal(Stages.Analyze, red.Value.Stage);
+        Assert.Contains($"`{Line}`'s tip, cut for `shop/v1.0.1`", red.Value.Body);
+        Assert.Contains(Price, red.Value.Body);
+        Assert.Contains($"it is built on `{Line}`", red.Value.Body);
+        Assert.Equal([41, red.Key], issue.Children);
+        Assert.Contains($"Its suite went red at `{broken[..8]}`, the tip of `{Line}`: the fix is #{red.Key}", Said(issue));
+        Assert.Equal($"Shop's suite red at {broken[..8]}, the tip of {Line}: #{red.Key} fixes it there, and release #7 waits for it", outcome.Summary);
+        // The red is a story of its scope like any other: the release waits for it, and files no second one.
+        Assert.Equal($"release #7 waits for #{red.Key}", same.Summary);
+        Assert.True(same.Idle);
+        Assert.DoesNotContain(rig.Board.Cards, c => c.Value.Title == ShopRed);
+        Assert.Empty(rig.Seats.Took);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Equal(Stages.InProgress, issue.Stage);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+
+        var mended = await FixedOnTheLine(rig, red.Key, $"tests/{Price}", "green again\n");
+        var again = await rig.Run(Asked());
+
+        Assert.False(again.Failed, again.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {mended}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // Resolved with the branch where it was, the red's story fixed nothing there: cut again, the release would run its suite red at every pass.
+    [FactOn("linux")]
+    public async Task ARedThatStandsWhereItsStoryResolvedIsSaidAndWaitsForAHand()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var broken = await FixedOnTheLine(rig, 41, $"tests/{Price}", "red\n");
+        var issue = Issue(rig, "1.0.1", children: 41);
+        await rig.Run(Asked());
+        var red = Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
+        red.Value.Stage = Stages.Merged;
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.True(outcome.Failed);
+        Assert.Contains($"Shop's suite is red again at `{broken[..8]}`, the tip of `{Line}`: #{red.Key}, filed for that red, is resolved and nothing moved the branch", Said(issue));
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
+        Assert.Equal([41, red.Key], issue.Children);
+    }
+
+    // A verdict main's suite left on the commit a line stands at is not the line's: the fix's suite runs whole.
+    [FactOn("linux")]
+    public async Task AFixsSuiteIsRunThoughMainsSuiteStoodGreenOnTheCommitItsLineIsAt()
+    {
+        using var rig = await Rig();
+        var first = (await rig.Head("main"))!;
+        rig.Repo.Marks.Add(new StatusMark(first, Markers.SuiteContext("shop"), true, DateTimeOffset.UtcNow));
+        await Lands(rig, 41);
+        Issue(rig, "1.0.1", children: 41);
+
+        await rig.Run(Asked());
+
+        Assert.Equal([first], rig.Suites.Select(s => s.Split(' ')[1]));
+        Assert.Single(rig.Repo.Dispatched);
+    }
+
+    // A line cut before lines had branches: the fix is cut from one made at the line's newest tag, and what
+    // landed on main alone is not in it.
+    [FactOn("linux")]
+    public async Task AFixOfALineWithNoBranchIsCutFromOneMadeAtTheLinesNewestTag()
+    {
+        using var rig = await Rig();
+        var first = (await rig.Head("main"))!;
+        await Lands(rig, 41);
+        var issue = Issue(rig, "1.0.1", children: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(first, await rig.Head(Line));
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {first}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Contains("**Not in this version:** #41", Said(issue));
+    }
+
+    [TheoryOn("linux")]
+    [InlineData("1.0.1", "shop/v1.0.2", "`shop/v1.0.1` is under the newest version of its line, `shop/v1.0.2`")]
+    [InlineData("2.3.1", null, "it is a fix of 2.3, cut from `release/shop/2.3`, and Shop has neither that branch nor a version of that line to make it at")]
+    public async Task AFixThatCannotBeCutFromItsLineIsSaidAndWaitsForAHand(string version, string? tagged, string why)
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        await FixedOnTheLine(rig, 41);
+        if (tagged is not null) await Tag(rig, (await rig.Head(Line))!, tagged);
+        var issue = Issue(rig, version, children: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.True(outcome.Failed);
+        Assert.Contains(why, Assert.Single(issue.Comments).Body);
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Empty(rig.Suites);
+    }
+
+    // A later line's versions are no measure of a fix: it is the next of its own line.
+    [FactOn("linux")]
+    public async Task AFixIsCutThoughALaterLineOfItsProductPublished()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var tip = await FixedOnTheLine(rig, 41);
+        await Tag(rig, (await rig.Head("main"))!, "shop/v1.1.0");
+        rig.Repo.Older.Add(rig.Repo.Newest!);
+        rig.Repo.Newest = new Release("shop/v1.1.0", DateTimeOffset.UtcNow);
+        var issue = Issue(rig, "1.0.1", children: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Contains(tip, Assert.Single(rig.Repo.Dispatched).Inputs);
+        Assert.Contains("**It carries:** #41.", Said(issue));
+    }
+
+    // Main's verdict of the check a cut needs says nothing of a line: the check's suite runs on the line's tip, in the cut.
+    [TheoryOn("linux")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheCheckAFixsCutNeedsIsRunOnItsLinesTipWhateverItSaysOfMain(bool configured)
+    {
+        using var rig = await Rig();
+        rig.Options.Workers["release"].Needs = "Integration";
+        if (configured) rig.Options.Workers["integration"] = new WorkerOptions { Type = "Release", Product = "Integration", Command = Path.Combine(rig.Root, "suite.sh") };
+        await OnALine(rig);
+        var tip = await FixedOnTheLine(rig, 41);
+        rig.Repo.Marks.Add(new StatusMark((await rig.Head("main"))!, Markers.SuiteContext("integration"), false, DateTimeOffset.UtcNow));
+        var issue = Issue(rig, "1.0.1", children: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal(!configured, outcome.Failed);
+        Assert.Equal(configured ? [tip, tip] : [tip], rig.Suites.Select(s => s.Split(' ')[1]));
+        Assert.Equal(configured ? 1 : 0, rig.Repo.Dispatched.Count);
+        Assert.Equal(!configured, issue.Labels.Contains(Labels.Hand));
+        if (!configured) Assert.Contains($"its cut needs Integration's suite on `{Line}`, and no worker of this machine's configuration runs that suite", Said(issue));
+        Assert.DoesNotContain(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration"));
+    }
+
+    // A fix published on its line is the product's newest release by date and is not on main: what main's
+    // next version carries is counted from the newest release main holds.
+    [FactOn("linux")]
+    public async Task AVersionCutFromMainFollowsTheNewestReleaseMainHoldsAndNoFixOfALine()
+    {
+        using var rig = await Rig();
+        await rig.Push((await rig.Head("main"))!, Line);
+        await Lands(rig, 42);
+        await Tag(rig, (await rig.Head("main"))!, "shop/v1.1.0");
+        var tip = await FixedOnTheLine(rig, 41);
+        await Tag(rig, tip, "shop/v1.0.1");
+        rig.Repo.Older.AddRange([new Release("shop/v1.1.0", DateTimeOffset.UtcNow.AddHours(-2)), rig.Repo.Newest!]);
+        rig.Repo.Newest = new Release("shop/v1.0.1", DateTimeOffset.UtcNow);
+        var head = await Lands(rig, 43);
+        var issue = Issue(rig, "1.2", children: 43);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.2.0 }}"), Assert.Single(rig.Repo.Dispatched));
+        var carried = Said(issue).Split("**It carries:**")[1].Split('\n')[0];
+        Assert.Contains("#41", carried);
+        Assert.Contains("#43", carried);
+        Assert.DoesNotContain("#42", carried);
+    }
+}

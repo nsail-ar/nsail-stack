@@ -100,8 +100,9 @@ public interface IRepository
     }
 
     // Publishes the release of a tag the remote already holds, named as the tag, its notes written
-    // by the code host. One already published is left as it is.
-    Task CreateRelease(string tag, CancellationToken ct = default);
+    // by the code host: since the release it picks or, given `previous`, since that tag (a fix follows its
+    // line's last version, which need not be the newest release). One already published is left as it is.
+    Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null);
 
     // Publishes the release of a tag the remote already holds with every file attached, by file name,
     // or leaves no published page: a failure partway publishes nothing. One already published takes

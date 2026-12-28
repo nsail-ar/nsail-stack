@@ -100,7 +100,7 @@ public sealed class ReleaseClaimTests : IDisposable
             return Task.FromResult<IReadOnlyList<StatusMark>>([]);
         }
 
-        public new Task CreateRelease(string tag, CancellationToken ct = default)
+        public new Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null)
         {
             Published.Add(tag);
             return Task.CompletedTask;

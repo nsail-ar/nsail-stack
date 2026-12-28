@@ -46,6 +46,43 @@ public class GitHubCreateReleaseTests
         Assert.Equal([GitHubRepository.TagSettleWait, GitHubRepository.TagSettleWait], waits);
     }
 
+    sealed class Notes : HttpMessageHandler
+    {
+        public List<(string Path, string Body)> Posts { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Posts.Add((request.RequestUri!.AbsolutePath, await request.Content!.ReadAsStringAsync(ct)));
+            var body = request.RequestUri.AbsolutePath.EndsWith("/generate-notes", StringComparison.Ordinal) ? """{"name":"shop/v1.3.2","body":"What changed since 1.3.1"}""" : "{}";
+            return new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    // The release's own call picks the tag its notes start from, by date: a fix's notes are asked for since its line's last version.
+    [Fact]
+    public async Task AReleaseThatFollowsAGivenTagTakesItsNotesFromThatTagOn()
+    {
+        var handler = new Notes();
+        var (repo, _) = Repo(handler);
+
+        await repo.CreateRelease("shop/v1.3.2", previous: "shop/v1.3.1");
+
+        Assert.Equal(["/repos/o/r/releases/generate-notes", "/repos/o/r/releases"], handler.Posts.Select(p => p.Path));
+        Assert.Equal("""{"tag_name":"shop/v1.3.2","previous_tag_name":"shop/v1.3.1"}""", handler.Posts[0].Body);
+        Assert.Equal("""{"tag_name":"shop/v1.3.2","name":"shop/v1.3.2","body":"What changed since 1.3.1"}""", handler.Posts[1].Body);
+    }
+
+    [Fact]
+    public async Task AReleaseThatFollowsNoGivenTagLeavesItsNotesToTheCodeHost()
+    {
+        var handler = new Notes();
+        var (repo, _) = Repo(handler);
+
+        await repo.CreateRelease("shop/v1.4.0");
+
+        Assert.Equal(("/repos/o/r/releases", """{"tag_name":"shop/v1.4.0","name":"shop/v1.4.0","generate_release_notes":true}"""), Assert.Single(handler.Posts));
+    }
+
     [Fact]
     public async Task ATagThatNeverAppearsFailsTheCut()
     {

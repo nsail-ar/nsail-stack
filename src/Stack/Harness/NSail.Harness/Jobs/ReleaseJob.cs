@@ -136,7 +136,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         // leaves the day due.
         string? at = null;
         // A rehearsal ships nothing, and a red's carry goes to a branch opened where the check stood green: neither asks it.
-        if (step.Worker.Needs is { } needs && !rehearsal && (Item.Story is null || ByIssue))
+        // Nor does a fix: main's verdict says nothing of its line's branch, and the check's suite runs there, in its cut.
+        if (step.Worker.Needs is { } needs && !rehearsal && (Item.Story is null || ByIssue) && !Fix)
         {
             var check = needs.ToLowerInvariant();
             var statuses = await Repo.Statuses(ct: ct);
@@ -210,18 +211,24 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
 
     async Task<JobOutcome> Cut(string p, string product, JobStep step, string dir, string head, int slot, StreamWriter w, string logPath, CancellationToken ct)
     {
+        // A fix is cut at the tip of its line's branch, whatever the default branch holds.
+        if (Fix)
+        {
+            _line = await LineOn(Workspace, ctx.Options, product, _asked!.Version!, dir, ct) ?? throw new InvalidOperationException($"{p} has no branch for the line of {_asked.Version}, and no tag to make it at");
+            head = await Shell.Git(ct, dir, "rev-parse", $"refs/remotes/origin/{_line}^{{commit}}");
+        }
         var marks = await Repo.Statuses(ct: ct);
         // The last release is the newest one published: a tag whose cut died before publishing holds
         // nothing that reached anyone, and read as released it would skip every later cut.
-        var last = (await Repo.LatestRelease($"{step.Worker.TagPrefixOf(p)}v", ct))?.Tag;
+        var last = await LastRelease(p, step.Worker.TagPrefixOf(p), dir, head, ct);
         await w.WriteLineAsync($"== release {p} at {head[..8]} (last tag {last ?? "none"}) on {ctx.Options.Machine} slot {slot}");
 
         // A check presses nothing: no branch carries its fix, no paths make it worth running.
         var check = step.Worker.Workflow is null && !step.Worker.Ships;
-        if (step.Worker.Needs is not null && await Shell.Git(ct, dir, "rev-parse", "HEAD") != head)
+        if ((step.Worker.Needs is not null || Fix) && await Shell.Git(ct, dir, "rev-parse", "HEAD") != head)
         {
             await Shell.Git(ct, dir, "checkout", "-q", "--detach", head);
-            await w.WriteLineAsync($"cutting at {head[..8]}, where {step.Worker.Needs}'s suite is green: main has moved on");
+            await w.WriteLineAsync(Fix ? $"cutting at {head[..8]}, the tip of {_line}" : $"cutting at {head[..8]}, where {step.Worker.Needs}'s suite is green: main has moved on");
         }
 
         if (!check)
@@ -249,7 +256,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         await Started(head, dir, ct);
 
         var judged = false;
-        var stood = HasSuite(step) ? StatusMark.Newest(marks, Markers.SuiteContext(p)) : null;
+        // A fix's suite is run whole at each cut: a verdict of main's on the commit its line stands at is not the line's.
+        var stood = HasSuite(step) && !Fix ? StatusMark.Newest(marks, Markers.SuiteContext(p)) : null;
         // A packages cut packs the build in this checkout: a green verdict from an earlier round does not
         // say this slot holds that build, so the suite runs again before anything is packed.
         if (stood is { } ran && ran.Sha == head && (!ran.Ok || step.Worker.Packages is null))
@@ -261,10 +269,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
         else if (HasSuite(step))
         {
-            var where = check || step.Worker.Packages is not null ? "main's head" : $"main's head, on `{await OpenBranch(p, dir, w, ct)}`";
-            var result = await Suite(product, null, dir, step, w, ct, version);
+            // A fix opens no day's branch: its line's is where it is cut. Its verdict is the line's, and no mark of main's.
+            var where = Fix ? $"`{_line}`'s tip" : check || step.Worker.Packages is not null ? "main's head" : $"main's head, on `{await OpenBranch(p, dir, w, ct)}`";
+            var result = await Suite(product, null, dir, step, w, ct, version, keep: !Fix);
             var why = result.ExitCode == 0 ? "green" : result.TimedOut ? $"passed {step.Minutes} min" : "red";
-            await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on {ctx.Options.Machine}", ct);
+            if (!Fix) await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on {ctx.Options.Machine}", ct);
+            if (Fix && result.ExitCode != 0) return await RedOnLine(product, product, head, why, result, logPath, dir, ct);
             if (result.ExitCode != 0)
             {
                 var red = await ReportRed(product, head, where, why, result.Output, logPath, dir: dir, timedOut: result.TimedOut);
@@ -282,6 +292,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             }
         }
 
+        if (Fix && step.Worker.Needs is { } on && await CheckOnLine(product, on, head, dir, version, w, logPath, ct) is { } held) return held;
         if (check)
         {
             // A head already found green has nothing new to say: a red story it still cannot close
@@ -295,6 +306,35 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         await Repo.Dispatch(Item.Workflow!, Inputs(head), ct);
         await Published(null, Item.Workflow, head, dir, ct);
         return new JobOutcome($"suite green at {head[..8]} — {Item.Workflow} dispatched");
+    }
+
+    // The check a product's cut needs, run on the tip of the line a fix is cut from: its verdict on main says
+    // nothing of that branch. Null on green.
+    async Task<JobOutcome?> CheckOnLine(string product, string needs, string head, string dir, string? version, TextWriter w, string logPath, CancellationToken ct)
+    {
+        var release = _asked!;
+        var check = ctx.Options.Workers.FirstOrDefault(c => string.Equals(c.Value.Type, "Release", StringComparison.OrdinalIgnoreCase) && string.Equals(c.Value.Product, needs, StringComparison.OrdinalIgnoreCase));
+        if (check.Value is null)
+        {
+            return await Refused(release, $"its cut needs {needs}'s suite on `{_line}`, and no worker of this machine's configuration runs that suite", await ctx.Board.Comments(release.Issue.Number, ct), await Repo.Login(ct));
+        }
+        var step = ctx.StepOf(Item with { Worker = check.Key });
+        await w.WriteLineAsync($"{needs}'s suite at {head[..8]}, the tip of {_line}");
+        var result = await Suite(check.Value.Product!, null, dir, step, w, ct, version, keep: false);
+        if (result.ExitCode == 0) return null;
+        return await RedOnLine(product, check.Value.Product!, head, result.TimedOut ? $"passed {step.Minutes} min" : "red", result, logPath, dir, ct);
+    }
+
+    // A fix's cut that went red on its line: the red is a story of the release (LineRed), and nothing is cut.
+    async Task<JobOutcome> RedOnLine(string product, string suite, string head, string why, ShellResult result, string logPath, string dir, CancellationToken ct)
+    {
+        var release = _asked!;
+        var (red, stands) = await LineRed(release, product, suite, head, _line!, why, result, logPath, dir, ct);
+        if (stands)
+        {
+            return await Refused(release, $"{suite}'s suite is red again at `{head[..8]}`, the tip of `{_line}`: #{red}, filed for that red, is resolved and nothing moved the branch", await ctx.Board.Comments(release.Issue.Number, ct), await Repo.Login(ct));
+        }
+        return new JobOutcome($"{suite}'s suite {why} at {head[..8]}, the tip of {_line}: #{red} fixes it there, and release #{release.Issue.Number} waits for it");
     }
 
     // A rehearsal: the suite on main's head as the cut would run it, stopping at the verdict — no branch,
@@ -517,7 +557,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         if (await Tagged(dir, Workspace.Guard, Workspace.Url, tag, sha, ctx.Options.CommitName, ctx.Options.CommitEmail, w, ct) is { } untagged) return untagged;
         try
         {
-            await Repo.CreateRelease(tag, ct);
+            await Repo.CreateRelease(tag, ct, Fix ? _before : null);
         }
         catch (ProviderException e)
         {

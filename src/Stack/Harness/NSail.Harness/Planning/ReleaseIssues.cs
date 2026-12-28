@@ -88,6 +88,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return null;
     }
 
+    // Each line's newest published version, by product and line (`{product}/{X.Y}`), where the read holds one.
+    public IReadOnlyDictionary<string, string> NewestOfLine { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
     public static bool Is(Issue issue, string? label)
     {
         return label is not null && issue.Has(label);
@@ -305,7 +308,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                 continue;
             }
             var others = releases.Where(r => r.Issue.Number != issue.Number && string.Equals(r.Product, product, StringComparison.OrdinalIgnoreCase)).Select(r => r.Issue);
-            if (ReleaseVersion.Read(issue.Version) is { } version && Before(others, version, Newest.GetValueOrDefault(product)) is { } earlier)
+            if (ReleaseVersion.Read(issue.Version) is { } version && Before(others, version, product) is { } earlier)
             {
                 notes.Add($"release #{issue.Number} waits for #{earlier.Issue.Number} ({earlier.Version}) to publish");
                 continue;
@@ -320,14 +323,19 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return (due, notes);
     }
 
-    // The release of the lowest version under this one, among these. One at or under the product's newest
-    // published version (`newest`) will never publish, and holds nothing.
-    static (Issue Issue, string Version)? Before(IEnumerable<Issue> releases, string version, string? newest)
+    // The release of the lowest version under this one that holds it, among these of the product. One at or
+    // under the product's newest published version will never publish, and holds nothing. A fix (`X.Y.Z`, Z
+    // above 0) is of its line alone: it holds a later fix of that line and no other version, and the newest
+    // published version it is measured against is its line's.
+    (Issue Issue, string Version)? Before(IEnumerable<Issue> releases, string version, string product)
     {
         (Issue Issue, string Version)? first = null;
         foreach (var other in releases)
         {
             if (ReleaseVersion.Read(other.Version) is not { } named || ReleaseVersion.Compare(named, version) >= 0) continue;
+            var fix = !ReleaseVersion.OpensLine(named);
+            if (fix && ReleaseVersion.LineOf(named) != ReleaseVersion.LineOf(version)) continue;
+            var newest = fix ? NewestOfLine.GetValueOrDefault($"{product}/{ReleaseVersion.LineOf(named)}") : Newest.GetValueOrDefault(product);
             if (newest is not null && ReleaseVersion.Compare(named, newest) <= 0) continue;
             if (first is { } lowest && ReleaseVersion.Compare(named, lowest.Version) >= 0) continue;
             first = (other, named);

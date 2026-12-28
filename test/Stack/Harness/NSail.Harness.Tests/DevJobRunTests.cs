@@ -207,7 +207,7 @@ public partial class DevJobRunTests : IDisposable
             throw new NotSupportedException();
         }
 
-        public Task CreateRelease(string tag, CancellationToken ct = default)
+        public Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null)
         {
             throw new NotSupportedException();
         }

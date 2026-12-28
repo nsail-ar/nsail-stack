@@ -227,8 +227,14 @@ public sealed class HarnessTexts
     // empty with nothing to say. ReleaseLeft is a comment of its own, after the published one.
     public string ReleaseStarted { get; set; } = "The release job cuts this release: {version}, at `{sha}`.{beyond}{epics}";
     public string ReleasePreview { get; set; } = "a preview";
+    public string LineBeyond { get; set; } = "\n\n**Its line's branch carries beyond this release's scope**, merged since {last}: {stories}{more}.\n\n{titles}";
     public string ReleaseBeyond { get; set; } = "\n\n**The default branch carries beyond this release's scope**, merged since {last}: {stories}{more}.\n\n{titles}";
     public string ReleaseHalfEpics { get; set; } = "\n\n**Epics half merged:** {epics}.";
+    // A fix release's own cut went red on its line's branch (`{branch}`) at `{sha}`: LineRedTitle and LineRedBody
+    // are the `bug` story filed for it under the release (#{release}), LineRed what the release says of it.
+    public string LineRedTitle { get; set; } = "fix: {product} {version} is red at {sha} on {branch}";
+    public string LineRedBody { get; set; } = "This is a story of the fix release #{release}: it is built on `{branch}` and its PR merges there, then the fix is carried to `{default}` by a PR of its own. The release is cut again once this story is Merged.";
+    public string LineRed { get; set; } = "Its suite went red at `{sha}`, the tip of `{branch}`: the fix is #{red}, a `bug` story of this release, built on that branch and carried to `{default}`. This release is cut again once it is Merged.";
     public string ReleaseRed { get; set; } = "Its suite went red at `{sha}`: the red is #{red}, and the release job works it at once. This release stays open until it publishes.";
     public string ReleaseHeld { get; set; } = "The red of this release, #{red}, waits under `{hold}`: so does this release, until a hand lifts both.";
     public string ReleaseWaiting { get; set; } = "This release wears `{hold}`: its red, #{red}, is mended on the default branch and nothing is cut. With the hold lifted, the release is cut again from there.";

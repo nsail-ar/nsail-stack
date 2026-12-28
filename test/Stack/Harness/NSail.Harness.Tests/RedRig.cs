@@ -287,6 +287,9 @@ sealed class RedRig : IDisposable
 
         public Release? Newest { get; set; }
 
+        // The releases published before the newest, newest first.
+        public List<Release> Older { get; } = [];
+
         public List<(string Workflow, string Inputs)> Dispatched { get; } = [];
 
         // What happens on main right after a merge, and before the merges are read.
@@ -297,7 +300,7 @@ sealed class RedRig : IDisposable
         public new async Task<IReadOnlyList<PrRef>> PrsOf(int story, string state, CancellationToken ct = default)
         {
             if (state == "merged" && Asked is { } first) await first();
-            return [.. (state == "open" ? Open : state == "merged" ? Merged : []).Where(p => p.Head.EndsWith($"-{story}", StringComparison.Ordinal))];
+            return [.. (state == "open" ? Open : state == "merged" ? Merged : []).Where(p => p.Head.EndsWith($"-{story}", StringComparison.Ordinal) || p.Head.EndsWith($"-{story}-carry", StringComparison.Ordinal))];
         }
 
         public override async Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
@@ -401,7 +404,7 @@ sealed class RedRig : IDisposable
 
         public new Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default)
         {
-            return Task.FromResult<IReadOnlyList<Release>>(Newest is { } newest ? [newest] : []);
+            return Task.FromResult<IReadOnlyList<Release>>(Newest is { } newest ? [newest, .. Older] : [.. Older]);
         }
 
         public new async Task<IReadOnlyList<Merge>> Changes(string path, DateTimeOffset since, CancellationToken ct = default)

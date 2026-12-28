@@ -100,7 +100,7 @@ public static class WorkerPlanner
             notes.Add($"#{pr.Story}: {(pr.Repo == board.Repo ? "" : pr.Repo.Split('/')[1] + " ")}PR #{pr.Number} red only where main's own CI is red — no round until main moves");
         }
 
-        var released = new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options)) { Newest = NewestReleases(board, workers), Above = board.Above, Published = board.PublishedReleases, Cut = options.ReleaseProducts, OwesMain = board.OwesMain };
+        var released = new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options)) { Newest = NewestReleases(board, workers), NewestOfLine = NewestReleases(board, workers, lines: true), Above = board.Above, Published = board.PublishedReleases, Cut = options.ReleaseProducts, OwesMain = board.OwesMain };
         var items = new List<WorkItem>();
         var taken = new HashSet<int>();
         var wip = prsByStory.Keys.Where(n => issues.FirstOrDefault(i => i.Number == n) is { } i && !ReleaseIssues.Is(i, options.ReleaseLabel) && Planner.HoldOf(i, options) is not (Labels.Ruling or Labels.Blocked or Labels.Hand or Labels.Stalled or Labels.Unwalkable))
@@ -353,15 +353,19 @@ public static class WorkerPlanner
         return home || gated ? "unread" : "elsewhere";
     }
 
-    // Each product's newest published version among the releases the read holds.
-    static Dictionary<string, string> NewestReleases(BoardSnapshot board, IReadOnlyList<Worker> workers)
+    // Each product's newest published version among the releases the read holds; with `lines`, each line's of
+    // each product (`{product}/{X.Y}`).
+    static Dictionary<string, string> NewestReleases(BoardSnapshot board, IReadOnlyList<Worker> workers, bool lines = false)
     {
         var newest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var w in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null && (w.Options.Workflow is not null || w.Options.Ships)))
         {
             var prefix = $"{w.Options.TagPrefixOf(w.Options.Product!.ToLowerInvariant())}v";
             var versions = board.Published.Where(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)).Select(r => ReleaseVersion.Read(r.Tag[prefix.Length..])).OfType<string>().ToList();
-            if (versions.Count > 0) newest[w.Options.Product!] = versions.Aggregate((a, b) => ReleaseVersion.Compare(a, b) >= 0 ? a : b);
+            foreach (var of in versions.GroupBy(v => lines ? $"{w.Options.Product}/{ReleaseVersion.LineOf(v)}" : w.Options.Product!))
+            {
+                newest[of.Key] = of.Aggregate((a, b) => ReleaseVersion.Compare(a, b) >= 0 ? a : b);
+            }
         }
         return newest;
     }

@@ -32,8 +32,43 @@ public sealed partial class ReleaseJob
     // The release issue this job cuts for, once read under its lock.
     ReleaseBrief? _asked;
 
-    // The product's newest published release when the issue was read: what this one carries is what follows it.
+    // The release this one follows (LastRelease), read with the issue: what this one carries is what came since.
     string? _before;
+
+    // Whether the release this job cuts is a fix of a line (`X.Y.Z`, Z above 0): cut from the line's branch
+    // (LineBranch), never from the default one.
+    bool Fix => _asked?.Version is { } version && !ReleaseVersion.OpensLine(version);
+
+    // The line's branch a fix is cut from, once its cut began.
+    string? _line;
+
+    // The release a cut follows. A fix follows its line's newest tag under it. Any other cut follows the
+    // product's newest published release that is no fix on a line's branch the cut's head does not hold: such a
+    // fix says nothing of what the default branch carries.
+    async Task<string?> LastRelease(string p, string prefix, string dir, string head, CancellationToken ct)
+    {
+        var start = $"{prefix}v";
+        if (Fix)
+        {
+            var version = _asked!.Version!;
+            var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{start}{ReleaseVersion.LineOf(version)}.*")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return ReleaseVersion.Last(prefix, tags.Where(t => ReleaseVersion.Read(t[start.Length..]) is { } under && ReleaseVersion.Compare(under, version) < 0));
+        }
+        var newest = (await Repo.LatestRelease(start, ct))?.Tag;
+        if (newest is null || !await OnALine(newest)) return newest;
+        foreach (var release in (await Repo.Releases(ct)).Where(r => r.Tag.StartsWith(start, StringComparison.Ordinal)))
+        {
+            if (!await OnALine(release.Tag)) return release.Tag;
+        }
+        return newest;
+
+        async Task<bool> OnALine(string tag)
+        {
+            if (ReleaseVersion.Read(tag[start.Length..]) is not { } version || ReleaseVersion.OpensLine(version)) return false;
+            var line = await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{LineBranch(p, version)}"], dir);
+            return line.ExitCode == 0 && !await Holds(dir, head, $"{tag}^{{commit}}");
+        }
+    }
 
     // The issue, read again under its lock before anything is claimed. Null: its cut goes on.
     async Task<JobOutcome?> ReadAsked(string p, string dir, int n, CancellationToken ct)
@@ -58,7 +93,7 @@ public sealed partial class ReleaseJob
             return new JobOutcome($"release #{n} waits for {string.Join(", ", waits)}", Idle: true);
         }
         _asked = brief;
-        _before = (await Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag;
+        _before = await LastRelease(p, brief.Prefix, dir, "HEAD", ct);
         return null;
     }
 
@@ -96,7 +131,7 @@ public sealed partial class ReleaseJob
                 return null;
             }
             _asked = brief;
-            _before = (await Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag;
+            _before = await LastRelease(p, brief.Prefix, dir, "HEAD", ct);
             return null;
         }
         return null;
@@ -122,53 +157,24 @@ public sealed partial class ReleaseJob
         var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{brief.Prefix}v*")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (tags.Contains(brief.Tag)) return $"`{brief.Tag}` is tagged already";
         var start = $"{brief.Prefix}v";
-        if (ReleaseVersion.Last(brief.Prefix, tags) is { } newest && ReleaseVersion.Read(newest[start.Length..]) is { } last && ReleaseVersion.Compare(last, version) > 0)
+        // A fix is of its line alone: a later line's versions say nothing of it.
+        var fix = !ReleaseVersion.OpensLine(version);
+        var line = ReleaseVersion.LineOf(version);
+        string[] within = fix ? [.. tags.Where(t => t.StartsWith($"{start}{line}.", StringComparison.Ordinal))] : tags;
+        if (ReleaseVersion.Last(brief.Prefix, within) is { } newest && ReleaseVersion.Read(newest[start.Length..]) is { } last && ReleaseVersion.Compare(last, version) > 0)
         {
-            return $"`{brief.Tag}` is under {brief.Product}'s newest version, `{newest}`";
+            return fix ? $"`{brief.Tag}` is under the newest version of its line, `{newest}`" : $"`{brief.Tag}` is under {brief.Product}'s newest version, `{newest}`";
         }
         if (brief.Hung.Count == 0 && brief.Issue.SubIssues <= brief.Children.Count && brief.Blockers.Count == 0)
         {
             return $"it names a version ({version}) and no story hangs from it nor blocks it: a release of whatever the default branch holds is a preview, an issue with no version";
         }
-        if (!ReleaseVersion.OpensLine(version) && await Ahead(brief, version, dir, ct) is { Count: > 0 } ahead)
+        var branch = LineBranch(brief.Product.ToLowerInvariant(), version);
+        if (fix && within.Length == 0 && (await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], dir)).ExitCode != 0)
         {
-            return $"this fix must be cut from {version[..version.LastIndexOf('.')]}'s branch, which the Harness does not do yet: the default branch already carries {ReleaseBrief.Refs(ahead)}, of a later version of {brief.Product}";
+            return $"it is a fix of {line}, cut from `{branch}`, and {brief.Product} has neither that branch nor a version of that line to make it at";
         }
         return null;
-    }
-
-    // The stories the default branch carries since the product's last release that hang from a release of
-    // a later version of the same product: a fix cut from the default branch would ship them.
-    async Task<IReadOnlyList<int>> Ahead(ReleaseBrief brief, string version, string dir, CancellationToken ct)
-    {
-        if ((await Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag is not { } last) return [];
-        var products = ReleaseIssues.Products(ctx.Options);
-        var tree = brief.Tree;
-        var ahead = new List<int>();
-        foreach (var story in (await ReleaseBrief.Named(dir, last, "HEAD", ctx.Names.Key, [], ct)).Where(s => s != brief.Issue.Number).Take(ReleaseBrief.Most * 4))
-        {
-            // A story closed since it merged is out of the read: the board says what it hangs from.
-            var at = brief.Stories.FirstOrDefault(s => s.Number == story) ?? (await Above(story, ct) is { } above ? brief.Stories.FirstOrDefault(s => s.Number == above) : null);
-            var release = at is null ? null : at.Has(brief.Label) ? at : tree.ReleaseOf(at);
-            if (release is not null && release.Number != brief.Issue.Number && ReleaseIssues.ProductOf(release.Labels, products) == brief.Product
-                && ReleaseVersion.Read(release.Version) is { } later && ReleaseVersion.Compare(later, version) > 0)
-            {
-                ahead.Add(story);
-            }
-        }
-        return ahead;
-    }
-
-    async Task<int?> Above(int story, CancellationToken ct)
-    {
-        try
-        {
-            return (await ctx.Board.Parent(story, ct))?.Number;
-        }
-        catch (ProviderException)
-        {
-            return null;
-        }
     }
 
     // A version's name as a comment quotes it: one line, with no backtick to close the quote.
@@ -270,7 +276,7 @@ public sealed partial class ReleaseJob
         var titled = await release.Titled(ctx.Board, beyond.Take(ReleaseBrief.Most), ct);
         var half = release.HalfEpics();
         var said = HarnessTexts.Fill(ctx.Texts.ReleaseStarted, ("version", VersionSaid(release)), ("sha", sha[..Math.Min(8, sha.Length)]),
-            ("beyond", titled.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseBeyond, ("last", $"`{_before}`"), ("stories", ReleaseBrief.Refs(titled.Select(t => t.Number))),
+            ("beyond", titled.Count == 0 ? "" : HarnessTexts.Fill(Fix ? ctx.Texts.LineBeyond : ctx.Texts.ReleaseBeyond, ("last", $"`{_before}`"), ("stories", ReleaseBrief.Refs(titled.Select(t => t.Number))),
                 ("more", More(beyond.Count)), ("titles", ReleaseBrief.Titles(ctx.Names, titled)))),
             ("epics", half.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseHalfEpics, ("epics", ReleaseBrief.Refs(half.Select(e => e.Number))))));
         await ctx.Board.Comment(n, $"{said}\n\n{ctx.Texts.Signature}\n{marker}");
@@ -298,6 +304,35 @@ public sealed partial class ReleaseJob
         var marker = Markers.ReleaseRed(red);
         if (await SaidOnIssue(n, marker, ct)) return;
         await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseRed, ("sha", sha[..Math.Min(8, sha.Length)]), ("red", red))} {ctx.Texts.Signature}\n{marker}");
+    }
+
+    // The red a fix's own cut found on its line's branch: a `bug` story of the release, built on that branch as
+    // any story of it and carried to the default one. It is no red of main's — the release job mends nothing —
+    // and the release waits for it as for any of its stories: its landing arms the cut again. One story per
+    // commit the suite went red at. Stands: that commit's red hangs from the release already and the cut came
+    // back to the same commit, so the story resolved and nothing moved the branch.
+    async Task<(int Red, bool Stands)> LineRed(ReleaseBrief release, string product, string suite, string sha, string branch, string why, ShellResult result, string logPath, string dir, CancellationToken ct)
+    {
+        var n = release.Issue.Number;
+        var at = sha[..Math.Min(8, sha.Length)];
+        var title = HarnessTexts.Fill(ctx.Texts.LineRedTitle, ("product", product), ("version", release.Version), ("sha", at), ("branch", branch));
+        var open = await ctx.Board.FindOpen(title, []);
+        if (open is { } hung && release.Children.Any(c => c.Number == hung)) return (hung, true);
+        var failed = GateJob.Failures(result.Output);
+        var said = HarnessTexts.Fill(ctx.Texts.SuiteRed, ("product", suite), ("why", why), ("sha", sha), ("where", $"`{branch}`'s tip, cut for {VersionSaid(release)}"), ("failed", failed), ("log", logPath),
+            ("machine", ctx.Options.Machine), ("detail", GateJob.DetailOf(ctx.Texts, result.Output, dir)));
+        var area = Labels.AreaOf(ctx.Options.Products.Values, product);
+        var red = open ?? await ctx.Board.CreateStory(title, $"{said}\n\n{HarnessTexts.Fill(ctx.Texts.LineRedBody, ("release", n), ("branch", branch), ("default", Repo.DefaultBranch))}\n\n{ctx.Texts.Signature}", [Labels.Bug, .. area is null ? [] : new[] { area }]);
+        // Hung before it has a stage, and a link the board refuses fails the job: a red no release holds
+        // would be built on the default branch, and the release would be cut again beside it.
+        await ctx.Board.AddChild(n, red, ct);
+        if (release.Stories.FirstOrDefault(s => s.Number == red) is not { Stage.Length: > 0 }) await ctx.Board.SetStage(red, Stages.Analyze);
+        var marker = Markers.ReleaseRed(red);
+        if (!await SaidOnIssue(n, marker, ct))
+        {
+            await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.LineRed, ("sha", at), ("branch", branch), ("red", red), ("default", Repo.DefaultBranch))} {ctx.Texts.Signature}\n{marker}");
+        }
+        return (red, false);
     }
 
     // A red left waiting under `hand` or `stalled` holds its release the same way, said once per hold.
@@ -331,8 +366,8 @@ public sealed partial class ReleaseJob
     async Task Published(string? tag, string? workflow, string sha, string dir, CancellationToken ct)
     {
         if (_asked is not { } release) return;
-        // The product was cut: the day's cut of this round finds its mark.
-        _cut = true;
+        // The product was cut: the day's cut of this round finds its mark. A fix is of its line, and cuts nothing of main.
+        _cut = !Fix;
         var n = release.Issue.Number;
         IReadOnlyList<int> carried = _before is { } last ? [.. (await ReleaseBrief.Named(dir, last, sha, ctx.Names.Key, [], ct)).Where(s => s != n)] : [];
         var short8 = sha[..Math.Min(8, sha.Length)];
@@ -388,6 +423,17 @@ public sealed partial class ReleaseJob
         await ctx.Board.Close(n, ct);
     }
 
+    // Whether the cut holds the story's work: its merge into a line's branch, for a fix built there, or its
+    // landing on the default branch.
+    async Task<bool> ShipsIn(int story, string sha, string dir, CancellationToken ct)
+    {
+        foreach (var merge in await ctx.Repos.OnLines(story, ct))
+        {
+            if (await Holds(dir, sha, merge)) return true;
+        }
+        return await ctx.LandingOf(story, ct) is { } landing && await Holds(dir, sha, landing.Sha);
+    }
+
     // The open stories that hang from the release and whose work the cut does not hold (one hung after
     // the cut began): each is taken off it, so a closed release keeps no open story it did not ship. One
     // with stories of its own, open or closed, leaves when any open one under it is not in the cut.
@@ -403,7 +449,7 @@ public sealed partial class ReleaseJob
             var shipped = true;
             foreach (var leaf in leaves)
             {
-                shipped &= await ctx.LandingOf(leaf, ct) is { } landing && await Holds(dir, sha, landing.Sha);
+                shipped &= await ShipsIn(leaf, sha, dir, ct);
             }
             if (shipped) continue;
             await ctx.Board.RemoveChild(n, child.Number, ct);

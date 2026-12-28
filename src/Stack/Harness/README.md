@@ -1031,7 +1031,9 @@ the files it leaves.
     (`the board's version field (Board:VersionField) is no text field: ...`) and cuts none of the issues it
     holds a value on; a name no field of the project has reads as an empty field, and cannot be told from one. Among a product's open release issues the lower version publishes first, wherever it stands
     (`release #N waits for #M (1.3.0) to publish`); a preview is out of that order, and so is an issue whose
-    version is at or under the product's newest published one, which will never publish. A release that opens a
+    version is at or under the product's newest published one, which will never publish. A fix (third number
+    above 0) is ordered within its line alone: it waits for the line's first version and its earlier fixes,
+    holds only its later ones, and is measured against its own line's newest published version. A release that opens a
     line (`X.Y.0`) is cut from main, so it waits while a story owes main a fix merged into an earlier line's
     branch of the product (`release #N waits for #S: main lacks the fix of 1.3`): the story's carry lands, or it
     wears `no-carry`. While an open release issue
@@ -1040,10 +1042,9 @@ the files it leaves.
     told as `version` where the code host publishes; where that patch is the version asked, the cut is not
     numbered until that release publishes. The job says once on the
     issue, puts `hand` on it and cuts nothing when: the field reads as no version; its tag exists; the version is
-    under the product's newest; an older open issue of the product asks for the same; it names a version and no
-    story hangs from it nor blocks it; or it is a fix (third number above 0) and the default branch already
-    carries, since the product's last release, a story that hangs from a later version's release — a fix is cut
-    from its line's branch, which the harness does not do.
+    under the product's newest — a fix's, under its own line's newest; an older open issue of the product asks
+    for the same; it names a version and no story hangs from it nor blocks it; or it is a fix of a line the
+    repository has neither a branch nor a version of.
   - **The cut.** An armed issue with its scope resolved is due at once, for its product's release worker, on one
     machine: it takes the cut's lock (`HarnessLoop.CutOf`), so it never runs beside the day's cut, a red's or a
     rehearsal, and the issue's own story lock for the job's life. The job is the cut's, with these differences:
@@ -1057,8 +1058,19 @@ the files it leaves.
     (`release #N (title) waits for its Integration check: ...`); a red on main's head holds it until main moves. A machine that cannot ship
     presses the workflow with `tested_sha` and, for a version, `version` (`1.3.0`). A cut that published or
     pressed its workflow leaves the product's cut mark, so the day's cut of that round cuts nothing again.
+    A fix (third number above 0) is cut from its line's branch and never from main: at that branch's tip (the
+    branch made at the line's newest tag where the line has none), with no day's branch opened, the whole suite
+    run there whatever verdict stands, and no status left by it — the line's verdict is no mark of main's suite,
+    and the fix leaves no cut mark, so the day's cut of main is still due. Where the worker `Needs` a check,
+    nothing is asked of main: that check's suite runs on the line's tip inside the job, after the product's own
+    (a check no worker of the machine runs is said on the issue, `hand`). The fix follows its line's newest
+    version under it: what it carries is counted from that tag, and where this machine publishes the release
+    page its notes start there (`previous_tag_name`). The workflow is pressed on the default branch as ever,
+    with a `tested_sha` that is the line's tip, a commit main does not hold. A cut from main follows the newest
+    release that is no fix on a line's branch main does not hold.
   - **The issue is the release's log and its stage says where it is.** When the cut starts the job moves it to
-    In-Progress and says the version (or a preview), the commit, what the default branch carries beyond the
+    In-Progress and says the version (or a preview), the commit, what the default branch — for a fix, its
+    line's branch (`LineBeyond`) — carries beyond the
     scope since the last release (numbers, and titles fenced) and the epics half merged. A red its suite finds
     is hung from it and named on it, and worked at once as any cut's red; the issue stays open and In-Progress,
     and while that red is open the release is planned by no pass on its own (`release #N (title) waits for its
@@ -1066,8 +1078,16 @@ the files it leaves.
     A red left under `hand` or `stalled` puts the same hold on the issue, said once, and the issue keeps its
     stage. While the issue wears `hand` or `ruling` its red is still mended to the default branch's green, but
     nothing is cut, said once; with the hold lifted the release is cut again from the default branch. A red
-    whose release another job holds waits for it. On publishing the job says the tag and the stories it carries and moves the issue to QA, open; then
-    it takes off the release every open story hung from it whose merge is not in the cut and names them
+    whose release another job holds waits for it. A fix's red is none of that: found on its line's branch, it
+    is no red of main's and the release job mends nothing. The job files a `bug` story for it (`LineRedTitle`,
+    one per commit the suite went red at) under the release, in Analyze, and names it on the issue (`LineRed`):
+    a story of the release like any other, built on the line's branch and carried to main, and the release —
+    In-Progress, with no hold — is cut again once it is Merged. A link the board refuses fails the job, and the
+    next one hangs the story it finds: unhung, it would be built on main. A cut that comes back red to the
+    commit whose red already hangs from the release — the story resolved, the branch where it was — is said
+    once, `hand`. On publishing the job says the tag and the stories it carries and moves the issue to QA, open; then
+    it takes off the release every open story hung from it whose merge is not in the cut — its merge into a
+    line's branch, for a story fixed there — and names them
     (`Not in this version: #a`) — a step the board refuses is logged and leaves the version published as said;
     one nothing hangs from has nothing to walk and closes at once. Where the code host publishes
     (the worker's `Workflow`), pressing it is the publishing as far as the issue goes: a workflow that fails
