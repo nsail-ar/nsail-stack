@@ -253,6 +253,24 @@ public sealed class ShipTests : IDisposable
         Assert.True(await ReleaseIssueTests.Closes(board, 9));
     }
 
+    // A preview a workflow cuts may still stand In-Progress when its tag is walked: the commit it pressed
+    // the workflow at ties it to the tag as the one it published at would.
+    [Fact]
+    public async Task APreviewThatPressedItsWorkflowIsToldTheWalkOfTheTagThatHoldsItsCommit()
+    {
+        var (board, _) = await Walk("a story", secondOnly: true, releases: true, arrange: b =>
+        {
+            b.Add(9, "Shop, as it is", stage: Stages.InProgress, labels: ["release", "area:shop"])
+                .Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Pressed.\n{Markers.ReleaseDispatched(_cut, null, "shop/v1.0.0")}", "harness"));
+            b.Add(10, "Shop, its cut started and nothing pressed", stage: Stages.InProgress, labels: ["release", "area:shop"])
+                .Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Cutting.\n{Markers.ReleaseStarted(_cut)}", "harness"));
+        });
+
+        Assert.Equal("shop/v1.1.0", Markers.ReleaseTagOf(board.Cards[9].Comments[1].Body));
+        Assert.Contains(Markers.ReleaseStamped, board.Cards[9].Comments[1].Body);
+        Assert.Single(board.Cards[10].Comments);
+    }
+
     // A preview wears no milestone and its cut numbers it: the commit it said it published at ties it to
     // the tag that holds it. The walk tells it the tag, and it waits for the stories that wear that tag's
     // milestone, which the walk gave to what shipped wearing none.

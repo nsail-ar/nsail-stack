@@ -370,6 +370,8 @@ public static class WorkerPlanner
             Milestones = board.Milestones,
             Stamped = board.StampedReleases,
             Tags = board.StampedTags,
+            Dispatched = board.Dispatched,
+            Now = board.ReadAt,
         };
     }
 

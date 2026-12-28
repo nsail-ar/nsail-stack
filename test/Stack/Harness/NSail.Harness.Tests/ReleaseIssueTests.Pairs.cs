@@ -352,6 +352,66 @@ public partial class ReleaseIssueTests
         Assert.Empty(unpublished);
     }
 
+    // The press a release In-Progress waits on is read from its thread once, until something touches the
+    // issue; the release it came out as is found among the releases the pass read — a version's by its
+    // tag, a preview's by asking the code host once whether each release since the press holds its commit.
+    [Fact]
+    public async Task ThePressAReleaseInProgressWaitsOnIsReadWithTheReleaseItCameOutAs()
+    {
+        var board = new MemoryBoard();
+        var sha = new string('c', 40);
+        var at = DateTimeOffset.UtcNow.AddMinutes(-30);
+        StoryComment Pressed(string? version, string by = "harness")
+        {
+            return new(at, $"Pressed.\n{Markers.ReleaseDispatched(sha, version, "shop/v1.0.0")}", by);
+        }
+        MemoryBoard.Card Card(int n, string stage, string? milestone, params StoryComment[] said)
+        {
+            var card = board.Add(n, $"Shop {n}", stage: stage, labels: ["release", "area:shop"]);
+            card.TouchedAt = at;
+            card.Comments.AddRange(said);
+            if (milestone is not null) card.Milestone = board.Titled(milestone).Number;
+            return card;
+        }
+        Card(7, Stages.InProgress, M13, Pressed("1.3.0"));
+        Card(8, Stages.InProgress, M14, Pressed("1.4.0"));
+        Card(9, Stages.InProgress, null, Pressed(null));
+        Card(10, Stages.InProgress, null, Pressed(null, "someone"));
+        Card(11, Stages.InProgress, null);
+        Card(12, Stages.Qa, null, Pressed(null), new(at, $"Published.\n{Markers.ReleasePublished}", "harness"));
+        var asked = new List<string>();
+        var options = Scheduleless(label: true, check: true);
+        var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["get_Name"] = _ => "acme/app",
+            ["Login"] = _ => Task.FromResult("harness"),
+            ["Holds"] = args =>
+            {
+                asked.Add((string)args[0]!);
+                return Task.FromResult((string)args[0]! == "shop/v1.3.1");
+            },
+        }), options.Repositories[0])]);
+        var reader = new SnapshotReader(board, repos, null!, options);
+        IReadOnlyList<Release> releases = [new("shop/v1.3.1", at.AddMinutes(20)), new("shop/v1.3.0", at.AddMinutes(10)), new("shop/v1.0.5", at.AddMinutes(5)), new("shop/v1.0.4", at.AddMinutes(-5)), new("clinic/v2.0.0", at.AddMinutes(8))];
+
+        var read = await reader.ReadDispatched(await board.Stories(), releases);
+        var threads = board.ThreadReads.Count;
+        var again = await reader.ReadDispatched(await board.Stories(), releases);
+        board.Cards[8].Comments.Add(new(DateTimeOffset.UtcNow, $"Nothing came out.\n{Markers.ReleaseOverdue(sha)}", "harness"));
+        board.Cards[8].TouchedAt = DateTimeOffset.UtcNow;
+        var touched = await reader.ReadDispatched(await board.Stories(), releases);
+
+        Assert.Equal([7, 8, 9], read.Keys.Order());
+        Assert.Equal(new ReleaseDispatch(sha, "1.3.0", "shop/v1.0.0", at, false, "shop/v1.3.0"), read[7]);
+        Assert.Equal(new ReleaseDispatch(sha, "1.4.0", "shop/v1.0.0", at), read[8]);
+        Assert.Equal(new ReleaseDispatch(sha, null, "shop/v1.0.0", at, false, "shop/v1.3.1"), read[9]);
+        Assert.Equal(read, again);
+        Assert.Equal(threads, board.ThreadReads.Count - 1);
+        Assert.Equal([8], board.ThreadReads.Skip(threads));
+        Assert.Equal(["shop/v1.0.5", "shop/v1.3.0", "shop/v1.3.1"], asked);
+        Assert.True(touched[8].Said);
+    }
+
     // A product idle past the newest page of releases is asked for by its prefix where an open milestone
     // reads as a version of it, so the stamp of its last cut is not read as a version still to come.
     [Fact]

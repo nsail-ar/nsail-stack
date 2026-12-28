@@ -179,19 +179,22 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         await ctx.Board.Comment(release, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseStamped}{(preview ? $"\n{Markers.ReleaseTag(tag)}" : "")}");
     }
 
-    // The published previews of the product no walk has stamped and whose cut the tag holds: a preview
-    // wears no milestone and its cut numbers it, so the commit it published at is what ties it to a tag.
+    // The previews of the product no walk has stamped and whose cut the tag holds: a preview wears no
+    // milestone and its cut numbers it, so the commit it published at is what ties it to a tag — or, for
+    // one a workflow cuts that has not said it published yet, the commit it pressed the workflow at.
     async Task<IReadOnlyList<int>> Previews(string tag, string p, IReadOnlyList<Issue> open, string dir, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return [];
         var products = ReleaseIssues.Products(ctx.Options);
         var login = await ctx.Repo.Login(ct);
         var previews = new List<int>();
-        foreach (var issue in open.Where(i => i.Has(label) && i.Milestone is null && i.Stage == Stages.Qa && string.Equals(ReleaseIssues.ProductOf(i.Labels, products), p, StringComparison.OrdinalIgnoreCase)))
+        foreach (var issue in open.Where(i => i.Has(label) && i.Milestone is null && i.Stage is Stages.Qa or Stages.InProgress && string.Equals(ReleaseIssues.ProductOf(i.Labels, products), p, StringComparison.OrdinalIgnoreCase)))
         {
             var said = await ctx.Board.Comments(issue.Number, ct);
             if (said.Any(c => ctx.Markers.Says(c, Markers.ReleaseStamped, login))) continue;
-            if (said.Where(c => ctx.Markers.Says(c, Markers.ReleasePublished, login)).Select(c => Markers.ReleaseCutOf(c.Body)).LastOrDefault(sha => sha is not null) is not { } cut) continue;
+            var cut = said.Where(c => ctx.Markers.Says(c, Markers.ReleasePublished, login)).Select(c => Markers.ReleaseCutOf(c.Body)).LastOrDefault(sha => sha is not null)
+                ?? ReleaseDispatch.Last(said, ctx.Markers, login)?.Sha;
+            if (cut is null) continue;
             if ((await Shell.Run("git", ["merge-base", "--is-ancestor", cut, tag], dir)).ExitCode == 0) previews.Add(issue.Number);
         }
         return previews;

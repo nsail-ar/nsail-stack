@@ -221,6 +221,13 @@ sealed class RedRig : IDisposable
         return sha;
     }
 
+    // The workflow a cut pressed made its release: the tag on the commit, and the code host shows it.
+    public async Task Released(string tag, string sha)
+    {
+        await Shell.Git(Remote, "tag", tag, sha);
+        Repo.Newest = new Release(tag, DateTimeOffset.UtcNow);
+    }
+
     public Task Push(string sha, string branch)
     {
         return Shell.Git(Seed, "push", "-q", "origin", $"{sha}:refs/heads/{branch}");
@@ -390,8 +397,13 @@ sealed class RedRig : IDisposable
             return Task.FromResult(0);
         }
 
+        public Exception? NextDispatchThrows { get; set; }
+
         public new Task Dispatch(string workflow, object inputs, CancellationToken ct = default)
         {
+            var refused = NextDispatchThrows;
+            NextDispatchThrows = null;
+            if (refused is not null) throw refused;
             Dispatched.Add((workflow, inputs.ToString()!));
             Acts.Add($"dispatched {workflow}");
             return Task.CompletedTask;

@@ -49,6 +49,61 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(plan.Items, i => i.Story == 7 && i.Kind != WorkKind.Release);
     }
 
+    // A release that pressed its workflow is no job's while the version may still come out: its job goes
+    // again once the code host shows the release, whatever holds the issue, or once the wait is over —
+    // to say so, and, with `hand` taken off after that word, to press again.
+    [Theory]
+    [InlineData(10, false, null, false, false)]
+    [InlineData(59, false, null, false, false)]
+    [InlineData(61, false, null, false, true)]
+    [InlineData(10, false, "shop/v1.3.0", false, true)]
+    [InlineData(90, true, null, true, false)]
+    [InlineData(90, true, "shop/v1.3.0", true, true)]
+    [InlineData(90, true, null, false, true)]
+    public void AReleaseThatPressedItsWorkflowIsTakenAgainOnceItsVersionIsOutOrItsWaitIsOver(int minutes, bool said, string? tag, bool hand, bool taken)
+    {
+        var board = new Fixture().Story(3, "Merged", "area:shop").Wears(3, M13).Story(7, "In-Progress", hand ? $"{Release},hand" : Release).Wears(7, M13)
+            .Pressed(7, TimeSpan.FromMinutes(minutes), said, tag);
+
+        var plan = Plan(board);
+        var elsewhere = Plan(board.HeldBy(7, "dev2"));
+
+        Assert.Equal(taken, plan.Items.Any(i => i.Story == 7 && i.Kind == WorkKind.Release && i.Why == ReleaseJob.AskedBy(7)));
+        Assert.DoesNotContain(elsewhere.Items, i => i.Story == 7);
+        Assert.Equal(!taken && !hand, plan.Notes.Any(n => n.EndsWith($" waits for release-shop.yml to bring its version out: pressed {minutes} min ago, said after 60", StringComparison.Ordinal)));
+    }
+
+    // What a release waits for holds its cut, not the word that its press brought nothing out, nor its
+    // publishing; pressed again, it waits as any armed release.
+    [Theory]
+    [InlineData(10, false, null, false)]
+    [InlineData(61, false, null, true)]
+    [InlineData(10, false, "shop/v1.3.0", true)]
+    [InlineData(90, true, null, false)]
+    public void WhatAReleaseWaitsForHoldsNeitherTheWordOfItsPressNorItsPublishing(int minutes, bool said, string? tag, bool taken)
+    {
+        var plan = Plan(new Fixture().Story(3, "Merged", "area:shop").Wears(3, M13).Story(9, "Ready").Story(7, "In-Progress", Release, blockers: [9]).Wears(7, M13)
+            .Pressed(7, TimeSpan.FromMinutes(minutes), said, tag));
+
+        Assert.Equal(taken, plan.Items.Any(i => i.Story == 7 && i.Kind == WorkKind.Release));
+        Assert.Equal(said, plan.Notes.Any(n => n.EndsWith(" waits for #9", StringComparison.Ordinal)));
+    }
+
+    // The building of a later version waits for the earlier one to cut its branch, not to publish: a
+    // release that pressed its workflow has cut it. The cut of the later version waits for it to publish.
+    [Theory]
+    [InlineData("Ready")]
+    [InlineData("Merged")]
+    public void AReleaseThatPressedItsWorkflowHasCutItsBranchAndHasNotPublished(string later)
+    {
+        var plan = Plan(new Fixture().Story(3, "Merged", "area:shop").Wears(3, M13).Story(7, "In-Progress", Release).Wears(7, M13).Pressed(7, TimeSpan.FromMinutes(10))
+            .Story(4, later, "area:shop").Wears(4, M14).Story(8, "Ready", Release).Wears(8, M14));
+
+        Assert.DoesNotContain(plan.Items, i => i.Story is 7 or 8);
+        if (later == "Ready") Assert.Contains(plan.Items, i => i.Story == 4 && i.Kind == WorkKind.Dev);
+        else Assert.Contains("release #8 waits for #7 (1.3.0) to publish", plan.Notes);
+    }
+
     [Fact]
     public void AReleaseBeingCutIsNotPlannedAgain()
     {

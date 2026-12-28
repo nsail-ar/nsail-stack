@@ -57,6 +57,26 @@ public partial class ReleaseIssueTests
         return string.Join("\n====\n", card.Comments.Select(c => c.Body));
     }
 
+    // The commit the issue last said it pressed its workflow at.
+    static string Pressed(MemoryBoard.Card card)
+    {
+        return card.Comments.Select(c => Markers.ReleaseDispatchedOf(c.Body)).Last(p => p is not null)!.Value.Sha;
+    }
+
+    // The workflow the issue pressed brought its version out, and the job that follows finds it.
+    static async Task<JobOutcome> Out(RedRig rig, string tag, int issue = 7)
+    {
+        await rig.Released(tag, Pressed(rig.Board.Cards[issue]));
+        return await rig.Run(Asked(issue));
+    }
+
+    // The issue's last press is this old.
+    static void Ages(MemoryBoard.Card card, TimeSpan age)
+    {
+        var at = card.Comments.FindLastIndex(c => Markers.ReleaseDispatchedOf(c.Body) is not null);
+        card.Comments[at] = card.Comments[at] with { At = DateTimeOffset.UtcNow - age };
+    }
+
     // Published, the issue is the version's walk: open where stories are walked until each of its own closes.
     [FactOn("linux")]
     public async Task TheVersionItsMilestoneNamesIsTheOneItsCutPublishesAndTheIssueWaitsOpenInQa()
@@ -65,12 +85,13 @@ public partial class ReleaseIssueTests
         var head = await Lands(rig, 41);
         var issue = Issue(rig, M13, scope: 41);
 
-        var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
+        var outcome = await Out(rig, V13);
 
         Assert.False(outcome.Failed, outcome.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
         Assert.Contains($"The release job cuts this release: `{V13}`, at `{head[..8]}`.", Said(issue));
-        Assert.Contains($"`release-shop.yml` was pressed at `{head[..8]}` for `{V13}`", Said(issue));
+        Assert.Contains($"Published `{V13}` at `{head[..8]}`.", Said(issue));
         Assert.Contains("**It carries:** #41.", Said(issue));
         Assert.Contains(Markers.ReleasePublished, Said(issue));
         Assert.Null(issue.ClosedAt);
@@ -88,7 +109,8 @@ public partial class ReleaseIssueTests
         var head = await Lands(rig, 41);
         var issue = Issue(rig);
 
-        var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
+        var outcome = await Out(rig, "shop/v1.0.1");
 
         Assert.False(outcome.Failed, outcome.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head} }}"), Assert.Single(rig.Repo.Dispatched));
@@ -107,8 +129,11 @@ public partial class ReleaseIssueTests
         var head = await rig.Land("a change no story asked for", 61, 0);
         var issue = Issue(rig);
 
-        var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
+        var pressed = (issue.Stage, issue.ClosedAt);
+        var outcome = await Out(rig, "shop/v1.0.1");
 
+        Assert.Equal((Stages.InProgress, null), pressed);
         Assert.False(outcome.Failed, outcome.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head} }}"), Assert.Single(rig.Repo.Dispatched));
         Assert.Contains(Markers.ReleasePublished, Said(issue));
@@ -126,10 +151,186 @@ public partial class ReleaseIssueTests
         issue.Children.Add(41);
 
         await rig.Run(Asked());
+        await Out(rig, "shop/v1.0.1");
 
         Assert.Single(rig.Repo.Dispatched);
         Assert.Null(issue.ClosedAt);
         Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // A workflow cuts it: the issue says the press and stays In-Progress, and says it published only once
+    // the code host shows the version — once, whichever harness's job finds it.
+    [FactOn("linux")]
+    public async Task AWorkflowsPressIsSaidAndTheIssuePublishesOnceTheVersionIsOutAndOnlyOnce()
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+
+        var pressed = await rig.Run(Asked());
+        var said = Said(issue);
+        var stood = issue.Stage;
+        var waits = await rig.Run(Asked());
+        var found = await Out(rig, V13);
+        var other = await rig.Run(Asked());
+
+        Assert.Equal($"suite green at {head[..8]} — release-shop.yml dispatched", pressed.Summary);
+        Assert.Contains($"`release-shop.yml` is pressed at `{head[..8]}` for `{V13}`", said);
+        Assert.Contains(Markers.ReleaseDispatched(head, "1.3.0", "shop/v1.0.0"), said);
+        Assert.DoesNotContain(Markers.ReleasePublished, said);
+        Assert.Equal(Stages.InProgress, stood);
+        Assert.True(waits.Idle, waits.Summary);
+        Assert.StartsWith($"release #7 waits for release-shop.yml, pressed at {head[..8]} ", waits.Summary);
+        Assert.Equal($"release #7 published: release-shop.yml, pressed at {head[..8]}, brought {V13} out", found.Summary);
+        Assert.True(other.Idle, other.Summary);
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleasePublished, StringComparison.Ordinal));
+        Assert.Contains($"{Markers.ReleasePublished}\n{Markers.ReleaseCut(head)}", Said(issue));
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Contains(rig.Repo.Marks, m => m.Context == Markers.CutContext("shop") && m.Ok);
+    }
+
+    // The workflow numbers a preview's cut: its release is the first of the product since the press whose
+    // tag holds the commit pressed at.
+    [FactOn("linux")]
+    public async Task APreviewsPressIsMatchedByTheReleaseWhoseTagHoldsItsCommit()
+    {
+        using var rig = await Rig();
+        var first = await rig.Head("main");
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig);
+        await rig.Run(Asked());
+        await rig.Released("shop/v1.0.1", first!);
+
+        var another = await rig.Run(Asked());
+        var own = await Out(rig, "shop/v1.0.2");
+
+        Assert.Contains(Markers.ReleaseDispatched(head, null, "shop/v1.0.0"), Said(issue));
+        Assert.True(another.Idle, another.Summary);
+        Assert.Equal($"release #7 published: release-shop.yml, pressed at {head[..8]}, brought shop/v1.0.2 out", own.Summary);
+        Assert.Contains($"Published `shop/v1.0.2` at `{head[..8]}`.", Said(issue));
+        Assert.Contains("**It carries:** #41.", Said(issue));
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // The run failed, or never ran: past the worker's PublishMinutes the issue says so once and waits for a
+    // hand, and with `hand` off the workflow is pressed again, its wait counted anew.
+    [TheoryOn("linux")]
+    [InlineData(null, 59, false)]
+    [InlineData(null, 61, true)]
+    [InlineData(5, 4, false)]
+    [InlineData(5, 6, true)]
+    public async Task APressThatBringsNoVersionOutIsSaidOnceItsWaitIsOverAndPressedAgainWithTheHandOff(int? minutes, int age, bool overdue)
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+        rig.Options.Workers["release"].PublishMinutes = minutes;
+        await rig.Run(Asked());
+        Ages(issue, TimeSpan.FromMinutes(age));
+
+        var outcome = await rig.Run(Asked());
+        var again = await rig.Run(Asked());
+
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.Equal(Stages.InProgress, issue.Stage);
+        if (!overdue)
+        {
+            Assert.True(outcome.Idle, outcome.Summary);
+            Assert.DoesNotContain(Labels.Hand, issue.Labels);
+            Assert.DoesNotContain(Markers.ReleaseOverdue(head), Said(issue));
+            return;
+        }
+        Assert.True(outcome.Failed);
+        Assert.Equal($"release #7: release-shop.yml, pressed at {head[..8]}, brought no version out in {minutes ?? 60} min — a hand's", outcome.Summary);
+        Assert.Equal("release #7 is no longer armed", again.Summary);
+        Assert.Contains(Labels.Hand, issue.Labels);
+        var said = Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOverdue(head), StringComparison.Ordinal)).Body;
+        Assert.Contains($"`release-shop.yml` was pressed at `{head[..8]}` for `{V13}` and no such version is out after {minutes ?? 60} min", said);
+
+        await rig.Board.RemoveLabel(7, Labels.Hand);
+        var pressed = await rig.Run(Asked());
+        var waits = await rig.Run(Asked());
+
+        Assert.False(pressed.Failed, pressed.Summary);
+        Assert.Equal(2, rig.Repo.Dispatched.Count);
+        Assert.True(waits.Idle, waits.Summary);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOverdue(head), StringComparison.Ordinal));
+    }
+
+    // The version came out after all, with the issue held for that press: it publishes, and the hold goes.
+    [FactOn("linux")]
+    public async Task AVersionThatComesOutAfterItsPressWasSaidOverdueIsPublishedAllTheSame()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+        await rig.Run(Asked());
+        Ages(issue, TimeSpan.FromMinutes(61));
+        await rig.Run(Asked());
+        var held = issue.Labels.Contains(Labels.Hand);
+
+        var outcome = await Out(rig, V13);
+
+        Assert.True(held);
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.Contains(Markers.ReleasePublished, Said(issue));
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+    }
+
+    // The word is said before the press: a job that dies between the two leaves an issue that says it
+    // pressed, which no later job presses for again — it waits, and is said overdue like any other.
+    [FactOn("linux")]
+    public async Task AJobThatDiesBetweenItsWordAndThePressNeverPressesTwice()
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+        rig.Repo.NextDispatchThrows = new IOException("the harness stopped");
+
+        await Assert.ThrowsAsync<IOException>(() => rig.Run(Asked()));
+        var restarted = await rig.Run(Asked());
+        Ages(issue, TimeSpan.FromMinutes(61));
+        var overdue = await rig.Run(Asked());
+
+        Assert.Contains(Markers.ReleaseDispatched(head, "1.3.0", "shop/v1.0.0"), Said(issue));
+        Assert.True(restarted.Idle, restarted.Summary);
+        Assert.True(overdue.Failed);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Equal(Stages.InProgress, issue.Stage);
+
+        await rig.Board.RemoveLabel(7, Labels.Hand);
+        await rig.Run(Asked());
+
+        Assert.Single(rig.Repo.Dispatched);
+    }
+
+    // A press the code host refuses is said at once, with what it answered.
+    [FactOn("linux")]
+    public async Task APressTheCodeHostRefusesIsSaidAtOnceAndHeldForAHand()
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+        rig.Repo.NextDispatchThrows = new ProviderException("no workflow release-shop.yml", 404);
+
+        await Assert.ThrowsAsync<ProviderException>(() => rig.Run(Asked()));
+        var held = await rig.Run(Asked());
+
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Contains($"`release-shop.yml` was not pressed at `{head[..8]}`: no workflow release-shop.yml.", Said(issue));
+        Assert.Equal("release #7 is no longer armed", held.Summary);
+
+        await rig.Board.RemoveLabel(7, Labels.Hand);
+        var pressed = await rig.Run(Asked());
+
+        Assert.False(pressed.Failed, pressed.Summary);
+        Assert.Single(rig.Repo.Dispatched);
     }
 
     // The move that follows the published word did not land: the next turn finishes it and cuts nothing.
@@ -140,6 +341,7 @@ public partial class ReleaseIssueTests
         await Lands(rig, 41);
         var issue = Issue(rig, M13, scope: 41);
         await rig.Run(Asked());
+        await Out(rig, V13);
         issue.Stage = Stages.InProgress;
         await Lands(rig, 42);
 
@@ -164,14 +366,17 @@ public partial class ReleaseIssueTests
         next.OpenBlockers.Add(7);
         var held = await rig.Run(Asked(8));
         await rig.Run(Asked());
+        var pressed = await rig.Run(Asked(8));
+        await Out(rig, V13);
 
         var outcome = await rig.Run(Asked(8));
 
         Assert.Equal("release #8 waits for #7", held.Summary);
+        Assert.Equal("release #8 waits for #7", pressed.Summary);
         Assert.Null(rig.Board.Cards[7].ClosedAt);
         Assert.False(outcome.Failed, outcome.Summary);
         Assert.Equal(2, rig.Repo.Dispatched.Count);
-        Assert.Equal(Stages.Qa, next.Stage);
+        Assert.Equal(Stages.InProgress, next.Stage);
     }
 
     [FactOn("linux")]
@@ -347,6 +552,12 @@ public partial class ReleaseIssueTests
         var tip = await rig.Head(await rig.Branch());
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
         Assert.Null(issue.ClosedAt);
+        Assert.Equal(Stages.InProgress, issue.Stage);
+        Assert.Equal(tip, Pressed(issue));
+
+        await Out(rig, V13);
+
+        Assert.Null(issue.ClosedAt);
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
@@ -400,6 +611,10 @@ public partial class ReleaseIssueTests
         var tip = await rig.Head("release/shop/20261222");
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
         Assert.Equal([7], locked);
+        Assert.Equal(tip, Pressed(issue));
+
+        await Out(rig, V13);
+
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
@@ -506,7 +721,7 @@ public partial class ReleaseIssueTests
         Assert.Single(issue.Comments, c => c.Body.Contains($"This release wears `{hold}`", StringComparison.Ordinal));
         Assert.False(cut.Failed, cut.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
-        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Equal(head, Pressed(issue));
     }
 
     // A story given the release's milestone after its cut began is not in what published: it loses the milestone.
@@ -523,6 +738,7 @@ public partial class ReleaseIssueTests
         };
 
         await rig.Run(Asked());
+        await Out(rig, V13);
 
         Assert.Contains("**Not in this version:** #42 — their work is not in what was cut, and they no longer wear its milestone.", Said(issue));
         Assert.Null(rig.Board.Cards[42].Milestone);
@@ -545,7 +761,8 @@ public partial class ReleaseIssueTests
         };
         rig.Board.NextSetMilestoneThrows = new ProviderException("the board refused", 502);
 
-        var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
+        var outcome = await Out(rig, V13);
 
         Assert.False(outcome.Failed, outcome.Summary);
         Assert.Contains(Markers.ReleasePublished, Said(issue));
@@ -561,6 +778,7 @@ public partial class ReleaseIssueTests
         await Lands(rig, 41);
         var issue = Issue(rig);
         await rig.Run(Asked());
+        await Out(rig, "shop/v1.0.1");
         await rig.Board.Reopen(7);
         issue.Stage = Stages.Ready;
         await Lands(rig, 42);
@@ -602,7 +820,7 @@ public partial class ReleaseIssueTests
         Assert.Single(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration"));
         Assert.False(cut.Failed, cut.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
-        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Equal(head, Pressed(issue));
     }
 
     // A `feat` since shop/v1.0.0 would number the day's cut 1.1.0: the version an open milestone asks for is
@@ -686,7 +904,7 @@ public partial class ReleaseIssueTests
         Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseAsked(asked), StringComparison.Ordinal));
         Assert.False(cut.Failed, cut.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {later} }}"), Assert.Single(rig.Repo.Dispatched));
-        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Equal(later, Pressed(issue));
     }
 
     // The stories of a closed epic that wears the milestone are the release's scope as any other: the
@@ -743,8 +961,10 @@ public partial class ReleaseIssueTests
         var preview = Issue(rig, n: 8);
 
         await rig.Run(Asked(8));
+        await Out(rig, "shop/v1.0.1", 8);
 
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Contains(Markers.ReleaseDispatched(head, "1.0.1", "shop/v1.0.0"), Said(preview));
         Assert.NotNull(preview.ClosedAt);
     }
 

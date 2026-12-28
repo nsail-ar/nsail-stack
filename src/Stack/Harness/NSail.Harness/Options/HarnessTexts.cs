@@ -227,7 +227,9 @@ public sealed class HarnessTexts
     // empty with nothing to say. ReleaseLeft is a comment of its own, after the published one. ReleaseFiled
     // is the body of the issue filed for a version's milestone that had none, ReleaseFiledTitle its title;
     // ReleaseStamped what the walk of the published tag says, `{kept}` empty or ReleaseKept, and
-    // ReleasePreviewStamped what it says on a preview.
+    // ReleasePreviewStamped what it says on a preview. ReleaseDispatched is said before the workflow is
+    // pressed, ReleaseOverdue once when the press brought no version out in the worker's PublishMinutes
+    // (`{minutes}`), ReleaseNotPressed when the code host refused the press (`{error}`).
     public string ReleaseStarted { get; set; } = "The release job cuts this release: {version}, at `{sha}`.{beyond}{epics}";
     public string ReleasePreview { get; set; } = "a preview";
     public string ReleaseBeyond { get; set; } = "\n\n**The default branch carries beyond this release's scope**, merged since {last}: {stories}{more}.\n\n{titles}";
@@ -236,7 +238,9 @@ public sealed class HarnessTexts
     public string ReleaseHeld { get; set; } = "The red of this release, #{red}, waits under `{hold}`: so does this release, until a hand lifts both.";
     public string ReleaseWaiting { get; set; } = "This release wears `{hold}`: its red, #{red}, is mended on the default branch and nothing is cut. With the hold lifted, the release is cut again from there.";
     public string ReleasePublished { get; set; } = "Published `{tag}` at `{sha}`.{carried}";
-    public string ReleaseDispatched { get; set; } = "`{workflow}` was pressed at `{sha}` for {version}: the code host cuts and publishes it.{carried}";
+    public string ReleaseDispatched { get; set; } = "`{workflow}` is pressed at `{sha}` for {version}: the code host cuts and publishes it, and this issue says it published once the version is out.";
+    public string ReleaseOverdue { get; set; } = "`{workflow}` was pressed at `{sha}` for {version} and no such version is out after {minutes} min: its run failed or never ran, and it is read on the code host.\n\n`hand`: taking it off presses the workflow again. If the version comes out meanwhile, this issue goes on by itself.";
+    public string ReleaseNotPressed { get; set; } = "`{workflow}` was not pressed at `{sha}`: {error}.\n\n`hand`: taking it off presses the workflow again.";
     public string ReleaseWalked { get; set; } = "Every story of this release is closed: the version is walked.";
     public string ReleaseFiledTitle { get; set; } = "Release {milestone}";
     public string ReleaseFiled { get; set; } = "The release of {product} `{milestone}`: the act of sending that milestone to test. Its scope is the open issues that wear the milestone; Ready arms its cut.";

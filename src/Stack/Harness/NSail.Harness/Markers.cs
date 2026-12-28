@@ -340,6 +340,28 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     public const string ReleasePublished = "<!-- harness:release-published -->";
 
+    // On a release issue whose cut a workflow makes, said before the press: the commit, the version asked
+    // of the workflow (none where the workflow numbers the cut) and the release the product stood at. The
+    // issue publishes once the code host shows the version (ReleaseDispatch).
+    public static string ReleaseDispatched(string sha, string? version, string? before)
+    {
+        return $"<!-- harness:release-dispatched:{sha}:{version}:{before} -->";
+    }
+
+    static readonly Regex ReleaseDispatchedLine = new(@"^<!-- harness:release-dispatched:([0-9a-f]{7,40}):([^\s:>]*):([^\s:>]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static (string Sha, string? Version, string? Before)? ReleaseDispatchedOf(string body)
+    {
+        if (ReleaseDispatchedLine.Match(body) is not { Success: true } m) return null;
+        return (m.Groups[1].Value, m.Groups[2].Length == 0 ? null : m.Groups[2].Value, m.Groups[3].Length == 0 ? null : m.Groups[3].Value);
+    }
+
+    // On that issue, once per press: nothing came of the press at this commit, and the issue took `hand`.
+    public static string ReleaseOverdue(string sha)
+    {
+        return $"<!-- harness:release-overdue:{sha} -->";
+    }
+
     // On a release issue, what the walk of its published tag said once: the stories that shipped wear its
     // milestone (ShipJob). The milestone stays open until the issue closes, so this is what says the tag
     // was walked.

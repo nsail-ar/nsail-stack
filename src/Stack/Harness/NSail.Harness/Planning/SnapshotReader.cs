@@ -49,6 +49,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             PublishedReleases = published,
             StampedReleases = stamped,
             StampedTags = StampedAs(stamped),
+            Dispatched = await ReadDispatched(issues, releases, ct),
             Milestones = milestones,
             NewestVersions = await ReadNewest(releases, milestones, ct),
             HandHeld = await ReadHandHeld(issues, ct),
@@ -133,6 +134,61 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             published.Add(i.Number);
         }
         return published;
+    }
+
+    // What each release issue In-Progress last said of a press, by when the issue was last touched: it is
+    // asked again only once something touches it.
+    readonly Dictionary<int, (DateTimeOffset? Touched, ReleaseDispatch? Last)> _dispatched = [];
+
+    // Whether a tag holds a commit, as the code host answered: neither moves.
+    readonly Dictionary<(string Tag, string Sha), bool> _holds = [];
+
+    // The press each release issue In-Progress waits on (ReleaseDispatch), with the release it came out as
+    // once the releases this pass read show it: a version's by its tag; a preview's is asked of the code
+    // host, once for each release of its product since the press.
+    internal async Task<IReadOnlyDictionary<int, ReleaseDispatch>> ReadDispatched(IReadOnlyList<Issue> issues, IReadOnlyList<Release> releases, CancellationToken ct = default)
+    {
+        var dispatched = new Dictionary<int, ReleaseDispatch>();
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return dispatched;
+        var products = ReleaseIssues.Products(options);
+        var prefixes = Prefixes();
+        foreach (var i in issues.Where(i => i.Stage == Stages.InProgress && i.Has(label)))
+        {
+            if (!_dispatched.TryGetValue(i.Number, out var known) || i.TouchedAt is null || known.Touched != i.TouchedAt)
+            {
+                known = (i.TouchedAt, ReleaseDispatch.Last(await board.Comments(i.Number, ct), _markers, await repos.Default.Login(ct)));
+                _dispatched[i.Number] = known;
+            }
+            if (known.Last is not { } pressed) continue;
+            string? tag = null;
+            if (ReleaseIssues.ProductOf(i.Labels, products) is { } product && prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)).Value is { } prefix)
+            {
+                foreach (var candidate in pressed.Candidates(prefix, releases))
+                {
+                    if (pressed.Version is null && !await Holds(candidate, pressed.Sha, ct)) continue;
+                    tag = candidate;
+                    break;
+                }
+            }
+            dispatched[i.Number] = pressed with { Tag = tag };
+        }
+        return dispatched;
+    }
+
+    // One the code host fails to answer for is asked again next pass.
+    async Task<bool> Holds(string tag, string sha, CancellationToken ct)
+    {
+        if (_holds.TryGetValue((tag, sha), out var held)) return held;
+        try
+        {
+            held = await repos.Default.Holds(tag, sha, ct);
+        }
+        catch (ProviderException)
+        {
+            return false;
+        }
+        _holds[(tag, sha)] = held;
+        return held;
     }
 
     // A release the walk of its tag stamped stays stamped, with the tag the walk named on a preview: it is

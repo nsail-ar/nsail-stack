@@ -70,6 +70,11 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // (SnapshotReader.ReadPublished): each counts as published wherever a closed one did.
     public IReadOnlySet<int> Published { get; init; } = new HashSet<int>();
 
+    // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched), read at `Now`.
+    public IReadOnlyDictionary<int, ReleaseDispatch> Dispatched { get; init; } = new Dictionary<int, ReleaseDispatch>();
+
+    public DateTimeOffset Now { get; init; } = DateTimeOffset.UtcNow;
+
     // Whether the release job said on the issue that its cut published.
     public static async Task<bool> SaysPublished(IBoard board, int issue, Markers markers, string login, CancellationToken ct)
     {
@@ -415,7 +420,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                     : $"release #{issue.Number} ({Titled(issue.Title)}): {string.Join(", ", strays)} hang{one} from it and wear{one} another milestone or none — no scope of the release, which is the issues that wear its milestone");
             }
         }
-        foreach (var (issue, product) in releases.Where(r => Armed(r.Issue) && Mispaired(r.Issue) is null))
+        foreach (var (issue, product) in releases.Where(r => (Armed(r.Issue) || Dispatched.GetValueOrDefault(r.Issue.Number) is { Tag: not null }) && Mispaired(r.Issue) is null))
         {
             var name = $"release #{issue.Number} ({Titled(issue.Title)})";
             if (product is null)
@@ -435,6 +440,22 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             if (worker.Options.Repository is { } elsewhere)
             {
                 notes.Add($"{name} is {product}'s, released from {elsewhere}: a release issue cuts only a product of the default repository — no release job takes it");
+                continue;
+            }
+            // A workflow it pressed cuts it: its job publishes it once the version is out, whatever holds
+            // the issue since, and says it once when none came out in the worker's PublishMinutes —
+            // whatever else the release would wait for. Between the two no job takes it; after that word,
+            // with `hand` off, it is cut again as any armed release.
+            if (Dispatched.TryGetValue(issue.Number, out var pressed) && (pressed.Tag is not null || !pressed.Said))
+            {
+                if (pressed.Tag is null && Now - pressed.At < worker.Options.PublishWait)
+                {
+                    notes.Add($"{name} waits for {worker.Options.Workflow} to bring its version out: pressed {(Now - pressed.At).TotalMinutes:0} min ago, said after {worker.Options.PublishWait.TotalMinutes:0}");
+                }
+                else
+                {
+                    due.TryAdd(key, issue);
+                }
                 continue;
             }
             // The red its cut found is the red's job's, which takes the release to its cut with it: beside

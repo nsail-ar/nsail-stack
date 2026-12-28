@@ -292,8 +292,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         if (version is not null) return await Publish(p, product, version, head, dir, step, w, $"suite green at {head[..8]}", ct);
         if (step.Worker.Workflow is null) return new JobOutcome($"suite green at {head[..8]} — this machine cannot ship it and no workflow does: {unpublished}", Failed: true);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {unpublished}");
-        await Repo.Dispatch(Item.Workflow!, Inputs(head), ct);
-        await Published(null, Item.Workflow, head, dir, ct);
+        await Press(head, ct);
         return new JobOutcome($"suite green at {head[..8]} — {Item.Workflow} dispatched");
     }
 
@@ -423,7 +422,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             await Unpublished(tag, failed);
             return new JobOutcome($"{summary} — {tag} not published: {failed}", Failed: true);
         }
-        await Published(tag, null, sha, dir, ct);
+        await Published(tag, sha, dir, ct);
         return new JobOutcome($"{summary} — {tag} published");
     }
 

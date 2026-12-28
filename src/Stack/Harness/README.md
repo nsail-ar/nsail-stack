@@ -378,7 +378,7 @@ the files it leaves.
     where it says: `Filter` (status, labels `x`/`!x`/`a|b`, PR and its checks, sub-issues,
     blockers, title, an epic started or with every child closed), `When` (schedule, CPU, memory, quota, reachable endpoints, named
     `Conditions`), `Max`, `Seat` (from `Seats`), a prompt layered after the seat's, `Command`,
-    `Minutes`, `DailyCap`, `Setup`, `Variables` (a Release also its `Product`, `Workflow` and `Paths`, and a
+    `Minutes`, `DailyCap`, `Setup`, `Variables` (a Release also its `Product`, `Workflow`, `Paths` and `PublishMinutes`, and a
     `When.Schedule` with no End: its day's cut fires there — or none, where `Board:ReleaseLabel` is set and it cuts only what a release issue asks —, and a `Rehearse` schedule read the same way: its rehearsals fire there (below, the rehearsal); one with a suite and no `Workflow` is a check, which cuts nothing and needs no `Paths`, and a Release that `Needs` a check's `Product` cuts only where that check stands green; a red's carry asks no check, since its branch was opened where the check stood green; a check that names `Publish` (`Branch` and `Path`, both required, and only on a check: the start refuses one beside a `Workflow`, `Image` or `Packages`) puts what its command left under `Path` on `Branch` of the repository it checks (its `Repository`) once its suite is green, as that branch's one commit, forced over the last), and `On` — per event, a list of actions (`MoveTo`, `AddLabel`,
     `RemoveLabel`, `Comment` — `{report}` quotes what the job wrote —, `Close`) that replaces the type's; a
     comment signs as the worker's `Seat`. A story worker's job moves the board only through its
@@ -1099,14 +1099,28 @@ the files it leaves.
     A red left under `hand` or `stalled` puts the same hold on the issue, said once, and the issue keeps its
     stage. While the issue wears `hand` or `ruling` its red is still mended to the default branch's green, but
     nothing is cut, said once; with the hold lifted the release is cut again from the default branch. A red
-    whose release another job holds waits for it. On publishing the job says the tag and the stories it carries and moves the issue to QA, open; then
+    whose release another job holds waits for it. On publishing — from this machine at once, or once the
+    workflow it pressed brought the version out (below) — the job says the tag and the stories it carries and moves the issue to QA, open; then
     every open story that wears its milestone and whose merge is not in the cut loses the milestone and is named
     (`Not in this version: #a`) — a step the board refuses is logged and leaves the version published as said;
     a preview whose cut carries no story, with nothing hung from it, has nothing to walk and closes at once.
     The published word carries the commit of the cut (`harness:release-cut`), by which the walk of a tag finds
-    the preview it is the cut of. Where the code host publishes
-    (the worker's `Workflow`), pressing it is the publishing as far as the issue goes: a workflow that fails
-    there is a new issue's release. One armed again after it published is never cut again: said once, `hand`.
+    the preview it is the cut of. One armed again after it published is never cut again: said once, `hand`.
+  - **Where a workflow cuts** (the worker's `Workflow`), pressing it publishes nothing yet. The job says the
+    press on the issue before it presses (`HarnessTexts.ReleaseDispatched`; `harness:release-dispatched`
+    with the commit, the version asked of the workflow and the release the product stood at), so a job that
+    dies between the two never presses twice, and the issue stays In-Progress: its branch is cut, so the
+    building of a later version goes on, and a release that waits for it to publish still waits. It publishes
+    when the code host shows the version: the release tagged as the version asked for, among the releases
+    the pass already reads; for a preview the workflow numbers, the first release of the product since the
+    press whose tag holds the commit pressed at, asked of the code host once for each such release. Then the
+    release job takes the issue again, whatever holds it, and says it published as above — once, under the
+    issue's lock, whichever machine finds it. Until then no job takes it (`release #N (title) waits for
+    {workflow} to bring its version out`). When no version is out `PublishMinutes` after the press (the
+    Release worker's; an hour with none), the issue says so once, naming the workflow
+    (`HarnessTexts.ReleaseOverdue`), and takes `hand`; a press the code host refuses is said at once
+    (`ReleaseNotPressed`) and held the same way. A version that comes out later still publishes, and that
+    `hand` goes; `hand` taken off with no version out presses the workflow again, its wait counted anew.
   - **The stamp** (`ShipJob`). While `Board:ReleaseLabel` is set a milestone is a plan as well as a stamp,
     and the walk of a tag writes over none that is open. A story the commits of the range only name is
     stamped when it has landed (closed, or in `Stages.Landed`), is this product's or no product's, and wears
@@ -1118,7 +1132,8 @@ the files it leaves.
     that milestone, by its number and whatever its title, which stays open until the issue closes: what says
     the tag was walked is the walk's word on the issue (`HarnessTexts.ReleaseStamped`,
     `harness:release-stamped`), said once. Any other cut — the day's, a preview's — stamps the milestone
-    titled as its tag, closed once walked; a published preview whose cut the tag holds is told the walk and
+    titled as its tag, closed once walked; a preview whose cut the tag holds — the commit it published at, or
+    pressed its workflow at — is told the walk and
     the tag (`HarnessTexts.ReleasePreviewStamped`, `harness:release-tag`), and waits for the stories that wear
     that milestone.
   - **What a blocker holds**, while `Board:ReleaseLabel` is set. A blocker linked to an epic (a parent, a

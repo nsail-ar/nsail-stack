@@ -29,6 +29,7 @@ sealed class Fixture
     readonly Dictionary<string, string> _releaseHolds = [];
     readonly Dictionary<int, int> _above = [];
     readonly HashSet<int> _publishedReleases = [];
+    readonly Dictionary<int, ReleaseDispatch> _dispatched = [];
     readonly List<Repositories.Release> _published = [];
     readonly List<Milestone> _milestones = [];
     readonly HashSet<int> _stamped = [];
@@ -174,6 +175,14 @@ sealed class Fixture
         return this;
     }
 
+    // A release issue that pressed its workflow this long ago and has not published; `said`: that nothing
+    // came of it; `tag`: the release the code host shows for it.
+    public Fixture Pressed(int release, TimeSpan ago, bool said = false, string? tag = null)
+    {
+        _dispatched[release] = new ReleaseDispatch(new string('a', 40), null, null, _now - ago, said, tag);
+        return this;
+    }
+
     // A release issue whose cut said it published.
     public Fixture ReleasePublished(int release)
     {
@@ -224,6 +233,7 @@ sealed class Fixture
             ReleaseHolds = _releaseHolds,
             Above = _above,
             PublishedReleases = _publishedReleases,
+            Dispatched = _dispatched,
             StampedReleases = _stamped,
             StampedTags = _stampedTags,
             WornAbove = _wornAbove,

@@ -36,6 +36,9 @@ public sealed record BoardSnapshot(
     // The release issues that published and stand open where stories are walked (SnapshotReader.ReadPublished).
     public IReadOnlySet<int> PublishedReleases { get; init; } = new HashSet<int>();
 
+    // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched).
+    public IReadOnlyDictionary<int, ReleaseDispatch> Dispatched { get; init; } = new Dictionary<int, ReleaseDispatch>();
+
     // The published release issues the walk of their tag has stamped (SnapshotReader.ReadStamped).
     public IReadOnlySet<int> StampedReleases { get; init; } = new HashSet<int>();
 

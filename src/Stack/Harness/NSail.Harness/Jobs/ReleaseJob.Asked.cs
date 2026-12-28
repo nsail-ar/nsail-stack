@@ -39,9 +39,10 @@ public sealed partial class ReleaseJob
     async Task<JobOutcome?> ReadAsked(string p, string dir, int n, CancellationToken ct)
     {
         if (await ReleaseBrief.Read(ctx, n, ct) is not { } brief || brief.Product.ToLowerInvariant() != p) return new JobOutcome($"#{n} is no open release of {p}", Idle: true);
-        if (!ReleaseIssues.Armed(brief.Issue)) return new JobOutcome($"release #{n} is no longer armed", Idle: true);
         var login = await Repo.Login(ct);
         var comments = await ctx.Board.Comments(n, ct);
+        if (ReleaseDispatch.Last(comments, ctx.Markers, login) is { } pressed && await Awaited(brief, pressed, dir, ct) is { } awaited) return awaited;
+        if (!ReleaseIssues.Armed(brief.Issue)) return new JobOutcome($"release #{n} is no longer armed", Idle: true);
         if (comments.Any(c => ctx.Markers.Says(c, Markers.ReleasePublished, login)))
         {
             // Its cut said it published and the move that follows did not land.
@@ -100,6 +101,77 @@ public sealed partial class ReleaseJob
             return null;
         }
         return null;
+    }
+
+    // The workflow this issue pressed and has not published from. Once the code host shows the version,
+    // the issue publishes, whatever holds it since, and the `hand` it took for that press goes. Until then
+    // it waits; past the worker's PublishMinutes it says once that nothing came out and takes `hand`.
+    // Null: that was said and a person took `hand` off — it is cut again.
+    async Task<JobOutcome?> Awaited(ReleaseBrief brief, ReleaseDispatch pressed, string dir, CancellationToken ct)
+    {
+        var n = brief.Issue.Number;
+        var short8 = pressed.Sha[..Math.Min(8, pressed.Sha.Length)];
+        if (await Out(brief, pressed, dir, ct) is { } tag)
+        {
+            _asked = brief;
+            _before = pressed.Before;
+            await Published(tag, pressed.Sha, dir, ct);
+            if (pressed.Said) await ctx.Board.RemoveLabel(n, Labels.Hand);
+            return new JobOutcome($"release #{n} published: {Item.Workflow}, pressed at {short8}, brought {tag} out");
+        }
+        if (!ReleaseIssues.Armed(brief.Issue)) return new JobOutcome($"release #{n} is no longer armed", Idle: true);
+        if (pressed.Said) return null;
+        var wait = ctx.StepOf(Item).Worker.PublishWait;
+        var age = DateTimeOffset.UtcNow - pressed.At;
+        if (age < wait)
+        {
+            return new JobOutcome($"release #{n} waits for {Item.Workflow}, pressed at {short8} {age.TotalMinutes:0} min ago, to bring its version out", Idle: true);
+        }
+        // The label first: the word with no `hand` beside it would read as lifted.
+        await ctx.Board.AddLabels(n, Labels.Hand);
+        var said = HarnessTexts.Fill(ctx.Texts.ReleaseOverdue, ("workflow", Item.Workflow), ("sha", short8), ("version", VersionSaid(brief)), ("minutes", $"{wait.TotalMinutes:0}"));
+        await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseOverdue(pressed.Sha)}");
+        return new JobOutcome($"release #{n}: {Item.Workflow}, pressed at {short8}, brought no version out in {wait.TotalMinutes:0} min — a hand's", Failed: true);
+    }
+
+    // The release the press came out as, once the code host shows it (ReleaseDispatch.Candidates).
+    async Task<string?> Out(ReleaseBrief brief, ReleaseDispatch pressed, string dir, CancellationToken ct)
+    {
+        foreach (var tag in pressed.Candidates(brief.Prefix, await Repo.Releases(ct)))
+        {
+            if (pressed.Version is not null || await Holds(dir, tag, pressed.Sha)) return tag;
+        }
+        return null;
+    }
+
+    // The workflow is pressed for the cut. A release issue says so first — the press is its own, at this
+    // commit — and stays In-Progress until the code host shows the version (Awaited): the word before the
+    // press, so a job that dies between them never presses twice. A press the code host refuses is said at
+    // once, as one that brought nothing out.
+    async Task Press(string sha, CancellationToken ct)
+    {
+        if (_asked is not { } release)
+        {
+            await Repo.Dispatch(Item.Workflow!, Inputs(sha), ct);
+            return;
+        }
+        var n = release.Issue.Number;
+        var short8 = sha[..Math.Min(8, sha.Length)];
+        var said = HarnessTexts.Fill(ctx.Texts.ReleaseDispatched, ("workflow", Item.Workflow), ("sha", short8), ("version", VersionSaid(release)));
+        await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseDispatched(sha, release.Version ?? _under, _before)}");
+        try
+        {
+            await Repo.Dispatch(Item.Workflow!, Inputs(sha), ct);
+        }
+        catch (ProviderException e)
+        {
+            await ctx.Board.AddLabels(n, Labels.Hand);
+            var refused = HarnessTexts.Fill(ctx.Texts.ReleaseNotPressed, ("workflow", Item.Workflow), ("sha", short8), ("error", e.Message));
+            await ctx.Board.Comment(n, $"{refused} {ctx.Texts.Signature}\n{Markers.ReleaseOverdue(sha)}");
+            throw;
+        }
+        // The product was cut: the day's cut of this round finds its mark.
+        _cut = true;
     }
 
     // The release this red is of and the hold a person keeps on it: its red is mended, and nothing is cut.
@@ -325,11 +397,11 @@ public sealed partial class ReleaseJob
         return new JobOutcome($"nothing new for {p} since {last} — release #{n} closed with nothing published");
     }
 
-    // The release's cut published (`tag`), or its workflow pressed (`workflow`): the issue says what was
-    // cut and what it carries, and waits open where stories are walked — the keeper that closes an epic
+    // The release's cut published (`tag`), from this machine or by the workflow it pressed: the issue says
+    // what was cut and what it carries, and waits open where stories are walked — the keeper that closes an epic
     // closes it once its version is walked. What took its milestone since and is not in the cut leaves it
     // only then: a published version stands said on its issue whatever the board refuses afterwards.
-    async Task Published(string? tag, string? workflow, string sha, string dir, CancellationToken ct)
+    async Task Published(string tag, string sha, string dir, CancellationToken ct)
     {
         if (_asked is not { } release) return;
         // The product was cut: the day's cut of this round finds its mark.
@@ -338,9 +410,7 @@ public sealed partial class ReleaseJob
         IReadOnlyList<int> carried = _before is { } last ? [.. (await ReleaseBrief.Named(dir, last, sha, ctx.Names.Key, [], ct)).Where(s => s != n)] : [];
         var short8 = sha[..Math.Min(8, sha.Length)];
         var block = ("carried", (object?)(carried.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseCarried, ("stories", ReleaseBrief.Refs(carried.Take(ReleaseBrief.Most))), ("more", More(carried.Count)))));
-        var said = workflow is null
-            ? HarnessTexts.Fill(ctx.Texts.ReleasePublished, ("tag", tag), ("sha", short8), block)
-            : HarnessTexts.Fill(ctx.Texts.ReleaseDispatched, ("workflow", workflow), ("sha", short8), ("version", VersionSaid(release)), block);
+        var said = HarnessTexts.Fill(ctx.Texts.ReleasePublished, ("tag", tag), ("sha", short8), block);
         await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}\n{Markers.ReleaseCut(sha)}");
         await Shelve(n, true, ct);
         // A preview's stories are the ones its cut carries: with none, and nothing hung from it, nothing is walked.
