@@ -136,6 +136,21 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         Walks.AddOrUpdate(tag, 1, (_, tries) => tries + 1);
     }
 
+    // Per release to walk, the older ones of its product given up: nothing reads under a shipped release, so the
+    // walk that goes past them closes their versions with its own (ShipJob), and none is left open unseen.
+    static readonly ConcurrentDictionary<string, IReadOnlyList<string>> Overtaken = new();
+
+    internal static void Overtakes(string tag, IReadOnlyList<string> older)
+    {
+        Overtaken[tag] = older;
+    }
+
+    // The releases given up that this one's walk went past, handed over once.
+    public static IReadOnlyList<string> OvertakenBy(string tag)
+    {
+        return Overtaken.TryRemove(tag, out var older) ? older : [];
+    }
+
     // Whether a release of the product published after the merge shipped it. A fix of a line (third number above
     // 0) is cut from its line's branch and ships only what its tag holds: one published since says nothing of a
     // merge it does not hold, and the releases before it are asked. Tags are asked only where the repository has
@@ -190,6 +205,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var next = unshipped.FindIndex(tag => walking?.Contains(tag) == true || Walks.GetValueOrDefault(tag) < WalksMost);
             givenUp?.AddRange(next < 0 ? unshipped : unshipped.Take(next));
             if (next >= 0) result[product] = unshipped[next];
+            if (next > 0) Overtakes(unshipped[next], [.. unshipped.Take(next)]);
         }
         return result;
     }

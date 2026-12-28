@@ -200,6 +200,7 @@ public class ReleasePlannerTests
         Assert.Equal("depot/v5.1.0", underWay);
         Assert.Equal("depot/v5.2.0", after);
         Assert.Equal(["depot/v5.1.0"], givenUp);
+        Assert.Equal(["depot/v5.1.0"], SnapshotReader.OvertakenBy("depot/v5.2.0"));
     }
 
     [Fact]
@@ -207,7 +208,7 @@ public class ReleasePlannerTests
     {
         var plan = SampleWorkers.Plan(new Fixture().WalkGivenUp("shop/v1.3.1").Build(), new PlannerOptions(Gate: true));
 
-        Assert.Contains("shop/v1.3.1's walk was started 3 times here and none finished: it is not walked again until the harness restarts, its version stays open, and the releases after it are walked", plan.Notes);
+        Assert.Contains("shop/v1.3.1's walk was started 3 times here and none finished: it is not walked again until the harness restarts, and the walk of the release after it closes its version", plan.Notes);
     }
 
     // Story 1 merged into a line with no carry since; 2 the same and wears `no-carry`; 3 merged onto main only; 4 already landed.

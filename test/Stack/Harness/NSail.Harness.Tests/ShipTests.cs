@@ -236,6 +236,18 @@ public sealed class ShipTests : IDisposable
         Assert.Equal((7, "shop/v1.3.1"), board.Stamps[^1]);
     }
 
+    // Nothing reads under a walked release: one whose own walk was given up is closed by the walk that goes past it.
+    [Fact]
+    public async Task AWalkThatGoesPastAReleaseGivenUpClosesItsVersionToo()
+    {
+        SnapshotReader.Overtakes("shop/v1.4.0", ["shop/v1.3.1"]);
+
+        var (board, log) = await WalkALine("shop/v1.4.0", "shop/v1.4.0");
+
+        Assert.Equal(["shop/v1.3.1", "shop/v1.4.0"], board.ClosedVersions.Order());
+        Assert.Single(log.Split('\n'), l => l.StartsWith("shop/v1.3.1: its own walk never finished here", StringComparison.Ordinal));
+    }
+
     // The later version's commits name the story by its carry: its range is main's since the line left it.
     [Fact]
     public async Task ALaterVersionThatNamesTheCarryLeavesTheStoryInItsPatchsVersion()

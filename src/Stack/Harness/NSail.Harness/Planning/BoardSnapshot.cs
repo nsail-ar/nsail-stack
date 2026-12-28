@@ -92,7 +92,7 @@ public sealed record BoardSnapshot(
     public IReadOnlyDictionary<string, string> Unshipped { get; init; } = new Dictionary<string, string>();
 
     // The published releases whose walk this harness started SnapshotReader.WalksMost times with none finished: it
-    // goes on to the ones after them, and each stays unshipped, its version open.
+    // goes on to the ones after them, whose walk closes their versions too.
     public IReadOnlyList<string> WalksGivenUp { get; init; } = [];
 
     // The stories not yet landed whose fix merged into a line's branch and is still owed to the default one, each

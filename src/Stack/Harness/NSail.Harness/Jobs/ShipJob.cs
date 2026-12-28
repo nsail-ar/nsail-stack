@@ -94,9 +94,17 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
             moved.Add(story.Number);
         }
 
+        var overtaken = SnapshotReader.OvertakenBy(tag);
+        foreach (var older in overtaken)
+        {
+            await ctx.Board.CloseVersion(older, ct);
+            SnapshotReader.MarkShipped(older);
+            await w.WriteLineAsync($"{older}: its own walk never finished here, its version is closed with {tag}'s");
+        }
         await ctx.Board.CloseVersion(tag, ct);
         SnapshotReader.MarkShipped(tag);
-        return new JobOutcome(moved.Count == 0 ? $"{tag} walked: no Merged story it holds" : $"{tag} walked: {string.Join(", ", moved.Select(n => $"#{n}"))} Released");
+        var past = overtaken.Count == 0 ? "" : $"; {string.Join(", ", overtaken)} closed with it, its own walk never finished here";
+        return new JobOutcome((moved.Count == 0 ? $"{tag} walked: no Merged story it holds" : $"{tag} walked: {string.Join(", ", moved.Select(n => $"#{n}"))} Released") + past);
     }
 
     async Task<bool> Holds(PrRef pr, string tag, string log, string dir, CancellationToken ct)
