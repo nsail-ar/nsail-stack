@@ -109,17 +109,24 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         var overtaken = SnapshotReader.OvertakenBy(tag);
         foreach (var older in overtaken)
         {
-            await ctx.Board.CloseVersion(older, ct);
-            SnapshotReader.MarkShipped(older);
-            await w.WriteLineAsync($"{older}: its own walk never finished here, its version is closed with {tag}'s");
+            await Walked(older, await Asked(older, p, open, ct), [], p, open, dir, ct);
+            await w.WriteLineAsync($"{older}: its own walk never finished here, and ends with {tag}'s");
         }
+        await Walked(tag, release, kept, p, open, dir, ct);
+        var keeps = kept.Count == 0 ? "" : $"; {ReleaseBrief.Refs(kept.Order())} shipped in it and keep{(kept.Count == 1 ? "s" : "")} another open milestone";
+        var past = overtaken.Count == 0 ? "" : $"; {string.Join(", ", overtaken)} ended with it, its own walk never finished here";
+        return new JobOutcome((moved.Count == 0 ? $"{tag} walked: no Merged story it holds" : $"{tag} walked: {string.Join(", ", moved.Select(n => $"#{n}"))} Released") + keeps + past);
+    }
+
+    // The end of a tag's walk, which is what says it was walked: the word on the release issue it is of (Stamped),
+    // else its version closed; and the previews it is the cut of are told. A release given up, whose walk another
+    // goes past, ends here too.
+    async Task Walked(string tag, (Issue Issue, int Milestone)? release, List<int> kept, string p, IReadOnlyList<Issue> open, string dir, CancellationToken ct)
+    {
         if (release is null) await ctx.Board.CloseVersion(tag, ct);
         else await Stamped(release.Value.Issue.Number, tag, kept, release.Value.Milestone, ct);
         foreach (var preview in await Previews(tag, p, open, dir, ct)) await Stamped(preview, tag, [], null, ct);
         SnapshotReader.MarkShipped(tag);
-        var keeps = kept.Count == 0 ? "" : $"; {ReleaseBrief.Refs(kept.Order())} shipped in it and keep{(kept.Count == 1 ? "s" : "")} another open milestone";
-        var past = overtaken.Count == 0 ? "" : $"; {string.Join(", ", overtaken)} closed with it, its own walk never finished here";
-        return new JobOutcome((moved.Count == 0 ? $"{tag} walked: no Merged story it holds" : $"{tag} walked: {string.Join(", ", moved.Select(n => $"#{n}"))} Released") + keeps + past);
     }
 
     // The open release issue the walk is of, with the milestone that stamps what shipped: the issue whose

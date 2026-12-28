@@ -132,14 +132,41 @@ public class ReleasePlannerTests
         return NextToShip(board, null, null, newestFirst);
     }
 
-    static async Task<string?> NextToShip(MemoryBoard board, IReadOnlySet<string>? walking, List<string>? givenUp, params string[] newestFirst)
+    static Task<string?> NextToShip(MemoryBoard board, IReadOnlySet<string>? walking, List<string>? givenUp, params string[] newestFirst)
+    {
+        return NextWalk(board, walking, givenUp, [], new HashSet<int>(), newestFirst);
+    }
+
+    // `issues` and `stamped`: the open issues, where one may be a release, and the release issues a walk stamped.
+    static async Task<string?> NextWalk(MemoryBoard board, IReadOnlySet<string>? walking, List<string>? givenUp, IReadOnlyList<Issue> issues, IReadOnlySet<int> stamped, params string[] newestFirst)
     {
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
         options.Workers["release-depot"] = new WorkerOptions { Type = "Release", Enabled = true, Product = "Depot", Workflow = "release-depot.yml" };
+        if (issues.Count > 0)
+        {
+            options.Board.ReleaseLabel = "release";
+            options.Products["depot"] = new ProductOptions { Name = "Depot", Labels = ["area:depot"] };
+        }
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>> { ["LatestRelease"] = _ => Task.FromResult<Release?>(null) });
         var reader = new SnapshotReader(board, new RepositorySet([(repo, options.Repositories[0])]), null!, options);
         var releases = newestFirst.Select((tag, i) => new Release(tag, DateTimeOffset.UtcNow.AddHours(-i))).ToList();
-        return (await reader.ReadUnshipped(releases, CancellationToken.None, walking, givenUp)).GetValueOrDefault("depot");
+        return (await reader.ReadUnshipped(releases, CancellationToken.None, walking, givenUp, issues, stamped)).GetValueOrDefault("depot");
+    }
+
+    // A release an issue published is walked once the walk says so on the issue: its milestone stays open until
+    // the issue closes, and the walks stop there all the same.
+    [Theory]
+    [InlineData(true, 6, "depot/v6.3.2")]
+    [InlineData(false, 7, "depot/v7.3.1")]
+    public async Task AReleaseWhoseIssueTheWalkStampedIsWalkedThoughItsMilestoneIsOpen(bool stamped, int major, string next)
+    {
+        var board = new MemoryBoard();
+        await board.CloseVersion($"depot/v{major}.3.0");
+        var release = new Issue(9, "Release of a fix", new HashSet<string> { "release", "area:depot" }, Stages.Qa, 0, [], -1, false, 0, 0, 0) { Milestone = new Milestone(7, $"depot/v{major}.3.1") };
+
+        var first = await NextWalk(board, null, null, [release], stamped ? new HashSet<int> { 9 } : [], $"depot/v{major}.4.0", $"depot/v{major}.3.2", $"depot/v{major}.3.1", $"depot/v{major}.3.0");
+
+        Assert.Equal(next, first);
     }
 
     // A line's patch published before a later version, both before the walk: neither is skipped. The one left unwalked
@@ -208,7 +235,7 @@ public class ReleasePlannerTests
     {
         var plan = SampleWorkers.Plan(new Fixture().WalkGivenUp("shop/v1.3.1").Build(), new PlannerOptions(Gate: true));
 
-        Assert.Contains("shop/v1.3.1's walk was started 3 times here and none finished: it is not walked again until the harness restarts, and the walk of the release after it closes its version", plan.Notes);
+        Assert.Contains("shop/v1.3.1's walk was started 3 times here and none finished: it is not walked again until the harness restarts, and the walk of the release after it ends it", plan.Notes);
     }
 
     // Story 1 merged into a line with no carry since; 2 the same and wears `no-carry`; 3 merged onto main only; 4 already landed.

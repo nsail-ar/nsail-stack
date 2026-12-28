@@ -54,7 +54,7 @@ public static class WorkerPlanner
         }
         foreach (var tag in board.WalksGivenUp)
         {
-            notes.Add($"{tag}'s walk was started {SnapshotReader.WalksMost} times here and none finished: it is not walked again until the harness restarts, and the walk of the release after it closes its version");
+            notes.Add($"{tag}'s walk was started {SnapshotReader.WalksMost} times here and none finished: it is not walked again until the harness restarts, and the walk of the release after it ends it");
         }
         var lookup = new StoryLookup(issues, board.Prs, board.MergedStories, board.AwaitingRelease);
         var flight = board.Flight;

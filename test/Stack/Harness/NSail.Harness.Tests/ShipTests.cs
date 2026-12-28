@@ -425,7 +425,13 @@ public sealed class ShipTests : IDisposable
 
     // main: `first` (shop/v1.3.0), then story 7's carry (#15), cut as shop/v1.4.0. The line 1.3, off
     // shop/v1.3.0, holds story 7's own merge (#14), cut as shop/v1.3.1. The releases are walked in the order given.
-    async Task<(MemoryBoard Board, string Log)> WalkALine(params string[] tags)
+    Task<(MemoryBoard Board, string Log)> WalkALine(params string[] tags)
+    {
+        return WalkALine(null, tags);
+    }
+
+    // `arrange`: an issue may be a release, and this lays the board before the walks.
+    async Task<(MemoryBoard Board, string Log)> WalkALine(Action<MemoryBoard>? arrange, params string[] tags)
     {
         Directory.CreateDirectory(_root);
         var remote = Path.Combine(_root, "remote.git");
@@ -450,12 +456,18 @@ public sealed class ShipTests : IDisposable
             Repositories = [new RepositoryOptions { Name = "acme/app" }],
             Workers = { ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml" } },
         };
+        if (arrange is not null)
+        {
+            options.Board.ReleaseLabel = "release";
+            options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+        }
         var at = DateTimeOffset.UtcNow.AddHours(-3);
         var repo = new DevJobRunTests.FileRepository(remote) { Landed = new Merge(carry, at.AddHours(1)) };
         repo.Merged.Add(new PrRef(14, "app#7: fix: the price", "story/app-7", at, "acme/app", onLine, "release/shop/1.3"));
         repo.Merged.Add(new PrRef(15, "app#7: fix: the price", "story/app-7-carry", at.AddHours(1), "acme/app", carry));
         var board = new MemoryBoard();
         board.Add(7, "a story", stage: "Merged");
+        arrange?.Invoke(board);
         var workspace = new Workspace(Path.Combine(_root, "ws"), remote, null, 1, "Gru", "gru@example.com");
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
             new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
@@ -500,6 +512,22 @@ public sealed class ShipTests : IDisposable
 
         Assert.Equal(["shop/v1.3.1", "shop/v1.4.0"], board.ClosedVersions.Order());
         Assert.Single(log.Split('\n'), l => l.StartsWith("shop/v1.3.1: its own walk never finished here", StringComparison.Ordinal));
+    }
+
+    // The walk that goes past a release an issue published says that release's walk on its issue, as its own walk
+    // would have: the issue is not left waiting for a walk that never comes.
+    [Fact]
+    public async Task AWalkThatGoesPastAnIssuesReleaseGivenUpSaysItsWalkOnThatIssue()
+    {
+        SnapshotReader.Overtakes("shop/v1.4.0", ["shop/v1.3.1"]);
+
+        var (board, _) = await WalkALine(b => b.Add(9, "Release shop/v1.3.1", stage: Stages.Qa, labels: ["release", "area:shop"]).Milestone = b.Titled("shop/v1.3.1").Number, "shop/v1.4.0");
+
+        var said = Assert.Single(board.Cards[9].Comments).Body;
+        Assert.Contains(Markers.ReleaseStamped, said);
+        Assert.Contains(Markers.ReleaseTag("shop/v1.3.1"), said);
+        Assert.True(board.Plans.Values.Single(m => m.Title == "shop/v1.3.1").Open);
+        Assert.Contains("shop/v1.4.0", board.ClosedVersions);
     }
 
     // The later version's commits name the story by its carry: its range is main's since the line left it.

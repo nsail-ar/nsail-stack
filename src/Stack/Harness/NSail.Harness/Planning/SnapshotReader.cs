@@ -61,7 +61,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Milestones = milestones,
             NewestVersions = await ReadNewest(releases, milestones, ct),
             HandHeld = await ReadHandHeld(issues, ct),
-            Unshipped = await Unstamped(await ReadUnshipped(releases, ct, flight.ShipTags, givenUp), issues, stamped, ct),
+            Unshipped = await ReadUnshipped(releases, ct, flight.ShipTags, givenUp, issues, stamped),
             WalksGivenUp = givenUp,
             OwesMain = owes,
             Waived = await ReadWaived(issues, ct),
@@ -331,26 +331,17 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // A tag is walked, too, once its release issue says the walk stamped it — the one whose walk named the
     // tag, whatever it wears since — and an open one of its version answers by that word alone. With none open, the milestone of its version closed under its short
     // title (`X.Y` for `X.Y.0`) is asked for, once a tag: a pair closed after its walk reads so.
-    async Task<Dictionary<string, string>> Unstamped(Dictionary<string, string> unshipped, IReadOnlyList<Issue> issues, IReadOnlySet<int> stamped, CancellationToken ct)
+    async Task<bool> Stamped(string product, string tag, IReadOnlyList<Issue> issues, IReadOnlySet<int> stamped, CancellationToken ct)
     {
-        if (unshipped.Count == 0 || options.Board.ReleaseLabel is not { Length: > 0 } label) return unshipped;
-        var prefixes = Prefixes();
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return false;
+        if (Prefixes().FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)) is not { Key: { } name, Value: { } prefix }) return false;
+        if (Jobs.ReleaseVersion.Titled(prefix, tag) is not { } version) return false;
         var products = ReleaseIssues.Products(options);
-        foreach (var (product, tag) in unshipped.ToList())
-        {
-            if (prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)) is not { Key: { } name, Value: { } prefix }) continue;
-            if (Jobs.ReleaseVersion.Titled(prefix, tag) is not { } version) continue;
-            var asking = issues.Where(i => i.Has(label) && string.Equals(ReleaseIssues.ProductOf(i.Labels, products), name, StringComparison.OrdinalIgnoreCase)
-                && Jobs.ReleaseVersion.Titled(prefix, i.Milestone?.Title) == version).ToList();
-            if (!stamped.Any(n => _stamped.GetValueOrDefault(n).Tag == tag) && !asking.Any(i => stamped.Contains(i.Number)))
-            {
-                if (asking.Count > 0) continue;
-                if (Jobs.ReleaseVersion.ShortTitle(prefix, version) is not { } title || !_shortAsked.Add(tag) || !await Walked(title, ct)) continue;
-            }
-            Shipped[tag] = true;
-            unshipped.Remove(product);
-        }
-        return unshipped;
+        var asking = issues.Where(i => i.Has(label) && string.Equals(ReleaseIssues.ProductOf(i.Labels, products), name, StringComparison.OrdinalIgnoreCase)
+            && Jobs.ReleaseVersion.Titled(prefix, i.Milestone?.Title) == version).ToList();
+        if (stamped.Any(n => _stamped.GetValueOrDefault(n).Tag == tag) || asking.Any(i => stamped.Contains(i.Number))) return true;
+        if (asking.Count > 0) return false;
+        return Jobs.ReleaseVersion.ShortTitle(prefix, version) is { } title && _shortAsked.Add(tag) && await Walked(title, ct);
     }
 
     // A closed milestone says its version was walked where the walk's own word does, on a release issue
@@ -392,7 +383,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     }
 
     // Per release to walk, the older ones of its product given up: nothing reads under a shipped release, so the
-    // walk that goes past them closes their versions with its own (ShipJob), and none is left open unseen.
+    // walk that goes past them ends theirs with its own (ShipJob), and none is left unwalked unseen.
     static readonly ConcurrentDictionary<string, IReadOnlyList<string>> Overtaken = new();
 
     internal static void Overtakes(string tag, IReadOnlyList<string> older)
@@ -429,7 +420,10 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     }
 
     // `walking`: the tags whose walk is under way, never given up meanwhile. `givenUp` takes each one that is.
-    internal async Task<Dictionary<string, string>> ReadUnshipped(IReadOnlyList<Release> releases, CancellationToken ct, IReadOnlySet<string>? walking = null, List<string>? givenUp = null)
+    // `issues` and `stamped`: the open issues and the release issues a walk stamped, by which a tag reads as walked
+    // where a release issue published it (Stamped).
+    internal async Task<Dictionary<string, string>> ReadUnshipped(IReadOnlyList<Release> releases, CancellationToken ct, IReadOnlySet<string>? walking = null, List<string>? givenUp = null,
+        IReadOnlyList<Issue>? issues = null, IReadOnlySet<int>? stamped = null)
     {
         var result = new Dictionary<string, string>();
         // A check ships nothing and a release of another repository publishes there: neither has a tag here to ask for.
@@ -443,7 +437,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var floor = false;
             foreach (var release in own)
             {
-                if (Shipped.ContainsKey(release.Tag) || await Walked(release.Tag, ct))
+                if (Shipped.ContainsKey(release.Tag) || await Walked(release.Tag, ct) || await Stamped(product, release.Tag, issues ?? [], stamped ?? new HashSet<int>(), ct))
                 {
                     Shipped[release.Tag] = true;
                     floor = true;
