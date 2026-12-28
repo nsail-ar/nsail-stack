@@ -135,23 +135,29 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         }
     }
 
-    // The story's family as the seat reads it (`family.md`): the story it hangs under and those that hang
-    // under it, each with the stage it stands in; null with neither.
+    // The story's family as the seat reads it (`family.md`): the story it hangs under, those that hang under
+    // the same one and those that hang under it, each with the stage it stands in; null with no parent and no
+    // sub-issue. A title is the board's text, whoever wrote it: laid fenced, a line each under its reference.
     internal static async Task<string?> Family(IBoard board, StoryNames names, int n, CancellationToken ct)
     {
         var parent = await board.Parent(n, ct);
         var subs = await board.SubIssues(n, ct);
         if (parent is null && subs.Count == 0) return null;
+        IReadOnlyList<FamilyStory> beside = parent is null ? [] : [.. (await board.SubIssues(parent.Number, ct)).Where(s => s.Number != n)];
+        var titles = new List<string>();
         async Task<string> Line(FamilyStory story, string state)
         {
             var stage = await board.StageOf(story.Number, ct);
-            return $"{names.Ref(story.Number)} — {story.Title} ({(stage.Length > 0 ? stage : "no stage")}{state})";
+            titles.Add($"{names.Ref(story.Number)} — {story.Title.ReplaceLineEndings(" ")}");
+            return $"{names.Ref(story.Number)} ({(stage.Length > 0 ? stage : "no stage")}{state})";
         }
         var lines = new List<string>();
         if (parent is not null) lines.Add($"Parent: {await Line(parent, "")}");
+        if (beside.Count > 0) lines.Add("Under the same parent:");
+        foreach (var other in beside) lines.Add($"- {await Line(other, other.Open ? ", open" : ", closed")}");
         if (subs.Count > 0) lines.Add("Sub-issues:");
         foreach (var sub in subs) lines.Add($"- {await Line(sub, sub.Open ? ", open" : ", closed")}");
-        return string.Join('\n', lines) + "\n";
+        return $"{string.Join('\n', lines)}\n\nTitles:\n{Untrusted.Fence(string.Join('\n', titles))}\n";
     }
 
     // The read door's MCP server, as the seat's run names it.

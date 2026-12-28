@@ -224,9 +224,12 @@ the files it leaves.
     marker, written by the harness or one of the fleet, opens no second, and a `root/` with no title of one line or
     no body is ignored; the job's log says either.
   - An analysis lays `family.md` in the seat's out folder, beside `original.md` and `thread.md`, when the board hangs
-    the story under another or others under it: the parent with its stage, and each sub-issue with its stage and
-    whether it is open (`IBoard.Parent`, `IBoard.SubIssues`; on GitHub the issue's `parent`, a 404 meaning none, and
-    its `sub_issues`, one of another repository left out as no story of this board). A story with neither is laid none.
+    the story under another: the parent with its stage, then the other stories under the same parent, each with its
+    stage and whether it is open (a story with sub-issues of its own is an epic, which no analysis takes).
+    Their titles follow, a line each under its reference, fenced as untrusted text (`Untrusted.Fence`): a title is the
+    board's text, whoever wrote it, and none reads as an instruction to the seat or breaks its line. The board answers
+    both (`IBoard.Parent`, `IBoard.SubIssues`; on GitHub the issue's `parent`, a 404 meaning none, and its
+    `sub_issues`, one of another repository left out as no story of this board). A story with no parent is laid none.
   - An analyst ends a story whose work the default branch already holds with `VERDICT: done`. When no PR of
     the story did that work (another story's merge fixed it), its `fix.txt` names the commits that did, one sha
     per line: the harness checks the default branch holds each and writes them on the story, and from there they
