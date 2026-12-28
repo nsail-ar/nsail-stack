@@ -915,7 +915,7 @@ the files it leaves.
   Every step reads where the red stands off the board and the repository, so the next release job of the
   product takes the red of one that died from there (its `Why`: `the red #N goes on`), its lock lapsed or released.
   A red sorted with no culprit wears `halving` (the event `Halve`), and the job runs the failed tests on the
-  first-parent commits of the tree that went red — the release branch's past the last release when it holds
+  first-parent commits of the tree that went red — the release branch's past the last release (the newest that is no fix of a line the branch never held) when it holds
   the red's commit, else main's since the suite's last green — tip first, then halving, and the first red one is the
   culprit, reverted as a complex red's (`HalvedTo`); one that moves a pin goes back to the analysis, which
   files its fix there (`PinCulprit`). A tip green twice is a race: each failed test is

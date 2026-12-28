@@ -30,7 +30,7 @@ public sealed partial class ReleaseJob
         var held = await HoldingBranch(p, r, step, dir);
         var branch = held ?? Repo.DefaultBranch;
         var last = held is null ? StatusMark.Newest(await Repo.Statuses(ct: ct), Markers.SuiteContext(p), ok: true)?.Sha
-            : (await Repo.LatestRelease($"{step.Worker.TagPrefixOf(p)}v", ct))?.Tag;
+            : await LastRelease(p, step.Worker.TagPrefixOf(p), dir, $"origin/{held}", ct);
         var reader = new SnapshotReader(ctx.Board, ctx.Repos, ctx.Locks!, ctx.Options);
         (string? Culprit, bool Race, string? Why) halved;
         try
