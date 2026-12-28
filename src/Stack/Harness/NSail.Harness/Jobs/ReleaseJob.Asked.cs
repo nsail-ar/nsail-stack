@@ -55,6 +55,7 @@ public sealed partial class ReleaseJob
         }
         if (!ReleaseIssues.Armed(brief.Issue)) return new JobOutcome($"release #{n} is no longer armed", Idle: true);
         if (word is not null) return await Refused(brief, "it published already, and a release is cut once: what follows it is a new issue's", comments, login);
+        if (await Unsaid(brief, comments, login, dir, ct) is { } finished) return finished;
         if (await Unfit(brief, dir, ct) is { } why) return await Refused(brief, why, comments, login);
         if (brief.Tree.Waits(brief.Issue) is { Count: > 0 } waits)
         {
@@ -93,6 +94,7 @@ public sealed partial class ReleaseJob
                 }
                 return null;
             }
+            if (await Unsaid(brief, comments, login, dir, ct) is { } finished) return finished;
             if (await Unfit(brief, dir, ct) is { } why)
             {
                 await Refused(brief, why, comments, login);
@@ -108,7 +110,9 @@ public sealed partial class ReleaseJob
     // The workflow this issue pressed and has not published from. Once the code host shows the version,
     // the issue publishes, whatever holds it since, and the `hand` it took for that press goes. Until then
     // it waits; past the worker's PublishMinutes it says once that nothing came out and takes `hand`.
-    // Null: that was said and a person took `hand` off — it is cut again.
+    // Null: that was said and a person took `hand` off — it is cut again; but where the product's tag
+    // stands on the commit pressed at with no release, that run stopped halfway, and the workflow is
+    // pressed again at that commit to finish it.
     async Task<JobOutcome?> Awaited(ReleaseBrief brief, ReleaseDispatch pressed, string dir, CancellationToken ct)
     {
         var n = brief.Issue.Number;
@@ -121,7 +125,15 @@ public sealed partial class ReleaseJob
             return new JobOutcome($"release #{n} published: {Item.Workflow}, pressed at {short8}, brought {tag} out");
         }
         if (!ReleaseIssues.Armed(brief.Issue)) return new JobOutcome($"release #{n} is no longer armed", Idle: true);
-        if (pressed.Said) return null;
+        if (pressed.Said)
+        {
+            if (await Standing(brief.Prefix, pressed.Version is null ? null : ReleaseVersion.TagOf(brief.Prefix, pressed.Version), pressed.Sha, dir, ct) is not { } halfway) return null;
+            _asked = brief;
+            _before = pressed.Before;
+            if (brief.Version is null) _under = pressed.Version;
+            await Press(pressed.Sha, ct);
+            return new JobOutcome($"release #{n}: {halfway} stands at {short8} with no release — {Item.Workflow} pressed again there");
+        }
         var wait = ctx.StepOf(Item).Worker.PublishWait;
         var age = DateTimeOffset.UtcNow - pressed.At;
         if (age < wait)
@@ -133,6 +145,54 @@ public sealed partial class ReleaseJob
         var said = HarnessTexts.Fill(ctx.Texts.ReleaseOverdue, ("workflow", Item.Workflow), ("sha", short8), ("version", VersionSaid(brief)), ("minutes", $"{wait.TotalMinutes:0}"));
         await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseOverdue(pressed.Sha)}");
         return new JobOutcome($"release #{n}: {Item.Workflow}, pressed at {short8}, brought no version out in {wait.TotalMinutes:0} min — a hand's", Failed: true);
+    }
+
+    // A cut this machine made for the issue and stopped before saying: its tag stands where the issue said
+    // the cut started (Markers.ReleaseStarted, since it last closed with nothing published) — the tag of
+    // its version, on that commit or on one grown from it, as a branch that carried a fix is; a preview's,
+    // the product's newest on that very commit. What is missing is done — the release's page, the word,
+    // the issue's move — and nothing is cut or numbered again. Null with no such tag, and where a workflow
+    // publishes.
+    async Task<JobOutcome?> Unsaid(ReleaseBrief brief, IReadOnlyList<StoryComment> comments, string login, string dir, CancellationToken ct)
+    {
+        if (ReleaseImages.Unpublished(ctx.StepOf(Item).Worker, ctx.Options.Registry) is not null) return null;
+        var started = new List<string>();
+        foreach (var c in comments.Where(c => ctx.Markers.Wrote(c, login)))
+        {
+            if (ctx.Markers.Says(c, Markers.ReleaseNothingNew, login)) started.Clear();
+            else if (Markers.ReleaseStartedOf(c.Body) is { } at) started.Add(at);
+        }
+        started.Reverse();
+        foreach (var sha in started)
+        {
+            if (await Standing(brief.Prefix, brief.Tag, sha, dir, ct) is { } tag) return await Finish(brief, tag, sha, dir, ct);
+        }
+        if (brief.Tag is not { } named) return null;
+        var tip = await Shell.Run("git", ["rev-parse", "--verify", "-q", $"{named}^{{commit}}"], dir, ct: ct, stdoutOnly: true);
+        if (tip.ExitCode != 0 || tip.Output.Trim() is not { Length: > 0 } stood) return null;
+        foreach (var sha in started)
+        {
+            if (await Holds(dir, stood, sha)) return await Finish(brief, named, stood, dir, ct);
+        }
+        return null;
+    }
+
+    // The product's tag that stands on the commit: the one named or, with none named, its newest there.
+    static async Task<string?> Standing(string prefix, string? named, string sha, string dir, CancellationToken ct)
+    {
+        var listed = await Shell.Run("git", ["tag", "--points-at", sha, "--list", $"{prefix}v*"], dir, ct: ct, stdoutOnly: true);
+        if (listed.ExitCode != 0) return null;
+        var tags = listed.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return named is null ? ReleaseVersion.Last(prefix, tags) : tags.FirstOrDefault(t => t == named);
+    }
+
+    async Task<JobOutcome> Finish(ReleaseBrief brief, string tag, string sha, string dir, CancellationToken ct)
+    {
+        _asked = brief;
+        _before = (await Repo.Releases(ct)).FirstOrDefault(r => r.Tag != tag && r.Tag.StartsWith($"{brief.Prefix}v", StringComparison.Ordinal))?.Tag;
+        await Repo.CreateRelease(tag, ct);
+        await Published(tag, sha, dir, ct);
+        return new JobOutcome($"release #{brief.Issue.Number} published: {tag} stood at {sha[..Math.Min(8, sha.Length)]} with nothing said — its page, its word and its move are done");
     }
 
     // The release the press came out as, once the code host shows it (ReleaseDispatch.Candidates).

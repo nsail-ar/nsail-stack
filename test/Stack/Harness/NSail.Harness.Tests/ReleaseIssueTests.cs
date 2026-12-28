@@ -636,12 +636,10 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
-    // Where this machine publishes (the worker's Packages) no workflow is pressed: the packages go to the
-    // feed, the commit is tagged with the issue's version, and the issue says so and waits to be walked.
-    [FactOn("linux")]
-    public async Task WhereThisMachinePublishesTheTagIsTheIssuesVersionAndTheIssueSaysIt()
+    // A rig whose release worker publishes from this machine: its packages go to a feed.
+    static async Task<RedRig> Publisher()
     {
-        using var rig = new RedRig();
+        var rig = new RedRig();
         rig.Options.Board.ReleaseLabel = "release";
         rig.Options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
         rig.Options.Repositories[0].Build = new BuildOptions { Solution = "Shop.sln" };
@@ -652,6 +650,94 @@ public partial class ReleaseIssueTests
         rig.Options.Workers["release"].Packages = new PackagesOptions { Pack = "Shop.sln", Feed = "https://feed.example/index.json" };
         Executable.Write(Path.Combine(rig.Root, "bin", "dotnet"), "#!/bin/sh\n[ \"$1\" = pack ] || exit 0\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --output ]; then out=$2; fi; shift; done\n: > \"$out/Shop.1.3.0.nupkg\"\n");
         await rig.Write("Shop.sln", "");
+        return rig;
+    }
+
+    static Task<JobOutcome> Publishes(RedRig rig, Feed feed)
+    {
+        return new ReleaseJob(Asked(), rig.Ctx, new JobHistory(Path.Combine(rig.Root, "history"))) { Feeds = new HttpClient(feed) }.Run(1, rig.Log, CancellationToken.None);
+    }
+
+    // The job stopped after it tagged the commit and before the issue said so: the next one, though main
+    // moved on, does what is missing — the page, the word, the move — and neither refuses a tag that is its
+    // own nor numbers the preview again.
+    [TheoryOn("linux")]
+    [InlineData(M13, "shop/v1.3.0")]
+    [InlineData(null, "shop/v1.0.1")]
+    public async Task ACutThisMachineTaggedAndDidNotSayIsFinishedByTheNextJob(string? milestone, string tag)
+    {
+        using var rig = await Publisher();
+        var head = await Lands(rig, 41);
+        var issue = milestone is null ? Issue(rig) : Issue(rig, milestone, scope: 41);
+        var feed = new Feed();
+        await Publishes(rig, feed);
+        issue.Comments.RemoveAll(c => c.Body.Contains(Markers.ReleasePublished, StringComparison.Ordinal));
+        issue.Stage = Stages.InProgress;
+        await Lands(rig, 42);
+
+        var outcome = await Publishes(rig, feed);
+
+        Assert.Equal($"release #7 published: {tag} stood at {head[..8]} with nothing said — its page, its word and its move are done", outcome.Summary);
+        Assert.Equal(1, feed.Pushed);
+        Assert.Equal([tag], rig.Repo.Pages);
+        Assert.Single(issue.Comments, c => c.Body.Contains($"Published `{tag}` at `{head[..8]}`.", StringComparison.Ordinal));
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+        Assert.Single((await Shell.GitOut(rig.Seed, "ls-remote", "--tags", rig.Remote)).Split('\n'), l => l.EndsWith("^{}", StringComparison.Ordinal) && !l.Contains("shop/v1.0.0", StringComparison.Ordinal));
+    }
+
+    // A cut that died left the product's tag on the commit a preview is cut at, with no release: the
+    // preview publishes as that tag, and no second number is taken for the same commit.
+    [FactOn("linux")]
+    public async Task APreviewCutAtACommitTheProductsTagAlreadyStandsOnPublishesAsThatTag()
+    {
+        using var rig = await Publisher();
+        var head = await Lands(rig, 41);
+        await Shell.Git(rig.Remote, "tag", "shop/v1.0.1", head);
+        var issue = Issue(rig);
+        var feed = new Feed();
+
+        var outcome = await Publishes(rig, feed);
+
+        Assert.Equal($"release #7 published: shop/v1.0.1 stood at {head[..8]} with nothing said — its page, its word and its move are done", outcome.Summary);
+        Assert.Equal(0, feed.Pushed);
+        Assert.Equal(["shop/v1.0.1"], rig.Repo.Pages);
+        Assert.DoesNotContain("shop/v1.0.2", await Shell.GitOut(rig.Seed, "ls-remote", "--tags", rig.Remote));
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // With `hand` off an overdue press, a tag the workflow left on the commit with no release is that run
+    // stopped halfway: the workflow is pressed again at that commit, wherever main stands, and no tag is refused.
+    [FactOn("linux")]
+    public async Task ATagTheWorkflowLeftWithNoReleaseIsPressedAgainAtItsCommitOnceTheHandIsOff()
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+        await rig.Run(Asked());
+        Ages(issue, TimeSpan.FromMinutes(61));
+        await rig.Run(Asked());
+        await Shell.Git(rig.Remote, "tag", V13, head);
+        await Lands(rig, 42);
+        await rig.Board.RemoveLabel(7, Labels.Hand);
+
+        var outcome = await rig.Run(Asked());
+        var waits = await rig.Run(Asked());
+
+        Assert.Equal($"release #7: {V13} stands at {head[..8]} with no release — release-shop.yml pressed again there", outcome.Summary);
+        Assert.Equal([("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), ("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}")], rig.Repo.Dispatched);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+        Assert.DoesNotContain("is tagged already", Said(issue));
+        Assert.True(waits.Idle, waits.Summary);
+        Assert.Equal(Stages.InProgress, issue.Stage);
+    }
+
+    // Where this machine publishes (the worker's Packages) no workflow is pressed: the packages go to the
+    // feed, the commit is tagged with the issue's version, and the issue says so and waits to be walked.
+    [FactOn("linux")]
+    public async Task WhereThisMachinePublishesTheTagIsTheIssuesVersionAndTheIssueSaysIt()
+    {
+        using var rig = await Publisher();
         var head = await Lands(rig, 41);
         var issue = Issue(rig, M13, scope: 41);
         var feed = new Feed();

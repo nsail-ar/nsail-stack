@@ -1109,7 +1109,11 @@ the files it leaves.
     An issue that says it published and still stands In-Progress has steps left: the next pass gives it to
     the release job whatever it wears or waits for, which does each step after the word again.
     The published word carries the commit of the cut (`harness:release-cut`), by which the walk of a tag finds
-    the preview it is the cut of. One armed again after it published is never cut again: said once, `hand`.
+    the preview it is the cut of. A cut this machine made and stopped before saying is finished by the next
+    job: where the tag of the issue's version stands on the commit the issue said its cut started at, or on
+    one grown from it — for a preview, the product's newest tag on that very commit —, the job publishes the
+    release's page where it is missing, says the word and moves the issue; it refuses no tag that is the
+    issue's own and numbers no preview twice. One armed again after it published is never cut again: said once, `hand`.
   - **Where a workflow cuts** (the worker's `Workflow`), pressing it publishes nothing yet. The job says the
     press on the issue before it presses (`HarnessTexts.ReleaseDispatched`; `harness:release-dispatched`
     with the commit, the version asked of the workflow and the release the product stood at), so a job that
@@ -1124,7 +1128,9 @@ the files it leaves.
     Release worker's; an hour with none), the issue says so once, naming the workflow
     (`HarnessTexts.ReleaseOverdue`), and takes `hand`; a press the code host refuses is said at once
     (`ReleaseNotPressed`) and held the same way. A version that comes out later still publishes, and that
-    `hand` goes; `hand` taken off with no version out presses the workflow again, its wait counted anew.
+    `hand` goes; `hand` taken off with no version out presses the workflow again, its wait counted anew — at the commit
+    first pressed, where the product's tag already stands there with no release: that run stopped halfway,
+    and the workflow finishes it.
   - **The stamp** (`ShipJob`). While `Board:ReleaseLabel` is set a milestone is a plan as well as a stamp,
     and the walk of a tag writes over none that is open. A story the commits of the range only name is
     stamped when it has landed (closed, or in `Stages.Landed`), is this product's or no product's, and wears

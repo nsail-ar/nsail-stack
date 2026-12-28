@@ -416,6 +416,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     async Task<JobOutcome> Publish(string p, string product, string version, string sha, string dir, JobStep step, TextWriter w, string summary, CancellationToken ct)
     {
         var tag = ReleaseVersion.TagOf(step.Worker.TagPrefixOf(p), version);
+        // A cut of the issue that stopped after its tag left it on this commit: nothing is shipped twice.
+        if (_asked is { } release && await Standing(release.Prefix, release.Tag, sha, dir, ct) is { } stood)
+        {
+            await w.WriteLineAsync($"{stood} already stands on {sha[..8]}: its page and the issue's word are done");
+            return await Finish(release, stood, sha, dir, ct);
+        }
         if (await Ship(p, product, version, tag, sha, dir, step, w, ct) is { } failed)
         {
             await w.WriteLineAsync($"{tag} not published: {failed}");

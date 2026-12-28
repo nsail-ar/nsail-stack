@@ -323,6 +323,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:release-started:{sha} -->";
     }
 
+    static readonly Regex ReleaseStartedLine = new(@"^<!-- harness:release-started:([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseStartedOf(string body)
+    {
+        return ReleaseStartedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
     public static string ReleaseRed(int red)
     {
         return $"<!-- harness:release-red:{red} -->";

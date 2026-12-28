@@ -409,6 +409,15 @@ sealed class RedRig : IDisposable
             return Task.CompletedTask;
         }
 
+        // The tags a release's page was published for, with no file.
+        public List<string> Pages { get; } = [];
+
+        public new Task CreateRelease(string tag, CancellationToken ct = default)
+        {
+            Pages.Add(tag);
+            return Task.CompletedTask;
+        }
+
         public new Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default)
         {
             return Task.FromResult<IReadOnlyList<Release>>(Newest is { } newest ? [newest] : []);
