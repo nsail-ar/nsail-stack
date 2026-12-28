@@ -216,7 +216,9 @@ the files it leaves.
     The harness takes each one the analyst's checkout holds — the folder with a project file in it and, where a
     class is named, a source file under it that declares the class — and says the list on the analysis's comment
     (`harness:tests:<project>[ <class>]|…`) for a gate of the story's PR; the lines it does not take, those that
-    do not read among them, are named in the same comment (`TestsRefused`). The checkout is the default
+    do not read among them, are named in the same comment (`TestsRefused`), each quoted without its backticks; a
+    line that then holds an edge of an HTML comment (`<!--`, `-->`) is counted and never quoted (`TestsUnquoted`), so
+    no line of a seat lays a marker in the harness's own comment. The checkout is the default
     repository's: a story built in another one (`RepositorySet.RoutedBy`, by the labels the ready leaves on it) has no
     tree here to be checked against, and every line of its list that reads is taken as written. The newest list stands: an analysis with no
     `tests.txt` says none and leaves the earlier one, and one whose file is empty or wholly refused says an empty list.
@@ -226,7 +228,11 @@ the files it leaves.
     blocker —, closes its body with a line naming the failure (`RootOf`) and says which story it opened on the
     failure's thread (`RootOpened`, `harness:root:<n>`). One story opens its root once: a thread that carries that
     marker, written by the harness or one of the fleet, opens no second, and a `root/` with no title of one line or
-    no body is ignored; the job's log says either.
+    no body is ignored; the job's log says either. The root is beside the ready: one the provider
+    refuses before any story is created is said in the job's log and the ready stands, a later analysis opening it;
+    one created and then cut short holds the failure for a hand as a part cut short does (`SplitHalfMade`), with the
+    marker on the thread all the same, so the root that exists is the only one; and a marker the provider refuses is said
+    in the job's log, the ready standing.
   - An analysis lays `family.md` in the seat's out folder, beside `original.md` and `thread.md`, when the board hangs
     the story under another: the parent with its stage, then the other stories under the same parent, each with its
     stage and whether it is open (a story with sub-issues of its own is an epic, which no analysis takes).

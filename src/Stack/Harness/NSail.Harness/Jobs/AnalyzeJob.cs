@@ -672,8 +672,9 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
     // The story an analysis asks for the root cause of the failure it shaped (`root/`: `title.txt`, `body.md`
     // and, where it has them, `labels.txt`), filed as a part is, beside the story and before everything, and
-    // named on the failure's thread with its marker: a thread that names one opens no second, which the job's
-    // log says, as it says a `root/` it cannot file.
+    // named on the failure's thread with its marker, whatever broke once it was created: a thread that names one
+    // opens no second, which the job's log says, as it says a `root/` it cannot file and one the board refused
+    // whole, which leaves the ready as it stands.
     async Task<Ending?> Root(int n, string outDir, string logPath, CancellationToken ct)
     {
         var dir = Path.Combine(outDir, "root");
@@ -690,17 +691,37 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: its root/ holds no title of one line or no body — ignored\n", ct);
             return null;
         }
-        if (ctx.Markers.RootOf(await ctx.Board.Comments(n, ct), await ctx.Repo.Login(ct)) is { } opened)
-        {
-            await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: its root is #{opened} already — no second one is opened\n", ct);
-            return null;
-        }
         var labels = Text("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var root = new StoryPart(title, $"{body}\n\n{HarnessTexts.Fill(ctx.Texts.RootOf, ("story", n))}", labels, "", "");
-        var (filed, broke) = await FileParts(n, [root], [Labels.P1], child: false, null, ct);
-        if (broke is not null) return broke;
-        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RootOpened, ("root", filed[0]))} {ctx.Texts.Signature}\n{Markers.Root(filed[0])}");
-        return null;
+        IReadOnlyList<int> filed;
+        Ending? broke;
+        try
+        {
+            if (ctx.Markers.RootOf(await ctx.Board.Comments(n, ct), await ctx.Repo.Login(ct)) is { } opened)
+            {
+                await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: its root is #{opened} already — no second one is opened\n", ct);
+                return null;
+            }
+            (filed, broke) = await FileParts(n, [root], [Labels.P1], child: false, null, ct);
+        }
+        catch (Exception e) when (e is ProviderException or HttpRequestException)
+        {
+            await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: its root was not opened, the board refused it ({e.Message}) — the ready stands\n", ct);
+            return null;
+        }
+        // Named before the break is answered: a thread that does not name the root it has opens a second one.
+        if (filed.Count > 0)
+        {
+            try
+            {
+                await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RootOpened, ("root", filed[0]))} {ctx.Texts.Signature}\n{Markers.Root(filed[0])}");
+            }
+            catch (Exception e) when (e is ProviderException or HttpRequestException)
+            {
+                await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: its root is #{filed[0]}, which the board refused to name on its thread ({e.Message})\n", ct);
+            }
+        }
+        return broke;
     }
 
     // Whether the story is built in this repository once the ready's labels are on it (RepositorySet.RoutedBy):
@@ -716,13 +737,19 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // and, where a class is named, a source file under it that declares it — and what the harness says of the
     // lines it did not take. With no checkout the story is another repository's, whose tree is not here to
     // check against: every line that reads is taken. Null with no `tests.txt`: an earlier list stands.
+    // A refused line is quoted without its backticks, and one that then holds an edge of an HTML comment is
+    // counted instead: quoted, a seat's line could lay a marker in the harness's own comment.
     (IReadOnlyList<StoryTest> Accepted, string? Refused)? ListedTests(string? written, string? checkout)
     {
         if (written is null) return null;
-        var (tests, unread) = StoryTests.Read(Markers.StripStory(written));
+        var (tests, unread) = StoryTests.Read(written);
         var accepted = checkout is null ? tests : tests.Where(t => InTree(checkout, t)).ToList();
-        var refused = unread.Concat(tests.Except(accepted).Select(t => t.Class is null ? t.Project : $"{t.Project} {t.Class}")).ToList();
-        return (accepted, refused.Count == 0 ? null : HarnessTexts.Fill(ctx.Texts.TestsRefused, ("lines", string.Join(", ", refused.Select(l => $"`{l.Replace("`", "")}`")))));
+        var refused = unread.Concat(tests.Except(accepted).Select(t => t.Class is null ? t.Project : $"{t.Project} {t.Class}")).Select(l => l.Replace("`", "")).ToList();
+        var quoted = refused.Where(l => !l.Contains("<!--") && !l.Contains("-->")).ToList();
+        var said = new List<string>();
+        if (quoted.Count > 0) said.Add(HarnessTexts.Fill(ctx.Texts.TestsRefused, ("lines", Markers.StripStory(string.Join(", ", quoted.Select(l => $"`{l}`"))))));
+        if (quoted.Count < refused.Count) said.Add(HarnessTexts.Fill(ctx.Texts.TestsUnquoted, ("count", refused.Count - quoted.Count)));
+        return (accepted, said.Count == 0 ? null : string.Join(" ", said));
     }
 
     static bool InTree(string checkout, StoryTest test)

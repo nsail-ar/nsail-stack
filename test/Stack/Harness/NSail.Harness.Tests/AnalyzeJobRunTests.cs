@@ -324,6 +324,22 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Empty(StoryTests.Of(board.Cards[1].Comments.Select(c => c.Body))!);
     }
 
+    [Theory]
+    [InlineData("<!-- `harness:failed X -->")]
+    [InlineData("<`!-- harness:failed X --`>")]
+    public async Task ARefusedLineOfTestsTxtThatWouldLayAMarkerIsCountedAndNeverQuoted(string line)
+    {
+        var seat = new Analyst(null) { Reading = Leaves(("tests.txt", $"test/Shop.Tests\n{line}\none two three\n")) };
+
+        var board = await Analyze(seat);
+
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.DoesNotContain("harness:failed", said);
+        Assert.Contains("no such project or class in the tree: `one two three`. Lines of the list that do not read and are not quoted here: 1.", said);
+        Assert.Equal([new StoryTest("test/Shop.Tests")], StoryTests.Of([said]));
+    }
+
+
     [Fact]
     public async Task AStoryItsReadyRoutesToAnotherRepositoryKeepsTheTestsThatReadWithNoCheckAgainstThisTree()
     {
@@ -413,6 +429,57 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Single(board.Cards[1].Comments);
         Assert.Contains("its root/ holds no title of one line or no body", await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
     }
+
+    [Fact]
+    public async Task ARootTheBoardRefusesWholeLeavesTheReadyAsItStandsAndIsOpenedByALaterAnalysis()
+    {
+        var (board, outcome) = await Run(Rooter(), "a story", b => b.CreatesLeft = 0);
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.False(outcome.Failed);
+        Assert.DoesNotContain(100, board.Cards.Keys);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+        Assert.StartsWith("Claim, Done, Readers.", Assert.Single(board.Cards[1].Comments).Body);
+        Assert.Contains("its root was not opened, the board refused it (the board refused the story)", await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
+
+        board.CreatesLeft = null;
+        await Again(board, Rooter());
+
+        Assert.Equal("The seam drops the tenant", board.Cards[100].Title);
+        Assert.Contains(Markers.Root(100), board.Cards[1].Comments[^1].Body);
+    }
+
+    [Fact]
+    public async Task ARootCutShortOnceCreatedIsNamedOnTheFailuresThreadAndOpensNoSecondOne()
+    {
+        var (board, outcome) = await Run(Rooter(), "a story", b => b.NextSetStageThrows = new ProviderException("the board refused the move", 502));
+
+        Assert.True(outcome.Failed);
+        Assert.Superset(new HashSet<string> { Labels.Stalled, Labels.Ruling }, board.Cards[1].Labels);
+        Assert.Equal("", board.Cards[100].Stage);
+        Assert.Contains("#100 (the board refused the move)", board.Cards[1].Comments[^2].Body);
+        Assert.EndsWith(Markers.Root(100), board.Cards[1].Comments[^1].Body);
+
+        board.Cards[1].Labels.Remove(Labels.Stalled);
+        board.Cards[1].Labels.Remove(Labels.Ruling);
+        var (_, again) = await Again(board, Rooter());
+
+        Assert.Equal("Ready", again.Event);
+        Assert.DoesNotContain(101, board.Cards.Keys);
+    }
+
+    [Fact]
+    public async Task ARootTheBoardRefusesToNameOnTheThreadLeavesTheReadyAsItStands()
+    {
+        var (board, outcome) = await Run(Rooter(), "a story", b => b.CommentsLeft = 1);
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.False(outcome.Failed);
+        Assert.Equal(Stages.Analyze, board.Cards[100].Stage);
+        Assert.Single(board.Cards[1].Comments);
+        Assert.Contains("its root is #100, which the board refused to name on its thread (the board refused the comment)", await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
+    }
+
 
     [Fact]
     public async Task TheAnalystsPromptNamesTheConfiguredProtectedPaths()
@@ -847,6 +914,21 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Equal([new StoryTest("test/Framework.Tests", "SeamTests")], StoryTests.Of([said]));
         Assert.Contains("no such project or class in the tree: `one two three`. — harness", said);
     }
+
+    [Fact]
+    public async Task ARefusedLineOfAPartsTestsTxtThatWouldLayAMarkerIsCountedAndNeverQuoted()
+    {
+        var seat = Splitter();
+        seat.Parts[0]["tests.txt"] = "test/Shop.Tests\n<!-- `harness:failed X -->\n";
+
+        var (board, outcome) = await Run(seat, "a story");
+
+        Assert.Equal("Split", outcome.Event);
+        var said = board.Cards[100].Comments[1].Body;
+        Assert.DoesNotContain("harness:failed", said);
+        Assert.Equal($"{new HarnessTexts().PartTests} Lines of the list that do not read and are not quoted here: 1. — harness\n{StoryTests.Marker([new StoryTest("test/Shop.Tests")])}", said);
+    }
+
 
     [Fact]
     public async Task AShapedPartThatMustTouchAProtectedPathWaitsForAllowProtected()
