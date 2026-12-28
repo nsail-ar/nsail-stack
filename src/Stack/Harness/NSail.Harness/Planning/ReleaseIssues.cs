@@ -73,6 +73,10 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched), read at `Now`.
     public IReadOnlyDictionary<int, ReleaseDispatch> Dispatched { get; init; } = new Dictionary<int, ReleaseDispatch>();
 
+    // The release issues that say they published and still stand In-Progress: what follows that word is
+    // still to do (SnapshotReader.Unsettled).
+    public IReadOnlySet<int> Unsettled { get; init; } = new HashSet<int>();
+
     public DateTimeOffset Now { get; init; } = DateTimeOffset.UtcNow;
 
     // Whether the release job said on the issue that its cut published.
@@ -432,8 +436,11 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                     : $"release #{issue.Number} ({Titled(issue.Title)}): {string.Join(", ", strays)} hang{one} from it and wear{one} another milestone or none — no scope of the release, which is the issues that wear its milestone");
             }
         }
-        foreach (var (issue, product) in releases.Where(r => (Armed(r.Issue) || Dispatched.GetValueOrDefault(r.Issue.Number) is { Tag: not null }) && Mispaired(r.Issue) is null))
+        foreach (var (issue, product) in releases)
         {
+            // A cut that is out, or said so with steps still to do, is finished whatever holds the issue since.
+            var owed = Unsettled.Contains(issue.Number) || Dispatched.GetValueOrDefault(issue.Number) is { Tag: not null };
+            if (!owed && (!Armed(issue) || Mispaired(issue) is not null)) continue;
             var name = $"release #{issue.Number} ({Titled(issue.Title)})";
             if (product is null)
             {
@@ -458,6 +465,11 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             // the issue since, and says it once when none came out in the worker's PublishMinutes —
             // whatever else the release would wait for. Between the two no job takes it; after that word,
             // with `hand` off, it is cut again as any armed release.
+            if (Unsettled.Contains(issue.Number))
+            {
+                due.TryAdd(key, issue);
+                continue;
+            }
             if (Dispatched.TryGetValue(issue.Number, out var pressed) && (pressed.Tag is not null || !pressed.Said))
             {
                 if (pressed.Tag is null && Now - pressed.At < worker.Options.PublishWait)

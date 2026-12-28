@@ -73,6 +73,23 @@ public partial class ReleaseIssueTests
         Assert.Equal(!taken && !hand, plan.Notes.Any(n => n.EndsWith($" waits for release-shop.yml to bring its version out: pressed {minutes} min ago, said after 60", StringComparison.Ordinal)));
     }
 
+    // A release that said it published and still stands In-Progress has steps to do: its job is due
+    // whatever it wears, waits for or is paired with.
+    [Theory]
+    [InlineData(Release, M13, true)]
+    [InlineData(Release + ",hand", M13, true)]
+    [InlineData(Release + ",hand", "Sprint 12", true)]
+    [InlineData(Release + ",hand", M13, false)]
+    public void AReleaseThatSaidItPublishedAndStillStandsInProgressIsTakenWhateverHoldsIt(string labels, string milestone, bool unsettled)
+    {
+        var board = new Fixture().Story(9, "Ready").Story(7, "In-Progress", labels, blockers: [9]).Wears(7, milestone);
+        if (unsettled) board.Unsettled(7);
+
+        var plan = Plan(board);
+
+        Assert.Equal(unsettled, plan.Items.Any(i => i.Story == 7 && i.Kind == WorkKind.Release && i.Why == ReleaseJob.AskedBy(7)));
+    }
+
     // What a release waits for holds its cut, not the word that its press brought nothing out, nor its
     // publishing; pressed again, it waits as any armed release.
     [Theory]

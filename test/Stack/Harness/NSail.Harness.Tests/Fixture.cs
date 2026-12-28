@@ -30,6 +30,7 @@ sealed class Fixture
     readonly Dictionary<int, int> _above = [];
     readonly HashSet<int> _publishedReleases = [];
     readonly Dictionary<int, ReleaseDispatch> _dispatched = [];
+    readonly HashSet<int> _unsettled = [];
     readonly List<Repositories.Release> _published = [];
     readonly List<Milestone> _milestones = [];
     readonly HashSet<int> _stamped = [];
@@ -183,6 +184,13 @@ sealed class Fixture
         return this;
     }
 
+    // A release issue In-Progress that says it published.
+    public Fixture Unsettled(int release)
+    {
+        _unsettled.Add(release);
+        return this;
+    }
+
     // A release issue whose cut said it published.
     public Fixture ReleasePublished(int release)
     {
@@ -234,6 +242,7 @@ sealed class Fixture
             Above = _above,
             PublishedReleases = _publishedReleases,
             Dispatched = _dispatched,
+            UnsettledReleases = _unsettled,
             StampedReleases = _stamped,
             StampedTags = _stampedTags,
             WornAbove = _wornAbove,

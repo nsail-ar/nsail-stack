@@ -333,25 +333,43 @@ public partial class ReleaseIssueTests
         Assert.Single(rig.Repo.Dispatched);
     }
 
-    // The move that follows the published word did not land: the next turn finishes it and cuts nothing.
-    [FactOn("linux")]
-    public async Task AnIssueThatPublishedAndStillStandsInProgressGoesToQaAndIsNotCutAgain()
+    // The job stopped right after the published word: the next turn does every step that follows it — the
+    // story the cut does not hold leaves the milestone, the `hand` taken for the press goes, the issue
+    // moves — and cuts nothing.
+    [TheoryOn("linux")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnIssueThatPublishedAndStillStandsInProgressHasEveryStepAfterItsWordDoneAgain(bool overdue)
     {
         using var rig = await Rig();
         await Lands(rig, 41);
         var issue = Issue(rig, M13, scope: 41);
         await rig.Run(Asked());
-        await Out(rig, V13);
-        issue.Stage = Stages.InProgress;
+        if (overdue)
+        {
+            Ages(issue, TimeSpan.FromMinutes(61));
+            await rig.Run(Asked());
+        }
         await Lands(rig, 42);
+        rig.Board.Cards[42].Milestone = issue.Milestone;
+        await rig.Released(V13, Pressed(issue));
+        rig.Board.NextSetMilestoneThrows = new IOException("the harness stopped");
+        await Assert.ThrowsAsync<IOException>(() => rig.Run(Asked()));
+        var stopped = (issue.Stage, issue.Labels.Contains(Labels.Hand), rig.Board.Cards[42].Milestone);
 
         var outcome = await rig.Run(Asked());
+        var again = await rig.Run(Asked());
 
-        Assert.True(outcome.Idle, outcome.Summary);
-        Assert.Equal("release #7 published already: it waits in QA for its stories' walk", outcome.Summary);
+        Assert.Equal((Stages.InProgress, overdue, issue.Milestone), stopped);
+        Assert.Equal("release #7 published already: what follows its word is done", outcome.Summary);
+        Assert.False(outcome.Failed);
         Assert.Single(rig.Repo.Dispatched);
-        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleasePublished, StringComparison.Ordinal));
+        Assert.Contains("**Not in this version:** #42", Said(issue));
+        Assert.Null(rig.Board.Cards[42].Milestone);
         Assert.DoesNotContain(Labels.Hand, issue.Labels);
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Equal("release #7 is no longer armed", again.Summary);
     }
 
     // A release that blocks another holds it until it publishes, not until its stories are walked.

@@ -1101,10 +1101,13 @@ the files it leaves.
     stage. While the issue wears `hand` or `ruling` its red is still mended to the default branch's green, but
     nothing is cut, said once; with the hold lifted the release is cut again from the default branch. A red
     whose release another job holds waits for it. On publishing — from this machine at once, or once the
-    workflow it pressed brought the version out (below) — the job says the tag and the stories it carries and moves the issue to QA, open; then
+    workflow it pressed brought the version out (below) — the job says the tag and the stories it carries; then
     every open story that wears its milestone and whose merge is not in the cut loses the milestone and is named
-    (`Not in this version: #a`) — a step the board refuses is logged and leaves the version published as said;
+    (`Not in this version: #a`) — a step the board refuses is logged and leaves the version published as said —,
+    and last the issue moves to QA, open;
     a preview whose cut carries no story, with nothing hung from it, has nothing to walk and closes at once.
+    An issue that says it published and still stands In-Progress has steps left: the next pass gives it to
+    the release job whatever it wears or waits for, which does each step after the word again.
     The published word carries the commit of the cut (`harness:release-cut`), by which the walk of a tag finds
     the preview it is the cut of. One armed again after it published is never cut again: said once, `hand`.
   - **Where a workflow cuts** (the worker's `Workflow`), pressing it publishes nothing yet. The job says the

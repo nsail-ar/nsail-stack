@@ -371,6 +371,7 @@ public static class WorkerPlanner
             Stamped = board.StampedReleases,
             Tags = board.StampedTags,
             Dispatched = board.Dispatched,
+            Unsettled = board.UnsettledReleases,
             Now = board.ReadAt,
         };
     }

@@ -51,6 +51,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             StampedReleases = StampedBefore(stamped),
             StampedTags = StampedAs(StampedBefore(stamped)),
             Dispatched = await ReadDispatched(issues, releases, ct),
+            UnsettledReleases = Unsettled(issues),
             Milestones = milestones,
             NewestVersions = await ReadNewest(releases, milestones, ct),
             HandHeld = await ReadHandHeld(issues, ct),
@@ -139,7 +140,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
 
     // What each release issue In-Progress last said of a press, by when the issue was last touched: it is
     // asked again only once something touches it.
-    readonly Dictionary<int, (DateTimeOffset? Touched, ReleaseDispatch? Last)> _dispatched = [];
+    readonly Dictionary<int, (DateTimeOffset? Touched, ReleaseDispatch? Last, bool Published)> _dispatched = [];
 
     // Whether a tag holds a commit, as the code host answered: neither moves.
     readonly Dictionary<(string Tag, string Sha), bool> _holds = [];
@@ -157,7 +158,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         {
             if (!_dispatched.TryGetValue(i.Number, out var known) || i.TouchedAt is null || known.Touched != i.TouchedAt)
             {
-                known = (i.TouchedAt, ReleaseDispatch.Last(await board.Comments(i.Number, ct), _markers, await repos.Default.Login(ct)));
+                var said = await board.Comments(i.Number, ct);
+                var login = await repos.Default.Login(ct);
+                known = (i.TouchedAt, ReleaseDispatch.Last(said, _markers, login), said.Any(c => _markers.Says(c, Markers.ReleasePublished, login)));
                 _dispatched[i.Number] = known;
             }
             if (known.Last is not { } pressed) continue;
@@ -174,6 +177,13 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             dispatched[i.Number] = pressed with { Tag = tag };
         }
         return dispatched;
+    }
+
+    // The release issues In-Progress that say they published, as ReadDispatched found their thread: what
+    // follows that word did not all land (ReleaseJob.Settle).
+    internal IReadOnlySet<int> Unsettled(IReadOnlyList<Issue> issues)
+    {
+        return issues.Where(i => i.Stage == Stages.InProgress && _dispatched.GetValueOrDefault(i.Number).Published).Select(i => i.Number).ToHashSet();
     }
 
     // One the code host fails to answer for is asked again next pass.

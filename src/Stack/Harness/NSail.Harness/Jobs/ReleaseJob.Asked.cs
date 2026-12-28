@@ -42,17 +42,19 @@ public sealed partial class ReleaseJob
         var login = await Repo.Login(ct);
         var comments = await ctx.Board.Comments(n, ct);
         if (ReleaseDispatch.Last(comments, ctx.Markers, login) is { } pressed && await Awaited(brief, pressed, dir, ct) is { } awaited) return awaited;
-        if (!ReleaseIssues.Armed(brief.Issue)) return new JobOutcome($"release #{n} is no longer armed", Idle: true);
-        if (comments.Any(c => ctx.Markers.Says(c, Markers.ReleasePublished, login)))
+        var word = comments.LastOrDefault(c => ctx.Markers.Says(c, Markers.ReleasePublished, login));
+        // Its cut said it published and what follows the word did not all land: each step is done again,
+        // whatever holds the issue.
+        if (word is not null && brief.Issue.Stage == Stages.InProgress)
         {
-            // Its cut said it published and the move that follows did not land.
-            if (brief.Issue.Stage == Stages.InProgress)
-            {
-                await Shelve(n, brief.Issue.Milestone is not null || brief.Issue.SubIssues > 0, ct);
-                return new JobOutcome($"release #{n} published already: it waits in {Stages.Qa} for its stories' walk", Idle: true);
-            }
-            return await Refused(brief, "it published already, and a release is cut once: what follows it is a new issue's", comments, login);
+            var answered = ReleaseDispatch.Last([.. comments.TakeWhile(c => c != word)], ctx.Markers, login);
+            _asked = brief;
+            _before = answered?.Before;
+            await Settle(Markers.ReleaseCutOf(word.Body), dir, answered is { Said: true }, false, ct);
+            return new JobOutcome($"release #{n} published already: what follows its word is done");
         }
+        if (!ReleaseIssues.Armed(brief.Issue)) return new JobOutcome($"release #{n} is no longer armed", Idle: true);
+        if (word is not null) return await Refused(brief, "it published already, and a release is cut once: what follows it is a new issue's", comments, login);
         if (await Unfit(brief, dir, ct) is { } why) return await Refused(brief, why, comments, login);
         if (brief.Tree.Waits(brief.Issue) is { Count: > 0 } waits)
         {
@@ -115,8 +117,7 @@ public sealed partial class ReleaseJob
         {
             _asked = brief;
             _before = pressed.Before;
-            await Published(tag, pressed.Sha, dir, ct);
-            if (pressed.Said) await ctx.Board.RemoveLabel(n, Labels.Hand);
+            await Published(tag, pressed.Sha, dir, ct, pressed.Said);
             return new JobOutcome($"release #{n} published: {Item.Workflow}, pressed at {short8}, brought {tag} out");
         }
         if (!ReleaseIssues.Armed(brief.Issue)) return new JobOutcome($"release #{n} is no longer armed", Idle: true);
@@ -399,9 +400,8 @@ public sealed partial class ReleaseJob
 
     // The release's cut published (`tag`), from this machine or by the workflow it pressed: the issue says
     // what was cut and what it carries, and waits open where stories are walked — the keeper that closes an epic
-    // closes it once its version is walked. What took its milestone since and is not in the cut leaves it
-    // only then: a published version stands said on its issue whatever the board refuses afterwards.
-    async Task Published(string tag, string sha, string dir, CancellationToken ct)
+    // closes it once its version is walked. `lift`: the issue took `hand` for the press this answers.
+    async Task Published(string tag, string sha, string dir, CancellationToken ct, bool lift = false)
     {
         if (_asked is not { } release) return;
         // The product was cut: the day's cut of this round finds its mark.
@@ -412,27 +412,32 @@ public sealed partial class ReleaseJob
         var block = ("carried", (object?)(carried.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseCarried, ("stories", ReleaseBrief.Refs(carried.Take(ReleaseBrief.Most))), ("more", More(carried.Count)))));
         var said = HarnessTexts.Fill(ctx.Texts.ReleasePublished, ("tag", tag), ("sha", short8), block);
         await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}\n{Markers.ReleaseCut(sha)}");
-        await Shelve(n, true, ct);
         // A preview's stories are the ones its cut carries: with none, and nothing hung from it, nothing is walked.
-        var ships = _before is null || carried.Count > 0;
-        var hangs = ships || release.Issue.Milestone is not null || release.Issue.SubIssues > 0;
+        await Settle(sha, dir, lift, _before is not null && carried.Count == 0, ct);
+    }
+
+    // What follows the word that a release published, each step safe to do again: what took its milestone
+    // since and is not in the cut leaves it, the `hand` it took for its press goes, and last the issue
+    // moves where its stories are walked — a published issue still In-Progress has steps to do (ReadAsked).
+    // A published version stands said on its issue whatever the board refuses here. `empty`: a cut known
+    // to carry no story, which closes a preview nothing hangs from. `sha`: the cut's commit, where the
+    // word names it.
+    async Task Settle(string? sha, string dir, bool lift, bool empty, CancellationToken ct)
+    {
+        var release = _asked!;
+        var n = release.Issue.Number;
+        var hangs = !empty || release.Issue.Milestone is not null || release.Issue.SubIssues > 0;
         var left = new List<int>();
         try
         {
-            hangs = await Unshipped(n, sha, dir, left, ct) || ships;
+            if (sha is not null) hangs = await Unshipped(n, sha, dir, left, ct) || !empty;
             if (left.Count > 0) await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseLeft, ("stories", ReleaseBrief.Refs(left)))} {ctx.Texts.Signature}");
         }
         catch (ProviderException e)
         {
             ctx.Logs.CreateLogger("release").LogError("release #{Story}: published, and the stories its cut does not hold were not all taken off it and named ({Left} were): {Error}", n, ReleaseBrief.Refs(left), e.Message);
         }
-        if (!hangs) await CloseAsked(n, ct);
-    }
-
-    // A published release waits where its stories are walked; a preview whose cut carries no story, with
-    // nothing hung from it, has nothing to walk, and closes.
-    async Task Shelve(int n, bool hangs, CancellationToken ct)
-    {
+        if (lift) await ctx.Board.RemoveLabel(n, Labels.Hand);
         if (!hangs) await CloseAsked(n, ct);
         else if (await ctx.Board.StageOf(n, ct) != Stages.Qa) await ctx.Board.SetStage(n, Stages.Qa, ct);
     }
