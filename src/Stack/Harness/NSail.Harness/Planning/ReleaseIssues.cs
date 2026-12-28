@@ -236,6 +236,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                 notes.Add($"{name} is {product}'s, released from {elsewhere}: a release issue cuts only a product of the default repository — no release job takes it");
                 continue;
             }
+            // The red its cut found is the red's job's, which takes the release to its cut with it: beside
+            // an open one, whoever holds it, the suite is not run again at every new head.
+            if (Children[issue.Number].FirstOrDefault(red) is { } lit)
+            {
+                notes.Add($"{name} waits for its red #{lit.Number}");
+                continue;
+            }
             if (Waits(issue) is { Count: > 0 } waits)
             {
                 notes.Add($"{name} waits for {string.Join(", ", waits)}");

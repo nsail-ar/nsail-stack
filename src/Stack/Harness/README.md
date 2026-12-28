@@ -1049,7 +1049,9 @@ the files it leaves.
   - **The issue is the release's log and its stage says where it is.** When the cut starts the job moves it to
     In-Progress and says the version (or a preview), the commit, what the default branch carries beyond the
     scope since the last release (numbers, and titles fenced) and the epics half merged. A red its suite finds
-    is hung from it and named on it, and worked at once as any cut's red; the issue stays open and In-Progress.
+    is hung from it and named on it, and worked at once as any cut's red; the issue stays open and In-Progress,
+    and while that red is open the release is planned by no pass on its own (`release #N (title) waits for its
+    red #R`): the red's job takes it to its cut, and the suite is not run again beside a red that waits.
     A red left under `hand` or `stalled` puts the same hold on the issue, said once, and the issue keeps its
     stage. While the issue wears `hand` or `ruling` its red is still mended to the default branch's green, but
     nothing is cut, said once; with the hold lifted the release is cut again from the default branch. A red

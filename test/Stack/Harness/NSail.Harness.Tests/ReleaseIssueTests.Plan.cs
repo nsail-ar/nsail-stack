@@ -308,13 +308,19 @@ public partial class ReleaseIssueTests
         Assert.Empty(off);
     }
 
-    // The red its own cut filed hangs from it and is no scope: held for a hand, it is no candidate either.
-    [Fact]
-    public void TheRedItsOwnCutFiledIsNoScope()
+    // The red its own cut filed hangs from it and is no scope, and the release is the red's job's while it is
+    // open: under a hold or another job's lock, the release waits with it and no pass runs its suite again.
+    [Theory]
+    [InlineData("p1,ruling")]
+    [InlineData("p1,blocked")]
+    [InlineData("p1")]
+    public void BesideAnOpenRedOfItsOwnCutTheReleaseWaitsAndTheRedIsNoScope(string labels)
     {
-        var plan = Plan(new Fixture().Story(3, "Merged", parent: 7).Story(9, "Analyze", "p1,hand", title: "Regression red on main (Shop)", parent: 7).Story(7, "Ready", Release, subs: 2).OpenSubIssues(7, 2));
+        var plan = Plan(new Fixture().Story(3, "Merged", parent: 7).Story(9, "Analyze", labels, title: "Regression red on main (Shop)", parent: 7)
+            .Story(7, "In-Progress", Release, title: "Shop 1.3", subs: 2).OpenSubIssues(7, 2).HeldBy(9, "box2"));
 
-        Assert.Contains(plan.Items, i => i.Story == 7 && i.Kind == WorkKind.Release);
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+        Assert.Equal(["release #7 (Shop 1.3) waits for its red #9"], plan.Notes.Where(n => n.StartsWith("release #7", StringComparison.Ordinal)));
     }
 
     // Two entries of Harness:Products named alike but for their case are one product, and with no release
