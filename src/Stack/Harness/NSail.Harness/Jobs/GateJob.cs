@@ -368,7 +368,8 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // the fleet's browser suites none records; a suite whose worker's Reachable endpoint does not answer
     // here is one this machine cannot run, the integration projects whether a record names them or not. A
     // pin's reads this disk's records of the workers enabled here alone, and comes here only with one for
-    // each suite of the fleet (PinSuites.Skipped), run where the fleet names it. None when the repository's Build asks the gate for neither and the PR is no pin's.
+    // each suite of the fleet (PinSuites.Skipped), run where the fleet names it. A story's PR carries the tests its
+    // analysis listed. None when the repository's Build asks the gate for neither and the PR is no pin's.
     async Task<GateSuites?> Suites(string dir, IDictionary<string, string> env, TimeSpan clock, bool pin, TextWriter w, CancellationToken ct)
     {
         if (ctx.Repos.OptionsOf(Repo).Build is not { } build || (!pin && !build.GateIntegration && build.GateMinutes <= 0)) return null;
@@ -401,7 +402,17 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         var integrationUnable = pin || !build.GateIntegration ? null : await IntegrationUnable(ctx.Options, Repo.Name, integration, ctx.Texts, ct);
         var unrecorded = pin || build.GateMinutes <= 0 ? [] : Unrecorded(ctx.Options, Repo.Name, records);
-        return new GateSuites(integration, browser, pin) { Unrecorded = unrecorded, IntegrationUnable = integrationUnable };
+        return new GateSuites(integration, browser, pin) { Unrecorded = unrecorded, IntegrationUnable = integrationUnable, Listed = pin ? [] : await Listed(ct) };
+    }
+
+    // The tests the analysis of the PR's story listed, as the newest word of this harness or another of
+    // the fleet on the story's thread says them (StoryTests): a list in anyone else's comment is none. None
+    // for a PR of no story, or a story whose analysis listed none.
+    internal async Task<IReadOnlyList<StoryTest>> Listed(CancellationToken ct)
+    {
+        if (Item.Story is not { } story) return [];
+        var login = await ctx.Repo.Login(ct);
+        return StoryTests.Of((await ctx.Board.Comments(story, ct)).Where(c => ctx.Markers.Wrote(c, login)).OrderBy(c => c.At).Select(c => c.Body)) ?? [];
     }
 
     // The records a gate selects by: a PR's (fleet given) each worker's newest of this disk's and the
@@ -635,7 +646,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // What a selected run covered, as a verdict says it: each piece it ran and the minutes it took, and
-    // each it left to the cut and why, a suite's classes by name.
+    // each it left to the cut, why, and the minutes its record gives it, a suite's classes by name.
     internal static string Covered(SelectedRun run, HarnessTexts texts, int budget)
     {
         if (run.Ran.Count == 0 && run.Left.Count == 0) return texts.GateSelectedNone;
@@ -651,17 +662,23 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
         if (run.Left.Count > 0)
         {
-            var left = string.Join(", ", run.Left.GroupBy(l => (l.Piece.Name, l.Why)).Select(l => $"{Left([.. l.Select(p => p.Piece)])} ({l.Key.Why switch
+            var left = string.Join(", ", run.Left.GroupBy(l => (l.Piece.Name, l.Why)).Select(l => $"{Left([.. l.Select(p => p.Piece)])} ({Timed(l.Key.Why switch
             {
                 LeftWhy.Budget => HarnessTexts.Fill(texts.GateLeftBudget, ("minutes", budget)),
                 LeftWhy.Whole => texts.GateLeftWhole,
                 LeftWhy.NoRecord => texts.GateLeftNoRecord,
                 LeftWhy.Machine => HarnessTexts.Fill(texts.GateLeftMachine, ("why", run.Unable.GetValueOrDefault(l.First().Piece) ?? "")),
                 _ => texts.GateLeftClock,
-            }})"));
+            }, l.Sum(p => p.Piece.Seconds))})"));
             said.Add(HarnessTexts.Fill(texts.GateSelectedLeft, ("left", left)));
         }
         return string.Join(' ', said);
+
+        // A piece no record times says no minutes.
+        string Timed(string why, double seconds)
+        {
+            return seconds > 0 ? HarnessTexts.Fill(texts.GateLeftMinutes, ("why", why), ("minutes", Minutes(TimeSpan.FromSeconds(seconds)))) : why;
+        }
 
         static string Left(IReadOnlyList<SelectedPiece> pieces)
         {

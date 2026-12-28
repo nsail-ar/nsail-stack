@@ -18,11 +18,12 @@ public enum LeftWhy
     Machine,
 }
 
-// The order a budget is spent in: a class its suite always runs, then one whose own file changed,
-// then what the change reaches.
+// The order a budget is spent in: a class its suite always runs, then what the story's analysis listed
+// (StoryTests), then a class whose own file changed, then what the change reaches.
 public enum PieceRank
 {
     Always,
+    Listed,
     Changed,
     Reached,
 }
@@ -36,7 +37,8 @@ public sealed record SelectedPiece(string Name, double Seconds, int Classes = 0,
 }
 
 // What a gate's selected run covered past its unit tests, filled as it runs: what it ran and the
-// minutes each took, and each piece it left to the cut and why. Empty: nothing was selected.
+// minutes each took, and each piece it left to the cut and why, at the seconds its record gives it
+// (zero: none does). Empty: nothing was selected.
 public sealed class SelectedRun
 {
     // The selection was made: false when the build or the unit tests ended the gate first, and nothing

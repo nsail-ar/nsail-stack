@@ -104,7 +104,57 @@ public sealed class SelectedGateTests : IDisposable
         Assert.Empty(selected.Left);
     }
 
-    async Task<SelectedRun> Gate(Action change, int minutes = 10, int clock = 45)
+    // The suite builds on nothing an accounting change reaches: the listed class is built and run all the
+    // same, alone, not even beside the class the suite always runs.
+    [FactOn("unix")]
+    public async Task AClassTheStorysAnalysisListedRunsInASuiteTheChangeDoesNotReach()
+    {
+        var selected = await Gate(() => Write("src/Kits/Accounting/Accounting.Shared/Ledger.cs", "class Ledger { }"), listed: [new StoryTest("test/Apps/Optical/Optical.E2E", "SalesTests")]);
+
+        Assert.Contains($"\"{Suite}\"", File.ReadAllText(Path.Combine(Repo, "affected.slnf")));
+        Assert.Contains("(FullyQualifiedName~Optical.E2E.SalesTests.)&", Tested());
+        Assert.Equal(120, Assert.Single(selected.Ran).Piece.Seconds);
+        Assert.Empty(selected.Left);
+    }
+
+    [FactOn("unix")]
+    public async Task WithNothingListedASuiteTheChangeDoesNotReachIsNeitherBuiltNorRun()
+    {
+        var selected = await Gate(() => Write("src/Kits/Accounting/Accounting.Shared/Ledger.cs", "class Ledger { }"));
+
+        Assert.DoesNotContain(Suite, File.ReadAllText(Path.Combine(Repo, "affected.slnf")));
+        Assert.DoesNotContain(Said(), l => l.StartsWith($"test {Suite}", StringComparison.Ordinal));
+        Assert.Empty(selected.Ran);
+        Assert.Empty(selected.Left);
+    }
+
+    // The shape of APageNewToAKitIsWalkedWithASharedFileChanged, where the slow class is the one left past
+    // the budget: listed, it goes right after what always runs, and the reached ones are left instead.
+    [FactOn("unix")]
+    public async Task AListedClassIsSpentBeforeTheChangedAndReachedOnes()
+    {
+        var selected = await Gate(() =>
+        {
+            Write("src/Kits/Sales/Sales.Shared/Quotes/CreateQuotePage.razor", "@page \"/sales/quotes/new\"\n");
+            Write(Shared, "class KnownReds { int two; }");
+        }, listed: [new StoryTest("test/Apps/Optical/Optical.E2E", "SlowTests")]);
+
+        Assert.Contains("Optical.E2E.DrawerTests.", Tested());
+        Assert.Contains("Optical.E2E.SlowTests.", Tested());
+        Assert.DoesNotContain("Optical.E2E.SalesTests.", Tested());
+        Assert.Equal([("SalesTests", LeftWhy.Budget), ("WalkTests", LeftWhy.Budget)], selected.Left.Select(l => (l.Piece.Short!, l.Why)));
+    }
+
+    [FactOn("unix")]
+    public async Task AWholeSolutionChangeRunsTheListedClassBesideWhatAlwaysRuns()
+    {
+        var selected = await Gate(() => Write("Directory.Build.props", "<Project><PropertyGroup /></Project>"), listed: [new StoryTest("test/Apps/Optical/Optical.E2E", "SalesTests")]);
+
+        Assert.Contains("(FullyQualifiedName~Optical.E2E.DrawerTests.|FullyQualifiedName~Optical.E2E.SalesTests.)&", Tested());
+        Assert.Equal(["SlowTests", "WalkTests"], selected.Left.Where(l => l.Why == LeftWhy.Whole).Select(l => l.Piece.Short));
+    }
+
+    async Task<SelectedRun> Gate(Action change, int minutes = 10, int clock = 45, StoryTest[]? listed = null)
     {
         var bin = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
         Executable.Write(Path.Combine(bin, "dotnet"), $"#!/bin/sh\necho \"$* reached=${{HARNESS_SUITE_REACHED-}}\" >> '{Path.Combine(_root, "said")}'\nexit 0\n");
@@ -137,7 +187,7 @@ public sealed class SelectedGateTests : IDisposable
                 ["Optical.E2E.SlowTests"] = new() { Seconds = 500, Projects = ["Iam.Shared"] },
             },
         };
-        var suites = new GateSuites(null, [new GateSuite(record, env)]);
+        var suites = new GateSuites(null, [new GateSuite(record, env)]) { Listed = listed ?? [] };
         var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx", Roots = ["src", "test"], Parts = ["src/Kits/*", "test/Kits/*", "src/Apps/*"], GateMinutes = minutes }, 1);
         var result = await builder.Gate(Repo, at, env, TimeSpan.FromMinutes(clock), TextWriter.Null, suites: suites);
         Assert.Equal(0, result.ExitCode);

@@ -118,10 +118,11 @@ public class SelectedRunTests
         var (fit, past) = SelectedRun.Within(SelectedRun.Ordered(pieces), 600);
 
         Assert.Equal([90d, 60d, 40d, 200d], fit.Select(p => p.Seconds));
+        Assert.Equal([90d, 400d, 60d, 40d], SelectedRun.Within(SelectedRun.Ordered(pieces.Select(p => p.Seconds == 400 ? p with { Rank = PieceRank.Listed } : p)), 600).Fit.Select(p => p.Seconds));
         Assert.Equal("SlowTests", Assert.Single(past).Short);
         var run = new SelectedRun();
         run.Left.AddRange(past.Append(pieces[1]).Select(p => (p, LeftWhy.Budget)));
-        Assert.Contains("`NSail.Site.E2E` 2 class(es): `SlowTests`, `CartTests` (past the PR's 10 min)", GateJob.Covered(run, new HarnessTexts(), 10));
+        Assert.Contains("`NSail.Site.E2E` 2 class(es): `SlowTests`, `CartTests` (past the PR's 10 min, ~10.0 min)", GateJob.Covered(run, new HarnessTexts(), 10));
     }
 
     [Fact]
@@ -188,10 +189,27 @@ public class SelectedRunTests
         var said = GateJob.Covered(run, new HarnessTexts(), 10);
 
         Assert.Equal("Selected run, 7.0 min: `NSail.Optical.Web.Tests` (2.5 min), `NSail.Site.E2E` 2 class(es) (4.5 min). "
-            + "Left to the cut: `NSail.Therapy.Web.Tests` (past the PR's 10 min), `NSail.Market.Web.Tests` (no record), "
+            + "Left to the cut: `NSail.Therapy.Web.Tests` (past the PR's 10 min, ~15.0 min), `NSail.Market.Web.Tests` (no record), "
             + "`NSail.Shop.E2E` 9 class(es) (the whole solution is affected), "
             + "`NSail.Books.Web.Tests` (this machine cannot run it: localhost:5434 does not answer), "
-            + "`NSail.Books.E2E` 1 class(es) (this machine cannot run it: the browser does not launch here: Executable doesn't exist).", said);
+            + "`NSail.Books.E2E` 1 class(es) (this machine cannot run it: the browser does not launch here: Executable doesn't exist, ~0.7 min).", said);
+    }
+
+    // What was left says how much it was: the minutes the record gives the pieces of each group together,
+    // and none for a piece no record times; a configured reason keeps its words.
+    [Fact]
+    public void WhatWasLeftSaysTheMinutesItsRecordGivesItAndNoneWithNoRecord()
+    {
+        const string site = "test/Apps/Site/NSail.Site.E2E/NSail.Site.E2E.csproj";
+        var run = new SelectedRun();
+        run.Left.Add((new SelectedPiece(site, 540, 1, PieceRank.Reached, "Site.E2E.SlowTests."), LeftWhy.Budget));
+        run.Left.Add((new SelectedPiece(site, 300, 1, PieceRank.Reached, "Site.E2E.CartTests."), LeftWhy.Budget));
+        run.Left.Add((new SelectedPiece(site, 90, 1, PieceRank.Reached, "Site.E2E.MenuTests."), LeftWhy.Clock));
+        run.Left.Add((new SelectedPiece(MarketTests, 0), LeftWhy.NoRecord));
+
+        Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `NSail.Site.E2E` 2 class(es): `SlowTests`, `CartTests` (past the PR's 10 min, ~14.0 min), "
+            + "`NSail.Site.E2E` 1 class(es): `MenuTests` (past the gate's clock, ~1.5 min), `NSail.Market.Web.Tests` (no record).", GateJob.Covered(run, new HarnessTexts(), 10));
+        Assert.Contains("(over budget; about 14.0 minutes)", GateJob.Covered(run, new HarnessTexts { GateLeftBudget = "over budget", GateLeftMinutes = "{why}; about {minutes} minutes" }, 10));
     }
 
     // A change that selects nothing adds nothing, and the verdict says so.
@@ -315,6 +333,29 @@ public class SelectedRunTests
         Assert.True(outcome.Idle);
         Assert.False(outcome.Failed);
         Assert.Equal(CiState.Pending, Markers.GateAt(repo.Said.Select(s => s.Body), Sha, main));
+    }
+
+    // The list is the fleet's own word on the story's thread, the newest one: anyone else's is none. A PR of
+    // no story, as a pin's is, has none and reads no thread; a story whose analysis listed none has none.
+    [Fact]
+    public async Task TheListedTestsAreTheStorysAsTheHarnessSaidThemAndAPrOfNoStoryHasNone()
+    {
+        var board = new MemoryBoard();
+        var (ctx, _) = GateOnceTests.Context(new GateOnceTests.OneThread(), "emma-i9", board: board);
+        var storys = new GateJob(new WorkItem(WorkKind.Gate, 4237, Pr, "gate", "no gate at this head", Worker: "verify-pr"), ctx);
+        var pins = new GateJob(new WorkItem(WorkKind.Gate, null, Pr, "gate", "pin", Worker: "verify-pr"), ctx);
+        var comments = board.Cards[4237].Comments;
+        comments.Add(new Board.StoryComment(DateTimeOffset.UtcNow.AddMinutes(-3), "Refined, with no list.", "harness"));
+
+        Assert.Empty(await storys.Listed(CancellationToken.None));
+
+        comments.Add(new Board.StoryComment(DateTimeOffset.UtcNow.AddMinutes(-2), $"Refined.\n{StoryTests.Marker([new StoryTest("test/Apps/Shop/Shop.E2E", "CounterSaleTests")])}", "harness"));
+        comments.Add(new Board.StoryComment(DateTimeOffset.UtcNow.AddMinutes(-1), StoryTests.Marker([new StoryTest("test/Kits/Stock/Stock.Tests")]), "someone"));
+        board.ThreadReads.Clear();
+
+        Assert.Empty(await pins.Listed(CancellationToken.None));
+        Assert.Empty(board.ThreadReads);
+        Assert.Equal([new StoryTest("test/Apps/Shop/Shop.E2E", "CounterSaleTests")], await storys.Listed(CancellationToken.None));
     }
 
     // The gate lets its story go for the review only when the loop released the lock; else it keeps it.

@@ -21,8 +21,9 @@ public interface IBuilder
     // A checkout's work since base, its uncommitted work included, as the gate builds and tests it:
     // the gate's two solution filters written into the checkout, the solution itself to build when
     // nothing narrower can be proven, and a third over the affected integration test projects, which
-    // the builder runs before it pushes. A lane's builder asks it through the `affected` shim.
-    Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default);
+    // the builder runs before it pushes; and, given the suites a PR's gate would select by, a file of what
+    // its selected run would run of each browser suite. A lane's builder asks it through the `affected` shim.
+    Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default, GateSuites? suites = null);
 
     // Restore, build what the change affects, test the affected test projects, and as the repository's
     // Build asks, its affected integration projects and the browser suites' classes the change can

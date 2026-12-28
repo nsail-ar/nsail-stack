@@ -62,6 +62,26 @@ public sealed class AffectedShimTests : IDisposable
         Assert.Contains("no test project the gate runs is affected", error, StringComparison.Ordinal);
     }
 
+    // The suites' file is line 4 whatever the lines before it hold: a caller that reads three reads the same three.
+    [FactOn("unix")]
+    public async Task TheSuitesFileIsAFourthLineAndTheLinesBeforeItKeepTheirPlace()
+    {
+        var top = await Checkout("https://github.com/acme/app.git");
+
+        _answer = (200, """{"build":"affected.slnf","test":"affected-tests.slnf","integrationTest":"affected-integration.slnf","browserTest":"affected-suites.txt","projects":3,"of":9,"integration":1}""");
+        var (exit, all, error) = await Shim(top);
+        _answer = (200, """{"build":"affected.slnf","test":"affected-tests.slnf","integrationTest":null,"browserTest":"affected-suites.txt","projects":3,"of":9,"integration":0}""");
+        var (_, unit, _) = await Shim(top);
+        _answer = (200, """{"build":"affected.slnf","test":null,"integrationTest":null,"browserTest":"affected-suites.txt","projects":3,"of":9,"integration":0}""");
+        var (_, alone, _) = await Shim(top);
+
+        Assert.Equal(0, exit);
+        Assert.Equal([$"{top}/affected.slnf", $"{top}/affected-tests.slnf", $"{top}/affected-integration.slnf", $"{top}/affected-suites.txt"], all);
+        Assert.Equal([$"{top}/affected.slnf", $"{top}/affected-tests.slnf", "", $"{top}/affected-suites.txt"], unit);
+        Assert.Equal([$"{top}/affected.slnf", "", "", $"{top}/affected-suites.txt"], alone);
+        Assert.Contains("line 4: what the gate's selected run would run of each browser suite", error, StringComparison.Ordinal);
+    }
+
     [FactOn("unix")]
     public async Task WithNothingToBuildItPrintsNothingAndExitsZero()
     {

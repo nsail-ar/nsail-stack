@@ -36,6 +36,21 @@ public sealed class WholeSuitesTests : IDisposable
         Assert.Contains($"test {Red} --configuration Release --no-build --verbosity minimal --blame-hang-timeout 10m --blame-hang-dump-type none suite={Red} reached=", said);
     }
 
+    // A pin's PR is no story's: a list handed to its gate is not read, and it runs what it runs with none.
+    [FactOn("unix")]
+    public async Task APinsGateRunsTheSameWhateverTheListItIsHanded()
+    {
+        var none = await Gate("", Red, Green);
+        var said = Said();
+        File.Delete(Path.Combine(_root, "said"));
+        _listed = [new StoryTest("test/Green.E2E", "Pages"), new StoryTest("test/Red.E2E")];
+
+        var listed = await Gate("", Red, Green);
+
+        Assert.Equal(none.Output, listed.Output);
+        Assert.Equal(said, Said());
+    }
+
     // The runner names a hung test under its abort and writes no `Failed` line: the gate does, so the
     // red is that test's and not the clock's.
     [FactOn("unix")]
@@ -138,6 +153,7 @@ public sealed class WholeSuitesTests : IDisposable
     string[] _old = ["Green.E2E.Old.Broken"];
 
     EveryRun _every = new();
+    StoryTest[] _listed = [];
 
     async Task<ShellResult> Gate(string fails, params string[] suites)
     {
@@ -156,7 +172,7 @@ public sealed class WholeSuitesTests : IDisposable
             new SuiteRecord { Worker = "w", Suite = s, Sha = "cafe1234", Red = s == Green ? _old : [] },
             new Dictionary<string, string> { ["PATH"] = path, ["SUITE"] = s })).ToList();
         var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx" }, 1);
-        var asked = new GateSuites(null, browser, Whole: true);
+        var asked = new GateSuites(null, browser, Whole: true) { Listed = _listed };
         _every = asked.Every;
         return await builder.Gate(repo, null, new Dictionary<string, string> { ["PATH"] = path }, TimeSpan.FromMinutes(1), TextWriter.Null, suites: asked);
     }

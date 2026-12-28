@@ -118,6 +118,48 @@ public class SuiteSelectionTests
         Assert.Equal(("App.E2E.DrawerTests.", PieceRank.Always, 90d), (piece.Class, piece.Rank, piece.Seconds));
     }
 
+    // The story's own tests: a class the record names, one newer than the record by its name alone at
+    // the record's average, and none of another suite's folder; they are spent right after what always runs.
+    [Fact]
+    public void WhatTheStorysAnalysisListedIsChosenWhateverTheChangeReaches()
+    {
+        StoryTest[] listed = [new("test/App.E2E", "ApiOnlyTests"), new("test/App.E2E", "RefundTests"), new("test/Other.E2E", "SalesTests")];
+
+        var chosen = SuiteRecords.Select(Marked(("App.E2E.DrawerTests", new() { Seconds = 90, Always = true })), p => p == "Sales.Web", [], _ => null, listed: listed);
+
+        Assert.Equal("1 it always runs; 2 the story's analysis listed; 1 opening a page of a project the change reaches", chosen!.Why);
+        Assert.Equal([(".RefundTests.", PieceRank.Listed, 62.5), ("App.E2E.ApiOnlyTests.", PieceRank.Listed, 10d), ("App.E2E.DrawerTests.", PieceRank.Always, 90d), ("App.E2E.SalesTests.", PieceRank.Reached, 120d)],
+            chosen.Classes.Select(c => (c.Class!, c.Rank, c.Seconds)));
+        Assert.Equal(["App.E2E.DrawerTests.", "App.E2E.ApiOnlyTests.", ".RefundTests.", "App.E2E.SalesTests."], SelectedRun.Ordered(chosen.Classes).Select(c => c.Class));
+    }
+
+    [Fact]
+    public void AListedSuiteWithNoClassNamedIsEveryClassOfIt()
+    {
+        var chosen = SuiteRecords.Select(Record, _ => false, [], _ => null, listed: [new StoryTest("test/App.E2E")]);
+
+        Assert.Equal(3, chosen!.Terms.Count);
+        Assert.All(chosen.Classes, c => Assert.Equal(PieceRank.Listed, c.Rank));
+        Assert.Equal("3 the story's analysis listed", chosen.Why);
+        Assert.Null(SuiteRecords.Select(Record, _ => false, [], _ => null, listed: [new StoryTest("test/Other.E2E")]));
+    }
+
+    // A suite the change does not affect runs the listed classes alone, not even what it always runs; a
+    // change to the whole solution runs them beside what always runs, and leaves the rest.
+    [Fact]
+    public void AListedClassRunsAloneInASuiteNotAffectedAndBesideWhatAlwaysRunsInAWholeChange()
+    {
+        var record = Marked(("App.E2E.DrawerTests", new() { Seconds = 90, Always = true }));
+        StoryTest[] listed = [new("test/App.E2E", "SalesTests")];
+
+        var alone = SuiteRecords.Asked(record, listed);
+        var (runs, others) = SuiteRecords.Whole(record, listed);
+
+        Assert.Equal(("App.E2E.SalesTests.", PieceRank.Listed), (Assert.Single(alone!.Classes).Class, alone.Classes[0].Rank));
+        Assert.Equal(["App.E2E.DrawerTests.", "App.E2E.SalesTests."], runs.Select(p => p.Class));
+        Assert.Equal(["App.E2E.ApiOnlyTests.", "App.E2E.SignInTests."], others.Select(p => p.Class));
+    }
+
     [Fact]
     public void AFileTheSuiteLinksReachesEveryClassAndAChangedClassStillGoesBeforeThem()
     {

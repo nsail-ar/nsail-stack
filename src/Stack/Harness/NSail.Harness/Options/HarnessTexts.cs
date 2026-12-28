@@ -125,6 +125,8 @@ public sealed class HarnessTexts
     public string GateLeftMachine { get; set; } = "this machine cannot run it: {why}";
     public string GateUnreachable { get; set; } = "{endpoint} does not answer";
     public string GateLeftClock { get; set; } = "past the gate's clock";
+    // Why pieces were left, with the minutes their record gives them.
+    public string GateLeftMinutes { get; set; } = "{why}, ~{minutes} min";
     public string GateSelectedOwed { get; set; } = "Its selected run goes on beside the review ({ran}, {minutes} min at the last cut), and it lands only once that run is green too.";
     public string GateSelectedVerdict { get; set; } = "**Selected run (harness), {word} at `{sha}`** — {text}";
     public string GateSelectedRed { get; set; } = "the selected run is red, which takes this head's green back. That is the next round's work:";

@@ -54,7 +54,7 @@ public partial class PinBumpTests
             throw new NotSupportedException();
         }
 
-        public Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default)
+        public Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default, GateSuites? suites = null)
         {
             throw new NotSupportedException();
         }

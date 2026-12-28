@@ -183,7 +183,9 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
 
     // The checkout is the slot the harness gave the running job that holder names, in the repository
     // named: the caller names, and the harness alone decides where that is. A base that cannot be read
-    // proves nothing narrower, so the whole solution builds.
+    // proves nothing narrower, so the whole solution builds. A repository that gives a PR's selected run
+    // its minutes is answered with what that run would run of each browser suite too, by the records a
+    // PR's gate selects by.
     public async Task<AffectedWork> Handle(GetAffected message, CancellationToken cancellationToken = default)
     {
         var jobs = loop.Running.Where(j => Jobs.JobContext.HolderOf(j.Item) == message.Holder).ToList();
@@ -196,7 +198,19 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
         var workspace = ctx.WorkspaceOf(repo);
         var dir = workspace.SlotPath(jobs[0].Slot);
         if (!Directory.Exists(dir)) throw (BusinessException)BusinessProblem.InvalidState($"slot {jobs[0].Slot} holds no checkout of {repo.Name}");
-        return await builder.Work(dir, await MergeBase(workspace, dir), cancellationToken);
+        var mergeBase = await MergeBase(workspace, dir);
+        return await builder.Work(dir, mergeBase, cancellationToken, await Suites(repo, workspace, dir, cancellationToken));
+    }
+
+    // Each suite's newest record, the fleet's or this disk's (this disk's alone when the fleet's do not
+    // read), as a PR's gate reads them (GateJob.Readable); no environment, since nothing runs. Null when
+    // the repository's Build gives a selected run no minutes.
+    async Task<Builds.GateSuites?> Suites(Repositories.IRepository repo, Lanes.Workspace workspace, string dir, CancellationToken ct)
+    {
+        if (ctx.Repos.OptionsOf(repo).Build is not { GateMinutes: > 0 }) return null;
+        var (fleet, _) = await Builds.FleetRecords.Read(dir, workspace.Url, workspace.Guard, ct);
+        var records = Jobs.GateJob.Readable(options, Builds.SuiteRecords.Load(options.WorkRoot, repo.Name), fleet);
+        return new Builds.GateSuites(records.FirstOrDefault(r => r.Suite is null), [.. records.Where(r => r.Suite is not null).Select(r => new Builds.GateSuite(r, new Dictionary<string, string>()))]);
     }
 
     static async Task<string> MergeBase(Lanes.Workspace workspace, string dir)
