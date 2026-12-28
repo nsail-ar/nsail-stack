@@ -246,6 +246,26 @@ public partial class DevJobRunTests
     }
 
     [FactOn("unix")]
+    public async Task ASecondReturnGoesOnInTheSameSessionWithTheTurnsEveryRunBeforeItLeft()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning("session-1", 40, Offers, run => Commit(run, "src/App/Try1.cs"), Fixes);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(3, seat.Runs.Count);
+        Assert.Equal("session-1", seat.Runs[1].Continues);
+        Assert.Equal("session-1", seat.Runs[2].Continues);
+        Assert.StartsWith("The harness ran `Arch.Tests.csproj` on your commits", seat.Runs[2].Prompt);
+        Assert.Equal(seat.Runs[0].MaxTurns - 40, seat.Runs[1].MaxTurns);
+        Assert.Equal(seat.Runs[0].MaxTurns - 80, seat.Runs[2].MaxTurns);
+        Assert.True(seat.Runs[2].Timeout < seat.Runs[1].Timeout);
+        Assert.Contains("return 2 of 2", JobLog);
+    }
+
+    [FactOn("unix")]
     public async Task GuardsStillRedAfterTwoReturnsDeliverThePushAndLeaveItToTheGate()
     {
         var dotnet = await SeedGuarded();
