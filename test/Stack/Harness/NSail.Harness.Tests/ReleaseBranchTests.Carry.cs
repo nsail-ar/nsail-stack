@@ -239,17 +239,23 @@ public partial class ReleaseBranchTests
         Assert.Contains(head, Assert.Single(rig.Repo.Dispatched).Inputs);
     }
 
-    // The red's fix merged into the release branch by a PR of its own, and squashed back onto main by a PR
-    // that names no story: main holds no merge of the red.
-    static async Task<(string OnBranch, string Back)> MergedIntoTheBranch(RedRig rig)
+    // The red's fix merged into the release branch by a PR of its own: main holds no merge of the red.
+    static async Task<string> OntoTheBranch(RedRig rig, int number = 70)
     {
         await Cut(rig);
         await Shell.Git(rig.Seed, "fetch", "-q", "origin");
         await Shell.Git(rig.Seed, "checkout", "-q", "--detach", $"origin/{Branch}");
         await rig.Write($"tests/{Price}", "green, now 2\n");
-        var onBranch = await rig.Commit("app#5: the price keeps its row (#70)", Branch);
-        rig.Repo.Merged.Add(new PrRef(70, "app#5: the price keeps its row", "story/app-5", DateTimeOffset.UtcNow, "acme/app", onBranch, Branch));
+        var onBranch = await rig.Commit($"app#5: the price keeps its row (#{number})", Branch);
+        rig.Repo.Merged.Add(new PrRef(number, "app#5: the price keeps its row", "story/app-5", DateTimeOffset.UtcNow, "acme/app", onBranch, Branch));
         await Shell.Git(rig.Seed, "checkout", "-q", "main");
+        return onBranch;
+    }
+
+    // And squashed back onto main by a PR that names no story.
+    static async Task<(string OnBranch, string Back)> MergedIntoTheBranch(RedRig rig)
+    {
+        var onBranch = await OntoTheBranch(rig);
         await rig.Write($"tests/{Price}", "green, now 2\n");
         var back = await rig.Commit("fix(shop): the release's fixes, on main (#71)");
         return (onBranch, back);
@@ -278,6 +284,64 @@ public partial class ReleaseBranchTests
         Assert.Empty(rig.Seats.Took);
         Assert.Empty(rig.Repo.Dispatched);
         Assert.Equal(onBranch, await rig.Head(Branch));
+    }
+
+    // A PR of the red's into main, open while another of it merged into the release branch, may be the fix:
+    // the job goes on with it to the cut and says nothing. With none open, no merge is coming.
+    [TheoryOn("linux")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFixMergedIntoTheReleaseBranchHoldsTheRedOnlyWhileNoPrOfItIsOpen(bool open)
+    {
+        using var rig = new RedRig();
+        await OntoTheBranch(rig, number: 69);
+        rig.Board.Cards[5].Stage = Stages.Review;
+        await rig.Say(Sorted(RedTriage.Obvious), TimeSpan.FromMinutes(10));
+        rig.Seats.Reviewer = Reads("clean");
+        if (open)
+        {
+            // Beyond the tests, so its green is read.
+            await Shell.Git(rig.Seed, "checkout", "-q", "-b", "work");
+            await rig.Write($"tests/{Price}", "green, now 2\n");
+            await rig.Write("shop/note.txt", "a note");
+            await rig.Commit("work", "story/app-5");
+            await Shell.Git(rig.Seed, "checkout", "-q", "main");
+            await rig.Repo.CreatePr("story/app-5", "app#5: the price keeps its row", "");
+        }
+
+        var outcome = await rig.Run(rig.GoesOn(5));
+
+        var card = rig.Board.Cards[5];
+        Assert.Equal(!open, outcome.Failed);
+        Assert.Equal(!open, card.Labels.Contains(Labels.Hand));
+        Assert.Equal(open ? 0 : 1, card.Comments.Count(c => rig.Ctx.Markers.Says(c, Markers.RedAstray(69), "harness")));
+        Assert.Equal(open ? "reviewer" : "", string.Join(' ', rig.Seats.Took));
+        if (open) Assert.EndsWith("release-shop.yml dispatched", outcome.Summary);
+        Assert.Equal(open ? 1 : 0, rig.Repo.Dispatched.Count);
+    }
+
+    // The hold's label goes on before its word: a job cut short between the two leaves the red held, and the
+    // job that takes it once a hand lifts it says the word.
+    [FactOn("linux")]
+    public async Task AHoldCutShortBeforeItsWordLeavesTheRedWaitingForAHand()
+    {
+        using var rig = new RedRig();
+        await MergedIntoTheBranch(rig);
+        var card = rig.Board.Cards[5];
+        rig.Board.NextCommentThrows = new ProviderException("the board did not answer");
+
+        await Assert.ThrowsAsync<ProviderException>(() => rig.Run(rig.GoesOn(5)));
+        var held = card.Labels.Contains(Labels.Hand);
+        var waits = await rig.Run(rig.GoesOn(5));
+        card.Labels.Remove(Labels.Hand);
+        var lifted = await rig.Run(rig.GoesOn(5));
+
+        Assert.True(held);
+        Assert.Equal("#5 waits for a hand", waits.Summary);
+        Assert.Equal($"#5's fix, PR #70, merged into {Branch} and not into main — a hand's", lifted.Summary);
+        Assert.Contains(Labels.Hand, card.Labels);
+        Assert.Single(card.Comments, c => rig.Ctx.Markers.Says(c, Markers.RedAstray(70), "harness"));
+        Assert.Empty(rig.Seats.Took);
     }
 
     // The hand's way on: the PR that put the fix on main names the story, and `hand` is lifted.

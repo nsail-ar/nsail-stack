@@ -19,8 +19,8 @@ namespace NSail.Harness.Jobs;
 // It ends short of the cut four ways: the red closes on the default branch's green when no release branch
 // holds its commit, or when the fix does not apply there; the fix is another repository's and waits for its
 // pin; a screened path waits for a hand's word; or the job can go no further, and the red wears `hand`.
-// The red wears `hand` too when a PR of it merged where no fix is read (Astray), and when the job still ends
-// idle long after its fix merged (Waited).
+// The red wears `hand` too when a PR of it merged where no fix is read and none is open (Astray), and when
+// the job still ends idle long after its fix merged (Waited).
 public sealed partial class ReleaseJob
 {
     // How many steps one job takes over a red: past it something moves the board back and forth.
@@ -141,7 +141,6 @@ public sealed partial class ReleaseJob
             if (landing.Waits) return new JobOutcome($"#{red}'s fix is another repository's: it waits for the pin that carries it", Failed: true);
             if (r.Labels.Contains(Labels.Hand)) return new JobOutcome($"#{red} waits for a hand", Failed: true);
             if (r.Labels.Contains(Labels.Screened)) return new JobOutcome($"#{red} waits for a hand's `{Labels.AllowProtected}`", Failed: true);
-            if (landing.Astray is { } off && await Astray(r, off) is { } held) return held;
             // The fix was said to be a pinned repository's, by the halving or the builder: the analysis answers first.
             var routed = r.Stage == Stages.Analyze && (PinCulprit(r) || r.Comments.Any(c => c.At >= r.Lit && ctx.Markers.Says(c, Markers.ElsewhereAsked, r.Login)));
             // The builder's `stalled` only routes the story, unless the analysis held it for a hand since.
@@ -155,6 +154,8 @@ public sealed partial class ReleaseJob
             var acted = r.Comments.Any(c => c.At >= r.Lit && ctx.Markers.Says(c, Markers.Capped, r.Login));
             var open = (await ctx.Repos.PrsOf(red, "open", ct)).ToList();
             var pr = open.FirstOrDefault(o => o.Repo == Repo.Name);
+            // A PR of the red's still open may be the fix the default branch waits for.
+            if (open.Count == 0 && landing.Astray is { } off && await Astray(r, off) is { } held) return held;
             if (pr is null && open.Count > 0) return new JobOutcome($"#{red}'s fix is another repository's PR #{open[0].Number}: it waits for the pin that carries it", Failed: true);
 
             JobOutcome? ran;
@@ -551,16 +552,17 @@ public sealed partial class ReleaseJob
         return new JobOutcome($"{summary} — {Item.Workflow} dispatched");
     }
 
-    // A PR of the red's merged into another branch than the default one, with no fix there: no merge is
-    // coming, so it is said once for that PR and the red waits for a hand. Null once said: a hand lifted
-    // it, and the red goes on as one with no fix.
+    // A PR of the red's merged into another branch than the default one, with no fix there and no PR of it
+    // open: no merge is coming, so it is said once for that PR and the red waits for a hand. Null once said:
+    // a hand lifted it, and the red goes on as one with no fix.
     async Task<JobOutcome?> Astray(Red r, PrRef off)
     {
         var marker = Markers.RedAstray(off.Number);
         if (r.Comments.Any(c => c.At >= r.Lit && ctx.Markers.Says(c, marker, r.Login))) return null;
         var said = HarnessTexts.Fill(ctx.Texts.RedAstray, ("pr", off.Number), ("base", off.Base), ("default", Repo.DefaultBranch), ("key", ctx.Names.Key), ("story", r.Story));
-        await ctx.Board.Comment(r.Story, $"{said} {ctx.Texts.Signature}\n{marker}");
+        // The label first: the marker with no `hand` beside it reads as a hand's lift.
         await ctx.Board.AddLabels(r.Story, Labels.Hand);
+        await ctx.Board.Comment(r.Story, $"{said} {ctx.Texts.Signature}\n{marker}");
         return new JobOutcome($"#{r.Story}'s fix, PR #{off.Number}, merged into {off.Base} and not into {Repo.DefaultBranch} — a hand's", Failed: true);
     }
 
