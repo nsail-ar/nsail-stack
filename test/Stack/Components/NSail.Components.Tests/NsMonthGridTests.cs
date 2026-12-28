@@ -289,6 +289,16 @@ public sealed class NsMonthGridTests : BunitContext
         Assert.Equal("Holiday", cut.Find(".ns-month-tint-label").TextContent);
     }
 
+    /// <summary>The vendor makes every button a flex box, where a long text is centered and loses
+    /// its beginning: an entry is a block, and what it gives up is its end.</summary>
+    [Fact]
+    public void ALongText_IsCutAtItsEnd()
+    {
+        Assert.Equal("block", Value(Everywhere, ".ns-month-item", "display"));
+        Assert.Equal("ellipsis", Value(Everywhere, ".ns-month-item", "text-overflow"));
+        Assert.Equal("start", Value(Everywhere, ".ns-month-item", "text-align"));
+    }
+
     [Fact]
     public void ANarrowGrid_ShowsEachDaysCountInsteadOfItsTexts()
     {

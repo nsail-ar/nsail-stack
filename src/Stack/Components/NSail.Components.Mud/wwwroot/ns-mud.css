@@ -4164,7 +4164,8 @@ div.mud-input-slot.mud-input-root::placeholder {
     flex-direction: column;
     gap: 2px;
     min-inline-size: 0;
-    min-block-size: 8rem;
+    /* A day at three entries and its count of the rest, so the weeks stand alike. */
+    min-block-size: 8.75rem;
     padding: 2px;
     border-block-start: 1px solid var(--mud-palette-table-lines);
 }
@@ -4173,8 +4174,17 @@ div.mud-input-slot.mud-input-root::placeholder {
     border-inline-start: 1px solid var(--mud-palette-table-lines);
 }
 
+/* The frame's corners, on the days that paint a ground of their own. */
+.ns-month-day:last-child {
+    border-end-end-radius: inherit;
+}
+
+.ns-month-day:nth-last-child(7) {
+    border-end-start-radius: inherit;
+}
+
 .ns-month-outside {
-    background-color: var(--mud-palette-background-gray);
+    background-color: color-mix(in srgb, var(--mud-palette-text-primary) 5%, transparent);
 }
 
 .ns-month-outside .ns-month-number {
@@ -4204,6 +4214,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-month-head {
     display: flex;
     align-items: center;
+    justify-content: flex-start;
     gap: 4px;
     padding: 0;
 }
@@ -4240,8 +4251,11 @@ div.mud-input-slot.mud-input-root::placeholder {
     display: none;
 }
 
+/* A block and not the flex box the vendor makes of a button, which centers a long text and cuts
+   its beginning instead of ending it in an ellipsis. */
 .ns-month-item,
 .ns-month-more {
+    display: block;
     overflow: hidden;
     padding-inline: 4px;
     font-size: 0.75rem;
@@ -4276,7 +4290,7 @@ div.mud-input-slot.mud-input-root::placeholder {
    and its head takes the whole day, so a finger presses the day anywhere. */
 @container (max-width: 599.98px) {
     .ns-month-day {
-        min-block-size: 4rem;
+        min-block-size: 4.5rem;
     }
 
     .ns-month-item,
@@ -4287,6 +4301,7 @@ div.mud-input-slot.mud-input-root::placeholder {
     .ns-month-head {
         flex: 1 1 auto;
         flex-direction: column;
+        justify-content: center;
         gap: 0;
     }
 
