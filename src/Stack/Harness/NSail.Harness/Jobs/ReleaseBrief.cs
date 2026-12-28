@@ -18,6 +18,10 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
     // How deep under a story of the scope its tree is followed.
     const int Deepest = 8;
 
+    // The milestone whose issues are the release's, by its number: the one it wears or, from its cut on,
+    // the one the cut recorded (Markers.ReleaseMilestone).
+    public int? Worn { get; init; }
+
     // The issues that wear the release's milestone, open or closed, but itself, another open release issue
     // and the reds: none for a preview, which wears no milestone.
     public IReadOnlyList<FamilyStory> Members { get; init; } = [];
@@ -55,8 +59,8 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
     }
 
     // Null when the story is no open release issue, wears the label of no one product, or no Release
-    // worker cuts that product.
-    public static async Task<ReleaseBrief?> Read(JobContext ctx, int n, CancellationToken ct)
+    // worker cuts that product. `recorded`: the milestone its cut recorded, which stands for the one it wears.
+    public static async Task<ReleaseBrief?> Read(JobContext ctx, int n, CancellationToken ct, int? recorded = null)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
         var stories = await ctx.Board.Stories(ct);
@@ -66,10 +70,12 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
             && string.Equals(w.Product, product, StringComparison.OrdinalIgnoreCase) && (w.Workflow is not null || w.Ships)).ToList();
         if ((cuts.FirstOrDefault(w => w.Enabled) ?? cuts.FirstOrDefault()) is not { } worker) return null;
         var children = await ctx.Board.SubIssues(n, ct);
-        IReadOnlyList<FamilyStory> members = issue.Milestone is null ? []
-            : [.. (await ctx.Board.Wearing(issue.Milestone.Number, null, ct)).Where(m => m.Number != n && !ReleaseJob.IsSuiteRed(ctx.Options, m.Title) && !stories.Any(s => s.Number == m.Number && s.Has(label)))];
+        var worn = recorded ?? issue.Milestone?.Number;
+        IReadOnlyList<FamilyStory> members = worn is null ? []
+            : [.. (await ctx.Board.Wearing(worn.Value, null, ct)).Where(m => m.Number != n && !ReleaseJob.IsSuiteRed(ctx.Options, m.Title) && !stories.Any(s => s.Number == m.Number && s.Has(label)))];
         return new ReleaseBrief(issue, product, worker, stories, children, await ctx.Board.BlockedBy(n, ct), label, ctx.Options)
         {
+            Worn = worn,
             Members = members,
             Below = await Descend(ctx.Board, n, members, stories, ct),
             Published = await PublishedOf(ctx, stories.Where(i => i.Number != n && i.Has(label)), ct),

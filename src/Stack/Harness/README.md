@@ -1113,7 +1113,11 @@ the files it leaves.
     An issue that says it published and still stands In-Progress has steps left: the next pass gives it to
     the release job whatever it wears or waits for, which does each step after the word again.
     The published word carries the commit of the cut (`harness:release-cut`), by which the walk of a tag finds
-    the preview it is the cut of. A cut this machine made and stopped before saying is finished by the next
+    the preview it is the cut of, the tag, and the milestone the issue wore (`harness:release-tag`,
+    `harness:release-milestone`), which the word of a press records too. From its cut on the release goes
+    by those, whatever the issue wears and however the milestone is titled since: the version that
+    publishes, the stories that leave the milestone, the walk's stamp, and the milestone that closes with
+    the issue. A cut this machine made and stopped before saying is finished by the next
     job: where the tag of the issue's version stands on the commit the issue said its cut started at, or on
     one grown from it — for a preview, the product's newest tag on that very commit —, the job publishes the
     release's page where it is missing, says the word and moves the issue; it refuses no tag that is the
@@ -1142,10 +1146,11 @@ the files it leaves.
     own cut. A Merged story the tag holds, which moves to Released, is stamped when it wears no milestone or
     a closed one — another cut's stamp, and it ships now —; one that wears an open milestone keeps it, and
     where that is not this cut's it is named in the walk's outcome and, for an issue's release, on the issue
-    (`HarnessTexts.ReleaseKept`). The stamp of a tag whose version an open release issue's milestone names is
-    that milestone, by its number and whatever its title, which stays open until the issue closes: what says
-    the tag was walked is the walk's word on the issue (`HarnessTexts.ReleaseStamped`,
-    `harness:release-stamped`), said once. Any other cut — the day's, a preview's — stamps the milestone
+    (`HarnessTexts.ReleaseKept`). The stamp of a tag an open release issue published — the issue whose
+    published word names the tag, else the one whose milestone names the tag's version — is the milestone
+    its cut recorded, else the one it wears, by its number and whatever its title, which stays open until
+    the issue closes: what says the tag was walked is the walk's word on the issue
+    (`HarnessTexts.ReleaseStamped`, `harness:release-stamped`), said once with the tag and that milestone. Any other cut — the day's, a preview's — stamps the milestone
     titled as its tag, closed once walked; a preview whose cut the tag holds — the commit it published at, or
     pressed its workflow at — is told the walk and
     the tag (`HarnessTexts.ReleasePreviewStamped`, `harness:release-tag`), and waits for the stories that wear

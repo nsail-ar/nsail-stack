@@ -102,8 +102,11 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // The release issues the walk of their published tag has stamped (SnapshotReader.ReadStamped).
     public IReadOnlySet<int> Stamped { get; init; } = new HashSet<int>();
 
-    // The tag each stamped preview was cut as (Markers.ReleaseTag): the stories that shipped in it wear
-    // the milestone titled so.
+    // The milestone the walk of each stamped release gave to what shipped (Markers.ReleaseMilestone).
+    public IReadOnlyDictionary<int, int> StampedIn { get; init; } = new Dictionary<int, int>();
+
+    // The tag each stamped release was cut as (Markers.ReleaseTag): the stories that shipped in a preview
+    // wear the milestone titled so.
     public IReadOnlyDictionary<int, string> Tags { get; init; } = new Dictionary<int, string>();
 
     // The open issues that wear each milestone, by its number.
@@ -183,21 +186,25 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return unfiled;
     }
 
-    // The open milestone each of these release issues wears: the pass that closes the issue closes its
-    // milestone with it (ReleasePairs).
+    // The open milestone of each of these release issues — the one its walk stamped, else the one it
+    // wears: the pass that closes the issue closes its milestone with it (ReleasePairs).
     public IReadOnlyList<Milestone> MilestonesOf(IEnumerable<int> releases)
     {
-        return [.. releases.Select(n => _byNumber.GetValueOrDefault(n)).OfType<Issue>().Where(IsRelease).Select(i => i.Milestone).OfType<Milestone>().Where(m => m.Open).DistinctBy(m => m.Number)];
+        var open = Milestones.Concat(issues.Select(i => i.Milestone).OfType<Milestone>()).Where(m => m.Open).DistinctBy(m => m.Number).ToDictionary(m => m.Number);
+        return [.. releases.Select(n => _byNumber.GetValueOrDefault(n)).OfType<Issue>().Where(IsRelease)
+            .Select(i => StampedIn.TryGetValue(i.Number, out var stamped) ? open.GetValueOrDefault(stamped) : i.Milestone).OfType<Milestone>().Where(m => m.Open).DistinctBy(m => m.Number)];
     }
 
     // A published release issue as the keeper that closes an epic reads it: done once the walk of its tag
     // stamped it — until then what shipped is not in its milestone yet — and no open issue is in its
-    // milestone nor hangs from it. A preview wears no milestone: its stories are the open ones that wear
+    // milestone nor hangs from it. Its milestone is the one the walk stamped (StampedIn), whatever the
+    // issue wears since, else the one it wears. A preview has none: its stories are the open ones that wear
     // the one titled as its tag, which the walk gave to what shipped wearing none.
     public Issue Walked(Issue release)
     {
-        var done = Stamped.Contains(release.Number) && release.OpenSubIssues == 0 && (release.Milestone is { } worn
-            ? Wearing[worn.Number].All(i => i.Number == release.Number) && !Scope(release).Any()
+        int? stamp = StampedIn.TryGetValue(release.Number, out var stamped) ? stamped : release.Milestone?.Number;
+        var done = Stamped.Contains(release.Number) && release.OpenSubIssues == 0 && (stamp is { } worn
+            ? Wearing[worn].All(i => i.Number == release.Number) && !Scope(release).Any()
             : Tags.TryGetValue(release.Number, out var tag) && !issues.Any(i => !IsRelease(i) && i.Milestone?.Title == tag));
         return release with { SubIssues = Math.Max(1, release.SubIssues), OwnPercent = done ? 100 : Math.Min(release.OwnPercent, 99) };
     }
@@ -313,22 +320,22 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 
     // `of`: the milestone of the release that asks. What hangs from the story and is placed in another
     // open version's milestone is that version's: an epic that spans two is resolved for each by its own.
-    bool Resolved(Issue story, HashSet<int> seen, Milestone? of = null)
+    bool Resolved(Issue story, HashSet<int> seen, int? of = null)
     {
         if (!seen.Add(story.Number)) return true;
         if (IsRelease(story)) return Published.Contains(story.Number);
         if (story.SubIssues > 0)
         {
             return story.OpenSubIssues <= Children[story.Number].Count(c => c.Parent == story.Number)
-                && Children[story.Number].Where(c => of is null || !Elsewhere(c, of)).All(c => Resolved(c, seen, of));
+                && Children[story.Number].Where(c => of is null || !Elsewhere(c, of.Value)).All(c => Resolved(c, seen, of));
         }
         return Stages.Landed.Contains(story.Stage) && !awaitingRelease.Contains(story.Number);
     }
 
     // Whether the story is placed in an open version's milestone other than this one.
-    public bool Elsewhere(Issue story, Milestone of)
+    public bool Elsewhere(Issue story, int of)
     {
-        return Placed(story).Milestone is { Open: true } placed && placed.Number != of.Number;
+        return Placed(story).Milestone is { Open: true } placed && placed.Number != of;
     }
 
     // The open issues that wear the release's milestone, and the ones a closed issue that wears it leaves
@@ -342,9 +349,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // What the release's cut still waits for: the stories of its scope not yet resolved.
     public IReadOnlyList<string> Waits(Issue release)
     {
-        var waits = Scope(release).Where(c => !Resolved(c, [], release.Milestone)).Select(c => $"#{c.Number}").ToList();
+        var waits = Scope(release).Where(c => !Resolved(c, [], release.Milestone?.Number)).Select(c => $"#{c.Number}").ToList();
         waits.AddRange(release.OpenBlockers.Where(b => b != release.Number).Distinct().Order()
-            .Where(b => !_byNumber.TryGetValue(b, out var blocker) || !Resolved(blocker, [], release.Milestone)).Select(b => $"#{b}"));
+            .Where(b => !_byNumber.TryGetValue(b, out var blocker) || !Resolved(blocker, [], release.Milestone?.Number)).Select(b => $"#{b}"));
         return waits.Distinct().ToList();
     }
 
@@ -426,7 +433,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         var releases = issues.Where(i => IsRelease(i) && !Published.Contains(i.Number)).OrderBy(i => i.Number).Select(i => (Issue: i, Product: ProductOf(i.Labels, products))).ToList();
         foreach (var (issue, _) in releases)
         {
-            if (Mispaired(issue) is { } why) notes.Add($"release #{issue.Number} ({Titled(issue.Title)}): {why} — no release job takes it until a person fixes it");
+            // From its cut on a release goes by what the cut recorded, whatever its pair reads as since.
+            if (Mispaired(issue) is { } why && !Dispatched.ContainsKey(issue.Number) && !Unsettled.Contains(issue.Number)) notes.Add($"release #{issue.Number} ({Titled(issue.Title)}): {why} — no release job takes it until a person fixes it");
             // What hangs from a release is its reds: any other child is in its scope only by the milestone.
             if (Children[issue.Number].Where(c => !red(c) && c.Milestone?.Number != (issue.Milestone?.Number ?? 0)).Select(c => $"#{c.Number}").ToList() is { Count: > 0 } strays)
             {

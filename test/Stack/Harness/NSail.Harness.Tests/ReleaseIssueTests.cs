@@ -660,6 +660,38 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
+    // From its press on a release goes by what the press recorded: its milestone renamed or taken off the
+    // issue, the version asked of the workflow publishes all the same, the word names the milestone, and
+    // the story that took that milestone after the cut began leaves it.
+    [TheoryOn("linux")]
+    [InlineData("renamed")]
+    [InlineData("removed")]
+    public async Task AMilestoneRenamedOrTakenOffAfterThePressChangesNothingOfTheRelease(string how)
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+        var worn = issue.Milestone!.Value;
+        await rig.Run(Asked());
+        await Lands(rig, 42);
+        rig.Board.Cards[42].Milestone = worn;
+        if (how == "renamed") rig.Board.Plans[worn] = rig.Board.Plans[worn] with { Title = "Sprint 12" };
+        else issue.Milestone = null;
+
+        var outcome = await Out(rig, V13);
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Single(rig.Repo.Dispatched);
+        var word = Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleasePublished, StringComparison.Ordinal));
+        Assert.Contains($"Published `{V13}` at `{head[..8]}`.", word.Body);
+        Assert.Equal(V13, Markers.ReleaseTagOf(word.Body));
+        Assert.Equal(worn, Markers.ReleaseMilestoneOf(word.Body));
+        Assert.Equal(worn, rig.Board.Cards[41].Milestone);
+        Assert.Null(rig.Board.Cards[42].Milestone);
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+    }
+
     // The analysis armed the issue for one version; its milestone is changed or taken off before the cut:
     // nothing is cut — a preview least of all — and the issue goes back to Analyze, said once.
     [TheoryOn("linux")]

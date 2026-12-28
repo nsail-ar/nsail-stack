@@ -84,6 +84,7 @@ public partial class ReleaseIssueTests
             PublishedReleases = new HashSet<int> { release },
             StampedReleases = stamped,
             StampedTags = reader.StampedAs(stamped),
+            StampedMilestones = reader.StampedIn(stamped),
         };
         return WorkerPlanner.Make(snapshot, ClosingEpics, Asking).Chores.Any(c => c.Story == release && c.Kind == ChoreKind.Close);
     }
@@ -295,6 +296,55 @@ public partial class ReleaseIssueTests
         Assert.Equal([plan.Number], closed.Select(m => m.Number));
         Assert.Equal(!landed, board.Plans[plan.Number].Open);
         Assert.Equal([7, 8], board.Cards.Keys.Order());
+    }
+
+    // A release closes with the milestone its walk stamped, though a person took it off the issue since:
+    // no open issue wears it, and the pass that closes the issue closes it.
+    [Fact]
+    public async Task TheMilestoneAReleasesWalkStampedClosesWithItThoughTheIssueNoLongerWearsIt()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13);
+        var release = board.Add(7, "Release shop/v1.3", stage: Stages.Qa, labels: ["release", "area:shop"]);
+        var story = board.Add(41, "shipped, to be walked", stage: Stages.Qa, labels: ["area:shop"]);
+        story.Milestone = plan.Number;
+        async Task<BoardSnapshot> Stamped()
+        {
+            return await Read(board) with { PublishedReleases = new HashSet<int> { 7 }, StampedReleases = new HashSet<int> { 7 }, StampedMilestones = new Dictionary<int, int> { [7] = plan.Number } };
+        }
+
+        var waiting = WorkerPlanner.Make(await Stamped(), ClosingEpics, Asking).Chores;
+        story.ClosedAt = DateTimeOffset.UtcNow;
+        var snapshot = await Stamped();
+        var chores = WorkerPlanner.Make(snapshot, ClosingEpics, Asking).Chores;
+        var closed = WorkerPlanner.Released(snapshot, snapshot.Issues, ClosingEpics, Asking).MilestonesOf(chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story));
+        release.ClosedAt = DateTimeOffset.UtcNow;
+        await Keep(board, new PairLocks(), "box1", [], closed: closed);
+
+        Assert.DoesNotContain(waiting, c => c.Story == 7 && c.Kind == ChoreKind.Close);
+        Assert.Contains(chores, c => c.Story == 7 && c.Kind == ChoreKind.Close);
+        Assert.Equal([plan.Number], closed.Select(m => m.Number));
+        Assert.False(board.Plans[plan.Number].Open);
+    }
+
+    // The walk's word names the tag it walked: the tag is walked by that word, whatever the issue wears since.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATagIsWalkedByTheWordOfTheReleaseThatNamesItWhateverTheIssueWearsSince(bool stamped)
+    {
+        var board = new MemoryBoard();
+        board.Plan("shop/v81.0");
+        var release = board.Add(7, "Shop, the next one", stage: Stages.Qa, labels: ["release", "area:shop"]);
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}\n{Markers.ReleaseTag("shop/v81.0.0")}\n{Markers.ReleaseMilestone(1)}", board.Actor));
+        if (stamped) release.Comments.Add(new(DateTimeOffset.UtcNow, $"The walk is done.\n{Markers.ReleaseStamped}\n{Markers.ReleaseTag("shop/v81.0.0")}\n{Markers.ReleaseMilestone(1)}", board.Actor));
+        var reader = Passes(board, "shop/v81.0.0");
+
+        await reader.Read(Flight.Empty);
+        var read = await reader.Read(Flight.Empty);
+
+        Assert.Equal(!stamped, read.Unshipped.ContainsKey("shop"));
+        Assert.Equal(stamped ? [1] : [], read.StampedMilestones.Values);
     }
 
     // The stamp of a cut already made may be left open: its version is published, so it is owed no issue,

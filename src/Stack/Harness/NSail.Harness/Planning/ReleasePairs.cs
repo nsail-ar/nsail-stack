@@ -11,7 +11,8 @@ namespace NSail.Harness.Planning;
 // An open milestone that reads as a version of a product a Release worker cuts (ReleaseIssues.Unfiled)
 // and that no release issue wears, open or closed, is owed one: it is filed in the board's first stage,
 // wearing the release label, the product's and the milestone. One whose release issue is closed is closed
-// with it — `closed`: the milestones of the release issues this pass closed, the rest on the pass that
+// with it — `closed`: the milestones of the release issues this pass closed, which close unless an open
+// release issue wears them, whatever their own issue wears since its cut; the rest on the pass that
 // finds their issue closed by a hand. One of a version the product already published, with no issue, is
 // the stamp of a cut already made: it is left as it is, and not asked for again (`settled`), as one this
 // harness closed is not while the pass's list of the open ones still names it.
@@ -33,11 +34,11 @@ public static class ReleasePairs
                 {
                     var releases = await board.Wearing(milestone.Number, label, ct);
                     if (releases.Any(r => r.Open)) continue;
-                    if (releases.Count > 0)
+                    if (releases.Count > 0 || product is null)
                     {
                         await board.CloseMilestone(milestone.Number, ct);
                         settled.Add(milestone.Number);
-                        log.LogInformation("milestone {Milestone}: its release #{Release} is closed — closed with it", milestone.Title, releases.Max(r => r.Number));
+                        log.LogInformation("milestone {Milestone}: its release issue is closed — closed with it", milestone.Title);
                         continue;
                     }
                     if (product is null) continue;

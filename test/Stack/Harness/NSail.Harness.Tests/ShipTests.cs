@@ -253,6 +253,38 @@ public sealed class ShipTests : IDisposable
         Assert.True(await ReleaseIssueTests.Closes(board, 9));
     }
 
+    // From its cut on a release goes by what the cut recorded: the walk finds it by the tag its published
+    // word names and stamps the milestone that word names, renamed or taken off the issue since, and the
+    // release waits for the stories that wear it.
+    [Theory]
+    [InlineData("renamed")]
+    [InlineData("removed")]
+    public async Task TheWalkOfAReleaseWhoseMilestoneWasRenamedOrTakenOffStampsTheOneItsCutRecorded(string how)
+    {
+        var (board, _) = await Walk("a story", secondOnly: true, releases: true, arrange: b =>
+        {
+            var release = ReleaseOf(b, "shop/v1.1");
+            var worn = release.Milestone!.Value;
+            release.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}\n{Markers.ReleaseCut(_cut)}\n{Markers.ReleaseTag("shop/v1.1.0")}\n{Markers.ReleaseMilestone(worn)}", "harness"));
+            if (how == "renamed") b.Plans[worn] = b.Plans[worn] with { Title = "Sprint 12" };
+            else release.Milestone = null;
+        });
+
+        Assert.Equal(1, board.Cards[7].Milestone);
+        Assert.Single(board.Plans);
+        Assert.True(board.Plans[1].Open);
+        var said = board.Cards[9].Comments[1].Body;
+        Assert.Equal(2, board.Cards[9].Comments.Count);
+        Assert.Contains(Markers.ReleaseStamped, said);
+        Assert.Equal(1, Markers.ReleaseMilestoneOf(said));
+        Assert.Equal("shop/v1.1.0", Markers.ReleaseTagOf(said));
+        Assert.False(await ReleaseIssueTests.Closes(board, 9));
+
+        board.Cards[7].ClosedAt = DateTimeOffset.UtcNow;
+
+        Assert.True(await ReleaseIssueTests.Closes(board, 9));
+    }
+
     // A preview a workflow cuts may still stand In-Progress when its tag is walked: the commit it pressed
     // the workflow at ties it to the tag as the one it published at would.
     [Fact]

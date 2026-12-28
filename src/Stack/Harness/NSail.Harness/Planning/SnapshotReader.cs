@@ -50,6 +50,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             PublishedReleases = published,
             StampedReleases = StampedBefore(stamped),
             StampedTags = StampedAs(StampedBefore(stamped)),
+            StampedMilestones = StampedIn(StampedBefore(stamped)),
             Dispatched = await ReadDispatched(issues, releases, ct),
             UnsettledReleases = Unsettled(issues),
             Milestones = milestones,
@@ -202,9 +203,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return held;
     }
 
-    // A release the walk of its tag stamped stays stamped, with the tag the walk named on a preview: it is
-    // not asked again.
-    readonly Dictionary<int, string?> _stamped = [];
+    // A release the walk of its tag stamped stays stamped, with the tag and the milestone the walk named:
+    // it is not asked again.
+    readonly Dictionary<int, (string? Tag, int? Milestone)> _stamped = [];
 
     // The published releases the last pass found unstamped, the ones this pass asked before it read the
     // issues, and the ones it found stamped only after.
@@ -230,7 +231,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     {
         var login = await repos.Default.Login(ct);
         if ((await board.Comments(n, ct)).LastOrDefault(c => _markers.Says(c, Markers.ReleaseStamped, login)) is not { } said) return false;
-        _stamped[n] = Markers.ReleaseTagOf(said.Body);
+        _stamped[n] = (Markers.ReleaseTagOf(said.Body), Markers.ReleaseMilestoneOf(said.Body));
         return true;
     }
 
@@ -264,10 +265,16 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return stamped.Where(n => !_stampedLate.Contains(n)).ToHashSet();
     }
 
-    // The tag the walk named on each of these stamped releases: a preview's, which no milestone names.
+    // The tag the walk named on each of these stamped releases.
     internal IReadOnlyDictionary<int, string> StampedAs(IReadOnlySet<int> stamped)
     {
-        return stamped.Where(n => _stamped.GetValueOrDefault(n) is not null).ToDictionary(n => n, n => _stamped[n]!);
+        return stamped.Where(n => _stamped.GetValueOrDefault(n).Tag is not null).ToDictionary(n => n, n => _stamped[n].Tag!);
+    }
+
+    // The milestone the walk gave to what shipped in each of these stamped releases, where it named one.
+    internal IReadOnlyDictionary<int, int> StampedIn(IReadOnlySet<int> stamped)
+    {
+        return stamped.Where(n => _stamped.GetValueOrDefault(n).Milestone is not null).ToDictionary(n => n, n => _stamped[n].Milestone!.Value);
     }
 
     (DateTimeOffset At, IReadOnlyList<Milestone> Open)? _milestones;
@@ -307,8 +314,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // The tags whose version's short title was asked for and found not walked: asked once.
     readonly HashSet<string> _shortAsked = [];
 
-    // A tag is walked, too, once its release issue says the walk stamped it: an open one of its version
-    // answers by that word alone. With none open, the milestone of its version closed under its short
+    // A tag is walked, too, once its release issue says the walk stamped it — the one whose walk named the
+    // tag, whatever it wears since — and an open one of its version answers by that word alone. With none open, the milestone of its version closed under its short
     // title (`X.Y` for `X.Y.0`) is asked for, once a tag: a pair closed after its walk reads so.
     async Task<Dictionary<string, string>> Unstamped(Dictionary<string, string> unshipped, IReadOnlyList<Issue> issues, IReadOnlySet<int> stamped, CancellationToken ct)
     {
@@ -321,13 +328,10 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (Jobs.ReleaseVersion.Titled(prefix, tag) is not { } version) continue;
             var asking = issues.Where(i => i.Has(label) && string.Equals(ReleaseIssues.ProductOf(i.Labels, products), name, StringComparison.OrdinalIgnoreCase)
                 && Jobs.ReleaseVersion.Titled(prefix, i.Milestone?.Title) == version).ToList();
-            if (asking.Count > 0)
+            if (!stamped.Any(n => _stamped.GetValueOrDefault(n).Tag == tag) && !asking.Any(i => stamped.Contains(i.Number)))
             {
-                if (!asking.Any(i => stamped.Contains(i.Number))) continue;
-            }
-            else if (Jobs.ReleaseVersion.ShortTitle(prefix, version) is not { } title || !_shortAsked.Add(tag) || !await Walked(title, ct))
-            {
-                continue;
+                if (asking.Count > 0) continue;
+                if (Jobs.ReleaseVersion.ShortTitle(prefix, version) is not { } title || !_shortAsked.Add(tag) || !await Walked(title, ct)) continue;
             }
             Shipped[tag] = true;
             unshipped.Remove(product);

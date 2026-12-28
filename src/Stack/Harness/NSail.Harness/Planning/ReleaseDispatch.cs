@@ -12,13 +12,16 @@ namespace NSail.Harness.Planning;
 // (Markers.ReleaseOverdue), and the release it came out as, once the code host shows one.
 public sealed record ReleaseDispatch(string Sha, string? Version, string? Before, DateTimeOffset At, bool Said = false, string? Tag = null)
 {
+    // The milestone the issue wore when it said the press (Markers.ReleaseMilestone); none for a preview.
+    public int? Milestone { get; init; }
+
     // Null for an issue that pressed nothing, or published since.
     public static ReleaseDispatch? Last(IReadOnlyList<StoryComment> comments, Markers markers, string login)
     {
         ReleaseDispatch? last = null;
         foreach (var c in comments.Where(c => markers.Wrote(c, login)))
         {
-            if (Markers.ReleaseDispatchedOf(c.Body) is { } pressed) last = new ReleaseDispatch(pressed.Sha, pressed.Version, pressed.Before, c.At);
+            if (Markers.ReleaseDispatchedOf(c.Body) is { } pressed) last = new ReleaseDispatch(pressed.Sha, pressed.Version, pressed.Before, c.At) { Milestone = Markers.ReleaseMilestoneOf(c.Body) };
             else if (markers.Says(c, Markers.ReleasePublished, login)) last = null;
             else if (last is not null && markers.Says(c, Markers.ReleaseOverdue(last.Sha), login)) last = last with { Said = true };
         }

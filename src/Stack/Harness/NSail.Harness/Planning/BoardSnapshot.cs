@@ -39,6 +39,9 @@ public sealed record BoardSnapshot(
     // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched).
     public IReadOnlyDictionary<int, ReleaseDispatch> Dispatched { get; init; } = new Dictionary<int, ReleaseDispatch>();
 
+    // The milestone the walk of each stamped release gave to what shipped (SnapshotReader.StampedIn).
+    public IReadOnlyDictionary<int, int> StampedMilestones { get; init; } = new Dictionary<int, int>();
+
     // The release issues that say they published and still stand In-Progress (SnapshotReader.Unsettled).
     public IReadOnlySet<int> UnsettledReleases { get; init; } = new HashSet<int>();
 

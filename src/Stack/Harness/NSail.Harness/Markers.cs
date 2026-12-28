@@ -388,8 +388,23 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return ReleaseCutLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
     }
 
-    // Beside the word that the walk stamped a preview: the tag it was cut as, whose milestone the stories
-    // that shipped in it wear.
+    // Beside the word of a press and the word that a release published: the milestone the issue wore, by
+    // its number. From its cut on the release goes by it, whatever the issue wears and however the
+    // milestone is titled since; beside the walk's word, the milestone the walk stamped.
+    public static string ReleaseMilestone(int number)
+    {
+        return $"<!-- harness:release-milestone:{number} -->";
+    }
+
+    static readonly Regex ReleaseMilestoneLine = new(@"^<!-- harness:release-milestone:(\d{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static int? ReleaseMilestoneOf(string body)
+    {
+        return ReleaseMilestoneLine.Match(body) is { Success: true } m ? int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+    }
+
+    // Beside the word that a release published, and the word that the walk stamped one: the tag it was cut
+    // as — a preview's is numbered by its cut, and the stories that shipped in it wear the milestone titled so.
     public static string ReleaseTag(string tag)
     {
         return $"<!-- harness:release-tag:{tag} -->";

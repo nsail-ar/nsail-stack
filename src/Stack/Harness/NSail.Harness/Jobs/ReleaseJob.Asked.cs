@@ -35,6 +35,12 @@ public sealed partial class ReleaseJob
     // The product's newest published release when the issue was read: what this one carries is what follows it.
     string? _before;
 
+    // The milestone the issue's press or its published word recorded (Markers.ReleaseMilestone), once one
+    // did: from its cut on the release goes by it, whatever the issue wears since.
+    int? _recorded;
+
+    int? Worn => _recorded ?? _asked?.Issue.Milestone?.Number;
+
     // The issue, read again under its lock before anything is claimed. Null: its cut goes on.
     async Task<JobOutcome?> ReadAsked(string p, string dir, int n, CancellationToken ct)
     {
@@ -50,6 +56,7 @@ public sealed partial class ReleaseJob
             var answered = ReleaseDispatch.Last([.. comments.TakeWhile(c => c != word)], ctx.Markers, login);
             _asked = brief;
             _before = answered?.Before;
+            _recorded = Markers.ReleaseMilestoneOf(word.Body);
             await Settle(Markers.ReleaseCutOf(word.Body), dir, answered is { Said: true }, false, ct);
             return new JobOutcome($"release #{n} published already: what follows its word is done");
         }
@@ -128,6 +135,7 @@ public sealed partial class ReleaseJob
         {
             _asked = brief;
             _before = pressed.Before;
+            _recorded = pressed.Milestone;
             await Published(tag, pressed.Sha, dir, ct, pressed.Said);
             return new JobOutcome($"release #{n} published: {Item.Workflow}, pressed at {short8}, brought {tag} out");
         }
@@ -137,6 +145,7 @@ public sealed partial class ReleaseJob
             if (await Standing(brief.Prefix, pressed.Version is null ? null : ReleaseVersion.TagOf(brief.Prefix, pressed.Version), pressed.Sha, dir, ct) is not { } halfway) return null;
             _asked = brief;
             _before = pressed.Before;
+            _recorded = pressed.Milestone;
             if (brief.Version is null) _under = pressed.Version;
             await Press(pressed.Sha, ct);
             return new JobOutcome($"release #{n}: {halfway} stands at {short8} with no release — {Item.Workflow} pressed again there");
@@ -247,7 +256,7 @@ public sealed partial class ReleaseJob
         var n = release.Issue.Number;
         var short8 = sha[..Math.Min(8, sha.Length)];
         var said = HarnessTexts.Fill(ctx.Texts.ReleaseDispatched, ("workflow", Item.Workflow), ("sha", short8), ("version", VersionSaid(release)));
-        await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseDispatched(sha, release.Version ?? _under, _before)}");
+        await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseDispatched(sha, release.Version ?? _under, _before)}{(Worn is { } worn ? $"\n{Markers.ReleaseMilestone(worn)}" : "")}");
         try
         {
             await Repo.Dispatch(Item.Workflow!, Inputs(sha), ct);
@@ -499,7 +508,7 @@ public sealed partial class ReleaseJob
         var short8 = sha[..Math.Min(8, sha.Length)];
         var block = ("carried", (object?)(carried.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseCarried, ("stories", ReleaseBrief.Refs(carried.Take(ReleaseBrief.Most))), ("more", More(carried.Count)))));
         var said = HarnessTexts.Fill(ctx.Texts.ReleasePublished, ("tag", tag), ("sha", short8), block);
-        await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}\n{Markers.ReleaseCut(sha)}");
+        await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}\n{Markers.ReleaseCut(sha)}\n{Markers.ReleaseTag(tag)}{(Worn is { } worn ? $"\n{Markers.ReleaseMilestone(worn)}" : "")}");
         // A preview's stories are the ones its cut carries: with none, and nothing hung from it, nothing is walked.
         await Settle(sha, dir, lift, _before is not null && carried.Count == 0, ct);
     }
@@ -514,7 +523,7 @@ public sealed partial class ReleaseJob
     {
         var release = _asked!;
         var n = release.Issue.Number;
-        var hangs = !empty || release.Issue.Milestone is not null || release.Issue.SubIssues > 0;
+        var hangs = !empty || Worn is not null || release.Issue.SubIssues > 0;
         var left = new List<int>();
         try
         {
@@ -536,20 +545,20 @@ public sealed partial class ReleaseJob
         await ctx.Board.Close(n, ct);
     }
 
-    // The open stories that wear the release's milestone and whose work the cut does not hold (one that
-    // took it after the cut began): each loses the milestone, so a version keeps no open story it did not
-    // ship. One with stories of its own, open or closed, leaves when any open one under it is not in the
-    // cut — but those placed in another open version's milestone, which are that version's and neither
-    // keep it nor take it off. `left` takes each as it leaves. Whether the release waits to be walked: one that wears a
-    // milestone always does, a preview while anything hangs from it.
+    // The open stories that wear the release's milestone — the one its cut recorded — and whose work the
+    // cut does not hold (one that took it after the cut began): each loses the milestone, so a version
+    // keeps no open story it did not ship. One with stories of its own, open or closed, leaves when any
+    // open one under it is not in the cut — but those placed in another open version's milestone, which
+    // are that version's and neither keep it nor take it off. `left` takes each as it leaves. Whether the
+    // release waits to be walked: one with a milestone always does, a preview while anything hangs from it.
     async Task<bool> Unshipped(int n, string sha, string dir, List<int> left, CancellationToken ct)
     {
-        if (await ReleaseBrief.Read(ctx, n, ct) is not { } now) return false;
+        if (await ReleaseBrief.Read(ctx, n, ct, Worn) is not { } now) return false;
         foreach (var child in now.Members)
         {
             var under = now.Under(child.Number);
             if (!child.Open && under.Count == 0) continue;
-            var leaves = under.Count == 0 ? [child.Number] : under.Where(s => s.SubIssues == 0 && !now.Tree.Elsewhere(s, now.Issue.Milestone!)).Select(s => s.Number).ToList();
+            var leaves = under.Count == 0 ? [child.Number] : under.Where(s => s.SubIssues == 0 && !now.Tree.Elsewhere(s, now.Worn!.Value)).Select(s => s.Number).ToList();
             var shipped = true;
             foreach (var leaf in leaves)
             {
@@ -559,6 +568,6 @@ public sealed partial class ReleaseJob
             await ctx.Board.SetMilestone(child.Number, null, ct);
             left.Add(child.Number);
         }
-        return now.Issue.Milestone is not null || now.Issue.SubIssues > 0;
+        return now.Worn is not null || now.Issue.SubIssues > 0;
     }
 }
