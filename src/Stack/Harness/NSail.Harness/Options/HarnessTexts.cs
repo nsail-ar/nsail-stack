@@ -237,6 +237,8 @@ public sealed class HarnessTexts
     public string ReleaseWalked { get; set; } = "Every story that hangs from this release is closed: the version is walked.";
     public string ReleaseCarried { get; set; } = "\n\n**It carries:** {stories}{more}.";
     public string ReleaseMore { get; set; } = " and {count} more";
+    // What a builder's job says once on a story of a fix release (#{release}, {version}) whose line has no branch.
+    public string LineMissing { get; set; } = "This story hangs from the fix release #{release} (`{version}`), whose stories are built on `{branch}`, and the repository has no such branch. No builder takes it until that branch is there.";
     public string ReleaseLeft { get; set; } = "**Not in this version:** {stories} — their work is not in what was cut, and they no longer hang from this release.";
     public string ReleaseVerdict { get; set; } = "The analysis of a release ends `ready` or `ruling`, each with its `comment.md`, or `hand`: a release is never split, sent elsewhere, closed or done by its analysis.";
     public string ReleaseBlockersRefused { get; set; } = "Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: {lines}.";

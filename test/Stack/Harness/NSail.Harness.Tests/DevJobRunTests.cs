@@ -360,7 +360,7 @@ public partial class DevJobRunTests : IDisposable
 
     FileRepository Repo => _repo ??= new FileRepository(Remote);
 
-    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false, BuildOptions? build = null, ILaneEnvironment? lane = null, BuildLeases? leases = null, WorkItem? within = null, CancellationToken stop = default, TimeSpan? guardTime = null, PressureReading? pressure = null)
+    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false, BuildOptions? build = null, ILaneEnvironment? lane = null, BuildLeases? leases = null, WorkItem? within = null, CancellationToken stop = default, TimeSpan? guardTime = null, PressureReading? pressure = null, Action<HarnessOptions>? configure = null)
     {
         var options = new HarnessOptions
         {
@@ -371,6 +371,7 @@ public partial class DevJobRunTests : IDisposable
             Seats = { ["gru"] = new AgentOptions { Signature = "— Gru", Model = "m", Prompt = "build __ISSUE__" } },
             Workers = { ["develop"] = worker ?? new WorkerOptions { Type = "Develop", Seat = "gru" }, ["release-acme"] = new WorkerOptions { Type = "Release", Product = "Acme", Enabled = false } },
         };
+        configure?.Invoke(options);
         var repo = Repo;
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com") { RunsAs = runCodeAs };
         // A routed repository of its own CI goes beside the default one.
@@ -474,6 +475,80 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal("Opened", outcome.Event);
         Assert.Null(Assert.Single(Repo.Onto));
         Assert.Equal("main", seat.Base);
+    }
+
+    // Story 1 under the release issue 7 of Acme, with this version; main one commit past where the line 1.3 stands.
+    async Task<(MemoryBoard Board, string Line)> UnderARelease(string version, bool branch = true)
+    {
+        await Seed();
+        var seed = Path.Combine(_root, "seed");
+        var line = (await Shell.Git(seed, "rev-parse", "HEAD")).Trim();
+        if (branch) await Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/acme/1.3");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "later");
+        await Shell.Git(seed, "push", "-q", "origin", "main");
+        var board = Board();
+        var release = board.Add(7, "Acme, a release", stage: Stages.Backlog, labels: ["release", "area:acme"]);
+        release.Version = version;
+        release.Children.Add(1);
+        return (board, line);
+    }
+
+    static void Releases(HarnessOptions options)
+    {
+        options.Board.ReleaseLabel = "release";
+        options.Products["acme"] = new ProductOptions { Name = "Acme", Labels = ["area:acme"] };
+    }
+
+    [Fact]
+    public async Task AStoryOfAFixReleaseIsBuiltOnItsLinesBranchAndItsPrGoesThere()
+    {
+        var (board, line) = await UnderARelease("1.3.1");
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
+        Assert.Equal("release/acme/1.3", seat.Base);
+        Assert.Equal(line, await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^"));
+    }
+
+    // A release that opens its line is cut from main, and so are its stories built; so is any story where no release label is set.
+    [Theory]
+    [InlineData("1.4", true)]
+    [InlineData("1.3.1", false)]
+    public async Task AStoryOfAnyOtherReleaseIsBuiltOnTheDefaultBranch(string version, bool label)
+    {
+        var (board, _) = await UnderARelease(version);
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: label ? Releases : null);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Null(Assert.Single(Repo.Onto));
+        Assert.Equal("main", seat.Base);
+        Assert.Equal(await RemoteHead("main"), await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^"));
+    }
+
+    [Fact]
+    public async Task AStoryOfAFixReleaseWhoseLineHasNoBranchIsNotBuiltAndSaysSoOnce()
+    {
+        var (board, _) = await UnderARelease("1.3.1", branch: false);
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+        var again = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.True(outcome.Idle);
+        Assert.Equal("waits for release/acme/1.3: release #7's line has no branch", outcome.Summary);
+        Assert.Equal(outcome.Summary, again.Summary);
+        Assert.Equal(0, seat.Runs);
+        Assert.Empty(Repo.Opened);
+        Assert.Equal(Stages.Ready, board.Cards[1].Stage);
+        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Contains("the fix release #7 (`1.3.1`), whose stories are built on `release/acme/1.3`", said);
+        Assert.Contains(Markers.LineMissing, said);
     }
 
     [Fact]

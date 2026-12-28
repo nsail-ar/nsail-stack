@@ -208,6 +208,24 @@ public class GateOnceTests
         Assert.Contains(Markers.Gate(false, Sha), Assert.Single(read.Said).Body);
     }
 
+    // A line's branch may stand on a commit of main that main's gate found red: no fix of main's moves it.
+    [Fact]
+    public async Task ARedOfAPrIntoALinesBranchIsItsOwnThoughMainIsRedThereWithTheSame()
+    {
+        const string tip = "11ae11ae11ae11ae";
+        var red = new ShellResult(1, "  Failed NSail.A.T.One [57 ms]\n", TimedOut: false);
+        MainGateJob.FoundRed(tip, GateJob.FailureSet(red.Output, "/w/slots/slot-1"));
+        var repo = new OneThread();
+        var (job, log) = Gate(repo, "box-b");
+        job.Onto = "release/shop/1.3";
+
+        var judged = await job.Judge(Pr, Sha, tip, "/w/slots/slot-1", red, log, CancellationToken.None);
+
+        Assert.True(judged.Failed);
+        Assert.Contains(Markers.Gate(false, Sha), Assert.Single(repo.Said).Body);
+        Assert.Equal((Sha, "failure"), Assert.Single(repo.Statuses));
+    }
+
     [Fact]
     public async Task AGateThatFindsAVerdictAtItsHeadBuildsNothingAndSaysNothing()
     {

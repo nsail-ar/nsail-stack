@@ -32,7 +32,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // host's stop gives its running jobs to end (HarnessLoop.StopAsync).
     static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(45);
 
-    // The branch the story's PR merges into when it is not the default one: a red pin's.
+    // The branch the story's PR merges into when it is not the default one: a red pin's, or the line's of the
+    // fix release the story belongs to.
     string? _onto;
     // The story's open PRs when the voyage claimed it: one opened since is another job's (ParallelBuild).
     IReadOnlySet<(string Repo, int Number)> _openAtClaim = new HashSet<(string, int)>();
@@ -104,6 +105,19 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new JobOutcome("two dead voyages — stalled", Idle: true);
         }
 
+        // A fix of a line is built on the line's branch: with none on the remote there is nowhere to build it.
+        var patch = await PatchOf(n, labels, ct);
+        if (patch is not null && !await OnRemote(patch.Branch))
+        {
+            await board.RemoveLabel(n, Labels.Claimed);
+            var login = await ctx.Repo.Login(ct);
+            if (!(await board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, Markers.LineMissing, login)))
+            {
+                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.LineMissing, ("release", patch.Release.ToString(CultureInfo.InvariantCulture)), ("version", patch.Version), ("branch", patch.Branch))} {ctx.Texts.Signature}\n{Markers.LineMissing}");
+            }
+            return new JobOutcome($"waits for {patch.Branch}: release #{patch.Release}'s line has no branch", Idle: true);
+        }
+
         // The stage first, the lock after: a board that guards moves refuses one under a lock.
         await board.RemoveLabel(n, Labels.Review);
         await ctx.Fire(Item, "Started", n, log, ct);
@@ -124,7 +138,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var pr = Item.Pr is { } round ? await repo.Pr(round, ct) : null;
         var branch = pr?.HeadRef ?? ctx.Names.Branch(ctx.Repos.OptionsOf(repo).BranchPrefix, n);
         _onto = pr is not null ? (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch ? null : pr.Base)
-            : home ? await PinBumps.RedBranch(ctx, title, ct) : null;
+            : home ? await PinBumps.RedBranch(ctx, title, ct) ?? patch?.Branch : null;
         var (startedAt, from) = await Checkout(work, branch, _onto is null ? ctx.WorkspaceOf(repo).Tip : $"origin/{_onto}");
         await Exclude(work, Voyage);
         var voyage = Path.Combine(work, Voyage);
@@ -231,6 +245,22 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     string Said(string text, DateTimeOffset? from = null)
     {
         return $"{text} {ctx.Texts.Signature}\n{Markers.Voyage}{(from is { } at ? $"\n{Markers.VoyageFrom(at)}" : "")}";
+    }
+
+    // The fix release a new voyage builds the story for (ReleaseIssues.PatchOf), in the default repository: the
+    // voyage starts from its line's branch and its PR merges into it. Null for any other story, and once a PR
+    // of the story merged into that branch: what is left to build is on the default branch.
+    async Task<PatchRelease?> PatchOf(int n, IReadOnlySet<string> labels, CancellationToken ct)
+    {
+        if (Item.Pr is not null || await ReleaseIssues.PatchOf(ctx.Board, ctx.Options, n, ct) is not { } patch) return null;
+        if (await RepositoryOf(n, labels, ct) != ctx.Repo) return null;
+        return (await ctx.Repo.PrsOf(n, "merged", ct)).Any(p => p.Base == patch.Branch) ? null : patch;
+    }
+
+    async Task<bool> OnRemote(string branch)
+    {
+        var mirror = await ctx.Workspace.Tags();
+        return (await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], mirror)).ExitCode == 0;
     }
 
     // A round of a PR builds where the PR lives. A story with open PRs all in one repository builds

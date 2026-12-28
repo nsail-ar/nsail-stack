@@ -1069,6 +1069,13 @@ the files it leaves.
     (the worker's `Workflow`), pressing it is the publishing as far as the issue goes: a workflow that fails
     there is a new issue's release. One armed again after it published is never cut again: said once, `hand`.
     Milestones are untouched: the walk of the published release stamps what shipped, as for any cut.
+  - **A line's branch.** A product's line of versions (`X.Y`) has a branch of its own, `release/{product}/{X.Y}`,
+    beside the day branches and under none of their rules: it is never pruned and never a red's carry goes there.
+    A story that belongs to a fix release (third number above 0) is built there: its voyage starts from that
+    branch's tip and its PR merges into it, gated and read against that branch (no merge queue; its red is its
+    own even where main's gate found the same red). While the repository has no such branch no builder takes
+    the story, said once on it (`LineMissing`, `harness:line-missing`). A story routed to another repository is
+    built there as ever.
   - **No builder starts a story whose ancestor is blocked**, while `Board:ReleaseLabel` is set: by a blocker
     linked to that ancestor (a parent, a grandparent…) and not yet resolved — a release that blocks counts for
     this once its cut started (In-Progress) or it published — or, the ancestor being a release, by an open

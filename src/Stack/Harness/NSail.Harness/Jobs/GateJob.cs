@@ -185,6 +185,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
         await w.WriteLineAsync($"== gate{ctx.Where(Repo)} PR #{prNumber} at {sha[..8]} on {ctx.Options.Machine} slot {slot}");
 
+        Onto = onto;
         var tip = onto == Repo.DefaultBranch ? Workspace.Tip : $"origin/{onto}";
         var main = await Shell.Git(ct, dir, "rev-parse", tip);
         // A head for the default branch goes on top of the approved heads before it (MergeQueue): the tests are
@@ -504,10 +505,15 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return ([], null);
     }
 
+    // The branch the PR merges into, once the job read it.
+    internal string? Onto { get; set; }
+
     // A red that is all main's own, as main's gate reported it at that head; the red-main story's own PR has none.
+    // A PR into a line's branch never waits for main: its base moves by no fix of main's, though it may stand
+    // on a commit main's gate found red.
     async Task<bool> AllMains(IReadOnlySet<string> failures, string main, CancellationToken ct)
     {
-        return failures.Count > 0 && ctx.Repos.IsDefault(Repo.Name) && await MainGateJob.RedAt(ctx, main, ct) is { } mains && failures.IsSubsetOf(mains) && !await FixesMain(ct);
+        return failures.Count > 0 && ctx.Repos.IsDefault(Repo.Name) && (Onto is null || !ReleaseJob.IsLineBranch(Onto)) && await MainGateJob.RedAt(ctx, main, ct) is { } mains && failures.IsSubsetOf(mains) && !await FixesMain(ct);
     }
 
     // Whether the PR is the fix of a red main: its story is one main's gate filed.

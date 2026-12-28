@@ -135,6 +135,34 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return null;
     }
 
+    // The fix release the story belongs to (ReleaseOf): one of a single product whose version is past its
+    // line's first (third number above 0). Its stories are built on that line's branch. Null for any other story.
+    public PatchRelease? PatchOf(Issue story)
+    {
+        if (ReleaseOf(story) is not { } release || ReleaseVersion.Read(release.Version) is not { } version || ReleaseVersion.OpensLine(version)) return null;
+        return ProductOf(release.Labels, products) is { } product ? new PatchRelease(release.Number, product, version) : null;
+    }
+
+    // The same as a job asks it, off the board as it stands: the closed issues between the story and its
+    // release are followed as a pass follows them (SnapshotReader.ReadAbove).
+    public static async Task<PatchRelease?> PatchOf(IBoard board, HarnessOptions options, int story, CancellationToken ct)
+    {
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
+        var issues = await board.Stories(ct);
+        if (issues.FirstOrDefault(i => i.Number == story) is not { } issue) return null;
+        var open = issues.Select(i => i.Number).ToHashSet();
+        var above = new Dictionary<int, int>();
+        for (var (at, depth) = (issue.Parent, 0); depth < AboveMost && at != 0 && !open.Contains(at) && !above.ContainsKey(at); depth++)
+        {
+            above[at] = (await board.Parent(at, ct))?.Number ?? 0;
+            at = above[at];
+        }
+        return new ReleaseIssues(issues, label, Products(options), new HashSet<int>(), _ => false) { Above = above }.PatchOf(issue);
+    }
+
+    // How many closed issues in a row a job follows above a story.
+    const int AboveMost = 6;
+
     bool Resolved(Issue story, HashSet<int> seen)
     {
         if (!seen.Add(story.Number)) return true;
@@ -290,4 +318,11 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         var line = title.ReplaceLineEndings(" ").Trim();
         return line.Length > 60 ? $"{line[..60]}…" : line;
     }
+}
+
+// A fix release as its stories read it: its issue, its product by name and its version (`X.Y.Z`).
+public sealed record PatchRelease(int Release, string Product, string Version)
+{
+    // The line's branch its stories are built on and merged into, and its cut is made from.
+    public string Branch => ReleaseJob.LineBranch(Product.ToLowerInvariant(), Version);
 }

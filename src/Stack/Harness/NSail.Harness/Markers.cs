@@ -356,6 +356,9 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     public const string ReleaseNothingNew = "<!-- harness:release-nothing-new -->";
 
+    // On the comment that says a story of a fix release has no line's branch to be built on: said once.
+    public const string LineMissing = "<!-- harness:line-missing -->";
+
     // On the comment that stalls a story for the analyst where a hand was woken: the cause the analyst's
     // verbs are counted by (Jobs.Verbs).
     public static string Wake(string cause)
