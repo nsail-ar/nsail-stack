@@ -1022,7 +1022,8 @@ the files it leaves.
     project: `1.3`, `1.3.0`, with a `v` before it or none; `1.3` is `1.3.0`) is the version published, under the
     worker's tag prefix. With the field empty, or no field configured, the release is a preview, numbered as the
     day's cut is. Among a product's open release issues the lower version publishes first, wherever it stands
-    (`release #N waits for #M (1.3.0) to publish`); a preview is out of that order. While an open release issue
+    (`release #N waits for #M (1.3.0) to publish`); a preview is out of that order, and so is an issue whose
+    version is at or under the product's newest published one, which will never publish. While an open release issue
     of a product names a version past its newest tag, no automatic number — the day's cut's, a preview's, a
     red's cut's — takes that version or passes it: the cut is the newest tag's next patch, which the workflow is
     told as `version` where the code host publishes; where that patch is the version asked, the cut is not

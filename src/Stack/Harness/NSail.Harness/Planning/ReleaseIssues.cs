@@ -235,7 +235,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                 continue;
             }
             var others = releases.Where(r => r.Issue.Number != issue.Number && string.Equals(r.Product, product, StringComparison.OrdinalIgnoreCase)).Select(r => r.Issue);
-            if (ReleaseVersion.Read(issue.Version) is { } version && Before(others, version) is { } earlier)
+            if (ReleaseVersion.Read(issue.Version) is { } version && Before(others, version, Newest.GetValueOrDefault(product)) is { } earlier)
             {
                 notes.Add($"release #{issue.Number} waits for #{earlier.Issue.Number} ({earlier.Version}) to publish");
                 continue;
@@ -250,13 +250,15 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return (due, notes);
     }
 
-    // The release of the lowest version under this one, among these.
-    static (Issue Issue, string Version)? Before(IEnumerable<Issue> releases, string version)
+    // The release of the lowest version under this one, among these. One at or under the product's newest
+    // published version (`newest`) will never publish, and holds nothing.
+    static (Issue Issue, string Version)? Before(IEnumerable<Issue> releases, string version, string? newest)
     {
         (Issue Issue, string Version)? first = null;
         foreach (var other in releases)
         {
             if (ReleaseVersion.Read(other.Version) is not { } named || ReleaseVersion.Compare(named, version) >= 0) continue;
+            if (newest is not null && ReleaseVersion.Compare(named, newest) <= 0) continue;
             if (first is { } lowest && ReleaseVersion.Compare(named, lowest.Version) >= 0) continue;
             first = (other, named);
         }

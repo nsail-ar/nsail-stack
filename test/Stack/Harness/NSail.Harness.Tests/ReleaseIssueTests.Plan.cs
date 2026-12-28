@@ -317,6 +317,16 @@ public partial class ReleaseIssueTests
         Assert.Contains(plan.Items, i => i.Story == 7 && i.Kind == WorkKind.Release);
     }
 
+    // An issue left asking for a version the product already published will never publish it.
+    [Fact]
+    public void AnIssueAskingForAVersionAlreadyPublishedHoldsNoLaterOne()
+    {
+        var plan = Plan(new Fixture().Story(7, "Ready", Release).Version(7, "1.4").Story(8, "Backlog", Release).Version(8, "v1.3").Tagged("shop/v1.3.0"));
+
+        Assert.Contains(plan.Items, i => i.Story == 7 && i.Kind == WorkKind.Release);
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("to publish", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void OfTwoVersionsOfAProductTheLowerPublishesFirstWhereverItStands()
     {
