@@ -134,6 +134,53 @@ public partial class ReleaseIssueTests
         Assert.Equal([41, red.Key], issue.Children);
     }
 
+    // A hand closed the red's story with the branch where it was: the same commit's red is not filed a second time.
+    [FactOn("linux")]
+    public async Task ARedWhoseStoryAHandClosedIsNotFiledAgainAtTheSameCommit()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var broken = await FixedOnTheLine(rig, 41, $"tests/{Price}", "red\n");
+        var issue = Issue(rig, "1.0.1", children: 41);
+        await rig.Run(Asked());
+        var red = Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
+        red.Value.Stage = Stages.Closed;
+        red.Value.ClosedAt = DateTimeOffset.UtcNow;
+
+        var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
+
+        Assert.True(outcome.Failed);
+        Assert.Single(issue.Comments, c => c.Body.Contains($"Shop's suite is red again at `{broken[..8]}`, the tip of `{Line}`: #{red.Key}, filed for that red, is resolved and nothing moved the branch", StringComparison.Ordinal));
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
+    }
+
+    // The red's story is given its stage before it is hung. A link the board refuses fails the job with the story filed,
+    // in Analyze and unhung; the next job files no second one and hangs that one.
+    [FactOn("linux")]
+    public async Task ARedTheBoardRefusedToHangIsStagedAndTheNextJobHangsIt()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        await FixedOnTheLine(rig, 41, $"tests/{Price}", "red\n");
+        var issue = Issue(rig, "1.0.1", children: 41);
+        rig.Board.NextAddChildThrows = new ProviderException("the board refused the link", 502);
+
+        await Assert.ThrowsAsync<ProviderException>(() => rig.Run(Asked()));
+
+        var red = Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
+        Assert.Equal(Stages.Analyze, red.Value.Stage);
+        Assert.Equal([41], issue.Children);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Single(rig.Board.Cards, c => c.Value.Title.StartsWith("fix: Shop 1.0.1 is red", StringComparison.Ordinal));
+        Assert.Equal([41, red.Key], issue.Children);
+        Assert.Contains($"#{red.Key} fixes it there, and release #7 waits for it", outcome.Summary);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+    }
+
     // A verdict main's suite left on the commit a line stands at is not the line's: the fix's suite runs whole.
     [FactOn("linux")]
     public async Task AFixsSuiteIsRunThoughMainsSuiteStoodGreenOnTheCommitItsLineIsAt()

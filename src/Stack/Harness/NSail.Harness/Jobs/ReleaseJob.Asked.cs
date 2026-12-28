@@ -319,24 +319,27 @@ public sealed partial class ReleaseJob
     // The red a fix's own cut found on its line's branch: a `bug` story of the release, built on that branch as
     // any story of it and carried to the default one. It is no red of main's — the release job mends nothing —
     // and the release waits for it as for any of its stories: its landing arms the cut again. One story per
-    // commit the suite went red at. Stands: that commit's red hangs from the release already and the cut came
-    // back to the same commit, so the story resolved and nothing moved the branch.
+    // commit the suite went red at. Stands: that commit's red hangs from the release already, open or closed, and
+    // the cut came back to the same commit, so the story resolved — or a hand closed it — and nothing moved the
+    // branch: no second story is filed for it.
     async Task<(int Red, bool Stands)> LineRed(ReleaseBrief release, string product, string suite, string sha, string branch, string why, ShellResult result, string logPath, string dir, CancellationToken ct)
     {
         var n = release.Issue.Number;
         var at = sha[..Math.Min(8, sha.Length)];
         var title = HarnessTexts.Fill(ctx.Texts.LineRedTitle, ("product", product), ("version", release.Version), ("sha", at), ("branch", branch));
+        if (release.Below.Select(b => b.Story).FirstOrDefault(s => s.Title == title) is { } hung) return (hung.Number, true);
+        // One filed and not hung: the link the board refused, which this job makes.
         var open = await ctx.Board.FindOpen(title, []);
-        if (open is { } hung && release.Children.Any(c => c.Number == hung)) return (hung, true);
         var failed = GateJob.Failures(result.Output);
         var said = HarnessTexts.Fill(ctx.Texts.SuiteRed, ("product", suite), ("why", why), ("sha", sha), ("where", $"`{branch}`'s tip, cut for {VersionSaid(release)}"), ("failed", failed), ("log", logPath),
             ("machine", ctx.Options.Machine), ("detail", GateJob.DetailOf(ctx.Texts, result.Output, dir)));
         var area = Labels.AreaOf(ctx.Options.Products.Values, product);
         var red = open ?? await ctx.Board.CreateStory(title, $"{said}\n\n{HarnessTexts.Fill(ctx.Texts.LineRedBody, ("release", n), ("branch", branch), ("default", Repo.DefaultBranch))}\n\n{ctx.Texts.Signature}", [Labels.Bug, .. area is null ? [] : new[] { area }]);
-        // Hung before it has a stage, and a link the board refuses fails the job: a red no release holds
-        // would be built on the default branch, and the release would be cut again beside it.
-        await ctx.Board.AddChild(n, red, ct);
+        // Staged first and hung last: hung with no stage it would wait for no worker, and read as this commit's
+        // red already filed. A link the board refuses fails the job, and the next one finds the story and hangs it:
+        // a red no release holds would be built on the default branch, and the release cut again beside it.
         if (release.Stories.FirstOrDefault(s => s.Number == red) is not { Stage.Length: > 0 }) await ctx.Board.SetStage(red, Stages.Analyze);
+        await ctx.Board.AddChild(n, red, ct);
         var marker = Markers.ReleaseRed(red);
         if (!await SaidOnIssue(n, marker, ct))
         {

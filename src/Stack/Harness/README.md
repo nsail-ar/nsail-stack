@@ -1093,10 +1093,11 @@ the files it leaves.
     is no red of main's and the release job mends nothing. The job files a `bug` story for it (`LineRedTitle`,
     one per commit the suite went red at) under the release, in Analyze, and names it on the issue (`LineRed`):
     a story of the release like any other, built on the line's branch and carried to main, and the release —
-    In-Progress, with no hold — is cut again once it is Merged. A link the board refuses fails the job, and the
-    next one hangs the story it finds: unhung, it would be built on main. A cut that comes back red to the
-    commit whose red already hangs from the release — the story resolved, the branch where it was — is said
-    once, `hand`. On publishing the job says the tag and the stories it carries and moves the issue to QA, open; then
+    In-Progress, with no hold — is cut again once it is Merged. The story takes its stage before it is hung: a
+    link the board refuses fails the job, and the next one hangs the story it finds — unhung, it would be built
+    on main. A cut that comes back red to the
+    commit whose red already hangs from the release — the story resolved or closed by a hand, the branch where
+    it was — files no second story: said once, `hand`. On publishing the job says the tag and the stories it carries and moves the issue to QA, open; then
     it takes off the release every open story hung from it whose merge is not in the cut — its merge into a
     line's branch, for a story fixed there — and names them
     (`Not in this version: #a`) — a step the board refuses is logged and leaves the version published as said;

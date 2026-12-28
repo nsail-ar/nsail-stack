@@ -305,8 +305,13 @@ sealed class MemoryBoard : IBoard
         return Task.FromResult(Cards[story].Children.Count);
     }
 
+    public Exception? NextAddChildThrows { get; set; }
+
     public Task AddChild(int story, int child, CancellationToken ct = default)
     {
+        var refused = NextAddChildThrows;
+        NextAddChildThrows = null;
+        if (refused is not null) throw refused;
         Cards[story].Children.Add(child);
         return Task.CompletedTask;
     }
