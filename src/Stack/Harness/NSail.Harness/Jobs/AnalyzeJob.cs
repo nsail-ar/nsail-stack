@@ -124,7 +124,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 ctx.Doors.Close(door);
             }
 
-            var ending = await Act(n, title, dir, outDir, stalled, result, log, ct);
+            var ending = await Act(n, title, dir, outDir, logPath, stalled, result, log, ct);
             // The wall is the outcome of a run that left no verdict alone: a verdict applied, refused or counted ends the job as itself, with its event.
             return ending.Outcome(result.QuotaRefused && ending is { Event: null, Failed: false } ? result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1) : null);
         }
@@ -161,7 +161,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         return worn.Where(l => routes.Contains(l) && !written.Contains(l, StringComparer.OrdinalIgnoreCase)).ToList();
     }
 
-    async Task<Ending> Act(int n, string title, string dir, string outDir, bool stalled, AgentResult result, ILogger log, CancellationToken ct)
+    async Task<Ending> Act(int n, string title, string dir, string outDir, string logPath, bool stalled, AgentResult result, ILogger log, CancellationToken ct)
     {
         var board = ctx.Board;
         string Read(string f)
@@ -237,6 +237,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 foreach (var stale in StaleRouting(allowed, await board.Labels(n, ct), Elsewhere.Select(r => r.Label!))) await board.RemoveLabel(n, stale);
                 await Post(triage?.Kind switch { RedTriage.None => ["Halve"], RedTriage.Complex => ["Reverted", "Ready"], _ => ["Ready"] });
                 await WrittenBlockers.Link(board, n, $"{body}\n{comment}", ctx.Names.Key, ct, ctx.Repos);
+                if (await Root(n, outDir, logPath, ct) is { } unfiled) return unfiled;
                 if (triage is { Kind: RedTriage.Complex } && await Revert(n, title, dir, triage, ct) is { } reverted) return reverted;
                 await Hold(n, Read("protected.txt"), ct);
                 // A culprit nobody named is the release job's to find, halving the commits (ReleaseJob.Halved).
@@ -639,6 +640,39 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             return (filed, new Ending($"filing broke after {filed.Count} of {parts.Count} parts — stalled and ruling", Failed: true));
         }
         return (filed, null);
+    }
+
+    // The story an analysis asks for the root cause of the failure it shaped (`root/`: `title.txt`, `body.md`
+    // and, where it has them, `labels.txt`), filed as a part is, beside the story and before everything, and
+    // named on the failure's thread with its marker: a thread that names one opens no second, which the job's
+    // log says, as it says a `root/` it cannot file.
+    async Task<Ending?> Root(int n, string outDir, string logPath, CancellationToken ct)
+    {
+        var dir = Path.Combine(outDir, "root");
+        if (!Directory.Exists(dir)) return null;
+        string Text(string file)
+        {
+            var path = Path.Combine(dir, file);
+            return File.Exists(path) ? File.ReadAllText(path) : "";
+        }
+        var title = Text("title.txt").Trim();
+        var body = Markers.StripStory(Text("body.md")).Trim();
+        if (title.Length == 0 || title.Contains('\n') || body.Length == 0)
+        {
+            await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: its root/ holds no title of one line or no body — ignored\n", ct);
+            return null;
+        }
+        if (ctx.Markers.RootOf(await ctx.Board.Comments(n, ct), await ctx.Repo.Login(ct)) is { } opened)
+        {
+            await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: its root is #{opened} already — no second one is opened\n", ct);
+            return null;
+        }
+        var labels = Text("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var root = new StoryPart(title, $"{body}\n\n{HarnessTexts.Fill(ctx.Texts.RootOf, ("story", n))}", labels, "", "");
+        var (filed, broke) = await FileParts(n, [root], [Labels.P1], child: false, null, ct);
+        if (broke is not null) return broke;
+        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RootOpened, ("root", filed[0]))} {ctx.Texts.Signature}\n{Markers.Root(filed[0])}");
+        return null;
     }
 
     // The tests a `tests.txt` lists that the checkout holds — the project's folder with its project file

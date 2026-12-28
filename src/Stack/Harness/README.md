@@ -213,6 +213,13 @@ the files it leaves.
     do not read among them, are named in the same comment (`TestsRefused`). The checkout is the default
     repository's, so a test of another repository is never taken. The newest list stands: an analysis with no
     `tests.txt` says none and leaves the earlier one, and one whose file is empty or wholly refused says an empty list.
+  - A `ready` may ask for a story of its own for the root cause of the failure it shaped: its `root/` holds a
+    `title.txt` (one line), a `body.md` and, where it has them, a `labels.txt`. The harness files it as it files a
+    part — beside the story, with the labels an analyst may set and `p1`, in Analyze unless its body names a
+    blocker —, closes its body with a line naming the failure (`RootOf`) and says which story it opened on the
+    failure's thread (`RootOpened`, `harness:root:<n>`). One story opens its root once: a thread that carries that
+    marker, written by the harness or one of the fleet, opens no second, and a `root/` with no title of one line or
+    no body is ignored; the job's log says either.
   - An analyst ends a story whose work the default branch already holds with `VERDICT: done`. When no PR of
     the story did that work (another story's merge fixed it), its `fix.txt` names the commits that did, one sha
     per line: the harness checks the default branch holds each and writes them on the story, and from there they
@@ -900,8 +907,8 @@ the files it leaves.
   story. A gate or review marker on a PR, and a voyage, analysis-died, broke, unlinked or QA-bug marker on a story, counts only as a whole HTML comment on its own line, written
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,
   the same list on every harness, empty by default). A seat's words never carry a marker of their own: every ending file a
-  builder writes, the bodies, comments and rulings an analyst writes (its parts' included), and the report a walker writes lose any story marker
-  (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:turn-from`, `harness:asked`, `harness:dead-stalled`, `harness:sailed`) before they are posted, and the builder's `pr.md` any gate or review marker too.
+  builder writes, the bodies, comments and rulings an analyst writes (its parts' and its root's included, and its `tests.txt`), and the report a walker writes lose any story marker
+  (`harness:fix`, `harness:tests`, `harness:root`, `harness:main-red`, `harness:voyage-from`, `harness:turn-from`, `harness:asked`, `harness:dead-stalled`, `harness:sailed`) before they are posted, and the builder's `pr.md` any gate or review marker too.
   A builder's dossier is cut at its last turn. Every comment, and the description of a PR it opens, that
   carries a builder's words says when that turn started (`harness:turn-from:<epoch seconds>`, the harness's
   own, so a foreign author's text that carries it or the builder's signature is no turn); a builder's

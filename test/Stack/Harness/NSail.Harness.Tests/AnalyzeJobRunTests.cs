@@ -302,6 +302,68 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Empty(StoryTests.Of(board.Cards[1].Comments.Select(c => c.Body))!);
     }
 
+    // A ready that asks for a story of its own for the root cause of the failure it shaped.
+    static Analyst Rooter(string? title = "The seam drops the tenant\n", string? body = "Why it fails.\n")
+    {
+        var files = new List<(string, string)> { ("root/labels.txt", "area:shop\nno-walk\nother\nruling\n") };
+        if (title is not null) files.Add(("root/title.txt", title));
+        if (body is not null) files.Add(("root/body.md", body));
+        return new Analyst(null) { Reading = Leaves([.. files]) };
+    }
+
+    [Fact]
+    public async Task AReadysRootIsOpenedAsAStoryOfItsOwnBeforeEverythingAndNamedOnTheFailuresThread()
+    {
+        var board = await Analyze(Rooter());
+
+        var root = board.Cards[100];
+        Assert.Equal("The seam drops the tenant", root.Title);
+        Assert.Equal("Why it fails.\n\nRoot of #1's failure.", root.Body);
+        Assert.Equal(new HashSet<string> { Labels.P1, "area:shop", Labels.NoWalk }, root.Labels);
+        Assert.Equal(Stages.Analyze, root.Stage);
+        Assert.Empty(board.Cards[1].Children);
+        Assert.Equal(2, board.Cards[1].Comments.Count);
+        Assert.StartsWith("Claim, Done, Readers.", board.Cards[1].Comments[0].Body);
+        Assert.Equal($"Opened #100 for the root cause of this failure: a story of its own, analyzed and built before the rest. — harness\n{Markers.Root(100)}", board.Cards[1].Comments[1].Body);
+    }
+
+    [Fact]
+    public async Task AStoryWhoseThreadNamesItsRootOpensNoSecondOne()
+    {
+        var board = await Analyze(Rooter());
+
+        var (_, outcome) = await Again(board, Rooter());
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.DoesNotContain(101, board.Cards.Keys);
+        Assert.Equal(3, board.Cards[1].Comments.Count);
+        Assert.StartsWith("Claim, Done, Readers.", board.Cards[1].Comments[2].Body);
+        Assert.Contains("its root is #100 already", await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
+    }
+
+    [Fact]
+    public async Task ARootMarkerAStrangerWroteOpensTheRootAllTheSame()
+    {
+        var (board, _) = await Run(Rooter(), "a story", b => b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-1), Markers.Root(7), "stranger", 1)));
+
+        Assert.Equal("The seam drops the tenant", board.Cards[100].Title);
+        Assert.Contains(Markers.Root(100), board.Cards[1].Comments[^1].Body);
+    }
+
+    [Theory]
+    [InlineData(null, "Why it fails.")]
+    [InlineData("The seam drops the tenant", null)]
+    [InlineData("The seam drops\nthe tenant", "Why it fails.")]
+    [InlineData("The seam drops the tenant", " \n")]
+    public async Task ARootWithNoTitleOfOneLineOrNoBodyIsIgnored(string? title, string? body)
+    {
+        var board = await Analyze(Rooter(title, body));
+
+        Assert.DoesNotContain(100, board.Cards.Keys);
+        Assert.Single(board.Cards[1].Comments);
+        Assert.Contains("its root/ holds no title of one line or no body", await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
+    }
+
     [Fact]
     public async Task TheAnalystsPromptNamesTheConfiguredProtectedPaths()
     {

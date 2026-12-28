@@ -93,6 +93,9 @@ public sealed class HarnessTexts
     public string TestsRefused { get; set; } = "Not taken into the tests to run, no such project or class in the tree: {lines}.";
     // On the story of a split's part refined in full, with the list its own `tests.txt` names.
     public string PartTests { get; set; } = "Filed with the tests its analysis lists, which a gate of its PR runs first.";
+    // The line that closes the body of the story an analysis's `root/` asks for, and what the failure's thread says of it.
+    public string RootOf { get; set; } = "Root of #{story}'s failure.";
+    public string RootOpened { get; set; } = "Opened #{root} for the root cause of this failure: a story of its own, analyzed and built before the rest.";
 
     public string Unlinked { get; set; } = "A release walked this Merged story and found no merged PR of it to link: a PR links by a title that opens with `{key}#N:` or by a branch named {branches}. Until one does, no release moves it to Released; a hand can move it.";
 
