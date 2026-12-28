@@ -98,6 +98,18 @@ public interface IBoard
         return Task.CompletedTask;
     }
 
+    // The story this one hangs under; null with none, or on a board that keeps no such tree.
+    Task<FamilyStory?> Parent(int story, CancellationToken ct = default)
+    {
+        return Task.FromResult<FamilyStory?>(null);
+    }
+
+    // The stories that hang under this one, open or closed, in the board's order.
+    Task<IReadOnlyList<FamilyStory>> SubIssues(int story, CancellationToken ct = default)
+    {
+        return Task.FromResult<IReadOnlyList<FamilyStory>>([]);
+    }
+
     // The versions a release ships (on GitHub, a milestone named as its tag). A board that keeps
     // none answers that no version is closed and ignores the rest.
     // Closed: the version was shipped, its stories walked.

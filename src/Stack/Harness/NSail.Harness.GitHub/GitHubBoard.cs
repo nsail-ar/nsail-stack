@@ -457,6 +457,32 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         await gh.Send(HttpMethod.Post, $"repos/{repo}/issues/{story}/sub_issues", new { sub_issue_id = id }, ct);
     }
 
+    // GitHub answers 404 for an issue that hangs under none.
+    public async Task<FamilyStory?> Parent(int story, CancellationToken ct = default)
+    {
+        try
+        {
+            return Family(await gh.Get($"repos/{repo}/issues/{story}/parent", ct));
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
+    public async Task<IReadOnlyList<FamilyStory>> SubIssues(int story, CancellationToken ct = default)
+    {
+        var all = await gh.GetAll($"repos/{repo}/issues/{story}/sub_issues?per_page=100", ct: ct);
+        return all.Select(Family).OfType<FamilyStory>().ToList();
+    }
+
+    // An issue of another repository may hang in the tree: its number names no story of this board.
+    FamilyStory? Family(JsonElement issue)
+    {
+        if (issue.TryGetProperty("repository_url", out var url) && url.GetString()?.EndsWith($"/repos/{repo}", StringComparison.OrdinalIgnoreCase) == false) return null;
+        return new FamilyStory(issue.GetProperty("number").GetInt32(), issue.GetProperty("title").GetString() ?? "", issue.GetProperty("state").GetString() == "open");
+    }
+
     public async Task<bool> VersionClosed(string version, CancellationToken ct = default)
     {
         return await Milestone(version, ct) is { Closed: true };

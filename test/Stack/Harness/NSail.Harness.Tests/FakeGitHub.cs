@@ -84,6 +84,10 @@ sealed class FakeGitHub : HttpMessageHandler
     public HttpStatusCode LabelCreate { get; init; } = HttpStatusCode.Created;
     public string LabelRefusal { get; init; } = """{"message":"Resource not accessible by personal access token"}""";
 
+    // The stories that hang under one, by its number, and the closed ones among them all.
+    public Dictionary<int, int[]> SubIssues { get; init; } = [];
+    public int[] Closed { get; init; } = [];
+
     public IReadOnlyList<string> LabelWrites => Calls.Select(c => c.Call).Where(c => !c.StartsWith("GET ", StringComparison.Ordinal) && c.Contains("/labels", StringComparison.Ordinal)).ToList();
 
     // When set, every REST read answers 403 with no calls left and the quota's reset this far ahead.
@@ -167,6 +171,13 @@ sealed class FakeGitHub : HttpMessageHandler
             if (LabelCreate == HttpStatusCode.Created) lock (_gate) Known.Add(JsonDocument.Parse(sent).RootElement.GetProperty("name").GetString()!);
             return Json(request, LabelCreate, LabelCreate == HttpStatusCode.Created ? "{}" : LabelRefusal);
         }
+        // Hanging a sub-issue is not modelled: only the reads are answered.
+        if (request.Method != HttpMethod.Get && (Asked(path, "parent") ?? Asked(path, "sub_issues")) is not null) throw new InvalidOperationException($"the fake GitHub has no answer for {request.Method} {path}");
+        if (Asked(path, "parent") is { } orphan && !SubIssues.Values.Any(s => s.Contains(orphan)))
+        {
+            Record($"{request.Method} {path}", true);
+            return Json(request, HttpStatusCode.NotFound, RecordedAnswers.NoParent);
+        }
         var body = Rest(path);
         var tag = $"\"{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body)))[..16]}\"";
         if (request.Headers.IfNoneMatch.Any(t => t.Tag == tag))
@@ -178,6 +189,19 @@ sealed class FakeGitHub : HttpMessageHandler
         var response = Json(request, HttpStatusCode.OK, body);
         response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue(tag);
         return response;
+    }
+
+    // The issue a read asks this of (`issues/<n>/parent`, `issues/<n>/sub_issues`), its query aside.
+    static int? Asked(string path, string what)
+    {
+        var asked = System.Text.RegularExpressions.Regex.Match(path, $@"(?:^|/)issues/(\d+)/{what}(?:\?|$)");
+        return asked.Success ? int.Parse(asked.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+    }
+
+    // An issue as the REST API lays it, as far as the board reads it.
+    object Issue(int n)
+    {
+        return new { id = 1000 + n, number = n, title = $"story {n}", state = Closed.Contains(n) ? "closed" : "open", repository_url = $"https://api.github.com/repos/{Repo}" };
     }
 
     void Record(string call, bool billed)
@@ -298,6 +322,8 @@ sealed class FakeGitHub : HttpMessageHandler
             _ when path.StartsWith("git/matching-refs/locks/", StringComparison.Ordinal) => JsonSerializer.Serialize(Held.Select(l => new { @ref = $"refs/locks/{Key}-{l}", @object = new { sha = $"{Tags}{l}", type = "tag" } })),
             _ when path.StartsWith($"git/ref/locks/{Key}-", StringComparison.Ordinal) => JsonSerializer.Serialize(new { @object = new { sha = $"{Tags}{path[$"git/ref/locks/{Key}-".Length..]}", type = "tag" } }),
             _ when path.StartsWith("git/tags/", StringComparison.Ordinal) => JsonSerializer.Serialize(new { message = holder }),
+            _ when Asked(path, "parent") is { } child => JsonSerializer.Serialize(Issue(SubIssues.First(s => s.Value.Contains(child)).Key)),
+            _ when Asked(path, "sub_issues") is { } parent => JsonSerializer.Serialize(SubIssues.GetValueOrDefault(parent, []).Select(Issue)),
             _ when path.Contains("/events", StringComparison.Ordinal) => """[{"event":"labeled","label":{"name":"claimed"},"created_at":"2026-11-08T00:00:00Z"}]""",
             _ when path.Contains("/reviews", StringComparison.Ordinal) || path.Contains("/comments", StringComparison.Ordinal) => "[]",
             "/user" => """{"login":"bot"}""",

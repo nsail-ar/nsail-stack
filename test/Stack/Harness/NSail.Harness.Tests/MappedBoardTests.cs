@@ -134,6 +134,16 @@ public class MappedBoardTests
         {
             return Task.FromResult(version == "web/v1.2.0");
         }
+
+        public Task<FamilyStory?> Parent(int story, CancellationToken ct = default)
+        {
+            return Task.FromResult<FamilyStory?>(new FamilyStory(9, "the epic", true));
+        }
+
+        public Task<IReadOnlyList<FamilyStory>> SubIssues(int story, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<FamilyStory>>([new FamilyStory(2, "a part", false)]);
+        }
     }
 
     static readonly Dictionary<string, string> Columns = new() { [Stages.InProgress] = "Doing", [Stages.Ready] = "To do" };
@@ -172,6 +182,15 @@ public class MappedBoardTests
 
         Assert.True(await board.HasVersion("web/v1.2.0"));
         Assert.False(await board.HasVersion("web/v1.2.1"));
+    }
+
+    [Fact]
+    public async Task AStorysParentAndSubIssuesAreAskedOfTheBoardItMaps()
+    {
+        var board = new MappedBoard(new TeamBoard(), Columns, Tags);
+
+        Assert.Equal(new FamilyStory(9, "the epic", true), await board.Parent(1));
+        Assert.Equal([new FamilyStory(2, "a part", false)], await board.SubIssues(1));
     }
 
     [Fact]

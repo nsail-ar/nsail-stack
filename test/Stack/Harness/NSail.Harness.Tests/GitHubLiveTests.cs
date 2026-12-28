@@ -99,6 +99,26 @@ public class GitHubLiveTests
     }
 
     [FactWithGitHub]
+    public Task AnIssueHungUnderAnotherIsReadAsItsSubIssueAndReadsItAsItsParent()
+    {
+        return GitHubLiveRun.Do(async run =>
+        {
+            var board = run.Board();
+            var parent = await run.Issue(board);
+            var child = await run.Issue(board);
+            Assert.Null(await board.Parent(child));
+            Assert.Empty(await board.SubIssues(parent));
+
+            await board.AddChild(parent, child);
+
+            await run.Until(async () => (await board.SubIssues(parent)).Count > 0, "the parent lists its sub-issue");
+            Assert.Equal([new FamilyStory(child, run.Name, true)], await board.SubIssues(parent));
+            await run.Until(async () => await board.Parent(child) is not null, "the sub-issue reads its parent");
+            Assert.Equal(new FamilyStory(parent, run.Name, true), await board.Parent(child));
+        });
+    }
+
+    [FactWithGitHub]
     public Task APrIsRefusedAMergeWithAnOldShaAndMergedWithItsHeads()
     {
         return GitHubLiveRun.Do(async run =>

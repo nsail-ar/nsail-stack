@@ -79,6 +79,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             var counts = await new StoryCounts(ctx, history).ForAnalyst(Item, n, title, stalled, ct);
             await File.WriteAllTextAsync(Path.Combine(outDir, "thread.md"), $"{counts}\n\n{StoryDossier.Thread(await board.Comments(n, ct), await dossier.Trusted(ct), dossier.Reading())}", ct);
             await File.WriteAllTextAsync(Path.Combine(outDir, "labels-known.txt"), string.Join(' ', await KnownLabels(ct)), ct);
+            if (await Family(board, ctx.Names, n, ct) is { } family) await File.WriteAllTextAsync(Path.Combine(outDir, "family.md"), family, ct);
             if (Elsewhere.Count > 0) await File.WriteAllLinesAsync(Path.Combine(outDir, "repositories.txt"), Elsewhere.Select(r => $"{r.Label} {r.Name}"), ct);
             if (stalled) await File.WriteAllTextAsync(Path.Combine(outDir, "stalled.txt"), "stalled", ct);
             // What woke the analyst, which its verbs are counted by.
@@ -132,6 +133,25 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         {
             await board.RemoveLabel(n, Labels.Analyzing);
         }
+    }
+
+    // The story's family as the seat reads it (`family.md`): the story it hangs under and those that hang
+    // under it, each with the stage it stands in; null with neither.
+    internal static async Task<string?> Family(IBoard board, StoryNames names, int n, CancellationToken ct)
+    {
+        var parent = await board.Parent(n, ct);
+        var subs = await board.SubIssues(n, ct);
+        if (parent is null && subs.Count == 0) return null;
+        async Task<string> Line(FamilyStory story, string state)
+        {
+            var stage = await board.StageOf(story.Number, ct);
+            return $"{names.Ref(story.Number)} — {story.Title} ({(stage.Length > 0 ? stage : "no stage")}{state})";
+        }
+        var lines = new List<string>();
+        if (parent is not null) lines.Add($"Parent: {await Line(parent, "")}");
+        if (subs.Count > 0) lines.Add("Sub-issues:");
+        foreach (var sub in subs) lines.Add($"- {await Line(sub, sub.Open ? ", open" : ", closed")}");
+        return string.Join('\n', lines) + "\n";
     }
 
     // The read door's MCP server, as the seat's run names it.

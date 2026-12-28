@@ -222,6 +222,10 @@ the files it leaves.
     failure's thread (`RootOpened`, `harness:root:<n>`). One story opens its root once: a thread that carries that
     marker, written by the harness or one of the fleet, opens no second, and a `root/` with no title of one line or
     no body is ignored; the job's log says either.
+  - An analysis lays `family.md` in the seat's out folder, beside `original.md` and `thread.md`, when the board hangs
+    the story under another or others under it: the parent with its stage, and each sub-issue with its stage and
+    whether it is open (`IBoard.Parent`, `IBoard.SubIssues`; on GitHub the issue's `parent`, a 404 meaning none, and
+    its `sub_issues`, one of another repository left out as no story of this board). A story with neither is laid none.
   - An analyst ends a story whose work the default branch already holds with `VERDICT: done`. When no PR of
     the story did that work (another story's merge fixed it), its `fix.txt` names the commits that did, one sha
     per line: the harness checks the default branch holds each and writes them on the story, and from there they
@@ -1043,7 +1047,7 @@ the files it leaves.
 ## The live tests
 
 `GitHubLiveTests` (`test/Stack/Harness/NSail.Harness.Tests`) proves on the real GitHub, through the Harness's own classes, the
-calls it depends on: a story lock, a label, a commit status, a comment, a PR's merge and a PR's conflict. It takes
+calls it depends on: a story lock, a label, a commit status, a comment, a sub-issue and its parent, a PR's merge and a PR's conflict. It takes
 `HARNESS_TEST_GITHUB_TOKEN` and `HARNESS_TEST_GITHUB_REPOSITORY` (`owner/name`, with a file at its root), runs with
 `dotnet test test/Stack/Harness/NSail.Harness.Tests --filter "FullyQualifiedName~GitHubLiveTests"`, and is skipped, naming
 what is missing, without either. The token needs to read and write that repository's contents, issues, pull requests and commit

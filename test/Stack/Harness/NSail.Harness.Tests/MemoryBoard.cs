@@ -285,6 +285,16 @@ sealed class MemoryBoard : IBoard
         return Task.CompletedTask;
     }
 
+    public Task<FamilyStory?> Parent(int story, CancellationToken ct = default)
+    {
+        return Task.FromResult(Cards.Where(c => c.Value.Children.Contains(story)).Select(c => new FamilyStory(c.Key, c.Value.Title, c.Value.ClosedAt is null)).FirstOrDefault());
+    }
+
+    public Task<IReadOnlyList<FamilyStory>> SubIssues(int story, CancellationToken ct = default)
+    {
+        return Task.FromResult<IReadOnlyList<FamilyStory>>(Cards[story].Children.Select(c => new FamilyStory(c, Cards[c].Title, Cards[c].ClosedAt is null)).ToList());
+    }
+
     // The versions the board holds, by name.
     public HashSet<string> Versions { get; } = [];
 
