@@ -324,6 +324,34 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Empty(StoryTests.Of(board.Cards[1].Comments.Select(c => c.Body))!);
     }
 
+    [Fact]
+    public async Task AStoryItsReadyRoutesToAnotherRepositoryKeepsTheTestsThatReadWithNoCheckAgainstThisTree()
+    {
+        _routed = new GatedRepo("acme/framework");
+        var seat = new Analyst(null, labels: "area:framework\n") { Reading = Leaves(("tests.txt", "test/Framework.Tests SeamTests\none two three\ntest/Framework.E2E\n")) };
+
+        var (board, outcome) = await Run(seat, "a story", Known);
+
+        Assert.Equal("Ready", outcome.Event);
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Equal([new StoryTest("test/Framework.Tests", "SeamTests"), new StoryTest("test/Framework.E2E")], StoryTests.Of([said]));
+        Assert.Contains("no such project or class in the tree: `one two three`.", said);
+    }
+
+    [Fact]
+    public async Task AStoryWhoseReadyDropsItsRoutingIsBuiltHereAndItsTestsAreCheckedAgainstThisTree()
+    {
+        _routed = new GatedRepo("acme/framework");
+        var seat = new Analyst(null, labels: "area:shop\n") { Reading = Leaves(("tests.txt", "test/Framework.Tests SeamTests\ntest/Shop.Tests\n")) };
+
+        var (board, outcome) = await Run(seat, "a story", "area:framework");
+
+        Assert.Equal("Ready", outcome.Event);
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Equal([new StoryTest("test/Shop.Tests")], StoryTests.Of([said]));
+        Assert.Contains("no such project or class in the tree: `test/Framework.Tests SeamTests`.", said);
+    }
+
     // A ready that asks for a story of its own for the root cause of the failure it shaped.
     static Analyst Rooter(string? title = "The seam drops the tenant\n", string? body = "Why it fails.\n")
     {
@@ -787,6 +815,22 @@ public class AnalyzeJobRunTests : IDisposable
     }
 
     [Fact]
+    public async Task APartItsLabelsRouteToAnotherRepositoryKeepsTheTestsThatReadWithNoCheckAgainstThisTree()
+    {
+        _routed = new GatedRepo("acme/framework");
+        var seat = Splitter();
+        seat.Parts[0]["labels.txt"] = "area:framework\n";
+        seat.Parts[0]["tests.txt"] = "test/Framework.Tests SeamTests\none two three\n";
+
+        var (board, outcome) = await Run(seat, "a story", Known);
+
+        Assert.Equal("Split", outcome.Event);
+        var said = board.Cards[100].Comments[1].Body;
+        Assert.Equal([new StoryTest("test/Framework.Tests", "SeamTests")], StoryTests.Of([said]));
+        Assert.Contains("no such project or class in the tree: `one two three`. — harness", said);
+    }
+
+    [Fact]
     public async Task AShapedPartThatMustTouchAProtectedPathWaitsForAllowProtected()
     {
         var seat = Splitter();
@@ -917,15 +961,15 @@ public class AnalyzeJobRunTests : IDisposable
     }
 
     [Fact]
-    public async Task APartSentElsewhereSaysNoTestsSinceTheCheckoutIsNotItsRepositorys()
+    public async Task APartSentElsewhereKeepsTheTestsThatReadWithNoCheckAgainstThisTree()
     {
         var seat = Sender();
-        seat.Parts[0]["tests.txt"] = "test/Shop.Tests\n";
+        seat.Parts[0]["tests.txt"] = "test/Framework.Tests SeamTests\n";
 
         var (board, outcome) = await Run(seat, "a story", Known, "area:shop");
 
         Assert.Equal("Elsewhere", outcome.Event);
-        Assert.Null(StoryTests.Of(board.Cards[100].Comments.Select(c => c.Body)));
+        Assert.Equal([new StoryTest("test/Framework.Tests", "SeamTests")], StoryTests.Of(board.Cards[100].Comments.Select(c => c.Body)));
     }
 
     [Fact]

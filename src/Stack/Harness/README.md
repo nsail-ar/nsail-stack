@@ -213,7 +213,8 @@ the files it leaves.
     class is named, a source file under it that declares the class — and says the list on the analysis's comment
     (`harness:tests:<project>[ <class>]|…`) for a gate of the story's PR; the lines it does not take, those that
     do not read among them, are named in the same comment (`TestsRefused`). The checkout is the default
-    repository's, so a test of another repository is never taken. The newest list stands: an analysis with no
+    repository's: a story built in another one (`RepositorySet.RoutedBy`, by the labels the ready leaves on it) has no
+    tree here to be checked against, and every line of its list that reads is taken as written. The newest list stands: an analysis with no
     `tests.txt` says none and leaves the earlier one, and one whose file is empty or wholly refused says an empty list.
   - A `ready` may ask for a story of its own for the root cause of the failure it shaped: its `root/` holds a
     `title.txt` (one line), a `body.md` and, where it has them, a `labels.txt`. The harness files it as it files a
@@ -241,8 +242,8 @@ the files it leaves.
     parts in order as sub-issues of the story, with its area and priority: a part that waits on another story goes to Backlog
     wearing `blocked` and is analyzed once its blocker has landed, one with its refinery comment goes to Ready (under the
     protected-paths hold, if it lists one), any other to Analyze. A part with its refinery comment and a `tests.txt` has its list
-    said on its own story, read and refused as a `ready`'s, in a comment of the harness's (`PartTests`); any other part's list
-    is its own analysis's to write. The story itself takes the `Split` event (Backlog by
+    said on its own story, read and refused as a `ready`'s (taken as written when the part's labels route it to another
+    repository), in a comment of the harness's (`PartTests`); any other part's list is its own analysis's to write. The story itself takes the `Split` event (Backlog by
     default) and is never analyzed or built again: it is an epic. A release red and a `stalled` story are never split,
     and a split the harness cannot file whole (a part missing its title or body, one naming itself or a later part)
     counts as an analysis with no verdict. One the board cut short after its first part waits `stalled` and
@@ -252,7 +253,7 @@ the files it leaves.
     only the analyst, reading the code, knows a part belongs there. `body.md` is the story's own half, its
     `labels.txt` the story's, `comment.md` says why, and `parts/<n>/` (from 1, as a split's) are the other
     repositories' halves, each wearing exactly one of those labels in its `labels.txt` — any other is no
-    verdict. A part's `tests.txt` is not read here: the checkout is not its repository's. The parts are filed beside the story, not under it, with its priority and not its areas, each
+    verdict. A part's `tests.txt` is taken as written, as that of any part built in another repository. The parts are filed beside the story, not under it, with its priority and not its areas, each
     where a split's part goes; the story drops every routing label (its half is the default repository's),
     waits `blocked` on the parts and takes the `Elsewhere` event (Backlog by default), so the keeper that
     lifts `blocked` (`unblock-backlog` in NSail's configuration) sends it back to Analyze once they land —

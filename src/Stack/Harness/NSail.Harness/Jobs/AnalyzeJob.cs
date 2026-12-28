@@ -233,7 +233,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                     await Post();
                     return await HoldForHand(n, $"{HarnessTexts.Fill(ctx.Texts.StallStill, ("stalled", $"{before:yyyy-MM-dd HH:mm}"))} {ctx.Texts.Signature}", ct);
                 }
-                if (ListedTests(File.Exists(Path.Combine(outDir, "tests.txt")) ? Read("tests.txt") : null, dir) is { } listed) comment = $"{comment.TrimEnd()}{(listed.Refused is null ? "" : $"\n\n{listed.Refused}")}\n\n{StoryTests.Marker(listed.Accepted)}";
+                var written = File.Exists(Path.Combine(outDir, "tests.txt")) ? Read("tests.txt") : null;
+                if (ListedTests(written, written is null || await BuiltHere(n, allowed, ct) ? dir : null) is { } listed) comment = $"{comment.TrimEnd()}{(listed.Refused is null ? "" : $"\n\n{listed.Refused}")}\n\n{StoryTests.Marker(listed.Accepted)}";
                 if (read is not null) comment = $"{comment.TrimEnd()}\n\n{read}";
                 var (triage, unsorted) = await Triaged(n, title, dir, Read("triage.txt"), ct);
                 if (unsorted is not null)
@@ -626,8 +627,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // story goes to Backlog blocked, and is analyzed once what it waits on has landed; one with its
     // refinery comment goes to Ready; any other to Analyze. A filing cut short is not sent again — the
     // next analysis would file the first parts twice — and holds the story for a hand. A part refined in full
-    // says the tests its `tests.txt` lists on its own story, read against `checkout`; with none, the parts are
-    // another repository's and no list of theirs is read.
+    // says the tests its `tests.txt` lists on its own story, read against `checkout` when its labels build it
+    // here; with none, every part is another repository's.
     async Task<(IReadOnlyList<int> Filed, Ending? Broke)> FileParts(int n, IReadOnlyList<StoryPart> parts, IReadOnlyList<string> inherited, bool child, string? checkout, CancellationToken ct)
     {
         var board = ctx.Board;
@@ -640,11 +641,12 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 var body = StoryParts.Resolve(part.Body, filed);
                 var refinery = StoryParts.Resolve(part.Comment, filed);
                 var shaped = refinery.Trim().Length > 0;
-                var story = await board.CreateStory(part.Title, body, [.. inherited.Union(SeatOutput.AllowedLabels(part.Labels, known))], ct);
+                string[] labels = [.. inherited.Union(SeatOutput.AllowedLabels(part.Labels, known))];
+                var story = await board.CreateStory(part.Title, body, labels, ct);
                 filed.Add(story);
                 if (child) await board.AddChild(n, story, ct);
                 if (shaped) await board.Comment(story, JobContext.Stamped(refinery, Seat));
-                if (shaped && checkout is not null && ListedTests(part.Tests, checkout) is { } listed)
+                if (shaped && ListedTests(part.Tests, ctx.Repos.RoutedBy(labels) == ctx.Repo ? checkout : null) is { } listed)
                 {
                     await board.Comment(story, $"{ctx.Texts.PartTests}{(listed.Refused is null ? "" : $" {listed.Refused}")} {ctx.Texts.Signature}\n{StoryTests.Marker(listed.Accepted)}");
                 }
@@ -695,14 +697,24 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         return null;
     }
 
+    // Whether the story is built in this repository once the ready's labels are on it (RepositorySet.RoutedBy):
+    // those it wears and those the ready sets, less the routing the ready drops.
+    async Task<bool> BuiltHere(int n, IReadOnlyList<string> allowed, CancellationToken ct)
+    {
+        var worn = (await ctx.Board.Labels(n, ct)).Union(allowed, StringComparer.OrdinalIgnoreCase).ToList();
+        var left = worn.Except(StaleRouting(allowed, worn, Elsewhere.Select(r => r.Label!))).ToList();
+        return await ctx.Repos.RoutedBy(n, left, ct) == ctx.Repo;
+    }
+
     // The tests a `tests.txt` lists that the checkout holds — the project's folder with its project file
     // and, where a class is named, a source file under it that declares it — and what the harness says of the
-    // lines it did not take. Null with no `tests.txt`: an earlier list stands.
-    (IReadOnlyList<StoryTest> Accepted, string? Refused)? ListedTests(string? written, string checkout)
+    // lines it did not take. With no checkout the story is another repository's, whose tree is not here to
+    // check against: every line that reads is taken. Null with no `tests.txt`: an earlier list stands.
+    (IReadOnlyList<StoryTest> Accepted, string? Refused)? ListedTests(string? written, string? checkout)
     {
         if (written is null) return null;
         var (tests, unread) = StoryTests.Read(Markers.StripStory(written));
-        var accepted = tests.Where(t => InTree(checkout, t)).ToList();
+        var accepted = checkout is null ? tests : tests.Where(t => InTree(checkout, t)).ToList();
         var refused = unread.Concat(tests.Except(accepted).Select(t => t.Class is null ? t.Project : $"{t.Project} {t.Class}")).ToList();
         return (accepted, refused.Count == 0 ? null : HarnessTexts.Fill(ctx.Texts.TestsRefused, ("lines", string.Join(", ", refused.Select(l => $"`{l.Replace("`", "")}`")))));
     }
