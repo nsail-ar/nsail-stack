@@ -462,6 +462,34 @@ public partial class ReleaseIssueTests
         Assert.NotNull(issue.ClosedAt);
     }
 
+    // A closed epic's stories are the release's scope as any other: the verdict of the check must stand on
+    // a commit that holds what each landed, and one still open holds the cut.
+    [FactOn("linux")]
+    public async Task WhatHangsFromAClosedEpicOfTheReleaseIsItsScope()
+    {
+        using var rig = await Rig();
+        var first = await rig.Head("main");
+        rig.Options.Workers["release"].Needs = "Integration";
+        rig.Repo.Marks.Add(new StatusMark(first!, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        var head = await Lands(rig, 41);
+        rig.Board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
+        var epic = rig.Board.Add(5, "an epic", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
+        epic.Children.Add(41);
+        Issue(rig, "1.3", children: 5);
+
+        var asks = await rig.Run(Asked());
+        rig.Board.Add(42, "a story still open", labels: ["area:shop"]);
+        epic.Children.Add(42);
+        rig.Repo.Marks.Add(new StatusMark(head, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        var waits = await rig.Run(Asked());
+
+        Assert.Equal($"Integration's suite has no verdict on a commit that holds release #7's scope: asked for at {head[..8]} — shop's cut waits for its green", asks.Summary);
+        Assert.True(waits.Idle, waits.Summary);
+        Assert.Contains("waits for #42", waits.Summary);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.DoesNotContain(41, rig.Board.Asked);
+    }
+
     // The issue's cut is the product's cut of the round: the day's cut, due beside it, cuts nothing again.
     [FactOn("linux")]
     public async Task TheDaysCutOfTheRoundFindsTheMarkAnIssuesCutLeft()

@@ -503,7 +503,8 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
     FamilyStory? Family(JsonElement issue)
     {
         if (issue.TryGetProperty("repository_url", out var url) && url.GetString()?.EndsWith($"/repos/{repo}", StringComparison.OrdinalIgnoreCase) == false) return null;
-        return new FamilyStory(issue.GetProperty("number").GetInt32(), issue.GetProperty("title").GetString() ?? "", issue.GetProperty("state").GetString() == "open");
+        int? subs = issue.TryGetProperty("sub_issues_summary", out var summary) && summary.ValueKind == JsonValueKind.Object && summary.TryGetProperty("total", out var total) && total.TryGetInt32(out var count) ? count : null;
+        return new FamilyStory(issue.GetProperty("number").GetInt32(), issue.GetProperty("title").GetString() ?? "", issue.GetProperty("state").GetString() == "open") { SubIssues = subs };
     }
 
     public async Task<bool> VersionClosed(string version, CancellationToken ct = default)

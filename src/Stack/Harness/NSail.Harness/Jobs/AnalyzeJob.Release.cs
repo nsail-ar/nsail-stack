@@ -64,8 +64,11 @@ public sealed partial class AnalyzeJob
             var open = brief.Stories.FirstOrDefault(s => s.Number == story.Number);
             var stood = !story.Open || open is null ? "closed" : $"{(open.Stage.Length > 0 ? open.Stage : "no stage")}, {(Stages.Landed.Contains(open.Stage) ? "merged" : "not merged")}";
             lines.Add($"{new string(' ', depth * 2)}- {ctx.Names.Ref(story.Number)} ({stood}){(brief.IsRed(story.Title) ? " — a red of this release's cut, no scope" : "")}");
-            if (open is not { SubIssues: > 0 } || depth >= TreeDepth) return;
-            foreach (var child in await ctx.Board.SubIssues(story.Number, ct)) await Hang(child, depth + 1);
+            if (depth >= TreeDepth) return;
+            var below = brief.Below.Where(b => b.Parent == story.Number).Select(b => b.Story).ToList();
+            // A blocker hangs from no release: what hangs from it is asked for.
+            if (below.Count == 0 && open is { SubIssues: > 0 }) below = [.. await ctx.Board.SubIssues(story.Number, ct)];
+            foreach (var child in below) await Hang(child, depth + 1);
         }
         lines.Add("");
         lines.Add(brief.Children.Count == 0 ? "What hangs from it: nothing." : "What hangs from it:");

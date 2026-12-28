@@ -156,6 +156,45 @@ public partial class ReleaseIssueTests
         Assert.Equal(!due, plan.Notes.Contains("release #7 (Shop 1.3) waits for #3"));
     }
 
+    // A closed epic is in no read of the open stories: what hangs from it is the release's all the same.
+    [Fact]
+    public void AClosedEpicBetweenThemHidesNoOpenStoryFromTheRelease()
+    {
+        var board = new Fixture().Story(2, "Ready").Story(3, "Ready", "area:shop", parent: 5).Story(7, "Ready", Release, title: "Shop 1.3", subs: 1, blockers: [2]).OpenSubIssues(7, 0).Version(7, "1.3");
+
+        var hidden = Plan(board);
+        var plan = Plan(board.Above(5, 7));
+
+        Assert.Contains("release #7 (Shop 1.3) waits for #2", hidden.Notes);
+        Assert.True(Built(hidden, 3));
+        Assert.Contains("release #7 (Shop 1.3) waits for #3, #2", plan.Notes);
+        Assert.False(Built(plan, 3));
+        Assert.Contains("#3 waits: its release #7 is blocked by #2", plan.Notes);
+    }
+
+    // The plan asks the board what a closed issue hangs from once, and only where an issue may be a release.
+    [Fact]
+    public async Task TheBoardSaysWhatAClosedParentOfAnOpenStoryHangsFrom()
+    {
+        var board = new MemoryBoard();
+        board.Add(7, "Shop 1.3", labels: ["release", "area:shop"]).Children.Add(5);
+        board.Add(5, "an epic", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow).Children.Add(4);
+        board.Add(4, "an epic under it", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow).Children.Add(3);
+        board.Add(3);
+        board.Add(6, "an epic").Children.Add(61);
+        board.Add(61);
+        var issues = await board.Stories();
+        var reader = new SnapshotReader(board, null!, null!, Scheduleless(label: true, check: true));
+
+        var above = await reader.ReadAbove(issues);
+        await reader.ReadAbove(issues);
+        var off = await new SnapshotReader(board, null!, null!, new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] }).ReadAbove(issues);
+
+        Assert.Equal([(4, 5), (5, 7)], above.OrderBy(a => a.Key).Select(a => (a.Key, a.Value)));
+        Assert.Equal([4, 5], board.AskedAbove);
+        Assert.Empty(off);
+    }
+
     // The red its own cut filed hangs from it and is no scope: held for a hand, it is no candidate either.
     [Fact]
     public void TheRedItsOwnCutFiledIsNoScope()

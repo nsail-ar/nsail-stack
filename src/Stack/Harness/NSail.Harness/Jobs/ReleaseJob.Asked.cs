@@ -327,14 +327,15 @@ public sealed partial class ReleaseJob
 
     // The open stories that hang from the release and whose work the cut does not hold (one hung after
     // the cut began): each is taken off it, so a closed release keeps no open story it did not ship. One
-    // with stories of its own leaves when any open one under it is not in the cut.
+    // with stories of its own, open or closed, leaves when any open one under it is not in the cut.
     async Task<IReadOnlyList<int>> Unshipped(int n, string sha, string dir, CancellationToken ct)
     {
         if (await ReleaseBrief.Read(ctx, n, ct) is not { } now) return [];
         var left = new List<int>();
-        foreach (var child in now.Hung.Where(c => c.Open))
+        foreach (var child in now.Hung)
         {
             var under = now.Under(child.Number);
+            if (!child.Open && under.Count == 0) continue;
             var leaves = under.Count == 0 ? [child.Number] : under.Where(s => s.SubIssues == 0).Select(s => s.Number).ToList();
             var shipped = true;
             foreach (var leaf in leaves)

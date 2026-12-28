@@ -1004,8 +1004,10 @@ the files it leaves.
     the analysis's comment. A story's outputs (`body.md`, `parts/`, `root/`, `tests.txt`,
     `fix.txt`, `triage.txt`, `protected.txt`) are ignored with a line in the job's log; any other verdict is refused.
   - **Scope and arming.** It waits in Backlog; Ready arms it, and a hold (`ruling`, `blocked`, `stalled`, `hand`,
-    `unwalkable`) disarms it. Its scope is every story that hangs from it, however deep, and every story linked
-    as its blocker. A story is resolved once it is closed or has landed (`Stages.Landed`; one merged in a pinned
+    `unwalkable`) disarms it. Its scope is every story that hangs from it, however deep, open or closed, and
+    every story linked as its blocker; a closed story between two open ones hides nothing — the tree goes on
+    through it, the plan asking the board what a closed issue hangs from and the job what hangs from it.
+    A story is resolved once it is closed or has landed (`Stages.Landed`; one merged in a pinned
     repository, once a release of it holds the merge), one with stories of its own when each of them is, a
     sub-issue of another repository when it closes, and a release that blocks it when that one publishes. The
     reds its own cut files hang from it and are no scope. The plan's notes name what an armed one waits for:

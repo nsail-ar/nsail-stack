@@ -26,6 +26,10 @@ public sealed record BoardSnapshot(
     // What the read says of a day's cut that waits for its check (HarnessLoop.DueReleases).
     public IReadOnlyList<string> ReleaseNotes { get; init; } = [];
 
+    // The parent of each closed issue an open story hangs from, where the board says one
+    // (SnapshotReader.ReadAbove); none where no issue may be a release.
+    public IReadOnlyDictionary<int, int> Above { get; init; } = new Dictionary<int, int>();
+
     // The release keys whose issue's cut waits for the check its worker needs, and why
     // (HarnessLoop.ReleaseHolds).
     public IReadOnlyDictionary<string, string> ReleaseHolds { get; init; } = new Dictionary<string, string>();

@@ -4,4 +4,8 @@
 namespace NSail.Harness.Board;
 
 // A story of another's family: the one it hangs under, or one that hangs under it.
-public sealed record FamilyStory(int Number, string Title, bool Open);
+public sealed record FamilyStory(int Number, string Title, bool Open)
+{
+    // How many issues hang from it, where the board said: with none, nobody asks for them.
+    public int? SubIssues { get; init; }
+}

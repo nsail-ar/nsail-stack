@@ -17,8 +17,9 @@ namespace NSail.Harness.Planning;
 // The scope is every story that hangs from it, however deep, and every story that blocks it. A story is
 // resolved when it is closed or has landed (Stages.Landed; in a pinned repository, once a release of it
 // holds the merge), one with stories of its own when each of them is, a sub-issue the board does not
-// read (another repository's) when it closes, and another release when it publishes. The reds its own
-// cut files hang from it too and are no scope.
+// read (another repository's) when it closes, and another release when it publishes. A closed story
+// between two open ones hides nothing: the tree goes on through it (Above). The reds its own cut files
+// hang from it too and are no scope.
 // The version is what the board's version field says on it (`X.Y.Z`, `X.Y` for its `.0`); with none it
 // is a preview, numbered as a day's cut is. Among a product's issues the lower version publishes first,
 // and of two previews the older issue.
@@ -30,7 +31,25 @@ namespace NSail.Harness.Planning;
 public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IReadOnlyDictionary<string, IReadOnlyCollection<string>> products, IReadOnlySet<int> awaitingRelease, Func<Issue, bool> red)
 {
     readonly Dictionary<int, Issue> _byNumber = issues.ToDictionary(i => i.Number);
-    readonly ILookup<int, Issue> _children = issues.Where(i => i.Parent != 0).ToLookup(i => i.Parent);
+    ILookup<int, Issue>? _children;
+
+    // The parent of each closed issue an open story hangs from, where the board says one
+    // (SnapshotReader.ReadAbove): a closed issue is in no read of the open ones, and the tree goes on through it.
+    public IReadOnlyDictionary<int, int> Above { get; init; } = new Dictionary<int, int>();
+
+    // The open stories under each open issue, with no open one between them.
+    ILookup<int, Issue> Children => _children ??= issues.Select(i => (Issue: i, Over: Over(i))).Where(p => p.Over is not null).ToLookup(p => p.Over!.Number, p => p.Issue);
+
+    // The open issue the story hangs from, through the closed ones between them; null with none.
+    Issue? Over(Issue story)
+    {
+        var seen = new HashSet<int> { story.Number };
+        for (var at = story.Parent; at != 0 && seen.Add(at); at = Above.GetValueOrDefault(at))
+        {
+            if (_byNumber.TryGetValue(at, out var open)) return open;
+        }
+        return null;
+    }
 
     // Each product's newest published version (`X.Y.Z`), where the read holds one.
     public IReadOnlyDictionary<string, string> Newest { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -86,7 +105,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     {
         if (label is null) return null;
         var seen = new HashSet<int> { story.Number };
-        for (var at = story; at.Parent != 0 && _byNumber.TryGetValue(at.Parent, out var above) && seen.Add(above.Number); at = above)
+        for (var above = Over(story); above is not null && seen.Add(above.Number); above = Over(above))
         {
             if (IsRelease(above)) return above;
         }
@@ -97,16 +116,16 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     {
         if (!seen.Add(story.Number)) return true;
         if (IsRelease(story)) return false;
-        if (story.SubIssues > 0) return story.OpenSubIssues <= _children[story.Number].Count() && _children[story.Number].All(c => Resolved(c, seen));
+        if (story.SubIssues > 0) return story.OpenSubIssues <= Children[story.Number].Count(c => c.Parent == story.Number) && Children[story.Number].All(c => Resolved(c, seen));
         return Stages.Landed.Contains(story.Stage) && !awaitingRelease.Contains(story.Number);
     }
 
     // What the release's cut still waits for: the stories of its scope not yet resolved.
     public IReadOnlyList<string> Waits(Issue release)
     {
-        var hung = _children[release.Number].ToList();
+        var hung = Children[release.Number].ToList();
         var waits = hung.Where(c => !red(c) && !Resolved(c, [])).Select(c => $"#{c.Number}").ToList();
-        if (release.OpenSubIssues > hung.Count) waits.Add("a sub-issue the board does not read");
+        if (release.OpenSubIssues > hung.Count(c => c.Parent == release.Number)) waits.Add("a sub-issue the board does not read");
         waits.AddRange(release.OpenBlockers.Where(b => b != release.Number).Distinct().Order()
             .Where(b => !_byNumber.TryGetValue(b, out var blocker) || !Resolved(blocker, [])).Select(b => $"#{b}"));
         return waits.Distinct().ToList();
@@ -117,7 +136,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     {
         if (label is null || red(story)) return null;
         var seen = new HashSet<int> { story.Number };
-        for (var at = story; at.Parent != 0 && _byNumber.TryGetValue(at.Parent, out var above) && seen.Add(above.Number); at = above)
+        for (var above = Over(story); above is not null && seen.Add(above.Number); above = Over(above))
         {
             // What hangs from a red is its fix, which the release it hangs from waits for.
             if (red(above)) return null;
@@ -141,7 +160,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     bool Under(Issue story, Issue other)
     {
         var seen = new HashSet<int> { story.Number };
-        for (var at = story; at.Parent != 0 && _byNumber.TryGetValue(at.Parent, out var above) && seen.Add(above.Number); at = above)
+        for (var above = Over(story); above is not null && seen.Add(above.Number); above = Over(above))
         {
             if (above.Number == other.Number) return true;
         }

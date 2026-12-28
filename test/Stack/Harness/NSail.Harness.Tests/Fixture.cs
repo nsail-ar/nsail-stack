@@ -27,6 +27,7 @@ sealed class Fixture
     readonly List<PinBump> _bumps = [];
     readonly Dictionary<string, string> _unshipped = [];
     readonly Dictionary<string, string> _releaseHolds = [];
+    readonly Dictionary<int, int> _above = [];
     readonly List<Repositories.Release> _published = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
@@ -152,6 +153,13 @@ sealed class Fixture
         return this;
     }
 
+    // A closed issue, in no read of the open ones, and what it hangs from.
+    public Fixture Above(int closed, int parent)
+    {
+        _above[closed] = parent;
+        return this;
+    }
+
     public Fixture AwaitingRelease(int story)
     {
         _awaitingRelease.Add(story);
@@ -177,6 +185,7 @@ sealed class Fixture
             Unshipped = _unshipped,
             ShippedFixes = _shippedFixes,
             ReleaseHolds = _releaseHolds,
+            Above = _above,
             Published = _published,
         };
     }
