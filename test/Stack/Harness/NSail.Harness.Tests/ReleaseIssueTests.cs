@@ -372,6 +372,62 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
+    // A red whose release another job holds is that job's: this one neither mends it nor cuts beside it.
+    [FactOn("linux")]
+    public async Task ARedWhoseReleaseIsAnotherJobsIsLeftToIt()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var broken = await rig.Break();
+        await rig.Push(broken, "release/shop/20261222");
+        var red = rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
+        var issue = Issue(rig, "1.3", stage: Stages.InProgress, children: [41, 5]);
+        issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
+        await rig.Write($"tests/{Price}", "green, now 2\n");
+        await rig.Land();
+        rig.Ctx.Acquire = (_, story) => Task.FromResult(story != 7);
+
+        var outcome = await rig.Run(rig.GoesOn(5));
+
+        Assert.True(outcome.Idle, outcome.Summary);
+        Assert.Equal("release #7, whose red #5 is, is another job's: #5 waits for it", outcome.Summary);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Null(red.ClosedAt);
+        Assert.Equal(Stages.InProgress, issue.Stage);
+    }
+
+    // A person's hold on the release stops its cut, not its red's mend: lifted, the release is cut again.
+    [TheoryOn("linux")]
+    [InlineData(Labels.Hand)]
+    [InlineData(Labels.Ruling)]
+    public async Task AReleaseAPersonHoldsIsNotPublishedByItsRedsJobAndIsCutOnceTheHoldIsLifted(string hold)
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var broken = await rig.Break();
+        await rig.Push(broken, "release/shop/20261222");
+        var red = rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
+        var issue = Issue(rig, "1.3", stage: Stages.InProgress, children: [41, 5]);
+        issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
+        issue.Labels.Add(hold);
+        await rig.Write($"tests/{Price}", "green, now 2\n");
+        var head = await rig.Land();
+
+        var held = await rig.Run(rig.GoesOn(5));
+        var dispatched = rig.Repo.Dispatched.Count;
+        issue.Labels.Remove(hold);
+        var cut = await rig.Run(Asked());
+
+        Assert.False(held.Failed, held.Summary);
+        Assert.Contains($"release #7 waits under `{hold}`: nothing is cut", held.Summary);
+        Assert.Equal(0, dispatched);
+        Assert.NotNull(red.ClosedAt);
+        Assert.Single(issue.Comments, c => c.Body.Contains($"This release wears `{hold}`", StringComparison.Ordinal));
+        Assert.False(cut.Failed, cut.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
     // A story hung from the release after its cut began is not in what published: the release lets it go.
     [FactOn("linux")]
     public async Task OnPublishingTheStoriesItDidNotShipAreTakenOffItAndNamed()

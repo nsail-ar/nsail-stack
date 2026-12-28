@@ -231,6 +231,7 @@ public sealed class HarnessTexts
     public string ReleaseHalfEpics { get; set; } = "\n\n**Epics half merged:** {epics}.";
     public string ReleaseRed { get; set; } = "Its suite went red at `{sha}`: the red is #{red}, and the release job works it at once. This release stays open until it publishes.";
     public string ReleaseHeld { get; set; } = "The red of this release, #{red}, waits under `{hold}`: so does this release, until a hand lifts both.";
+    public string ReleaseWaiting { get; set; } = "This release wears `{hold}`: its red, #{red}, is mended on the default branch and nothing is cut. With the hold lifted, the release is cut again from there.";
     public string ReleasePublished { get; set; } = "Published `{tag}` at `{sha}`.{carried}";
     public string ReleaseDispatched { get; set; } = "`{workflow}` was pressed at `{sha}` for {version}: the code host cuts and publishes it.{carried}";
     public string ReleaseWalked { get; set; } = "Every story that hangs from this release is closed: the version is walked.";

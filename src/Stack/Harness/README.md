@@ -1050,7 +1050,9 @@ the files it leaves.
     scope since the last release (numbers, and titles fenced) and the epics half merged. A red its suite finds
     is hung from it and named on it, and worked at once as any cut's red; the issue stays open and In-Progress.
     A red left under `hand` or `stalled` puts the same hold on the issue, said once, and the issue keeps its
-    stage. On publishing the job says the tag and the stories it carries and moves the issue to QA, open; then
+    stage. While the issue wears `hand` or `ruling` its red is still mended to the default branch's green, but
+    nothing is cut, said once; with the hold lifted the release is cut again from the default branch. A red
+    whose release another job holds waits for it. On publishing the job says the tag and the stories it carries and moves the issue to QA, open; then
     it takes off the release every open story hung from it whose merge is not in the cut and names them
     (`Not in this version: #a`) — a step the board refuses is logged and leaves the version published as said;
     one nothing hangs from has nothing to walk and closes at once. Where the code host publishes

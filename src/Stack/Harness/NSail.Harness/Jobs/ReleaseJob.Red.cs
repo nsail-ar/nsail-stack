@@ -471,6 +471,11 @@ public sealed partial class ReleaseJob
             }
         }
 
+        if (_waiting is not null)
+        {
+            await w.WriteLineAsync(Waiting);
+            return await Closed($"; {Waiting}");
+        }
         if (await HoldingBranch(p, r, step, dir) is not { } branch)
         {
             await w.WriteLineAsync($"no release branch of {p} holds the red's commit: nothing is carried or cut");

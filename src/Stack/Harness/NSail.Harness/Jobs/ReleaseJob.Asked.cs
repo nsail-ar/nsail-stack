@@ -63,28 +63,49 @@ public sealed partial class ReleaseJob
     }
 
     // The release issue a red hangs from, for the job that takes the red on: the one of the product that
-    // names the red and has not published, under the hold it took from that red or none. One whose version
-    // cannot be cut is held, and the red goes on as any other.
-    async Task Rejoin(string p, int red, string dir, CancellationToken ct)
+    // names the red and has not published. One whose version cannot be cut is held, and the red goes on
+    // as any other. One that wears `hand` or `ruling` — a person's, or the `hand` it took from that red —
+    // is not published: the red is mended to the default branch's green and nothing is cut (Waiting). An
+    // outcome: the issue is another job's, and so is its red.
+    async Task<JobOutcome?> Rejoin(string p, int red, string dir, CancellationToken ct)
     {
-        if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return;
+        if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
         var login = await Repo.Login(ct);
         foreach (var issue in (await ctx.Board.Stories(ct)).Where(i => i.Has(label) && i.Stage is Stages.Ready or Stages.InProgress).OrderBy(i => i.Number))
         {
             var comments = await ctx.Board.Comments(issue.Number, ct);
             if (!comments.Any(c => ctx.Markers.Says(c, Markers.ReleaseRed(red), login)) || comments.Any(c => ctx.Markers.Says(c, Markers.ReleasePublished, login))) continue;
             if (await ReleaseBrief.Read(ctx, issue.Number, ct) is not { } brief || brief.Product.ToLowerInvariant() != p) continue;
-            if (!await ctx.Take(Item, issue.Number)) return;
+            if (!await ctx.Take(Item, issue.Number))
+            {
+                return new JobOutcome($"release #{issue.Number}, whose red #{red} is, is another job's: #{red} waits for it", Idle: true);
+            }
+            if (new[] { Labels.Hand, Labels.Ruling }.FirstOrDefault(issue.Has) is { } hold)
+            {
+                _waiting = (issue.Number, hold);
+                var marker = Markers.ReleaseHeld(red, hold);
+                if (!comments.Any(c => ctx.Markers.Says(c, marker, login)))
+                {
+                    await ctx.Board.Comment(issue.Number, $"{HarnessTexts.Fill(ctx.Texts.ReleaseWaiting, ("red", red), ("hold", hold))} {ctx.Texts.Signature}\n{marker}");
+                }
+                return null;
+            }
             if (await Unfit(brief, dir, ct) is { } why)
             {
                 await Refused(brief, why, comments, login);
-                return;
+                return null;
             }
             _asked = brief;
             _before = (await Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag;
-            return;
+            return null;
         }
+        return null;
     }
+
+    // The release this red is of and the hold a person keeps on it: its red is mended, and nothing is cut.
+    (int Issue, string Hold)? _waiting;
+
+    string Waiting => _waiting is { } held ? $"release #{held.Issue} waits under `{held.Hold}`: nothing is cut" : "";
 
     // Why the release cannot be cut as the issue asks for it; null for one that can.
     async Task<string?> Unfit(ReleaseBrief brief, string dir, CancellationToken ct)

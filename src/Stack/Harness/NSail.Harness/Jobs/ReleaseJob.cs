@@ -131,7 +131,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
         if (ByIssue && await ReadAsked(p, dir, Item.Story!.Value, ct) is { } unasked) return unasked;
         // A red taken on from another job may be a release issue's: the cut that ends it is that release.
-        if (Item.Story is { } hung && !ByIssue) await Rejoin(p, hung, dir, ct);
+        if (Item.Story is { } hung && !ByIssue && await Rejoin(p, hung, dir, ct) is { } elsewhere) return elsewhere;
         // What the cut needs is read before anything is claimed or marked: a cut that only waited
         // leaves the day due.
         string? at = null;
