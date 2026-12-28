@@ -1029,10 +1029,12 @@ the files it leaves.
     rehearsal, and the issue's own story lock for the job's life. The job is the cut's, with these differences:
     a version is cut even with nothing new under the product's `Paths` (a preview with nothing new says so on
     the issue and closes unpublished, free to be armed again); a red sends no last green; and where the worker
-    `Needs` a check, the cut stands where that check's newest verdict does only if that commit holds every
-    scope story's merge — else the job asks for the check on main's head (status
-    `harness/suite/{check}/asked`), which makes the check due at once whatever its schedule, and the release
-    waits for its green (`release #N (title) waits for its Integration check: ...`). A machine that cannot ship
+    `Needs` a check, the cut stands where that check's newest verdict does only if that verdict is on main's
+    head, or green on a commit that holds every scope story's merge — for a release with no scope, green on a
+    commit no older than the one it first asked at, which it says once on the issue. Else (an older green, a red
+    behind the head) the job asks for the check on main's head (status `harness/suite/{check}/asked`), which
+    makes the check due at once whatever its schedule, and the release waits for its green
+    (`release #N (title) waits for its Integration check: ...`); a red on main's head holds it until main moves. A machine that cannot ship
     presses the workflow with `tested_sha` and, for a version, `version` (`1.3.0`). A cut that published or
     pressed its workflow leaves the product's cut mark, so the day's cut of that round cuts nothing again.
   - **The issue is the release's log and its stage says where it is.** When the cut starts the job moves it to

@@ -340,6 +340,22 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     public const string ReleasePublished = "<!-- harness:release-published -->";
 
+    // On a release issue with no scope: the commit it asked the check its cut needs at — a green from there
+    // on is its — and that it closed with nothing published, after which it asks anew.
+    public static string ReleaseAsked(string sha)
+    {
+        return $"<!-- harness:release-asked:{sha} -->";
+    }
+
+    static readonly Regex ReleaseAskedLine = new(@"^<!-- harness:release-asked:([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseAskedOf(string body)
+    {
+        return ReleaseAskedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    public const string ReleaseNothingNew = "<!-- harness:release-nothing-new -->";
+
     // On the comment that stalls a story for the analyst where a hand was woken: the cause the analyst's
     // verbs are counted by (Jobs.Verbs).
     public static string Wake(string cause)

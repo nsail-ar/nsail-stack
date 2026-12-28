@@ -240,6 +240,7 @@ public sealed class HarnessTexts
     public string ReleaseBlockersRefused { get; set; } = "Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: {lines}.";
     public string ReleaseBlockersInside { get; set; } = "Not linked as blockers of this release (`blockers.txt`), they hang from it and hold it as its scope already: {lines}.";
     public string ReleaseScopeRefused { get; set; } = "Not hung from this release (`scope.txt`), each line is one open story that hangs from no other: {lines}. One that hangs from another comes with that parent, or holds the release as a blocker.";
+    public string ReleaseAsked { get; set; } = "This release names no story: it is cut where {check}'s suite first goes green from `{sha}` on, and that suite is asked for there.";
     public string ReleaseNothingNew { get; set; } = "Nothing reaches {product} since `{last}`: there is no preview to cut. Closed with nothing published.";
     public string ReleaseRefused { get; set; } = "This release is not cut: {why}.\n\n`hand`: no release job takes it until a hand lifts it.";
     public string ReleaseUnpublished { get; set; } = "This release's cut went green and {what} was not published: {step}.\n\n`hand`: it is not cut again until a hand lifts it.";

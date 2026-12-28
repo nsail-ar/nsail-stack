@@ -141,12 +141,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             var check = needs.ToLowerInvariant();
             var statuses = await Repo.Statuses(ct: ct);
             var said = StatusMark.Newest(statuses, Markers.SuiteContext(check));
-            // A release issue's cut holds its whole scope: a verdict on an older commit says nothing of it.
-            if (_asked is { } release && (said is null || said.Sha != head && !await HoldsScope(release, dir, said.Sha, ct)))
-            {
-                if (!ReleaseIssues.Asked(statuses, check)) await Repo.SetStatus(head, Markers.AskedContext(check), "success", $"release #{release.Issue.Number} asks for {needs}'s suite", ct);
-                return new JobOutcome($"{needs}'s suite has no verdict on a commit that holds release #{release.Issue.Number}'s scope: asked for at {head[..8]} — {p}'s cut waits for its green", Idle: true);
-            }
+            if (_asked is { } release && await AskCheck(release, needs, said, statuses, head, dir, p, ct) is { } asks) return asks;
             if (said is not { Ok: true })
             {
                 return new JobOutcome($"{needs}'s suite {(said is null ? "has no verdict yet" : $"is red at {said.Sha[..8]}")} — {p}'s cut waits for its green", Idle: true);

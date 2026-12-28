@@ -1068,8 +1068,9 @@ public sealed class HarnessLoop(
     }
 
     // The release keys whose issue's cut waits for the check its worker needs (WorkerOptions.Needs), and
-    // why: the check was asked for and has not answered, or its newest verdict is red.
-    internal static IReadOnlyDictionary<string, string> ReleaseHolds(IReadOnlyList<Worker> workers, IReadOnlyList<StatusMark> marks)
+    // why: the check was asked for and has not answered, or its newest verdict is red on main's head — a
+    // red behind the head says nothing of it, and the release asks again there.
+    internal static IReadOnlyDictionary<string, string> ReleaseHolds(IReadOnlyList<Worker> workers, IReadOnlyList<StatusMark> marks, string? head)
     {
         var holds = new Dictionary<string, string>();
         foreach (var w in workers.Where(w => w.Kind == WorkKind.Release && w.Options is { Needs: not null, ReleaseKey: not null, Repository: null }))
@@ -1080,7 +1081,7 @@ public sealed class HarnessLoop(
                 var at = StatusMark.NewestOrPending(marks, Markers.AskedContext(check))!.Sha;
                 holds[w.Options.ReleaseKey!] = $"asked for at {at[..Math.Min(8, at.Length)]}, no verdict since";
             }
-            else if (StatusMark.Newest(marks, Markers.SuiteContext(check)) is { Ok: false } red)
+            else if (StatusMark.Newest(marks, Markers.SuiteContext(check)) is { Ok: false } red && (head is null || red.Sha == head))
             {
                 holds[w.Options.ReleaseKey!] = $"red at {red.Sha[..Math.Min(8, red.Sha.Length)]}";
             }
@@ -1684,7 +1685,7 @@ public sealed class HarnessLoop(
                 RehearsalNotes = rehearsalNotes,
                 DueReleases = due,
                 ReleaseNotes = cutNotes,
-                ReleaseHolds = ReleaseHolds(workers, marks),
+                ReleaseHolds = ReleaseHolds(workers, marks, read.MainSha),
                 DueWatches = DueWatches(DateTimeOffset.UtcNow),
                 DueScheduled = DueScheduled(marks, DateTimeOffset.UtcNow),
                 MainGated = MainGatedOf(marks, DateTimeOffset.UtcNow, MainPendingFor(workers)),

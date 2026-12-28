@@ -412,6 +412,56 @@ public partial class ReleaseIssueTests
         Assert.Equal(("release-shop.yml", sent.Length == 0 ? $"{{ tested_sha = {head} }}" : $"{{ tested_sha = {head}, version = {sent} }}"), Assert.Single(rig.Repo.Dispatched));
     }
 
+    // A red of the check is mended by its failed tests alone, which leaves no green: behind main's head it
+    // says nothing of the head, though the commit it stands on holds the whole scope.
+    [FactOn("linux")]
+    public async Task ARedVerdictOfTheCheckBehindMainsHeadIsAskedForAgainThere()
+    {
+        using var rig = await Rig();
+        var landed = await Lands(rig, 41);
+        Issue(rig, "1.3", children: 41);
+        rig.Options.Workers["release"].Needs = "Integration";
+        rig.Repo.Marks.Add(new StatusMark(landed, Markers.SuiteContext("integration"), false, DateTimeOffset.UtcNow));
+        var red = await rig.Run(Asked());
+        await rig.Write("docs/later.txt", "later");
+        var head = await rig.Commit("docs: later");
+
+        var asks = await rig.Run(Asked());
+
+        Assert.Equal($"Integration's suite is red at {landed[..8]} — shop's cut waits for its green", red.Summary);
+        Assert.True(asks.Idle);
+        Assert.Equal($"Integration's suite has no verdict on a commit that holds release #7's scope: asked for at {head[..8]} — shop's cut waits for its green", asks.Summary);
+        Assert.Equal(head, Assert.Single(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration")).Sha);
+    }
+
+    // A preview names no story, so no commit holds its scope more than another: an old green of the check
+    // says nothing of what it would cut.
+    [FactOn("linux")]
+    public async Task AReleaseWithNoScopeAsksItsCheckOnceAndIsCutAtTheFirstGreenFromThere()
+    {
+        using var rig = await Rig();
+        var first = await rig.Head("main");
+        rig.Options.Workers["release"].Needs = "Integration";
+        rig.Repo.Marks.Add(new StatusMark(first!, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        var asked = await Lands(rig, 41);
+        var issue = Issue(rig);
+
+        var waits = await rig.Run(Asked());
+        var later = await Lands(rig, 42);
+        var still = await rig.Run(Asked());
+        rig.Repo.Marks.Add(new StatusMark(later, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        await Lands(rig, 43);
+        var cut = await rig.Run(Asked());
+
+        Assert.True(waits.Idle);
+        Assert.Equal($"Integration's suite has no green from {asked[..8]} on, where release #7 asked for it — shop's cut waits for it", still.Summary);
+        Assert.Equal(asked, Assert.Single(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration")).Sha);
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseAsked(asked), StringComparison.Ordinal));
+        Assert.False(cut.Failed, cut.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {later} }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.NotNull(issue.ClosedAt);
+    }
+
     // The issue's cut is the product's cut of the round: the day's cut, due beside it, cuts nothing again.
     [FactOn("linux")]
     public async Task TheDaysCutOfTheRoundFindsTheMarkAnIssuesCutLeft()

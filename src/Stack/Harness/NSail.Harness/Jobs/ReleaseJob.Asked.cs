@@ -4,6 +4,7 @@
 using NSail.Harness.Board;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Jobs;
 
@@ -15,8 +16,9 @@ namespace NSail.Harness.Jobs;
 // again. The red hangs from it, and the job that takes that red on from another's finds the issue by
 // what was said there.
 // A cut that needs a check (WorkerOptions.Needs) is cut where the check's newest verdict stands, when
-// that commit holds what every story of the issue's scope landed; when it does not, the job asks for
-// the check on main's head (Markers.AskedContext) and waits for its green.
+// that commit holds what every story of the issue's scope landed — with no scope, when it is no older
+// than the commit the issue asked at; when it does not, or the verdict is a red behind main's head, the
+// job asks for the check on main's head (Markers.AskedContext) and waits for its green.
 public sealed partial class ReleaseJob
 {
     // What the cut a release issue asks for says of itself (its Why): the issue is its story.
@@ -162,6 +164,42 @@ public sealed partial class ReleaseJob
         return new JobOutcome($"release #{n} is not cut: {why} — a hand's", Failed: true);
     }
 
+    // The verdict of the check a release issue's cut needs counts on main's head, or green on a commit that
+    // holds what every story of the scope landed; a release with no scope takes the first green from the
+    // commit it asked at on, which it says once on the issue. Any other verdict — an older green, a red
+    // behind the head — says nothing of what is cut: the check is asked for on main's head (one ask at a
+    // time) and the cut waits. Null: the verdict stands.
+    async Task<JobOutcome?> AskCheck(ReleaseBrief release, string needs, StatusMark? said, IReadOnlyList<StatusMark> statuses, string head, string dir, string p, CancellationToken ct)
+    {
+        var n = release.Issue.Number;
+        var check = needs.ToLowerInvariant();
+        var scoped = release.Scope().Count > 0;
+        var from = scoped ? null : await AskedFrom(n, ct);
+        if (said is not null && (said.Sha == head || said.Ok && (scoped ? await HoldsScope(release, dir, said.Sha, ct) : from is not null && await Holds(dir, said.Sha, from)))) return null;
+        if (!ReleaseIssues.Asked(statuses, check)) await Repo.SetStatus(head, Markers.AskedContext(check), "success", $"release #{n} asks for {needs}'s suite", ct);
+        if (scoped) return new JobOutcome($"{needs}'s suite has no verdict on a commit that holds release #{n}'s scope: asked for at {head[..8]} — {p}'s cut waits for its green", Idle: true);
+        if (from is null)
+        {
+            from = head;
+            await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseAsked, ("check", needs), ("sha", head[..Math.Min(8, head.Length)]))} {ctx.Texts.Signature}\n{Markers.ReleaseAsked(head)}");
+        }
+        return new JobOutcome($"{needs}'s suite has no green from {from[..Math.Min(8, from.Length)]} on, where release #{n} asked for it — {p}'s cut waits for it", Idle: true);
+    }
+
+    // The commit a release with no scope asked its check at, as it said on the issue since it was last
+    // closed with nothing published; null before it asked.
+    async Task<string?> AskedFrom(int n, CancellationToken ct)
+    {
+        var login = await Repo.Login(ct);
+        string? from = null;
+        foreach (var c in (await ctx.Board.Comments(n, ct)).Where(c => ctx.Markers.Wrote(c, login)).OrderBy(c => c.At))
+        {
+            if (ctx.Markers.Says(c, Markers.ReleaseNothingNew, login)) from = null;
+            else if (Markers.ReleaseAskedOf(c.Body) is { } sha) from = sha;
+        }
+        return from;
+    }
+
     // Whether the commit holds what each story of the release's scope landed on the default branch.
     async Task<bool> HoldsScope(ReleaseBrief release, string dir, string sha, CancellationToken ct)
     {
@@ -253,7 +291,7 @@ public sealed partial class ReleaseJob
     async Task<JobOutcome> NothingNew(ReleaseBrief release, string p, string product, string last, CancellationToken ct)
     {
         var n = release.Issue.Number;
-        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseNothingNew, ("product", product), ("last", last))} {ctx.Texts.Signature}");
+        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseNothingNew, ("product", product), ("last", last))} {ctx.Texts.Signature}\n{Markers.ReleaseNothingNew}");
         await CloseAsked(n, ct);
         return new JobOutcome($"nothing new for {p} since {last} — release #{n} closed with nothing published");
     }

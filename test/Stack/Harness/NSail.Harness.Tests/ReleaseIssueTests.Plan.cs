@@ -292,8 +292,10 @@ public partial class ReleaseIssueTests
         Assert.Equal([key], HarnessLoop.DueReleases(workers, unanswered, none, now).Due);
         Assert.Empty(HarnessLoop.DueReleases(workers, green, none, now).Due);
         Assert.Empty(HarnessLoop.DueReleases(workers, red, none, now).Due);
-        Assert.Equal("asked for at bbbbbbbb, no verdict since", HarnessLoop.ReleaseHolds(workers, unanswered)["release-shop.yml"]);
-        Assert.Empty(HarnessLoop.ReleaseHolds(workers, green));
-        Assert.Equal("red at cccccccc", HarnessLoop.ReleaseHolds(workers, red)["release-shop.yml"]);
+        Assert.Equal("asked for at bbbbbbbb, no verdict since", HarnessLoop.ReleaseHolds(workers, unanswered, "bbbbbbbbbbbb")["release-shop.yml"]);
+        Assert.Empty(HarnessLoop.ReleaseHolds(workers, green, "bbbbbbbbbbbb"));
+        Assert.Equal("red at cccccccc", HarnessLoop.ReleaseHolds(workers, red, "cccccccccccc")["release-shop.yml"]);
+        // A red behind main's head says nothing of the head: the release is planned, and asks again there.
+        Assert.Empty(HarnessLoop.ReleaseHolds(workers, red, "dddddddddddd"));
     }
 }
