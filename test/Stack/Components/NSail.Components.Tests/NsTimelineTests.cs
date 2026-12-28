@@ -103,7 +103,7 @@ public sealed class NsTimelineTests : BunitContext
     {
         var cut = Timeline([new(null, [Item("a", 0, 2)])], [new("a", "a")], now: First);
 
-        Assert.Equal("ns-timeline", cut.Find("div").ClassName);
+        Assert.Equal("ns-timeline", cut.Find(".ns-timeline-seat > div").ClassName);
         Assert.Equal("--ns-timeline-days: 10; --ns-timeline-rows: 1", cut.Find(".ns-timeline-grid").GetAttribute("style"));
         Assert.DoesNotContain("px", cut.Markup);
     }

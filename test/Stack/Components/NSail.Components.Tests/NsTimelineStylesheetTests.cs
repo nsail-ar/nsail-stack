@@ -8,8 +8,8 @@ using NSail.Components.Tests.Fixtures;
 namespace NSail.Components.Tests;
 
 /// <summary>The timeline's height bound and its pinned dates are stylesheet mechanisms bUnit
-/// paints nothing of: a ceiling under the app bar, one scroller for both axes, and the dates
-/// opaque above everything that scrolls under them.</summary>
+/// paints nothing of: the ceiling that stands until ns.js measures the surface's room, one scroller
+/// for both axes, and the dates opaque above everything that scrolls under them.</summary>
 public sealed class NsTimelineStylesheetTests
 {
     static readonly string Css = Regex.Replace(HouseStylesheet.Read(), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);

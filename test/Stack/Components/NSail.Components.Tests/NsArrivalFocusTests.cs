@@ -10,8 +10,8 @@ namespace NSail.Components.Tests;
 
 /// <summary>nsail#2338: what NsArrivalFocus schedules on a navigation's arrival — the DOM
 /// precedence between the marker and the fallback, the wait for a late render and the "already
-/// focused" guard all run in ns.js (arrivalFocus), which there is no JS harness in the tree to
-/// pin (NsFocusCandidateMarkTests' own note) — proven instead by the Optical E2E this story adds.
+/// focused" guard all run in ns.js (arrivalFocus), which bUnit does not run — proven instead in a
+/// browser, by the products' E2E.
 /// What stays on this side is what C# alone decides: that a genuine navigation calls the JS
 /// layer exactly once, with the fallback the page declared, that a render the page caused for
 /// its own reasons never calls it again, and that a surface written over the address the person

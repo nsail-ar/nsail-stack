@@ -22,7 +22,12 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
             const rect = e => e.getBoundingClientRect();
             const labels = box.querySelectorAll('.ns-timeline-label');
             const now = box.querySelector('.ns-timeline-now');
-            const names = rect(box.querySelector('.ns-timeline-corner')).right;
+            const corner = rect(box.querySelector('.ns-timeline-corner'));
+            const rtl = getComputedStyle(box).direction === 'rtl';
+            // What the names leave open, between them and the box's far edge.
+            const open = rtl
+                ? [rect(box).right - box.clientWidth, corner.left]
+                : [corner.right, rect(box).left + box.clientWidth];
             const top = rect(surface).top;
             const line = document.querySelector('.line');
             return {
@@ -38,8 +43,8 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
                 rowHeight: rect(labels[0]).height,
                 lastTop: rect(labels[labels.length - 1]).top, lastBottom: rect(labels[labels.length - 1]).bottom,
                 below: line ? rect(line).bottom + parseFloat(getComputedStyle(line).marginBottom) - rect(box).bottom : 0,
-                nowInView: !!now && rect(now).left > names && rect(now).right < rect(box).left + box.clientWidth,
-                nowOffCentre: now ? Math.abs((rect(now).left + rect(now).right) / 2 - (names + rect(box).left + box.clientWidth) / 2) : -1,
+                nowInView: !!now && rect(now).left > open[0] && rect(now).right < open[1],
+                nowOffCentre: now ? Math.abs((rect(now).left + rect(now).right) / 2 - (open[0] + open[1]) / 2) : -1,
             };
         }
         """;
@@ -198,6 +203,17 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         Assert.True(read.Left > 0);
         Assert.True(read.NowOffCentre < 20, read.ToString());
         await Assertions.Expect(_page.Locator(".ns-timeline-month", new() { HasText = "December 2026" })).ToBeInViewportAsync();
+    }
+
+    [Fact]
+    public async Task RightToLeft_ItOpensOnToday()
+    {
+        await Open("/?host=panel");
+        await _page.EvaluateAsync("() => document.documentElement.dir = 'rtl'");
+        await Press("Earlier");
+
+        var read = await Until(r => r.NowInView && r.Left < 0);
+        Assert.True(read.NowOffCentre < 20, read.ToString());
     }
 
     [Fact]

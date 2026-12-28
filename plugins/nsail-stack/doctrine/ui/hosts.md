@@ -591,13 +591,18 @@ Rows of bars over a range of days, `From` through `To`; **knows no domain, compu
 C#** — every position is a grid line counted in days and rows, and how wide a day and how tall a
 row is lives in `ns-mud.css`. **The timeline owns its scroller on both axes**: a range wider than
 its surface scrolls sideways inside it, never the page, with the label column pinned; rows taller
-than the window's room under the app bar scroll down inside it, with the months and days pinned,
-so no bar is left without its date. That room is a ceiling: rows that fit are the box's height.
+than the room its surface has left scroll down inside it, with the months and days pinned, so no
+bar is left without its date. That room is a ceiling (rows that fit are the box's height) and what
+the surface has after everything else on it: `ns.js` measures it against the scroller around the
+timeline and follows it as that changes. Under the dates and five rows it stops giving way and the
+surface scrolls the rest; on a surface that does not scroll of its own the ceiling is the window's,
+under the app bar (cases).
 The caller computes every date: working days, holidays and scheduling are not the timeline's.
 
 **It opens on `Now`**, centred beside the labels, or on `From` when `Now` is null or outside the
-range. It opens again only when `From` changes, so a filter or a reload over the same days leaves
-the scroll where the person put it. Neither the height nor the opening day is a parameter.
+range, when it first has a size: one drawn in a tab nobody has opened waits for the tab. It opens
+again only when `From` changes, so a filter, a reload over the same days or a visit to another tab
+leaves the scroll where the person put it. Neither the height nor the opening day is a parameter.
 
 `Groups` is `NsTimelineGroup(Label, Items)`, a header row each (a blank label draws none) over
 one row per `NsTimelineItem(Id, Label, Start, End)`: a bar from its first day to its last

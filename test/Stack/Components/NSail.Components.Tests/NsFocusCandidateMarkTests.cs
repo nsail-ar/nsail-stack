@@ -19,8 +19,8 @@ namespace NSail.Components.Tests;
 /// is read-only and nothing writes otherwise, and the swallow that keeps a lookup's popover shut
 /// is armed off <c>aria-autocomplete</c> rather than <c>role="combobox"</c> — a select publishes
 /// the role too (NsComboboxExpandedMarkTests) and opens on a mousedown, not on a focus.</para>
-/// <para>This is the markup half of that query, pinned here because there is no JS harness in the
-/// tree: the day a vendor upgrade moves either word, the failure has a name instead of being a
+/// <para>This is the markup half of that query, pinned here because bUnit runs none of ns.js: the
+/// day a vendor upgrade moves either word, the failure has a name instead of being a
 /// cursor landing one field down. The query itself runs in a browser and is held by
 /// CreateFocusWalkTests.</para></summary>
 public sealed class NsFocusCandidateMarkTests : BunitContext, IAsyncLifetime
