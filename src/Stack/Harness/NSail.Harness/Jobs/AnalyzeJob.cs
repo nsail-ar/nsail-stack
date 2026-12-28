@@ -309,6 +309,9 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             case "VERDICT: closed" when comment.Trim().Length > 0:
                 await Post("Closed");
                 return new Ending("closed as completed", "Closed");
+            case "VERDICT: done" when comment.Trim().Length > 0 && await OwesMain(n, ct) is { } owes:
+                refusal = owes;
+                break;
             case "VERDICT: done" when comment.Trim().Length > 0:
                 var (fix, refused) = await NamedFix(n, title, dir, Read("fix.txt"), ct);
                 if (refused is not null)
@@ -456,6 +459,17 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // The commits of the default branch a done verdict names as already holding the story's work
     // (fix.txt, one sha per line), each checked in the slot's clone and written whole. A release red
     // with no merge of its own names at least one: the release carries what is named and nothing else.
+    // Why `done` cannot end the analysis of a story fixed on a line's branch: the default branch still lacks its
+    // carry (Carries), and `done` would land the story short of it. Null where nothing is owed, or the story wears
+    // `no-carry`.
+    async Task<string?> OwesMain(int n, CancellationToken ct)
+    {
+        if (!ctx.Repos.Lined || (await ctx.Board.Labels(n, ct)).Contains(Labels.NoCarry)) return null;
+        var owed = await Carries.Owed(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, n, ct);
+        if (owed.Count == 0) return null;
+        return HarnessTexts.Fill(ctx.Texts.DoneOwesMain, ("branch", owed[^1].Base), ("default", ctx.Repos.Default.DefaultBranch), ("prs", string.Join(", ", owed.Select(pr => $"#{pr.Number}"))));
+    }
+
     async Task<(IReadOnlyList<string> Shas, string? Refused)> NamedFix(int n, string title, string dir, string named, CancellationToken ct)
     {
         var shas = new List<string>();

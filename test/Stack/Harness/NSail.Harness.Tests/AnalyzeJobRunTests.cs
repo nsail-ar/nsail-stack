@@ -27,6 +27,9 @@ public class AnalyzeJobRunTests : IDisposable
     DevJobRunTests.FileRepository? _repo;
     Verbs? _verbs;
 
+    // A line's branch was seen in the repository (RepositorySet.Lines).
+    bool _lined;
+
     // The routed repository (area:framework) a run also holds, and whether the harness gates its PRs.
     DevJobRunTests.FileRepository? _routed;
     bool _routedGated;
@@ -198,7 +201,9 @@ public class AnalyzeJobRunTests : IDisposable
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Timo", "timo@example.com");
         options.Repositories[1].Gated = _routedGated;
         IReadOnlyList<(IRepository, RepositoryOptions)> repos = _routed is null ? [(repo, options.Repositories[0])] : [(repo, options.Repositories[0]), (_routed, options.Repositories[1])];
-        var ctx = new JobContext(board, new RepositorySet(repos), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+        var set = new RepositorySet(repos);
+        if (_lined) set.Lines();
+        var ctx = new JobContext(board, set, new Dictionary<string, Workspace> { [repo.Name] = workspace },
             seat, options, [], new DevJobRunTests.Lines(), new BuildLeases(1)) { Verbs = _verbs };
         _ctx = ctx;
         var job = new AnalyzeJob(Analysis, ctx, new JobHistory(Path.Combine(_root, "history")));
@@ -822,6 +827,29 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Claim, Done, Readers.", StringComparison.Ordinal));
         Assert.Contains(WorkerTypes.All["Analyze"].Defaults["Closed"], a => a.Close is true);
         Assert.Contains(WorkerTypes.All["Analyze"].Defaults["Closed"], a => a.MoveTo == Stages.Closed);
+    }
+
+    // Its line holds the fix and main lacks the carry: `done` would land the story short of it. With `no-carry`, or the
+    // merge settled, nothing is owed and `done` ends it.
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("no-carry", true)]
+    [InlineData("settled", true)]
+    public async Task ADoneVerdictOnAStoryWhoseFixMainIsStillOwedIsRefused(string how, bool ends)
+    {
+        _lined = true;
+        _repo = new DevJobRunTests.FileRepository(Remote);
+        _repo.Merged.Add(new PrRef(8, "app#1: fix: the price", "story/app-1", DateTimeOffset.UtcNow.AddHours(-1), "acme/app", "abc", "release/shop/1.3"));
+
+        var (board, outcome) = await Run(new Analyst(null, "done"), "a story", b =>
+        {
+            if (how == "no-carry") b.Cards[1].Labels.Add(Labels.NoCarry);
+            if (how == "settled") b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Nothing to carry.\n{Markers.Carried([8])}", "harness"));
+        });
+
+        Assert.Equal(ends, outcome.Event == "Done");
+        Assert.Equal(!ends, outcome.Failed);
+        Assert.Equal(!ends, board.Cards[1].Comments.Any(c => c.Body.Contains("merged into `release/shop/1.3` (#8) and `main` does not hold it yet", StringComparison.Ordinal) && c.Body.Contains(Markers.AnalysisDied, StringComparison.Ordinal)));
     }
 
     [Fact]

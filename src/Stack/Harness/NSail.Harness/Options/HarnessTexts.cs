@@ -220,6 +220,7 @@ public sealed class HarnessTexts
     public string RedIdle { get; set; } = "The release job still ends with nothing done on this red, {minutes} min after its fix merged: {why}.\n\n`hand`: no release job takes it again until a hand lifts it.";
     public string NamedRan { get; set; } = "The red's tests ran on it: {tests}.";
     public string NamedGone { get; set; } = "No test runs by the name of {tests} (renamed or removed), so the fix is read.";
+    public string DoneOwesMain { get; set; } = "This story's fix merged into `{branch}` ({prs}) and `{default}` does not hold it yet: `done` would land the story short of its carry. The analysis ends `ready`, for the builder to carry it; a fix `{default}` must not get wears `no-carry`, a hand's label.";
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit.";
 
     // What the release job says on the issue that asked for its cut (ReleaseIssues): `{version}` is the tag
