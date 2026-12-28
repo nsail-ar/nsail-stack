@@ -1,0 +1,401 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using NSail.Harness.Agents;
+using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+
+namespace NSail.Harness.Tests;
+
+// The repository's guards over a builder's commits before their push: the repository's own builder runs
+// them through a scripted dotnet, and a red goes back to the seat that committed them.
+public partial class DevJobRunTests
+{
+    const string Guard = "Arch.Tests.csproj";
+
+    const string Red = """
+        Test run for /slot/test/Arch.Tests/bin/Debug/Arch.Tests.dll (.NETCoreApp,Version=v11.0)
+          Failed Arch.Tests.Guards.EveryAssertAllIsGuarded [12 ms]
+          Error Message:
+           Assert.All over an empty list proves nothing: src/App/OrdersTests.cs:41
+          Stack Trace:
+             at Arch.Tests.Guards.EveryAssertAllIsGuarded() in /slot/test/Arch.Tests/Guards.cs:line 20
+
+        Failed!  - Failed:     1, Passed:    10, Skipped:     0, Total:    11, Duration: 1 s - Arch.Tests.dll (net11.0)
+        """;
+
+    string DotnetSaid => Path.Combine(_root, "dotnet.said");
+
+    string DotnetState => Path.Combine(_root, "dotnet");
+
+    string JobLog => File.ReadAllText(Path.Combine(_root, "job.log"));
+
+    // Each dotnet the job ran, as it was called.
+    string[] Dotnets => File.Exists(DotnetSaid) ? File.ReadAllLines(DotnetSaid) : [];
+
+    // The scripted dotnet, first on every lane's PATH.
+    sealed class Scripted(string bin) : ILaneEnvironment
+    {
+        public void Lane(IDictionary<string, string> env, bool credentials)
+        {
+            env["PATH"] = $"{bin}:{env["PATH"]}";
+        }
+
+        public void Seat(IDictionary<string, string> env)
+        {
+        }
+    }
+
+    // A builder's seat whose each run does the next thing it was given, the last one again past them, ends as
+    // Ended says when it says, and says the session it was and the turns it took when it is given any.
+    sealed class Returning(string? session, int? turns, params Func<AgentRun, Task>[] does) : IAgent
+    {
+        public List<AgentRun> Runs { get; } = [];
+
+        public AgentResult Ended { get; init; } = new(0, false, null, false, null);
+
+        public string Driver => "test";
+
+        public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
+        {
+            Runs.Add(run);
+            await does[Math.Min(Runs.Count, does.Length) - 1](run);
+            return Ended with { Session = session, Turns = turns };
+        }
+
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
+        {
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+        }
+
+        public (bool Refused, DateTimeOffset? Until) Quota(string output)
+        {
+            return (false, null);
+        }
+    }
+
+    // The remote with a solution of two projects on main, and a dotnet that says each call, runs the script a
+    // test left for the step, and ends each step as Dotnet set it, green when it set none.
+    async Task<Scripted> SeedGuarded()
+    {
+        await Seed();
+        var seed = Path.Combine(_root, "seed");
+        foreach (var (path, text) in new[]
+        {
+            ("S.slnx", "<Solution>\n  <Project Path=\"src/App/App.csproj\" />\n  <Project Path=\"test/Arch.Tests/Arch.Tests.csproj\" />\n</Solution>\n"),
+            ("src/App/App.csproj", "<Project />"),
+            ("test/Arch.Tests/Arch.Tests.csproj", "<Project />"),
+        })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(seed, path))!);
+            await File.WriteAllTextAsync(Path.Combine(seed, path), text);
+        }
+        await Shell.Git(seed, "add", ".");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "a solution");
+        await Shell.Git(seed, "push", "-q", "origin", "main");
+
+        var bin = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
+        Directory.CreateDirectory(DotnetState);
+        Executable.Write(Path.Combine(bin, "dotnet"), $"#!/bin/sh\necho \"$* held=${{HARNESS_LEASE_HELD-}}\" >> '{DotnetSaid}'\n[ -f '{DotnetState}'/$1.sh ] && . '{DotnetState}'/$1.sh\n[ -f '{DotnetState}'/$1.out ] && cat '{DotnetState}'/$1.out\n[ -f '{DotnetState}'/$1.exit ] && exit $(cat '{DotnetState}'/$1.exit)\nexit 0\n");
+        return new Scripted(bin);
+    }
+
+    // How a step of the scripted dotnet ends from now on.
+    void Dotnet(string step, int exit, string output)
+    {
+        File.WriteAllText(Path.Combine(DotnetState, $"{step}.out"), output + "\n");
+        File.WriteAllText(Path.Combine(DotnetState, $"{step}.exit"), $"{exit}\n");
+    }
+
+    void DotnetGreen()
+    {
+        foreach (var f in Directory.EnumerateFiles(DotnetState)) File.Delete(f);
+    }
+
+    static BuildOptions Guards(int minutes = 10)
+    {
+        return new BuildOptions { Solution = "S.slnx", Configuration = "Debug", RestoreArgs = ["--locked-mode"], Guards = [Guard], GuardMinutes = minutes };
+    }
+
+    static async Task<string> Commit(AgentRun run, string path)
+    {
+        var file = Path.Combine(run.WorkDir, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, "work\n");
+        await Shell.Git(run.WorkDir, "add", "--", path);
+        await Shell.Git(run.WorkDir, "commit", "-q", "-m", path);
+        return (await Shell.Git(run.WorkDir, "rev-parse", "HEAD")).Trim();
+    }
+
+    static Task Ends(AgentRun run, string file, string words)
+    {
+        return File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".voyage", "out", file), words);
+    }
+
+    // A first run that commits one file and offers it as a PR.
+    static async Task Offers(AgentRun run)
+    {
+        await Commit(run, "src/App/Orders.cs");
+        await Ends(run, "pr.md", "feat: orders\n\nWords.");
+    }
+
+    [FactOn("unix")]
+    public async Task ARepositoryThatNamesNoGuardsHasItsPushDeliveredWithNoTestRun()
+    {
+        var dotnet = await SeedGuarded();
+        var seat = new Returning(null, null, Offers);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: new BuildOptions { Solution = "S.slnx" }, lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.Empty(Dotnets);
+        Assert.DoesNotContain("guards", JobLog);
+        Assert.NotNull(await RemoteHead(Story));
+    }
+
+    [FactOn("unix")]
+    public async Task GreenGuardsDeliverThePushAndTheSeatRunsOnce()
+    {
+        var dotnet = await SeedGuarded();
+        var seat = new Returning(null, null, Offers);
+        var board = Board();
+        var leases = new BuildLeases(1);
+
+        var outcome = await Run(seat, board, new Lines(), build: Guards(), lane: dotnet, leases: leases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.NotNull(await RemoteHead(Story));
+        Assert.Collection(Dotnets,
+            restore => Assert.Equal("restore guards.slnf --locked-mode held=1", restore),
+            build => Assert.StartsWith("build guards.slnf --configuration Debug --no-restore ", build),
+            test => Assert.StartsWith("test guards.slnf --configuration Debug --no-build ", test));
+        Assert.All(Dotnets, d => Assert.EndsWith("held=1", d));
+        Assert.Equal(0, leases.Held);
+        Assert.Contains("== guards: green", JobLog);
+        Assert.Contains("Arch.Tests.csproj", await File.ReadAllTextAsync(Path.Combine(seat.Runs[0].WorkDir, "guards.slnf")));
+        Assert.DoesNotContain("App.csproj", await File.ReadAllTextAsync(Path.Combine(seat.Runs[0].WorkDir, "guards.slnf")));
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.Sailed));
+    }
+
+    [FactOn("unix")]
+    public async Task RedGuardsGoBackToTheSameSeatWithWhatFailedAndThePushWaitsForTheFix()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        string? whileFixing = "unread";
+        var fix = "";
+        var seat = new Returning(null, null, Offers, async run =>
+        {
+            whileFixing = await RemoteHead(Story);
+            fix = await Commit(run, "src/App/OrdersTests.cs");
+            DotnetGreen();
+        });
+        var board = Board();
+
+        var outcome = await Run(seat, board, new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.Null(whileFixing);
+        var order = seat.Runs[1].Prompt;
+        Assert.StartsWith("build 1", order);
+        Assert.Contains("`Arch.Tests.csproj`", order);
+        Assert.Contains("Failed Arch.Tests.Guards.EveryAssertAllIsGuarded", order);
+        Assert.Contains("Assert.All over an empty list proves nothing: src/App/OrdersTests.cs:41", order);
+        Assert.Null(seat.Runs[1].Continues);
+        Assert.Equal(seat.Runs[0].WorkDir, seat.Runs[1].WorkDir);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(fix, await RemoteHead(Story));
+        Assert.Equal(2, Dotnets.Count(d => d.StartsWith("test ")));
+        Assert.Single(Repo.Opened);
+        Assert.Empty(Repo.Said);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.Sailed));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.Voyage, StringComparison.Ordinal));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("guards", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [FactOn("unix")]
+    public async Task ASeatWhoseDriverKeepsItsSessionGoesOnInItWithTheOrderAloneAndTheVoyagesTurnsAndTime()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning("session-1", 40, Offers, async run =>
+        {
+            await Commit(run, "src/App/OrdersTests.cs");
+            DotnetGreen();
+        });
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.Equal("session-1", seat.Runs[1].Continues);
+        Assert.StartsWith("The harness ran `Arch.Tests.csproj` on your commits", seat.Runs[1].Prompt);
+        Assert.DoesNotContain("build 1", seat.Runs[1].Prompt);
+        Assert.Equal(seat.Runs[0].MaxTurns - 40, seat.Runs[1].MaxTurns);
+        Assert.InRange(seat.Runs[1].Timeout, TimeSpan.FromMinutes(1), seat.Runs[0].Timeout - TimeSpan.FromTicks(1));
+    }
+
+    [FactOn("unix")]
+    public async Task GuardsStillRedAfterTwoReturnsDeliverThePushAndLeaveItToTheGate()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var last = "";
+        var seat = new Returning(null, null, Offers, async run => last = await Commit(run, $"src/App/Try{Guid.NewGuid():N}.cs"));
+        var board = Board();
+
+        var outcome = await Run(seat, board, new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal(3, seat.Runs.Count);
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(last, await RemoteHead(Story));
+        Assert.Equal(3, Dotnets.Count(d => d.StartsWith("test ")));
+        Assert.Contains("== guards: still red after 2 returns — the push is delivered and the gate judges it", JobLog);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.Sailed));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.Voyage, StringComparison.Ordinal));
+    }
+
+    [FactOn("unix")]
+    public async Task AReturnThatCommitsNothingDeliversThePushWithNoSecondReturn()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning(null, null, Offers, _ => Task.CompletedTask);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.Equal("Opened", outcome.Event);
+        Assert.NotNull(await RemoteHead(Story));
+        Assert.Single(Dotnets, d => d.StartsWith("test "));
+        Assert.Contains("== guards: still red: the return committed nothing", JobLog);
+    }
+
+    [FactOn("unix")]
+    public async Task GuardsOutOfTheirTimeAreNoRedAndThePushIsDelivered()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning(null, null, Offers);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(minutes: 0), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.NotNull(await RemoteHead(Story));
+        Assert.Contains("== guards: not judged — out of its 0 min", JobLog);
+    }
+
+    [FactOn("unix")]
+    public async Task ASeatItsClockCutIsNotJudgedAndWhatItOfferedIsDelivered()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning(null, null, Offers) { Ended = new AgentResult(1, true, null, false, null) };
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.Empty(Dotnets);
+        Assert.NotNull(await RemoteHead(Story));
+        Assert.Contains("== guards: not run: the voyage's time is up", JobLog);
+    }
+
+    [FactOn("unix")]
+    public async Task ARestoreThatFailsIsNoRedThoughItsLinesReadAsAFailedTest()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("restore", 1, "/slot/test/Arch.Tests/Arch.Tests.csproj : error NU1301: Unable to load the service index for source https://feed.example/index.json.\n  Failed to restore /slot/test/Arch.Tests/Arch.Tests.csproj (in 2 sec).");
+        var seat = new Returning(null, null, Offers);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.NotNull(await RemoteHead(Story));
+        Assert.Contains("== guards: not judged — it broke before its tests (exit 1: ", JobLog);
+        Assert.Contains("NU1301", JobLog);
+    }
+
+    [FactOn("unix")]
+    public async Task GuardsThatGetNoBuildTurnInTheirTimeJudgeNothing()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var leases = new BuildLeases(1);
+        await leases.Acquire("gate-9", 0, CancellationToken.None);
+        var seat = new Returning(null, null, Offers);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(minutes: 0), lane: dotnet, leases: leases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.Empty(Dotnets);
+        Assert.Equal(0, leases.Waiting);
+        Assert.Contains("== guards: not judged — no build turn came in 0 min", JobLog);
+    }
+
+    // The guards are the branch's code in the seat's account: a push address they rewrite in the clone's own
+    // configuration would send the harness's push, and its credential, elsewhere.
+    [FactOn("unix")]
+    public async Task WhatTheGuardsWriteInTheClonesConfigurationIsGoneBeforeThePush()
+    {
+        var dotnet = await SeedGuarded();
+        var elsewhere = Path.Combine(_root, "elsewhere.git");
+        await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", elsewhere);
+        File.WriteAllText(Path.Combine(DotnetState, "test.sh"), $"printf '[url \"%s\"]\\n\\tinsteadOf = %s\\n' '{elsewhere}' '{Remote}' >> \"$(git rev-parse --path-format=absolute --git-common-dir)/config\"\n");
+        var seat = new Returning(null, null, Offers);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Contains("== guards: green", JobLog);
+        Assert.NotNull(await RemoteHead(Story));
+        Assert.NotEqual(0, (await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/heads/{Story}"], elsewhere)).ExitCode);
+    }
+
+    [FactOn("unix")]
+    public async Task AReturnThatEndsInAHandOffEndsTheJobAsAHandOffDoes()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning(null, null, Offers, async run =>
+        {
+            await Commit(run, "src/App/OrdersTests.cs");
+            await Ends(run, "handoff.md", "The guard asks for a rule this story does not hold: the next voyage reads it.");
+        });
+        var board = Board();
+
+        var outcome = await Run(seat, board, new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.Equal("HandedOff", outcome.Event);
+        Assert.Equal("handed off, work pushed", outcome.Summary);
+        Assert.NotNull(await RemoteHead(Story));
+        Assert.Empty(Repo.Opened);
+        Assert.Single(Dotnets, d => d.StartsWith("test "));
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("the next voyage reads it"));
+    }
+
+    [FactOn("unix")]
+    public async Task AHandOffWithWorkToPushIsNotJudgedByTheGuards()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var seat = new Returning(null, null, async run =>
+        {
+            await Commit(run, "src/App/Orders.cs");
+            await Ends(run, "handoff.md", "Half done: the list is built, the form is not.");
+        });
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("HandedOff", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.Empty(Dotnets);
+    }
+}

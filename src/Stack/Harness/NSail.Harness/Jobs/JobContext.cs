@@ -295,15 +295,23 @@ public sealed class JobContext(
         }
         finally
         {
-            foreach (var w in workspaces.Values)
+            await Restore();
+        }
+    }
+
+    // The clones as the harness wrote them, after anything that ran a branch's code as the seats' account in a
+    // slot (a seat, the guards a builder's commits are judged by): what it planted there is gone before the
+    // harness runs git in them again.
+    internal async Task Restore()
+    {
+        foreach (var w in workspaces.Values)
+        {
+            try
             {
-                try
-                {
-                    await w.Restore();
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
-                {
-                }
+                await w.Restore();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
             }
         }
     }
