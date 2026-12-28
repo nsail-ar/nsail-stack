@@ -1143,13 +1143,15 @@ the files it leaves.
     that ends `done` is refused (`DoneOwesMain`). A fix main must not get wears `no-carry`, a hand's label with
     the reason on the story: its merge into the line is then its landing, and nothing is carried. The label counts
     whenever it is put on: a carry open by then is closed with the reason and never landed (`CarryClosed`), and a
-    story back in Ready for its carry goes to Merged with no seat (`CarryWaived`). A carry a hand closes with no
+    story back in Ready for its carry goes to Merged with no seat (`CarryWaived`). Taken off a story already
+    Merged it brings nothing back: the story stays landed and no carry is opened. A carry a hand closes with no
     merge is not opened again: the story takes `hand`, said once (`CarryShut`, `harness:carry-shut:<pr>`; the
     carry's PR is on the story as `harness:carry-pr:<pr>`), and lifting `hand` asks for the carry again. A merge
     into the line is owed until something settles it (`harness:carried:<pr>`, one line per merge): a carry merged
     onto the default branch whose description names it, or the harness's word on the story that main takes no
     carry of it. So a merge made while a carry was open is the next carry's, and a story reworked on its line
-    is carried again. The
+    is carried again. A story merged into two lines' branches is not told apart: its merges into both are picked
+    into one carry, in the order they merged. The
     carry is no new story: an ancestor's blocker and the WIP limit do not hold it.
     None of it costs a repository that has no line's work: until a pass reads an open fix release on the board,
     or a job's checkout holds a line's branch (`RepositorySet.Lined`), a voyage does not read the board for its
