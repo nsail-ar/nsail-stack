@@ -49,6 +49,7 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
             BrowsersFailing = loop.Browsers.MachineFailure,
             LabelsFailing = loop.LabelsFailing,
             AndonStillSince = loop.AndonStillSince,
+            AndonsStill = loop.AndonsStill,
             Running = [.. loop.Running],
             Last = loop.Last,
         });

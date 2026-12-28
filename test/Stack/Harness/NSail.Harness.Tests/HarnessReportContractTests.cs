@@ -40,6 +40,19 @@ public sealed class HarnessReportContractTests
     }
 
     [Fact]
+    public void AStatusCarriesItsStandingAndonsThroughTheWireAndOneWithoutThemReadsNone()
+    {
+        var since = new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+        var status = new HarnessStatus { Repository = "nsail-ar/nsail", Machine = "box", Running = [], AndonStillSince = since, AndonsStill = [new StandingAndon("Shop", 7, since)] };
+
+        var json = JsonSerializer.Serialize(status, JsonSerializerOptions.Web);
+
+        Assert.Contains("\"andonsStill\":[{\"product\":\"Shop\",\"story\":7,\"since\":\"2026-12-28T12:00:00+00:00\"}]", json);
+        Assert.Equal(status.AndonsStill, JsonSerializer.Deserialize<HarnessStatus>(json, JsonSerializerOptions.Web)!.AndonsStill);
+        Assert.Empty(JsonSerializer.Deserialize<HarnessStatus>("{\"repository\":\"nsail-ar/nsail\",\"machine\":\"box\",\"running\":[]}", JsonSerializerOptions.Web)!.AndonsStill);
+    }
+
+    [Fact]
     public void AReportCarriesTheOutcomeOfEachAnswerThroughTheWire()
     {
         AnswerOutcome[] outcomes =

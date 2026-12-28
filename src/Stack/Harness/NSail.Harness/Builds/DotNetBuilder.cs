@@ -125,9 +125,10 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
     const string TestFilterName = "affected-tests.slnf";
     const string IntegrationFilterName = "affected-integration.slnf";
     const string SuitesFileName = "affected-suites.txt";
+    const string GuardFilterName = "guards.slnf";
 
     // The filters and the suites' file as the checkout holds them, repository-relative: written, never a change.
-    IReadOnlyList<string> Written => [.. new[] { BuildFilterName, TestFilterName, IntegrationFilterName, SuitesFileName }.Select(n => Normalize(Path.Combine(Path.GetDirectoryName(options.Solution) ?? "", n)))];
+    IReadOnlyList<string> Written => [.. new[] { BuildFilterName, TestFilterName, IntegrationFilterName, SuitesFileName, GuardFilterName }.Select(n => Normalize(Path.Combine(Path.GetDirectoryName(options.Solution) ?? "", n)))];
 
     bool IsSolution(string file)
     {
@@ -975,6 +976,27 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
         string[] narrowed = filter is null ? [] : ["--filter", filter];
         // Normal names each test as it passes: a suite cut by its timeout says where it stood.
         return await run.Dotnet(["test", project, "--configuration", options.Configuration, "--no-build", "--verbosity", "normal", .. narrowed]);
+    }
+
+    public async Task<GuardRun> Guards(string dir, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)
+    {
+        var run = new Run(dir, env, DateTimeOffset.UtcNow + timeout, log, ct, runAs);
+        var guards = Projects(dir).Where(p => options.Guards.Any(g => FileSystemName.MatchesSimpleExpression(g, Path.GetFileName(p)))).ToList();
+        if (guards.Count == 0) return new GuardRun(run.Fail($"No project of the solution is named {string.Join(", ", options.Guards)}."), Tested: false);
+        run.Say($"Guards: {guards.Count} test project(s):\n{string.Join('\n', guards)}");
+
+        // The filter is written where the seat writes: a link there is followed nowhere, and whatever else
+        // stands there is removed, so the write makes a file of its own.
+        var written = Path.Combine(dir, Path.GetDirectoryName(options.Solution) ?? "", GuardFilterName);
+        if (new FileInfo(written).LinkTarget is not null) return new GuardRun(run.Fail($"{GuardFilterName} is a link in the checkout: no filter is written through it."), Tested: false);
+        File.Delete(written);
+        await Hide(dir);
+        var filter = Filter(dir, GuardFilterName, guards);
+        if (await run.Dotnet(["restore", filter, .. options.RestoreArgs]) is { ExitCode: not 0 } restore) return new GuardRun(restore, Tested: false);
+        if (await run.Dotnet(["build", filter, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } built) return new GuardRun(built, Tested: false);
+        var tests = run.Mark;
+        var tested = await run.Dotnet(UnitTestArgs(filter));
+        return new GuardRun(tested with { Output = run.Since(tests) }, Tested: true);
     }
 
     public async Task<ShellResult> Publish(string dir, string project, string version, string output, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)

@@ -39,6 +39,13 @@ public interface IBuilder
     // One test project (a browser suite) built and run, its tests narrowed by the filter.
     Task<ShellResult> Suite(string dir, string project, string? filter, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);
 
+    // The repository's guard test projects (BuildOptions.Guards) built and run in a checkout as it stands:
+    // what a builder's commits are judged by before they are pushed. A builder that runs none tests nothing.
+    Task<GuardRun> Guards(string dir, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)
+    {
+        return Task.FromResult(new GuardRun(new ShellResult(2, "This builder runs no guards.", TimedOut: false), Tested: false));
+    }
+
     // One host project published at a version into the output folder: what a release's image is built from.
     Task<ShellResult> Publish(string dir, string project, string version, string output, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);
 

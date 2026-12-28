@@ -54,4 +54,15 @@ public sealed class BuildOptions
     // machine cannot run, the cut runs, and with the whole solution affected so does all but the classes a
     // suite always runs and the listed tests. Zero: no browser class runs, and the integration projects run with no budget.
     public int GateMinutes { get; set; }
+
+    // The test projects, by file name, the harness itself runs on a builder's commits before it pushes
+    // them (tests that read the tree and need nothing running): a red goes back to the same builder in
+    // the same voyage, and the push waits for its fix (DevJob). A run that names no failed test — out
+    // of GuardMinutes, a build that broke — holds nothing: the push goes up and the gate judges it.
+    // Empty: no push is judged before the gate.
+    public List<string> Guards { get; set; } = [];
+
+    // The most a run of the Guards takes, in minutes, and the most it waits for its build turn; what is left
+    // of the voyage's own time bounds both.
+    public int GuardMinutes { get; set; } = 10;
 }

@@ -107,6 +107,35 @@ public class PlanPageTests
         Assert.Contains("/issues/6443", page);
     }
 
+    [Fact]
+    public void OnlyTheAndonThatStandsStillSaysSoWithItsOwnSinceAndOneAJobLockedNamesTheJob()
+    {
+        var now = new DateTimeOffset(2026, 12, 28, 15, 0, 0, TimeSpan.Zero);
+        var renewed = now.AddMinutes(-4);
+        Andon[] lit =
+        [
+            new("Shop", 1, null, "the cut: the fix of #1 merged"),
+            new("Books", 2, null, "a hand: #2 wears `hand`"),
+            new("Planner", 3, null, "a hand: #3 wears `hand`"),
+            new("Site", 4, null, "the analysis of #4"),
+        ];
+        StandingAndon[] stands = [new("Books", 2, now.AddHours(-1)), new("Planner", 3, now.AddMinutes(-5))];
+        var hands = new Dictionary<int, HeldLock> { [1] = new("box2", "1228113000-release-shop", renewed) };
+        var html = new System.Text.StringBuilder();
+
+        PlanPage.Banner(html, _options, lit, stands, now, hands);
+
+        var banners = html.ToString().Split("<b>Release andon — ")[1..];
+        Assert.Equal(4, banners.Length);
+        Assert.DoesNotContain("Standing still", banners[0]);
+        Assert.Contains($"#1</a>: locked by box2&#39;s 1228113000-release-shop, renewed {StatusPage.Local(renewed):HH:mm}", banners[0]);
+        Assert.Contains($"Standing still since {StatusPage.Local(now.AddHours(-1)):HH:mm}", banners[1]);
+        Assert.DoesNotContain("locked by", banners[1]);
+        Assert.DoesNotContain("Standing still", banners[2]);
+        Assert.DoesNotContain("Standing still", banners[3]);
+        Assert.DoesNotContain("locked by", banners[3]);
+    }
+
     // Every hold a person owns is a line naming its stories, after the locked ones and before the plan's
     // notes; a story another line already names for that hold is not named again.
     [Fact]

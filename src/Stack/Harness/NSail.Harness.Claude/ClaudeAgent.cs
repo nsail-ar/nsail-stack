@@ -11,7 +11,8 @@ namespace NSail.Harness.Claude;
 // `claude -p` with the prompt on stdin and stream-json out. Each lane slot has its own
 // CLAUDE_CONFIG_DIR, emptied of plugins before the run (a plugin an earlier job installed at
 // another commit would shadow the doctrine this job reads) and trusting the slot's workspace; only
-// the builder reads the repository's own settings.
+// the builder reads the repository's own settings. A run that continues a session resumes it by its
+// id: the sessions are kept in the slot's CLAUDE_CONFIG_DIR, which only its plugins are emptied from.
 public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAgent
 {
     // The account's quota windows from the newest run that reported them: the plans read them.
@@ -85,11 +86,12 @@ public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAge
             .. run.Mcp is null ? Array.Empty<string>() : ["--mcp-config", run.Mcp, "--strict-mcp-config"],
             .. SettingSources(run.Access),
             .. options.Settings() is { } settings ? ["--settings", settings] : Array.Empty<string>(),
+            .. run.Continues is { } session ? ["--resume", session] : Array.Empty<string>(),
         ];
         var result = await Shell.Run(command, args, run.WorkDir, env, run.Timeout, log, stdin: run.Prompt, ct: ct, lowPriority: true, runAs: options.RunAs, keep: StreamSignals.IsSignal);
         var signals = StreamSignals.Read(result.Output);
         Heard(signals);
-        return new AgentResult(result.ExitCode, result.TimedOut, signals.QuotaUntil, signals.QuotaRefused, signals.Result, signals.ApiFailure ?? Died(signals, result));
+        return new AgentResult(result.ExitCode, result.TimedOut, signals.QuotaUntil, signals.QuotaRefused, signals.Result, signals.ApiFailure ?? Died(signals, result)) { Session = signals.Session, Turns = signals.Turns };
     }
 
     // A process that ended by itself with no result line was killed or crashed before it could answer: the

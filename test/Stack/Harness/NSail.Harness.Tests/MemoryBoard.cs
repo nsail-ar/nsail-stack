@@ -267,8 +267,12 @@ sealed class MemoryBoard : IBoard
         return Task.FromResult(Cards.Where(c => c.Value.ClosedAt is null && (exact ? c.Value.Title == title : c.Value.Title.StartsWith(title, StringComparison.Ordinal)) && labels.All(l => c.Value.Labels.Contains(l))).Select(c => (int?)c.Key).FirstOrDefault());
     }
 
+    // A provider's refusal thrown by every OpenTitled.
+    public Exception? OpenTitledThrows { get; set; }
+
     public Task<IReadOnlyList<OpenStory>> OpenTitled(string prefix, CancellationToken ct = default)
     {
+        if (OpenTitledThrows is not null) throw OpenTitledThrows;
         return Task.FromResult<IReadOnlyList<OpenStory>>(Cards.Where(c => c.Value.ClosedAt is null && c.Value.Title.StartsWith(prefix, StringComparison.Ordinal)).OrderBy(c => c.Key)
             .Select(c => new OpenStory(c.Key, c.Value.Title, c.Value.Author, c.Value.Labels.ToHashSet())).ToList());
     }
