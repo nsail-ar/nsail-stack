@@ -2220,7 +2220,7 @@ public sealed class HarnessLoop(
             PinSuitesLacked = [.. Builds.PinSuites.Skipped(o, null, command: false).Select(s => s.Product)],
             RoundsElsewhere = rounds.Count > 0 && !rounds.Any(w => w.Enabled),
             ReleaseLabel = string.IsNullOrWhiteSpace(o.Board.ReleaseLabel) ? null : o.Board.ReleaseLabel,
-            Products = ReleaseIssues.Products(o),
+            Products = string.IsNullOrWhiteSpace(o.Board.ReleaseLabel) ? new Dictionary<string, IReadOnlyCollection<string>>() : ReleaseIssues.Products(o),
             ReleaseWalked = o.Texts.ReleaseWalked,
         };
     }

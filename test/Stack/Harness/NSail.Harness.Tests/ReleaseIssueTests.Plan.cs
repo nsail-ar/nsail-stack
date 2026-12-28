@@ -317,6 +317,23 @@ public partial class ReleaseIssueTests
         Assert.Contains(plan.Items, i => i.Story == 7 && i.Kind == WorkKind.Release);
     }
 
+    // Two entries of Harness:Products named alike but for their case are one product, and with no release
+    // label nothing reads the products at all.
+    [Fact]
+    public void ProductsNamedAlikeButForTheirCaseAreOneAndAreNotReadWithNoReleaseLabel()
+    {
+        var options = Scheduleless(label: true, check: true);
+        options.Products["store"] = new ProductOptions { Name = "shop", Labels = ["area:store"] };
+        var off = Scheduleless(label: false, check: true);
+        off.Products["store"] = new ProductOptions { Name = "shop", Labels = ["area:store"] };
+
+        var products = ReleaseIssues.Products(options);
+
+        Assert.Equal(["area:shop", "area:store"], Assert.Single(products).Value);
+        Assert.Equal("release", HarnessLoop.PlannerOptionsOf(options).ReleaseLabel);
+        Assert.Empty(HarnessLoop.PlannerOptionsOf(off).Products);
+    }
+
     // An issue left asking for a version the product already published will never publish it.
     [Fact]
     public void AnIssueAskingForAVersionAlreadyPublishedHoldsNoLaterOne()

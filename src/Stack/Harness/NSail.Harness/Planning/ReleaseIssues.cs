@@ -87,9 +87,16 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return named.Count == 1 ? named[0] : null;
     }
 
+    // Each product's labels by its name, whatever its case: two entries of one name are one product.
     public static IReadOnlyDictionary<string, IReadOnlyCollection<string>> Products(HarnessOptions options)
     {
-        return options.Products.ToDictionary(p => string.IsNullOrWhiteSpace(p.Value.Name) ? p.Key : p.Value.Name, p => (IReadOnlyCollection<string>)p.Value.Labels, StringComparer.OrdinalIgnoreCase);
+        var products = new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in options.Products)
+        {
+            var name = string.IsNullOrWhiteSpace(p.Value.Name) ? p.Key : p.Value.Name;
+            products[name] = products.TryGetValue(name, out var labels) ? [.. labels.Union(p.Value.Labels)] : p.Value.Labels;
+        }
+        return products;
     }
 
     // The worker that cuts the product: a Release of its name that is no check.
