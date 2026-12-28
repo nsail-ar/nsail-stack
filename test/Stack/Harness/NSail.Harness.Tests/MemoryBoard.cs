@@ -452,7 +452,6 @@ sealed class MemoryBoard : IBoard
 
     public Task SetVersion(int story, string version, CancellationToken ct = default)
     {
-        Stamps.Add((story, version));
         Cards[story].Milestone = Titled(version).Number;
         return Task.CompletedTask;
     }
@@ -462,10 +461,8 @@ sealed class MemoryBoard : IBoard
         return CloseMilestone(Titled(version).Number, ct);
     }
 
-    // The versions closed, and each story's stamps by a version's name in the order they were set.
+    // The versions closed.
     public IEnumerable<string> ClosedVersions => Plans.Values.Where(m => !m.Open).Select(m => m.Title);
-
-    public List<(int Story, string Version)> Stamps { get; } = [];
 
     public Task<IReadOnlyList<FiledStory>> Labelled(string label, CancellationToken ct = default)
     {

@@ -396,8 +396,8 @@ the files it leaves.
     published — oldest first, back to the last one walked (a version closed, or the walk's word on the release issue that published it), so a line's patch and a later version published before either walk are both walked, and a walk that died is taken up again before the release after it; what stands under a walked release is never gone back for, and of a product with no release found walked only the newest is; a walk started three times with none finished is given up until the harness restarts, said in the plan, and the walk of the release after it ends that walk too — the word on its release issue, else its version closed —, so none stays unwalked under a walked one: every story its commits name ships in its version (a milestone titled as its tag; where an issue may be a release the stamp spares every plan — *The stamp*, below), every Merged story
     whose PRs the tag holds (or, with no PR of its own, the commits its analysis named) moves to Released — a story fixed on a
     line's branch is two PRs, the one into the line and its carry to main (`{prefix}/{key}-{n}-carry`), and a tag that holds
-    either holds it: the line's patch holds the first and names the story's version, which a later version that holds only
-    the carry leaves as it is — but for another
+    either holds it: the line's fix holds the first, a later version the carry, and the story keeps its fix's milestone
+    whichever is walked first (*The stamp*, below) — but for another
     product's red-suite story, which ships with its own product's cut, and for this product's, which moves when the tag holds
     its newest fix (`StoryLanding`): the one story carries every red of its product while open — and
     the closed version says it was walked (for a release issue's cut, the walk's word on the issue). A Merged story it would take with no merged PR it can link (no `{key}#N:`

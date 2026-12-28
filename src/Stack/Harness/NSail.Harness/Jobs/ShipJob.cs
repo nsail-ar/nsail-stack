@@ -56,7 +56,6 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         {
             try
             {
-                if (await ShipsOnItsLine(n, tag, dir, ct)) continue;
                 await Stamp(n, tag, release?.Milestone, open, true, p, products, kept, w, ct);
             }
             // A name in a message that is no story (a PR's number, a typo) ships nothing.
@@ -255,17 +254,6 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
             var held = true;
             foreach (var pr in half) held &= await Holds(pr, tag, log, dir, ct);
             if (held) return true;
-        }
-        return false;
-    }
-
-    // A story fixed on a line's branch ships in that line's patch: a tag whose history lacks that merge names
-    // the story by its carry, and leaves the story's version to the patch.
-    async Task<bool> ShipsOnItsLine(int story, string tag, string dir, CancellationToken ct)
-    {
-        foreach (var sha in await ctx.Repos.OnLines(story, ct))
-        {
-            if ((await Shell.Run("git", ["merge-base", "--is-ancestor", sha, tag], dir, ct: ct)).ExitCode != 0) return true;
         }
         return false;
     }

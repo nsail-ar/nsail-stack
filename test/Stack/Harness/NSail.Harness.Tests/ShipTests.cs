@@ -480,26 +480,34 @@ public sealed class ShipTests : IDisposable
         return (board, await File.ReadAllTextAsync(log));
     }
 
-    // A walk in a repository with no line's work known asks for a story's merges no more than the walk itself does.
+    // The walk asks for a story's merged PRs once, whether or not a line's work is known: what a tag holds of a story
+    // fixed on a line is read off those.
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 2)]
-    public async Task AWalkAsksForAStorysMergesIntoALineOnlyWhereALinesWorkIsKnown(bool lined, int asked)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AWalkAsksForAStorysMergesOnceWhetherOrNotALinesWorkIsKnown(bool lined)
     {
         await Walk("a story", lined: lined);
 
-        Assert.Equal(asked, _repo!.MergedReads);
+        Assert.Equal(1, _repo!.MergedReads);
+    }
+
+    // The fix's release issue, published and waiting for its walk, and the story in its milestone.
+    static void AFix(MemoryBoard board)
+    {
+        board.Add(9, "Release shop/v1.3.1", stage: Stages.Qa, labels: ["release", "area:shop"]).Milestone = board.Titled("shop/v1.3.1").Number;
+        board.Cards[7].Milestone = board.Cards[9].Milestone;
     }
 
     // The patch holds the story's merge into its line, and never its carry to main.
     [Fact]
     public async Task AStoryFixedOnALineIsReleasedByThePatchThatHoldsItsMergeThere()
     {
-        var (board, log) = await WalkALine("shop/v1.3.1");
+        var (board, log) = await WalkALine(AFix, "shop/v1.3.1");
 
         Assert.Equal("Released", board.Cards[7].Stage);
         Assert.Contains("app#7: held by shop/v1.3.1", log);
-        Assert.Equal((7, "shop/v1.3.1"), board.Stamps[^1]);
+        Assert.Equal("shop/v1.3.1", Worn(board, 7));
     }
 
     // Nothing reads under a walked release: one whose own walk was given up is closed by the walk that goes past it.
@@ -530,25 +538,31 @@ public sealed class ShipTests : IDisposable
         Assert.Contains("shop/v1.4.0", board.ClosedVersions);
     }
 
-    // The later version's commits name the story by its carry: its range is main's since the line left it.
+    // The later version's commits name the story by its carry: its range is main's since the line left it. A story
+    // the range only names keeps the milestone it wears, which is its fix's.
     [Fact]
-    public async Task ALaterVersionThatNamesTheCarryLeavesTheStoryInItsPatchsVersion()
+    public async Task ALaterVersionThatNamesTheCarryLeavesTheStoryInItsFixsMilestone()
     {
-        var (board, log) = await WalkALine("shop/v1.3.1", "shop/v1.4.0");
+        var (board, log) = await WalkALine(AFix, "shop/v1.3.1", "shop/v1.4.0");
 
         Assert.Contains("== ship shop/v1.4.0 (since shop/v1.3.1)", log);
-        Assert.All(board.Stamps, s => Assert.Equal((7, "shop/v1.3.1"), s));
+        Assert.Contains("app#7 named, not stamped: it wears a milestone", log);
+        Assert.Equal("shop/v1.3.1", Worn(board, 7));
         Assert.Contains("shop/v1.4.0", board.ClosedVersions);
     }
 
+    // The later version holds the carry and is walked first: the story ships in it and keeps its fix's milestone,
+    // which is open and another's plan; the fix's walk then finds it Released, and named.
     [Fact]
-    public async Task AVersionWalkedBeforeThePatchReleasesTheStoryByItsCarryAndThePatchNamesItsVersion()
+    public async Task AVersionWalkedBeforeTheFixReleasesTheStoryByItsCarryAndLeavesItInItsFixsMilestone()
     {
-        var (board, log) = await WalkALine("shop/v1.4.0", "shop/v1.3.1");
+        var (board, log) = await WalkALine(AFix, "shop/v1.4.0", "shop/v1.3.1");
 
         Assert.Equal("Released", board.Cards[7].Stage);
         Assert.Contains("app#7: held by shop/v1.4.0", log);
-        Assert.Equal([(7, "shop/v1.4.0"), (7, "shop/v1.3.1")], board.Stamps);
+        Assert.Contains("app#7: shipped in shop/v1.4.0 and keeps the open milestone it wears", log);
+        Assert.Equal("shop/v1.3.1", Worn(board, 7));
+        Assert.Contains(Markers.ReleaseTag("shop/v1.3.1"), Assert.Single(board.Cards[9].Comments).Body);
     }
 
     [Fact]
