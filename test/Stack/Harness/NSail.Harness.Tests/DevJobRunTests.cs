@@ -217,7 +217,7 @@ public partial class DevJobRunTests : IDisposable
             throw new NotSupportedException();
         }
 
-        public Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null)
+        public Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null, bool latest = true)
         {
             throw new NotSupportedException();
         }
@@ -229,8 +229,12 @@ public partial class DevJobRunTests : IDisposable
 
         public List<(string Tag, string File)> Attached { get; } = [];
 
-        public Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default)
+        // Whether each published tag was to be the repository's latest release.
+        public Dictionary<string, bool> Latest { get; } = [];
+
+        public Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default, bool latest = true)
         {
+            Latest[tag] = latest;
             Attached.AddRange(files.Select(f => (tag, Path.GetFileName(f))));
             return Task.CompletedTask;
         }

@@ -565,7 +565,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         if (await Tagged(dir, Workspace.Guard, Workspace.Url, tag, sha, ctx.Options.CommitName, ctx.Options.CommitEmail, w, ct) is { } untagged) return untagged;
         try
         {
-            await Repo.CreateRelease(tag, ct, Fix ? _before : null);
+            await Repo.CreateRelease(tag, ct, Fix ? _before : null, await Highest(tag, version, dir, ct));
         }
         catch (ProviderException e)
         {
@@ -578,6 +578,16 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     // The packages' cut: packed from the build the suite ran (the npm workspaces at the version too),
     // pushed to the feed, then the tag, the release's page with every package attached, and the PR
     // that moves the default repository's pin. Null when everything shipped; else what failed.
+    // Whether the tag, as the checkout holds it, is the product's highest version. The code host shows one release
+    // of the repository as its latest: a fix of an older line published after a later version is not it.
+    static async Task<bool> Highest(string tag, string version, string dir, CancellationToken ct)
+    {
+        // The tag is its prefix, `v` and the version (ReleaseVersion.TagOf).
+        var prefix = tag[..^(version.Length + 1)];
+        var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{prefix}v*")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return ReleaseVersion.Last(prefix, [.. tags, tag]) == tag;
+    }
+
     async Task<string?> ShipPackages(string p, PackagesOptions packages, string version, string tag, string sha, string dir, JobStep step, TextWriter w, CancellationToken ct)
     {
         var until = DateTimeOffset.UtcNow.AddMinutes(step.Minutes);
@@ -639,7 +649,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         var attached = nupkgs.Concat(symbols).Concat((Directory.Exists(npm) ? Directory.EnumerateFiles(npm, "*.tgz") : []).Order(StringComparer.Ordinal)).ToList();
         try
         {
-            await Repo.PublishRelease(tag, attached, ct);
+            await Repo.PublishRelease(tag, attached, ct, await Highest(tag, version, dir, ct));
         }
         catch (ProviderException e)
         {

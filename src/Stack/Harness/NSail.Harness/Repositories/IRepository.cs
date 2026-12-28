@@ -102,12 +102,13 @@ public interface IRepository
     // Publishes the release of a tag the remote already holds, named as the tag, its notes written
     // by the code host: since the release it picks or, given `previous`, since that tag (a fix follows its
     // line's last version, which need not be the newest release). One already published is left as it is.
-    Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null);
+    // `latest` off: the code host is told not to show it as the repository's latest release.
+    Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null, bool latest = true);
 
     // Publishes the release of a tag the remote already holds with every file attached, by file name,
     // or leaves no published page: a failure partway publishes nothing. One already published takes
-    // the files it lacks.
-    Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default);
+    // the files it lacks. `latest` as for CreateRelease.
+    Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default, bool latest = true);
 
     // One file written as a new branch cut at the default branch's head, as the harness: the commit's
     // sha back. A branch of that name already there is refused, never moved.

@@ -72,6 +72,20 @@ public class GitHubCreateReleaseTests
         Assert.Equal("""{"tag_name":"shop/v1.3.2","name":"shop/v1.3.2","body":"What changed since 1.3.1"}""", handler.Posts[1].Body);
     }
 
+    // The code host makes each release it is sent the repository's latest unless told not to.
+    [Theory]
+    [InlineData(null, """{"tag_name":"shop/v1.3.2","name":"shop/v1.3.2","generate_release_notes":true,"make_latest":"false"}""")]
+    [InlineData("shop/v1.3.1", """{"tag_name":"shop/v1.3.2","name":"shop/v1.3.2","body":"What changed since 1.3.1","make_latest":"false"}""")]
+    public async Task AReleaseThatIsNotTheLatestIsSentSo(string? previous, string page)
+    {
+        var handler = new Notes();
+        var (repo, _) = Repo(handler);
+
+        await repo.CreateRelease("shop/v1.3.2", previous: previous, latest: false);
+
+        Assert.Equal(page, handler.Posts[^1].Body);
+    }
+
     [Fact]
     public async Task AReleaseThatFollowsNoGivenTagLeavesItsNotesToTheCodeHost()
     {

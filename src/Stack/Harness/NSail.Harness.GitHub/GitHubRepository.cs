@@ -565,19 +565,21 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
     internal const int TagSettleAttempts = 6;
     internal static readonly TimeSpan TagSettleWait = TimeSpan.FromSeconds(5);
 
-    public async Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null)
+    public async Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null, bool latest = true)
     {
         try
         {
             if (previous is null)
             {
-                await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", new { tag_name = tag, name = tag, generate_release_notes = true }, ct), ct);
+                object page = latest ? new { tag_name = tag, name = tag, generate_release_notes = true } : new { tag_name = tag, name = tag, generate_release_notes = true, make_latest = "false" };
+                await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", page, ct), ct);
                 return;
             }
             // The release's own call takes no tag to write its notes from: they are asked for first, and sent as its body.
             var notes = await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases/generate-notes", new { tag_name = tag, previous_tag_name = previous }, ct), ct);
             var body = notes.ValueKind == JsonValueKind.Object && notes.TryGetProperty("body", out var written) && written.ValueKind == JsonValueKind.String ? written.GetString() : "";
-            await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", new { tag_name = tag, name = tag, body }, ct), ct);
+            object noted = latest ? new { tag_name = tag, name = tag, body } : new { tag_name = tag, name = tag, body, make_latest = "false" };
+            await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", noted, ct), ct);
         }
         // GitHub refuses a second release of one tag: the first one stands.
         catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("already_exists", StringComparison.Ordinal))
@@ -587,7 +589,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
 
     // A draft until its last file is on it, so a cut that fails between leaves no published page short of
     // files; a page already published takes the files it lacks.
-    public async Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default)
+    public async Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default, bool latest = true)
     {
         JsonElement release;
         try
@@ -610,7 +612,9 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         }
         if (!release.GetProperty("draft").GetBoolean()) return;
         var id = release.GetProperty("id").GetInt64();
-        await Settled(() => gh.Send(HttpMethod.Patch, $"repos/{repo}/releases/{id}", new { draft = false }, ct), ct);
+        // A draft is never the latest: which release is, is said as the page is published.
+        object publish = latest ? new { draft = false } : new { draft = false, make_latest = "false" };
+        await Settled(() => gh.Send(HttpMethod.Patch, $"repos/{repo}/releases/{id}", publish, ct), ct);
     }
 
     // A tag pushed a moment ago is not yet a tag to the releases API: it answers "must have a valid tag"

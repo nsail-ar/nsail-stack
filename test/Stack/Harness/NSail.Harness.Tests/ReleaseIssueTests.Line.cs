@@ -266,6 +266,26 @@ public partial class ReleaseIssueTests
         Assert.Empty(rig.Suites);
     }
 
+    // The code host shows one release as the repository's latest: a fix under the product's highest version is not it.
+    [TheoryOn("linux")]
+    [InlineData("shop/v1.1.0", false)]
+    [InlineData(null, true)]
+    public async Task AFixUnderTheProductsHighestVersionIsNotPublishedAsTheLatestRelease(string? higher, bool latest)
+    {
+        using var rig = await Packing();
+        await rig.Commit("chore: the solution (#2)");
+        await OnALine(rig);
+        if (higher is not null) await Tag(rig, (await rig.Head("main"))!, higher);
+        await FixedOnTheLine(rig, 41);
+        Issue(rig, "1.0.1", children: 41);
+        var job = new ReleaseJob(Asked(), rig.Ctx, new JobHistory(Path.Combine(rig.Root, "history"))) { Feeds = new HttpClient(new Feed()) };
+
+        var outcome = await job.Run(1, rig.Log, CancellationToken.None);
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(latest, rig.Repo.Latest["shop/v1.0.1"]);
+    }
+
     const string Unasked = "nothing is published: Shop has a line's branch (`release/shop/1.0`), and what it publishes from then on is a release issue's, by the version the issue names";
 
     // Once a product has a line's branch, what main holds is one line among others: the day's cut runs its suite and

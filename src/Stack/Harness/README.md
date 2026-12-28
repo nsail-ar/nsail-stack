@@ -1065,7 +1065,8 @@ the files it leaves.
     nothing is asked of main and the check's verdict there holds no fix, in the plan or in the job: that check's suite runs on the line's tip inside the job, after the product's own
     (a check no worker of the machine runs is said on the issue, `hand`). The fix follows its line's newest
     version under it: what it carries is counted from that tag, and where this machine publishes the release
-    page its notes start there (`previous_tag_name`). The workflow is pressed on the default branch as ever,
+    page its notes start there (`previous_tag_name`). A release this machine publishes under the product's highest
+    version — a fix of an older line — is sent as not the repository's latest (`make_latest: false`). The workflow is pressed on the default branch as ever,
     with a `tested_sha` that is the line's tip, a commit main does not hold. A cut from main follows the newest
     release that is no fix on a line's branch main does not hold. Nor does a fix ship a red of main's it does
     not hold: a red's fix merged on main is shipped by a release published since only if that release is cut

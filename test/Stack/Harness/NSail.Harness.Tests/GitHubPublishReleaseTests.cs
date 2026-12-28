@@ -77,6 +77,18 @@ public sealed class GitHubPublishReleaseTests : IDisposable
         ], handler.Seen);
     }
 
+    // A draft is never the latest: a page that is not to be is told so as it is published.
+    [Fact]
+    public async Task APageThatIsNotTheLatestIsPublishedSo()
+    {
+        var handler = new Releases();
+
+        await Repo(handler).PublishRelease("v0.1.1776", Files("A.0.1.1776.nupkg"), latest: false);
+
+        Assert.Equal("""PATCH https://api.github.com/repos/o/r/releases/9 {"draft":false,"make_latest":"false"}""", handler.Seen[^1]);
+        Assert.DoesNotContain(handler.Seen[1], "make_latest", StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ARefusedFileLeavesTheDraftUnpublished()
     {
