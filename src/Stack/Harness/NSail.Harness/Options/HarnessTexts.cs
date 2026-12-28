@@ -277,9 +277,9 @@ public sealed class HarnessTexts
     public string CarryHeld { get; set; } = "`{default}` already holds the change merged into `{branch}` ({picked}): there is nothing to carry, and the story goes to **Merged**.";
     // What a builder's job says once on a story of a fix release ({version}) whose line has no branch
     // and no tag to make it at. LineNotOpened: what a published release that opens its line says when that branch
-    // could not be pushed at the commit it published.
+    // could not be pushed at its tag (`{tag}`).
     public string LineMissing { get; set; } = "This story is of the fix release `{version}`, whose stories are built on `{branch}`, and the repository has neither that branch nor a tag of that line to make it at. No builder takes it until that branch is there.";
-    public string LineNotOpened { get; set; } = "The line's branch `{branch}` could not be opened at `{sha}`, the commit this release published: {why}. A hand pushes it there; until it stands, a fix of this line is built from the line's newest tag.";
+    public string LineNotOpened { get; set; } = "The line's branch `{branch}` could not be opened at `{tag}`, the version this release published: {why}. A hand pushes it there; until it stands, a fix of this line is built from the line's newest tag.";
     public string ReleaseLeft { get; set; } = "**Not in this version:** {stories} — their work is not in what was cut, and they no longer wear its milestone.";
     public string ReleaseVerdict { get; set; } = "The analysis of a release ends `ready` or `ruling`, each with its `comment.md`, or `hand`: a release is never split, sent elsewhere, closed or done by its analysis.";
     public string ReleaseBlockersRefused { get; set; } = "Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: {lines}.";

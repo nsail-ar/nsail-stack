@@ -511,6 +511,9 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // On the comment that says a story of a fix release has no line's branch to be built on: said once.
     public const string LineMissing = "<!-- harness:line-missing -->";
 
+    // A published release that opens its line said the line's branch could not be pushed at its tag.
+    public const string LineNotOpened = "<!-- harness:line-not-opened -->";
+
     // On the comment that stalls a story for the analyst where a hand was woken: the cause the analyst's
     // verbs are counted by (Jobs.Verbs).
     public static string Wake(string cause)

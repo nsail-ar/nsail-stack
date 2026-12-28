@@ -161,6 +161,49 @@ public partial class ReleaseIssueTests
         Assert.False(rig.Ctx.Repos.Lined);
     }
 
+    // The workflow the issue pressed makes the tag: once the version is out the line's branch is born at the tag's
+    // commit, wherever the workflow put it, and stands there whatever the job does after.
+    [FactOn("linux")]
+    public async Task TheLinesBranchIsBornAtTheTagOfTheVersionItsWorkflowBroughtOut()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, "shop/v1.3", scope: 41);
+        await rig.Run(Asked());
+        await rig.Write("shop/version.txt", "1.3.0\n");
+        var tagged = await rig.Commit("chore(shop): the version, as the workflow writes it");
+        await rig.Released(V13, tagged);
+
+        var outcome = await rig.Run(Asked());
+        await Lands(rig, 42);
+        await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(tagged, await rig.Head("release/shop/1.3"));
+        Assert.True(rig.Ctx.Repos.Lined);
+        Assert.DoesNotContain("could not be opened", Said(issue));
+    }
+
+    // The job stopped between the published word and the branch: the issue still stands In-Progress, and the next job
+    // opens the line at the tag its word names.
+    [FactOn("linux")]
+    public async Task ALinesBranchNotOpenedWhenTheJobStoppedAfterItsWordIsOpenedByTheNextJob()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, "shop/v1.3", scope: 41);
+        await rig.Run(Asked());
+        var pressed = Pressed(issue);
+        await rig.Released(V13, pressed);
+        issue.Comments.Add(new(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}\n{Markers.ReleaseCut(pressed)}\n{Markers.ReleaseTag(V13)}\n{Markers.ReleaseMilestone(issue.Milestone!.Value)}", rig.Board.Actor));
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal("release #7 published already: what follows its word is done", outcome.Summary);
+        Assert.Equal(pressed, await rig.Head("release/shop/1.3"));
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
     // A preview's stories are the ones its cut carries: it waits open where they are walked, and says
     // the commit it published at, by which the walk of its tag finds it.
     [FactOn("linux")]

@@ -75,9 +75,6 @@ public sealed partial class ReleaseJob
 
     int? Worn => _recorded ?? _asked?.Issue.Milestone?.Number;
 
-    // The version came out of the workflow the issue pressed: this machine tagged nothing.
-    bool _out;
-
     // The issue, read again under its lock before anything is claimed. Null: its cut goes on.
     async Task<JobOutcome?> ReadAsked(string p, string dir, int n, CancellationToken ct)
     {
@@ -94,7 +91,7 @@ public sealed partial class ReleaseJob
             _asked = brief;
             _before = answered?.Before;
             _recorded = Markers.ReleaseMilestoneOf(word.Body);
-            await Settle(Markers.ReleaseCutOf(word.Body), dir, answered is { Said: true }, false, ct);
+            await Settle(Markers.ReleaseCutOf(word.Body), Markers.ReleaseTagOf(word.Body), dir, answered is { Said: true }, false, ct);
             return new JobOutcome($"release #{n} published already: what follows its word is done");
         }
         if (!ReleaseIssues.Armed(brief.Issue)) return new JobOutcome($"release #{n} is no longer armed", Idle: true);
@@ -173,7 +170,6 @@ public sealed partial class ReleaseJob
             _asked = brief;
             _before = pressed.Before;
             _recorded = pressed.Milestone;
-            _out = true;
             await Published(tag, pressed.Sha, dir, ct, pressed.Said);
             return new JobOutcome($"release #{n} published: {Item.Workflow}, pressed at {short8}, brought {tag} out");
         }
@@ -582,22 +578,22 @@ public sealed partial class ReleaseJob
         var block = ("carried", (object?)(carried.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseCarried, ("stories", ReleaseBrief.Refs(carried.Take(ReleaseBrief.Most))), ("more", More(carried.Count)))));
         var said = HarnessTexts.Fill(ctx.Texts.ReleasePublished, ("tag", tag), ("sha", short8), block);
         await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}\n{Markers.ReleaseCut(sha)}\n{Markers.ReleaseTag(tag)}{(Worn is { } worn ? $"\n{Markers.ReleaseMilestone(worn)}" : "")}");
-        // The line's branch is born where this machine tagged its first version.
-        if (!_out) await OpenLine(release, sha, dir, ct);
         // A preview's stories are the ones its cut carries: with none, and nothing hung from it, nothing is walked.
-        await Settle(sha, dir, lift, _before is not null && carried.Count == 0, ct);
+        await Settle(sha, tag, dir, lift, _before is not null && carried.Count == 0, ct);
     }
 
-    // What follows the word that a release published, each step safe to do again: what took its milestone
+    // What follows the word that a release published, each step safe to do again: the line its version opens
+    // gets its branch (OpenLine), what took its milestone
     // since and is not in the cut leaves it, the `hand` it took for its press goes, and last the issue
     // moves where its stories are walked — a published issue still In-Progress has steps to do (ReadAsked).
     // A published version stands said on its issue whatever the board refuses here. `empty`: a cut known
-    // to carry no story, which closes a preview nothing hangs from. `sha`: the cut's commit, where the
-    // word names it.
-    async Task Settle(string? sha, string dir, bool lift, bool empty, CancellationToken ct)
+    // to carry no story, which closes a preview nothing hangs from. `sha` and `tag`: the cut's commit and
+    // its tag, where the word names them.
+    async Task Settle(string? sha, string? tag, string dir, bool lift, bool empty, CancellationToken ct)
     {
         var release = _asked!;
         var n = release.Issue.Number;
+        if (tag is not null) await OpenLine(release, tag, dir, ct);
         var hangs = !empty || Worn is not null || release.Issue.SubIssues > 0;
         var left = new List<int>();
         try
@@ -655,21 +651,25 @@ public sealed partial class ReleaseJob
         return await ctx.LandingOf(story, ct) is { } landing && await Holds(dir, sha, landing.Sha);
     }
 
-    // A version that opens its line (`X.Y.0`) leaves the line's branch at the commit it published: the line's
-    // fixes are built there and its patches cut from it. A branch that cannot be pushed is said on the issue:
-    // the release stands published.
-    async Task OpenLine(ReleaseBrief release, string sha, string dir, CancellationToken ct)
+    // A version that opens its line (`X.Y.0`) leaves the line's branch at its tag's commit, whoever made the
+    // tag — this machine, or the workflow the issue pressed: the line's fixes are built there and its patches cut
+    // from it. A branch already there stands where it is, so the step is done again with nothing moved. One that
+    // cannot be pushed is said on the issue, once: the release stands published.
+    async Task OpenLine(ReleaseBrief release, string tag, string dir, CancellationToken ct)
     {
-        if (release.Version is not { } version || !ReleaseVersion.OpensLine(version)) return;
+        if (ReleaseVersion.Titled(release.Prefix, tag) is not { } version || !ReleaseVersion.OpensLine(version)) return;
         var branch = LineBranch(release.Product.ToLowerInvariant(), version);
         try
         {
-            await OpenLine(Workspace, branch, sha, dir, ct);
+            await Workspace.Fetch(dir, prune: false, $"+refs/tags/{tag}:refs/tags/{tag}");
+            await OpenLine(Workspace, branch, (await Shell.GitOut(ct, dir, "rev-parse", $"refs/tags/{tag}^{{commit}}")).Trim(), dir, ct);
             ctx.Repos.Lines();
         }
         catch (InvalidOperationException e)
         {
-            await ctx.Board.Comment(release.Issue.Number, $"{HarnessTexts.Fill(ctx.Texts.LineNotOpened, ("branch", branch), ("sha", sha[..Math.Min(8, sha.Length)]), ("why", e.Message))} {ctx.Texts.Signature}");
+            var n = release.Issue.Number;
+            if (await SaidOnIssue(n, Markers.LineNotOpened, ct)) return;
+            await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.LineNotOpened, ("branch", branch), ("tag", tag), ("why", e.Message))} {ctx.Texts.Signature}\n{Markers.LineNotOpened}");
         }
     }
 
