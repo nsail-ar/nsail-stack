@@ -158,6 +158,35 @@ public partial class ReleaseIssueTests
         Assert.Equal(!due, plan.Notes.Contains("release #7 (Shop 1.3) waits for #3"));
     }
 
+    // An armed release nobody would ever cut is said: a product no Release worker of the fleet names, or one
+    // released from another repository. One a worker of another machine cuts is that machine's, and silent.
+    [Theory]
+    [InlineData("area:books", "release #7 (Books 1.0) is Books's, which no Release worker cuts from the default repository (a worker's Product is the product's name in Harness:Products) — no release job takes it")]
+    [InlineData("area:admin", null)]
+    public void AnArmedReleaseOfAProductNoWorkerCutsIsSaid(string area, string? note)
+    {
+        var products = new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase) { ["Shop"] = ["area:shop"], ["Books"] = ["area:books"], ["Admin"] = ["area:admin"] };
+        var here = SampleWorkers.Workers.Where(w => w.Options.Product != "Admin").ToList();
+
+        var plan = WorkerPlanner.Make(new Fixture().Story(7, "Ready", $"release,{area}", title: "Books 1.0").Build(), here, new PlannerOptions { ReleaseLabel = "release", Products = products, ReleaseProducts = ["Shop", "Clinic", "Admin"] });
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+        Assert.Equal(note is null ? [] : [note], plan.Notes.Where(n => n.StartsWith("release #7", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void AnArmedReleaseOfAProductReleasedFromAnotherRepositoryIsSaidAndNotCut()
+    {
+        var options = Scheduleless(label: true, check: true);
+        options.Repositories.Add(new RepositoryOptions { Name = "acme/lib", Label = "area:lib" });
+        options.Workers["release-shop"].Repository = "acme/lib";
+
+        var plan = WorkerPlanner.Make(new Fixture().Story(7, "Ready", Release, title: "Shop 1.3").Build(), Worker.Compile(options), new PlannerOptions { ReleaseLabel = "release", Products = ReleaseIssues.Products(options) });
+
+        Assert.Empty(plan.Items);
+        Assert.Contains("release #7 (Shop 1.3) is Shop's, released from acme/lib: a release issue cuts only a product of the default repository — no release job takes it", plan.Notes);
+    }
+
     // Published, the issue waits where its stories are walked: no worker's, no keeper's while one is open.
     [Fact]
     public void APublishedReleaseInQaIsNotPlannedAgainAndNoWorkerTakesIt()

@@ -63,6 +63,10 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return (await board.Comments(issue, ct)).Any(c => markers.Says(c, Markers.ReleasePublished, login));
     }
 
+    // The products a Release worker of the fleet cuts from the default repository, on this machine or
+    // another (PlannerOptions.ReleaseProducts): an armed issue of any other is nobody's, and is said.
+    public IReadOnlyCollection<string> Cut { get; init; } = [];
+
     // Each product's newest published version (`X.Y.Z`), where the read holds one.
     public IReadOnlyDictionary<string, string> Newest { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -211,7 +215,20 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                 notes.Add($"{name} wears the label of no product, or of several — no release job takes it");
                 continue;
             }
-            if (workers.FirstOrDefault(w => Cuts(w, product)) is not { Options.ReleaseKey: { } key } worker) continue;
+            if (workers.FirstOrDefault(w => Cuts(w, product)) is not { Options.ReleaseKey: { } key } worker)
+            {
+                // A worker another machine runs cuts it there: only a product no worker of the fleet cuts is said.
+                if (!Cut.Contains(product, StringComparer.OrdinalIgnoreCase))
+                {
+                    notes.Add($"{name} is {product}'s, which no Release worker cuts from the default repository (a worker's Product is the product's name in Harness:Products) — no release job takes it");
+                }
+                continue;
+            }
+            if (worker.Options.Repository is { } elsewhere)
+            {
+                notes.Add($"{name} is {product}'s, released from {elsewhere}: a release issue cuts only a product of the default repository — no release job takes it");
+                continue;
+            }
             if (Waits(issue) is { Count: > 0 } waits)
             {
                 notes.Add($"{name} waits for {string.Join(", ", waits)}");

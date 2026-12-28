@@ -1070,6 +1070,11 @@ the files it leaves.
     round on its open PR goes on, and a bug, the andon's own work, a red and what hangs from a red are never
     held. The note names both: `#N waits: its epic #E is blocked by #B`. A release's stories,
     however deep, are ordered and tiered with the epics' (`epic`) from its first one.
+  - **Limits.** A release issue is for a product released from the default repository: one whose Release worker
+    names a `Repository`, or that no Release worker of the fleet cuts (a worker's `Product` is the product's
+    name in `Harness:Products`), is said in the plan's notes and never cut. A parent or a blocker in another
+    repository is matched by its number alone, as everywhere in the Harness: the board reads the issues of one
+    repository.
 - **No state of its own.** A verdict lives on what it judged: the gate, a product's suite, the day's
   cut, a rehearsal tried and the QA drain are commit statuses on main (`harness/gate`, `harness/suite/{product}`, `harness/cut/{product}`, `harness/rehearsal/{product}`, ...); a cut at work is held by `harness/cut/{product}/held`, renewed while it runs and let go with its verdict (or when it throws), and it lapses when a dead harness stops renewing it (`Markers.ClaimLapse`); what makes a cut one harness's across the fleet is a lock taken before it starts, a ref the code host creates atomically (`refs/locks/{key}-release-{product}`, `HarnessLoop.CutOf`; a pin's first gate takes `{key}-pin-{pr}` the same way): a planned cut, a red's and a hand's all take it, so any machine whose Release workers are on may cut, two never cut one product at once, and under the lock a planned cut reads again whether its round was already tried; a lock whose machine no longer runs that cut, or one its harness has not renewed for three beats, is swept;
   a dead voyage, an analysis without a verdict and a broken job are comments with a marker on the
