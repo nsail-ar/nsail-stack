@@ -69,7 +69,7 @@ public sealed record StreamSignals(bool QuotaRefused, DateTimeOffset? QuotaUntil
                 failed = status >= 500 || (status is null && Str(o, "terminal_reason") == "api_error") ? new AgentApiFailure(status) : null;
                 result = Str(o, "result") ?? result;
                 session = Str(o, "session_id") ?? session;
-                if (o.TryGetProperty("num_turns", out var took) && took.ValueKind == JsonValueKind.Number) turns = took.GetInt32();
+                if (o.TryGetProperty("num_turns", out var took) && took.ValueKind == JsonValueKind.Number && took.TryGetInt32(out var count)) turns = count;
             }
         }
         DateTimeOffset? until = resets > 0 ? DateTimeOffset.FromUnixTimeSeconds(resets) : null;

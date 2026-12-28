@@ -128,6 +128,19 @@ public class ClaudePluginTests : IDisposable
         Assert.Equal(41, result.Turns);
     }
 
+    [Theory]
+    [InlineData("3000000000")]
+    [InlineData("41.5")]
+    public void ATurnCountThatIsNoWholeNumberIsNotReadAndTheRestOfTheResultIs(string turns)
+    {
+        var signals = StreamSignals.Read($$"""{"type":"result","subtype":"success","is_error":false,"num_turns":{{turns}},"result":"done","session_id":"88ca84f4"}""");
+
+        Assert.Null(signals.Turns);
+        Assert.Equal("88ca84f4", signals.Session);
+        Assert.Equal("done", signals.Result);
+        Assert.True(signals.Ended);
+    }
+
     [FactOn("linux")]
     public async Task ARunThatContinuesASessionResumesItByItsIdAndAnyOtherNamesNone()
     {
