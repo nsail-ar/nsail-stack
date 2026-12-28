@@ -604,7 +604,8 @@ the files it leaves.
     `When` does not hold, until the next start; every other worker goes on. One the host's stop ends
     (its signal reaches the command too, which may die of it first: exit 143) is cancelled, not failed.
     A reading not taken yet (no CPU samples, no quota read since its reset) stops no worker.
-  - `Seats` (signature, model, `Prompt` or `PromptFile`) and `Conditions` (named Whens: a crew's
+  - `Seats` (signature, model, `Prompt` or `PromptFile`; a reviewer's prompt names the branch its PR merges into by its
+    `__BASE__` slot, which its checkout holds as `origin/__BASE__`) and `Conditions` (named Whens: a crew's
     `db-up` the test database answering, `quota-5h`/`quota-week` the agent's quota walls).
   - `Variables` for every lane, and a worker's own: literal, or `${vars:NAME}`, `${env:NAME}`, `${file:PATH}`.
   - What a process the harness starts sees: the machine's own names (PATH, home, temp, locale, the docker daemon a rootless install names in `DOCKER_HOST`; `Shell.Inherited`) plus

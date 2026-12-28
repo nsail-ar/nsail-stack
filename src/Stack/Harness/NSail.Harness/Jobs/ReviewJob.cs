@@ -121,7 +121,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         }
 
         var result = await ctx.RunSeat(new AgentRun(
-            await Prompt(doctrine, prNumber, n, reads, last, ct),
+            await Prompt(doctrine, prNumber, pr.Base, n, reads, last, ct),
             dir, Seat.Model,
             Access: AgentAccess.Reader,
             MaxTurns: 200,
@@ -134,12 +134,15 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return ending.Outcome(result.QuotaRefused ? result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1) : null);
     }
 
-    async Task<string> Prompt(string doctrine, int pr, int? story, int reads, string? last, CancellationToken ct)
+    async Task<string> Prompt(string doctrine, int pr, string onto, int? story, int reads, string? last, CancellationToken ct)
     {
         var text = await SeatPrompt.Read(doctrine, Seat, new Dictionary<string, string>
         {
             ["PR"] = pr.ToString(CultureInfo.InvariantCulture),
             ["REPO"] = Repo.Name,
+            // The branch the PR merges into: the slot's preparation fetched every branch of the remote, so the
+            // seat reads it as `origin/<it>`.
+            ["BASE"] = onto.Length > 0 ? onto : Repo.DefaultBranch,
             ["FINDINGS"] = FindingsFile,
             ["AGAINST"] = story is { } s ? $"against its story, {ctx.Names.Ref(s)} (`.voyage/story.md`)" : "against its own description",
         }, ct);
