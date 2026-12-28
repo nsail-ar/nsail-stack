@@ -371,19 +371,47 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(board.Cards, c => c.Key != 81);
     }
 
-    [Fact]
-    public async Task WithAReleaseLabelTheOpenMilestonesAreReadOnceAPass()
+    // The list of the open milestones serves a machine's passes for Board:MilestonesMinutes.
+    [Theory]
+    [InlineData(5, 1)]
+    [InlineData(0, 3)]
+    public async Task WithAReleaseLabelTheOpenMilestonesAreListedOnceAndServeTheNextPasses(int minutes, int asked)
     {
         var board = new MemoryBoard();
         board.Plan(M13);
         board.Plan("done", open: false);
         var on = Scheduleless(label: true, check: true);
+        on.Board.MilestonesMinutes = minutes;
+        var reader = new SnapshotReader(board, null!, null!, on);
 
-        var read = await new SnapshotReader(board, null!, null!, on).ReadMilestones();
+        var read = await reader.ReadMilestones();
+        await reader.ReadMilestones();
+        await reader.ReadMilestones();
 
         Assert.Equal([M13], read.Select(m => m.Title));
-        Assert.Equal(1, board.MilestonesAsked);
+        Assert.Equal(asked, board.MilestonesAsked);
+        Assert.Equal(5, new BoardOptions().MilestonesMinutes);
         Assert.Equal("shop/", HarnessLoop.PlannerOptionsOf(on).ReleasePrefixes["Shop"]);
+    }
+
+    // A milestone this harness closed is still in the list it keeps for a few minutes: it is not asked about again.
+    [Fact]
+    public async Task AMilestoneClosedWithItsIssueIsNotAskedAboutAgainWhileTheListStillNamesIt()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13);
+        var release = board.Add(7, "Release shop/v1.3", stage: Stages.Closed, labels: ["release", "area:shop"], closedAt: DateTimeOffset.UtcNow);
+        release.Milestone = plan.Number;
+        var stale = await Unfiled(board);
+        var settled = new HashSet<int>();
+        var locks = new PairLocks();
+
+        await Keep(board, locks, "box1", stale, settled);
+        await Keep(board, locks, "box1", stale, settled);
+
+        Assert.Equal(plan.Number, Assert.Single(stale).Milestone.Number);
+        Assert.False(board.Plans[plan.Number].Open);
+        Assert.Equal([plan.Number], board.WearingAsked);
     }
 
     // The walk of a published tag says it stamped the release on the issue: that word, and not a closed

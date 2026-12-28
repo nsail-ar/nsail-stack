@@ -13,7 +13,8 @@ namespace NSail.Harness.Planning;
 // wearing the release label, the product's and the milestone. One whose release issue is closed is closed
 // with it — `closed`: the milestones of the release issues this pass closed, the rest on the pass that
 // finds their issue closed by a hand. One of a version the product already published, with no issue, is
-// the stamp of a cut already made: it is left as it is, and not asked for again (`settled`).
+// the stamp of a cut already made: it is left as it is, and not asked for again (`settled`), as one this
+// harness closed is not while the pass's list of the open ones still names it.
 // The harness opens no milestone a person plans with and removes none.
 public static class ReleasePairs
 {
@@ -35,6 +36,7 @@ public static class ReleasePairs
                     if (releases.Count > 0)
                     {
                         await board.CloseMilestone(milestone.Number, ct);
+                        settled.Add(milestone.Number);
                         log.LogInformation("milestone {Milestone}: its release #{Release} is closed — closed with it", milestone.Title, releases.Max(r => r.Number));
                         continue;
                     }

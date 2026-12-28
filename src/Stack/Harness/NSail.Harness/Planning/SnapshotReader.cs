@@ -260,10 +260,17 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return stamped.Where(n => _stamped.GetValueOrDefault(n) is not null).ToDictionary(n => n, n => _stamped[n]!);
     }
 
-    // The board's open milestones, read only where an issue may be a release.
+    (DateTimeOffset At, IReadOnlyList<Milestone> Open)? _milestones;
+
+    // The board's open milestones, read only where an issue may be a release, and listed again once the
+    // last list is Board:MilestonesMinutes old: a milestone a story wears comes with the story.
     internal async Task<IReadOnlyList<Milestone>> ReadMilestones(CancellationToken ct = default)
     {
-        return string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) ? [] : await board.Milestones(ct);
+        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel)) return [];
+        if (_milestones is { } listed && DateTimeOffset.UtcNow - listed.At < TimeSpan.FromMinutes(options.Board.MilestonesMinutes)) return listed.Open;
+        var open = await board.Milestones(ct);
+        _milestones = (DateTimeOffset.UtcNow, open);
+        return open;
     }
 
     // The newest published version of each product an open milestone reads as a version of and the newest

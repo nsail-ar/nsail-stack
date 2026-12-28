@@ -53,6 +53,7 @@ the files it leaves.
     `SetStage`, and `TrySetStage` answers it `false` with a warning, as it does a provider's failure.
     `Board:ReleaseLabel` names the label that makes an issue a release, whose version is the title of the milestone
     it wears (below, the release issue); with no label nothing reads an issue as a release, nor a milestone as a version.
+    With one, the open milestones are listed at most every `Board:MilestonesMinutes` (default 5) on each machine.
     A story the harness files is born with its labels and found again by its title among the open
     issues (the list API, never the search index), so labels stay free to edit.
     The harness creates its own labels: a `Live` start reads the board's and creates each one of `Labels.All`
