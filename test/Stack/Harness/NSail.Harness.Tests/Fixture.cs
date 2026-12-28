@@ -35,6 +35,7 @@ sealed class Fixture
     readonly Dictionary<int, string> _owesMain = [];
     readonly HashSet<int> _waived = [];
     readonly List<string> _givenUp = [];
+    readonly Dictionary<string, string> _lines = [];
     readonly List<Milestone> _milestones = [];
     readonly HashSet<int> _stamped = [];
     readonly Dictionary<int, string> _stampedTags = [];
@@ -215,6 +216,13 @@ sealed class Fixture
         return this;
     }
 
+    // A line of a product the newest releases do not name (`shop/1.3`), with its newest version as the code host said it.
+    public Fixture Line(string line, string newest)
+    {
+        _lines[line] = newest;
+        return this;
+    }
+
     // A published release whose walk this harness gave up.
     public Fixture WalkGivenUp(string tag)
     {
@@ -270,6 +278,7 @@ sealed class Fixture
             StampedReleases = _stamped,
             StampedTags = _stampedTags,
             WornAbove = _wornAbove,
+            Lines = _lines,
             Milestones = _milestones,
             Published = _published,
             OwesMain = _owesMain,

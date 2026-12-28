@@ -3,7 +3,9 @@
 
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
+using NSail.Harness.Workers;
 using static NSail.Harness.Tests.RedRig;
 
 namespace NSail.Harness.Tests;
@@ -431,5 +433,117 @@ public partial class ReleaseIssueTests
         Assert.Contains("#41", carried);
         Assert.Contains("#43", carried);
         Assert.DoesNotContain("#42", carried);
+    }
+
+    // "Already published" is said of a fix within its line: a later line's versions make no fix of an earlier one a cut
+    // already made. A version under the product's newest of a line it never had is one no cut will make.
+    [Theory]
+    [InlineData("shop/v1.3.2", "shop/v1.4.0,shop/v1.3.1", false)]
+    [InlineData("shop/v1.3.1", "shop/v1.4.0,shop/v1.3.1", true)]
+    [InlineData("shop/v1.3.0", "shop/v1.4.0,shop/v1.3.1", true)]
+    [InlineData("shop/v1.2.1", "shop/v1.4.0", true)]
+    [InlineData("shop/v1.2.0", "shop/v1.4.0", true)]
+    [InlineData("shop/v1.4.1", "shop/v1.4.0", false)]
+    public async Task AFixsMilestoneIsOwedItsReleaseIssueUntilItsOwnLinePublishesIt(string milestone, string tags, bool published)
+    {
+        var board = new MemoryBoard();
+        board.Plan(milestone);
+
+        var unfiled = await Unfiled(board, null, tags.Split(','));
+
+        Assert.Equal(published, Assert.Single(unfiled).Published);
+    }
+
+    // The release issue of a fix of an earlier line waits for its stories and is cut as any other, while a later line is out.
+    [Theory]
+    [InlineData("Ready", false)]
+    [InlineData("Merged", true)]
+    public void AFixOfAnEarlierLineHoldsItsStoriesAndIsCutWhileALaterLineIsOut(string stage, bool cut)
+    {
+        var plan = Plan(new Fixture().Story(3, stage, "area:shop").Wears(3, "shop/v1.3.2").Story(7, "Ready", Release).Wears(7, "shop/v1.3.2").Tagged("shop/v1.4.0").Tagged("shop/v1.3.1"));
+
+        Assert.Equal(cut, plan.Items.Any(i => i.Kind == WorkKind.Release && i.Story == 7));
+        Assert.Equal(!cut, plan.Notes.Any(n => n.EndsWith(" waits for #3", StringComparison.Ordinal)));
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("never had the line", StringComparison.Ordinal));
+    }
+
+    // A version under the product's newest, of a line it never had, is refused in the plan's notes; one whose line is
+    // there — among the newest releases, or as the code host said of it — is a cut already made, and nothing is said.
+    [Theory]
+    [InlineData("shop/v1.2.0", null, true)]
+    [InlineData("shop/v1.2.1", null, true)]
+    [InlineData("shop/v1.2.1", "1.2.4", false)]
+    [InlineData("shop/v1.4.0", null, false)]
+    [InlineData("shop/v1.5.0", null, false)]
+    public void AVersionOfALineTheProductNeverHadIsSaidInThePlanAndGetsNoIssue(string milestone, string? line, bool said)
+    {
+        var board = new Fixture().Story(3, "Ready", "area:shop").Wears(3, milestone).Tagged("shop/v1.4.0");
+
+        var plan = Plan(line is null ? board : board.Line("shop/1.2", line));
+
+        var note = $"milestone `{milestone}` reads as Shop {milestone["shop/v".Length..]}, under Shop's newest version 1.4.0, and Shop never had the line 1.2 (no `release/shop/1.2`, no version of it): it is not cut — no release issue is filed for it";
+        Assert.Equal(said, plan.Notes.Contains(note));
+    }
+
+    // A line the newest page of releases does not name is asked for by its tags, once, where an open milestone names a
+    // version of it under the product's newest: then by its branch. One the repository has neither of is no line.
+    [Theory]
+    [InlineData("shop/v1.3.1", false, "1.3.1")]
+    [InlineData(null, true, "")]
+    [InlineData(null, false, null)]
+    public async Task ALineTheNewestReleasesDoNotNameIsAskedForWhereAMilestoneNamesAVersionOfIt(string? tag, bool branch, string? line)
+    {
+        var asked = new List<string>();
+        var options = Scheduleless(label: true, check: true);
+        var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["get_Name"] = _ => "acme/app",
+            ["NewestTag"] = a =>
+            {
+                asked.Add((string)a[0]!);
+                return Task.FromResult(tag);
+            },
+            ["Head"] = a =>
+            {
+                asked.Add((string)a[0]!);
+                return branch ? Task.FromResult("abc") : throw new ProviderException("no such branch", 404);
+            },
+        }), options.Repositories[0])]);
+        var reader = new SnapshotReader(new MemoryBoard(), repos, null!, options);
+        IReadOnlyList<Milestone> milestones = [new Milestone(1, "shop/v1.3.2"), new Milestone(2, "shop/v1.4.1"), new Milestone(3, "shop/v1.5.0"), new Milestone(4, "Sprint 12")];
+        IReadOnlyList<Release> releases = [new Release("shop/v1.4.0", DateTimeOffset.UtcNow)];
+
+        var lines = await reader.ReadLines(releases, milestones, new Dictionary<string, string>());
+        var again = await reader.ReadLines(releases, milestones, new Dictionary<string, string>());
+
+        Assert.Equal(line is null ? [] : [new KeyValuePair<string, string>("Shop/1.3", line)], lines);
+        Assert.Equal(lines, again);
+        Assert.Equal(tag is not null ? ["shop/v1.3."] : ["shop/v1.3.", "release/shop/1.3"], asked);
+    }
+
+    // Under the milestone's lock the code host is asked again, and a fix is measured there as the plan measures it:
+    // within its line, where the line has a version or its branch.
+    [Theory]
+    [InlineData("shop/v1.3.1", false, true)]
+    [InlineData("shop/v1.3.2", false, false)]
+    [InlineData(null, true, true)]
+    [InlineData(null, false, false)]
+    public async Task UnderTheLockAFixOfAnEarlierLineIsFiledUnlessItsOwnLinePublishedIt(string? ofLine, bool branch, bool filed)
+    {
+        var board = new MemoryBoard();
+        board.Plan("shop/v1.3.2");
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["LatestRelease"] = _ => Task.FromResult<Release?>(new Release("shop/v1.4.0", DateTimeOffset.UtcNow)),
+            ["NewestTag"] = a => Task.FromResult((string)a[0]! == "shop/v1.3." ? ofLine : null),
+            ["Head"] = a => branch && (string)a[0]! == "release/shop/1.3" ? Task.FromResult("abc") : throw new ProviderException("no such branch", 404),
+        });
+        var prefixes = new Dictionary<string, string> { ["Shop"] = "shop/" };
+        var owed = await Unfiled(board, null, "shop/v1.3.1");
+
+        await Keep(board, new PairLocks(), "box1", owed, asked: (m, p, ct) => ReleasePairs.Published(repo, prefixes, m, p, ct));
+
+        Assert.False(Assert.Single(owed).Published);
+        Assert.Equal(filed ? 1 : 0, board.Cards.Count);
     }
 }

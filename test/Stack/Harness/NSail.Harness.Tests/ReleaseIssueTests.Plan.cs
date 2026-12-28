@@ -579,6 +579,7 @@ public partial class ReleaseIssueTests
     public void AFixReleaseWaitsForAnEarlierVersionOfItsOwnLineAndHoldsNoOtherLine(string version, string other, string? tagged, string? waits)
     {
         var board = new Fixture().Story(7, "Ready", Release).Wears(7, $"shop/v{version}").Story(8, "Backlog", Release).Wears(8, $"shop/v{other}");
+        if (tagged == "shop/v1.4.0") board.Line("shop/1.3", "1.3.0");
 
         var plan = Plan(tagged is null ? board : board.Tagged(tagged));
 

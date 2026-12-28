@@ -26,13 +26,29 @@ namespace NSail.Harness.Planning;
 // The harness opens no milestone a person plans with and removes none.
 public static class ReleasePairs
 {
-    // Whether the product's newest release, as the code host says it now, is the milestone's version or one past it.
+    // Whether the product's newest release, as the code host says it now, is the milestone's version or one past
+    // it. A fix (`X.Y.Z`, Z above 0) under it is measured within its line where the line is there: against its
+    // newest tag, and still to be made where the line has its branch and no version (ReleaseIssues.Passed).
     public static async Task<bool> Published(IRepository repo, IReadOnlyDictionary<string, string> prefixes, Milestone milestone, string product, CancellationToken ct)
     {
         if (prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)).Value is not { } prefix) return false;
         if (Jobs.ReleaseVersion.Titled(prefix, milestone.Title) is not { } version) return false;
         var start = $"{prefix}v";
-        return await repo.LatestRelease(start, ct) is { } last && Jobs.ReleaseVersion.Read(last.Tag[start.Length..]) is { } newest && Jobs.ReleaseVersion.Compare(newest, version) >= 0;
+        if (await repo.LatestRelease(start, ct) is not { } last || Jobs.ReleaseVersion.Read(last.Tag[start.Length..]) is not { } newest || Jobs.ReleaseVersion.Compare(newest, version) < 0) return false;
+        if (Jobs.ReleaseVersion.OpensLine(version)) return true;
+        if (await repo.NewestTag($"{start}{Jobs.ReleaseVersion.LineOf(version)}.", ct) is { } tag && Jobs.ReleaseVersion.Read(tag[start.Length..]) is { } ofLine)
+        {
+            return Jobs.ReleaseVersion.Compare(ofLine, version) >= 0;
+        }
+        try
+        {
+            await repo.Head(Jobs.ReleaseJob.LineBranch(product.ToLowerInvariant(), version), ct);
+            return false;
+        }
+        catch (ProviderException e) when (e.Status == 404)
+        {
+            return true;
+        }
     }
 
     // A pair no release job can cut is said once on its armed issue, as a release job's refusal is — `hand`

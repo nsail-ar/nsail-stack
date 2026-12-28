@@ -58,6 +58,11 @@ public sealed record BoardSnapshot(
     // reads as a version of (SnapshotReader.ReadNewest).
     public IReadOnlyDictionary<string, string> NewestVersions { get; init; } = new Dictionary<string, string>();
 
+    // Per line of a product (`{product}/{X.Y}`) an open milestone names a version of, under the product's newest,
+    // and the newest releases name nowhere: its newest version, empty where the line has its branch and no version yet; none for a line the
+    // repository never had (SnapshotReader.ReadLines).
+    public IReadOnlyDictionary<string, string> Lines { get; init; } = new Dictionary<string, string>();
+
     // The release keys whose issue's cut waits for the check its worker needs, and why
     // (HarnessLoop.ReleaseHolds).
     public IReadOnlyDictionary<string, string> ReleaseHolds { get; init; } = new Dictionary<string, string>();

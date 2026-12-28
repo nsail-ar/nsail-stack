@@ -400,10 +400,11 @@ public static class WorkerPlanner
         return newest;
     }
 
-    // Each line's newest published version of each product (`{product}/{X.Y}`), among the releases the read holds.
+    // Each line's newest published version of each product (`{product}/{X.Y}`): among the releases the read holds,
+    // else the one the read asked for by the line (SnapshotReader.ReadLines).
     static Dictionary<string, string> NewestOfLines(BoardSnapshot board, IReadOnlyDictionary<string, string> prefixes)
     {
-        var newest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var newest = new Dictionary<string, string>(board.Lines, StringComparer.OrdinalIgnoreCase);
         foreach (var (product, tags) in prefixes)
         {
             var prefix = $"{tags}v";

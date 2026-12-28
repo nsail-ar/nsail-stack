@@ -216,7 +216,7 @@ public partial class ReleaseIssueTests
     [Fact]
     public void AnOpenMilestoneOfAPublishedVersionHoldsNothing()
     {
-        var plan = Plan(new Fixture().Planned("shop/v1.3").Planned("shop/v1.4.2").Tagged("shop/v1.5.0").Story(80, "Ready").Wears(80, "shop/v1.3").Story(81, "Ready").Wears(81, M20)
+        var plan = Plan(new Fixture().Planned("shop/v1.3").Planned("shop/v1.4.2").Tagged("shop/v1.5.0").Line("shop/1.3", "1.3.0").Line("shop/1.4", "1.4.2").Story(80, "Ready").Wears(80, "shop/v1.3").Story(81, "Ready").Wears(81, M20)
             .Story(9, "Ready", Release).Wears(9, "shop/v2.1").Story(82, "Merged").Wears(82, "shop/v2.1"));
 
         Assert.True(Built(plan, 80));

@@ -153,8 +153,10 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return null;
     }
 
-    // Each line's newest published version, by product and line (`{product}/{X.Y}`), where the read holds one.
+    // Each line the read knows of, by product and line (`{product}/{X.Y}`), with its newest version: empty for
+    // one that has its branch and no version yet.
     public IReadOnlyDictionary<string, string> NewestOfLine { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
     // The version a release issue asks for: the one its milestone names for its own product. Null for a
     // preview, which wears none, and for a milestone that reads as no version of that product.
     public string? VersionOf(Issue release)
@@ -192,10 +194,23 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return $"`{prefix}v1.3`, `{prefix}v1.3.0`";
     }
 
-    // Whether the product has published the version, or one past it: a cut already made, or one it will never make.
+    // Whether the product has published the version, or one past it: a cut already made, or one it will never
+    // make. A fix (`X.Y.Z`, Z above 0) is measured within its line where the line is there — its branch, or a
+    // version of it —: later lines publish while an earlier one is still fixed. A fix of a line that never was
+    // is measured as any version, against the product's newest.
     bool Passed(string product, string version)
     {
+        if (!ReleaseVersion.OpensLine(version) && NewestOfLine.TryGetValue($"{product}/{ReleaseVersion.LineOf(version)}", out var ofLine))
+        {
+            return ofLine.Length > 0 && ReleaseVersion.Compare(ofLine, version) >= 0;
+        }
         return Newest.TryGetValue(product, out var published) && ReleaseVersion.Compare(published, version) >= 0;
+    }
+
+    // A version under the product's newest, of a line the product never had: no cut made it and none will.
+    bool Lineless(string product, string version)
+    {
+        return Passed(product, version) && !NewestOfLine.ContainsKey($"{product}/{ReleaseVersion.LineOf(version)}");
     }
 
     // Whether Harness:Products names the product with a label: the one a release issue filed for it wears.
@@ -525,6 +540,10 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             {
                 notes.Add($"milestone {Quoted(milestone.Title)} reads as {named.Product} {named.Version}, and Harness:Products names no label of {named.Product} — no release issue is filed for it");
             }
+            if (VersionOf(milestone) is { } past && Lineless(past.Product, past.Version) && !Wearing[milestone.Number].Any(IsRelease))
+            {
+                notes.Add($"milestone {Quoted(milestone.Title)} reads as {past.Product} {past.Version}, under {past.Product}'s newest version {Newest.GetValueOrDefault(past.Product)}, and {past.Product} never had the line {ReleaseVersion.LineOf(past.Version)} (no `{ReleaseJob.LineBranch(past.Product.ToLowerInvariant(), past.Version)}`, no version of it): it is not cut — no release issue is filed for it");
+            }
         }
         var releases = issues.Where(i => IsRelease(i) && !Published.Contains(i.Number)).OrderBy(i => i.Number).Select(i => (Issue: i, Product: ProductOf(i.Labels, products))).ToList();
         foreach (var (issue, _) in releases)
@@ -623,7 +642,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // The release of the lowest version under this one that holds it, among these of the product. One at or
     // under the product's newest published version will never publish, and holds nothing. A fix (`X.Y.Z`, Z
     // above 0) is of its line alone: it holds a later fix of that line and no other version, and the newest
-    // published version it is measured against is its line's.
+    // published version it is measured against is its line's (Passed).
     (Issue Issue, string Version)? Before(IEnumerable<Issue> releases, string version, string product)
     {
         (Issue Issue, string Version)? first = null;
@@ -632,8 +651,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             if (VersionOf(other) is not { } named || ReleaseVersion.Compare(named, version) >= 0) continue;
             var fix = !ReleaseVersion.OpensLine(named);
             if (fix && ReleaseVersion.LineOf(named) != ReleaseVersion.LineOf(version)) continue;
-            var newest = fix ? NewestOfLine.GetValueOrDefault($"{product}/{ReleaseVersion.LineOf(named)}") : Newest.GetValueOrDefault(product);
-            if (newest is not null && ReleaseVersion.Compare(named, newest) <= 0) continue;
+            if (Passed(product, named)) continue;
             if (first is { } lowest && ReleaseVersion.Compare(named, lowest.Version) >= 0) continue;
             first = (other, named);
         }

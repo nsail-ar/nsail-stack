@@ -23,7 +23,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var flight = own with { ReleaseWorkflows = own.ReleaseWorkflows.Union(running.Where(Release)).ToHashSet() };
         await ReadStamps(ct);
         var issues = (await board.Stories(ct)).ToList();
-        repos.Fixes(!string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) && issues.Any(i => NamesFix(i.Milestone)));
+        repos.Fixes(!string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) && issues.Any(i => NamesFix(i.Milestone) || NamesFix(i.ParentMilestone)));
         var prs = new List<StoryPr>();
         var bumps = new List<PinBump>();
         var main = await home.Head(home.DefaultBranch, ct);
@@ -41,6 +41,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var published = await ReadPublished(issues, ct);
         var stamped = await ReadStamped(issues, published, ct);
         var above = await ReadAbove(issues, ct);
+        var newest = await ReadNewest(releases, milestones, ct);
         return new BoardSnapshot(issues, prs, flight, candidates, null, releases.FirstOrDefault()?.PublishedAt,
             await ReadLockAges(issues, flight, now, ct), now, home.Name)
         {
@@ -59,7 +60,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Dispatched = await ReadDispatched(issues, releases, ct),
             UnsettledReleases = Unsettled(issues),
             Milestones = milestones,
-            NewestVersions = await ReadNewest(releases, milestones, ct),
+            NewestVersions = newest,
+            Lines = await ReadLines(releases, milestones, newest, ct),
             HandHeld = await ReadHandHeld(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct, flight.ShipTags, givenUp, issues, stamped),
             WalksGivenUp = givenUp,
@@ -312,6 +314,55 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (await repos.Default.LatestRelease(start, ct) is { } last && Jobs.ReleaseVersion.Read(last.Tag[start.Length..]) is { } version) newest[product] = version;
         }
         return newest;
+    }
+
+    // What the code host said of a line (`{product}/{X.Y}`): its newest version, empty for one with its branch and
+    // no version, null for one the repository has neither of — which is asked again once the answer is old.
+    readonly ConcurrentDictionary<string, (string? Newest, DateTimeOffset At)> _lines = new(StringComparer.OrdinalIgnoreCase);
+
+    // The lines an open milestone names a version of, under its product's newest, that the newest page of
+    // releases names nowhere: asked of the code host by the line's tags (one call, kept once found), then by its
+    // branch. A fix of such a line is still to be made while later lines publish (ReleaseIssues.Passed); a
+    // version of a line the repository never had is one no cut will make.
+    internal async Task<IReadOnlyDictionary<string, string>> ReadLines(IReadOnlyList<Release> releases, IReadOnlyList<Milestone> milestones, IReadOnlyDictionary<string, string> newest, CancellationToken ct = default)
+    {
+        var lines = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (milestones.Count == 0) return lines;
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (product, prefix) in Prefixes())
+        {
+            var start = $"{prefix}v";
+            var page = releases.Where(r => r.Tag.StartsWith(start, StringComparison.Ordinal)).Select(r => Jobs.ReleaseVersion.Read(r.Tag[start.Length..])).OfType<string>().ToList();
+            var last = page.Count > 0 ? page.Aggregate((a, b) => Jobs.ReleaseVersion.Compare(a, b) >= 0 ? a : b) : newest.GetValueOrDefault(product);
+            if (last is null) continue;
+            foreach (var version in milestones.Where(m => m.Open).Select(m => Jobs.ReleaseVersion.Titled(prefix, m.Title)).OfType<string>().Distinct())
+            {
+                var line = Jobs.ReleaseVersion.LineOf(version);
+                var key = $"{product}/{line}";
+                if (Jobs.ReleaseVersion.Compare(last, version) < 0 || lines.ContainsKey(key) || page.Any(v => Jobs.ReleaseVersion.LineOf(v) == line)) continue;
+                if (!_lines.TryGetValue(key, out var known) || known.Newest is null && now - known.At > AboveFresh)
+                {
+                    known = (await ReadLine(start, Jobs.ReleaseJob.LineBranch(product.ToLowerInvariant(), version), line, ct), now);
+                    _lines[key] = known;
+                }
+                if (known.Newest is not null) lines[key] = known.Newest;
+            }
+        }
+        return lines;
+    }
+
+    async Task<string?> ReadLine(string start, string branch, string line, CancellationToken ct)
+    {
+        if (await repos.Default.NewestTag($"{start}{line}.", ct) is { } tag && Jobs.ReleaseVersion.Read(tag[start.Length..]) is { } version) return version;
+        try
+        {
+            await repos.Default.Head(branch, ct);
+            return "";
+        }
+        catch (ProviderException e) when (e.Status == 404)
+        {
+            return null;
+        }
     }
 
     // Whether the milestone's title names a fix of a line (`X.Y.Z`, Z above 0) of a product a Release worker cuts.

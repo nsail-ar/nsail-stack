@@ -13,7 +13,7 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
     public IRepository Default { get; } = repositories.Single(r => r.Options.Label is null).Repository;
 
     // Whether the default repository has work on a line's branch (ReleaseJob.LineBranch), as far as this harness
-    // has seen: the board's last read held an open fix release, or a job's checkout a line's branch. Until then
+    // has seen: the board's last read held an open issue placed in a fix's milestone, or a job's checkout a line's branch. Until then
     // no story is built on a line and none owes the default branch a carry, so what asks for either is answered
     // with no call.
     public bool Lined => _fixes || _lines;
@@ -21,7 +21,7 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
     volatile bool _fixes;
     volatile bool _lines;
 
-    // The board as a pass read it: whether an open release issue asks for a fix of a line.
+    // The board as a pass read it: whether an open issue wears the milestone of a fix of a line, or hangs from one that does.
     public void Fixes(bool open)
     {
         _fixes = open;

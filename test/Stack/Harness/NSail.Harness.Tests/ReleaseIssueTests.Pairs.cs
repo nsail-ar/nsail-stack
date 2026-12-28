@@ -653,6 +653,7 @@ public partial class ReleaseIssueTests
                 return Task.FromResult<IReadOnlyList<Release>>([new Release(tag, DateTimeOffset.UtcNow.AddHours(-1))]);
             },
             ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
+            ["NewestTag"] = _ => Task.FromResult<string?>(null),
             ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
             ["Statuses"] = _ => Task.FromResult<IReadOnlyList<StatusMark>>([]),
         });
