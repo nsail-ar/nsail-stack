@@ -112,9 +112,34 @@ public class GitHubLiveTests
             await board.AddChild(parent, child);
 
             await run.Until(async () => (await board.SubIssues(parent)).Count > 0, "the parent lists its sub-issue");
-            Assert.Equal([new FamilyStory(child, run.Name, true)], await board.SubIssues(parent));
+            Assert.Equal([(child, run.Name, true)], (await board.SubIssues(parent)).Select(s => (s.Number, s.Title, s.Open)));
             await run.Until(async () => await board.Parent(child) is not null, "the sub-issue reads its parent");
-            Assert.Equal(new FamilyStory(parent, run.Name, true), await board.Parent(child));
+            Assert.Equal((parent, run.Name, true), await board.Parent(child) is { } above ? (above.Number, above.Title, above.Open) : default);
+        });
+    }
+
+    // A release's tree is read through its sub-issues, each saying how many hang from it in turn, and a
+    // story its cut did not ship is taken off it.
+    [FactWithGitHub]
+    public Task ASubIssueSaysHowManyHangFromItAndTakenOffItsParentHangsFromItNoMore()
+    {
+        return GitHubLiveRun.Do(async run =>
+        {
+            var board = run.Board();
+            var parent = await run.Issue(board);
+            var child = await run.Issue(board);
+            var under = await run.Issue(board);
+            await board.AddChild(parent, child);
+            await board.AddChild(child, under);
+            await run.Until(async () => (await board.SubIssues(parent)).Count > 0 && (await board.SubIssues(child)).Count > 0, "each parent lists its sub-issue");
+            await run.Until(async () => (await board.SubIssues(parent)).Single().SubIssues == 1, "the sub-issue says one hangs from it");
+            Assert.Equal(0, (await board.SubIssues(child)).Single().SubIssues);
+
+            await board.RemoveChild(parent, child);
+
+            await run.Until(async () => (await board.SubIssues(parent)).Count == 0, "the parent lists no sub-issue");
+            await run.Until(async () => await board.Parent(child) is null, "the issue reads no parent");
+            Assert.Equal([under], (await board.SubIssues(child)).Select(s => s.Number));
         });
     }
 
