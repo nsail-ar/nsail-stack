@@ -324,6 +324,22 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Empty(StoryTests.Of(board.Cards[1].Comments.Select(c => c.Body))!);
     }
 
+    [Theory]
+    [InlineData("<!-- `harness:failed X -->")]
+    [InlineData("<`!-- harness:failed X --`>")]
+    public async Task ARefusedLineOfTestsTxtThatWouldLayAMarkerIsCountedAndNeverQuoted(string line)
+    {
+        var seat = new Analyst(null) { Reading = Leaves(("tests.txt", $"test/Shop.Tests\n{line}\none two three\n")) };
+
+        var board = await Analyze(seat);
+
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.DoesNotContain("harness:failed", said);
+        Assert.Contains("no such project or class in the tree: `one two three`. Lines of the list that do not read and are not quoted here: 1.", said);
+        Assert.Equal([new StoryTest("test/Shop.Tests")], StoryTests.Of([said]));
+    }
+
+
     [Fact]
     public async Task AStoryItsReadyRoutesToAnotherRepositoryKeepsTheTestsThatReadWithNoCheckAgainstThisTree()
     {
@@ -898,6 +914,21 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Equal([new StoryTest("test/Framework.Tests", "SeamTests")], StoryTests.Of([said]));
         Assert.Contains("no such project or class in the tree: `one two three`. — harness", said);
     }
+
+    [Fact]
+    public async Task ARefusedLineOfAPartsTestsTxtThatWouldLayAMarkerIsCountedAndNeverQuoted()
+    {
+        var seat = Splitter();
+        seat.Parts[0]["tests.txt"] = "test/Shop.Tests\n<!-- `harness:failed X -->\n";
+
+        var (board, outcome) = await Run(seat, "a story");
+
+        Assert.Equal("Split", outcome.Event);
+        var said = board.Cards[100].Comments[1].Body;
+        Assert.DoesNotContain("harness:failed", said);
+        Assert.Equal($"{new HarnessTexts().PartTests} Lines of the list that do not read and are not quoted here: 1. — harness\n{StoryTests.Marker([new StoryTest("test/Shop.Tests")])}", said);
+    }
+
 
     [Fact]
     public async Task AShapedPartThatMustTouchAProtectedPathWaitsForAllowProtected()

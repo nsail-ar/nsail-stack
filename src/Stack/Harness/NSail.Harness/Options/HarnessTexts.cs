@@ -91,6 +91,8 @@ public sealed class HarnessTexts
     public string StallStill { get; set; } = "Nothing moved since the stall before this one ({stalled} UTC): no commit on its branch, no part or blocker landed. It is not sent to Ready again: `stalled` holds it until a hand lifts the label.";
     // Under an analysis's words: the lines of its `tests.txt` the harness did not take.
     public string TestsRefused { get; set; } = "Not taken into the tests to run, no such project or class in the tree: {lines}.";
+    // After it, or alone: how many of those lines hold an edge of an HTML comment and are not quoted.
+    public string TestsUnquoted { get; set; } = "Lines of the list that do not read and are not quoted here: {count}.";
     // On the story of a split's part refined in full, with the list its own `tests.txt` names.
     public string PartTests { get; set; } = "Filed with the tests its analysis lists, which a gate of its PR runs first.";
     // The line that closes the body of the story an analysis's `root/` asks for, and what the failure's thread says of it.

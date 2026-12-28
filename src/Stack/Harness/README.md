@@ -212,7 +212,9 @@ the files it leaves.
     The harness takes each one the analyst's checkout holds — the folder with a project file in it and, where a
     class is named, a source file under it that declares the class — and says the list on the analysis's comment
     (`harness:tests:<project>[ <class>]|…`) for a gate of the story's PR; the lines it does not take, those that
-    do not read among them, are named in the same comment (`TestsRefused`). The checkout is the default
+    do not read among them, are named in the same comment (`TestsRefused`), each quoted without its backticks; a
+    line that then holds an edge of an HTML comment (`<!--`, `-->`) is counted and never quoted (`TestsUnquoted`), so
+    no line of a seat lays a marker in the harness's own comment. The checkout is the default
     repository's: a story built in another one (`RepositorySet.RoutedBy`, by the labels the ready leaves on it) has no
     tree here to be checked against, and every line of its list that reads is taken as written. The newest list stands: an analysis with no
     `tests.txt` says none and leaves the earlier one, and one whose file is empty or wholly refused says an empty list.

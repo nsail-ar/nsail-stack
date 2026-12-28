@@ -737,13 +737,19 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // and, where a class is named, a source file under it that declares it — and what the harness says of the
     // lines it did not take. With no checkout the story is another repository's, whose tree is not here to
     // check against: every line that reads is taken. Null with no `tests.txt`: an earlier list stands.
+    // A refused line is quoted without its backticks, and one that then holds an edge of an HTML comment is
+    // counted instead: quoted, a seat's line could lay a marker in the harness's own comment.
     (IReadOnlyList<StoryTest> Accepted, string? Refused)? ListedTests(string? written, string? checkout)
     {
         if (written is null) return null;
-        var (tests, unread) = StoryTests.Read(Markers.StripStory(written));
+        var (tests, unread) = StoryTests.Read(written);
         var accepted = checkout is null ? tests : tests.Where(t => InTree(checkout, t)).ToList();
-        var refused = unread.Concat(tests.Except(accepted).Select(t => t.Class is null ? t.Project : $"{t.Project} {t.Class}")).ToList();
-        return (accepted, refused.Count == 0 ? null : HarnessTexts.Fill(ctx.Texts.TestsRefused, ("lines", string.Join(", ", refused.Select(l => $"`{l.Replace("`", "")}`")))));
+        var refused = unread.Concat(tests.Except(accepted).Select(t => t.Class is null ? t.Project : $"{t.Project} {t.Class}")).Select(l => l.Replace("`", "")).ToList();
+        var quoted = refused.Where(l => !l.Contains("<!--") && !l.Contains("-->")).ToList();
+        var said = new List<string>();
+        if (quoted.Count > 0) said.Add(HarnessTexts.Fill(ctx.Texts.TestsRefused, ("lines", Markers.StripStory(string.Join(", ", quoted.Select(l => $"`{l}`"))))));
+        if (quoted.Count < refused.Count) said.Add(HarnessTexts.Fill(ctx.Texts.TestsUnquoted, ("count", refused.Count - quoted.Count)));
+        return (accepted, said.Count == 0 ? null : string.Join(" ", said));
     }
 
     static bool InTree(string checkout, StoryTest test)
