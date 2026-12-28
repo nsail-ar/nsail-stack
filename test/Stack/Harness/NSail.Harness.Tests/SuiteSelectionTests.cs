@@ -133,15 +133,35 @@ public class SuiteSelectionTests
         Assert.Equal(["App.E2E.DrawerTests.", "App.E2E.ApiOnlyTests.", ".RefundTests.", "App.E2E.SalesTests."], SelectedRun.Ordered(chosen.Classes).Select(c => c.Class));
     }
 
+    // At the rank of what the change reaches: a change to the whole solution leaves them to the cut with the rest.
     [Fact]
     public void AListedSuiteWithNoClassNamedIsEveryClassOfIt()
     {
-        var chosen = SuiteRecords.Select(Record, _ => false, [], _ => null, listed: [new StoryTest("test/App.E2E")]);
+        StoryTest[] listed = [new("test/App.E2E")];
+
+        var chosen = SuiteRecords.Select(Record, _ => false, [], _ => null, listed: listed);
 
         Assert.Equal(3, chosen!.Terms.Count);
-        Assert.All(chosen.Classes, c => Assert.Equal(PieceRank.Listed, c.Rank));
-        Assert.Equal("3 the story's analysis listed", chosen.Why);
+        Assert.All(chosen.Classes, c => Assert.Equal(PieceRank.Reached, c.Rank));
+        Assert.Equal("the suite the story's analysis listed whole", chosen.Why);
+        Assert.Empty(SuiteRecords.Whole(Record, listed).Runs);
         Assert.Null(SuiteRecords.Select(Record, _ => false, [], _ => null, listed: [new StoryTest("test/Other.E2E")]));
+    }
+
+    // A suite listed whole does not spend the budget before the change's own classes: the class of another
+    // suite whose file changed goes first, and the listed suite's classes take what is left.
+    [Fact]
+    public void AChangedClassOfAnotherSuiteGoesBeforeTheClassesOfASuiteListedWhole()
+    {
+        var other = Record with { Suite = "test/Other.E2E/Other.E2E.csproj", Classes = new Dictionary<string, SuiteClass> { ["Other.E2E.CartTests"] = new() { Seconds = 400 } } };
+        StoryTest[] listed = [new("test/App.E2E")];
+
+        var whole = SuiteRecords.Asked(Record, listed);
+        var changed = SuiteRecords.Select(other, _ => false, ["test/Other.E2E/CartTests.cs"], _ => "public class CartTests { }", listed: listed);
+        var (fit, past) = SelectedRun.Within(SelectedRun.Ordered([.. whole!.Classes, .. changed!.Classes]), 450);
+
+        Assert.Equal(["Other.E2E.CartTests.", "App.E2E.ApiOnlyTests.", "App.E2E.SignInTests."], fit.Select(p => p.Class));
+        Assert.Equal(["App.E2E.SalesTests."], past.Select(p => p.Class));
     }
 
     // A suite the change does not affect runs the listed classes alone, not even what it always runs; a

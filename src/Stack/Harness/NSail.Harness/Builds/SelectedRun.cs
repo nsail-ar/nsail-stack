@@ -18,8 +18,9 @@ public enum LeftWhy
     Machine,
 }
 
-// The order a budget is spent in: a class its suite always runs, then what the story's analysis listed
-// (StoryTests), then a class whose own file changed, then what the change reaches.
+// The order a budget is spent in: a class its suite always runs, then a class or an integration project
+// the story's analysis listed (StoryTests), then a class whose own file changed, then what the change
+// reaches, the classes of a browser suite the analysis listed whole among them.
 public enum PieceRank
 {
     Always,
