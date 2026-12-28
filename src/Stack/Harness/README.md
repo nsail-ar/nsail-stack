@@ -222,7 +222,11 @@ the files it leaves.
     blocker —, closes its body with a line naming the failure (`RootOf`) and says which story it opened on the
     failure's thread (`RootOpened`, `harness:root:<n>`). One story opens its root once: a thread that carries that
     marker, written by the harness or one of the fleet, opens no second, and a `root/` with no title of one line or
-    no body is ignored; the job's log says either.
+    no body is ignored; the job's log says either. The root is beside the ready: one the provider
+    refuses before any story is created is said in the job's log and the ready stands, a later analysis opening it;
+    one created and then cut short holds the failure for a hand as a part cut short does (`SplitHalfMade`), with the
+    marker on the thread all the same, so the root that exists is the only one; and a marker the provider refuses is said
+    in the job's log, the ready standing.
   - An analysis lays `family.md` in the seat's out folder, beside `original.md` and `thread.md`, when the board hangs
     the story under another: the parent with its stage, then the other stories under the same parent, each with its
     stage and whether it is open (a story with sub-issues of its own is an epic, which no analysis takes).

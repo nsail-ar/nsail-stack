@@ -193,8 +193,16 @@ sealed class MemoryBoard : IBoard
     // A provider's refusal thrown by the next Comment, once.
     public Exception? NextCommentThrows { get; set; }
 
+    // How many more comments the board takes before it refuses one.
+    public int? CommentsLeft { get; set; }
+
     public Task Comment(int story, string body)
     {
+        if (CommentsLeft is { } left)
+        {
+            if (left == 0) throw new ProviderException("the board refused the comment", 502);
+            CommentsLeft = left - 1;
+        }
         var refused = NextCommentThrows;
         NextCommentThrows = null;
         if (refused is not null) throw refused;
