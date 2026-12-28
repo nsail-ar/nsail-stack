@@ -224,7 +224,8 @@ the files it leaves.
     work, and so is one whose main no gate is known to have found red, or whose reds could not be read. Any other
     red, with failed tests named: the push
     waits, and the same seat is sent back in the same voyage with what failed (`HarnessTexts.GuardsRed`, the names and
-    what each said as a red verdict carries them): its session goes on where the driver keeps one
+    what each said as a red verdict carries them, a name cut as a line of what it said is): its session goes on
+    where the driver keeps one
     (`AgentResult.Session`, which Claude Code resumes by its id), else it is seated again in the same checkout on the
     same dossier with the order after its prompt. A session that could not be resumed (the run ended in an error
     before any turn, or its process ended with no result) is said in the log, and the seat is seated again that

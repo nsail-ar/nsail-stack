@@ -882,4 +882,21 @@ public partial class DevJobRunTests
         Assert.Contains("== guards: green", JobLog);
         Assert.Contains("Arch.Tests.csproj", await File.ReadAllTextAsync(Path.Combine(seat.Runs[0].WorkDir, "guards.slnf")));
     }
+
+    // A theory's failed case is named with its data, as long as the data is.
+    [FactOn("unix")]
+    public async Task AFailedTestsNameIsCutInTheOrderHoweverLongItsDataIs()
+    {
+        var dotnet = await SeedGuarded();
+        var data = new string('x', 6000);
+        Dotnet("test", 1, Red.Replace("EveryAssertAllIsGuarded [12 ms]", $"EveryFileIsGuarded(text: \"{data}\") [12 ms]"));
+        var seat = new Returning(null, null, Offers, Fixes);
+
+        await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        var order = seat.Runs[1].Prompt;
+        Assert.Contains("Failed Arch.Tests.Guards.EveryFileIsGuarded(text: \"xxxx", order);
+        Assert.DoesNotContain(data, order);
+        Assert.All(order.Split('\n').Where(l => l.Contains("EveryFileIsGuarded")), line => Assert.InRange(line.Length, 1, 420));
+    }
 }

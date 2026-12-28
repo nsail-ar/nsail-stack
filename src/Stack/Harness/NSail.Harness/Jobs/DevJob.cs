@@ -639,7 +639,9 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if (said.Length > 0)
         {
             if (await MainsOwn(title, repo, seat.WorkDir, GateJob.FailureSet(result.Output, seat.WorkDir), w, ct) is { } main) return await Said($"== guards: red only where main is red at {main[..8]} — the push is delivered and the gate judges it");
-            var red = $"```\n{GateJob.Failures(result.Output)}\n```\n\n{HarnessTexts.Fill(ctx.Texts.RedDetail, ("entries", said))}";
+            // A test's name carries its data: each is cut as a line of its entry is, so one name cannot take the order.
+            var names = GateJob.Failures(result.Output).Split('\n').Select(l => l.Length > GateJob.DetailLineChars ? $"{l[..GateJob.DetailLineChars]}…" : l);
+            var red = $"```\n{string.Join('\n', names)}\n```\n\n{HarnessTexts.Fill(ctx.Texts.RedDetail, ("entries", said))}";
             if (uncommitted.Count == 0) return red;
             var files = uncommitted.Take(UncommittedNamed).Select(f => $"- `{f}`").ToList();
             if (uncommitted.Count > UncommittedNamed) files.Add($"- … and {uncommitted.Count - UncommittedNamed} more");
