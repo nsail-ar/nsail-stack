@@ -22,10 +22,17 @@ namespace NSail.Harness.Planning;
 // The version is what the board's version field says on it (`X.Y.Z`, `X.Y` for its `.0`); with none it
 // is a preview, numbered as a day's cut is. Among a product's issues the lower version publishes first,
 // and of two previews the older issue.
+// While the label is set, no builder takes a story whose ancestor is blocked: by a blocker of its own
+// not yet resolved — a release that blocks counts once its cut started — or, the ancestor being a
+// release, by a release of the same product that opens an earlier line (`X.Y.0`) and has not started
+// its cut nor published. The `blocked` label says nothing here: only the links do.
 public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IReadOnlyDictionary<string, IReadOnlyCollection<string>> products, IReadOnlySet<int> awaitingRelease, Func<Issue, bool> red)
 {
     readonly Dictionary<int, Issue> _byNumber = issues.ToDictionary(i => i.Number);
     readonly ILookup<int, Issue> _children = issues.Where(i => i.Parent != 0).ToLookup(i => i.Parent);
+
+    // Each product's newest published version (`X.Y.Z`), where the read holds one.
+    public IReadOnlyDictionary<string, string> Newest { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     public static bool Is(Issue issue, string? label)
     {
@@ -102,6 +109,43 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         waits.AddRange(release.OpenBlockers.Where(b => b != release.Number).Distinct().Order()
             .Where(b => !_byNumber.TryGetValue(b, out var blocker) || !Resolved(blocker, [])).Select(b => $"#{b}"));
         return waits.Distinct().ToList();
+    }
+
+    // Why no builder takes the story yet — an ancestor of it is blocked — or null.
+    public string? Blocked(Issue story)
+    {
+        if (label is null || red(story)) return null;
+        var seen = new HashSet<int> { story.Number };
+        for (var at = story; at.Parent != 0 && _byNumber.TryGetValue(at.Parent, out var above) && seen.Add(above.Number); at = above)
+        {
+            var kind = IsRelease(above) ? "release" : "epic";
+            foreach (var b in above.OpenBlockers.Where(b => b != above.Number).Distinct().Order())
+            {
+                if (_byNumber.TryGetValue(b, out var blocker) && (IsRelease(blocker) ? blocker.Stage == Stages.InProgress : Resolved(blocker, []))) continue;
+                return $"#{story.Number} waits: its {kind} #{above.Number} is blocked by #{b}";
+            }
+            if (IsRelease(above) && Earlier(above) is { } earlier)
+            {
+                return $"#{story.Number} waits: its release #{above.Number} is blocked by #{earlier.Issue.Number} ({earlier.Version} has not cut its branch)";
+            }
+        }
+        return null;
+    }
+
+    // The release of the same product that opens the earliest line before this one's and has neither
+    // started its cut nor published.
+    (Issue Issue, string Version)? Earlier(Issue release)
+    {
+        if (ProductOf(release.Labels, products) is not { } product || ReleaseVersion.Read(release.Version) is not { } version) return null;
+        (Issue Issue, string Version)? first = null;
+        foreach (var other in issues.Where(i => i.Number != release.Number && IsRelease(i) && i.Stage != Stages.InProgress && ProductOf(i.Labels, products) == product))
+        {
+            if (ReleaseVersion.Read(other.Version) is not { } named || !ReleaseVersion.OpensLine(named) || !ReleaseVersion.LineBefore(named, version)) continue;
+            if (Newest.TryGetValue(product, out var published) && ReleaseVersion.Compare(published, named) >= 0) continue;
+            if (first is { } lowest && ReleaseVersion.Compare(named, lowest.Version) >= 0) continue;
+            first = (other, named);
+        }
+        return first;
     }
 
     // Per release key, the armed issue its worker cuts now, and what the plan says of the armed ones

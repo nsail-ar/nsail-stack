@@ -97,7 +97,7 @@ public static class WorkerPlanner
             notes.Add($"#{pr.Story}: {(pr.Repo == board.Repo ? "" : pr.Repo.Split('/')[1] + " ")}PR #{pr.Number} red only where main's own CI is red — no round until main moves");
         }
 
-        var released = new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options));
+        var released = new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options)) { Newest = NewestReleases(board, workers) };
         var items = new List<WorkItem>();
         var taken = new HashSet<int>();
         var wip = prsByStory.Keys.Where(n => issues.FirstOrDefault(i => i.Number == n) is { } i && !ReleaseIssues.Is(i, options.ReleaseLabel) && Planner.HoldOf(i, options) is not (Labels.Ruling or Labels.Blocked or Labels.Hand or Labels.Stalled or Labels.Unwalkable))
@@ -148,7 +148,7 @@ public static class WorkerPlanner
             foreach (var w in workers.Where(w => w.Kind is not null && w.OverStories && may(w)))
             {
                 var holding = w.TakesNew && full && !bug;
-                var stories = Ordered(issues.Where(which), w, options);
+                var stories = Ordered(issues.Where(which), w, options, released);
                 // Lanes in different parts of the tree conflict less: a new story in an area no lane
                 // builds goes first.
                 if (w.TakesNew) stories = stories.Where(i => !sea.Any(i.Has)).Concat(stories.Where(i => sea.Any(i.Has))).ToList();
@@ -166,6 +166,12 @@ public static class WorkerPlanner
                     if (w.Kind == WorkKind.Analyze && (handHeld.Contains(i.Number) || Labels.NotAnalyzed.Any(i.Has))) continue;
                     var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup);
                     if (!w.Takes(asks ? i with { SubIssues = 0 } : i, w.Filter.Pr == "open" ? pr : null, state, lookup)) continue;
+                    // An ancestor's blocker holds the building: never the analysis, nor a bug's fix.
+                    if (w.Kind == WorkKind.Dev && !bug && released.Blocked(i) is { } blocked)
+                    {
+                        if (!notes.Contains(blocked)) notes.Add(blocked);
+                        continue;
+                    }
                     if (holding && !owned && !Red(i, options) && !asks)
                     {
                         next ??= i.Number;
@@ -173,7 +179,7 @@ public static class WorkerPlanner
                     }
                     taken.Add(i.Number);
                     chores.AddRange(ChoresOf(w, "Starting", i));
-                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options);
+                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options, released.ReleaseOf(i) is not null);
                     items.Add(owned ? item with { Tier = ReleaseAndon.Tier } : item);
                 }
             }
@@ -235,12 +241,12 @@ public static class WorkerPlanner
     }
 
     // A red main's or red suite's story first, whatever the worker; then oldest first, and a worker that starts new stories takes those of the
-    // epics closest to done first.
-    static List<Issue> Ordered(IEnumerable<Issue> issues, Worker w, PlannerOptions options)
+    // epics closest to done first. A release's stories go with the epics' from its first one, before any of theirs is done.
+    static List<Issue> Ordered(IEnumerable<Issue> issues, Worker w, PlannerOptions options, ReleaseIssues released)
     {
         var red = issues.OrderBy(i => Red(i, options) ? 0 : 1);
         return w.TakesNew
-            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, 0)).ThenBy(i => i.Number).ToList()
+            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, released.ReleaseOf(i) is null ? 0 : double.Epsilon)).ThenBy(i => i.Number).ToList()
             : red.ThenBy(i => i.Number).ToList();
     }
 
@@ -339,6 +345,19 @@ public static class WorkerPlanner
         // A green head in an ungated repository is read by that repository's own review, which its CI
         // starts; one unread past UnreadElsewhere is a plan's note.
         return home || gated ? "unread" : "elsewhere";
+    }
+
+    // Each product's newest published version among the releases the read holds.
+    static Dictionary<string, string> NewestReleases(BoardSnapshot board, IReadOnlyList<Worker> workers)
+    {
+        var newest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var w in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null && (w.Options.Workflow is not null || w.Options.Ships)))
+        {
+            var prefix = $"{w.Options.TagPrefixOf(w.Options.Product!.ToLowerInvariant())}v";
+            var versions = board.Published.Where(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)).Select(r => ReleaseVersion.Read(r.Tag[prefix.Length..])).OfType<string>().ToList();
+            if (versions.Count > 0) newest[w.Options.Product!] = versions.Aggregate((a, b) => ReleaseVersion.Compare(a, b) >= 0 ? a : b);
+        }
+        return newest;
     }
 
     static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options, List<string> notes, IReadOnlyDictionary<string, Issue> asked)
@@ -463,7 +482,7 @@ public static class WorkerPlanner
         return held;
     }
 
-    static WorkItem ItemOf(Worker w, Issue i, StoryPr? pr, string? state, BoardSnapshot board, PlannerOptions options)
+    static WorkItem ItemOf(Worker w, Issue i, StoryPr? pr, string? state, BoardSnapshot board, PlannerOptions options, bool released = false)
     {
         var red = Red(i, options);
         var bug = i.Has(Labels.Bug);
@@ -492,7 +511,7 @@ public static class WorkerPlanner
             var stalled = i.Has(Labels.Stalled);
             return new WorkItem(WorkKind.Analyze, i.Number, null, bug ? "bug" : stalled ? "stalled" : "analyze", stalled ? "stalled" : "analyze", Worker: w.Name);
         }
-        var tier = bug ? "bug" : red ? "red" : i.Has(Labels.P1) ? "p1" : i.ParentPercent > 0 ? "epic" : "rest";
+        var tier = bug ? "bug" : red ? "red" : i.Has(Labels.P1) ? "p1" : i.ParentPercent > 0 || released ? "epic" : "rest";
         return new WorkItem(w.Kind!.Value, i.Number, null, tier, tier, Worker: w.Name);
     }
 
