@@ -98,6 +98,15 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
         return [.. (await Default.PrsOf(story, "merged", ct)).Where(pr => pr.MergeSha is not null && Jobs.ReleaseJob.IsLineBranch(pr.Base)).OrderBy(pr => pr.MergedAt).Select(pr => pr.MergeSha!)];
     }
 
+    // The story's merges into a line's branch that the default branch is still owed: those newer than its
+    // newest merged carry (StoryNames.IsCarry), oldest first.
+    public async Task<IReadOnlyList<PrRef>> CarryOwed(int story, StoryNames names, CancellationToken ct = default)
+    {
+        var merged = await Default.PrsOf(story, "merged", ct);
+        var carried = merged.Where(pr => names.IsCarry(pr.Head) && pr.OntoDefault(Default.DefaultBranch)).Max(pr => pr.MergedAt);
+        return [.. merged.Where(pr => pr.MergeSha is not null && Jobs.ReleaseJob.IsLineBranch(pr.Base) && (carried is null || pr.MergedAt > carried)).OrderBy(pr => pr.MergedAt)];
+    }
+
     // The pin a PR headed so moves, and the version it moves it to: null for any other head.
     public (PinOptions Pin, string Repository, string Version)? BumpOf(string head)
     {

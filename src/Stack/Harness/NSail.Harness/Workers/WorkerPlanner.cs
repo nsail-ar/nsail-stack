@@ -170,13 +170,15 @@ public static class WorkerPlanner
                     var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup);
                     if (!w.Takes(asks ? i with { SubIssues = 0 } : i, w.Filter.Pr == "open" ? pr : null, state, lookup)) continue;
                     // An ancestor's blocker holds a story's start: never its analysis, a round on its open PR,
-                    // a bug's fix or the andon's own work.
-                    if (w.TakesNew && !bug && !owned && released.Blocked(i) is { } blocked)
+                    // a bug's fix or the andon's own work. Nor the carry of a fix its line already holds: that
+                    // story started before, and no limit on new work holds it either.
+                    var carries = w.TakesNew && board.OwesMain.ContainsKey(i.Number);
+                    if (w.TakesNew && !bug && !owned && !carries && released.Blocked(i) is { } blocked)
                     {
                         if (!notes.Contains(blocked)) notes.Add(blocked);
                         continue;
                     }
-                    if (holding && !owned && !Red(i, options) && !asks)
+                    if (holding && !owned && !carries && !Red(i, options) && !asks)
                     {
                         next ??= i.Number;
                         continue;

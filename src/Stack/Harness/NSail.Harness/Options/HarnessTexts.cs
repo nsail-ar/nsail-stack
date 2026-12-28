@@ -237,6 +237,15 @@ public sealed class HarnessTexts
     public string ReleaseWalked { get; set; } = "Every story that hangs from this release is closed: the version is walked.";
     public string ReleaseCarried { get; set; } = "\n\n**It carries:** {stories}{more}.";
     public string ReleaseMore { get; set; } = " and {count} more";
+    // A fix made on a line's branch (`{branch}`) and its way to the default one (`{default}`). LineLanded is the
+    // reviewer's word once the PR into the line merged; CarryBody the carry's PR, `{picked}` the merges it picks;
+    // CarryMerged its landing with no read; CarryConflict why a builder is seated for it; CarryHeld that the
+    // default branch already holds the change.
+    public string LineLanded { get; set; } = "Merged into `{branch}`: PR #{pr} — {title}. The fix is owed to `{default}`, by a PR of its own: this story is back in **Ready** for that carry, and is Merged once it lands. A fix that must not go there wears `no-carry`, with the reason said here.";
+    public string CarryBody { get; set; } = "The fix of {story} as it merged into `{branch}` ({picked}), picked onto `{default}` with no hand in it. Its gate is its proof: green, it lands with no read.";
+    public string CarryMerged { get; set; } = "Merged with no read: PR #{pr} — {title}, the fix carried from its line's branch as it merged there.";
+    public string CarryConflict { get; set; } = "The fix merged into `{branch}` does not apply on `{default}`: {why}. A builder carries it: the same fix on `{default}`, by a PR of its own from `{carry}`, and nothing else.";
+    public string CarryHeld { get; set; } = "`{default}` already holds the change merged into `{branch}` ({picked}): there is nothing to carry, and the story goes to **Merged**.";
     // What a builder's job says once on a story of a fix release (#{release}, {version}) whose line has no branch.
     public string LineMissing { get; set; } = "This story hangs from the fix release #{release} (`{version}`), whose stories are built on `{branch}`, and the repository has no such branch. No builder takes it until that branch is there.";
     public string ReleaseLeft { get; set; } = "**Not in this version:** {stories} — their work is not in what was cut, and they no longer hang from this release.";

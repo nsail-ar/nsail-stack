@@ -234,6 +234,19 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:revert:{sha} -->";
     }
 
+    // On the comment that opened the carry of a fix from its line's branch (DevJob): the head the harness
+    // pushed, picked with no hand in it, which lands on green with no read while it is the PR's head. And on the
+    // one that says a merge into a line does not apply on the default branch: said once per merge.
+    public static string Carry(string sha)
+    {
+        return $"<!-- harness:carry:{sha} -->";
+    }
+
+    public static string CarryConflict(string sha)
+    {
+        return $"<!-- harness:carry-conflict:{sha} -->";
+    }
+
     // On a red: the commit it was found at (ReleaseJob.ReportRed), which a fix still red on main keeps.
     public static string RedAt(string sha)
     {

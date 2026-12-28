@@ -87,6 +87,11 @@ public sealed record BoardSnapshot(
     // The default repository's newest published releases, newest first (IRepository.Releases).
     public IReadOnlyList<Repositories.Release> Published { get; init; } = [];
 
-    // Per product (lowercase), its newest published release whose stories are not walked yet.
+    // Per product (lowercase), the next of its published releases to walk: the oldest published since the last
+    // one walked (SnapshotReader.ReadUnshipped).
     public IReadOnlyDictionary<string, string> Unshipped { get; init; } = new Dictionary<string, string>();
+
+    // The stories not yet landed whose fix merged into a line's branch and is still owed to the default one, each
+    // with that branch (SnapshotReader.ReadOwesMain): its builder's next voyage is the carry.
+    public IReadOnlyDictionary<int, string> OwesMain { get; init; } = new Dictionary<int, string>();
 }

@@ -37,6 +37,23 @@ public class WipLimitTests
         Assert.DoesNotContain(SampleWorkers.Plan(started, options).Items, i => i.Story == 4);
     }
 
+    // A fix its line already holds started before: its carry to main is no new story.
+    [Fact]
+    public void TheWipLimitDoesNotHoldTheCarryOfAFixItsLineHolds()
+    {
+        Fixture Full()
+        {
+            return new Fixture().Story(1, "In-Progress").Pr(1, 10, gate: CiState.Pending).Story(2, "In-Progress").Pr(2, 20, gate: CiState.Pending).Story(3).Story(4);
+        }
+        var options = new PlannerOptions(Gate: true) { WipLimit = 2 };
+
+        var carried = SampleWorkers.Plan(Full().OwesMain(3, "release/shop/1.3").Build(), options);
+
+        Assert.Contains(carried.Items, i => i.Story == 3 && i.Kind == WorkKind.Dev);
+        Assert.DoesNotContain(carried.Items, i => i.Story == 4);
+        Assert.DoesNotContain(SampleWorkers.Plan(Full().Build(), options).Items, i => i.Story == 3);
+    }
+
     [Fact]
     public void TheLimitsNoteNamesTheStoryItHolds()
     {

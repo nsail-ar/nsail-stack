@@ -890,7 +890,8 @@ the files it leaves.
     (`harness:red-at`), the fix — or, when it was made in a pinned repository, the commit that moved the
     pin — is cherry-picked there alone, so the cut takes nothing else of main, the failed tests run on the
     branch, and their green cuts it as any cut. Several products' reds one fix closes are each carried by
-    their own product's job. Nothing goes back from a release branch to main;
+    their own product's job. Nothing goes back from a release branch to main by a merge of the branch: a fix
+    made on a line's branch goes to main by a PR of its own (A line's branch, below);
   - with no branch that holds that commit, nothing is carried or cut, and the red closes on main's green.
     So it does when the fix does not apply on the branch: that release is skipped, its branch as it was, and
     the red says so once with the files in conflict (`CarryRefused`).
@@ -1076,6 +1077,18 @@ the files it leaves.
     own even where main's gate found the same red). While the repository has no such branch no builder takes
     the story, said once on it (`LineMissing`, `harness:line-missing`). A story routed to another repository is
     built there as ever.
+    The fix is one story with two PRs. Its PR into the line merged (the reviewer's `Carry` event, said with
+    `LineLanded`), the story is back in Ready and owes main the same change: its next voyage is the carry. The
+    harness cherry-picks (`-x`) the story's merges into the line onto main's tip, on `{prefix}/{key}-{n}-carry`,
+    and opens that branch's PR onto the default branch with no seat (`CarryBody`, `harness:carry:<sha>`): gated
+    as any PR, it lands on its green with no read while its head is the one the harness picked (`CarryMerged`),
+    and is read as any other once a hand moves it. A pick that does not apply seats the builder on that branch,
+    from main, told the files in conflict (`CarryConflict`); a main that already holds the change lands the
+    story with nothing opened (`CarryHeld`). The story is Merged when the carry is: until then its merge into
+    the line is no landing, whatever a seat says. A fix main must not get wears `no-carry`, a hand's label with
+    the reason on the story: its merge into the line is then its landing, and nothing is carried. A merge is
+    owed while no carry of the story merged after it, so a story reworked on its line is carried again. The
+    carry is no new story: an ancestor's blocker and the WIP limit do not hold it.
   - **No builder starts a story whose ancestor is blocked**, while `Board:ReleaseLabel` is set: by a blocker
     linked to that ancestor (a parent, a grandparent…) and not yet resolved — a release that blocks counts for
     this once its cut started (In-Progress) or it published — or, the ancestor being a release, by an open
@@ -1084,8 +1097,8 @@ the files it leaves.
     version is not coded until every earlier line has cut. A fix release (third number above 0) holds no other
     line. A blocker that itself hangs from the blocked ancestor is part of it and holds none of its stories. The
     `blocked` label says nothing here, only the links. Only a story's start is held: its analysis takes it, a
-    round on its open PR goes on, and a bug, the andon's own work, a red and what hangs from a red are never
-    held. The note names both: `#N waits: its epic #E is blocked by #B`. A release's stories,
+    round on its open PR goes on, and a bug, the andon's own work, a red, what hangs from a red and the carry
+    of a fix its line already holds are never held. The note names both: `#N waits: its epic #E is blocked by #B`. A release's stories,
     however deep, are ordered and tiered with the epics' (`epic`) from its first one.
   - **Limits.** A release issue is for a product released from the default repository: one whose Release worker
     names a `Repository`, or that no Release worker of the fleet cuts (a worker's `Product` is the product's

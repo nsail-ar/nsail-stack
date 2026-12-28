@@ -47,6 +47,17 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(plan.Notes, n => n.Contains("is blocked by", StringComparison.Ordinal));
     }
 
+    // A fix its line already holds started before the blocker held: its carry to main goes on.
+    [Fact]
+    public void TheCarryOfAFixItsLineHoldsGoesOnUnderABlockedEpic()
+    {
+        var plan = Plan(new Fixture().Story(2, "Ready").Story(5, "Backlog", subs: 2, blockers: [2]).Story(6, "Ready", parent: 5).Story(9, "Ready", parent: 5).OwesMain(6, "release/shop/1.3"));
+
+        Assert.True(Built(plan, 6));
+        Assert.False(Built(plan, 9));
+        Assert.Equal(["#9 waits: its epic #5 is blocked by #2"], plan.Notes.Where(n => n.Contains("is blocked by", StringComparison.Ordinal)));
+    }
+
     // A PR already open finishes: only a story's start waits for the blocker.
     [Fact]
     public void ARoundOnAnOpenPrGoesOnUnderABlockedEpic()

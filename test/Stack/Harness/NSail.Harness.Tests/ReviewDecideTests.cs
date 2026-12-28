@@ -199,6 +199,33 @@ public class ReviewDecideTests : IDisposable
         Assert.Equal(Stages.Ready, board.Cards[1].Stage);
     }
 
+    // Merged into a line's branch, the fix is owed to main: the story is not Merged yet.
+    [Theory]
+    [InlineData("release/shop/1.4", false, "Carry")]
+    [InlineData("release/shop/1.4", true, "Clean")]
+    [InlineData("release/shop/20261222", false, "Clean")]
+    public async Task CleanOnAPrIntoALinesBranchEndsInCarryUnlessTheStoryWearsNoCarry(string onto, bool noCarry, string ends)
+    {
+        var (job, repo, board) = Arrange();
+        repo.Base = onto;
+        if (noCarry) board.Cards[1].Labels.Add(Labels.NoCarry);
+
+        var ending = await Decide(job, "VERDICT: clean\nAll good.");
+
+        Assert.Equal(ends, ending.Event);
+        Assert.Equal([7], repo.Merges);
+        Assert.Equal(ends == "Carry", board.Cards[1].Comments.Any(c => c.Body.Contains("Merged into `release/shop/1.4`: PR #7", StringComparison.Ordinal) && c.Body.Contains("owed to `main`", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void ACarrySendsTheStoryBackToReadyAndReleasesItsClaim()
+    {
+        var actions = Workers.WorkerTypes.All["Review"].Defaults["Carry"];
+
+        Assert.Contains(actions, a => a.MoveTo == Stages.Ready);
+        Assert.Contains(actions, a => a.RemoveLabel == Labels.Claimed);
+    }
+
     [Fact]
     public async Task CleanOnAHeadThatMovedDuringTheReadMergesNothing()
     {

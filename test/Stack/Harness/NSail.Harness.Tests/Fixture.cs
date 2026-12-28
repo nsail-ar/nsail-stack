@@ -30,6 +30,7 @@ sealed class Fixture
     readonly Dictionary<int, int> _above = [];
     readonly HashSet<int> _publishedReleases = [];
     readonly List<Repositories.Release> _published = [];
+    readonly Dictionary<int, string> _owesMain = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
     public Fixture Story(int n, string stage = "Ready", string labels = "", string? title = null,
@@ -176,6 +177,13 @@ sealed class Fixture
         return this;
     }
 
+    // A story whose fix merged into this line's branch and is still owed to main.
+    public Fixture OwesMain(int story, string line)
+    {
+        _owesMain[story] = line;
+        return this;
+    }
+
     public Fixture AwaitingRelease(int story)
     {
         _awaitingRelease.Add(story);
@@ -204,6 +212,7 @@ sealed class Fixture
             Above = _above,
             PublishedReleases = _publishedReleases,
             Published = _published,
+            OwesMain = _owesMain,
         };
     }
 }

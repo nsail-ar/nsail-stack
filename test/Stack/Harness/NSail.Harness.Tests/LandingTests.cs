@@ -60,6 +60,41 @@ public class LandingTests
         Assert.Equal(["first", "later"], await repos.OnLines(1));
     }
 
+    // Each merge into a line is owed to main until a carry merged after it; a later merge into the line is owed anew.
+    [Theory]
+    [InlineData("line", "first")]
+    [InlineData("line carry", "")]
+    [InlineData("line carry line", "second")]
+    [InlineData("line line", "first second")]
+    [InlineData("day main", "")]
+    public async Task AMergeIntoALineIsOwedToMainUntilACarryMergedAfterIt(string merges, string owed)
+    {
+        var at = 0;
+        var lines = 0;
+        PrRef Of(string which)
+        {
+            at++;
+            return which switch
+            {
+                "line" => new PrRef(at, "t", "story/app-1", Merged.AddHours(at), "acme/app", ++lines == 1 ? "first" : "second", "release/shop/1.3"),
+                "carry" => new PrRef(at, "t", "story/app-1-carry", Merged.AddHours(at), "acme/app", "carried", "main"),
+                "day" => new PrRef(at, "t", "story/app-1", Merged.AddHours(at), "acme/app", "aday", "release/shop/20261222"),
+                _ => new PrRef(at, "t", "story/app-1", Merged.AddHours(at), "acme/app", "onmain", "main"),
+            };
+        }
+        var prs = merges.Split(' ').Select(Of).Reverse().ToList();
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>(prs),
+            ["get_DefaultBranch"] = _ => "main",
+        });
+        var repos = new RepositorySet([(repo, new RepositoryOptions { Name = "acme/app" })]);
+
+        var shas = (await repos.CarryOwed(1, new StoryNames("app", ["story"]))).Select(pr => pr.MergeSha);
+
+        Assert.Equal(owed.Split(' ', StringSplitOptions.RemoveEmptyEntries), shas);
+    }
+
     [Fact]
     public void TheNewestMergeIsTheOneThatCounts()
     {

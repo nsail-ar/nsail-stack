@@ -165,6 +165,28 @@ public class ReleasePlannerTests
         Assert.Null(await NextToShip(board, "depot/v2.1.0", "depot/v2.0.0"));
     }
 
+    // Story 1 merged into a line with no carry since; 2 the same and wears `no-carry`; 3 merged onto main only; 4 already landed.
+    [Theory]
+    [InlineData("release", "1")]
+    [InlineData("", "")]
+    public async Task TheStoriesThatOweMainAreTheOpenOnesMergedIntoALineWithNoCarrySince(string label, string owes)
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Board.ReleaseLabel = label;
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["PrsOf"] = a => Task.FromResult<IReadOnlyList<PrRef>>([new PrRef(10, "t", $"story/app-{a[0]}", DateTimeOffset.UtcNow, "acme/app", "sha", (int)a[0]! == 3 ? "main" : "release/depot/1.3")]),
+            ["get_DefaultBranch"] = _ => "main",
+        });
+        var reader = new SnapshotReader(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), null!, options);
+        var issues = new Fixture().Story(1).Story(2, "Ready", Labels.NoCarry).Story(3).Story(4, "Merged").Build().Issues;
+
+        var read = await reader.ReadOwesMain(issues);
+
+        Assert.Equal(owes, string.Join(",", read.Keys));
+        Assert.All(read.Values, line => Assert.Equal("release/depot/1.3", line));
+    }
+
     // Nothing is merged back from a release branch: a story or a PR about one holds no cut.
     [Fact]
     public void ADaysCutWaitsForNoFixCarriedBackToMain()

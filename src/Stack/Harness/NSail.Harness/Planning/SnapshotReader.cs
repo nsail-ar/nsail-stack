@@ -31,6 +31,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var lit = new Dictionary<int, DateTimeOffset>();
         var awaited = new Dictionary<int, string>();
         var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited);
+        var owes = await ReadOwesMain(issues, ct);
         return new BoardSnapshot(issues, prs, flight, candidates, null, releases.FirstOrDefault()?.PublishedAt,
             await ReadLockAges(issues, flight, now, ct), now, home.Name)
         {
@@ -38,12 +39,13 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             MainSha = main,
             Bumps = bumps,
             Unlinked = unlinked,
-            MergedStories = await ReadMerged(issues, prs, flight, ct),
+            MergedStories = await ReadMerged(issues, prs, flight, owes, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
             Above = await ReadAbove(issues, ct),
             PublishedReleases = await ReadPublished(issues, ct),
             HandHeld = await ReadHandHeld(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct),
+            OwesMain = owes,
             Published = releases,
             ShippedFixes = shipped,
             RedsLit = lit,
@@ -146,6 +148,21 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return result;
     }
 
+    // The stories not yet landed whose merge into a line's branch the default branch is still owed
+    // (RepositorySet.CarryOwed), each with that branch. One that wears `no-carry` owes nothing. Lines are cut
+    // only where release issues are: with no release label nothing is read.
+    internal async Task<IReadOnlyDictionary<int, string>> ReadOwesMain(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var owes = new Dictionary<int, string>();
+        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel)) return owes;
+        var names = options.Names();
+        foreach (var i in issues.Where(i => i.SubIssues == 0 && !Stages.Landed.Contains(i.Stage) && !i.Has(Labels.NoCarry) && !ReleaseIssues.Is(i, options.Board.ReleaseLabel)))
+        {
+            if (await repos.CarryOwed(i.Number, names, ct) is { Count: > 0 } owed) owes[i.Number] = owed[^1].Base;
+        }
+        return owes;
+    }
+
     // A walk this harness finished: its version is closed, and the next pass need not ask.
     public static void MarkShipped(string tag)
     {
@@ -153,11 +170,12 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     }
 
     // A story In-Progress with no open PR and no job on it was left there by one that died: whether
-    // a PR of it merged says if it was built. Only those are asked, one call each — there are few.
-    async Task<HashSet<int>> ReadMerged(List<Issue> issues, List<StoryPr> prs, Flight flight, CancellationToken ct)
+    // a PR of it merged says if it was built. Only those are asked, one call each — there are few. One that
+    // owes the default branch a fix its line holds is not built yet, whatever merged before.
+    async Task<HashSet<int>> ReadMerged(List<Issue> issues, List<StoryPr> prs, Flight flight, IReadOnlyDictionary<int, string> owes, CancellationToken ct)
     {
         var merged = new HashSet<int>();
-        foreach (var i in issues.Where(i => Stages.Building(i.Stage) && i.SubIssues == 0 && prs.All(p => p.Story != i.Number) && !flight.DevStories.Contains(i.Number) && !ReleaseIssues.Is(i, options.Board.ReleaseLabel)))
+        foreach (var i in issues.Where(i => Stages.Building(i.Stage) && i.SubIssues == 0 && !owes.ContainsKey(i.Number) && prs.All(p => p.Story != i.Number) && !flight.DevStories.Contains(i.Number) && !ReleaseIssues.Is(i, options.Board.ReleaseLabel)))
         {
             foreach (var repo in repos.All)
             {

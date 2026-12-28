@@ -137,15 +137,18 @@ public static class WorkerTypes
         // itself wrong, and it waits for a hand's word: the PR stays, so a review would read it again.
         // A release red waits for no hand: its crack goes back to the builder as Findings. MergeRefused:
         // a clean read the code host would not merge. Stalled: no verdict, or findings on the fourth read.
+        // Carry: clean and merged into a line's branch (ReleaseJob.LineBranch): the fix is owed to the default
+        // branch, and the story goes back to Ready for the voyage that carries it (DevJob).
         // Approved: clean, from a worker that does not merge (Merge false): the head carries the
         // reviewer's status (Markers.ReviewContext) and the PR waits for a hand's merge.
         ["Review"] = new("Review", WorkKind.Review, true, true,
             new FilterOptions { Status = PrStages, Pr = "open", Checks = "unread", Labels = Holds },
-            [.. WorkerType.BaseEvents, "Clean", "StillOpen", "Findings", "Ruling", "MergeRefused", "Stalled", "Approved"],
+            [.. WorkerType.BaseEvents, "Clean", "StillOpen", "Carry", "Findings", "Ruling", "MergeRefused", "Stalled", "Approved"],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 ["Clean"] = [MoveTo(Stages.Merged), Remove($"{Labels.Claimed},{Labels.Stalled}")],
                 ["StillOpen"] = [Remove(Labels.Claimed), MoveTo(Stages.Ready)],
+                ["Carry"] = [Remove(Labels.Claimed), MoveTo(Stages.Ready)],
                 ["Findings"] = [MoveTo(Stages.Ready)],
                 ["Ruling"] = [Add(Labels.Ruling), MoveTo(Stages.Analyze)],
                 ["MergeRefused"] = [MoveTo(Stages.Ready)],

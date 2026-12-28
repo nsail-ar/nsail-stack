@@ -26,9 +26,11 @@ public sealed class UnreadLandingTests
 
         public string Onto { get; set; } = "main";
 
+        public string Head { get; set; } = "story/app-1";
+
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
-            return Task.FromResult(new PullRequest(number, "app#1: the key cap test asks for none", true, "story/app-1", Tip, false, Base: Onto));
+            return Task.FromResult(new PullRequest(number, "app#1: the key cap test asks for none", true, Head, Tip, false, Base: Onto));
         }
 
         public List<PrNote> Notes { get; } = [];
@@ -189,6 +191,38 @@ public sealed class UnreadLandingTests
 
         Assert.Equal([7], repo.Merges);
         Assert.Single(board.Cards);
+    }
+
+    // The carry of a fix from its line's branch, as the harness picked it: its gate is its proof.
+    [Fact]
+    public async Task TheCarryTheHarnessPickedLandsWithNoReadWhileItIsTheHead()
+    {
+        var (job, repo, board) = Arrange($"Picked.\n{Markers.Carry(Tip)}");
+        repo.Head = "story/app-1-carry";
+
+        var outcome = await job.Run(1, Path.GetTempFileName(), CancellationToken.None);
+
+        Assert.Equal([7], repo.Merges);
+        Assert.Equal("Clean", outcome.Event);
+        Assert.Single(board.Cards);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Merged with no read: PR #7", StringComparison.Ordinal) && c.Body.Contains("carried from its line's branch", StringComparison.Ordinal));
+    }
+
+    // A builder's push on the carry, the same marker on the story's own branch, or a carry no pick opened.
+    [Theory]
+    [InlineData("story/app-1-carry", Culprit)]
+    [InlineData("story/app-1", Tip)]
+    [InlineData("story/app-1-carry", null)]
+    public async Task ACarryAHandMovedOrABranchThatIsNoCarryIsRead(string head, string? picked)
+    {
+        var (job, repo, board) = picked is null ? Arrange() : Arrange($"Picked.\n{Markers.Carry(picked)}");
+        repo.Head = head;
+
+        // The read itself needs a workspace this test has none of: only the landing is asserted.
+        await Record.ExceptionAsync(() => job.Run(1, Path.GetTempFileName(), CancellationToken.None));
+
+        Assert.Empty(repo.Merges);
+        Assert.Contains(Labels.Review, board.Cards[1].Labels);
     }
 
     [Fact]
