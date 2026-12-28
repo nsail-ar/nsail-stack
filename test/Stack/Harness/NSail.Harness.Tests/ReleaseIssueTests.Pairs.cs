@@ -414,6 +414,80 @@ public partial class ReleaseIssueTests
         Assert.Equal([plan.Number], board.WearingAsked);
     }
 
+    // A reader of everything a pass reads, over this board and a repository whose newest release is `tag`.
+    static SnapshotReader Passes(MemoryBoard board, string tag)
+    {
+        var options = Scheduleless(label: true, check: true);
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["get_Name"] = _ => "acme/app",
+            ["get_DefaultBranch"] = _ => "main",
+            ["RunningWorkflows"] = _ => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>()),
+            ["Head"] = _ => Task.FromResult("1111111111111111111111111111111111111111"),
+            ["OpenPrs"] = _ => Task.FromResult<IReadOnlyList<OpenPr>>([]),
+            ["Login"] = _ => Task.FromResult(board.Actor),
+            ["Releases"] = _ => Task.FromResult<IReadOnlyList<Release>>([new Release(tag, DateTimeOffset.UtcNow.AddHours(-1))]),
+            ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
+            ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
+            ["Statuses"] = _ => Task.FromResult<IReadOnlyList<StatusMark>>([]),
+        });
+        var locks = Stub<IStoryLock>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["Holders"] = _ => Task.FromResult<IReadOnlyDictionary<int, LockHolder>>(new Dictionary<int, LockHolder>()),
+        });
+        return new SnapshotReader(board, new RepositorySet([(repo, options.Repositories[0])]), locks, options);
+    }
+
+    // A repository where no issue is a release: the milestones are listed once for its passes, and the
+    // short title of a tag still to walk is asked for once — a pass with nothing to walk asks for no version.
+    [Fact]
+    public async Task ARepositoryWithNoReleaseIssuePaysOneListOfMilestonesAndOneAskOfATagsShortTitle()
+    {
+        var board = new MemoryBoard();
+        board.Add(41, "a story", labels: ["area:shop"]);
+        var reader = Passes(board, "shop/v71.0.0");
+
+        for (var pass = 0; pass < 3; pass++) Assert.Equal("shop/v71.0.0", (await reader.Read(Flight.Empty)).Unshipped["shop"]);
+        var waiting = board.VersionsAsked.ToList();
+        SnapshotReader.MarkShipped("shop/v71.0.0");
+        var walked = await reader.Read(Flight.Empty);
+
+        Assert.Equal(1, board.MilestonesAsked);
+        Assert.Equal(["shop/v71.0.0", "shop/v71.0", "shop/v71.0.0", "shop/v71.0.0"], waiting);
+        Assert.Equal(waiting, board.VersionsAsked);
+        Assert.Empty(walked.Unshipped);
+    }
+
+    // A closed milestone says its tag was walked where the walk's word says so or no release issue ever
+    // wore it: one a person closed before the walk, its release issue open or closed, leaves the tag to walk.
+    [Theory]
+    [InlineData("shop/v72.0", "shop/v72.0.0", "open", false, false)]
+    [InlineData("shop/v73.0.1", "shop/v73.0.1", "open", false, false)]
+    [InlineData("shop/v74.0.1", "shop/v74.0.1", "open", true, true)]
+    [InlineData("shop/v75.0", "shop/v75.0.0", "closed", false, false)]
+    [InlineData("shop/v76.0", "shop/v76.0.0", "closed", true, true)]
+    [InlineData("shop/v77.0.1", "shop/v77.0.1", "closed", true, true)]
+    [InlineData("shop/v78.0", "shop/v78.0.0", "none", false, true)]
+    [InlineData("shop/v79.0.1", "shop/v79.0.1", "none", false, true)]
+    public async Task AClosedMilestoneSaysItsTagWasWalkedOnlyByTheWalksWordOrWhereNoReleaseIssueWoreIt(string milestone, string tag, string issue, bool stamped, bool walked)
+    {
+        var board = new MemoryBoard();
+        var closed = board.Plan(milestone, open: false).Number;
+        if (issue != "none")
+        {
+            var release = board.Add(7, "Shop, the next one", stage: issue == "open" ? Stages.Qa : Stages.Closed, labels: ["release", "area:shop"], closedAt: issue == "open" ? null : DateTimeOffset.UtcNow);
+            release.Milestone = closed;
+            release.Comments.Add(new(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", board.Actor));
+            if (stamped) release.Comments.Add(new(DateTimeOffset.UtcNow, $"The walk is done.\n{Markers.ReleaseStamped}", board.Actor));
+        }
+        var reader = Passes(board, tag);
+
+        await reader.Read(Flight.Empty);
+        var read = await reader.Read(Flight.Empty);
+
+        Assert.Equal(!walked, read.Unshipped.ContainsKey("shop"));
+    }
+
     // The walk of a published tag says it stamped the release on the issue: that word, and not a closed
     // milestone, is what says the tag was walked, and it is read once. On a preview it names the tag too.
     [Fact]

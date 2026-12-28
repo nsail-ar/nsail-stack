@@ -132,6 +132,12 @@ public interface IBoard
         return Task.FromResult(false);
     }
 
+    // The version of this name as the board's milestone, open or closed; null where it holds none.
+    Task<Milestone?> Version(string version, CancellationToken ct = default)
+    {
+        return Task.FromResult<Milestone?>(null);
+    }
+
     // Whether the board holds a version of this name, shipped or not: its number is taken for good.
     Task<bool> HasVersion(string version, CancellationToken ct = default)
     {

@@ -294,8 +294,12 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return ReleaseIssues.PrefixesOf(options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)));
     }
 
-    // A tag is walked, too, once its release issue says the walk stamped it, and once the milestone of
-    // its version is closed under its short title (`X.Y` for `X.Y.0`): neither is asked for again.
+    // The tags whose version's short title was asked for and found not walked: asked once.
+    readonly HashSet<string> _shortAsked = [];
+
+    // A tag is walked, too, once its release issue says the walk stamped it: an open one of its version
+    // answers by that word alone. With none open, the milestone of its version closed under its short
+    // title (`X.Y` for `X.Y.0`) is asked for, once a tag: a pair closed after its walk reads so.
     async Task<Dictionary<string, string>> Unstamped(Dictionary<string, string> unshipped, IReadOnlyList<Issue> issues, IReadOnlySet<int> stamped, CancellationToken ct)
     {
         if (unshipped.Count == 0 || options.Board.ReleaseLabel is not { Length: > 0 } label) return unshipped;
@@ -305,13 +309,35 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         {
             if (prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)) is not { Key: { } name, Value: { } prefix }) continue;
             if (Jobs.ReleaseVersion.Titled(prefix, tag) is not { } version) continue;
-            var said = issues.Any(i => stamped.Contains(i.Number) && i.Has(label) && string.Equals(ReleaseIssues.ProductOf(i.Labels, products), name, StringComparison.OrdinalIgnoreCase)
-                && Jobs.ReleaseVersion.Titled(prefix, i.Milestone?.Title) == version);
-            if (!said && !(Jobs.ReleaseVersion.ShortTitle(prefix, version) is { } title && await board.VersionClosed(title, ct))) continue;
+            var asking = issues.Where(i => i.Has(label) && string.Equals(ReleaseIssues.ProductOf(i.Labels, products), name, StringComparison.OrdinalIgnoreCase)
+                && Jobs.ReleaseVersion.Titled(prefix, i.Milestone?.Title) == version).ToList();
+            if (asking.Count > 0)
+            {
+                if (!asking.Any(i => stamped.Contains(i.Number))) continue;
+            }
+            else if (Jobs.ReleaseVersion.ShortTitle(prefix, version) is not { } title || !_shortAsked.Add(tag) || !await Walked(title, ct))
+            {
+                continue;
+            }
             Shipped[tag] = true;
             unshipped.Remove(product);
         }
         return unshipped;
+    }
+
+    // A closed milestone says its version was walked where the walk's own word does, on a release issue
+    // that wore it, or where no release issue ever wore it: a person may close one before the walk.
+    async Task<bool> Walked(string title, CancellationToken ct)
+    {
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return await board.VersionClosed(title, ct);
+        if (await board.Version(title, ct) is not { Open: false } closed) return false;
+        var wore = await board.Wearing(closed.Number, label, ct);
+        var login = wore.Count == 0 ? "" : await repos.Default.Login(ct);
+        foreach (var release in wore)
+        {
+            if ((await board.Comments(release.Number, ct)).Any(c => _markers.Says(c, Markers.ReleaseStamped, login))) return true;
+        }
+        return wore.Count == 0;
     }
 
     // How many closed issues in a row a tree is followed through.
@@ -336,7 +362,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var product = worker.Product!.ToLowerInvariant();
             if (await Newest(releases, $"{worker.TagPrefixOf(product)}v", repos.Default, ct) is not { } newest) continue;
             if (Shipped.ContainsKey(newest.Tag)) continue;
-            if (await board.VersionClosed(newest.Tag, ct)) Shipped[newest.Tag] = true;
+            if (await Walked(newest.Tag, ct)) Shipped[newest.Tag] = true;
             else result[product] = newest.Tag;
         }
         return result;

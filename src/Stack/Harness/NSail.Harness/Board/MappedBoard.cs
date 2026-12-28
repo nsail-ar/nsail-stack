@@ -199,6 +199,11 @@ public sealed class MappedBoard(IBoard board, IReadOnlyDictionary<string, string
         return board.VersionClosed(version, ct);
     }
 
+    public Task<Milestone?> Version(string version, CancellationToken ct = default)
+    {
+        return board.Version(version, ct);
+    }
+
     public Task<bool> HasVersion(string version, CancellationToken ct = default)
     {
         return board.HasVersion(version, ct);

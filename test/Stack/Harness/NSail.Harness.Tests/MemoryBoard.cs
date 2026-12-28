@@ -416,9 +416,19 @@ sealed class MemoryBoard : IBoard
         return n;
     }
 
+    // The versions asked for by name, in order.
+    public List<string> VersionsAsked { get; } = [];
+
     public Task<bool> VersionClosed(string version, CancellationToken ct = default)
     {
+        VersionsAsked.Add(version);
         return Task.FromResult(Plans.Values.Any(m => m.Title == version && !m.Open));
+    }
+
+    public Task<Milestone?> Version(string version, CancellationToken ct = default)
+    {
+        VersionsAsked.Add(version);
+        return Task.FromResult<Milestone?>(Plans.Values.FirstOrDefault(m => m.Title == version));
     }
 
     public Task SetVersion(int story, string version, CancellationToken ct = default)
