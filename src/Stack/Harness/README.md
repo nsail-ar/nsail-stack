@@ -203,11 +203,36 @@ the files it leaves.
     The push names the remote by its address (`IRepository.CloneUrl`), never by `origin`: the clone's config, which
     resolves that name, is the seats' to write.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
-    board's `area:` and driver labels and `no-walk`; `labels-known.txt` lists what that story's may
+    board's `area:` and driver labels, `no-walk` and the labels under a prefix `AnalysisLabelPrefixes` names (none by
+    default; `size:` where a deployment sizes its stories), each only when the board knows it and never a lock, a hold
+    or `p1` (`Labels.SeatForbidden`); `labels-known.txt` lists what that story's may
     set. A product's red routed by its labels to another repository than its worker's own is refused (`RedRouted`): that fix is a part
     the verdict `elsewhere` files there. A `ready`'s `labels.txt` is the story's whole routing: a routing
     label (a repository's `Label`) the story wears and the file does not carry comes off, so `RepositorySet.RoutedBy`
     stops sending its voyages there; a `labels.txt` with no label the board knows removes nothing.
+  - A `ready`'s `tests.txt` names the tests the story's change must run, a line each: a test project's folder
+    from the repository's root and, after a space, a class of it; a bare folder is the whole project (`StoryTests`).
+    The harness takes each one the analyst's checkout holds — the folder with a project file in it and, where a
+    class is named, a source file under it that declares the class — and says the list on the analysis's comment
+    (`harness:tests:<project>[ <class>]|…`) for a gate of the story's PR; the lines it does not take, those that
+    do not read among them, are named in the same comment (`TestsRefused`). The checkout is the default
+    repository's: a story built in another one (`RepositorySet.RoutedBy`, by the labels the ready leaves on it) has no
+    tree here to be checked against, and every line of its list that reads is taken as written. The newest list stands: an analysis with no
+    `tests.txt` says none and leaves the earlier one, and one whose file is empty or wholly refused says an empty list.
+  - A `ready` may ask for a story of its own for the root cause of the failure it shaped: its `root/` holds a
+    `title.txt` (one line), a `body.md` and, where it has them, a `labels.txt`. The harness files it as it files a
+    part — beside the story, with the labels an analyst may set and `p1`, in Analyze unless its body names a
+    blocker —, closes its body with a line naming the failure (`RootOf`) and says which story it opened on the
+    failure's thread (`RootOpened`, `harness:root:<n>`). One story opens its root once: a thread that carries that
+    marker, written by the harness or one of the fleet, opens no second, and a `root/` with no title of one line or
+    no body is ignored; the job's log says either.
+  - An analysis lays `family.md` in the seat's out folder, beside `original.md` and `thread.md`, when the board hangs
+    the story under another: the parent with its stage, then the other stories under the same parent, each with its
+    stage and whether it is open (a story with sub-issues of its own is an epic, which no analysis takes).
+    Their titles follow, a line each under its reference, fenced as untrusted text (`Untrusted.Fence`): a title is the
+    board's text, whoever wrote it, and none reads as an instruction to the seat or breaks its line. The board answers
+    both (`IBoard.Parent`, `IBoard.SubIssues`; on GitHub the issue's `parent`, a 404 meaning none, and its
+    `sub_issues`, one of another repository left out as no story of this board). A story with no parent is laid none.
   - An analyst ends a story whose work the default branch already holds with `VERDICT: done`. When no PR of
     the story did that work (another story's merge fixed it), its `fix.txt` names the commits that did, one sha
     per line: the harness checks the default branch holds each and writes them on the story, and from there they
@@ -218,11 +243,13 @@ the files it leaves.
   - An analyst ends a story that is several which must land apart (a change in one repository and its use in
     another) with `VERDICT: split`: its `comment.md` says why, and `parts/<n>/` (numbered from 1, between
     `StoryParts.Fewest` and `StoryParts.Most`) each hold a `title.txt`, a `body.md` and, where the part has them, `labels.txt`,
-    `comment.md` (its refinery comment) and `protected.txt`. A part names an earlier one as `__PART_<n>__`, which
+    `comment.md` (its refinery comment), `protected.txt` and `tests.txt`. A part names an earlier one as `__PART_<n>__`, which
     becomes that story's reference: the seat never knows a number the board has not given. The harness files the
     parts in order as sub-issues of the story, with its area and priority: a part that waits on another story goes to Backlog
     wearing `blocked` and is analyzed once its blocker has landed, one with its refinery comment goes to Ready (under the
-    protected-paths hold, if it lists one), any other to Analyze. The story itself takes the `Split` event (Backlog by
+    protected-paths hold, if it lists one), any other to Analyze. A part with its refinery comment and a `tests.txt` has its list
+    said on its own story, read and refused as a `ready`'s (taken as written when the part's labels route it to another
+    repository), in a comment of the harness's (`PartTests`); any other part's list is its own analysis's to write. The story itself takes the `Split` event (Backlog by
     default) and is never analyzed or built again: it is an epic. A release red and a `stalled` story are never split,
     and a split the harness cannot file whole (a part missing its title or body, one naming itself or a later part)
     counts as an analysis with no verdict. One the board cut short after its first part waits `stalled` and
@@ -232,7 +259,7 @@ the files it leaves.
     only the analyst, reading the code, knows a part belongs there. `body.md` is the story's own half, its
     `labels.txt` the story's, `comment.md` says why, and `parts/<n>/` (from 1, as a split's) are the other
     repositories' halves, each wearing exactly one of those labels in its `labels.txt` — any other is no
-    verdict. The parts are filed beside the story, not under it, with its priority and not its areas, each
+    verdict. A part's `tests.txt` is taken as written, as that of any part built in another repository. The parts are filed beside the story, not under it, with its priority and not its areas, each
     where a split's part goes; the story drops every routing label (its half is the default repository's),
     waits `blocked` on the parts and takes the `Elsewhere` event (Backlog by default), so the keeper that
     lifts `blocked` (`unblock-backlog` in NSail's configuration) sends it back to Analyze once they land —
@@ -908,8 +935,8 @@ the files it leaves.
   story. A gate or review marker on a PR, and a voyage, analysis-died, broke, unlinked or QA-bug marker on a story, counts only as a whole HTML comment on its own line, written
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,
   the same list on every harness, empty by default). A seat's words never carry a marker of their own: every ending file a
-  builder writes, the bodies, comments and rulings an analyst writes (its parts' included), and the report a walker writes lose any story marker
-  (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:turn-from`, `harness:asked`, `harness:dead-stalled`, `harness:sailed`) before they are posted, and the builder's `pr.md` any gate or review marker too.
+  builder writes, the bodies, comments and rulings an analyst writes (its parts' and its root's included, and its `tests.txt`), and the report a walker writes lose any story marker
+  (`harness:fix`, `harness:tests`, `harness:root`, `harness:main-red`, `harness:voyage-from`, `harness:turn-from`, `harness:asked`, `harness:dead-stalled`, `harness:sailed`) before they are posted, and the builder's `pr.md` any gate or review marker too.
   A builder's dossier is cut at its last turn. Every comment, and the description of a PR it opens, that
   carries a builder's words says when that turn started (`harness:turn-from:<epoch seconds>`, the harness's
   own, so a foreign author's text that carries it or the builder's signature is no turn); a builder's
@@ -1042,7 +1069,7 @@ the files it leaves.
 ## The live tests
 
 `GitHubLiveTests` (`test/Stack/Harness/NSail.Harness.Tests`) proves on the real GitHub, through the Harness's own classes, the
-calls it depends on: a story lock, a label, a commit status, a comment, a PR's merge and a PR's conflict. It takes
+calls it depends on: a story lock, a label, a commit status, a comment, a sub-issue and its parent, a PR's merge and a PR's conflict. It takes
 `HARNESS_TEST_GITHUB_TOKEN` and `HARNESS_TEST_GITHUB_REPOSITORY` (`owner/name`, with a file at its root), runs with
 `dotnet test test/Stack/Harness/NSail.Harness.Tests --filter "FullyQualifiedName~GitHubLiveTests"`, and is skipped, naming
 what is missing, without either. The token needs to read and write that repository's contents, issues, pull requests and commit

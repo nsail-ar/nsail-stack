@@ -64,7 +64,7 @@ public sealed class OptionClassTests
     [InlineData("Ops.Url", "Ops.Token", "Ops.TokenFile", "Ops.Signers", "Ops.TakeSettings", "Ops.Minutes", "Ops.MaxBytes", "MarkerAuthors", "TrustedAuthors", "People", "Control", "Control.Token", "ProtectedPaths", "AllowProtectedPaths", "ReviewMarker")]
     [InlineData("Prepare", "Bash", "PowerShell", "RunCodeAs", "Variables", "Seats", "Seats.gru.Command", "Workers.w.Command", "Workers.w.Args", "Workers.w.Setup", "Workers.w.Mcp", "Workers.w.Tools", "Workers.w.Prompt", "Workers.w.PromptFile", "Workers.w.Variables", "Workers.w.Integration", "Workers.w.Suite")]
     [InlineData("Repositories", "Registry", "Packages", "Cloudflare", "Mail", "PublicUrl", "Workers.w.Workflow", "Workers.w.Image", "Workers.w.Image.Name", "Workers.w.Publish", "Workers.w.Repository", "Workers.w.To")]
-    [InlineData("Products", "Texts", "RedLabels", "HarnessLabels", "CommitName", "CommitEmail", "Workers.w.Needs", "Workers.w.When.Reachable", "Conditions.c.Reachable", "Machine", "Mode", "WorkRoot")]
+    [InlineData("Products", "Texts", "RedLabels", "HarnessLabels", "AnalysisLabelPrefixes", "CommitName", "CommitEmail", "Workers.w.Needs", "Workers.w.When.Reachable", "Conditions.c.Reachable", "Machine", "Mode", "WorkRoot")]
     [InlineData("Board", "Workers.w.Merge", "Workers.w.Filter", "Workers.w.On", "Workers.w.Keep", "Workers.w.Pinned", "Workers.w.DryRun", "Workers.w.Type")]
     public void WhatDecidesWhatTheHarnessTrustsRunsOrPublishesIsTheMachinesOwn(params string[] paths)
     {

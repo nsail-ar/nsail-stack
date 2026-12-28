@@ -26,4 +26,7 @@ static class RecordedAnswers
 
     // What `updateRefs` says of a ref that points at a tag: the message alone was recorded.
     public const string RefAtATag = "Invalid object type tag, expected commit";
+
+    // The parent asked of an issue that hangs under none, answered 404.
+    public const string NoParent = """{"message":"No parent issue found","documentation_url":"https://docs.github.com/rest/issues/sub-issues#get-parent-issue","status":"404"}""";
 }

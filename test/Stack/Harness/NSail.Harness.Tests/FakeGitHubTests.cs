@@ -44,4 +44,23 @@ public class FakeGitHubTests
     {
         await Assert.ThrowsAsync<InvalidOperationException>(() => Client("application/vnd.github+json").GraphQl("mutation{unheardOf}"));
     }
+
+    static GitHubBoard Board(FakeGitHub hub)
+    {
+        var gh = new GitHubClient(new HttpClient(hub) { BaseAddress = new Uri("https://api.github.com/") }) { Delay = (_, _) => Task.CompletedTask };
+        return new GitHubBoard(gh, FakeGitHub.Repo, new GitHubBoardOptions { Repository = FakeGitHub.Repo, Project = 1 });
+    }
+
+    [Fact]
+    public async Task AStorysParentAndSubIssuesAreReadAndOneThatHangsUnderNoneAnswers404()
+    {
+        var hub = new FakeGitHub { SubIssues = { [5] = [6, 7] }, Closed = [7] };
+        var board = Board(hub);
+
+        Assert.Equal(new FamilyStory(5, "story 5", true), await board.Parent(6));
+        Assert.Equal([new FamilyStory(6, "story 6", true), new FamilyStory(7, "story 7", false)], await board.SubIssues(5));
+        Assert.Null(await board.Parent(5));
+        Assert.Empty(await board.SubIssues(6));
+        Assert.Equal([$"GET /repos/{FakeGitHub.Repo}/issues/6/parent", $"GET /repos/{FakeGitHub.Repo}/issues/5/sub_issues?per_page=100", $"GET /repos/{FakeGitHub.Repo}/issues/5/parent", $"GET /repos/{FakeGitHub.Repo}/issues/6/sub_issues?per_page=100"], hub.Calls.Select(c => c.Call));
+    }
 }

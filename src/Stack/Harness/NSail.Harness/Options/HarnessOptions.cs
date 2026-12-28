@@ -162,6 +162,11 @@ public sealed class HarnessOptions
     [MachineOwn("what it writes on the board and in commits")]
     public List<string> HarnessLabels { get; set; } = [];
 
+    // Prefixes under which an analysis may set a label the board knows (`size:`), beside the areas, the
+    // repositories' labels, its driver's and `no-walk` (AnalyzeJob.KnownLabels). None unless set.
+    [MachineOwn("what it writes on the board and in commits")]
+    public List<string> AnalysisLabelPrefixes { get; set; } = [];
+
     // Paths a builder's commits may not touch: CI runs them with the repository's secrets before any
     // review. Globs (`*` within a folder, `**` across); AllowProtectedPaths lifts the screen, the
     // Labels.AllowProtected label lifts it for one story and releases the hold the screen set on it.
