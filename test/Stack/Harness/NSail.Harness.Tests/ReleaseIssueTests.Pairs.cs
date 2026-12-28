@@ -168,10 +168,10 @@ public partial class ReleaseIssueTests
     }
 
     static Task Keep(MemoryBoard board, IStoryLock locks, string machine, IReadOnlyList<(Milestone Milestone, string Product, bool Published)> unfiled, ISet<int>? settled = null, IReadOnlyList<Milestone>? closed = null,
-        IReadOnlyList<int>? columnless = null, Func<Milestone, string, CancellationToken, Task<bool>>? asked = null)
+        IReadOnlyList<int>? columnless = null, Func<Milestone, string, CancellationToken, Task<bool>>? asked = null, Func<CancellationToken, Task>? pause = null)
     {
         return ReleasePairs.Keep(board, locks, Box(machine), unfiled, closed ?? [], "release", Asking.Products, new HarnessTexts(), settled ?? new HashSet<int>(), NullLogger.Instance, CancellationToken.None,
-            columnless, asked);
+            columnless, asked, pause ?? (_ => Task.CompletedTask));
     }
 
     // The pass read the releases before the tag published and the milestones after its walk opened the
@@ -274,7 +274,7 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Backlog, filed.Stage);
         Assert.Null(filed.ClosedAt);
         Assert.Contains("`shop/v1.3`", filed.Body);
-        Assert.Equal([plan.Number], board.WearingAsked);
+        Assert.Equal([plan.Number], board.WearingAsked.Distinct());
         // The harness opens no milestone and removes none.
         Assert.Equal(5, board.Plans.Count);
         Assert.Equal(4, board.Plans.Values.Count(m => m.Open));
@@ -304,19 +304,54 @@ public partial class ReleaseIssueTests
         Assert.Empty(board.WearingAsked);
     }
 
+    // Two machines read the milestone bare. The second one's pass runs while the first holds the lock, its
+    // issue filed and not yet in the milestone's list, and again once the list shows it: one issue.
     [Fact]
     public async Task TwoMachinesPassesFileOneReleaseIssue()
     {
-        var board = new MemoryBoard();
+        var board = new MemoryBoard { ListsLate = true };
         board.Plan(M13);
         var locks = new PairLocks();
         var stale = await Unfiled(board);
+        var during = new List<int>();
 
-        await Keep(board, locks, "box1", stale);
-        await Keep(board, locks, "box1", stale);
+        await Keep(board, locks, "box1", stale, pause: async _ =>
+        {
+            await Keep(board, locks, "box2", stale);
+            during.Add(board.Cards.Count);
+            board.Unlisted.Clear();
+        });
         await Keep(board, locks, "box2", stale);
+        await Keep(board, locks, "box1", stale);
 
+        Assert.Equal([1], during);
         Assert.Equal("Release shop/v1.3", Assert.Single(board.Cards).Value.Title);
+        Assert.Empty(await locks.Named());
+    }
+
+    // The list never shows the issue: the lock is let go after a bounded number of asks, the column write
+    // refused or not.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheLockOfAFiledIssueTheListNeverShowsIsLetGoAfterABoundedNumberOfAsks(bool refused)
+    {
+        var board = new MemoryBoard { ListsLate = true };
+        var plan = board.Plan(M13);
+        var locks = new PairLocks();
+        var pauses = 0;
+        var held = new List<bool>();
+        if (refused) board.NextSetStageThrows = new ProviderException("the board refused the column", 502);
+
+        await Keep(board, locks, "box1", await Unfiled(board), pause: async _ =>
+        {
+            pauses++;
+            held.Add((await locks.Named()).ContainsKey($"milestone-{plan.Number}"));
+        });
+
+        Assert.Equal(ReleasePairs.ShownAsks - 1, pauses);
+        Assert.DoesNotContain(false, held);
+        Assert.Single(board.Cards);
         Assert.Empty(await locks.Named());
     }
 

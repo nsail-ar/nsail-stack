@@ -402,10 +402,16 @@ sealed class MemoryBoard : IBoard
         return Task.CompletedTask;
     }
 
+    // When set, a story created with a milestone is not in Wearing's answer until it is taken out of
+    // Unlisted: a list that lags behind the write.
+    public bool ListsLate { get; set; }
+
+    public HashSet<int> Unlisted { get; } = [];
+
     public Task<IReadOnlyList<FamilyStory>> Wearing(int milestone, string? label = null, CancellationToken ct = default)
     {
         WearingAsked.Add(milestone);
-        return Task.FromResult<IReadOnlyList<FamilyStory>>(Cards.Where(c => c.Value.Milestone == milestone && (label is null || c.Value.Labels.Contains(label))).OrderBy(c => c.Key)
+        return Task.FromResult<IReadOnlyList<FamilyStory>>(Cards.Where(c => c.Value.Milestone == milestone && !Unlisted.Contains(c.Key) && (label is null || c.Value.Labels.Contains(label))).OrderBy(c => c.Key)
             .Select(c => new FamilyStory(c.Key, c.Value.Title, c.Value.ClosedAt is null) { SubIssues = c.Value.Children.Count, Milestone = Worn(c.Value) }).ToList());
     }
 
@@ -413,6 +419,7 @@ sealed class MemoryBoard : IBoard
     {
         var n = await CreateStory(title, body, labels, ct);
         Cards[n].Milestone = milestone;
+        if (ListsLate) Unlisted.Add(n);
         return n;
     }
 

@@ -17,6 +17,8 @@ namespace NSail.Harness.Planning;
 // finds their issue closed by a hand. One of a version the product already published, with no issue, is
 // the stamp of a cut already made: it is left as it is, and not asked for again (`settled`), as one this
 // harness closed is not while the pass's list of the open ones still names it.
+// The lock is kept after the filing until the milestone's list shows the new issue, asked for a bounded
+// number of times (`pause` between two): a machine whose read is older finds it there and files none.
 // Under the lock, before it files, the code host is asked again (`asked`) whether the product has
 // published the milestone's version or passed it: the stamp of a tag just published gets no issue.
 // A release issue of a version's milestone that stands in no column (`columnless`) — one filed here whose
@@ -33,9 +35,21 @@ public static class ReleasePairs
         return await repo.LatestRelease(start, ct) is { } last && Jobs.ReleaseVersion.Read(last.Tag[start.Length..]) is { } newest && Jobs.ReleaseVersion.Compare(newest, version) >= 0;
     }
 
+    // How many times the milestone's list is asked for an issue just filed before its lock is let go.
+    public const int ShownAsks = 5;
+
+    static async Task Shown(IBoard board, int milestone, string label, int filed, Func<CancellationToken, Task> pause, CancellationToken ct)
+    {
+        for (var asks = 1; asks <= ShownAsks; asks++)
+        {
+            if ((await board.Wearing(milestone, label, ct)).Any(r => r.Number == filed)) return;
+            if (asks < ShownAsks) await pause(ct);
+        }
+    }
+
     public static async Task Keep(IBoard board, IStoryLock locks, LockHolder holder, IReadOnlyList<(Milestone Milestone, string Product, bool Published)> unfiled, IReadOnlyList<Milestone> closed, string label,
         IReadOnlyDictionary<string, IReadOnlyCollection<string>> products, HarnessTexts texts, ISet<int> settled, ILogger log, CancellationToken ct, IReadOnlyList<int>? columnless = null,
-        Func<Milestone, string, CancellationToken, Task<bool>>? asked = null)
+        Func<Milestone, string, CancellationToken, Task<bool>>? asked = null, Func<CancellationToken, Task>? pause = null)
     {
         foreach (var release in columnless ?? [])
         {
@@ -77,8 +91,15 @@ public static class ReleasePairs
                     if (!products.TryGetValue(product, out var named) || named.FirstOrDefault() is not { } area) continue;
                     var filed = await board.CreateStory(HarnessTexts.Fill(texts.ReleaseFiledTitle, ("milestone", milestone.Title)),
                         HarnessTexts.Fill(texts.ReleaseFiled, ("product", product), ("milestone", milestone.Title)), [label, area], milestone.Number, ct);
-                    await board.SetStage(filed, Stages.Backlog, ct);
-                    log.LogInformation("milestone {Milestone}: no release issue wore it — filed #{Release}", milestone.Title, filed);
+                    try
+                    {
+                        await board.SetStage(filed, Stages.Backlog, ct);
+                        log.LogInformation("milestone {Milestone}: no release issue wore it — filed #{Release}", milestone.Title, filed);
+                    }
+                    finally
+                    {
+                        await Shown(board, milestone.Number, label, filed, pause ?? (stop => Task.Delay(TimeSpan.FromSeconds(2), stop)), ct);
+                    }
                 }
                 finally
                 {
