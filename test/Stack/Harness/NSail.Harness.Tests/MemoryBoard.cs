@@ -374,8 +374,12 @@ sealed class MemoryBoard : IBoard
         return Task.FromResult<IReadOnlyList<Milestone>>(Plans.Values.Where(m => m.Open).OrderBy(m => m.Number).Select(m => m with { Issues = Cards.Values.Count(c => c.Milestone == m.Number) }).ToList());
     }
 
+    // What happens on the board right before a story's milestone is asked for.
+    public Action<int>? MilestoneAsked { get; set; }
+
     public Task<Milestone?> MilestoneOf(int story, CancellationToken ct = default)
     {
+        MilestoneAsked?.Invoke(story);
         return Task.FromResult(Worn(Cards[story]));
     }
 

@@ -302,6 +302,23 @@ public sealed class ShipTests : IDisposable
         Assert.True(await ReleaseIssueTests.Closes(board, 9));
     }
 
+    // The read of the open stories is older than the write: a story a person planned in between keeps its plan.
+    [Fact]
+    public async Task AStoryPlannedBetweenTheWalksReadAndItsWriteKeepsItsPlan()
+    {
+        var (board, _) = await Walk("a story", secondOnly: true, releases: true, arrange: b =>
+        {
+            var plan = b.Plan("shop/v2.0").Number;
+            b.MilestoneAsked = n =>
+            {
+                if (n == 7) b.Cards[7].Milestone = plan;
+            };
+        });
+
+        Assert.Equal("shop/v2.0", Worn(board, 7));
+        Assert.Contains("#7 shipped in it and keeps another open milestone", _walked!.Summary);
+    }
+
     [Fact]
     public async Task WithNoReleaseLabelAStoryShipsUnderItsTagsMilestoneWhateverItWore()
     {

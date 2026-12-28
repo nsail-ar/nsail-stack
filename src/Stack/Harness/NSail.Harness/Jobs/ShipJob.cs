@@ -142,7 +142,8 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
             return;
         }
         var read = open.FirstOrDefault(s => s.Number == n);
-        var worn = read is not null ? read.Milestone : await ctx.Board.MilestoneOf(n, ct);
+        // Asked of the board right before the write: a person may have planned the story since the read.
+        var worn = await ctx.Board.MilestoneOf(n, ct);
         var mine = release?.Milestone;
         if (named)
         {
