@@ -116,4 +116,42 @@ public class ClaudePluginTests : IDisposable
         Assert.Equal(0, result.ExitCode);
         Assert.Contains(File.ReadAllLines(calls), l => l.StartsWith("-p"));
     }
+
+    [FactOn("linux")]
+    public async Task ARunSaysTheSessionItWasAndTheTurnsItTook()
+    {
+        var agent = Ending("""{"type":"result","subtype":"success","is_error":false,"num_turns":41,"result":"done","session_id":"88ca84f4-6250-4ae2-a3c1-a828f2ce2036"}""", 0);
+
+        var result = await agent.Run(Run(), CancellationToken.None);
+
+        Assert.Equal("88ca84f4-6250-4ae2-a3c1-a828f2ce2036", result.Session);
+        Assert.Equal(41, result.Turns);
+    }
+
+    [Theory]
+    [InlineData("3000000000")]
+    [InlineData("41.5")]
+    public void ATurnCountThatIsNoWholeNumberIsNotReadAndTheRestOfTheResultIs(string turns)
+    {
+        var signals = StreamSignals.Read($$"""{"type":"result","subtype":"success","is_error":false,"num_turns":{{turns}},"result":"done","session_id":"88ca84f4"}""");
+
+        Assert.Null(signals.Turns);
+        Assert.Equal("88ca84f4", signals.Session);
+        Assert.Equal("done", signals.Result);
+        Assert.True(signals.Ended);
+    }
+
+    [FactOn("linux")]
+    public async Task ARunThatContinuesASessionResumesItByItsIdAndAnyOtherNamesNone()
+    {
+        var agent = Agent("never-matches", out var calls);
+
+        await agent.Run(Run(), CancellationToken.None);
+        await agent.Run(Run() with { Continues = "88ca84f4-6250-4ae2-a3c1-a828f2ce2036" }, CancellationToken.None);
+
+        var runs = File.ReadAllLines(calls).Where(l => l.StartsWith("-p")).ToList();
+        Assert.Equal(2, runs.Count);
+        Assert.DoesNotContain("--resume", runs[0]);
+        Assert.EndsWith("--resume 88ca84f4-6250-4ae2-a3c1-a828f2ce2036", runs[1]);
+    }
 }

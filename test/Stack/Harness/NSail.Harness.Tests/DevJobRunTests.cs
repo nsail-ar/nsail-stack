@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.Logging;
 using NSail.Harness.Agents;
+using NSail.Harness.Builds;
 using NSail.Harness.GitHub;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
@@ -13,7 +14,7 @@ namespace NSail.Harness.Tests;
 
 // A whole builder job against a file:// remote: the seat commits in the slot and then dies or returns,
 // and what reaches the remote, the board and the log is read back.
-public class DevJobRunTests : IDisposable
+public partial class DevJobRunTests : IDisposable
 {
     const string Story = "story/app-1";
     const string Rescue = "rescue/app-1";
@@ -359,13 +360,13 @@ public class DevJobRunTests : IDisposable
 
     FileRepository Repo => _repo ??= new FileRepository(Remote);
 
-    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false)
+    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false, BuildOptions? build = null, ILaneEnvironment? lane = null, BuildLeases? leases = null, WorkItem? within = null, CancellationToken stop = default, TimeSpan? guardTime = null, PressureReading? pressure = null)
     {
         var options = new HarnessOptions
         {
             RunCodeAs = runCodeAs,
             WorkRoot = Path.Combine(_root, "work"),
-            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Repositories = [new RepositoryOptions { Name = "acme/app", Build = build }],
             ProtectedPaths = [".github/workflows/**"],
             Seats = { ["gru"] = new AgentOptions { Signature = "— Gru", Model = "m", Prompt = "build __ISSUE__" } },
             Workers = { ["develop"] = worker ?? new WorkerOptions { Type = "Develop", Seat = "gru" }, ["release-acme"] = new WorkerOptions { Type = "Release", Product = "Acme", Enabled = false } },
@@ -379,10 +380,17 @@ public class DevJobRunTests : IDisposable
             ? [(new FileRepository(Remote), options.Repositories[0]), (repo, options.Repositories[1])]
             : [(repo, options.Repositories[0])];
         var ctx = new JobContext(board, new RepositorySet(set), new Dictionary<string, Workspace> { ["acme/app"] = workspace, [repo.Name] = workspace },
-            seat, options, [], logs, new BuildLeases(1)) { Locks = locks, Delay = (span, _) => { _waits.Add(span); return Task.CompletedTask; } };
+            seat, options, lane is null ? [] : [lane], logs, leases ?? new BuildLeases(1))
+        {
+            Locks = locks,
+            Delay = (span, _) => { _waits.Add(span); return Task.CompletedTask; },
+            Pressure = new FixedPressure(pressure),
+            Builder = Builders.For(build, () => options.BuildNodes) is { } builder && guardTime is { } most ? CutGuards.Of(builder, most) : Builders.For(build, () => options.BuildNodes),
+        };
         var job = new DevJob(item ?? new WorkItem(WorkKind.Dev, 1, null, "rest", "rest", Worker: "develop"), ctx, new JobHistory(Path.Combine(_root, "history")));
         if (lost) ctx.Lose(job.Item);
-        return await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+        using var step = within is null ? null : ctx.Within(job.Item, within);
+        return await job.Run(1, Path.Combine(_root, "job.log"), stop);
     }
 
     static MemoryBoard Board()

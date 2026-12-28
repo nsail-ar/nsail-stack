@@ -22,7 +22,7 @@ public partial class GateJob
     const int FenceRoom = 1_000;
 
     // A line of a block longer than this is cut, so one line cannot take the whole block.
-    const int DetailLineChars = 400;
+    internal const int DetailLineChars = 400;
 
     enum Part { Outside, Name, Head, Message, Stack, Frame, After }
 

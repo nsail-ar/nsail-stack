@@ -40,6 +40,10 @@ public sealed class HarnessTexts
     public string ProtectedAhead { get; set; } = "The analysis finds this story's change must touch protected paths ({paths}), which no builder's push carries without a hand's word: it waits as `ruling` before any voyage. Should the screen lift for it? A hand who says yes adds `{label}`, and the hold comes off by itself.";
     public string CannotContinue { get; set; } = "This PR cannot be continued.";
     public string PrStory { get; set; } = "Story: {story}.";
+    // Said to a builder's seat, never on a board: the order it is sent back with when its repository's guards (BuildOptions.Guards) are red on its commits.
+    public string GuardsRed { get; set; } = "The harness ran {projects} on your commits before delivering them, and the run is red: nothing is pushed yet. Fix what failed in this same checkout and branch, run those tests yourself until they pass, commit, and leave your ending in `.voyage/out/` again: the one you left is still there, so rewrite it only where what it says changed. A red you judge is not this story's to fix changes no ending: say so in your `pr.md`, which you leave in place, and it is delivered with your commits.\n\n**What went red:**\n{failures}";
+    // Added to GuardsRed when the seat's checkout held changes no commit carries.
+    public string GuardsUncommitted { get; set; } = "**Not committed when it ran:** the run judged your checkout as it stood, these files included, and the push carries your commits alone. Commit what the fix needs and undo the rest:\n{files}";
     public string LandedNothingToBuild { get; set; } = "Nothing left to build: {evidence}. The voyage added nothing, so the story goes to **Merged** instead of back to a builder.";
     public string MainRedFixed { get; set; } = "Closed by the harness: {evidence}. A red that comes back files this story again.";
 
