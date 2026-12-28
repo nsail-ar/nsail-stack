@@ -313,7 +313,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                 notes.Add($"release #{issue.Number} waits for #{earlier.Issue.Number} ({earlier.Version}) to publish");
                 continue;
             }
-            if (holds.TryGetValue(key, out var why))
+            // A fix is cut from its line's branch, where the check runs inside its job: its word on main holds no fix.
+            if (!(ReleaseVersion.Read(issue.Version) is { } asked && !ReleaseVersion.OpensLine(asked)) && holds.TryGetValue(key, out var why))
             {
                 notes.Add($"{name} waits for its {worker.Options.Needs} check: {why}");
                 continue;

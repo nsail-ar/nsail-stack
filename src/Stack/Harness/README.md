@@ -1062,7 +1062,7 @@ the files it leaves.
     branch made at the line's newest tag where the line has none), with no day's branch opened, the whole suite
     run there whatever verdict stands, and no status left by it — the line's verdict is no mark of main's suite,
     and the fix leaves no cut mark, so the day's cut of main is still due. Where the worker `Needs` a check,
-    nothing is asked of main: that check's suite runs on the line's tip inside the job, after the product's own
+    nothing is asked of main and the check's verdict there holds no fix, in the plan or in the job: that check's suite runs on the line's tip inside the job, after the product's own
     (a check no worker of the machine runs is said on the issue, `hand`). The fix follows its line's newest
     version under it: what it carries is counted from that tag, and where this machine publishes the release
     page its notes start there (`previous_tag_name`). The workflow is pressed on the default branch as ever,

@@ -459,6 +459,23 @@ public partial class ReleaseIssueTests
         Assert.Contains("release #7 (Shop 1.3) waits for its Integration check: red at abcdef12", plan.Notes);
     }
 
+    // The check's verdict on main says nothing of a line's branch: a fix is cut whatever it is, and a version cut from main waits.
+    [Theory]
+    [InlineData("1.3.1", true)]
+    [InlineData("1.3", false)]
+    [InlineData(null, false)]
+    public void AFixReleaseDoesNotWaitForTheCheckItsWorkerNeedsOnMain(string? version, bool cut)
+    {
+        var options = Scheduleless(label: true, check: true);
+        var fixture = new Fixture().Story(7, "Ready", Release, title: "Shop, the next").CheckHolds("release-shop.yml", "red at abcdef12");
+        var board = (version is null ? fixture : fixture.Version(7, version)).Build();
+
+        var plan = WorkerPlanner.Make(board, Worker.Compile(options), new PlannerOptions { ReleaseLabel = "release", Products = ReleaseIssues.Products(options) });
+
+        Assert.Equal(cut, plan.Items.Any(i => i.Kind == WorkKind.Release && i.Story == 7));
+        Assert.Equal(!cut, plan.Notes.Contains("release #7 (Shop, the next) waits for its Integration check: red at abcdef12"));
+    }
+
     static HarnessOptions Scheduleless(bool label, bool check = false)
     {
         var settings = new Dictionary<string, string?>
