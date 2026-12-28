@@ -118,6 +118,7 @@ public class SelectedRunTests
         var (fit, past) = SelectedRun.Within(SelectedRun.Ordered(pieces), 600);
 
         Assert.Equal([90d, 60d, 40d, 200d], fit.Select(p => p.Seconds));
+        Assert.Equal([90d, 400d, 60d, 40d], SelectedRun.Within(SelectedRun.Ordered(pieces.Select(p => p.Seconds == 400 ? p with { Rank = PieceRank.Listed } : p)), 600).Fit.Select(p => p.Seconds));
         Assert.Equal("SlowTests", Assert.Single(past).Short);
         var run = new SelectedRun();
         run.Left.AddRange(past.Append(pieces[1]).Select(p => (p, LeftWhy.Budget)));
@@ -315,6 +316,29 @@ public class SelectedRunTests
         Assert.True(outcome.Idle);
         Assert.False(outcome.Failed);
         Assert.Equal(CiState.Pending, Markers.GateAt(repo.Said.Select(s => s.Body), Sha, main));
+    }
+
+    // The list is the fleet's own word on the story's thread, the newest one: anyone else's is none. A PR of
+    // no story, as a pin's is, has none and reads no thread; a story whose analysis listed none has none.
+    [Fact]
+    public async Task TheListedTestsAreTheStorysAsTheHarnessSaidThemAndAPrOfNoStoryHasNone()
+    {
+        var board = new MemoryBoard();
+        var (ctx, _) = GateOnceTests.Context(new GateOnceTests.OneThread(), "emma-i9", board: board);
+        var storys = new GateJob(new WorkItem(WorkKind.Gate, 4237, Pr, "gate", "no gate at this head", Worker: "verify-pr"), ctx);
+        var pins = new GateJob(new WorkItem(WorkKind.Gate, null, Pr, "gate", "pin", Worker: "verify-pr"), ctx);
+        var comments = board.Cards[4237].Comments;
+        comments.Add(new Board.StoryComment(DateTimeOffset.UtcNow.AddMinutes(-3), "Refined, with no list.", "harness"));
+
+        Assert.Empty(await storys.Listed(CancellationToken.None));
+
+        comments.Add(new Board.StoryComment(DateTimeOffset.UtcNow.AddMinutes(-2), $"Refined.\n{StoryTests.Marker([new StoryTest("test/Apps/Shop/Shop.E2E", "CounterSaleTests")])}", "harness"));
+        comments.Add(new Board.StoryComment(DateTimeOffset.UtcNow.AddMinutes(-1), StoryTests.Marker([new StoryTest("test/Kits/Stock/Stock.Tests")]), "someone"));
+        board.ThreadReads.Clear();
+
+        Assert.Empty(await pins.Listed(CancellationToken.None));
+        Assert.Empty(board.ThreadReads);
+        Assert.Equal([new StoryTest("test/Apps/Shop/Shop.E2E", "CounterSaleTests")], await storys.Listed(CancellationToken.None));
     }
 
     // The gate lets its story go for the review only when the loop released the lock; else it keeps it.

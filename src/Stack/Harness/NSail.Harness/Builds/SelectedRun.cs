@@ -18,11 +18,12 @@ public enum LeftWhy
     Machine,
 }
 
-// The order a budget is spent in: a class its suite always runs, then one whose own file changed,
-// then what the change reaches.
+// The order a budget is spent in: a class its suite always runs, then what the story's analysis listed
+// (StoryTests), then a class whose own file changed, then what the change reaches.
 public enum PieceRank
 {
     Always,
+    Listed,
     Changed,
     Reached,
 }

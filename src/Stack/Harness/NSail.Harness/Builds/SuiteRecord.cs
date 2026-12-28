@@ -102,10 +102,13 @@ public sealed record GateSuite(SuiteRecord Record, IDictionary<string, string> E
 // integration suite's record, for its reds and times, and the browser suites. Whole: a pin's gate, which runs
 // every browser suite whole, whatever the change reaches and whatever GateMinutes says. Unrecorded: the
 // fleet's browser suites no record names, which a change that affects one leaves to the cut.
-// IntegrationUnable: why this machine cannot run the integration suite's projects.
+// IntegrationUnable: why this machine cannot run the integration suite's projects. Listed: the tests the
+// analysis of the PR's story listed, which run whatever the change reaches; none for a PR of no story.
 public sealed record GateSuites(SuiteRecord? Integration, IReadOnlyList<GateSuite> Browser, bool Whole = false)
 {
     public IReadOnlyList<string> Unrecorded { get; init; } = [];
+
+    public IReadOnlyList<StoryTest> Listed { get; init; } = [];
 
     public string? IntegrationUnable { get; init; }
 
@@ -235,8 +238,9 @@ public static partial class SuiteRecords
     // changed file of the suite (under its folder, or one it links) that declares no test class of its
     // own (a fixture, a helper, the project) reaches every class. Holding: the reached projects of the
     // suite that hold pages and how many, by their source, for a page the map is older than; composed:
-    // those the change brought into the suite's product. Null: nothing selected.
-    public static SuiteSelection? Select(SuiteRecord record, Func<string, bool> reached, IReadOnlyList<string> changed, Func<string, string?> read, Func<string, bool>? linked = null, IReadOnlyDictionary<string, int>? holding = null, Func<string, bool>? composed = null)
+    // those the change brought into the suite's product; listed: the tests the story's analysis listed,
+    // whose classes of this suite (Listed) are chosen whatever the change reaches. Null: nothing selected.
+    public static SuiteSelection? Select(SuiteRecord record, Func<string, bool> reached, IReadOnlyList<string> changed, Func<string, string?> read, Func<string, bool>? linked = null, IReadOnlyDictionary<string, int>? holding = null, Func<string, bool>? composed = null, IReadOnlyList<StoryTest>? listed = null)
     {
         if (record.Suite is not { } suite || record.Classes.Count == 0) return null;
         holding ??= new Dictionary<string, int>();
@@ -246,6 +250,9 @@ public static partial class SuiteRecords
         var always = record.Classes.Where(c => c.Value.Always).ToList();
         foreach (var (name, _) in always) Choose(name + ".", PieceRank.Always);
         if (always.Count > 0) why.Add($"{always.Count} it always runs");
+        var asked = Listed(record, listed);
+        foreach (var term in asked) Choose(term, PieceRank.Listed);
+        if (asked.Count > 0) why.Add($"{asked.Count} the story's analysis listed");
         var brings = composed is not null && holding.Keys.Any(composed);
         var known = record.Classes.Where(c => c.Value.Projects.Any(reached) || c.Value.NarrowsByPage && (brings || c.Value.Pages.Any(p => reached(p.Project)))).ToList();
         foreach (var (name, _) in known) Choose(name + ".", PieceRank.Reached);
@@ -314,12 +321,38 @@ public static partial class SuiteRecords
         }
     }
 
-    // What a suite runs of a change to the whole solution: the classes it always runs; and the ones left.
-    public static (IReadOnlyList<SelectedPiece> Always, IReadOnlyList<SelectedPiece> Others) Whole(SuiteRecord record)
+    // What a suite the change does not affect runs: the classes the story's analysis listed, and no other.
+    public static SuiteSelection? Asked(SuiteRecord record, IReadOnlyList<StoryTest> listed)
     {
+        return Select(record with { Classes = record.Classes.ToDictionary(c => c.Key, c => c.Value with { Always = false }) }, _ => false, [], _ => null, listed: listed);
+    }
+
+    // What a suite runs of a change to the whole solution: the classes it always runs and those the
+    // story's analysis listed, one the record is older than at its average; and the ones left.
+    public static (IReadOnlyList<SelectedPiece> Runs, IReadOnlyList<SelectedPiece> Others) Whole(SuiteRecord record, IReadOnlyList<StoryTest>? listed = null)
+    {
+        var asked = Listed(record, listed);
         var pieces = record.Classes.OrderBy(c => c.Key, StringComparer.Ordinal)
-            .Select(c => new SelectedPiece(record.Suite!, c.Value.Seconds, 1, c.Value.Always ? PieceRank.Always : PieceRank.Reached, c.Key + ".")).ToList();
-        return (pieces.Where(p => p.Rank == PieceRank.Always).ToList(), pieces.Where(p => p.Rank != PieceRank.Always).ToList());
+            .Select(c => new SelectedPiece(record.Suite!, c.Value.Seconds, 1, c.Value.Always ? PieceRank.Always : asked.Contains(c.Key + ".") ? PieceRank.Listed : PieceRank.Reached, c.Key + ".")).ToList();
+        pieces.AddRange(asked.Where(t => !record.Classes.ContainsKey(t.TrimEnd('.'))).Select(t => new SelectedPiece(record.Suite!, record.Classes.Values.Average(c => c.Seconds), 1, PieceRank.Listed, t)));
+        return (pieces.Where(p => p.Rank != PieceRank.Reached).ToList(), pieces.Where(p => p.Rank == PieceRank.Reached).ToList());
+    }
+
+    // The terms of a suite's classes a story's analysis listed (StoryTest): the suite by the folder its
+    // project sits in, a class by its name, the record's or one the record is older than, and every class
+    // of the record when the folder alone is listed. None of a record with no class.
+    public static IReadOnlyList<string> Listed(SuiteRecord record, IReadOnlyList<StoryTest>? listed)
+    {
+        if (listed is null || record.Suite is not { } suite || record.Classes.Count == 0) return [];
+        var folder = (Path.GetDirectoryName(suite) ?? "").Replace('\\', '/');
+        var terms = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var test in listed.Where(t => string.Equals(t.Project, folder, StringComparison.OrdinalIgnoreCase)))
+        {
+            var known = record.Classes.Keys.Where(c => test.Class is null || c == test.Class || c.EndsWith("." + test.Class, StringComparison.Ordinal)).ToList();
+            terms.UnionWith(known.Select(c => c + "."));
+            if (known.Count == 0) terms.Add("." + test.Class + ".");
+        }
+        return [.. terms];
     }
 
     // The vstest filter over a selection's terms, the release's reds left out.

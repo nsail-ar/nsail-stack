@@ -419,16 +419,17 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
         var projects = affected ?? solution;
         run.Say($"Affected: {projects.Count} of {solution.Count} projects{(affected is null ? " (the whole solution)" : "")}:\n{string.Join('\n', projects)}");
 
-        var build = Filter(dir, BuildFilterName, projects);
+        var listed = ListedIn(run, suites, solution);
+        var build = Filter(dir, BuildFilterName, [.. projects.Union(listed.Runnable, StringComparer.OrdinalIgnoreCase)]);
         if (await run.Dotnet(["build", build, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } built) return built;
         // The scripts judge files the whole build writes (a generated client): after a partial build they would judge a stale or missing one.
         if (affected is null && await NpmScripts(run) is { } scripts) return scripts;
 
         var affectedTests = projects.Where(IsTest).ToList();
         var integration = IntegrationOf(affectedTests, p => Named(dir, p));
-        var tests = affectedTests.Except(integration, StringComparer.OrdinalIgnoreCase).ToList();
+        var tests = affectedTests.Except(integration, StringComparer.OrdinalIgnoreCase).Union(listed.Unit, StringComparer.OrdinalIgnoreCase).ToList();
         // Main's gate is handed no suites: what the cut found red is the cut's, and the cut is main's net.
-        var runsIntegration = options.GateIntegration && suites is not null && integration.Count > 0;
+        var runsIntegration = options.GateIntegration && suites is not null && (integration.Count > 0 || listed.Integration.Count > 0);
         if (integration.Count > 0 && !runsIntegration) run.Say($"Built and not run here, {integration.Count} integration test project(s) (they reference {string.Join(", ", options.Integration)}): the integration suite runs them.");
         var result = run.Say(tests.Count == 0 ? "No unit test project is affected by this change." : $"Unit tests: {tests.Count} project(s).");
         if (tests.Count > 0)
@@ -450,25 +451,28 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
 
         if (runsIntegration)
         {
-            var gated = integration.Where(reaches).ToList();
-            if (gated.Count < integration.Count) run.Say($"Integration: {integration.Count - gated.Count} affected project(s) of parts this change does not touch: the integration suite runs them.");
+            var gated = integration.Where(reaches).Union(listed.Integration, StringComparer.OrdinalIgnoreCase).ToList();
+            var apart = integration.Except(gated, StringComparer.OrdinalIgnoreCase).Count();
+            if (apart > 0) run.Say($"Integration: {apart} affected project(s) of parts this change does not touch: the integration suite runs them.");
             if (affected is null)
             {
-                selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.Whole)));
-                if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, the whole solution is affected: the integration suite runs them.");
+                var whole = gated.Except(listed.Integration, StringComparer.OrdinalIgnoreCase).ToList();
+                selected.Left.AddRange(whole.Select(p => (new SelectedPiece(p, 0), LeftWhy.Whole)));
+                if (whole.Count > 0) run.Say($"Integration: {whole.Count} project(s) built and not run here, the whole solution is affected: the integration suite runs them.");
+                gated = [.. listed.Integration];
             }
-            else if (suites.IntegrationUnable is { } unable)
+            if (suites.IntegrationUnable is { } unable)
             {
                 foreach (var p in gated) selected.LeftByMachine(new SelectedPiece(p, 0), unable);
                 if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, this machine cannot run them ({unable}): the integration suite runs them.");
             }
             else if (budget <= 0)
             {
-                planned.AddRange(gated.Select(p => new SelectedPiece(p, 0)));
+                planned.AddRange(gated.Select(p => new SelectedPiece(p, 0, Rank: RankOf(p))));
             }
             else if (SelectedRun.Integration(gated, suites.Integration) is { } timed)
             {
-                planned.AddRange(timed);
+                planned.AddRange(timed.Select(p => p with { Rank = RankOf(p.Name) }));
             }
             else
             {
@@ -484,22 +488,31 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
             {
                 var record = suite.Record;
                 var suitePath = Normalize(record.Suite!);
-                if (!projects.Contains(suitePath, StringComparer.OrdinalIgnoreCase)) continue;
+                var affects = projects.Contains(suitePath, StringComparer.OrdinalIgnoreCase);
+                var asks = listed.Suites.Contains(suitePath, StringComparer.OrdinalIgnoreCase);
+                if (!affects && !asks) continue;
+                if (asks && record.Classes.Count == 0)
+                {
+                    selected.Left.Add((new SelectedPiece(suitePath, 0), LeftWhy.NoRecord));
+                    run.Say($"{record.Suite}: the story's analysis listed it, and its record names no class to select by: the cut runs it.");
+                    continue;
+                }
                 if (composes is null)
                 {
-                    var (always, rest) = SuiteRecords.Whole(record);
+                    var (always, rest) = SuiteRecords.Whole(record, suites.Listed);
+                    var besides = always.Any(p => p.Rank == PieceRank.Listed) ? " or the story's analysis listed" : "";
                     selected.Left.AddRange(rest.Select(p => (p, LeftWhy.Whole)));
                     if (always.Count > 0 && suite.Unable is { } cannot)
                     {
                         foreach (var piece in always) selected.LeftByMachine(piece, cannot);
-                        run.Say($"{record.Suite}: the whole solution is affected, and this machine cannot run the {always.Count} class(es) it always runs ({cannot}): the cut runs it.");
+                        run.Say($"{record.Suite}: the whole solution is affected, and this machine cannot run the {always.Count} class(es) it always runs{besides} ({cannot}): the cut runs it.");
                         continue;
                     }
                     browser[record.Suite!] = (suite, null);
                     planned.AddRange(always);
                     run.Say(always.Count == 0
                         ? $"{record.Suite}: not run here, the whole solution is affected: the cut runs it."
-                        : $"{record.Suite}: the whole solution is affected: the {always.Count} class(es) it always runs, and the cut runs the other {rest.Count}.");
+                        : $"{record.Suite}: the whole solution is affected: the {always.Count} class(es) it always runs{besides}, and the cut runs the other {rest.Count}.");
                     continue;
                 }
                 var composed = composes(suitePath);
@@ -508,8 +521,10 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
                 var holding = product.Select(p => (Name: Path.GetFileNameWithoutExtension(p), Pages: PagesIn(dir, p))).Where(p => p.Pages > 0)
                     .DistinctBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(p => p.Name, p => p.Pages, StringComparer.OrdinalIgnoreCase);
                 var named = solution.Where(p => reaches(p) || composed.Contains(p)).Select(p => Path.GetFileNameWithoutExtension(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var selection = SuiteRecords.Select(record, named.Contains, changed, file => TextOf(dir, file),
-                    file => linked?.Invoke(file).Contains(suitePath, StringComparer.OrdinalIgnoreCase) == true, holding, brought.Contains);
+                var selection = affects
+                    ? SuiteRecords.Select(record, named.Contains, changed, file => TextOf(dir, file),
+                        file => linked?.Invoke(file).Contains(suitePath, StringComparer.OrdinalIgnoreCase) == true, holding, brought.Contains, suites.Listed)
+                    : SuiteRecords.Asked(record, suites.Listed);
                 if (selection is null)
                 {
                     run.Say($"{record.Suite}: no class opens a page this change reaches.");
@@ -525,7 +540,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
                 browser[record.Suite!] = (suite, selection.Reached);
                 planned.AddRange(selection.Classes);
             }
-            foreach (var suitePath in suites.Unrecorded.Select(Normalize).Where(s => projects.Contains(s, StringComparer.OrdinalIgnoreCase)))
+            foreach (var suitePath in suites.Unrecorded.Select(Normalize).Where(s => projects.Contains(s, StringComparer.OrdinalIgnoreCase) || listed.Suites.Contains(s, StringComparer.OrdinalIgnoreCase)))
             {
                 selected.Left.Add((new SelectedPiece(suitePath, 0), LeftWhy.NoRecord));
                 run.Say($"{suitePath}: no record of its last cut to select by: the cut runs it.");
@@ -605,6 +620,32 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
 
         if (suites.Whole) return await EverySuite(run, dir, projects, suites.Browser, suites.Every);
         return result;
+
+        PieceRank RankOf(string project)
+        {
+            return listed.Integration.Contains(project, StringComparer.OrdinalIgnoreCase) ? PieceRank.Listed : PieceRank.Reached;
+        }
+    }
+
+    // The projects the analysis of a PR's story listed (GateSuites.Listed), each the solution's project in
+    // the folder listed, by what a gate does with it: a browser suite of the fleet, an integration project,
+    // any other test project, which joins the unit tests; and those of them this gate may run, which it
+    // builds whether the change reaches them or not. None for a pin's gate, or one handed no suites.
+    (IReadOnlyList<string> Suites, IReadOnlyList<string> Integration, IReadOnlyList<string> Unit, IReadOnlyList<string> Runnable) ListedIn(Run run, GateSuites? suites, IReadOnlyList<string> solution)
+    {
+        if (suites is null || suites.Whole || suites.Listed.Count == 0) return ([], [], [], []);
+        var folders = suites.Listed.Select(t => t.Project).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var found = solution.Where(p => folders.Contains(Path.GetDirectoryName(p)?.Replace('\\', '/') ?? "", StringComparer.OrdinalIgnoreCase)).ToList();
+        var recorded = suites.Browser.Select(s => (Path: Normalize(s.Record.Suite!), Suite: s)).ToList();
+        var fleet = found.Where(p => recorded.Select(r => r.Path).Concat(suites.Unrecorded.Select(Normalize)).Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();
+        var tests = found.Except(fleet).Where(IsTest).ToList();
+        var integration = IntegrationOf(tests, p => Named(run.Dir, p));
+        var unit = tests.Except(integration).ToList();
+        run.Say($"The story's analysis listed {folders.Count} folder(s): of the solution's test projects there, {fleet.Count} browser suite(s), {integration.Count} integration and {unit.Count} beside the unit tests.");
+        var runnable = unit
+            .Concat(options.GateIntegration && suites.IntegrationUnable is null ? integration : [])
+            .Concat(fleet.Where(p => options.GateMinutes > 0 && recorded.Any(r => string.Equals(r.Path, p, StringComparison.OrdinalIgnoreCase) && r.Suite.Unable is null && r.Suite.Record.Classes.Count > 0)));
+        return (fleet, integration, unit, [.. runnable]);
     }
 
     // Why a browser suite built here cannot run here: Playwright's Chromium does not launch through the
