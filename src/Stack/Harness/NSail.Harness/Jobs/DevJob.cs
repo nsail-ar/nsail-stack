@@ -168,7 +168,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 Marketplace: doctrine);
             var until = DateTimeOffset.UtcNow + seat.Timeout;
             result = await ctx.RunSeat(seat, ct);
-            result = await Guarded(n, repo, seat, result, from, axe, until, log, ct);
+            result = await Guarded(n, title, repo, seat, result, from, axe, until, log, ct);
         }
         catch
         {
@@ -460,7 +460,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // and the log says which. The seat's ending stays where it left it, so a return that dies delivers what the
     // first ending offered, and one that ends on anything but a PR's words is delivered as that ending. Returns
     // the seat's last run.
-    async Task<AgentResult> Guarded(int n, IRepository repo, AgentRun seat, AgentResult result, string since, DateTimeOffset axe, DateTimeOffset until, ILogger log, CancellationToken ct)
+    async Task<AgentResult> Guarded(int n, string title, IRepository repo, AgentRun seat, AgentResult result, string since, DateTimeOffset axe, DateTimeOffset until, ILogger log, CancellationToken ct)
     {
         var build = ctx.Repos.OptionsOf(repo).Build;
         if (build is not { Guards.Count: > 0 } || ctx.BuilderOf(repo) is not { } builder) return result;
@@ -477,7 +477,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 var head = (await Shell.GitOut(dir, "rev-parse", "HEAD")).Trim();
                 if (head == judged) return await ToTheGate($"still red: the return committed nothing past {head[..8]}");
                 if (Spent() is { } before) return await ToTheGate($"not run: {before}, so no return could follow a red");
-                if (await GuardsRed(builder, build, seat, head, until, ct) is not { } failures) return result;
+                if (await GuardsRed(title, repo, builder, build, seat, head, until, ct) is not { } failures) return result;
                 judged = head;
                 if (returns == GuardReturns) return await ToTheGate($"still red after {GuardReturns} returns");
                 if (Spent() is { } after) return await ToTheGate($"red, and {after}: no return follows");
@@ -521,9 +521,10 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
     // One run of the guards over the checkout as the seat left it, in the seat's environment and account, under
     // a build turn of the job's own as a build its seat starts takes one. What the failed tests said, or null
-    // when none is named: green, or a run that judged nothing (no turn or no end within GuardMinutes or what is
-    // left of the voyage's time, a build that broke, a test host that died), which the log says.
-    async Task<string?> GuardsRed(IBuilder builder, BuildOptions build, AgentRun seat, string head, DateTimeOffset until, CancellationToken ct)
+    // when the seat has no red of its own to answer: green, a red that is all main's (MainsOwn), or a run that
+    // judged nothing (no turn or no end within GuardMinutes or what is left of the voyage's time, a build that
+    // broke, a test host that died), which the log says.
+    async Task<string?> GuardsRed(string title, IRepository repo, IBuilder builder, BuildOptions build, AgentRun seat, string head, DateTimeOffset until, CancellationToken ct)
     {
         TimeSpan Clock()
         {
@@ -582,10 +583,32 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var result = run.Result;
         if (result is { ExitCode: 0, TimedOut: false }) return await Said("== guards: green");
         var said = run.Tested ? GateJob.Detail(result.Output, seat.WorkDir) : "";
-        if (said.Length > 0) return $"```\n{GateJob.Failures(result.Output)}\n```\n\n{HarnessTexts.Fill(ctx.Texts.RedDetail, ("entries", said))}";
+        if (said.Length > 0)
+        {
+            if (await MainsOwn(title, repo, seat.WorkDir, GateJob.FailureSet(result.Output, seat.WorkDir), w, ct) is { } main) return await Said($"== guards: red only where main is red at {main[..8]} — the push is delivered and the gate judges it");
+            return $"```\n{GateJob.Failures(result.Output)}\n```\n\n{HarnessTexts.Fill(ctx.Texts.RedDetail, ("entries", said))}";
+        }
         if (!result.TimedOut) return await Unjudged($"{(run.Tested ? "its tests ended with none named as failed" : "it broke before its tests")} ({result.Failure(3, GateJob.IsFailureLine)})");
         var pressure = ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading ? $", the machine under pressure ({reading})" : "";
         return await Unjudged($"out of its {clock.TotalMinutes:0.#} min{pressure}");
+    }
+
+    // The main a red of the guards is all of, when it is: every failed test is one main's gate found red at the
+    // commit of its base branch the voyage's branch stands on, as the gate reads a PR's red (GateJob.AllMains).
+    // The red-main story's own red is its work, and so is a red whose main no gate is known to have found red.
+    async Task<string?> MainsOwn(string title, IRepository repo, string dir, IReadOnlySet<string> failed, TextWriter w, CancellationToken ct)
+    {
+        if (failed.Count == 0 || !ctx.Repos.IsDefault(repo.Name) || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
+        try
+        {
+            var main = (await Shell.GitOut(dir, "merge-base", "HEAD", await ctx.WorkspaceOf(repo).RemoteTip(dir, _onto))).Trim();
+            return await MainGateJob.RedAt(ctx, main, ct) is { } mains && failed.IsSubsetOf(mains) ? main : null;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            await w.WriteLineAsync($"== guards: main's red could not be read ({e.Message.Split('\n')[0]}): the red is taken as the branch's");
+            return null;
+        }
     }
 
     // What the builder committed goes up first, unless it touches a protected path: work is never lost to the axe.

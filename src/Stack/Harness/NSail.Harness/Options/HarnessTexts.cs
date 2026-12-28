@@ -41,7 +41,7 @@ public sealed class HarnessTexts
     public string CannotContinue { get; set; } = "This PR cannot be continued.";
     public string PrStory { get; set; } = "Story: {story}.";
     // Said to a builder's seat, never on a board: the order it is sent back with when its repository's guards (BuildOptions.Guards) are red on its commits.
-    public string GuardsRed { get; set; } = "The harness ran {projects} on your commits before delivering them, and the run is red: nothing is pushed yet. Fix what failed in this same checkout and branch, run those tests yourself until they pass, commit, and leave your ending in `.voyage/out/` again: the one you left is still there, so rewrite it only where what it says changed. A red that is not yours to fix ends as your instructions say for work you cannot finish.\n\n**What went red:**\n{failures}";
+    public string GuardsRed { get; set; } = "The harness ran {projects} on your commits before delivering them, and the run is red: nothing is pushed yet. Fix what failed in this same checkout and branch, run those tests yourself until they pass, commit, and leave your ending in `.voyage/out/` again: the one you left is still there, so rewrite it only where what it says changed. A red you judge is not this story's to fix changes no ending: say so in your `pr.md`, which you leave in place, and it is delivered with your commits.\n\n**What went red:**\n{failures}";
     public string LandedNothingToBuild { get; set; } = "Nothing left to build: {evidence}. The voyage added nothing, so the story goes to **Merged** instead of back to a builder.";
     public string MainRedFixed { get; set; } = "Closed by the harness: {evidence}. A red that comes back files this story again.";
 

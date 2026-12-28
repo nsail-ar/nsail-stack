@@ -213,11 +213,16 @@ the files it leaves.
     output is in the job's log. Green:
     the push goes up, and the log alone says they ran. A run that names no failed test (out of its time, no turn, a
     restore or a build that broke, a test host that died) judges nothing: the push goes up, the log says why, and the
-    gate stays the judge, so the guards are never a way for a round to fail. Red, with failed tests named: the push
+    gate stays the judge, so the guards are never a way for a round to fail. A red whose every failed test main's
+    gate found red at the commit of the base branch the voyage's branch stands on is main's, as a PR's gate reads it
+    (`red only where main is red`): the push goes up and no seat is sent back; the red-main story's own red is its
+    work, and so is one whose main no gate is known to have found red, or whose reds could not be read. Any other
+    red, with failed tests named: the push
     waits, and the same seat is sent back in the same voyage with what failed (`HarnessTexts.GuardsRed`, the names and
     what each said as a red verdict carries them): its session goes on where the driver keeps one
     (`AgentResult.Session`, which Claude Code resumes by its id), else it is seated again in the same checkout on the
-    same dossier with the order after its prompt. Either way the voyage's time and turns keep counting, the story and
+    same dossier with the order after its prompt. The order leaves a red the seat judges is not the story's to its
+    `pr.md`, left in place, never to another ending. Either way the voyage's time and turns keep counting, the story and
     the PR hear nothing of it, no voyage is counted, and the seat's first ending stays where it left it, so a return
     that dies delivers what that ending offered. A seat is sent back `DevJob.GuardReturns` times at most: guards
     still red after the last, a return that committed nothing, and a red the voyage has no time or turns left to

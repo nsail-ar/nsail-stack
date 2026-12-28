@@ -398,4 +398,102 @@ public partial class DevJobRunTests
         Assert.Single(seat.Runs);
         Assert.Empty(Dotnets);
     }
+
+    // The remote's main one commit on, which no other test's main is, and what its gate found red there.
+    async Task<string> MainRedOn(params string[] failed)
+    {
+        var seed = Path.Combine(_root, "seed");
+        await File.WriteAllTextAsync(Path.Combine(seed, "main.txt"), Guid.NewGuid().ToString());
+        await Shell.Git(seed, "add", "main.txt");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "main moved");
+        await Shell.Git(seed, "push", "-q", "origin", "main");
+        var main = (await RemoteHead("main"))!;
+        if (failed.Length > 0) MainGateJob.FoundRed(main, failed.ToHashSet());
+        return main;
+    }
+
+    // A second run that commits a fix the guards pass.
+    async Task Fixes(AgentRun run)
+    {
+        await Commit(run, "src/App/OrdersTests.cs");
+        DotnetGreen();
+    }
+
+    [FactOn("unix")]
+    public async Task ARedThatIsAllMainsWhereTheBranchWasCutSendsNoSeatBackAndThePushIsDelivered()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        var main = await MainRedOn("Failed Arch.Tests.Guards.EveryAssertAllIsGuarded", "Failed Arch.Tests.Guards.Another");
+        var seat = new Returning(null, null, Offers);
+        var board = Board();
+
+        var outcome = await Run(seat, board, new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Single(seat.Runs);
+        Assert.NotNull(await RemoteHead(Story));
+        Assert.Contains($"== guards: red only where main is red at {main[..8]} — the push is delivered and the gate judges it", JobLog);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("guards", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [FactOn("unix")]
+    public async Task ARedWithATestMainDoesNotHoldRedGoesBackToTheSeatWhichSaysARedNotItsOwnInItsPrWords()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        await MainRedOn("Failed Arch.Tests.Guards.Another");
+        var seat = new Returning(null, null, Offers, Fixes);
+
+        var outcome = await Run(seat, Board(), new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.DoesNotContain("red only where main is red", JobLog);
+        var order = seat.Runs[1].Prompt;
+        Assert.Contains("say so in your `pr.md`, which you leave in place", order);
+        Assert.DoesNotContain("cannot finish", order);
+        Assert.DoesNotContain("wall", order);
+    }
+
+    [FactOn("unix")]
+    public async Task TheRedMainStorysOwnRedIsItsWorkThoughMainHoldsIt()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        await MainRedOn("Failed Arch.Tests.Guards.EveryAssertAllIsGuarded");
+        var seat = new Returning(null, null, Offers, Fixes);
+        var board = new MemoryBoard();
+        board.Add(1, title: $"{new HarnessTexts().MainRedTitle}: Arch.Tests", stage: Stages.Ready);
+
+        var outcome = await Run(seat, board, new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.DoesNotContain("red only where main is red", JobLog);
+    }
+
+    [FactOn("unix")]
+    public async Task MainsRedThatCannotBeReadLeavesTheRedTheBranchs()
+    {
+        var dotnet = await SeedGuarded();
+        Dotnet("test", 1, Red);
+        await MainRedOn();
+        var board = Board();
+        var seat = new Returning(null, null, async run =>
+        {
+            await Offers(run);
+            board.OpenTitledThrows = new ProviderException("the board did not answer");
+        }, async run =>
+        {
+            board.OpenTitledThrows = null;
+            await Fixes(run);
+        });
+
+        var outcome = await Run(seat, board, new Lines(), build: Guards(), lane: dotnet);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(2, seat.Runs.Count);
+        Assert.Contains("== guards: main's red could not be read (the board did not answer): the red is taken as the branch's", JobLog);
+    }
 }
