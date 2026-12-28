@@ -1,0 +1,204 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components
+@using System.Globalization
+@using NSail.Localization
+
+@inject StringManager Strings
+@inject LanguageProvider Language
+
+@* Both readings of a day, its entries' texts and their count, are always in the markup:
+   ns-mud.css alone decides which one the grid's own width has room for. *@
+<div class="ns-month">
+
+    @foreach (var day in _days.Take(DaysInWeek))
+    {
+        <div class="ns-month-weekday">@day.Date.ToString("ddd", Culture)</div>
+    }
+
+    @foreach (var day in _days)
+    {
+        <div class="@DayClasses(day)" style="@TintStyle(day.Tint)">
+
+            @if (OnDayClick.HasDelegate)
+            {
+                <button type="button" class="ns-month-head cursor-pointer" aria-current="@Current(day)" title="@day.Tint?.Label"
+                        @onclick="() => OnDayClick.InvokeAsync(day.Date)">@Head(day)</button>
+            }
+            else
+            {
+                <div class="ns-month-head" aria-current="@Current(day)" title="@day.Tint?.Label">@Head(day)</div>
+            }
+
+            @foreach (var item in day.Items.Take(Shown))
+            {
+                @if (OnClick.HasDelegate)
+                {
+                    <button type="button" class="ns-month-item cursor-pointer" style="@ItemStyle(item)" title="@(item.Tooltip ?? item.Label)"
+                            @onclick="() => OnClick.InvokeAsync(item)">@item.Label</button>
+                }
+                else
+                {
+                    <div class="ns-month-item" style="@ItemStyle(item)" title="@(item.Tooltip ?? item.Label)">@item.Label</div>
+                }
+            }
+
+            @if (day.Items.Count > Shown)
+            {
+                var more = MoreText(day.Items.Count - Shown);
+
+                @if (OnDayClick.HasDelegate)
+                {
+                    <button type="button" class="ns-month-more cursor-pointer" aria-label="@($"{more}, {FullDate(day)}")"
+                            @onclick="() => OnDayClick.InvokeAsync(day.Date)">@more</button>
+                }
+                else
+                {
+                    <div class="ns-month-more">@more</div>
+                }
+            }
+
+        </div>
+    }
+
+</div>
+
+@code {
+    CultureInfo Culture => RegionCulture.For(Language);
+
+    const int DaysInWeek = 7;
+
+    List<Day> _days = [];
+
+    /// <summary>The month drawn, named by any of its days, in whole weeks: days of the months
+    /// beside it complete the first and the last.</summary>
+    [Parameter, EditorRequired]
+    public DateOnly Month { get; set; }
+
+    /// <summary>The day every week starts on.</summary>
+    [Parameter]
+    public DayOfWeek FirstDayOfWeek { get; set; } = DayOfWeek.Monday;
+
+    /// <summary>The entries, each drawn in its day in the order handed. One outside the days
+    /// drawn shows nowhere.</summary>
+    [Parameter]
+    public IReadOnlyList<NsMonthGridItem>? Items { get; set; }
+
+    /// <summary>How many entries a day shows before it says how many are left.</summary>
+    [Parameter]
+    public int Limit { get; set; } = 3;
+
+    /// <summary>The day to mark as today. Null marks none: the grid reads no clock of its own,
+    /// so a prerendered server and the client cannot disagree.</summary>
+    [Parameter]
+    public DateOnly? Now { get; set; }
+
+    /// <summary>The days that qualify as a whole, each with the color it wears as a wash and
+    /// the word it says about itself.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<DateOnly, NsTimeTint>? Tints { get; set; }
+
+    /// <summary>A click on an entry, which makes every entry a native button. A grid too narrow
+    /// for the entries' texts draws none of them, so a listener takes <see cref="OnDayClick"/>
+    /// too and offers the day's entries from there.</summary>
+    [Parameter]
+    public EventCallback<NsMonthGridItem> OnClick { get; set; }
+
+    /// <summary>A click on a day's number or on its count of entries left, which makes both
+    /// native buttons.</summary>
+    [Parameter]
+    public EventCallback<DateOnly> OnDayClick { get; set; }
+
+    int Shown => Math.Max(0, Limit);
+
+    protected override void OnParametersSet()
+    {
+        var first = new DateOnly(Month.Year, Month.Month, 1);
+        var lead = ((int)first.DayOfWeek - (int)FirstDayOfWeek + DaysInWeek) % DaysInWeek;
+        var weeks = (lead + DateTime.DaysInMonth(Month.Year, Month.Month) + DaysInWeek - 1) / DaysInWeek;
+        var items = (Items ?? []).ToLookup(item => item.Day);
+
+        _days = [];
+
+        for (var i = 0; i < weeks * DaysInWeek; i++)
+        {
+            var date = first.AddDays(i - lead);
+
+            _days.Add(new Day(
+                date,
+                date.Month != first.Month,
+                Tints is not null && Tints.TryGetValue(date, out var tint) ? tint : null,
+                [.. items[date]]));
+        }
+    }
+
+    // The same content on a button and off it, so a day is spoken alike whether or not anybody
+    // listens. The drawn number and count are fragments of the spoken name, hence hidden from it.
+    RenderFragment Head(Day day)
+    {
+        return @<text>
+            <span class="ns-month-spoken">@SpokenDay(day)</span>
+            <span class="ns-month-number" aria-hidden="true">@day.Date.Day</span>
+            @if (day.Items.Count > 0)
+            {
+                <span class="ns-month-count" aria-hidden="true">@day.Items.Count</span>
+            }
+            @if (!string.IsNullOrWhiteSpace(day.Tint?.Label))
+            {
+                <span class="ns-month-tint-label">@day.Tint?.Label</span>
+            }
+        </text>;
+    }
+
+    string? Current(Day day)
+    {
+        return day.Date == Now ? "date" : null;
+    }
+
+    string DayClasses(Day day)
+    {
+        return new NsClassBuilder("ns-month-day")
+            .Add("ns-month-outside", day.Outside)
+            .Add("ns-month-today", day.Date == Now)
+            .Add("ns-month-tinted", day.Tint is not null)
+            .ToString();
+    }
+
+    static string? TintStyle(NsTimeTint? tint)
+    {
+        return NsColorText.Safe(tint?.Color) is { } color ? $"--ns-month-tint: {color}" : null;
+    }
+
+    static string? ItemStyle(NsMonthGridItem item)
+    {
+        return NsColorText.Safe(item.Color) is { } color ? $"--ns-month-color: {color}" : null;
+    }
+
+    string FullDate(Day day)
+    {
+        return day.Date.ToString("D", Culture);
+    }
+
+    string SpokenDay(Day day)
+    {
+        return Counted("Common.MonthGridDay", day.Items.Count, FullDate(day));
+    }
+
+    string MoreText(int count)
+    {
+        return Counted("Common.MonthGridMore", count);
+    }
+
+    // Named tokens, so a translation may reorder the day and the count.
+    string Counted(string key, int count, string day = "")
+    {
+        return Strings.Translate(count == 1 ? key : $"{key}.Plural", new Dictionary<string, string>
+        {
+            ["day"] = day,
+            ["count"] = count.ToString(CultureInfo.InvariantCulture),
+        });
+    }
+
+    sealed record Day(DateOnly Date, bool Outside, NsTimeTint? Tint, IReadOnlyList<NsMonthGridItem> Items);
+}

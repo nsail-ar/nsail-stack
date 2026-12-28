@@ -4131,6 +4131,175 @@ div.mud-input-slot.mud-input-root::placeholder {
     z-index: 2;
 }
 
+/* NsMonthGrid: seven columns of days under the names of the weekdays. The columns share the
+   width and never ask for more, so nothing here scrolls sideways. The grid is its own query
+   container, as NsTimeGrid is: what decides whether a day has room for its entries' texts is the
+   grid's width, not the window's. */
+.ns-month {
+    container-type: inline-size;
+    /* Holds the spoken names, out of flow, inside whatever scrolls the grid. */
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border: 1px solid var(--mud-palette-table-lines);
+    border-radius: var(--mud-default-borderradius);
+    background-color: var(--mud-palette-surface);
+}
+
+.ns-month-weekday {
+    min-inline-size: 0;
+    overflow: hidden;
+    padding-inline: 4px;
+    font-size: 0.75rem;
+    line-height: 2rem;
+    color: var(--mud-palette-text-secondary);
+    text-align: center;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* A day never clips: the focus ring of what it holds is drawn past its edge. */
+.ns-month-day {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+    min-block-size: 8rem;
+    padding: 2px;
+    border-block-start: 1px solid var(--mud-palette-table-lines);
+}
+
+.ns-month-day:not(:nth-child(7n + 1)) {
+    border-inline-start: 1px solid var(--mud-palette-table-lines);
+}
+
+.ns-month-outside {
+    background-color: var(--mud-palette-background-gray);
+}
+
+.ns-month-outside .ns-month-number {
+    color: var(--mud-palette-text-secondary);
+}
+
+/* A wash and not a fill, after the muted ground so a qualified day wears it there too. */
+.ns-month-tinted {
+    background-color: color-mix(in srgb, var(--ns-month-tint, transparent) 10%, transparent);
+}
+
+/* One box whether it is a native button or not. */
+.ns-month-head,
+.ns-month-item,
+.ns-month-more {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    margin: 0;
+    border: 0;
+    border-radius: var(--mud-default-borderradius);
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+}
+
+.ns-month-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+}
+
+.ns-month-number {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    min-inline-size: 1.75rem;
+    block-size: 1.75rem;
+    font-size: 0.875rem;
+    line-height: 1.75rem;
+    text-align: center;
+}
+
+/* Today is a ring and a weight, so it is told without its color. */
+.ns-month-today .ns-month-number {
+    border: 2px solid var(--mud-palette-primary);
+    border-radius: 50%;
+    font-weight: 700;
+    line-height: calc(1.75rem - 4px);
+}
+
+.ns-month-tint-label {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow: hidden;
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ns-month-count {
+    display: none;
+}
+
+.ns-month-item,
+.ns-month-more {
+    overflow: hidden;
+    padding-inline: 4px;
+    font-size: 0.75rem;
+    line-height: 1.5rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ns-month-item {
+    border-inline-start: 3px solid var(--ns-month-color, var(--mud-palette-primary));
+    background-color: color-mix(in srgb, var(--ns-month-color, var(--mud-palette-primary)) 18%, transparent);
+}
+
+.ns-month-more {
+    color: var(--mud-palette-text-secondary);
+}
+
+/* A day's full name and count, for a screen reader alone. */
+.ns-month-spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Too narrow for seven columns of text: each day gives its entries' texts up for their count,
+   and its head takes the whole day, so a finger presses the day anywhere. */
+@container (max-width: 599.98px) {
+    .ns-month-day {
+        min-block-size: 4rem;
+    }
+
+    .ns-month-item,
+    .ns-month-more {
+        display: none;
+    }
+
+    .ns-month-head {
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 0;
+    }
+
+    .ns-month-count {
+        display: block;
+        padding-inline: 6px;
+        border-radius: 999px;
+        background-color: var(--mud-palette-action-default-hover);
+        font-size: 0.75rem;
+        line-height: 1.25rem;
+    }
+}
+
 /* A place's color shown beside its name — legends and management lists alike, never color
    alone (agenda blocks carry the same rule through their own leading-edge accent above). */
 .ns-place-swatch {

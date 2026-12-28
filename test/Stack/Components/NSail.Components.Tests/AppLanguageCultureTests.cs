@@ -76,6 +76,38 @@ public sealed class AppLanguageCultureTests : BunitContext, IAsyncLifetime
         Assert.Contains(day.ToString("D", es), week.Find(".ns-time-grid-note").TextContent, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("es", "lun", "+1 más", "+2 más", "viernes, 4 de diciembre de 2026, 5 entradas", "sábado, 5 de diciembre de 2026, 4 entradas", "domingo, 6 de diciembre de 2026, 1 entrada", "lunes, 7 de diciembre de 2026, 0 entradas")]
+    [InlineData("en", "Mon", "+1 more", "+2 more", "Friday, December 4, 2026, 5 entries", "Saturday, December 5, 2026, 4 entries", "Sunday, December 6, 2026, 1 entry", "Monday, December 7, 2026, 0 entries")]
+    public void The_month_grid_reads_in_the_app_language(
+        string language, string monday, string oneMore, string twoMore, string friday, string saturday, string sunday, string empty)
+    {
+        // The thread speaks the other language: only the app's may be read.
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(language == "es" ? "en-US" : "es-AR");
+        Services.GetRequiredService<LanguageProvider>().Current = language;
+
+        var day = new DateOnly(2026, 12, 4);
+
+        var cut = Render<NsMonthGrid>(p => p
+            .Add(x => x.Month, day)
+            .Add(x => x.Items,
+            [
+                .. Enumerable.Range(0, 5).Select(i => new NsMonthGridItem(day, $"{i}")),
+                .. Enumerable.Range(0, 4).Select(i => new NsMonthGridItem(day.AddDays(1), $"{i}")),
+                new NsMonthGridItem(day.AddDays(2), "0"),
+            ])
+            .Add(x => x.OnDayClick, (DateOnly _) => { }));
+
+        Assert.StartsWith(monday, cut.Find(".ns-month-weekday").TextContent, StringComparison.Ordinal);
+
+        var more = cut.FindAll(".ns-month-more");
+        Assert.Equal([twoMore, oneMore], more.Select(e => e.TextContent));
+        Assert.StartsWith($"{twoMore}, ", more[0].GetAttribute("aria-label"), StringComparison.Ordinal);
+        Assert.Contains(day.ToString("D", CultureInfo.GetCultureInfo(language == "es" ? "es-AR" : "en-US")), more[0].GetAttribute("aria-label"), StringComparison.Ordinal);
+
+        Assert.Equal([friday, saturday, sunday, empty], cut.FindAll(".ns-month-spoken").Skip(4).Take(4).Select(e => e.TextContent));
+    }
+
     [Fact]
     public void The_table_s_counts_read_in_the_app_language()
     {
