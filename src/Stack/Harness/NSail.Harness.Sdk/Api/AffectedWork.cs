@@ -15,9 +15,15 @@ public sealed class AffectedWork
     // ones left out; none when no such project is affected.
     public string? Test { get; init; }
 
-    // What the builder runs before it pushes, since no gate does: a solution filter over the affected
-    // integration test projects (the database suites); none when no such project is affected.
+    // What the builder runs before it pushes, and a PR's gate only under GateIntegration: a solution
+    // filter over the affected integration test projects (the database suites); none when no such
+    // project is affected.
     public string? IntegrationTest { get; init; }
+
+    // What the gate's selected run would run of the browser suites: a file with a line per suite — its
+    // project, a tab, the test filter over the classes that fit the PR's budget; none when the repository
+    // gives a PR's selected run no minutes, or no suite's record selects a class for this work.
+    public string? BrowserTest { get; init; }
 
     // The projects built, of the solution's.
     public int Projects { get; init; }

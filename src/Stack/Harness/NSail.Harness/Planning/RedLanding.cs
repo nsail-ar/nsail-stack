@@ -11,17 +11,23 @@ namespace NSail.Harness.Planning;
 // part its analysis filed in another repository, newer than the red's newest failure: a product's reds
 // share one story, and an older landing fixed an earlier one, or did not fix this one. Waits: the fix is
 // another repository's and the default branch's pin does not hold it yet, so nothing is done here for it.
+// Astray: with no fix and no pin to wait for, the red's newest PR merged since that failure into another
+// branch than the default one: with no PR of the red open, no merge of it is coming there, which the job
+// says (ReleaseJob.Astray).
 // The red of a product another repository releases (WorkerOptions.Repository, `home`) is fixed there, and
 // its landing is that repository's merge.
-public sealed record RedLanding(Merge? Fix, bool Waits)
+public sealed record RedLanding(Merge? Fix, bool Waits, PrRef? Astray = null)
 {
     public static async Task<RedLanding> Of(RepositorySet repos, IBoard board, Markers markers, int story, IReadOnlyList<StoryComment> comments, DateTimeOffset lit, string login, CancellationToken ct = default, IRepository? home = null)
     {
-        if (home is not null && !repos.IsDefault(home.Name)) return new(await home.MergeOf(story, ct) is { } there && there.At > lit ? there : null, false);
+        if (home is not null && !repos.IsDefault(home.Name))
+        {
+            return await home.MergeOf(story, ct) is { } there && there.At > lit ? new(there, false) : new(null, false, await Off(home, story, lit, ct));
+        }
         if (await StoryLanding.Of(repos, board, markers, story, ct) is { } own && own.At > lit) return new(own, false);
         var parts = comments.Where(c => c.At >= lit && markers.Says(c, Markers.Elsewhere, login))
             .SelectMany(c => Markers.ElsewherePartsOf(c.Body)).Where(p => p != story).Distinct().ToList();
-        if (parts.Count == 0) return new(null, await repos.AwaitsPin(story, ct));
+        if (parts.Count == 0) return await repos.AwaitsPin(story, ct) ? new(null, true) : new(null, false, await Off(repos.Default, story, lit, ct));
         Merge? newest = null;
         foreach (var part in parts)
         {
@@ -29,5 +35,10 @@ public sealed record RedLanding(Merge? Fix, bool Waits)
             if (newest is null || landed.At > newest.At) newest = landed;
         }
         return new(newest, false);
+    }
+
+    static async Task<PrRef?> Off(IRepository repository, int story, DateTimeOffset lit, CancellationToken ct)
+    {
+        return (await repository.PrsOf(story, "merged", ct)).Where(pr => pr.MergedAt > lit && !pr.OntoDefault(repository.DefaultBranch)).MaxBy(pr => pr.MergedAt);
     }
 }

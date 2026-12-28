@@ -89,6 +89,15 @@ public sealed class HarnessTexts
     public string ElsewhereInto { get; set; } = "Built first in its other repositories: {parts}. The story waits `blocked` for them and is analyzed again against the tree that holds them.";
     public string ElsewhereTwice { get; set; } = "This story's parts in other repositories have not all landed ({parts}): more would file them twice, so an analysis of it waits for them.";
     public string StallStill { get; set; } = "Nothing moved since the stall before this one ({stalled} UTC): no commit on its branch, no part or blocker landed. It is not sent to Ready again: `stalled` holds it until a hand lifts the label.";
+    // Under an analysis's words: the lines of its `tests.txt` the harness did not take.
+    public string TestsRefused { get; set; } = "Not taken into the tests to run, no such project or class in the tree: {lines}.";
+    // After it, or alone: how many of those lines hold an edge of an HTML comment and are not quoted.
+    public string TestsUnquoted { get; set; } = "Lines of the list that do not read and are not quoted here: {count}.";
+    // On the story of a split's part refined in full, with the list its own `tests.txt` names.
+    public string PartTests { get; set; } = "Filed with the tests its analysis lists, which a gate of its PR runs first.";
+    // The line that closes the body of the story an analysis's `root/` asks for, and what the failure's thread says of it.
+    public string RootOf { get; set; } = "Root of #{story}'s failure.";
+    public string RootOpened { get; set; } = "Opened #{root} for the root cause of this failure: a story of its own, analyzed and built before the rest.";
 
     public string Unlinked { get; set; } = "A release walked this Merged story and found no merged PR of it to link: a PR links by a title that opens with `{key}#N:` or by a branch named {branches}. Until one does, no release moves it to Released; a hand can move it.";
 
@@ -125,6 +134,8 @@ public sealed class HarnessTexts
     public string GateLeftMachine { get; set; } = "this machine cannot run it: {why}";
     public string GateUnreachable { get; set; } = "{endpoint} does not answer";
     public string GateLeftClock { get; set; } = "past the gate's clock";
+    // Why pieces were left, with the minutes their record gives them.
+    public string GateLeftMinutes { get; set; } = "{why}, ~{minutes} min";
     public string GateSelectedOwed { get; set; } = "Its selected run goes on beside the review ({ran}, {minutes} min at the last cut), and it lands only once that run is green too.";
     public string GateSelectedVerdict { get; set; } = "**Selected run (harness), {word} at `{sha}`** — {text}";
     public string GateSelectedRed { get; set; } = "the selected run is red, which takes this head's green back. That is the next round's work:";
@@ -201,6 +212,8 @@ public sealed class HarnessTexts
     public string ElsewhereRed { get; set; } = "The fix goes in {parts}, and nothing is built here for it. Once the default branch holds the pin that carries it, the product's next release job proves it there and carries that pin's commit to the release branch.";
     public string RedStopped { get; set; } = "The release job can go no further with this red: {why}.\n\n**Tried:** {tried}\n\n`hand`: no release job takes it again until a hand lifts it.";
     public string CarryRefused { get; set; } = "The fix is on the default branch and does not apply on `{branch}`: {why}. That release is skipped and its branch left as it was; the next cut of the default branch carries the fix.";
+    public string RedAstray { get; set; } = "This red's fix, PR #{pr}, merged into `{base}` and not into `{default}`: a release job reads a red's fix on `{default}` and carries it from there, so no merge it waits for is coming.\n\n`hand`: no release job takes it again until a hand lifts it. Lifted with a merged PR into `{default}` that names this story (a title that opens with `{key}#{story}:`), that merge is proved, carried and cut; lifted with none, the red goes on as one with no fix.";
+    public string RedIdle { get; set; } = "The release job still ends with nothing done on this red, {minutes} min after its fix merged: {why}.\n\n`hand`: no release job takes it again until a hand lifts it.";
     public string NamedRan { get; set; } = "The red's tests ran on it: {tests}.";
     public string NamedGone { get; set; } = "No test runs by the name of {tests} (renamed or removed), so the fix is read.";
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit.";

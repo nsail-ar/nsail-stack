@@ -19,6 +19,8 @@ public sealed class FleetGateTests : IDisposable
     const string WebTests = "test/App.Web.Tests/App.Web.Tests.csproj";
     const string E2E = "test/App.E2E/App.E2E.csproj";
     const string Other = "test/Other.E2E/Other.E2E.csproj";
+    const string LibTests = "test/Lib.Tests/Lib.Tests.csproj";
+    const string LibDataTests = "test/Lib.Data.Tests/Lib.Data.Tests.csproj";
 
     readonly string _root = Directory.CreateTempSubdirectory().FullName;
 
@@ -40,9 +42,9 @@ public sealed class FleetGateTests : IDisposable
         Assert.Equal(0, result.ExitCode);
         Assert.Empty(suites.Selected.Ran);
         Assert.Equal([(WebTests, LeftWhy.Machine), (Other, LeftWhy.NoRecord), (E2E, LeftWhy.Machine)], suites.Selected.Left.Select(l => (l.Piece.Name, l.Why)));
-        Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `App.Web.Tests` (this machine cannot run it: localhost:5434 does not answer), "
+        Assert.Equal("Selected run: nothing ran, 0 min. Left to the cut: `App.Web.Tests` (this machine cannot run it: localhost:5434 does not answer, ~0.5 min), "
             + "`Other.E2E` (no record), "
-            + "`App.E2E` 1 class(es): `Pages` (this machine cannot run it: the browser does not launch here: exit 1: Error: Executable doesn't exist at /home/gate/chrome).", GateJob.Covered(suites.Selected, new HarnessTexts(), 10));
+            + "`App.E2E` 1 class(es): `Pages` (this machine cannot run it: the browser does not launch here: exit 1: Error: Executable doesn't exist at /home/gate/chrome, ~0.3 min).", GateJob.Covered(suites.Selected, new HarnessTexts(), 10));
         var lines = File.ReadAllLines(said);
         Assert.Contains(lines, l => l.StartsWith("exec ", StringComparison.Ordinal) && l.Contains("App.E2E.runtimeconfig.json", StringComparison.Ordinal) && l.EndsWith("install chromium", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.StartsWith("test ", StringComparison.Ordinal));
@@ -127,6 +129,51 @@ public sealed class FleetGateTests : IDisposable
         Assert.DoesNotContain(File.ReadAllLines(said), l => l.StartsWith($"test {E2E}", StringComparison.Ordinal));
     }
 
+    // Neither listed project builds on the app the change touches: the integration one is built and runs
+    // first under the budget, and the plain one joins the unit tests.
+    [FactOn("unix")]
+    public async Task AListedIntegrationProjectRunsFirstAndAListedUnitProjectJoinsTheUnitTestsThoughTheChangeReachesNeither()
+    {
+        var (repo, baseSha, env, said) = await Fixture();
+        var integration = new SuiteRecord { Worker = "integration", Sha = "cafe1234", Projects = new Dictionary<string, double> { ["App.Web.Tests"] = 30, ["Lib.Data.Tests"] = 400 } };
+        StoryTest[] listed = [new("test/Lib.Data.Tests"), new("test/Lib.Tests", "Sums"), new("src/App")];
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx", Integration = ["Data.Testing"], GateIntegration = true, GateMinutes = 10 }, 1);
+
+        var unlisted = new GateSuites(integration, []);
+        await builder.Gate(repo, baseSha, env, TimeSpan.FromMinutes(45), TextWriter.Null, suites: unlisted);
+        Assert.Equal([WebTests], unlisted.Selected.Ran.Select(r => r.Piece.Name));
+        Assert.DoesNotContain("Lib.", File.ReadAllText(Path.Combine(repo, "affected.slnf")));
+        Assert.False(File.Exists(Path.Combine(repo, "affected-tests.slnf")));
+
+        var suites = new GateSuites(integration, []) { Listed = listed };
+        var result = await builder.Gate(repo, baseSha, env, TimeSpan.FromMinutes(45), TextWriter.Null, suites: suites);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal([(LibDataTests, PieceRank.Listed), (WebTests, PieceRank.Reached)], suites.Selected.Ran.Select(r => (r.Piece.Name, r.Piece.Rank)));
+        Assert.Contains($"\"{LibDataTests}\"", File.ReadAllText(Path.Combine(repo, "affected.slnf")));
+        Assert.Contains($"\"{LibDataTests}\"", File.ReadAllText(Path.Combine(repo, "affected-integration.slnf")));
+        Assert.Contains($"\"{LibTests}\"", File.ReadAllText(Path.Combine(repo, "affected-tests.slnf")));
+        Assert.DoesNotContain(LibTests, File.ReadAllText(Path.Combine(repo, "affected-integration.slnf")));
+    }
+
+    // A listed integration project is left as any other is: past the budget, and by a machine that cannot run it.
+    [FactOn("unix")]
+    public async Task AListedIntegrationProjectIsLeftPastTheBudgetOrByAMachineThatCannotRunIt()
+    {
+        var (repo, baseSha, env, _) = await Fixture();
+        var integration = new SuiteRecord { Worker = "integration", Sha = "cafe1234", Projects = new Dictionary<string, double> { ["App.Web.Tests"] = 30, ["Lib.Data.Tests"] = 700 } };
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.slnx", Integration = ["Data.Testing"], GateIntegration = true, GateMinutes = 10 }, 1);
+
+        var past = new GateSuites(integration, []) { Listed = [new StoryTest("test/Lib.Data.Tests")] };
+        await builder.Gate(repo, baseSha, env, TimeSpan.FromMinutes(45), TextWriter.Null, suites: past);
+        var unable = new GateSuites(integration, []) { Listed = [new StoryTest("test/Lib.Data.Tests")], IntegrationUnable = "localhost:5434 does not answer" };
+        await builder.Gate(repo, baseSha, env, TimeSpan.FromMinutes(45), TextWriter.Null, suites: unable);
+
+        Assert.Equal([WebTests], past.Selected.Ran.Select(r => r.Piece.Name));
+        Assert.Equal([(LibDataTests, LeftWhy.Budget)], past.Selected.Left.Select(l => (l.Piece.Name, l.Why)));
+        Assert.Equal([(WebTests, LeftWhy.Machine), (LibDataTests, LeftWhy.Machine)], unable.Selected.Left.Select(l => (l.Piece.Name, l.Why)));
+    }
+
     static SuiteRecord E2ERecord(double seconds)
     {
         return new SuiteRecord
@@ -138,7 +185,7 @@ public sealed class FleetGateTests : IDisposable
         };
     }
 
-    // A repository whose one commit changes the app every suite reaches, App.E2E built with Playwright and
+    // A repository whose one commit changes the app every suite reaches and two test projects of a library do not, App.E2E built with Playwright and
     // its runtime files, and a dotnet whose browser does not launch.
     async Task<(string Repo, string BaseSha, Dictionary<string, string> Env, string Said)> Fixture()
     {
@@ -148,7 +195,9 @@ public sealed class FleetGateTests : IDisposable
         Project(repo, WebTests, App, Testing);
         Project(repo, E2E, App);
         Project(repo, Other, App);
-        File.WriteAllText(Path.Combine(repo, "S.slnx"), $"<Solution>\n{string.Concat(new[] { App, Testing, WebTests, E2E, Other }.Select(p => $"  <Project Path=\"{p}\" />\n"))}</Solution>\n");
+        Project(repo, LibTests);
+        Project(repo, LibDataTests, Testing);
+        File.WriteAllText(Path.Combine(repo, "S.slnx"), $"<Solution>\n{string.Concat(new[] { App, Testing, WebTests, E2E, Other, LibTests, LibDataTests }.Select(p => $"  <Project Path=\"{p}\" />\n"))}</Solution>\n");
         File.WriteAllText(Path.Combine(repo, "src/App/Page.cs"), "class Page { }\n");
         await Shell.Git(repo, "init", "-q");
         await Shell.Git(repo, "add", "-A");

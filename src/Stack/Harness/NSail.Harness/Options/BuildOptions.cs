@@ -48,9 +48,10 @@ public sealed class BuildOptions
     // The one budget, in minutes, of a PR's selected run: the affected integration projects and the
     // classes of each browser suite a change can break (SuiteRecords.Select), class by class, at the
     // minutes their last cut took, by the fleet's newest record of each suite (FleetRecords). The classes
-    // a suite always runs go first and run whatever they take, then those whose own file changed, then the
+    // a suite always runs go first and run whatever they take, then the tests the story's analysis listed
+    // (StoryTests), whether the change reaches them or not, then those whose own file changed, then the
     // rest and the integration projects, the cheapest first; what does not fit, has no record, or this
     // machine cannot run, the cut runs, and with the whole solution affected so does all but the classes a
-    // suite always runs. Zero: no browser class runs, and the integration projects run with no budget.
+    // suite always runs and the listed tests. Zero: no browser class runs, and the integration projects run with no budget.
     public int GateMinutes { get; set; }
 }

@@ -141,6 +141,22 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     static readonly Regex ElsewherePartsLine = new(@"^<!-- harness:elsewhere-parts:(\d+(?:,\d+)*) -->[ \t]*\r?$", RegexOptions.Multiline);
 
+    // On the comment that names the story the harness opened for the root cause of this one's failure (an
+    // analysis's `root/`): one story opens its root once.
+    public static string Root(int story)
+    {
+        return $"<!-- harness:root:{story} -->";
+    }
+
+    // The root the story's thread names, said by this harness or one of the fleet; null with none.
+    public int? RootOf(IEnumerable<Board.StoryComment> comments, string login)
+    {
+        return comments.Where(c => Mine(c.Author, login)).OrderBy(c => c.At).SelectMany(c => RootLine.Matches(c.Body))
+            .Select(m => (int?)int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).LastOrDefault();
+    }
+
+    static readonly Regex RootLine = new(@"^<!-- harness:root:(\d{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
     // On a builder's `elsewhere` said on a story with a PR open, which marks it `stalled` only so the analysis reads it: no death.
     // On a product's red's, PR or none: until the analysis answers, its two hours revert nothing.
     public const string ElsewhereAsked = "<!-- harness:elsewhere-asked -->";
@@ -277,6 +293,20 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // On the comment that says the andon's two hours ran out (ReleaseJob.PastCap): the harness acts on
     // them once.
     public const string Capped = "<!-- harness:capped -->";
+
+    // On the comment that holds a red for a hand because a PR of it merged into another branch than the
+    // default one (ReleaseJob.Astray): said once per PR.
+    public static string RedAstray(int pr)
+    {
+        return $"<!-- harness:red-astray:{pr} -->";
+    }
+
+    // On the comment that holds a red for a hand because its release job still ended idle long after its
+    // fix merged (ReleaseJob.Waited): said once per reason, escaped so none ends the marker.
+    public static string RedIdle(string why)
+    {
+        return $"<!-- harness:red-idle:{Uri.EscapeDataString(why)} -->";
+    }
 
     // On the comment that stalls a story for the analyst where a hand was woken: the cause the analyst's
     // verbs are counted by (Jobs.Verbs).

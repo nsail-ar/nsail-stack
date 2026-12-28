@@ -79,6 +79,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             var counts = await new StoryCounts(ctx, history).ForAnalyst(Item, n, title, stalled, ct);
             await File.WriteAllTextAsync(Path.Combine(outDir, "thread.md"), $"{counts}\n\n{StoryDossier.Thread(await board.Comments(n, ct), await dossier.Trusted(ct), dossier.Reading())}", ct);
             await File.WriteAllTextAsync(Path.Combine(outDir, "labels-known.txt"), string.Join(' ', await KnownLabels(ct)), ct);
+            if (await Family(board, ctx.Names, n, ct) is { } family) await File.WriteAllTextAsync(Path.Combine(outDir, "family.md"), family, ct);
             if (Elsewhere.Count > 0) await File.WriteAllLinesAsync(Path.Combine(outDir, "repositories.txt"), Elsewhere.Select(r => $"{r.Label} {r.Name}"), ct);
             if (stalled) await File.WriteAllTextAsync(Path.Combine(outDir, "stalled.txt"), "stalled", ct);
             // What woke the analyst, which its verbs are counted by.
@@ -124,7 +125,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 ctx.Doors.Close(door);
             }
 
-            var ending = await Act(n, title, dir, outDir, stalled, result, log, ct);
+            var ending = await Act(n, title, dir, outDir, logPath, stalled, result, log, ct);
             // The wall is the outcome of a run that left no verdict alone: a verdict applied, refused or counted ends the job as itself, with its event.
             return ending.Outcome(result.QuotaRefused && ending is { Event: null, Failed: false } ? result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1) : null);
         }
@@ -132,6 +133,31 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         {
             await board.RemoveLabel(n, Labels.Analyzing);
         }
+    }
+
+    // The story's family as the seat reads it (`family.md`): the story it hangs under, those that hang under
+    // the same one and those that hang under it, each with the stage it stands in; null with no parent and no
+    // sub-issue. A title is the board's text, whoever wrote it: laid fenced, a line each under its reference.
+    internal static async Task<string?> Family(IBoard board, StoryNames names, int n, CancellationToken ct)
+    {
+        var parent = await board.Parent(n, ct);
+        var subs = await board.SubIssues(n, ct);
+        if (parent is null && subs.Count == 0) return null;
+        IReadOnlyList<FamilyStory> beside = parent is null ? [] : [.. (await board.SubIssues(parent.Number, ct)).Where(s => s.Number != n)];
+        var titles = new List<string>();
+        async Task<string> Line(FamilyStory story, string state)
+        {
+            var stage = await board.StageOf(story.Number, ct);
+            titles.Add($"{names.Ref(story.Number)} — {story.Title.ReplaceLineEndings(" ")}");
+            return $"{names.Ref(story.Number)} ({(stage.Length > 0 ? stage : "no stage")}{state})";
+        }
+        var lines = new List<string>();
+        if (parent is not null) lines.Add($"Parent: {await Line(parent, "")}");
+        if (beside.Count > 0) lines.Add("Under the same parent:");
+        foreach (var other in beside) lines.Add($"- {await Line(other, other.Open ? ", open" : ", closed")}");
+        if (subs.Count > 0) lines.Add("Sub-issues:");
+        foreach (var sub in subs) lines.Add($"- {await Line(sub, sub.Open ? ", open" : ", closed")}");
+        return $"{string.Join('\n', lines)}\n\nTitles:\n{Untrusted.Fence(string.Join('\n', titles))}\n";
     }
 
     // The read door's MCP server, as the seat's run names it.
@@ -161,7 +187,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         return worn.Where(l => routes.Contains(l) && !written.Contains(l, StringComparer.OrdinalIgnoreCase)).ToList();
     }
 
-    async Task<Ending> Act(int n, string title, string dir, string outDir, bool stalled, AgentResult result, ILogger log, CancellationToken ct)
+    async Task<Ending> Act(int n, string title, string dir, string outDir, string logPath, bool stalled, AgentResult result, ILogger log, CancellationToken ct)
     {
         var board = ctx.Board;
         string Read(string f)
@@ -213,6 +239,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                     await Post();
                     return await HoldForHand(n, $"{HarnessTexts.Fill(ctx.Texts.StallStill, ("stalled", $"{before:yyyy-MM-dd HH:mm}"))} {ctx.Texts.Signature}", ct);
                 }
+                var written = File.Exists(Path.Combine(outDir, "tests.txt")) ? Read("tests.txt") : null;
+                if (ListedTests(written, written is null || await BuiltHere(n, allowed, ct) ? dir : null) is { } listed) comment = $"{comment.TrimEnd()}{(listed.Refused is null ? "" : $"\n\n{listed.Refused}")}\n\n{StoryTests.Marker(listed.Accepted)}";
                 if (read is not null) comment = $"{comment.TrimEnd()}\n\n{read}";
                 var (triage, unsorted) = await Triaged(n, title, dir, Read("triage.txt"), ct);
                 if (unsorted is not null)
@@ -236,6 +264,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 foreach (var stale in StaleRouting(allowed, await board.Labels(n, ct), Elsewhere.Select(r => r.Label!))) await board.RemoveLabel(n, stale);
                 await Post(triage?.Kind switch { RedTriage.None => ["Halve"], RedTriage.Complex => ["Reverted", "Ready"], _ => ["Ready"] });
                 await WrittenBlockers.Link(board, n, $"{body}\n{comment}", ctx.Names.Key, ct, ctx.Repos);
+                if (await Root(n, outDir, logPath, ct) is { } unfiled) return unfiled;
                 if (triage is { Kind: RedTriage.Complex } && await Revert(n, title, dir, triage, ct) is { } reverted) return reverted;
                 await Hold(n, Read("protected.txt"), ct);
                 // A culprit nobody named is the release job's to find, halving the commits (ReleaseJob.Halved).
@@ -243,7 +272,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 // The move is the Ready event's (WorkerTypes), once the lock is off.
                 return new Ending("Ready", "Ready");
             case "VERDICT: split" when !stalled && !ctx.Texts.IsRed(title) && comment.Trim().Length > 0 && StoryParts.Read(outDir) is { } parts:
-                return await Split(n, parts, Post, ct);
+                return await Split(n, parts, dir, Post, ct);
             case "VERDICT: elsewhere" when await PartsAway(n, ct) is { Count: > 0 } pending:
                 // A second batch of parts would file the first one twice.
                 refusal = HarnessTexts.Fill(ctx.Texts.ElsewhereTwice, ("parts", Refs(pending)));
@@ -498,10 +527,10 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
     // Each part is filed under the story, inheriting its area and priority. The story's own move is the
     // Split event's (WorkerTypes).
-    async Task<Ending> Split(int n, IReadOnlyList<StoryPart> parts, Func<string[], Task> post, CancellationToken ct)
+    async Task<Ending> Split(int n, IReadOnlyList<StoryPart> parts, string dir, Func<string[], Task> post, CancellationToken ct)
     {
         var inherited = (await ctx.Board.Labels(n, ct)).Where(l => l == Labels.P1 || l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal)).ToList();
-        var (filed, broke) = await FileParts(n, parts, inherited, child: true, ct);
+        var (filed, broke) = await FileParts(n, parts, inherited, child: true, dir, ct);
         if (broke is not null) return broke;
         await post(["Split"]);
         await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.SplitInto, ("parts", Refs(filed)))} {ctx.Texts.Signature}");
@@ -517,7 +546,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     {
         var board = ctx.Board;
         var inherited = (await board.Labels(n, ct)).Where(l => l == Labels.P1).ToList();
-        var (filed, broke) = await FileParts(n, parts, inherited, child: false, ct);
+        var (filed, broke) = await FileParts(n, parts, inherited, child: false, null, ct);
         if (broke is not null) return broke;
         var own = StoryParts.Resolve(body, filed);
         await board.UpdateBody(n, own, ct);
@@ -603,8 +632,10 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // Each part filed in order, so a later one can name an earlier one: a part that waits on another
     // story goes to Backlog blocked, and is analyzed once what it waits on has landed; one with its
     // refinery comment goes to Ready; any other to Analyze. A filing cut short is not sent again — the
-    // next analysis would file the first parts twice — and holds the story for a hand.
-    async Task<(IReadOnlyList<int> Filed, Ending? Broke)> FileParts(int n, IReadOnlyList<StoryPart> parts, IReadOnlyList<string> inherited, bool child, CancellationToken ct)
+    // next analysis would file the first parts twice — and holds the story for a hand. A part refined in full
+    // says the tests its `tests.txt` lists on its own story, read against `checkout` when its labels build it
+    // here; with none, every part is another repository's.
+    async Task<(IReadOnlyList<int> Filed, Ending? Broke)> FileParts(int n, IReadOnlyList<StoryPart> parts, IReadOnlyList<string> inherited, bool child, string? checkout, CancellationToken ct)
     {
         var board = ctx.Board;
         var known = (await KnownLabels(ct)).ToList();
@@ -616,10 +647,15 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 var body = StoryParts.Resolve(part.Body, filed);
                 var refinery = StoryParts.Resolve(part.Comment, filed);
                 var shaped = refinery.Trim().Length > 0;
-                var story = await board.CreateStory(part.Title, body, [.. inherited.Union(SeatOutput.AllowedLabels(part.Labels, known))], ct);
+                string[] labels = [.. inherited.Union(SeatOutput.AllowedLabels(part.Labels, known))];
+                var story = await board.CreateStory(part.Title, body, labels, ct);
                 filed.Add(story);
                 if (child) await board.AddChild(n, story, ct);
                 if (shaped) await board.Comment(story, JobContext.Stamped(refinery, Seat));
+                if (shaped && ListedTests(part.Tests, ctx.Repos.RoutedBy(labels) == ctx.Repo ? checkout : null) is { } listed)
+                {
+                    await board.Comment(story, $"{ctx.Texts.PartTests}{(listed.Refused is null ? "" : $" {listed.Refused}")} {ctx.Texts.Signature}\n{StoryTests.Marker(listed.Accepted)}");
+                }
                 var waits = await WrittenBlockers.Link(board, story, $"{body}\n{refinery}", ctx.Names.Key, ct, ctx.Repos);
                 if (waits.Count == 0 && shaped) await Hold(story, part.Protected, ct);
                 await board.SetStage(story, waits.Count > 0 ? Stages.Backlog : shaped ? Stages.Ready : Stages.Analyze, ct);
@@ -632,6 +668,97 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             return (filed, new Ending($"filing broke after {filed.Count} of {parts.Count} parts — stalled and ruling", Failed: true));
         }
         return (filed, null);
+    }
+
+    // The story an analysis asks for the root cause of the failure it shaped (`root/`: `title.txt`, `body.md`
+    // and, where it has them, `labels.txt`), filed as a part is, beside the story and before everything, and
+    // named on the failure's thread with its marker, whatever broke once it was created: a thread that names one
+    // opens no second, which the job's log says, as it says a `root/` it cannot file and one the board refused
+    // whole, which leaves the ready as it stands.
+    async Task<Ending?> Root(int n, string outDir, string logPath, CancellationToken ct)
+    {
+        var dir = Path.Combine(outDir, "root");
+        if (!Directory.Exists(dir)) return null;
+        string Text(string file)
+        {
+            var path = Path.Combine(dir, file);
+            return File.Exists(path) ? File.ReadAllText(path) : "";
+        }
+        var title = Text("title.txt").Trim();
+        var body = Markers.StripStory(Text("body.md")).Trim();
+        if (title.Length == 0 || title.Contains('\n') || body.Length == 0)
+        {
+            await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: its root/ holds no title of one line or no body — ignored\n", ct);
+            return null;
+        }
+        var labels = Text("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var root = new StoryPart(title, $"{body}\n\n{HarnessTexts.Fill(ctx.Texts.RootOf, ("story", n))}", labels, "", "");
+        IReadOnlyList<int> filed;
+        Ending? broke;
+        try
+        {
+            if (ctx.Markers.RootOf(await ctx.Board.Comments(n, ct), await ctx.Repo.Login(ct)) is { } opened)
+            {
+                await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: its root is #{opened} already — no second one is opened\n", ct);
+                return null;
+            }
+            (filed, broke) = await FileParts(n, [root], [Labels.P1], child: false, null, ct);
+        }
+        catch (Exception e) when (e is ProviderException or HttpRequestException)
+        {
+            await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: its root was not opened, the board refused it ({e.Message}) — the ready stands\n", ct);
+            return null;
+        }
+        // Named before the break is answered: a thread that does not name the root it has opens a second one.
+        if (filed.Count > 0)
+        {
+            try
+            {
+                await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.RootOpened, ("root", filed[0]))} {ctx.Texts.Signature}\n{Markers.Root(filed[0])}");
+            }
+            catch (Exception e) when (e is ProviderException or HttpRequestException)
+            {
+                await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: its root is #{filed[0]}, which the board refused to name on its thread ({e.Message})\n", ct);
+            }
+        }
+        return broke;
+    }
+
+    // Whether the story is built in this repository once the ready's labels are on it (RepositorySet.RoutedBy):
+    // those it wears and those the ready sets, less the routing the ready drops.
+    async Task<bool> BuiltHere(int n, IReadOnlyList<string> allowed, CancellationToken ct)
+    {
+        var worn = (await ctx.Board.Labels(n, ct)).Union(allowed, StringComparer.OrdinalIgnoreCase).ToList();
+        var left = worn.Except(StaleRouting(allowed, worn, Elsewhere.Select(r => r.Label!))).ToList();
+        return await ctx.Repos.RoutedBy(n, left, ct) == ctx.Repo;
+    }
+
+    // The tests a `tests.txt` lists that the checkout holds — the project's folder with its project file
+    // and, where a class is named, a source file under it that declares it — and what the harness says of the
+    // lines it did not take. With no checkout the story is another repository's, whose tree is not here to
+    // check against: every line that reads is taken. Null with no `tests.txt`: an earlier list stands.
+    // A refused line is quoted without its backticks, and one that then holds an edge of an HTML comment is
+    // counted instead: quoted, a seat's line could lay a marker in the harness's own comment.
+    (IReadOnlyList<StoryTest> Accepted, string? Refused)? ListedTests(string? written, string? checkout)
+    {
+        if (written is null) return null;
+        var (tests, unread) = StoryTests.Read(written);
+        var accepted = checkout is null ? tests : tests.Where(t => InTree(checkout, t)).ToList();
+        var refused = unread.Concat(tests.Except(accepted).Select(t => t.Class is null ? t.Project : $"{t.Project} {t.Class}")).Select(l => l.Replace("`", "")).ToList();
+        var quoted = refused.Where(l => !l.Contains("<!--") && !l.Contains("-->")).ToList();
+        var said = new List<string>();
+        if (quoted.Count > 0) said.Add(HarnessTexts.Fill(ctx.Texts.TestsRefused, ("lines", Markers.StripStory(string.Join(", ", quoted.Select(l => $"`{l}`"))))));
+        if (quoted.Count < refused.Count) said.Add(HarnessTexts.Fill(ctx.Texts.TestsUnquoted, ("count", refused.Count - quoted.Count)));
+        return (accepted, said.Count == 0 ? null : string.Join(" ", said));
+    }
+
+    static bool InTree(string checkout, StoryTest test)
+    {
+        var folder = Path.Combine(checkout, test.Project);
+        if (!Directory.Exists(folder) || !Directory.EnumerateFiles(folder, "*.csproj").Any()) return false;
+        if (test.Class is not { } name) return true;
+        var declared = new Regex($@"\bclass\s+{Regex.Escape(name)}\b");
+        return Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories).Any(f => declared.IsMatch(File.ReadAllText(f)));
     }
 
     static string Refs(IEnumerable<int> stories)
@@ -657,6 +784,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
     async Task<IEnumerable<string>> KnownLabels(CancellationToken ct)
     {
-        return (await ctx.Board.KnownLabels(ct)).Where(l => l == Labels.NoWalk || Elsewhere.Any(r => r.Label == l) || l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal) || l.StartsWith(ctx.Agent.Driver + ":", StringComparison.Ordinal));
+        return (await ctx.Board.KnownLabels(ct)).Where(l => l == Labels.NoWalk || Elsewhere.Any(r => r.Label == l) || l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal) || l.StartsWith(ctx.Agent.Driver + ":", StringComparison.Ordinal)
+            || ctx.Options.AnalysisLabelPrefixes.Any(p => p.Length > 0 && l.StartsWith(p, StringComparison.Ordinal)));
     }
 }

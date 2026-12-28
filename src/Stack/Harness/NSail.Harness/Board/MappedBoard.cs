@@ -174,6 +174,16 @@ public sealed class MappedBoard(IBoard board, IReadOnlyDictionary<string, string
         return board.AddChild(story, child, ct);
     }
 
+    public Task<FamilyStory?> Parent(int story, CancellationToken ct = default)
+    {
+        return board.Parent(story, ct);
+    }
+
+    public Task<IReadOnlyList<FamilyStory>> SubIssues(int story, CancellationToken ct = default)
+    {
+        return board.SubIssues(story, ct);
+    }
+
     public Task<bool> VersionClosed(string version, CancellationToken ct = default)
     {
         return board.VersionClosed(version, ct);

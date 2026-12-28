@@ -12,7 +12,8 @@ public sealed class AgentOptions
     public string? Prompt { get; set; }
     public string? PromptFile { get; set; }
 
-    // The reviewer's addendum from its third read of a PR on.
+    // The reviewer's narrower words from its third read of a PR on: at its prompt's `__NARROW__` slot, else
+    // after the prompt.
     public string? NarrowPrompt { get; set; }
     public string? NarrowPromptFile { get; set; }
 

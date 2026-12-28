@@ -46,16 +46,21 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
     {
         if (string.IsNullOrWhiteSpace(baseSha)) return null;
         if ((await Shell.Run("git", ["cat-file", "-e", $"{baseSha}^{{commit}}"], dir, ct: ct)).ExitCode != 0) return null;
-        if (await Changed(dir, uncommitted ? [baseSha] : [baseSha, "HEAD"], ct) is not { } changed) return null;
-        if (uncommitted)
-        {
-            var untracked = await Shell.Run("git", ["ls-files", "--others", "--exclude-standard"], dir, ct: ct, stdoutOnly: true);
-            if (untracked.ExitCode != 0) return null;
-            changed.AddRange(Files(untracked.Output).Where(f => !Written.Contains(f, StringComparer.OrdinalIgnoreCase)));
-            if (changed.Count == 0) return [];
-        }
-        if (changed.Count == 0) return null;
+        if (await Since(dir, baseSha, uncommitted, ct) is not { } changed) return null;
+        if (changed.Count == 0) return uncommitted ? [] : null;
         return Closure(changed, Projects(dir), p => File.Exists(Path.Combine(dir, p)), p => References(dir, p), await Added(dir, baseSha, changed, ct), await Linked(dir, changed, ct));
+    }
+
+    // The files changed since base: HEAD against it, or (uncommitted) the working tree against it and the
+    // files git does not track yet. Null when git cannot say.
+    async Task<List<string>?> Since(string dir, string baseSha, bool uncommitted, CancellationToken ct)
+    {
+        if (await Changed(dir, uncommitted ? [baseSha] : [baseSha, "HEAD"], ct) is not { } changed) return null;
+        if (!uncommitted) return changed;
+        var untracked = await Shell.Run("git", ["ls-files", "--others", "--exclude-standard"], dir, ct: ct, stdoutOnly: true);
+        if (untracked.ExitCode != 0) return null;
+        changed.AddRange(Files(untracked.Output).Where(f => !Written.Contains(f, StringComparer.OrdinalIgnoreCase)));
+        return changed;
     }
 
     // The projects that compile a file by link, read only when a changed file has no project above it;
@@ -119,9 +124,10 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
     const string BuildFilterName = "affected.slnf";
     const string TestFilterName = "affected-tests.slnf";
     const string IntegrationFilterName = "affected-integration.slnf";
+    const string SuitesFileName = "affected-suites.txt";
 
-    // The filters as the checkout holds them, repository-relative: written, never a change.
-    IReadOnlyList<string> Written => [.. new[] { BuildFilterName, TestFilterName, IntegrationFilterName }.Select(n => Normalize(Path.Combine(Path.GetDirectoryName(options.Solution) ?? "", n)))];
+    // The filters and the suites' file as the checkout holds them, repository-relative: written, never a change.
+    IReadOnlyList<string> Written => [.. new[] { BuildFilterName, TestFilterName, IntegrationFilterName, SuitesFileName }.Select(n => Normalize(Path.Combine(Path.GetDirectoryName(options.Solution) ?? "", n)))];
 
     bool IsSolution(string file)
     {
@@ -419,16 +425,17 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
         var projects = affected ?? solution;
         run.Say($"Affected: {projects.Count} of {solution.Count} projects{(affected is null ? " (the whole solution)" : "")}:\n{string.Join('\n', projects)}");
 
-        var build = Filter(dir, BuildFilterName, projects);
+        var listed = ListedIn(run, suites, solution);
+        var build = Filter(dir, BuildFilterName, [.. projects.Union(listed.Runnable, StringComparer.OrdinalIgnoreCase)]);
         if (await run.Dotnet(["build", build, "--configuration", options.Configuration, "--no-restore", Nodes]) is { ExitCode: not 0 } built) return built;
         // The scripts judge files the whole build writes (a generated client): after a partial build they would judge a stale or missing one.
         if (affected is null && await NpmScripts(run) is { } scripts) return scripts;
 
         var affectedTests = projects.Where(IsTest).ToList();
         var integration = IntegrationOf(affectedTests, p => Named(dir, p));
-        var tests = affectedTests.Except(integration, StringComparer.OrdinalIgnoreCase).ToList();
+        var tests = affectedTests.Except(integration, StringComparer.OrdinalIgnoreCase).Union(listed.Unit, StringComparer.OrdinalIgnoreCase).ToList();
         // Main's gate is handed no suites: what the cut found red is the cut's, and the cut is main's net.
-        var runsIntegration = options.GateIntegration && suites is not null && integration.Count > 0;
+        var runsIntegration = options.GateIntegration && suites is not null && (integration.Count > 0 || listed.Integration.Count > 0);
         if (integration.Count > 0 && !runsIntegration) run.Say($"Built and not run here, {integration.Count} integration test project(s) (they reference {string.Join(", ", options.Integration)}): the integration suite runs them.");
         var result = run.Say(tests.Count == 0 ? "No unit test project is affected by this change." : $"Unit tests: {tests.Count} project(s).");
         if (tests.Count > 0)
@@ -440,6 +447,18 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
         suites.Selected.Made = true;
 
         var changed = affected is null ? [] : await Changed(dir, [baseSha!, "HEAD"], ct) ?? [];
+        var (planned, browser) = await Plan(run, baseSha, affected, solution, changed, integration, listed, suites, ct);
+        return await RunSelected(run, projects, suites, planned, browser, result, owed);
+    }
+
+    // What a selected run plans of a change, before any of it runs: the pieces its budget is spent on and
+    // the browser suites it plans classes of, each with the projects its walks go over. What is left to the
+    // cut already — the whole solution affected, no record, a machine that cannot run it — goes in the
+    // suites' SelectedRun, and the run's log says each.
+    async Task<(List<SelectedPiece> Planned, Dictionary<string, (GateSuite Suite, string? Reached)> Browser)> Plan(Run run, string? baseSha, IReadOnlyList<string>? affected, IReadOnlyList<string> solution, IReadOnlyList<string> changed, IReadOnlyList<string> integration, ListedProjects listed, GateSuites suites, CancellationToken ct)
+    {
+        var dir = run.Dir;
+        var projects = affected ?? solution;
         var linked = await Linked(dir, changed, ct);
         var seeds = affected is null || options.Parts.Count == 0 ? null : Seeds(changed, solution, p => File.Exists(Path.Combine(dir, p)), await Added(dir, baseSha!, changed, ct), linked);
         var reaches = Reaching(projects, seeds);
@@ -448,27 +467,30 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
         var planned = new List<SelectedPiece>();
         var browser = new Dictionary<string, (GateSuite Suite, string? Reached)>(StringComparer.OrdinalIgnoreCase);
 
-        if (runsIntegration)
+        if (options.GateIntegration && (integration.Count > 0 || listed.Integration.Count > 0))
         {
-            var gated = integration.Where(reaches).ToList();
-            if (gated.Count < integration.Count) run.Say($"Integration: {integration.Count - gated.Count} affected project(s) of parts this change does not touch: the integration suite runs them.");
+            var gated = integration.Where(reaches).Union(listed.Integration, StringComparer.OrdinalIgnoreCase).ToList();
+            var apart = integration.Except(gated, StringComparer.OrdinalIgnoreCase).Count();
+            if (apart > 0) run.Say($"Integration: {apart} affected project(s) of parts this change does not touch: the integration suite runs them.");
             if (affected is null)
             {
-                selected.Left.AddRange(gated.Select(p => (new SelectedPiece(p, 0), LeftWhy.Whole)));
-                if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, the whole solution is affected: the integration suite runs them.");
+                var whole = gated.Except(listed.Integration, StringComparer.OrdinalIgnoreCase).ToList();
+                selected.Left.AddRange(Timed(whole).Select(p => (p, LeftWhy.Whole)));
+                if (whole.Count > 0) run.Say($"Integration: {whole.Count} project(s) built and not run here, the whole solution is affected: the integration suite runs them.");
+                gated = [.. listed.Integration];
             }
-            else if (suites.IntegrationUnable is { } unable)
+            if (suites.IntegrationUnable is { } unable)
             {
-                foreach (var p in gated) selected.LeftByMachine(new SelectedPiece(p, 0), unable);
+                foreach (var p in Timed(gated)) selected.LeftByMachine(p, unable);
                 if (gated.Count > 0) run.Say($"Integration: {gated.Count} project(s) built and not run here, this machine cannot run them ({unable}): the integration suite runs them.");
             }
             else if (budget <= 0)
             {
-                planned.AddRange(gated.Select(p => new SelectedPiece(p, 0)));
+                planned.AddRange(gated.Select(p => new SelectedPiece(p, 0, Rank: RankOf(p))));
             }
             else if (SelectedRun.Integration(gated, suites.Integration) is { } timed)
             {
-                planned.AddRange(timed);
+                planned.AddRange(timed.Select(p => p with { Rank = RankOf(p.Name) }));
             }
             else
             {
@@ -484,22 +506,31 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
             {
                 var record = suite.Record;
                 var suitePath = Normalize(record.Suite!);
-                if (!projects.Contains(suitePath, StringComparer.OrdinalIgnoreCase)) continue;
+                var affects = projects.Contains(suitePath, StringComparer.OrdinalIgnoreCase);
+                var asks = listed.Suites.Contains(suitePath, StringComparer.OrdinalIgnoreCase);
+                if (!affects && !asks) continue;
+                if (asks && record.Classes.Count == 0)
+                {
+                    selected.Left.Add((new SelectedPiece(suitePath, 0), LeftWhy.NoRecord));
+                    run.Say($"{record.Suite}: the story's analysis listed it, and its record names no class to select by: the cut runs it.");
+                    continue;
+                }
                 if (composes is null)
                 {
-                    var (always, rest) = SuiteRecords.Whole(record);
+                    var (always, rest) = SuiteRecords.Whole(record, suites.Listed);
+                    var besides = always.Any(p => p.Rank == PieceRank.Listed) ? " or the story's analysis listed" : "";
                     selected.Left.AddRange(rest.Select(p => (p, LeftWhy.Whole)));
                     if (always.Count > 0 && suite.Unable is { } cannot)
                     {
                         foreach (var piece in always) selected.LeftByMachine(piece, cannot);
-                        run.Say($"{record.Suite}: the whole solution is affected, and this machine cannot run the {always.Count} class(es) it always runs ({cannot}): the cut runs it.");
+                        run.Say($"{record.Suite}: the whole solution is affected, and this machine cannot run the {always.Count} class(es) it always runs{besides} ({cannot}): the cut runs it.");
                         continue;
                     }
                     browser[record.Suite!] = (suite, null);
                     planned.AddRange(always);
                     run.Say(always.Count == 0
                         ? $"{record.Suite}: not run here, the whole solution is affected: the cut runs it."
-                        : $"{record.Suite}: the whole solution is affected: the {always.Count} class(es) it always runs, and the cut runs the other {rest.Count}.");
+                        : $"{record.Suite}: the whole solution is affected: the {always.Count} class(es) it always runs{besides}, and the cut runs the other {rest.Count}.");
                     continue;
                 }
                 var composed = composes(suitePath);
@@ -508,8 +539,10 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
                 var holding = product.Select(p => (Name: Path.GetFileNameWithoutExtension(p), Pages: PagesIn(dir, p))).Where(p => p.Pages > 0)
                     .DistinctBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(p => p.Name, p => p.Pages, StringComparer.OrdinalIgnoreCase);
                 var named = solution.Where(p => reaches(p) || composed.Contains(p)).Select(p => Path.GetFileNameWithoutExtension(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var selection = SuiteRecords.Select(record, named.Contains, changed, file => TextOf(dir, file),
-                    file => linked?.Invoke(file).Contains(suitePath, StringComparer.OrdinalIgnoreCase) == true, holding, brought.Contains);
+                var selection = affects
+                    ? SuiteRecords.Select(record, named.Contains, changed, file => TextOf(dir, file),
+                        file => linked?.Invoke(file).Contains(suitePath, StringComparer.OrdinalIgnoreCase) == true, holding, brought.Contains, suites.Listed)
+                    : SuiteRecords.Asked(record, suites.Listed);
                 if (selection is null)
                 {
                     run.Say($"{record.Suite}: no class opens a page this change reaches.");
@@ -525,13 +558,34 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
                 browser[record.Suite!] = (suite, selection.Reached);
                 planned.AddRange(selection.Classes);
             }
-            foreach (var suitePath in suites.Unrecorded.Select(Normalize).Where(s => projects.Contains(s, StringComparer.OrdinalIgnoreCase)))
+            foreach (var suitePath in suites.Unrecorded.Select(Normalize).Where(s => projects.Contains(s, StringComparer.OrdinalIgnoreCase) || listed.Suites.Contains(s, StringComparer.OrdinalIgnoreCase)))
             {
                 selected.Left.Add((new SelectedPiece(suitePath, 0), LeftWhy.NoRecord));
                 run.Say($"{suitePath}: no record of its last cut to select by: the cut runs it.");
             }
         }
 
+        return (planned, browser);
+
+        // Integration projects left before any is planned, at the seconds their record gives each: none with no record.
+        IReadOnlyList<SelectedPiece> Timed(IReadOnlyList<string> left)
+        {
+            return SelectedRun.Integration(left, suites.Integration) ?? [.. left.Select(p => new SelectedPiece(p, 0))];
+        }
+
+        PieceRank RankOf(string project)
+        {
+            return listed.Integration.Contains(project, StringComparer.OrdinalIgnoreCase) ? PieceRank.Listed : PieceRank.Reached;
+        }
+    }
+
+    // The planned pieces that fit the budget, run while the gate's clock holds them: the integration
+    // projects, then each browser suite's classes; a pin's gate, every browser suite whole after them.
+    async Task<ShellResult> RunSelected(Run run, IReadOnlyList<string> projects, GateSuites suites, List<SelectedPiece> planned, Dictionary<string, (GateSuite Suite, string? Reached)> browser, ShellResult result, Func<IReadOnlyList<SelectedPiece>, Task<bool>>? owed)
+    {
+        var dir = run.Dir;
+        var selected = suites.Selected;
+        var budget = options.GateMinutes * 60d;
         // A browser suite is checked to launch once a class of it fits the budget, and one that does not leaves its minutes to the next.
         var ordered = SelectedRun.Ordered(planned);
         var launched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -606,6 +660,29 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
         if (suites.Whole) return await EverySuite(run, dir, projects, suites.Browser, suites.Every);
         return result;
     }
+
+    // The projects the analysis of a PR's story listed (GateSuites.Listed), each the solution's project in
+    // the folder listed, by what a gate does with it: a browser suite of the fleet, an integration project,
+    // any other test project, which joins the unit tests; and those of them this gate may run, which it
+    // builds whether the change reaches them or not. None for a pin's gate, or one handed no suites.
+    ListedProjects ListedIn(Run run, GateSuites? suites, IReadOnlyList<string> solution)
+    {
+        if (suites is null || suites.Whole || suites.Listed.Count == 0) return new([], [], [], []);
+        var folders = suites.Listed.Select(t => t.Project).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var found = solution.Where(p => folders.Contains(Path.GetDirectoryName(p)?.Replace('\\', '/') ?? "", StringComparer.OrdinalIgnoreCase)).ToList();
+        var recorded = suites.Browser.Select(s => (Path: Normalize(s.Record.Suite!), Suite: s)).ToList();
+        var fleet = found.Where(p => recorded.Select(r => r.Path).Concat(suites.Unrecorded.Select(Normalize)).Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();
+        var tests = found.Except(fleet).Where(IsTest).ToList();
+        var integration = IntegrationOf(tests, p => Named(run.Dir, p));
+        var unit = tests.Except(integration).ToList();
+        run.Say($"The story's analysis listed {folders.Count} folder(s): of the solution's test projects there, {fleet.Count} browser suite(s), {integration.Count} integration and {unit.Count} beside the unit tests.");
+        var runnable = unit
+            .Concat(options.GateIntegration && suites.IntegrationUnable is null ? integration : [])
+            .Concat(fleet.Where(p => options.GateMinutes > 0 && recorded.Any(r => string.Equals(r.Path, p, StringComparison.OrdinalIgnoreCase) && r.Suite.Unable is null && r.Suite.Record.Classes.Count > 0)));
+        return new(fleet, integration, unit, [.. runnable]);
+    }
+
+    sealed record ListedProjects(IReadOnlyList<string> Suites, IReadOnlyList<string> Integration, IReadOnlyList<string> Unit, IReadOnlyList<string> Runnable);
 
     // Why a browser suite built here cannot run here: Playwright's Chromium does not launch through the
     // library the suite built (the newest under its bin, with the suite's runtime files beside it), after its
@@ -760,7 +837,7 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
         return null;
     }
 
-    public async Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default)
+    public async Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default, GateSuites? suites = null)
     {
         var all = Projects(dir);
         var affected = await Affected(dir, baseSha, uncommitted: true, ct);
@@ -778,7 +855,26 @@ public sealed partial class DotNetBuilder(BuildOptions options, Func<int> buildN
             Projects = projects.Count,
             Of = all.Count,
             Integration = integration.Count,
+            BrowserTest = suites is null || options.GateMinutes <= 0 ? null : await Selects(dir, baseSha, affected, all, integration, suites, ct),
         };
+    }
+
+    // What a gate's selected run would run of each browser suite for this work, as it plans it (Plan) and
+    // fits it into the PR's budget, written beside the filters: a line per suite, its project, a tab, and
+    // the test filter over its classes as the gate passes it. Nothing runs, and no machine is asked whether
+    // it can run a browser; the gate's clock may still leave some. Null, and no file: no class selected.
+    async Task<string?> Selects(string dir, string baseSha, IReadOnlyList<string>? affected, IReadOnlyList<string> solution, IReadOnlyList<string> integration, GateSuites suites, CancellationToken ct)
+    {
+        var run = new Run(dir, new Dictionary<string, string>(), DateTimeOffset.MaxValue, TextWriter.Null, ct, null);
+        var changed = affected is null ? [] : await Since(dir, baseSha, uncommitted: true, ct) ?? [];
+        var (planned, browser) = await Plan(run, baseSha, affected, solution, changed, integration, ListedIn(run, suites, solution), suites, ct);
+        var (fit, _) = SelectedRun.Within(SelectedRun.Ordered(planned), options.GateMinutes * 60d);
+        var lines = fit.Where(p => p.Class is not null).GroupBy(p => p.Name)
+            .Select(classes => $"{Normalize(classes.Key)}\t{SuiteRecords.Filter([.. classes.Select(p => p.Class!)], browser[classes.Key].Suite.Record.Red)}").ToList();
+        if (lines.Count == 0) return null;
+        var at = Path.Combine(Path.GetDirectoryName(options.Solution) ?? "", SuitesFileName);
+        await File.WriteAllTextAsync(Path.Combine(dir, at), string.Join('\n', lines) + "\n", ct);
+        return at.Replace('\\', '/');
     }
 
     // The filters never ride a commit: the clone's own exclude list hides them, as it hides a voyage's dossier.

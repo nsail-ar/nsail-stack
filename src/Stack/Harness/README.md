@@ -63,7 +63,7 @@ the files it leaves.
     `GitHubLiveTests` proves the creation on the real GitHub (*The live tests*, below).
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository
     says its `DefaultBranch`, and its `Build` (`Kind` DotNet: the solution, the `Roots` whose changes
-    seed projects (a file no project sits above, inside them or not, seeds the projects that compile it by link, `CompileLinks`, unless a `.props` or `.targets` links it, which is every project's; any other non-Markdown change outside them builds it all), the `Everything` that builds it all (file names or patterns, matched anywhere, by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`; paths, folders or globs, such as `.claude-plugin` or `src/Web/client/**`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over these, `Owners` and Markdown), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run unless `GateIntegration` (then a PR's gate runs, a project its filter leaves no test in failing nothing, — main's leaves them, as it leaves the browser suites, to the cut, which is its net — the affected ones, the integration suite's last reds left out, and none when the whole solution is affected), `Parts`: folder patterns, as `src/Kits/*`, each naming a part by the folder it matches — with them, the integration projects and browser classes a gate runs are those of the parts the change's own projects sit in (a test project of a touched part, a class that opened a page of one), not of everything built on them, while a project in no part (an app's tests, which compose what they reference) runs whenever the change affects it, so a kit's change runs the tests of each app over it, `GateMinutes`: the one budget of a PR's selected run — the integration projects above and the classes of each browser suite a change can reach (`SuiteRecords.Select`: a class that opened a page of a project the change reaches, a page of a project the change newly composes into the suite's product counting as reached, a class whose file changed, every class when a file of the suite, or one it links, that declares no test class changed, Markdown aside, and the classes its map marks `always` whenever its project is affected), the suite's last reds left out, in its release worker's environment — together, each at the minutes its last cut took (an integration project's off its integration suite's record, `SuiteRecord.Projects`, one new to it at the record's average; a class its map marks `"narrows": "pages"` at the share of its pages the change reaches, and it runs with those pages' projects in `HARNESS_SUITE_REACHED`, names separated by `;`), class by class: the `always` ones first, which run whatever they take, then those whose own file changed, then the rest and the integration projects, the cheapest first, while they fit and the gate's clock has them left; what does not fit, has no record of its suite's last whole run (the fleet's or the machine's: a browser suite the change affects that none records is named too), comes with the whole solution affected (the `always` classes still run), or is what this machine cannot run (an endpoint its release worker names as `Reachable`, itself or through a condition it uses, does not answer here; a browser suite whose Chromium, brought by its Playwright's installer, does not launch here as the gate's tests would launch it — checked only for a suite with a class that fits, its minutes then going to the next), the cut runs, the verdict names it, and the PR is not red for it; a browser or Postgres test that hangs is cut (`DotNetBuilder.SuiteHangMinutes` with no test ending, a suite's cold start included) and is a red by its name, a pin's whole run included; a selected piece starts only while the clock holds its time and that hang cut; otherwise the release's cut runs it (zero, the default: no browser class, and the integration projects with no budget; a filter that matches no test left, the map being older than the tree, runs nothing and fails nothing). A story's PR with a selected run makes it beside the review (*A PR's selected run*, below); a pin's gate and a PR of no story say one verdict, after everything, and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests, because they judge what the whole build writes; so what a script judges — the workspaces' sources, its manifests — goes in `Everything`, or a change to it alone builds narrower and the script does not run): the
+    seed projects (a file no project sits above, inside them or not, seeds the projects that compile it by link, `CompileLinks`, unless a `.props` or `.targets` links it, which is every project's; any other non-Markdown change outside them builds it all), the `Everything` that builds it all (file names or patterns, matched anywhere, by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`; paths, folders or globs, such as `.claude-plugin` or `src/Web/client/**`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over these, `Owners` and Markdown), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run unless `GateIntegration` (then a PR's gate runs, a project its filter leaves no test in failing nothing, — main's leaves them, as it leaves the browser suites, to the cut, which is its net — the affected ones, the integration suite's last reds left out, and none when the whole solution is affected), `Parts`: folder patterns, as `src/Kits/*`, each naming a part by the folder it matches — with them, the integration projects and browser classes a gate runs are those of the parts the change's own projects sit in (a test project of a touched part, a class that opened a page of one), not of everything built on them, while a project in no part (an app's tests, which compose what they reference) runs whenever the change affects it, so a kit's change runs the tests of each app over it, `GateMinutes`: the one budget of a PR's selected run — the integration projects above and the classes of each browser suite a change can reach (`SuiteRecords.Select`: a class that opened a page of a project the change reaches, a page of a project the change newly composes into the suite's product counting as reached, a class whose file changed, every class when a file of the suite, or one it links, that declares no test class changed, Markdown aside, and the classes its map marks `always` whenever its project is affected), the suite's last reds left out, in its release worker's environment — together, each at the minutes its last cut took (an integration project's off its integration suite's record, `SuiteRecord.Projects`, one new to it at the record's average; a class its map marks `"narrows": "pages"` at the share of its pages the change reaches, and it runs with those pages' projects in `HARNESS_SUITE_REACHED`, names separated by `;`), class by class: the `always` ones first, which run whatever they take, then the tests the story's analysis listed (`StoryTests`, the newest list the fleet said on the story's thread: a class of a browser suite by the suite's folder and its name, an integration project, under `GateIntegration`, by its folder — whenever the gate builds anything, they run whether the change reaches them or not, the whole solution affected included, built beside what it affects, and are left to the cut as any other piece is; a browser suite's folder alone selects every class of it too, built as they are, but among the rest and not ahead of them, so the whole solution affected leaves them to the cut; a listed test project that is neither runs with the unit tests; a PR of no story and a pin's gate have none), then those whose own file changed, then the rest and the integration projects, the cheapest first, while they fit and the gate's clock has them left; what does not fit, has no record of its suite's last whole run (the fleet's or the machine's: a browser suite the change affects that none records is named too), comes with the whole solution affected (the `always` classes still run), or is what this machine cannot run (an endpoint its release worker names as `Reachable`, itself or through a condition it uses, does not answer here; a browser suite whose Chromium, brought by its Playwright's installer, does not launch here as the gate's tests would launch it — checked only for a suite with a class that fits, its minutes then going to the next), the cut runs, the verdict names it, and the PR is not red for it; a browser or Postgres test that hangs is cut (`DotNetBuilder.SuiteHangMinutes` with no test ending, a suite's cold start included) and is a red by its name, a pin's whole run included; a selected piece starts only while the clock holds its time and that hang cut; otherwise the release's cut runs it (zero, the default: no browser class, and the integration projects with no budget; a filter that matches no test left, the map being older than the tree, runs nothing and fails nothing). A story's PR with a selected run makes it beside the review (*A PR's selected run*, below); a pin's gate and a PR of no story say one verdict, after everything, and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests, because they judge what the whole build writes; so what a script judges — the workspaces' sources, its manifests — goes in `Everything`, or a change to it alone builds narrower and the script does not run): the
     gate builds and tests what a change affects through the solution's ProjectReference graph (the
     `Solution` itself, when its change only adds projects — their entries, configurations, nesting and new solution
     folders, `DotNetBuilder.AddedOnly` — seeds those projects instead of building it all, so a new kit builds itself and
@@ -166,6 +166,10 @@ the files it leaves.
     story is a lit andon's fix goes at once.
     A story's merged PRs are read off the repository's own list of merged PRs, whole once and then
     only what changed since (never the search index, whose budget every job on the token shares).
+    The story's merge (`IRepository.MergeOf`) is the newest of them that went into the repository's default
+    branch, and so is the landing built on it (`RepositorySet.LandingOf`, `StoryLanding`): to those a PR
+    merged into any other (a release branch) put nothing there. The list read whole
+    (`PrsOf(story, "merged")`) still counts every base.
     A PR no gate judges (an ungated repository's, or any where the settings name no Verify worker over PRs) whose red CI failed only
     tests or build errors that main's newest completed CI run failed too waits for main the same way,
     read again each pass; nothing re-runs it. The red-main story's own PR never waits so: its red is its round.
@@ -200,11 +204,42 @@ the files it leaves.
     The push names the remote by its address (`IRepository.CloneUrl`), never by `origin`: the clone's config, which
     resolves that name, is the seats' to write.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
-    board's `area:` and driver labels and `no-walk`; `labels-known.txt` lists what that story's may
+    board's `area:` and driver labels, `no-walk` and the labels under a prefix `AnalysisLabelPrefixes` names (none by
+    default; `size:` where a deployment sizes its stories), each only when the board knows it and never a lock, a hold
+    or `p1` (`Labels.SeatForbidden`); `labels-known.txt` lists what that story's may
     set. A product's red routed by its labels to another repository than its worker's own is refused (`RedRouted`): that fix is a part
     the verdict `elsewhere` files there. A `ready`'s `labels.txt` is the story's whole routing: a routing
     label (a repository's `Label`) the story wears and the file does not carry comes off, so `RepositorySet.RoutedBy`
     stops sending its voyages there; a `labels.txt` with no label the board knows removes nothing.
+  - A `ready`'s `tests.txt` names the tests the story's change must run, a line each: a test project's folder
+    from the repository's root and, after a space, a class of it; a bare folder is the whole project (`StoryTests`).
+    The harness takes each one the analyst's checkout holds — the folder with a project file in it and, where a
+    class is named, a source file under it that declares the class — and says the list on the analysis's comment
+    (`harness:tests:<project>[ <class>]|…`) for a gate of the story's PR; the lines it does not take, those that
+    do not read among them, are named in the same comment (`TestsRefused`), each quoted without its backticks; a
+    line that then holds an edge of an HTML comment (`<!--`, `-->`) is counted and never quoted (`TestsUnquoted`), so
+    no line of a seat lays a marker in the harness's own comment. The checkout is the default
+    repository's: a story built in another one (`RepositorySet.RoutedBy`, by the labels the ready leaves on it) has no
+    tree here to be checked against, and every line of its list that reads is taken as written. The newest list stands: an analysis with no
+    `tests.txt` says none and leaves the earlier one, and one whose file is empty or wholly refused says an empty list.
+  - A `ready` may ask for a story of its own for the root cause of the failure it shaped: its `root/` holds a
+    `title.txt` (one line), a `body.md` and, where it has them, a `labels.txt`. The harness files it as it files a
+    part — beside the story, with the labels an analyst may set and `p1`, in Analyze unless its body names a
+    blocker —, closes its body with a line naming the failure (`RootOf`) and says which story it opened on the
+    failure's thread (`RootOpened`, `harness:root:<n>`). One story opens its root once: a thread that carries that
+    marker, written by the harness or one of the fleet, opens no second, and a `root/` with no title of one line or
+    no body is ignored; the job's log says either. The root is beside the ready: one the provider
+    refuses before any story is created is said in the job's log and the ready stands, a later analysis opening it;
+    one created and then cut short holds the failure for a hand as a part cut short does (`SplitHalfMade`), with the
+    marker on the thread all the same, so the root that exists is the only one; and a marker the provider refuses is said
+    in the job's log, the ready standing.
+  - An analysis lays `family.md` in the seat's out folder, beside `original.md` and `thread.md`, when the board hangs
+    the story under another: the parent with its stage, then the other stories under the same parent, each with its
+    stage and whether it is open (a story with sub-issues of its own is an epic, which no analysis takes).
+    Their titles follow, a line each under its reference, fenced as untrusted text (`Untrusted.Fence`): a title is the
+    board's text, whoever wrote it, and none reads as an instruction to the seat or breaks its line. The board answers
+    both (`IBoard.Parent`, `IBoard.SubIssues`; on GitHub the issue's `parent`, a 404 meaning none, and its
+    `sub_issues`, one of another repository left out as no story of this board). A story with no parent is laid none.
   - An analyst ends a story whose work the default branch already holds with `VERDICT: done`. When no PR of
     the story did that work (another story's merge fixed it), its `fix.txt` names the commits that did, one sha
     per line: the harness checks the default branch holds each and writes them on the story, and from there they
@@ -215,11 +250,13 @@ the files it leaves.
   - An analyst ends a story that is several which must land apart (a change in one repository and its use in
     another) with `VERDICT: split`: its `comment.md` says why, and `parts/<n>/` (numbered from 1, between
     `StoryParts.Fewest` and `StoryParts.Most`) each hold a `title.txt`, a `body.md` and, where the part has them, `labels.txt`,
-    `comment.md` (its refinery comment) and `protected.txt`. A part names an earlier one as `__PART_<n>__`, which
+    `comment.md` (its refinery comment), `protected.txt` and `tests.txt`. A part names an earlier one as `__PART_<n>__`, which
     becomes that story's reference: the seat never knows a number the board has not given. The harness files the
     parts in order as sub-issues of the story, with its area and priority: a part that waits on another story goes to Backlog
     wearing `blocked` and is analyzed once its blocker has landed, one with its refinery comment goes to Ready (under the
-    protected-paths hold, if it lists one), any other to Analyze. The story itself takes the `Split` event (Backlog by
+    protected-paths hold, if it lists one), any other to Analyze. A part with its refinery comment and a `tests.txt` has its list
+    said on its own story, read and refused as a `ready`'s (taken as written when the part's labels route it to another
+    repository), in a comment of the harness's (`PartTests`); any other part's list is its own analysis's to write. The story itself takes the `Split` event (Backlog by
     default) and is never analyzed or built again: it is an epic. A release red and a `stalled` story are never split,
     and a split the harness cannot file whole (a part missing its title or body, one naming itself or a later part)
     counts as an analysis with no verdict. One the board cut short after its first part waits `stalled` and
@@ -229,7 +266,7 @@ the files it leaves.
     only the analyst, reading the code, knows a part belongs there. `body.md` is the story's own half, its
     `labels.txt` the story's, `comment.md` says why, and `parts/<n>/` (from 1, as a split's) are the other
     repositories' halves, each wearing exactly one of those labels in its `labels.txt` — any other is no
-    verdict. The parts are filed beside the story, not under it, with its priority and not its areas, each
+    verdict. A part's `tests.txt` is taken as written, as that of any part built in another repository. The parts are filed beside the story, not under it, with its priority and not its areas, each
     where a split's part goes; the story drops every routing label (its half is the default repository's),
     waits `blocked` on the parts and takes the `Elsewhere` event (Backlog by default), so the keeper that
     lifts `blocked` (`unblock-backlog` in NSail's configuration) sends it back to Analyze once they land —
@@ -604,7 +641,10 @@ the files it leaves.
     `When` does not hold, until the next start; every other worker goes on. One the host's stop ends
     (its signal reaches the command too, which may die of it first: exit 143) is cancelled, not failed.
     A reading not taken yet (no CPU samples, no quota read since its reset) stops no worker.
-  - `Seats` (signature, model, `Prompt` or `PromptFile`) and `Conditions` (named Whens: a crew's
+  - `Seats` (signature, model, `Prompt` or `PromptFile`; a reviewer's prompt names the branch its PR merges into by its
+    `__BASE__` slot, which its checkout holds as `origin/__BASE__`; from its third read of a PR on, its `NarrowPrompt` or
+    `NarrowPromptFile` goes where the prompt has a `__NARROW__` slot, empty on the reads before, or after a prompt
+    that has none) and `Conditions` (named Whens: a crew's
     `db-up` the test database answering, `quota-5h`/`quota-week` the agent's quota walls).
   - `Variables` for every lane, and a worker's own: literal, or `${vars:NAME}`, `${env:NAME}`, `${file:PATH}`.
   - What a process the harness starts sees: the machine's own names (PATH, home, temp, locale, the docker daemon a rootless install names in `DOCKER_HOST`; `Shell.Inherited`) plus
@@ -648,7 +688,7 @@ the files it leaves.
   a selected run to make (`GateMinutes`, above) says its green once the build and unit tests are, naming what the
   run will run and owing its word (`harness:gate:selected:owed:<sha>:<until>`), and lets its story's lock go so the
   review reads beside the run, in the same job, slot and build. The run's own verdict comes after
-  (`Selected run (harness)`): each piece it ran and its minutes, and each left to the cut and why — past the budget,
+  (`Selected run (harness)`): each piece it ran and its minutes, and each left to the cut, why, and the minutes its record gives it (none where no record times it) — past the budget,
   the whole solution affected, no record, past the clock, this machine cannot run it (and what it lacks). A gate with nothing selected says so and adds
   no minute; one red at its build or unit tests selected nothing yet and says nothing of it.
 - **A clean read lands only once that run is green**, read off the thread when the read ends: one that ends after the
@@ -709,12 +749,16 @@ the files it leaves.
   harness (`POST affected`, the lease token), which finds the checkout from the holder alone: the
   slot of the running job `HARNESS_HOLDER` names, in the repository the checkout's remote names, and
   never a path the caller sends. The answer is solution filters written into that slot
-  (`affected.slnf`, `affected-tests.slnf`, `affected-integration.slnf`, hidden from commits by the
+  (`affected.slnf`, `affected-tests.slnf`, `affected-integration.slnf`, and `affected-suites.txt` beside them, hidden from commits by the
   clone's exclude list). Line 1 is the path to build, the solution itself when nothing narrower can
   be proven; line 2 the path to test as the gate does, without the integration projects; line 3,
   when any is affected, the integration test projects, which the builder runs before it pushes
-  (the gate runs them only under `GateIntegration`; the integration suite runs them all after). Line 2 is empty when only line 3
-  has anything. With nothing a project builds changed, it prints nothing and exits zero. A
+  (the gate runs them only under `GateIntegration`; the integration suite runs them all after); line 4, when the repository sets
+  `GateMinutes` and a suite's record selects a class for the work, `affected-suites.txt`: a line per browser suite the gate's
+  selected run would run classes of — the suite's project, relative to the checkout, a tab, and the test filter the gate would
+  pass for them, the classes that fit the budget by each suite's newest record, the cut's reds left out. It runs nothing, asks no
+  machine whether it can run a browser, knows no gate's clock and reads no story's listed tests. A line before the last one
+  printed is empty when it has nothing, so a caller that reads three lines reads the same three. With nothing a project builds changed, it prints nothing and exits zero. A
   repository whose `Build` is unset has no answer.
   While the kernel reports the machine saturated (`/proc/pressure` over the last minute: memory
   `full` at or over `Pressure:MemoryFull`, default 10, or CPU `some` at or over `Pressure:CpuSome`,
@@ -808,6 +852,16 @@ the files it leaves.
   red after its fix goes round again, three times at most; red on main, it keeps the commit it was found at,
   so its next fix is still carried. A job that can go no further says what it tried and where it stopped, once, and puts `hand` on the red
   (`RedStopped`); no release job takes it until a hand lifts it.
+  A PR of the red's merged since its newest failure into another branch than the default one (a release
+  branch), with no fix on the default branch and no PR of the red open in any repository, is a merge nothing
+  carries from there: the job puts `hand` on the red and says so once for that PR (`RedAstray`,
+  `<!-- harness:red-astray:<pr> -->`), the label first, so a job cut short between the two leaves the red held;
+  in whatever stage it stands — a Merged one is planned for that alone. With a PR of
+  the red open the job goes on with it, and nothing is said. Lifted, a merged PR into the default branch that names the
+  story is proved, carried and cut; with none, the red goes on as one with no fix. A job that still ends idle
+  half an hour after the fix merged (`ReleaseJob.IdleMost`), whatever its reason, says that reason once
+  (`RedIdle`, `<!-- harness:red-idle:<reason> -->`) and puts `hand` on the red too, each time it ends so: a
+  wait that cannot end is a hand's, never planned again every pass. A red with no fix merged is neither.
   Every step reads where the red stands off the board and the repository, so the next release job of the
   product takes the red of one that died from there (its `Why`: `the red #N goes on`), its lock lapsed or released.
   A red sorted with no culprit wears `halving` (the event `Halve`), and the job runs the failed tests on the
@@ -890,8 +944,8 @@ the files it leaves.
   story. A gate or review marker on a PR, and a voyage, analysis-died, broke, unlinked or QA-bug marker on a story, counts only as a whole HTML comment on its own line, written
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,
   the same list on every harness, empty by default). A seat's words never carry a marker of their own: every ending file a
-  builder writes, the bodies, comments and rulings an analyst writes (its parts' included), and the report a walker writes lose any story marker
-  (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:turn-from`, `harness:asked`, `harness:dead-stalled`, `harness:sailed`) before they are posted, and the builder's `pr.md` any gate or review marker too.
+  builder writes, the bodies, comments and rulings an analyst writes (its parts' and its root's included, and its `tests.txt`), and the report a walker writes lose any story marker
+  (`harness:fix`, `harness:tests`, `harness:root`, `harness:main-red`, `harness:voyage-from`, `harness:turn-from`, `harness:asked`, `harness:dead-stalled`, `harness:sailed`) before they are posted, and the builder's `pr.md` any gate or review marker too.
   A builder's dossier is cut at its last turn. Every comment, and the description of a PR it opens, that
   carries a builder's words says when that turn started (`harness:turn-from:<epoch seconds>`, the harness's
   own, so a foreign author's text that carries it or the builder's signature is no turn); a builder's
@@ -1024,7 +1078,7 @@ the files it leaves.
 ## The live tests
 
 `GitHubLiveTests` (`test/Stack/Harness/NSail.Harness.Tests`) proves on the real GitHub, through the Harness's own classes, the
-calls it depends on: a story lock, a label, a commit status, a comment, a PR's merge and a PR's conflict. It takes
+calls it depends on: a story lock, a label, a commit status, a comment, a sub-issue and its parent, a PR's merge and a PR's conflict. It takes
 `HARNESS_TEST_GITHUB_TOKEN` and `HARNESS_TEST_GITHUB_REPOSITORY` (`owner/name`, with a file at its root), runs with
 `dotnet test test/Stack/Harness/NSail.Harness.Tests --filter "FullyQualifiedName~GitHubLiveTests"`, and is skipped, naming
 what is missing, without either. The token needs to read and write that repository's contents, issues, pull requests and commit

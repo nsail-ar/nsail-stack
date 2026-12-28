@@ -193,8 +193,16 @@ sealed class MemoryBoard : IBoard
     // A provider's refusal thrown by the next Comment, once.
     public Exception? NextCommentThrows { get; set; }
 
+    // How many more comments the board takes before it refuses one.
+    public int? CommentsLeft { get; set; }
+
     public Task Comment(int story, string body)
     {
+        if (CommentsLeft is { } left)
+        {
+            if (left == 0) throw new ProviderException("the board refused the comment", 502);
+            CommentsLeft = left - 1;
+        }
         var refused = NextCommentThrows;
         NextCommentThrows = null;
         if (refused is not null) throw refused;
@@ -283,6 +291,16 @@ sealed class MemoryBoard : IBoard
     {
         Cards[story].Children.Add(child);
         return Task.CompletedTask;
+    }
+
+    public Task<FamilyStory?> Parent(int story, CancellationToken ct = default)
+    {
+        return Task.FromResult(Cards.Where(c => c.Value.Children.Contains(story)).Select(c => new FamilyStory(c.Key, c.Value.Title, c.Value.ClosedAt is null)).FirstOrDefault());
+    }
+
+    public Task<IReadOnlyList<FamilyStory>> SubIssues(int story, CancellationToken ct = default)
+    {
+        return Task.FromResult<IReadOnlyList<FamilyStory>>(Cards[story].Children.Select(c => new FamilyStory(c, Cards[c].Title, Cards[c].ClosedAt is null)).ToList());
     }
 
     // The versions the board holds, by name.

@@ -359,7 +359,7 @@ sealed class RedRig : IDisposable
 
         public new async Task<Merge?> MergeOf(int story, CancellationToken ct = default)
         {
-            return (await PrsOf(story, "merged", ct)).MaxBy(p => p.MergedAt) is { MergeSha: { } sha, MergedAt: { } at } ? new Merge(sha, at) : null;
+            return (await PrsOf(story, "merged", ct)).Where(p => p.OntoDefault(DefaultBranch)).MaxBy(p => p.MergedAt) is { MergeSha: { } sha, MergedAt: { } at } ? new Merge(sha, at) : null;
         }
 
         public new async Task<string> Head(string branch, CancellationToken ct = default)
