@@ -21,6 +21,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var home = repos.Default;
         var running = await home.RunningWorkflows(ct);
         var flight = own with { ReleaseWorkflows = own.ReleaseWorkflows.Union(running.Where(Release)).ToHashSet() };
+        await ReadStamps(ct);
         var issues = (await board.Stories(ct)).ToList();
         var prs = new List<StoryPr>();
         var bumps = new List<PinBump>();
@@ -47,8 +48,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Above = above,
             WornAbove = ReadWorn(issues, above),
             PublishedReleases = published,
-            StampedReleases = stamped,
-            StampedTags = StampedAs(stamped),
+            StampedReleases = StampedBefore(stamped),
+            StampedTags = StampedAs(StampedBefore(stamped)),
             Dispatched = await ReadDispatched(issues, releases, ct),
             Milestones = milestones,
             NewestVersions = await ReadNewest(releases, milestones, ct),
@@ -195,23 +196,62 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // not asked again.
     readonly Dictionary<int, string?> _stamped = [];
 
+    // The published releases the last pass found unstamped, the ones this pass asked before it read the
+    // issues, and the ones it found stamped only after.
+    readonly HashSet<int> _unstamped = [];
+    readonly HashSet<int> _askedFirst = [];
+    readonly HashSet<int> _stampedLate = [];
+
+    // The walk gives its milestone to what shipped and then says its word: a stamp closes its release only
+    // against issues read after it. So the releases the last pass left unstamped are asked before this
+    // pass reads the board.
+    internal async Task ReadStamps(CancellationToken ct = default)
+    {
+        _askedFirst.Clear();
+        _stampedLate.Clear();
+        foreach (var n in _unstamped.ToList())
+        {
+            await Stamp(n, ct);
+            _askedFirst.Add(n);
+        }
+    }
+
+    async Task<bool> Stamp(int n, CancellationToken ct)
+    {
+        var login = await repos.Default.Login(ct);
+        if ((await board.Comments(n, ct)).LastOrDefault(c => _markers.Says(c, Markers.ReleaseStamped, login)) is not { } said) return false;
+        _stamped[n] = Markers.ReleaseTagOf(said.Body);
+        return true;
+    }
+
     // The published release issues that say the walk of their tag stamped it (Markers.ReleaseStamped): a
     // version's milestone stays open until the issue closes and a preview wears none, so the word is what
-    // says the tag was walked.
+    // says the tag was walked. One first found published by this pass is asked here, after the issues.
     internal async Task<IReadOnlySet<int>> ReadStamped(IReadOnlyList<Issue> issues, IReadOnlySet<int> published, CancellationToken ct = default)
     {
         var stamped = new HashSet<int>();
+        _unstamped.Clear();
         foreach (var i in issues.Where(i => published.Contains(i.Number)))
         {
             if (!_stamped.ContainsKey(i.Number))
             {
-                var login = await repos.Default.Login(ct);
-                if ((await board.Comments(i.Number, ct)).LastOrDefault(c => _markers.Says(c, Markers.ReleaseStamped, login)) is not { } said) continue;
-                _stamped[i.Number] = Markers.ReleaseTagOf(said.Body);
+                if (_askedFirst.Contains(i.Number) || !await Stamp(i.Number, ct))
+                {
+                    _unstamped.Add(i.Number);
+                    continue;
+                }
+                _stampedLate.Add(i.Number);
             }
             stamped.Add(i.Number);
         }
+        _askedFirst.Clear();
         return stamped;
+    }
+
+    // The stamped releases whose word was read before the issues: the ones a pass may close.
+    internal IReadOnlySet<int> StampedBefore(IReadOnlySet<int> stamped)
+    {
+        return stamped.Where(n => !_stampedLate.Contains(n)).ToHashSet();
     }
 
     // The tag the walk named on each of these stamped releases: a preview's, which no milestone names.

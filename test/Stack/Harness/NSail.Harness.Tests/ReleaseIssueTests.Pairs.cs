@@ -62,19 +62,86 @@ public partial class ReleaseIssueTests
         }
     }
 
-    // Whether the pass that reads this board closes the published release: stamped as the walk's word on
-    // it says, a preview with the tag that word names.
-    internal static async Task<bool> Closes(MemoryBoard board, int release)
+    // A reader of this board's stamps, as a harness that signs as the board's actor.
+    internal static SnapshotReader Stamps(MemoryBoard board)
     {
-        var stamp = board.Cards[release].Comments.LastOrDefault(c => c.Body.Contains(Markers.ReleaseStamped, StringComparison.Ordinal));
-        var snapshot = new BoardSnapshot(await board.Stories(), [], Flight.Empty, [], null, null, new Dictionary<(int, string), TimeSpan>(), DateTimeOffset.UtcNow, Fixture.Repo)
+        var options = Scheduleless(label: true, check: true);
+        var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>> { ["get_Name"] = _ => "acme/app", ["Login"] = _ => Task.FromResult(board.Actor) }), options.Repositories[0])]);
+        return new SnapshotReader(board, repos, null!, options);
+    }
+
+    // Whether a pass of this reader closes the published release: its stamps are read at one instant and
+    // the issues at a later one, and `between` is what happens on the board from one to the other.
+    internal static async Task<bool> Closes(SnapshotReader reader, MemoryBoard board, int release, Action? between = null)
+    {
+        await reader.ReadStamps();
+        between?.Invoke();
+        var issues = await board.Stories();
+        var stamped = reader.StampedBefore(await reader.ReadStamped(issues, new HashSet<int> { release }));
+        var snapshot = new BoardSnapshot(issues, [], Flight.Empty, [], null, null, new Dictionary<(int, string), TimeSpan>(), DateTimeOffset.UtcNow, Fixture.Repo)
         {
             Milestones = await board.Milestones(),
             PublishedReleases = new HashSet<int> { release },
-            StampedReleases = stamp is null ? new HashSet<int>() : new HashSet<int> { release },
-            StampedTags = stamp is not null && Markers.ReleaseTagOf(stamp.Body) is { } tag ? new Dictionary<int, string> { [release] = tag } : new Dictionary<int, string>(),
+            StampedReleases = stamped,
+            StampedTags = reader.StampedAs(stamped),
         };
         return WorkerPlanner.Make(snapshot, ClosingEpics, Asking).Chores.Any(c => c.Story == release && c.Kind == ChoreKind.Close);
+    }
+
+    // Whether the pass after the one that found the release published closes it.
+    internal static async Task<bool> Closes(MemoryBoard board, int release)
+    {
+        var reader = Stamps(board);
+        await Closes(reader, board, release);
+        return await Closes(reader, board, release);
+    }
+
+    // The walk stamps between a pass's read of the issues and its read of the stamps: the story it gave the
+    // milestone to is not in that list, and the release is not closed against it.
+    [Fact]
+    public async Task AStampSaidAfterTheIssuesWereReadClosesNothingUntilTheNextPass()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13).Number;
+        board.Add(7, "Shop 1.3", stage: Stages.Qa, labels: ["release", "area:shop"]).Milestone = plan;
+        board.Add(41, "shipped, to be walked", stage: Stages.Qa, labels: ["area:shop"]);
+        var reader = Stamps(board);
+        void Walk()
+        {
+            board.Cards[41].Milestone = plan;
+            board.Cards[7].Comments.Add(new(DateTimeOffset.UtcNow, $"The walk is done.\n{Markers.ReleaseStamped}", board.Actor));
+        }
+
+        await reader.ReadStamps();
+        var issues = await board.Stories();
+        Walk();
+        var stamped = await reader.ReadStamped(issues, new HashSet<int> { 7 });
+        var early = reader.StampedBefore(stamped);
+        var next = await Closes(reader, board, 7);
+        board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
+        var walked = await Closes(reader, board, 7);
+
+        Assert.Equal([7], stamped);
+        Assert.Empty(early);
+        Assert.False(next);
+        Assert.True(walked);
+    }
+
+    // The same, the walk falling between the two reads of one pass: the stamp is not there yet.
+    [Fact]
+    public async Task AWalkBetweenAPasssReadOfTheStampsAndOfTheIssuesIsJudgedByTheNextPass()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13).Number;
+        board.Add(7, "Shop 1.3", stage: Stages.Qa, labels: ["release", "area:shop"]).Milestone = plan;
+        var reader = Stamps(board);
+        await Closes(reader, board, 7);
+
+        var during = await Closes(reader, board, 7, () => board.Cards[7].Comments.Add(new(DateTimeOffset.UtcNow, $"The walk is done.\n{Markers.ReleaseStamped}", board.Actor)));
+        var next = await Closes(reader, board, 7);
+
+        Assert.False(during);
+        Assert.True(next);
     }
 
     static LockHolder Box(string machine)
