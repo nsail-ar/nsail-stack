@@ -39,6 +39,14 @@ public sealed record PlannerOptions(bool Gate = false)
     // release's work goes first on every harness, the ones that cut nothing included.
     public IReadOnlyCollection<string> ReleaseProducts { get; init; } = [];
 
+    // The label that makes an issue a release (BoardOptions.ReleaseLabel) and, per product
+    // (Harness:Products), the labels that name it: a release issue is its product's (ReleaseIssues).
+    public string? ReleaseLabel { get; init; }
+    public IReadOnlyDictionary<string, IReadOnlyCollection<string>> Products { get; init; } = new Dictionary<string, IReadOnlyCollection<string>>();
+
+    // What is said on a published release issue when it closes with its last story (HarnessTexts.ReleaseWalked).
+    public string ReleaseWalked { get; init; } = new HarnessTexts().ReleaseWalked;
+
     // The products whose browser suite every pin's gate runs (PinSuites.Fleet), and those of them this
     // machine lacks — worker off, no record of its cut here, or a record with more reds than a whole run
     // leaves out (PinSuites.Skipped): a machine that lacks one plans no pin's first gate.

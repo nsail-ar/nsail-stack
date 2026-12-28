@@ -40,6 +40,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Unlinked = unlinked,
             MergedStories = await ReadMerged(issues, prs, flight, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
+            Above = await ReadAbove(issues, ct),
+            PublishedReleases = await ReadPublished(issues, ct),
             HandHeld = await ReadHandHeld(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct),
             Published = releases,
@@ -48,6 +50,65 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             RedsAwaited = awaited,
         };
     }
+
+    // What each closed issue hangs from, as the board last said it: asked again once the answer is old,
+    // since a hand may hang a closed issue elsewhere.
+    readonly ConcurrentDictionary<int, (int Parent, DateTimeOffset At)> _above = new();
+
+    static readonly TimeSpan AboveFresh = TimeSpan.FromMinutes(15);
+
+    // The parent of each closed issue an open story hangs from, and of the closed ones above it: a closed
+    // issue is in no read of the open ones, and a release's tree goes on through it (ReleaseIssues). Read
+    // only where an issue may be a release; one the board fails to answer for is asked again next pass.
+    internal async Task<IReadOnlyDictionary<int, int>> ReadAbove(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var above = new Dictionary<int, int>();
+        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel)) return above;
+        var open = issues.Select(i => i.Number).ToHashSet();
+        foreach (var start in issues.Select(i => i.Parent).Where(p => p != 0 && !open.Contains(p)).Distinct())
+        {
+            var at = start;
+            for (var depth = 0; depth < AboveMost && at != 0 && !open.Contains(at) && !above.ContainsKey(at); depth++)
+            {
+                if (!_above.TryGetValue(at, out var known) || DateTimeOffset.UtcNow - known.At > AboveFresh)
+                {
+                    try
+                    {
+                        known = ((await board.Parent(at, ct))?.Number ?? 0, DateTimeOffset.UtcNow);
+                    }
+                    catch (ProviderException)
+                    {
+                        break;
+                    }
+                    _above[at] = known;
+                }
+                above[at] = known.Parent;
+                at = known.Parent;
+            }
+        }
+        return above;
+    }
+
+    // A release that published stays published: it is not asked again.
+    readonly HashSet<int> _published = [];
+
+    // The release issues that stand where stories are walked and say they published (ReleaseIssues.SaysPublished):
+    // the stage alone says nothing, a hand may have put one there.
+    internal async Task<IReadOnlySet<int>> ReadPublished(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var published = new HashSet<int>();
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return published;
+        foreach (var i in issues.Where(i => i.Stage == Stages.Qa && i.Has(label)))
+        {
+            if (!_published.Contains(i.Number) && !await ReleaseIssues.SaysPublished(board, i.Number, _markers, await repos.Default.Login(ct), ct)) continue;
+            _published.Add(i.Number);
+            published.Add(i.Number);
+        }
+        return published;
+    }
+
+    // How many closed issues in a row a tree is followed through.
+    const int AboveMost = 6;
 
     // A release is shipped once its version is closed on the board; the ones known shipped are
     // not asked again, so a pass costs a call only while a new release waits for its walk.
@@ -85,7 +146,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     async Task<HashSet<int>> ReadMerged(List<Issue> issues, List<StoryPr> prs, Flight flight, CancellationToken ct)
     {
         var merged = new HashSet<int>();
-        foreach (var i in issues.Where(i => Stages.Building(i.Stage) && i.SubIssues == 0 && prs.All(p => p.Story != i.Number) && !flight.DevStories.Contains(i.Number)))
+        foreach (var i in issues.Where(i => Stages.Building(i.Stage) && i.SubIssues == 0 && prs.All(p => p.Story != i.Number) && !flight.DevStories.Contains(i.Number) && !ReleaseIssues.Is(i, options.Board.ReleaseLabel)))
         {
             foreach (var repo in repos.All)
             {

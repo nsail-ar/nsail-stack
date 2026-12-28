@@ -12,8 +12,8 @@ namespace NSail.Harness.GitHub;
 public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions options) : IBoard
 {
 
-    const string IssuesQuery = """
-        query($o:String!,$n:String!,$c:String,$sf:String!){repository(owner:$o,name:$n){issues(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title createdAt updatedAt projectItems(first:10){nodes{id updatedAt project{number} fieldValueByName(name:$sf){... on ProjectV2ItemFieldSingleSelectValue{name}}}} milestone{number} labels(first:30){nodes{name}} subIssuesSummary{total percentCompleted} parent{number subIssuesSummary{percentCompleted}} blockedBy(first:30){nodes{number state}} assignees(first:10){nodes{login}}}}}}
+    internal const string IssuesQuery = """
+        query($o:String!,$n:String!,$c:String,$sf:String!,$vf:String!){repository(owner:$o,name:$n){issues(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title createdAt updatedAt projectItems(first:10){nodes{id updatedAt project{number} fieldValueByName(name:$sf){... on ProjectV2ItemFieldSingleSelectValue{name}} version:fieldValueByName(name:$vf){... on ProjectV2ItemFieldTextValue{text}}}} milestone{number} labels(first:30){nodes{name}} subIssuesSummary{total completed percentCompleted} parent{number subIssuesSummary{percentCompleted}} blockedBy(first:50){nodes{number state}} assignees(first:10){nodes{login}}}}}}
         """;
 
     const string ClosedQuery = """
@@ -44,6 +44,27 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
     internal static string StageIn(JsonElement n, int project)
     {
         return StatusIn(n, project) ?? "-";
+    }
+
+    // What the item's version field says (GitHubBoardOptions.VersionField); null where it is empty or not a text.
+    internal static string? VersionIn(JsonElement n, int project)
+    {
+        foreach (var item in ItemsOn(n, project))
+        {
+            if (item.TryGetProperty("version", out var value) && value.ValueKind == JsonValueKind.Object
+                && value.TryGetProperty("text", out var text) && text.GetString()?.Trim() is { Length: > 0 } version)
+            {
+                return version;
+            }
+        }
+        return null;
+    }
+
+    // A field of another type answers the text fragment with an empty object, where an empty text field
+    // answers null.
+    internal static bool VersionMistypedIn(JsonElement n, int project)
+    {
+        return ItemsOn(n, project).Any(item => item.TryGetProperty("version", out var value) && value.ValueKind == JsonValueKind.Object && !value.TryGetProperty("text", out _));
     }
 
     internal static string? StatusIn(JsonElement n, int project)
@@ -90,11 +111,12 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         string? cursor = null;
         do
         {
-            var data = await gh.GraphQl(IssuesQuery, new { o = Owner, n = RepoName, c = cursor, sf = options.StatusField }, ct);
+            // The query names a field either way: with no version field the status is asked twice, and read as no version.
+            var data = await gh.GraphQl(IssuesQuery, new { o = Owner, n = RepoName, c = cursor, sf = options.StatusField, vf = options.VersionField is { Length: > 0 } field ? field : options.StatusField }, ct);
             var page = data.GetProperty("repository").GetProperty("issues");
             foreach (var n in page.GetProperty("nodes").EnumerateArray())
             {
-                issues.Add(ParseIssue(n, options.Project));
+                issues.Add(ParseIssue(n, options.Project, options.VersionField is { Length: > 0 }));
             }
             var info = page.GetProperty("pageInfo");
             cursor = info.GetProperty("hasNextPage").GetBoolean() ? info.GetProperty("endCursor").GetString() : null;
@@ -104,7 +126,8 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         return issues.OrderBy(i => i.Number).ToList();
     }
 
-    internal static Issue ParseIssue(JsonElement n, int project)
+    // `versioned`: a version field is configured, so the value the query's `version` alias answered is its own.
+    internal static Issue ParseIssue(JsonElement n, int project, bool versioned = false)
     {
         var labels = n.GetProperty("labels").GetProperty("nodes").EnumerateArray()
             .Select(l => l.GetProperty("name").GetString()!).ToHashSet();
@@ -135,6 +158,9 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
             Assignees = n.TryGetProperty("assignees", out var assigned) && assigned.ValueKind == JsonValueKind.Object
                 ? assigned.GetProperty("nodes").EnumerateArray().Select(a => a.GetProperty("login").GetString()!).ToList()
                 : [],
+            Version = VersionIn(n, project),
+            VersionMistyped = versioned && VersionMistypedIn(n, project),
+            OpenSubIssues = subs.TryGetProperty("completed", out var done) ? Math.Max(0, subs.GetProperty("total").GetInt32() - done.GetInt32()) : 0,
         };
     }
 
@@ -457,6 +483,12 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         await gh.Send(HttpMethod.Post, $"repos/{repo}/issues/{story}/sub_issues", new { sub_issue_id = id }, ct);
     }
 
+    public async Task RemoveChild(int story, int child, CancellationToken ct = default)
+    {
+        var id = (await gh.Get($"repos/{repo}/issues/{child}", ct)).GetProperty("id").GetInt64();
+        await gh.Send(HttpMethod.Delete, $"repos/{repo}/issues/{story}/sub_issue", new { sub_issue_id = id }, ct);
+    }
+
     // GitHub answers 404 for an issue that hangs under none.
     public async Task<FamilyStory?> Parent(int story, CancellationToken ct = default)
     {
@@ -480,7 +512,8 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
     FamilyStory? Family(JsonElement issue)
     {
         if (issue.TryGetProperty("repository_url", out var url) && url.GetString()?.EndsWith($"/repos/{repo}", StringComparison.OrdinalIgnoreCase) == false) return null;
-        return new FamilyStory(issue.GetProperty("number").GetInt32(), issue.GetProperty("title").GetString() ?? "", issue.GetProperty("state").GetString() == "open");
+        int? subs = issue.TryGetProperty("sub_issues_summary", out var summary) && summary.ValueKind == JsonValueKind.Object && summary.TryGetProperty("total", out var total) && total.TryGetInt32(out var count) ? count : null;
+        return new FamilyStory(issue.GetProperty("number").GetInt32(), issue.GetProperty("title").GetString() ?? "", issue.GetProperty("state").GetString() == "open") { SubIssues = subs };
     }
 
     public async Task<bool> VersionClosed(string version, CancellationToken ct = default)

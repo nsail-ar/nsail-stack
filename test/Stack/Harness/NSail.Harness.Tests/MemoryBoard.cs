@@ -23,6 +23,7 @@ sealed class MemoryBoard : IBoard
         public List<int> Blockers = [];
         public List<int> OpenBlockers = [];
         public List<int> Children = [];
+        public string? Version;
     }
 
     public Dictionary<int, Card> Cards { get; } = [];
@@ -40,7 +41,13 @@ sealed class MemoryBoard : IBoard
     public Task<IReadOnlyList<Issue>> Stories(CancellationToken ct = default)
     {
         IReadOnlyList<Issue> open = Cards.Where(c => c.Value.ClosedAt is null)
-            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, 0, c.Value.OpenBlockers.ToList(), -1, false, 0, 0) { TouchedAt = c.Value.TouchedAt }).ToList();
+            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, c.Value.Children.Count, c.Value.OpenBlockers.ToList(), -1, false,
+                Cards.Where(p => p.Value.Children.Contains(c.Key)).Select(p => p.Key).FirstOrDefault(), 0)
+            {
+                TouchedAt = c.Value.TouchedAt,
+                Version = c.Value.Version,
+                OpenSubIssues = c.Value.Children.Count(k => !Cards.TryGetValue(k, out var child) || child.ClosedAt is null),
+            }).ToList();
         return Task.FromResult(open);
     }
 
@@ -297,15 +304,33 @@ sealed class MemoryBoard : IBoard
         return Task.CompletedTask;
     }
 
+    public Exception? NextRemoveChildThrows { get; set; }
+
+    public Task RemoveChild(int story, int child, CancellationToken ct = default)
+    {
+        var refused = NextRemoveChildThrows;
+        NextRemoveChildThrows = null;
+        if (refused is not null) throw refused;
+        Cards[story].Children.Remove(child);
+        return Task.CompletedTask;
+    }
+
     public Task<FamilyStory?> Parent(int story, CancellationToken ct = default)
     {
+        AskedAbove.Add(story);
         return Task.FromResult(Cards.Where(c => c.Value.Children.Contains(story)).Select(c => new FamilyStory(c.Key, c.Value.Title, c.Value.ClosedAt is null)).FirstOrDefault());
     }
 
     public Task<IReadOnlyList<FamilyStory>> SubIssues(int story, CancellationToken ct = default)
     {
-        return Task.FromResult<IReadOnlyList<FamilyStory>>(Cards[story].Children.Select(c => new FamilyStory(c, Cards[c].Title, Cards[c].ClosedAt is null)).ToList());
+        Asked.Add(story);
+        return Task.FromResult<IReadOnlyList<FamilyStory>>(Cards[story].Children.Select(c => new FamilyStory(c, Cards[c].Title, Cards[c].ClosedAt is null) { SubIssues = Cards[c].Children.Count }).ToList());
     }
+
+    // The stories whose sub-issues were asked for, and those whose parent was, in order.
+    public List<int> Asked { get; } = [];
+
+    public List<int> AskedAbove { get; } = [];
 
     // The versions the board holds, by name.
     public HashSet<string> Versions { get; } = [];

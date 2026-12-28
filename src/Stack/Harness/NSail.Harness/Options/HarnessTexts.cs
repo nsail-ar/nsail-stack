@@ -222,6 +222,31 @@ public sealed class HarnessTexts
     public string NamedGone { get; set; } = "No test runs by the name of {tests} (renamed or removed), so the fix is read.";
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit.";
 
+    // What the release job says on the issue that asked for its cut (ReleaseIssues): `{version}` is the tag
+    // in backticks or ReleasePreview; `{beyond}`, `{epics}` and `{carried}` are the blocks under it, each
+    // empty with nothing to say. ReleaseLeft is a comment of its own, after the published one.
+    public string ReleaseStarted { get; set; } = "The release job cuts this release: {version}, at `{sha}`.{beyond}{epics}";
+    public string ReleasePreview { get; set; } = "a preview";
+    public string ReleaseBeyond { get; set; } = "\n\n**The default branch carries beyond this release's scope**, merged since {last}: {stories}{more}.\n\n{titles}";
+    public string ReleaseHalfEpics { get; set; } = "\n\n**Epics half merged:** {epics}.";
+    public string ReleaseRed { get; set; } = "Its suite went red at `{sha}`: the red is #{red}, and the release job works it at once. This release stays open until it publishes.";
+    public string ReleaseHeld { get; set; } = "The red of this release, #{red}, waits under `{hold}`: so does this release, until a hand lifts both.";
+    public string ReleaseWaiting { get; set; } = "This release wears `{hold}`: its red, #{red}, is mended on the default branch and nothing is cut. With the hold lifted, the release is cut again from there.";
+    public string ReleasePublished { get; set; } = "Published `{tag}` at `{sha}`.{carried}";
+    public string ReleaseDispatched { get; set; } = "`{workflow}` was pressed at `{sha}` for {version}: the code host cuts and publishes it.{carried}";
+    public string ReleaseWalked { get; set; } = "Every story that hangs from this release is closed: the version is walked.";
+    public string ReleaseCarried { get; set; } = "\n\n**It carries:** {stories}{more}.";
+    public string ReleaseMore { get; set; } = " and {count} more";
+    public string ReleaseLeft { get; set; } = "**Not in this version:** {stories} — their work is not in what was cut, and they no longer hang from this release.";
+    public string ReleaseVerdict { get; set; } = "The analysis of a release ends `ready` or `ruling`, each with its `comment.md`, or `hand`: a release is never split, sent elsewhere, closed or done by its analysis.";
+    public string ReleaseBlockersRefused { get; set; } = "Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: {lines}.";
+    public string ReleaseBlockersInside { get; set; } = "Not linked as blockers of this release (`blockers.txt`), they hang from it and hold it as its scope already: {lines}.";
+    public string ReleaseScopeRefused { get; set; } = "Not hung from this release (`scope.txt`), each line is one open story that hangs from no other: {lines}. One that hangs from another comes with that parent, or holds the release as a blocker.";
+    public string ReleaseAsked { get; set; } = "This release names no story: it is cut where {check}'s suite first goes green from `{sha}` on, and that suite is asked for there.";
+    public string ReleaseNothingNew { get; set; } = "Nothing reaches {product} since `{last}`: there is no preview to cut. Closed with nothing published.";
+    public string ReleaseRefused { get; set; } = "This release is not cut: {why}.\n\n`hand`: no release job takes it until a hand lifts it.";
+    public string ReleaseUnpublished { get; set; } = "This release's cut went green and {what} was not published: {step}.\n\n`hand`: it is not cut again until a hand lifts it.";
+
     // A story the harness filed for a red suite or a red main: the release's work, which no hand rules.
     public bool IsRed(string title)
     {

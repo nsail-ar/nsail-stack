@@ -204,7 +204,9 @@ public sealed partial class ReleaseJob
         var tip = (await Shell.Git(ct, dir, "rev-parse", "HEAD")).Trim();
         var what = $"#{red}'s red, a race ({string.Join(", ", bugs)})";
         if (held is null) return new JobOutcome($"{what}: closed — no release branch holds it, nothing is cut");
-        var version = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry) is null ? await NextVersion(p, dir, step, w, ct) : null;
+        if (_waiting is not null) return new JobOutcome($"{what}: closed — {Waiting}");
+        var (version, numberless) = await VersionOf(p, dir, step, w, ct);
+        if (numberless is not null) return new JobOutcome($"{what}: closed — {branch} is not cut: {numberless}", Failed: true);
         return await CutBranch(p, product, version, tip, dir, step, w, $"{what}: {branch} cut at {tip[..8]}", ct);
     }
 }

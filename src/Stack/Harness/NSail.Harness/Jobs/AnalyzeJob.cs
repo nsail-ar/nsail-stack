@@ -55,11 +55,12 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         var (title, body, open) = await board.Story(n, ct);
         var labels = await board.Labels(n, ct);
         var stage = await board.StageOf(n, ct);
+        _release = IsRelease(labels);
         var why = stage != Stages.Analyze ? $"its stage is {stage}, not Analyze"
             : !open ? "it is closed"
             : labels.Overlaps([.. Labels.NotAnalyzed, .. Labels.Locks]) ? "it carries a hold or a lock"
             : labels.Contains(Labels.Stalled) && await board.HeldForHand(n, ctx.Markers, await ctx.Repo.Login(ct), ct) ? $"it is held for a hand, until one lifts `{Labels.Stalled}`"
-            : await board.Children(n, ct) > 0 ? "it has sub-issues: a spine is built through its children"
+            : !_release && await board.Children(n, ct) > 0 ? "it has sub-issues: a spine is built through its children"
             : null;
         if (why is not null) return new JobOutcome($"not analyzed — {why}", Idle: true);
 
@@ -81,6 +82,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             await File.WriteAllTextAsync(Path.Combine(outDir, "labels-known.txt"), string.Join(' ', await KnownLabels(ct)), ct);
             if (await Family(board, ctx.Names, n, ct) is { } family) await File.WriteAllTextAsync(Path.Combine(outDir, "family.md"), family, ct);
             if (Elsewhere.Count > 0) await File.WriteAllLinesAsync(Path.Combine(outDir, "repositories.txt"), Elsewhere.Select(r => $"{r.Label} {r.Name}"), ct);
+            if (_release) await File.WriteAllTextAsync(Path.Combine(outDir, "release.md"), await ReleaseDossier(n, dir, ct), ct);
             if (stalled) await File.WriteAllTextAsync(Path.Combine(outDir, "stalled.txt"), "stalled", ct);
             // What woke the analyst, which its verbs are counted by.
             if (stalled) await File.WriteAllTextAsync(Path.Combine(outDir, "cause.txt"), await CauseOf(n, ct), ct);
@@ -225,6 +227,13 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 await Post();
                 if (await RunVerbs(n, acted.Verbs, log, ct) is { } ran) return ran;
                 // Counted as a death below: nothing the analyst asked could be run, so the stall is a hand's.
+                break;
+            case "VERDICT: ready" or "VERDICT: ruling" when _release && comment.Trim().Length > 0:
+                comment = await ReleaseOutputs(n, comment, outDir, logPath, ct);
+                await Post(verdict == "VERDICT: ready" ? "Ready" : "Ruling");
+                return verdict == "VERDICT: ready" ? new Ending("Ready", "Ready") : new Ending("ruling", "Ruling");
+            case not "VERDICT: hand" when _release && verdict.StartsWith("VERDICT:", StringComparison.Ordinal):
+                refusal = ctx.Texts.ReleaseVerdict;
                 break;
             case "VERDICT: ready" when body.Trim().Length > 0 && comment.Trim().Length > 0:
                 var allowed = SeatOutput.AllowedLabels(Read("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), await KnownLabels(ct));

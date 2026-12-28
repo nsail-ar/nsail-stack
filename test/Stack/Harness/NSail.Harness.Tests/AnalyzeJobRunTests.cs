@@ -34,6 +34,9 @@ public class AnalyzeJobRunTests : IDisposable
     // The label prefixes the analysis may set beside its own, when a test names them.
     string[] _labelPrefixes = [];
 
+    // The label that makes an issue a release, when a test sets one: Shop is then a product a workflow cuts.
+    string? _releaseLabel;
+
     public void Dispose()
     {
         if (!Directory.Exists(_root)) return;
@@ -178,6 +181,13 @@ public class AnalyzeJobRunTests : IDisposable
             HarnessLabels = ["area:stack"],
             AnalysisLabelPrefixes = [.. _labelPrefixes],
         };
+        if (_releaseLabel is not null)
+        {
+            options.Board.ReleaseLabel = _releaseLabel;
+            options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+            options.Workers["release-shop"].Workflow = "release-shop.yml";
+            _repo ??= new Unreleased(Remote);
+        }
         if (_cloudflareToken is not null)
         {
             var file = Path.Combine(_root, "cloudflare-token");
@@ -1945,5 +1955,92 @@ public class AnalyzeJobRunTests : IDisposable
         await Again(board, seat);
 
         Assert.Equal($"Voyages so far: 2 · dead in a row: 0 · stalls since a person last moved it: 2 · analyses today on {machine}: 0", first);
+    }
+
+    // A code host that has published nothing.
+    sealed class Unreleased(string remote) : DevJobRunTests.FileRepository(remote), IRepository
+    {
+        public new Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<Release>>([]);
+        }
+    }
+
+    // A release issue with a story merged, an epic of one story not built, and a blocker in review.
+    static void AsRelease(MemoryBoard board)
+    {
+        var release = board.Cards[1];
+        release.Version = "1.3";
+        release.Children.AddRange([3, 4]);
+        release.Blockers.Add(6);
+        release.OpenBlockers.Add(6);
+        board.Add(3, "the price keeps its row", stage: Stages.Merged);
+        board.Add(4, "an epic of the release", stage: Stages.Backlog).Children.Add(5);
+        board.Add(5, "a story `under` the epic", stage: Stages.Ready);
+        board.Add(6, "a story of another epic", stage: Stages.Review);
+        board.Add(7, "done long ago", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
+        board.Add(8, "a story of nobody", stage: Stages.Backlog);
+        board.Add(9, "another of nobody", stage: Stages.Backlog);
+    }
+
+    [Fact]
+    public async Task AReleaseIsAnalyzedWhateverHangsFromItAndItsSeatReadsWhatItWouldCut()
+    {
+        _releaseLabel = "release";
+        var laid = "";
+        var seat = new Analyst("scripts/ci/gate.sh") { Reading = dir => laid = File.ReadAllText(Path.Combine(dir, "release.md")) };
+
+        var (board, outcome) = await Run(seat, "Shop, the next one", AsRelease, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains("Product: Shop\nVersion: `shop/v1.3.0` — its tag is free.\nLast published: none\n", laid);
+        Assert.Contains("What hangs from it:\n- app#3 (Merged, merged)\n- app#4 (Backlog, not merged)\n  - app#5 (Ready, not merged)\n\nBlockers:\n- app#6 (Review, not merged)\n", laid);
+        Assert.Contains(Untrusted.Line, laid);
+        Assert.Contains("app#5 — a story `under` the epic", laid);
+        // A story's outputs mean nothing on a release: its body stands, no screen holds it, and the log says so.
+        Assert.StartsWith("Claim, Done, Readers.", Assert.Single(board.Cards[1].Comments).Body);
+        Assert.Equal("", board.Cards[1].Body);
+        Assert.DoesNotContain(Labels.Screened, board.Cards[1].Labels);
+        Assert.Contains("app#1: protected.txt, body.md are a story's outputs, a release has none — ignored", await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
+    }
+
+    [Fact]
+    public async Task AReleasesAnalysisLinksItsBlockersAndHangsItsScopeAndSaysWhatItDidNotTake()
+    {
+        _releaseLabel = "release";
+        var seat = new Analyst(null) { Reading = Leaves(("blockers.txt", "#8\napp#7\nnope\n#99\n#6\n#5\n#9\n"), ("scope.txt", "#8\n#5\n#1\napp#3\n")) };
+
+        var (board, outcome) = await Run(seat, "Shop, the next one", AsRelease, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Equal([6, 9], board.Cards[1].Blockers);
+        Assert.Equal([3, 4, 8], board.Cards[1].Children);
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Contains("Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: `nope`, `#7`, `#99`.", said);
+        Assert.Contains("Not linked as blockers of this release (`blockers.txt`), they hang from it and hold it as its scope already: `#8`, `#5`.", said);
+        Assert.Contains("Not hung from this release (`scope.txt`), each line is one open story that hangs from no other: `#5`, `#1`.", said);
+    }
+
+    [Theory]
+    [InlineData("ruling", "Ruling", null)]
+    [InlineData("split", null, "The analysis of a release ends `ready` or `ruling`")]
+    [InlineData("done", null, "The analysis of a release ends `ready` or `ruling`")]
+    public async Task AReleasesAnalysisEndsReadyOrRulingAndNoOtherWay(string verdict, string? ending, string? refused)
+    {
+        _releaseLabel = "release";
+
+        var (board, outcome) = await Run(new Analyst(null, verdict), "Shop, the next one", AsRelease, "release", "area:shop");
+
+        Assert.Equal(ending, outcome.Event);
+        Assert.Equal(refused is not null, outcome.Failed);
+        if (refused is not null) Assert.Contains(refused, Assert.Single(board.Cards[1].Comments).Body);
+    }
+
+    [Fact]
+    public async Task WithNoReleaseLabelAnIssueWithSubIssuesIsStillNotAnalyzed()
+    {
+        var (_, outcome) = await Run(new Analyst(null), "Shop, the next one", AsRelease, "release", "area:shop");
+
+        Assert.Equal("not analyzed — it has sub-issues: a spine is built through its children", outcome.Summary);
     }
 }

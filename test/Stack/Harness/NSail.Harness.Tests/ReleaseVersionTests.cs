@@ -97,4 +97,20 @@ public class ReleaseVersionTests
 
         Assert.Equal("1.2.7", unclaimed);
     }
+
+    // An automatic number stays under the version a release issue asks for: the newest tag's next patch
+    // where the one that follows would take or pass it, and none when that patch is the asked version.
+    [Theory]
+    [InlineData("feat: a cart", "1.4.0", "1.3.0")]
+    [InlineData("feat: a cart", "1.3.0", "1.2.4")]
+    [InlineData("feat: a cart", "1.2.9", "1.2.4")]
+    [InlineData("fix: the total", "1.3.0", "1.2.4")]
+    [InlineData("fix: the total", "1.2.4", null)]
+    [InlineData("feat: a cart", "1.2.5", null)]
+    public async Task AnAutomaticNumberStaysUnderTheVersionAsked(string subject, string asked, string? expected)
+    {
+        var next = await ReleaseVersion.NextUnder("web/", ["web/v1.2.3"], [subject], "app", tag => Task.FromResult(tag == "web/v1.2.4" && asked == "1.2.5"), asked);
+
+        Assert.Equal(expected, next);
+    }
 }

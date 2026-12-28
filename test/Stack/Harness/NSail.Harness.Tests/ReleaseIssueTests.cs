@@ -1,0 +1,730 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using System.Net;
+using System.Text;
+using NSail.Harness.Jobs;
+using NSail.Harness.Lanes;
+using NSail.Harness.Repositories;
+using static NSail.Harness.Tests.RedRig;
+
+namespace NSail.Harness.Tests;
+
+// The cut a release issue asks for: the version its field names, the issue as the release's log, the
+// red that hangs from it, and its wait in QA once it published.
+public partial class ReleaseIssueTests
+{
+    const string V13 = "shop/v1.3.0";
+
+    static readonly (string, string?)[] Fixed = [($"tests/{Price}", "green, now 2\n")];
+
+    static async Task<RedRig> Rig()
+    {
+        var rig = new RedRig();
+        rig.Options.Board.ReleaseLabel = "release";
+        rig.Options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+        rig.Options.Products["clinic"] = new ProductOptions { Name = "Clinic", Labels = ["area:clinic"] };
+        await rig.Start();
+        return rig;
+    }
+
+    static WorkItem Asked(int issue = 7)
+    {
+        return new WorkItem(WorkKind.Release, issue, null, "release", ReleaseJob.AskedBy(issue), "release-shop.yml", Worker: "release", ProductName: "Shop");
+    }
+
+    static MemoryBoard.Card Issue(RedRig rig, string? version = null, int n = 7, string stage = Stages.Ready, params int[] children)
+    {
+        var card = rig.Board.Add(n, "Shop, the next one", stage: stage, labels: ["release", "area:shop"]);
+        card.Version = version;
+        card.Children.AddRange(children);
+        return card;
+    }
+
+    // A story merged into main by its own PR.
+    static async Task<string> Lands(RedRig rig, int story, string title = "a story")
+    {
+        await rig.Write($"shop/{story}.txt", "work\n");
+        var sha = await rig.Land($"app#{story}: {title}", 60 + story, story);
+        rig.Board.Add(story, title, stage: Stages.Merged, labels: ["area:shop"]);
+        return sha;
+    }
+
+    static string Said(MemoryBoard.Card card)
+    {
+        return string.Join("\n====\n", card.Comments.Select(c => c.Body));
+    }
+
+    // Published, the issue is the version's walk: open where stories are walked until each of its own closes.
+    [FactOn("linux")]
+    public async Task TheVersionItsFieldNamesIsTheOneItsCutPublishesAndTheIssueWaitsOpenInQa()
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, "v1.3", children: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Contains($"The release job cuts this release: `{V13}`, at `{head[..8]}`.", Said(issue));
+        Assert.Contains($"`release-shop.yml` was pressed at `{head[..8]}` for `{V13}`", Said(issue));
+        Assert.Contains("**It carries:** #41.", Said(issue));
+        Assert.Contains(Markers.ReleasePublished, Said(issue));
+        Assert.Null(issue.ClosedAt);
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Equal([41], issue.Children);
+    }
+
+    // Nothing hangs from it: there is nothing to walk, and it closes as it publishes.
+    [FactOn("linux")]
+    public async Task AnIssueWithNoVersionIsAPreviewNumberedAsTheDaysCutIsAndClosesWithNothingHung()
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head} }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Contains($"The release job cuts this release: a preview, at `{head[..8]}`.", Said(issue));
+        Assert.Contains(Markers.ReleasePublished, Said(issue));
+        Assert.NotNull(issue.ClosedAt);
+        Assert.Equal(Stages.Closed, issue.Stage);
+    }
+
+    // A preview with stories hung from it is walked as a version is.
+    [FactOn("linux")]
+    public async Task APreviewWithStoriesHungWaitsOpenInQaToo()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, children: 41);
+
+        await rig.Run(Asked());
+
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.Null(issue.ClosedAt);
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // The move that follows the published word did not land: the next turn finishes it and cuts nothing.
+    [FactOn("linux")]
+    public async Task AnIssueThatPublishedAndStillStandsInProgressGoesToQaAndIsNotCutAgain()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, "1.3", children: 41);
+        await rig.Run(Asked());
+        issue.Stage = Stages.InProgress;
+        await Lands(rig, 42);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.True(outcome.Idle, outcome.Summary);
+        Assert.Equal("release #7 published already: it waits in QA for its stories' walk", outcome.Summary);
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+    }
+
+    // A release that blocks another holds it until it publishes, not until its stories are walked.
+    [FactOn("linux")]
+    public async Task AReleaseBlockedByOneThatPublishedIsCutThoughThatOneIsStillOpen()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        await Lands(rig, 42);
+        Issue(rig, "1.3", children: 41);
+        var next = Issue(rig, "1.4", n: 8, children: 42);
+        next.OpenBlockers.Add(7);
+        var held = await rig.Run(Asked(8));
+        await rig.Run(Asked());
+
+        var outcome = await rig.Run(Asked(8));
+
+        Assert.Equal("release #8 waits for #7", held.Summary);
+        Assert.Null(rig.Board.Cards[7].ClosedAt);
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(2, rig.Repo.Dispatched.Count);
+        Assert.Equal(Stages.Qa, next.Stage);
+    }
+
+    [FactOn("linux")]
+    public async Task APreviewWithNothingNewIsClosedUnpublishedAndCanBeArmedAgain()
+    {
+        using var rig = await Rig();
+        var issue = Issue(rig);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal("nothing new for shop since shop/v1.0.0 — release #7 closed with nothing published", outcome.Summary);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Contains("Nothing reaches Shop since `shop/v1.0.0`: there is no preview to cut.", Assert.Single(issue.Comments).Body);
+        Assert.NotNull(issue.ClosedAt);
+
+        await rig.Board.Reopen(7);
+        issue.Stage = Stages.Ready;
+        var head = await Lands(rig, 41);
+        await rig.Run(Asked());
+
+        Assert.Contains(head, Assert.Single(rig.Repo.Dispatched).Inputs);
+    }
+
+    [FactOn("linux")]
+    public async Task AVersionIsCutWithNothingNewUnderTheProductsPaths()
+    {
+        using var rig = await Rig();
+        var first = await rig.Head("main");
+        rig.Board.Add(41, "a story that shipped in a preview", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: ["area:shop"]);
+        Issue(rig, "1.3", children: 41);
+
+        await rig.Run(Asked());
+
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {first}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
+    }
+
+    [TheoryOn("linux")]
+    [InlineData("1.3-rc1", "its version `1.3-rc1` does not read as one (`1.3`, `1.3.0`)")]
+    [InlineData("shop/v1.3.0", "its version `shop/v1.3.0` does not read as one (`1.3`, `1.3.0`)")]
+    [InlineData("1.0.0", "`shop/v1.0.0` is tagged already")]
+    [InlineData("0.9", "`shop/v0.9.0` is under Shop's newest version, `shop/v1.0.0`")]
+    [InlineData("empty", "it names a version (1.3.0) and no story hangs from it nor blocks it")]
+    [InlineData("reds", "it names a version (1.3.0) and no story hangs from it nor blocks it")]
+    [InlineData("twice", "#6 asks for Shop 1.3.0 too, and is the older")]
+    public async Task AVersionThatCannotBeCutIsSaidOnceAndWaitsForAHand(string version, string why)
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        if (version == "twice") Issue(rig, "v1.3.0", n: 6, stage: Stages.Backlog);
+        if (version == "reds") rig.Board.Add(9, ShopRed, stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
+        var issue = Issue(rig, version.Any(char.IsDigit) ? version : "1.3", children: version switch { "empty" => [], "reds" => [9], _ => [41] });
+
+        var outcome = await rig.Run(Asked());
+        await rig.Board.RemoveLabel(7, Labels.Hand);
+        var again = await rig.Run(Asked());
+
+        Assert.True(outcome.Failed);
+        Assert.Equal(outcome.Summary, again.Summary);
+        Assert.Contains(why, outcome.Summary);
+        Assert.Contains(why, Assert.Single(issue.Comments).Body);
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Equal(Stages.Ready, issue.Stage);
+        Assert.Null(issue.ClosedAt);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Empty(rig.Suites);
+    }
+
+    [FactOn("linux")]
+    public async Task AnExplicitBlockerMakesAVersionWithNoStoryOfItsOwnARelease()
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, "1.3");
+        issue.Blockers.Add(41);
+
+        await rig.Run(Asked());
+
+        Assert.Contains(head, Assert.Single(rig.Repo.Dispatched).Inputs);
+    }
+
+    // A fix cut from the default branch would ship what a later version already merged there.
+    [TheoryOn("linux")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFixReleaseIsRefusedWhileMainCarriesAStoryOfALaterVersion(bool later)
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        if (later) head = await Lands(rig, 45);
+        Issue(rig, "1.1", n: 8, stage: Stages.Backlog, children: later ? [45] : []);
+        var issue = Issue(rig, "1.0.1", children: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal(later, outcome.Failed);
+        if (!later)
+        {
+            Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
+            return;
+        }
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Contains("this fix must be cut from 1.0's branch, which the Harness does not do yet: the default branch already carries #45, of a later version of Shop", Assert.Single(issue.Comments).Body);
+        Assert.Contains(Labels.Hand, issue.Labels);
+    }
+
+    // The plan the job came from may be older than a story hung from the release since.
+    [FactOn("linux")]
+    public async Task AStoryThatHasNotLandedHoldsTheJobToo()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        rig.Board.Add(42, "not built yet", stage: Stages.Ready);
+        var issue = Issue(rig, "1.3", children: [41, 42]);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal("release #7 waits for #42", outcome.Summary);
+        Assert.True(outcome.Idle);
+        Assert.Empty(issue.Comments);
+        Assert.Equal(Stages.Ready, issue.Stage);
+    }
+
+    [FactOn("linux")]
+    public async Task ItSaysWhatMainCarriesBeyondItsScopeWhenItsCutStarts()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41, "the price in the version");
+        await Lands(rig, 42, "a price `nobody` asked for");
+        await Lands(rig, 43, "a blocker's work");
+        var issue = Issue(rig, "1.3", children: 41);
+        issue.Blockers.Add(43);
+
+        await rig.Run(Asked());
+
+        var started = issue.Comments[0].Body;
+        Assert.Contains("**The default branch carries beyond this release's scope**, merged since `shop/v1.0.0`: #42.", started);
+        Assert.Contains(Untrusted.Line, started);
+        Assert.Contains("app#42 — a price `nobody` asked for", started);
+        Assert.DoesNotContain("app#41 —", started);
+        Assert.DoesNotContain("app#43 —", started);
+    }
+
+    // The issue stands In-Progress while its release runs, the red hangs from it, and the job that found
+    // the red takes it to the release in the same turn.
+    [FactOn("linux")]
+    public async Task ARedHangsFromItAndTheIssueStaysOpenAndInProgressUntilItsReleasePublishes()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var broken = await rig.Break();
+        var issue = Issue(rig, "1.3", children: 41);
+        var seen = new List<(string Stage, bool Open, IReadOnlyList<int> Children)>();
+        rig.Seats.Analyst = Ready();
+        rig.Seats.Reviewer = Reads("clean");
+        rig.Seats.Builder = async (run, nth) =>
+        {
+            seen.Add((issue.Stage, issue.ClosedAt is null, [.. issue.Children]));
+            await BuildsIt(Fixed)(run, nth);
+        };
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        var red = Assert.Single(rig.Board.Cards, c => c.Value.Title == ShopRed).Key;
+        Assert.Equal((Stages.InProgress, true), (seen[0].Stage, seen[0].Open));
+        Assert.Equal([41, red], seen[0].Children);
+        Assert.Contains($"Its suite went red at `{broken[..8]}`: the red is #{red}", Said(issue));
+        var tip = await rig.Head(await rig.Branch());
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Null(issue.ClosedAt);
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    [FactOn("linux")]
+    public async Task ARedLeftForAHandHoldsItsReleaseTheSameWayWhereItStands()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        await rig.Break();
+        var issue = Issue(rig, "1.3", children: 41);
+        rig.Seats.Analyst = async (_, _) =>
+        {
+            var found = rig.Board.Cards.Single(c => c.Value.Title == ShopRed).Key;
+            await rig.Board.AddLabels(found, Labels.Stalled);
+            await rig.Board.Comment(found, $"A hand's.\n{Markers.HandHeld}");
+        };
+
+        await rig.Run(Asked());
+
+        var red = rig.Board.Cards.Single(c => c.Value.Title == ShopRed).Key;
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Equal(Stages.InProgress, issue.Stage);
+        Assert.Null(issue.ClosedAt);
+        Assert.Contains($"The red of this release, #{red}, waits under `hand`: so does this release", Said(issue));
+        Assert.Empty(rig.Repo.Dispatched);
+    }
+
+    // The job that takes a release's red on from another's finds the issue by what was said on it.
+    [FactOn("linux")]
+    public async Task TheJobThatTakesItsRedOnPublishesItsVersion()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var broken = await rig.Break();
+        await rig.Push(broken, "release/shop/20261222");
+        rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
+        var issue = Issue(rig, "1.3", stage: Stages.InProgress, children: [41, 5]);
+        issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
+        await rig.Write($"tests/{Price}", "green, now 2\n");
+        await rig.Land();
+        var locked = new List<int>();
+        rig.Ctx.Acquire = (_, story) =>
+        {
+            locked.Add(story);
+            return Task.FromResult(true);
+        };
+
+        await rig.Run(rig.GoesOn(5));
+
+        var tip = await rig.Head("release/shop/20261222");
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Equal([7], locked);
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // Where this machine publishes (the worker's Packages) no workflow is pressed: the packages go to the
+    // feed, the commit is tagged with the issue's version, and the issue says so and waits to be walked.
+    [FactOn("linux")]
+    public async Task WhereThisMachinePublishesTheTagIsTheIssuesVersionAndTheIssueSaysIt()
+    {
+        using var rig = new RedRig();
+        rig.Options.Board.ReleaseLabel = "release";
+        rig.Options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+        rig.Options.Repositories[0].Build = new BuildOptions { Solution = "Shop.sln" };
+        await rig.Start(new RedRig.RigDotnet(rig));
+        var token = Path.Combine(rig.Root, "token");
+        await File.WriteAllTextAsync(token, "s3cret\n");
+        rig.Options.Registry = new RegistryOptions { User = "acme-bot", TokenFile = token };
+        rig.Options.Workers["release"].Packages = new PackagesOptions { Pack = "Shop.sln", Feed = "https://feed.example/index.json" };
+        Executable.Write(Path.Combine(rig.Root, "bin", "dotnet"), "#!/bin/sh\n[ \"$1\" = pack ] || exit 0\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --output ]; then out=$2; fi; shift; done\n: > \"$out/Shop.1.3.0.nupkg\"\n");
+        await rig.Write("Shop.sln", "");
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, "1.3", children: 41);
+        var feed = new Feed();
+        var job = new ReleaseJob(Asked(), rig.Ctx, new JobHistory(Path.Combine(rig.Root, "history"))) { Feeds = new HttpClient(feed) };
+
+        var outcome = await job.Run(1, rig.Log, CancellationToken.None);
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal($"suite green at {head[..8]} — shop/v1.3.0 published", outcome.Summary);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Equal(1, feed.Pushed);
+        Assert.Contains($"{head}\trefs/tags/shop/v1.3.0^{{}}", await Shell.GitOut(rig.Seed, "ls-remote", "--tags", rig.Remote));
+        Assert.Equal([("shop/v1.3.0", "Shop.1.3.0.nupkg")], rig.Repo.Attached);
+        Assert.Contains($"Published `shop/v1.3.0` at `{head[..8]}`.", Said(issue));
+        Assert.Contains(Markers.ReleasePublished, Said(issue));
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Null(issue.ClosedAt);
+        Assert.Contains(rig.Repo.Marks, m => m.Context == Markers.CutContext("shop") && m.Ok);
+    }
+
+    sealed class Feed : HttpMessageHandler
+    {
+        public int Pushed { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Put) Pushed++;
+            var body = request.Method == HttpMethod.Get ? """{ "version": "3.0.0", "resources": [ { "@id": "https://feed.example/push", "@type": "PackagePublish/2.0.0" } ] }""" : "";
+            return Task.FromResult(new HttpResponseMessage(request.Method == HttpMethod.Get ? HttpStatusCode.OK : HttpStatusCode.Created) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
+    }
+
+    // A red whose release another job holds is that job's: this one neither mends it nor cuts beside it.
+    [FactOn("linux")]
+    public async Task ARedWhoseReleaseIsAnotherJobsIsLeftToIt()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var broken = await rig.Break();
+        await rig.Push(broken, "release/shop/20261222");
+        var red = rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
+        var issue = Issue(rig, "1.3", stage: Stages.InProgress, children: [41, 5]);
+        issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
+        await rig.Write($"tests/{Price}", "green, now 2\n");
+        await rig.Land();
+        rig.Ctx.Acquire = (_, story) => Task.FromResult(story != 7);
+
+        var outcome = await rig.Run(rig.GoesOn(5));
+
+        Assert.True(outcome.Idle, outcome.Summary);
+        Assert.Equal("release #7, whose red #5 is, is another job's: #5 waits for it", outcome.Summary);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Null(red.ClosedAt);
+        Assert.Equal(Stages.InProgress, issue.Stage);
+    }
+
+    // A person's hold on the release stops its cut, not its red's mend: lifted, the release is cut again.
+    [TheoryOn("linux")]
+    [InlineData(Labels.Hand)]
+    [InlineData(Labels.Ruling)]
+    public async Task AReleaseAPersonHoldsIsNotPublishedByItsRedsJobAndIsCutOnceTheHoldIsLifted(string hold)
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var broken = await rig.Break();
+        await rig.Push(broken, "release/shop/20261222");
+        var red = rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
+        var issue = Issue(rig, "1.3", stage: Stages.InProgress, children: [41, 5]);
+        issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
+        issue.Labels.Add(hold);
+        await rig.Write($"tests/{Price}", "green, now 2\n");
+        var head = await rig.Land();
+
+        var held = await rig.Run(rig.GoesOn(5));
+        var dispatched = rig.Repo.Dispatched.Count;
+        issue.Labels.Remove(hold);
+        var cut = await rig.Run(Asked());
+
+        Assert.False(held.Failed, held.Summary);
+        Assert.Contains($"release #7 waits under `{hold}`: nothing is cut", held.Summary);
+        Assert.Equal(0, dispatched);
+        Assert.NotNull(red.ClosedAt);
+        Assert.Single(issue.Comments, c => c.Body.Contains($"This release wears `{hold}`", StringComparison.Ordinal));
+        Assert.False(cut.Failed, cut.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // A story hung from the release after its cut began is not in what published: the release lets it go.
+    [FactOn("linux")]
+    public async Task OnPublishingTheStoriesItDidNotShipAreTakenOffItAndNamed()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, "1.3", children: 41);
+        rig.Board.StageRead = (story, _) =>
+        {
+            if (!rig.Board.Cards.ContainsKey(42))
+            {
+                rig.Board.Add(42, "came late", stage: Stages.Ready, labels: ["area:shop"]);
+                issue.Children.Add(42);
+            }
+            return Task.FromResult(rig.Board.Cards[story].Stage);
+        };
+
+        await rig.Run(Asked());
+
+        Assert.Contains("**Not in this version:** #42", Said(issue));
+        Assert.Equal([41], issue.Children);
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // The version is out whatever the board refuses afterwards: the issue says so before anything leaves it.
+    [FactOn("linux")]
+    public async Task APublishedVersionIsSaidOnItsIssueThoughTheStoryItDidNotShipCannotBeTakenOff()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, "1.3", children: 41);
+        rig.Board.Add(42, "came late", stage: Stages.Ready, labels: ["area:shop"]);
+        rig.Board.StageRead = (story, _) =>
+        {
+            if (!issue.Children.Contains(42)) issue.Children.Add(42);
+            return Task.FromResult(rig.Board.Cards[story].Stage);
+        };
+        rig.Board.NextRemoveChildThrows = new ProviderException("the board refused", 502);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Contains(Markers.ReleasePublished, Said(issue));
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Equal([41, 42], issue.Children);
+        Assert.DoesNotContain("Not in this version", Said(issue));
+    }
+
+    [FactOn("linux")]
+    public async Task AReleaseReopenedAfterPublishingIsRefusedOnceAndNeverCutAgain()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig);
+        await rig.Run(Asked());
+        await rig.Board.Reopen(7);
+        issue.Stage = Stages.Ready;
+        await Lands(rig, 42);
+
+        var outcome = await rig.Run(Asked());
+        await rig.Board.RemoveLabel(7, Labels.Hand);
+        await rig.Run(Asked());
+
+        Assert.True(outcome.Failed);
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.Single(issue.Comments, c => c.Body.Contains("it published already, and a release is cut once", StringComparison.Ordinal));
+        Assert.Contains(Labels.Hand, issue.Labels);
+    }
+
+    // The cut holds every story of the scope: the check its worker needs is asked for on main's head when
+    // its newest verdict stands on a commit that does not, and the cut waits for that green.
+    [FactOn("linux")]
+    public async Task TheCheckItsWorkerNeedsIsAskedForWhereItsVerdictDoesNotHoldTheScope()
+    {
+        using var rig = await Rig();
+        var first = await rig.Head("main");
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, "1.3", children: 41);
+        rig.Options.Workers["release"].Needs = "Integration";
+        rig.Repo.Marks.Add(new StatusMark(first!, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+
+        var waits = await rig.Run(Asked());
+        var asked = rig.Repo.Marks.Where(m => m.Context == Markers.AskedContext("integration")).ToList();
+        var still = await rig.Run(Asked());
+        var stood = issue.Stage;
+        rig.Repo.Marks.Add(new StatusMark(head, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        var cut = await rig.Run(Asked());
+
+        Assert.True(waits.Idle);
+        Assert.Equal($"Integration's suite has no verdict on a commit that holds release #7's scope: asked for at {head[..8]} — shop's cut waits for its green", waits.Summary);
+        Assert.Equal(head, Assert.Single(asked).Sha);
+        Assert.Equal(Stages.Ready, stood);
+        Assert.True(still.Idle);
+        Assert.Single(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration"));
+        Assert.False(cut.Failed, cut.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // A `feat` since shop/v1.0.0 would number the day's cut 1.1.0: the version an open release asks for is
+    // that release's, so the cut takes the newest tag's next patch — and none when that is the asked one.
+    [TheoryOn("linux")]
+    [InlineData("1.1", "1.0.1")]
+    [InlineData("1.2", "")]
+    [InlineData("2.0", "")]
+    [InlineData("1.0.1", null)]
+    public async Task AnAutomaticCutNeverTakesNorPassesTheVersionAnOpenReleaseAsksFor(string asked, string? sent)
+    {
+        using var rig = await Rig();
+        await rig.Write("shop/later.txt", "later");
+        var head = await rig.Commit("feat(shop): later (#41)");
+        Issue(rig, asked, stage: Stages.Backlog);
+
+        var outcome = await rig.Run(rig.DaysCut());
+
+        if (sent is null)
+        {
+            Assert.True(outcome.Idle, outcome.Summary);
+            Assert.Equal("release #7 asks for shop 1.0.1, the next number after shop/v1.0.0: no automatic cut of shop is numbered until it publishes", outcome.Summary);
+            Assert.Empty(rig.Repo.Dispatched);
+            Assert.Empty(rig.Suites);
+            return;
+        }
+        Assert.Equal(("release-shop.yml", sent.Length == 0 ? $"{{ tested_sha = {head} }}" : $"{{ tested_sha = {head}, version = {sent} }}"), Assert.Single(rig.Repo.Dispatched));
+    }
+
+    // A red of the check is mended by its failed tests alone, which leaves no green: behind main's head it
+    // says nothing of the head, though the commit it stands on holds the whole scope.
+    [FactOn("linux")]
+    public async Task ARedVerdictOfTheCheckBehindMainsHeadIsAskedForAgainThere()
+    {
+        using var rig = await Rig();
+        var landed = await Lands(rig, 41);
+        Issue(rig, "1.3", children: 41);
+        rig.Options.Workers["release"].Needs = "Integration";
+        rig.Repo.Marks.Add(new StatusMark(landed, Markers.SuiteContext("integration"), false, DateTimeOffset.UtcNow));
+        var red = await rig.Run(Asked());
+        await rig.Write("docs/later.txt", "later");
+        var head = await rig.Commit("docs: later");
+
+        var asks = await rig.Run(Asked());
+
+        Assert.Equal($"Integration's suite is red at {landed[..8]} — shop's cut waits for its green", red.Summary);
+        Assert.True(asks.Idle);
+        Assert.Equal($"Integration's suite has no verdict on a commit that holds release #7's scope: asked for at {head[..8]} — shop's cut waits for its green", asks.Summary);
+        Assert.Equal(head, Assert.Single(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration")).Sha);
+    }
+
+    // A preview names no story, so no commit holds its scope more than another: an old green of the check
+    // says nothing of what it would cut.
+    [FactOn("linux")]
+    public async Task AReleaseWithNoScopeAsksItsCheckOnceAndIsCutAtTheFirstGreenFromThere()
+    {
+        using var rig = await Rig();
+        var first = await rig.Head("main");
+        rig.Options.Workers["release"].Needs = "Integration";
+        rig.Repo.Marks.Add(new StatusMark(first!, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        var asked = await Lands(rig, 41);
+        var issue = Issue(rig);
+
+        var waits = await rig.Run(Asked());
+        var later = await Lands(rig, 42);
+        var still = await rig.Run(Asked());
+        rig.Repo.Marks.Add(new StatusMark(later, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        await Lands(rig, 43);
+        var cut = await rig.Run(Asked());
+
+        Assert.True(waits.Idle);
+        Assert.Equal($"Integration's suite has no green from {asked[..8]} on, where release #7 asked for it — shop's cut waits for it", still.Summary);
+        Assert.Equal(asked, Assert.Single(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration")).Sha);
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseAsked(asked), StringComparison.Ordinal));
+        Assert.False(cut.Failed, cut.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {later} }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.NotNull(issue.ClosedAt);
+    }
+
+    // A closed epic's stories are the release's scope as any other: the verdict of the check must stand on
+    // a commit that holds what each landed, and one still open holds the cut.
+    [FactOn("linux")]
+    public async Task WhatHangsFromAClosedEpicOfTheReleaseIsItsScope()
+    {
+        using var rig = await Rig();
+        var first = await rig.Head("main");
+        rig.Options.Workers["release"].Needs = "Integration";
+        rig.Repo.Marks.Add(new StatusMark(first!, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        var head = await Lands(rig, 41);
+        rig.Board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
+        var epic = rig.Board.Add(5, "an epic", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
+        epic.Children.Add(41);
+        Issue(rig, "1.3", children: 5);
+
+        var asks = await rig.Run(Asked());
+        rig.Board.Add(42, "a story still open", labels: ["area:shop"]);
+        epic.Children.Add(42);
+        rig.Repo.Marks.Add(new StatusMark(head, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        var waits = await rig.Run(Asked());
+
+        Assert.Equal($"Integration's suite has no verdict on a commit that holds release #7's scope: asked for at {head[..8]} — shop's cut waits for its green", asks.Summary);
+        Assert.True(waits.Idle, waits.Summary);
+        Assert.Contains("waits for #42", waits.Summary);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.DoesNotContain(41, rig.Board.Asked);
+    }
+
+    // The issue's cut is the product's cut of the round: the day's cut, due beside it, cuts nothing again.
+    [FactOn("linux")]
+    public async Task TheDaysCutOfTheRoundFindsTheMarkAnIssuesCutLeft()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        Issue(rig, "1.3", children: 41);
+        await rig.Run(Asked());
+
+        var outcome = await rig.Run(rig.DaysCut());
+
+        Assert.Contains(rig.Repo.Marks, m => m.Context == Markers.CutContext("shop") && m.Ok);
+        Assert.Equal("shop's cut of this round was already tried — nothing to do", outcome.Summary);
+        Assert.Single(rig.Repo.Dispatched);
+    }
+
+    [FactOn("linux")]
+    public async Task APreviewIsNumberedUnderTheVersionAnotherReleaseAsksFor()
+    {
+        using var rig = await Rig();
+        await rig.Write("shop/later.txt", "later");
+        var head = await rig.Commit("feat(shop): later (#41)");
+        Issue(rig, "1.1", stage: Stages.Backlog);
+        var preview = Issue(rig, n: 8);
+
+        await rig.Run(Asked(8));
+
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.NotNull(preview.ClosedAt);
+    }
+
+    [FactOn("linux")]
+    public async Task WithNoReleaseLabelTheDaysCutIsWhatItWas()
+    {
+        using var rig = new RedRig();
+        await rig.Start();
+        await rig.Write("shop/later.txt", "later");
+        var head = await rig.Commit("feat(shop): later (#41)");
+
+        var outcome = await rig.Run(rig.DaysCut());
+
+        Assert.Equal($"suite green at {head[..8]} — release-shop.yml dispatched", outcome.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head} }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Empty(rig.Board.Cards);
+    }
+}

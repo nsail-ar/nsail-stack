@@ -26,6 +26,10 @@ sealed class Fixture
     readonly HashSet<int> _shippedFixes = [];
     readonly List<PinBump> _bumps = [];
     readonly Dictionary<string, string> _unshipped = [];
+    readonly Dictionary<string, string> _releaseHolds = [];
+    readonly Dictionary<int, int> _above = [];
+    readonly HashSet<int> _publishedReleases = [];
+    readonly List<Repositories.Release> _published = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
     public Fixture Story(int n, string stage = "Ready", string labels = "", string? title = null,
@@ -38,6 +42,36 @@ sealed class Fixture
         {
             TouchedAt = _now - quiet,
         });
+        return this;
+    }
+
+    // What the board's version field says on the story.
+    public Fixture Version(int story, string version)
+    {
+        var at = _issues.FindIndex(i => i.Number == story);
+        _issues[at] = _issues[at] with { Version = version };
+        return this;
+    }
+
+    // How many of the story's sub-issues are open, the ones the board does not read among them.
+    public Fixture OpenSubIssues(int story, int open)
+    {
+        var at = _issues.FindIndex(i => i.Number == story);
+        _issues[at] = _issues[at] with { OpenSubIssues = open };
+        return this;
+    }
+
+    // A release the code host published, by its tag.
+    public Fixture Tagged(string tag)
+    {
+        _published.Add(new Repositories.Release(tag, _now.AddDays(-1)));
+        return this;
+    }
+
+    // A release key whose issue's cut waits for the check its worker needs.
+    public Fixture CheckHolds(string workflow, string why)
+    {
+        _releaseHolds[workflow] = why;
         return this;
     }
 
@@ -120,6 +154,28 @@ sealed class Fixture
         return this;
     }
 
+    // An issue on which the board's version field answered a value that is no text.
+    public Fixture VersionMistyped(int n)
+    {
+        var at = _issues.FindIndex(i => i.Number == n);
+        _issues[at] = _issues[at] with { VersionMistyped = true };
+        return this;
+    }
+
+    // A release issue whose cut said it published.
+    public Fixture ReleasePublished(int release)
+    {
+        _publishedReleases.Add(release);
+        return this;
+    }
+
+    // A closed issue, in no read of the open ones, and what it hangs from.
+    public Fixture Above(int closed, int parent)
+    {
+        _above[closed] = parent;
+        return this;
+    }
+
     public Fixture AwaitingRelease(int story)
     {
         _awaitingRelease.Add(story);
@@ -144,6 +200,10 @@ sealed class Fixture
             AwaitingRelease = _awaitingRelease,
             Unshipped = _unshipped,
             ShippedFixes = _shippedFixes,
+            ReleaseHolds = _releaseHolds,
+            Above = _above,
+            PublishedReleases = _publishedReleases,
+            Published = _published,
         };
     }
 }

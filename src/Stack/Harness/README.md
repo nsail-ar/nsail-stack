@@ -51,6 +51,8 @@ the files it leaves.
     all fail, the project item that call added is removed, so no story reads as columnless. The project's and its columns' ids are read
     on every write, since a column recreated on the board takes a new id; a board with no column by the stage's name fails
     `SetStage`, and `TrySetStage` answers it `false` with a warning, as it does a provider's failure.
+    `Board:ReleaseLabel` names the label that makes an issue a release, and `Board:VersionField` the project's text
+    field that names its version (below, the release issue); with no label nothing reads an issue as a release.
     A story the harness files is born with its labels and found again by its title among the open
     issues (the list API, never the search index), so labels stay free to edit.
     The harness creates its own labels: a `Live` start reads the board's and creates each one of `Labels.All`
@@ -377,7 +379,7 @@ the files it leaves.
     blockers, title, an epic started or with every child closed), `When` (schedule, CPU, memory, quota, reachable endpoints, named
     `Conditions`), `Max`, `Seat` (from `Seats`), a prompt layered after the seat's, `Command`,
     `Minutes`, `DailyCap`, `Setup`, `Variables` (a Release also its `Product`, `Workflow` and `Paths`, and a
-    `When.Schedule` with no End: its day's cut fires there, and a `Rehearse` schedule read the same way: its rehearsals fire there (below, the rehearsal); one with a suite and no `Workflow` is a check, which cuts nothing and needs no `Paths`, and a Release that `Needs` a check's `Product` cuts only where that check stands green; a red's carry asks no check, since its branch was opened where the check stood green; a check that names `Publish` (`Branch` and `Path`, both required, and only on a check: the start refuses one beside a `Workflow`, `Image` or `Packages`) puts what its command left under `Path` on `Branch` of the repository it checks (its `Repository`) once its suite is green, as that branch's one commit, forced over the last), and `On` — per event, a list of actions (`MoveTo`, `AddLabel`,
+    `When.Schedule` with no End: its day's cut fires there — or none, where `Board:ReleaseLabel` is set and it cuts only what a release issue asks —, and a `Rehearse` schedule read the same way: its rehearsals fire there (below, the rehearsal); one with a suite and no `Workflow` is a check, which cuts nothing and needs no `Paths`, and a Release that `Needs` a check's `Product` cuts only where that check stands green; a red's carry asks no check, since its branch was opened where the check stood green; a check that names `Publish` (`Branch` and `Path`, both required, and only on a check: the start refuses one beside a `Workflow`, `Image` or `Packages`) puts what its command left under `Path` on `Branch` of the repository it checks (its `Repository`) once its suite is green, as that branch's one commit, forced over the last), and `On` — per event, a list of actions (`MoveTo`, `AddLabel`,
     `RemoveLabel`, `Comment` — `{report}` quotes what the job wrote —, `Close`) that replaces the type's; a
     comment signs as the worker's `Seat`. A story worker's job moves the board only through its
     events, at its end or while it runs (a Develop's `Started` to In-Progress, `Opened`, `Pushed` and `Answered` to Review — in progress with its PR open, which the code reads as In-Progress (`Stages.Building`) —, `Unfinished`, `Stalled`, `Landed`; a
@@ -985,6 +987,99 @@ the files it leaves.
   Its red is the product's one red story, born and taken as a cut's is (above), and commented when open. Its
   fix ships by a carry only when a release branch holds the commit it was found at; else it closes on main's green.
   A cut on a head a rehearsal found green runs no suite again and ships it.
+- **The release issue** (`ReleaseIssues`, `ReleaseJob.Asked.cs`). Beside the day's cut, a release is asked
+  for by an issue: an open issue wearing `Board:ReleaseLabel` and the label of exactly one product
+  (`Products[*].Labels`). With the option unset no issue is one and nothing here applies. A deployment may
+  run by release issues alone: its Release workers, and the check they `Need`, then name no `When.Schedule`,
+  nothing is ever due on its own, and the start refuses a schedule-less Release only where the label is unset too.
+  - **It is no story but the epic of its stories.** No builder, walk, keeper or chore takes it, it counts in
+    no WIP, and nothing that closes or moves an epic touches it until it has published. Its life: Backlog,
+    Analyze, Ready (armed), In-Progress (its cut runs), QA once it published — open while its stories are
+    walked, no worker's, never cut again — and Closed when every issue that hangs from it is closed: the keeper
+    that closes an epic whose children are all closed (`Filter.EpicDone`) closes it and says the version is
+    walked, so the issue's state is whether the version is walked. What says a release published is the job's
+    comment on it, not its state: published and still open, it holds no release it blocks and no later version.
+    Its analysis takes it in Analyze, whatever
+    hangs from it, with the same seat and prompt: the seat reads `release.md` (the product, the version asked
+    and whether its tag is free, the last published version, the tree that hangs from the release with each
+    story's stage and whether it merged, its blockers, what the default branch carries beyond both, the epics
+    half merged; titles fenced) and ends `ready`, which arms it, or `ruling` (`hand` as ever). It may write
+    `blockers.txt` (issues to link as blockers) and `scope.txt` (stories to hang from the release), one issue a
+    line, `#123`; a line that names no open issue, in `scope.txt` a story that hangs from another parent, or in
+    `blockers.txt` one that hangs from the release already (it holds it as its scope), is left out and said in
+    the analysis's comment. A story's outputs (`body.md`, `parts/`, `root/`, `tests.txt`,
+    `fix.txt`, `triage.txt`, `protected.txt`) are ignored with a line in the job's log; any other verdict is refused.
+  - **Scope and arming.** It waits in Backlog; Ready arms it, and a hold (`ruling`, `blocked`, `stalled`, `hand`,
+    `unwalkable`) disarms it. Its scope is every story that hangs from it, however deep, open or closed, and
+    every story linked as its blocker; a closed story between two open ones hides nothing — the tree goes on
+    through it, the plan asking the board what a closed issue hangs from and the job what hangs from it.
+    A story is resolved once it is closed or has landed (`Stages.Landed`; one merged in a pinned
+    repository, once a release of it holds the merge), one with stories of its own when each of them is, a
+    sub-issue of another repository when it closes, and a release that blocks it when that one publishes. The
+    reds its own cut files hang from it and are no scope. The plan's notes name what an armed one waits for:
+    `release #N (title) waits for #a, #b`.
+  - **Version.** What the board's version field says on the issue (`Board:VersionField`, a text field of the
+    project: `1.3`, `1.3.0`, with a `v` before it or none; `1.3` is `1.3.0`) is the version published, under the
+    worker's tag prefix. With the field empty, or no field configured, the release is a preview, numbered as the
+    day's cut is. A field of that name that is no text field answers no version: the plan says so
+    (`the board's version field (Board:VersionField) is no text field: ...`) and cuts none of the issues it
+    holds a value on; a name no field of the project has reads as an empty field, and cannot be told from one. Among a product's open release issues the lower version publishes first, wherever it stands
+    (`release #N waits for #M (1.3.0) to publish`); a preview is out of that order, and so is an issue whose
+    version is at or under the product's newest published one, which will never publish. While an open release issue
+    of a product names a version past its newest tag, no automatic number — the day's cut's, a preview's, a
+    red's cut's — takes that version or passes it: the cut is the newest tag's next patch, which the workflow is
+    told as `version` where the code host publishes; where that patch is the version asked, the cut is not
+    numbered until that release publishes. The job says once on the
+    issue, puts `hand` on it and cuts nothing when: the field reads as no version; its tag exists; the version is
+    under the product's newest; an older open issue of the product asks for the same; it names a version and no
+    story hangs from it nor blocks it; or it is a fix (third number above 0) and the default branch already
+    carries, since the product's last release, a story that hangs from a later version's release — a fix is cut
+    from its line's branch, which the harness does not do.
+  - **The cut.** An armed issue with its scope resolved is due at once, for its product's release worker, on one
+    machine: it takes the cut's lock (`HarnessLoop.CutOf`), so it never runs beside the day's cut, a red's or a
+    rehearsal, and the issue's own story lock for the job's life. The job is the cut's, with these differences:
+    a version is cut even with nothing new under the product's `Paths` (a preview with nothing new says so on
+    the issue and closes unpublished, free to be armed again); a red sends no last green; and where the worker
+    `Needs` a check, the cut stands where that check's newest verdict does only if that verdict is on main's
+    head, or green on a commit that holds every scope story's merge — for a release with no scope, green on a
+    commit no older than the one it first asked at, which it says once on the issue. Else (an older green, a red
+    behind the head) the job asks for the check on main's head (status `harness/suite/{check}/asked`), which
+    makes the check due at once whatever its schedule, and the release waits for its green
+    (`release #N (title) waits for its Integration check: ...`); a red on main's head holds it until main moves. A machine that cannot ship
+    presses the workflow with `tested_sha` and, for a version, `version` (`1.3.0`). A cut that published or
+    pressed its workflow leaves the product's cut mark, so the day's cut of that round cuts nothing again.
+  - **The issue is the release's log and its stage says where it is.** When the cut starts the job moves it to
+    In-Progress and says the version (or a preview), the commit, what the default branch carries beyond the
+    scope since the last release (numbers, and titles fenced) and the epics half merged. A red its suite finds
+    is hung from it and named on it, and worked at once as any cut's red; the issue stays open and In-Progress,
+    and while that red is open the release is planned by no pass on its own (`release #N (title) waits for its
+    red #R`): the red's job takes it to its cut, and the suite is not run again beside a red that waits.
+    A red left under `hand` or `stalled` puts the same hold on the issue, said once, and the issue keeps its
+    stage. While the issue wears `hand` or `ruling` its red is still mended to the default branch's green, but
+    nothing is cut, said once; with the hold lifted the release is cut again from the default branch. A red
+    whose release another job holds waits for it. On publishing the job says the tag and the stories it carries and moves the issue to QA, open; then
+    it takes off the release every open story hung from it whose merge is not in the cut and names them
+    (`Not in this version: #a`) — a step the board refuses is logged and leaves the version published as said;
+    one nothing hangs from has nothing to walk and closes at once. Where the code host publishes
+    (the worker's `Workflow`), pressing it is the publishing as far as the issue goes: a workflow that fails
+    there is a new issue's release. One armed again after it published is never cut again: said once, `hand`.
+    Milestones are untouched: the walk of the published release stamps what shipped, as for any cut.
+  - **No builder starts a story whose ancestor is blocked**, while `Board:ReleaseLabel` is set: by a blocker
+    linked to that ancestor (a parent, a grandparent…) and not yet resolved — a release that blocks counts for
+    this once its cut started (In-Progress) or it published — or, the ancestor being a release, by an open
+    release of the same product that opens an earlier line (`X.Y.0`) and has neither started its cut nor
+    published: a later
+    version is not coded until every earlier line has cut. A fix release (third number above 0) holds no other
+    line. A blocker that itself hangs from the blocked ancestor is part of it and holds none of its stories. The
+    `blocked` label says nothing here, only the links. Only a story's start is held: its analysis takes it, a
+    round on its open PR goes on, and a bug, the andon's own work, a red and what hangs from a red are never
+    held. The note names both: `#N waits: its epic #E is blocked by #B`. A release's stories,
+    however deep, are ordered and tiered with the epics' (`epic`) from its first one.
+  - **Limits.** A release issue is for a product released from the default repository: one whose Release worker
+    names a `Repository`, or that no Release worker of the fleet cuts (a worker's `Product` is the product's
+    name in `Harness:Products`), is said in the plan's notes and never cut. A parent or a blocker in another
+    repository is matched by its number alone, as everywhere in the Harness: the board reads the issues of one
+    repository.
 - **No state of its own.** A verdict lives on what it judged: the gate, a product's suite, the day's
   cut, a rehearsal tried and the QA drain are commit statuses on main (`harness/gate`, `harness/suite/{product}`, `harness/cut/{product}`, `harness/rehearsal/{product}`, ...); a cut at work is held by `harness/cut/{product}/held`, renewed while it runs and let go with its verdict (or when it throws), and it lapses when a dead harness stops renewing it (`Markers.ClaimLapse`); what makes a cut one harness's across the fleet is a lock taken before it starts, a ref the code host creates atomically (`refs/locks/{key}-release-{product}`, `HarnessLoop.CutOf`; a pin's first gate takes `{key}-pin-{pr}` the same way): a planned cut, a red's and a hand's all take it, so any machine whose Release workers are on may cut, two never cut one product at once, and under the lock a planned cut reads again whether its round was already tried; a lock whose machine no longer runs that cut, or one its harness has not renewed for three beats, is swept;
   a dead voyage, an analysis without a verdict and a broken job are comments with a marker on the

@@ -20,6 +20,10 @@ namespace NSail.Harness.Workers;
 // an andon is lit, the release's own.
 // A suite's red story is no worker's over stories: its product's release job takes it from its analysis
 // to its cut in one turn (ReleaseJob.Mend).
+// A release issue (ReleaseIssues) is no story: no keeper moves it and no worker takes it but its analysis,
+// in Analyze; armed, with its scope resolved, it is its product's release worker's, after that product's
+// open red and before its day's cut. Published, it waits where stories are walked, no worker's, until the
+// keeper that closes an epic whose children are all closed (Filter.EpicDone) closes it.
 // A lit andon plans the release's work and nothing else, until it has stood with none of it to start
 // or running for long enough (`open`): then the line runs behind it, the release's work still first.
 // Inside a worker, stories go by the configured Order (epic progress, then age). A story gets one
@@ -54,9 +58,11 @@ public static class WorkerPlanner
         foreach (var keeper in workers.Where(w => w.Kind is null && may(w)))
         {
             // A story a job works is that job's to move.
-            foreach (var i in issues.Where(i => !Busy(i, flight, options) && !(SuiteRed(i, options) && board.LockHolders.ContainsKey(i.Number)) && !Settling(keeper, i, board, options) && keeper.Takes(i, null, null, lookup)))
+            foreach (var i in issues.Where(i => Keeps(keeper, i, board, options) && !Busy(i, flight, options) && !(SuiteRed(i, options) && board.LockHolders.ContainsKey(i.Number)) && !Settling(keeper, i, board, options) && keeper.Takes(i, null, null, lookup)))
             {
                 chores.AddRange(ChoresOf(keeper, Executed, i).Select(c => c with { NoPr = keeper.Filter.Pr == "none" }));
+                // Said after the keeper's own chores: once closed, the issue is in no later read.
+                if (ReleaseIssues.Is(i, options.ReleaseLabel)) chores.Add(new Chore(ChoreKind.Comment, i.Number, options.ReleaseWalked, $"{keeper.Name}: {Executed}"));
             }
         }
 
@@ -94,9 +100,10 @@ public static class WorkerPlanner
             notes.Add($"#{pr.Story}: {(pr.Repo == board.Repo ? "" : pr.Repo.Split('/')[1] + " ")}PR #{pr.Number} red only where main's own CI is red — no round until main moves");
         }
 
+        var released = new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options)) { Newest = NewestReleases(board, workers), Above = board.Above, Published = board.PublishedReleases, Cut = options.ReleaseProducts };
         var items = new List<WorkItem>();
         var taken = new HashSet<int>();
-        var wip = prsByStory.Keys.Where(n => issues.FirstOrDefault(i => i.Number == n) is { } i && Planner.HoldOf(i, options) is not (Labels.Ruling or Labels.Blocked or Labels.Hand or Labels.Stalled or Labels.Unwalkable))
+        var wip = prsByStory.Keys.Where(n => issues.FirstOrDefault(i => i.Number == n) is { } i && !ReleaseIssues.Is(i, options.ReleaseLabel) && Planner.HoldOf(i, options) is not (Labels.Ruling or Labels.Blocked or Labels.Hand or Labels.Stalled or Labels.Unwalkable))
             .Union(flight.DevStories).Distinct().Count();
         var full = options.WipLimit > 0 && wip >= options.WipLimit;
         var limit = full ? notes.Count : -1;
@@ -120,8 +127,10 @@ public static class WorkerPlanner
         Sweep(i => i.Has(Labels.Bug), bug: true);
         notes.AddRange(board.RehearsalNotes);
         notes.AddRange(board.ReleaseNotes);
+        var (asked, askedNotes) = released.Plan(workers, board.ReleaseHolds);
+        notes.AddRange(askedNotes);
         items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w))
-            .SelectMany(w => OnItsOwn(w, board, issues, options, notes))
+            .SelectMany(w => OnItsOwn(w, board, issues, options, notes, asked))
             .Select(item => andon.Count > 0 && ReleaseAndon.Owns(item, andon) ? item with { Tier = ReleaseAndon.Tier } : item).ToList()));
         // A pin's PR is the first gate worker's, on its own: its job lands it or sends its red on.
         if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate)
@@ -142,13 +151,16 @@ public static class WorkerPlanner
             foreach (var w in workers.Where(w => w.Kind is not null && w.OverStories && may(w)))
             {
                 var holding = w.TakesNew && full && !bug;
-                var stories = Ordered(issues.Where(which), w, options);
+                var stories = Ordered(issues.Where(which), w, options, released);
                 // Lanes in different parts of the tree conflict less: a new story in an area no lane
                 // builds goes first.
                 if (w.TakesNew) stories = stories.Where(i => !sea.Any(i.Has)).Concat(stories.Where(i => sea.Any(i.Has))).ToList();
                 foreach (var i in stories)
                 {
                     if (taken.Contains(i.Number) || Busy(i, flight, options) || SuiteRed(i, options)) continue;
+                    // A release issue is its product's release job's: only its analysis takes it, whatever hangs from it.
+                    var asks = ReleaseIssues.Is(i, options.ReleaseLabel);
+                    if (asks && !(w.Kind == WorkKind.Analyze && i.Stage == Stages.Analyze)) continue;
                     // A lock held is a job, whatever it wears: a gate puts no label on its story, and a
                     // pick the lock then refuses would spend the turn another story could take.
                     if (board.LockHolders.ContainsKey(i.Number)) continue;
@@ -156,15 +168,22 @@ public static class WorkerPlanner
                     if (w.Kind == WorkKind.Dev && board.UnjudgedFixes.Contains(i.Number)) continue;
                     if (w.Kind == WorkKind.Analyze && (handHeld.Contains(i.Number) || Labels.NotAnalyzed.Any(i.Has))) continue;
                     var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup);
-                    if (!w.Takes(i, w.Filter.Pr == "open" ? pr : null, state, lookup)) continue;
-                    if (holding && !owned && !Red(i, options))
+                    if (!w.Takes(asks ? i with { SubIssues = 0 } : i, w.Filter.Pr == "open" ? pr : null, state, lookup)) continue;
+                    // An ancestor's blocker holds a story's start: never its analysis, a round on its open PR,
+                    // a bug's fix or the andon's own work.
+                    if (w.TakesNew && !bug && !owned && released.Blocked(i) is { } blocked)
+                    {
+                        if (!notes.Contains(blocked)) notes.Add(blocked);
+                        continue;
+                    }
+                    if (holding && !owned && !Red(i, options) && !asks)
                     {
                         next ??= i.Number;
                         continue;
                     }
                     taken.Add(i.Number);
                     chores.AddRange(ChoresOf(w, "Starting", i));
-                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options);
+                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options, released.ReleaseOf(i) is not null);
                     items.Add(owned ? item with { Tier = ReleaseAndon.Tier } : item);
                 }
             }
@@ -226,12 +245,12 @@ public static class WorkerPlanner
     }
 
     // A red main's or red suite's story first, whatever the worker; then oldest first, and a worker that starts new stories takes those of the
-    // epics closest to done first.
-    static List<Issue> Ordered(IEnumerable<Issue> issues, Worker w, PlannerOptions options)
+    // epics closest to done first. A release's stories go with the epics' from its first one, before any of theirs is done.
+    static List<Issue> Ordered(IEnumerable<Issue> issues, Worker w, PlannerOptions options, ReleaseIssues released)
     {
         var red = issues.OrderBy(i => Red(i, options) ? 0 : 1);
         return w.TakesNew
-            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, 0)).ThenBy(i => i.Number).ToList()
+            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, released.ReleaseOf(i) is null ? 0 : double.Epsilon)).ThenBy(i => i.Number).ToList()
             : red.ThenBy(i => i.Number).ToList();
     }
 
@@ -332,14 +351,27 @@ public static class WorkerPlanner
         return home || gated ? "unread" : "elsewhere";
     }
 
-    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options, List<string> notes)
+    // Each product's newest published version among the releases the read holds.
+    static Dictionary<string, string> NewestReleases(BoardSnapshot board, IReadOnlyList<Worker> workers)
+    {
+        var newest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var w in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null && (w.Options.Workflow is not null || w.Options.Ships)))
+        {
+            var prefix = $"{w.Options.TagPrefixOf(w.Options.Product!.ToLowerInvariant())}v";
+            var versions = board.Published.Where(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)).Select(r => ReleaseVersion.Read(r.Tag[prefix.Length..])).OfType<string>().ToList();
+            if (versions.Count > 0) newest[w.Options.Product!] = versions.Aggregate((a, b) => ReleaseVersion.Compare(a, b) >= 0 ? a : b);
+        }
+        return newest;
+    }
+
+    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options, List<string> notes, IReadOnlyDictionary<string, Issue> asked)
     {
         var flight = board.Flight;
         switch (w.Kind)
         {
             // A worker's product: its newest release to walk, its open red (from wherever it stands to its
-            // cut), its day's cut due, or its rehearsal due. The walk moves only the board, so it goes while
-            // a cut runs.
+            // cut), the release an armed issue asks for, its day's cut due, or its rehearsal due. The walk
+            // moves only the board, so it goes while a cut runs.
             case WorkKind.Release when w.Options.ReleaseKey is { } wf:
                 if (w.Options.Product is { } product && board.Unshipped.TryGetValue(product.ToLowerInvariant(), out var tag) && !flight.ShipTags.Contains(tag))
                 {
@@ -356,6 +388,15 @@ public static class WorkerPlanner
                 if (fix is not null)
                 {
                     yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", fix.Sha is null ? $"the red #{fix.Story} goes on" : $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
+                }
+                else if (asked.TryGetValue(wf, out var issue))
+                {
+                    if (board.LockHolders.TryGetValue(issue.Number, out var other))
+                    {
+                        notes.Add($"#{issue.Number}: {other.Machine} holds its lock — no release job takes it until it is released");
+                        break;
+                    }
+                    yield return new WorkItem(WorkKind.Release, issue.Number, null, "release", ReleaseJob.AskedBy(issue.Number), wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
                 }
                 else if (board.DueReleases.Contains(wf))
                 {
@@ -445,7 +486,7 @@ public static class WorkerPlanner
         return held;
     }
 
-    static WorkItem ItemOf(Worker w, Issue i, StoryPr? pr, string? state, BoardSnapshot board, PlannerOptions options)
+    static WorkItem ItemOf(Worker w, Issue i, StoryPr? pr, string? state, BoardSnapshot board, PlannerOptions options, bool released = false)
     {
         var red = Red(i, options);
         var bug = i.Has(Labels.Bug);
@@ -474,7 +515,7 @@ public static class WorkerPlanner
             var stalled = i.Has(Labels.Stalled);
             return new WorkItem(WorkKind.Analyze, i.Number, null, bug ? "bug" : stalled ? "stalled" : "analyze", stalled ? "stalled" : "analyze", Worker: w.Name);
         }
-        var tier = bug ? "bug" : red ? "red" : i.Has(Labels.P1) ? "p1" : i.ParentPercent > 0 ? "epic" : "rest";
+        var tier = bug ? "bug" : red ? "red" : i.Has(Labels.P1) ? "p1" : i.ParentPercent > 0 || released ? "epic" : "rest";
         return new WorkItem(w.Kind!.Value, i.Number, null, tier, tier, Worker: w.Name);
     }
 
@@ -491,6 +532,13 @@ public static class WorkerPlanner
     }
 
     // A worker's actions on a story, as chores the loop applies: what is already so is left out.
+    // A release issue is no keeper's but, once it published, the one's that closes an epic whose children
+    // are all closed: an unpublished one closes by its cut alone.
+    static bool Keeps(Worker keeper, Issue i, BoardSnapshot board, PlannerOptions options)
+    {
+        return !ReleaseIssues.Is(i, options.ReleaseLabel) || keeper.Filter.EpicDone == true && board.PublishedReleases.Contains(i.Number);
+    }
+
     static IEnumerable<Chore> ChoresOf(Worker w, string evt, Issue i)
     {
         if (!w.On.TryGetValue(evt, out var actions)) yield break;

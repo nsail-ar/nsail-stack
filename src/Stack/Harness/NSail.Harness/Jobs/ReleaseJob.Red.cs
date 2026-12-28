@@ -471,6 +471,11 @@ public sealed partial class ReleaseJob
             }
         }
 
+        if (_waiting is not null)
+        {
+            await w.WriteLineAsync(Waiting);
+            return await Closed($"; {Waiting}");
+        }
         if (await HoldingBranch(p, r, step, dir) is not { } branch)
         {
             await w.WriteLineAsync($"no release branch of {p} holds the red's commit: nothing is carried or cut");
@@ -517,8 +522,8 @@ public sealed partial class ReleaseJob
     async Task<JobOutcome?> Again(string p, string product, Red r, string branch, string tip, string dir, JobStep step, TextWriter w, string logPath, CancellationToken ct)
     {
         var what = $"the fix of #{r.Story}";
-        var unpublished = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry);
-        var version = unpublished is null ? await NextVersion(p, dir, step, w, ct) : null;
+        var (version, numberless) = await VersionOf(p, dir, step, w, ct);
+        if (numberless is not null) return new JobOutcome($"{what} waits on {branch}: {numberless}", Idle: true);
         ShellResult? result = null;
         if (r.Failed is { } failed)
         {
@@ -548,7 +553,8 @@ public sealed partial class ReleaseJob
         _cut = true;
         if (version is not null) return await Publish(p, product, version, tip, dir, step, w, summary, ct);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry)}");
-        await Repo.Dispatch(Item.Workflow!, new { tested_sha = tip }, ct);
+        await Repo.Dispatch(Item.Workflow!, Inputs(tip), ct);
+        await Published(null, Item.Workflow, tip, dir, ct);
         return new JobOutcome($"{summary} — {Item.Workflow} dispatched");
     }
 

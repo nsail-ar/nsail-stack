@@ -1006,7 +1006,8 @@ public sealed class HarnessLoop(
         if (_orphansSaid) return;
         _orphansSaid = true;
         var held = _running.Values.Select(r => r.Item.Story ?? jobs.Taken(r.Item)).ToHashSet();
-        foreach (var i in read.Issues.Where(i => i.Stage == Stages.InProgress && i.SubIssues == 0 && !held.Contains(i.Number)))
+        // A release issue stands there while its release runs, between its jobs too.
+        foreach (var i in read.Issues.Where(i => i.Stage == Stages.InProgress && i.SubIssues == 0 && !held.Contains(i.Number) && !ReleaseIssues.Is(i, options.Value.Board.ReleaseLabel)))
         {
             // Another machine's lock is a job somewhere else; this machine's is a dead run's.
             if (read.LockHolders.ContainsKey(i.Number)
@@ -1056,7 +1057,36 @@ public sealed class HarnessLoop(
             }
             due.Add(w.Options.ReleaseKey!);
         }
+        // A check a release issue's cut asked for is due at once, whatever its schedule, until it answers.
+        foreach (var w in workers.Where(w => w.Kind == WorkKind.Release && w.Options is { Product: not null, ReleaseKey: { } key } && !due.Contains(key)))
+        {
+            var marks = w.Options.Repository is { } r && foreign.TryGetValue(r, out var f) ? f : home;
+            var product = w.Options.Product!.ToLowerInvariant();
+            if (ReleaseIssues.Asked(marks, product) && !CutHeld(marks, product, DateTimeOffset.MinValue, now)) due.Add(w.Options.ReleaseKey!);
+        }
         return (due, notes);
+    }
+
+    // The release keys whose issue's cut waits for the check its worker needs (WorkerOptions.Needs), and
+    // why: the check was asked for and has not answered, or its newest verdict is red on main's head — a
+    // red behind the head says nothing of it, and the release asks again there.
+    internal static IReadOnlyDictionary<string, string> ReleaseHolds(IReadOnlyList<Worker> workers, IReadOnlyList<StatusMark> marks, string? head)
+    {
+        var holds = new Dictionary<string, string>();
+        foreach (var w in workers.Where(w => w.Kind == WorkKind.Release && w.Options is { Needs: not null, ReleaseKey: not null, Repository: null }))
+        {
+            var check = w.Options.Needs!.ToLowerInvariant();
+            if (ReleaseIssues.Asked(marks, check))
+            {
+                var at = StatusMark.NewestOrPending(marks, Markers.AskedContext(check))!.Sha;
+                holds[w.Options.ReleaseKey!] = $"asked for at {at[..Math.Min(8, at.Length)]}, no verdict since";
+            }
+            else if (StatusMark.Newest(marks, Markers.SuiteContext(check)) is { Ok: false } red && (head is null || red.Sha == head))
+            {
+                holds[w.Options.ReleaseKey!] = $"red at {red.Sha[..Math.Min(8, red.Sha.Length)]}";
+            }
+        }
+        return holds;
     }
 
     // A release worker's rehearsal is due from its Rehearse's newest firing until one is tried after it,
@@ -1655,6 +1685,7 @@ public sealed class HarnessLoop(
                 RehearsalNotes = rehearsalNotes,
                 DueReleases = due,
                 ReleaseNotes = cutNotes,
+                ReleaseHolds = ReleaseHolds(workers, marks, read.MainSha),
                 DueWatches = DueWatches(DateTimeOffset.UtcNow),
                 DueScheduled = DueScheduled(marks, DateTimeOffset.UtcNow),
                 MainGated = MainGatedOf(marks, DateTimeOffset.UtcNow, MainPendingFor(workers)),
@@ -2188,6 +2219,9 @@ public sealed class HarnessLoop(
             PinSuites = [.. Builds.PinSuites.Fleet(o).Select(s => s.Product)],
             PinSuitesLacked = [.. Builds.PinSuites.Skipped(o, null, command: false).Select(s => s.Product)],
             RoundsElsewhere = rounds.Count > 0 && !rounds.Any(w => w.Enabled),
+            ReleaseLabel = string.IsNullOrWhiteSpace(o.Board.ReleaseLabel) ? null : o.Board.ReleaseLabel,
+            Products = string.IsNullOrWhiteSpace(o.Board.ReleaseLabel) ? new Dictionary<string, IReadOnlyCollection<string>>() : ReleaseIssues.Products(o),
+            ReleaseWalked = o.Texts.ReleaseWalked,
         };
     }
 

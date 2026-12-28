@@ -59,6 +59,48 @@ public static partial class ReleaseVersion
         return version;
     }
 
+    // The number of an automatic cut while a release issue asks for `asked`: the one that follows the
+    // newest tag while it stays under the asked one, else the newest tag's next patch; null when that
+    // patch is the asked version or past it, and no number is free under it.
+    public static async Task<string?> NextUnder(string prefix, IReadOnlyCollection<string> tags, IEnumerable<string> subjects, string key, Func<string, Task<bool>> held, string asked, bool patches = false)
+    {
+        var next = await Next(prefix, tags, subjects, key, held, patches);
+        if (Compare(next, asked) < 0) return next;
+        var patch = await Unclaimed(prefix, After(prefix, Last(prefix, tags), [], key, patches: true), tags, held);
+        return Compare(patch, asked) < 0 ? patch : null;
+    }
+
+    // The version a release issue's field names: `X.Y.Z`, or `X.Y` for its `.0`, with a `v` before it or
+    // none; null when it reads as no version.
+    public static string? Read(string? written)
+    {
+        var numbers = (written ?? "").Trim();
+        if (numbers.StartsWith('v') || numbers.StartsWith('V')) numbers = numbers[1..];
+        if (Short().IsMatch(numbers)) numbers += ".0";
+        return NumbersOf("", $"v{numbers}") is { } n && Format(n.Major, n.Minor, n.Patch) == numbers ? numbers : null;
+    }
+
+    // Whether the version is a line's first (`X.Y.0`), and whether its line (`X.Y`) comes before the other's.
+    public static bool OpensLine(string version)
+    {
+        return NumbersOf("", $"v{version}") is { Patch: 0 };
+    }
+
+    public static bool LineBefore(string a, string b)
+    {
+        var (x, y) = (NumbersOf("", $"v{a}"), NumbersOf("", $"v{b}"));
+        if (x is null || y is null) throw new ArgumentException($"{(x is null ? a : b)} is not a version (x.y.z)");
+        return (x.Value.Major, x.Value.Minor).CompareTo((y.Value.Major, y.Value.Minor)) < 0;
+    }
+
+    // Which of two versions (x.y.z) is the newer, by their numbers.
+    public static int Compare(string a, string b)
+    {
+        var (x, y) = (NumbersOf("", $"v{a}"), NumbersOf("", $"v{b}"));
+        if (x is null || y is null) throw new ArgumentException($"{(x is null ? a : b)} is not a version (x.y.z)");
+        return x.Value.CompareTo(y.Value);
+    }
+
     static (int Major, int Minor, int Patch)? NumbersOf(string prefix, string tag)
     {
         var start = $"{prefix}v";
@@ -75,5 +117,6 @@ public static partial class ReleaseVersion
     }
 
     [GeneratedRegex(@"^([0-9]+)\.([0-9]+)\.([0-9]+)$")] private static partial Regex Numbers();
+    [GeneratedRegex(@"^[0-9]+\.[0-9]+$")] private static partial Regex Short();
     [GeneratedRegex(@"^feat(\(|!|:)")] private static partial Regex Feature();
 }
