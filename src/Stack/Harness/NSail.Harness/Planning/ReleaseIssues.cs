@@ -307,12 +307,24 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return Wearing[milestone.Number].Where(IsRelease).MinBy(i => i.Number);
     }
 
-    bool Resolved(Issue story, HashSet<int> seen)
+    // `of`: the milestone of the release that asks. What hangs from the story and is placed in another
+    // open version's milestone is that version's: an epic that spans two is resolved for each by its own.
+    bool Resolved(Issue story, HashSet<int> seen, Milestone? of = null)
     {
         if (!seen.Add(story.Number)) return true;
         if (IsRelease(story)) return Published.Contains(story.Number);
-        if (story.SubIssues > 0) return story.OpenSubIssues <= Children[story.Number].Count(c => c.Parent == story.Number) && Children[story.Number].All(c => Resolved(c, seen));
+        if (story.SubIssues > 0)
+        {
+            return story.OpenSubIssues <= Children[story.Number].Count(c => c.Parent == story.Number)
+                && Children[story.Number].Where(c => of is null || !Elsewhere(c, of)).All(c => Resolved(c, seen, of));
+        }
         return Stages.Landed.Contains(story.Stage) && !awaitingRelease.Contains(story.Number);
+    }
+
+    // Whether the story is placed in an open version's milestone other than this one.
+    public bool Elsewhere(Issue story, Milestone of)
+    {
+        return Placed(story).Milestone is { Open: true } placed && placed.Number != of.Number;
     }
 
     // The open issues that wear the release's milestone, and the ones a closed issue that wears it leaves
@@ -326,9 +338,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // What the release's cut still waits for: the stories of its scope not yet resolved.
     public IReadOnlyList<string> Waits(Issue release)
     {
-        var waits = Scope(release).Where(c => !Resolved(c, [])).Select(c => $"#{c.Number}").ToList();
+        var waits = Scope(release).Where(c => !Resolved(c, [], release.Milestone)).Select(c => $"#{c.Number}").ToList();
         waits.AddRange(release.OpenBlockers.Where(b => b != release.Number).Distinct().Order()
-            .Where(b => !_byNumber.TryGetValue(b, out var blocker) || !Resolved(blocker, [])).Select(b => $"#{b}"));
+            .Where(b => !_byNumber.TryGetValue(b, out var blocker) || !Resolved(blocker, [], release.Milestone)).Select(b => $"#{b}"));
         return waits.Distinct().ToList();
     }
 

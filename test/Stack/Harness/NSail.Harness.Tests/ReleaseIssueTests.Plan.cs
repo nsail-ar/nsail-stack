@@ -368,6 +368,29 @@ public partial class ReleaseIssueTests
         return o;
     }
 
+    // An epic may span two versions: what hangs from it and wears the later one's milestone is the later
+    // release's, and holds the earlier one no more than the earlier one's stories hold the later.
+    [Theory]
+    [InlineData(M13, M14)]
+    [InlineData(M14, M13)]
+    public void AnEpicThatSpansTwoVersionsHoldsEachReleaseByItsOwnStories(string epic, string child)
+    {
+        var board = new Fixture().Story(50, "Backlog", "area:shop", subs: 2).Wears(50, epic).Story(51, "Merged", "area:shop", parent: 50).Story(52, "Ready", "area:shop", parent: 50).Wears(52, child)
+            .Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13).Story(8, "Ready", Release, title: "Shop 1.4").Wears(8, M14);
+
+        var plan = Plan(board);
+
+        if (epic == M13)
+        {
+            Assert.Contains(plan.Items, i => i.Story == 7 && i.Kind == WorkKind.Release);
+            Assert.Contains("#52 waits: its release #8 is blocked by #7 (1.3.0 has not cut its branch)", plan.Notes);
+            return;
+        }
+        Assert.Contains("release #7 (Shop 1.3) waits for #52", plan.Notes);
+        Assert.True(Built(plan, 52));
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("release #8 (Shop 1.4) waits for", StringComparison.Ordinal));
+    }
+
     // A closed epic is in no read of the open stories: the milestone it wears places what hangs from it all
     // the same, through another closed one between them.
     [Fact]

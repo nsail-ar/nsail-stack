@@ -746,6 +746,29 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
+    // An epic of the version with a story that wears a later version's milestone: that story neither holds
+    // the cut nor takes the epic off the version it published in.
+    [FactOn("linux")]
+    public async Task AnEpicWithAStoryOfALaterVersionIsCutAndKeepsItsMilestone()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var later = rig.Board.Add(42, "for the next version", stage: Stages.Ready, labels: ["area:shop"]);
+        later.Milestone = rig.Board.Titled(M14).Number;
+        var epic = rig.Board.Add(50, "an epic of two versions", stage: Stages.Backlog, labels: ["area:shop"]);
+        epic.Children.AddRange([41, 42]);
+        var issue = Issue(rig, M13, scope: 50);
+
+        var pressed = await rig.Run(Asked());
+        await Out(rig, V13);
+
+        Assert.False(pressed.Failed, pressed.Summary);
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.Equal(issue.Milestone, epic.Milestone);
+        Assert.DoesNotContain("Not in this version", Said(issue));
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
     // The version is out whatever the board refuses afterwards: the issue says so before anything leaves it.
     [FactOn("linux")]
     public async Task APublishedVersionIsSaidOnItsIssueThoughTheStoryItDidNotShipCannotBeTakenOff()

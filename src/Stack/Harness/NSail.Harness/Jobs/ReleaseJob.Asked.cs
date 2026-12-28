@@ -446,7 +446,8 @@ public sealed partial class ReleaseJob
     // The open stories that wear the release's milestone and whose work the cut does not hold (one that
     // took it after the cut began): each loses the milestone, so a version keeps no open story it did not
     // ship. One with stories of its own, open or closed, leaves when any open one under it is not in the
-    // cut. `left` takes each as it leaves. Whether the release waits to be walked: one that wears a
+    // cut — but those placed in another open version's milestone, which are that version's and neither
+    // keep it nor take it off. `left` takes each as it leaves. Whether the release waits to be walked: one that wears a
     // milestone always does, a preview while anything hangs from it.
     async Task<bool> Unshipped(int n, string sha, string dir, List<int> left, CancellationToken ct)
     {
@@ -455,7 +456,7 @@ public sealed partial class ReleaseJob
         {
             var under = now.Under(child.Number);
             if (!child.Open && under.Count == 0) continue;
-            var leaves = under.Count == 0 ? [child.Number] : under.Where(s => s.SubIssues == 0).Select(s => s.Number).ToList();
+            var leaves = under.Count == 0 ? [child.Number] : under.Where(s => s.SubIssues == 0 && !now.Tree.Elsewhere(s, now.Issue.Milestone!)).Select(s => s.Number).ToList();
             var shipped = true;
             foreach (var leaf in leaves)
             {
