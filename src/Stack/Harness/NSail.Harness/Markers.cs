@@ -34,6 +34,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"harness/cut/{product}";
     }
 
+    // A release asks for a check's suite at this commit (ReleaseIssues.Asked): the check is due until
+    // its verdict stands on that commit or a newer one.
+    public static string AskedContext(string product)
+    {
+        return $"harness/suite/{product}/asked";
+    }
+
     // A rehearsal tried (run or skipped), on main's head: a firing is not rehearsed twice, whichever harness tried it.
     public static string RehearsedContext(string product)
     {
@@ -307,6 +314,31 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     {
         return $"<!-- harness:red-idle:{Uri.EscapeDataString(why)} -->";
     }
+
+    // On a release issue (ReleaseIssues), what its release job said once: the cut it started at a commit,
+    // the red it found, the hold it took from that red, why it refused the cut (escaped so none ends the
+    // marker), and that it published — an issue that says so is never cut again.
+    public static string ReleaseStarted(string sha)
+    {
+        return $"<!-- harness:release-started:{sha} -->";
+    }
+
+    public static string ReleaseRed(int red)
+    {
+        return $"<!-- harness:release-red:{red} -->";
+    }
+
+    public static string ReleaseHeld(int red, string hold)
+    {
+        return $"<!-- harness:release-held:{red}:{hold} -->";
+    }
+
+    public static string ReleaseRefused(string why)
+    {
+        return $"<!-- harness:release-refused:{Uri.EscapeDataString(why)} -->";
+    }
+
+    public const string ReleasePublished = "<!-- harness:release-published -->";
 
     // On the comment that stalls a story for the analyst where a hand was woken: the cause the analyst's
     // verbs are counted by (Jobs.Verbs).

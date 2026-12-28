@@ -121,19 +121,32 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
         // The plan this cut came from may be older than another harness's cut of the same round, ended
         // since: under the lock, the round's cut is read again before anything is claimed.
+        // A check a release asked for answers it, whatever its round already tried.
         if (Item.Story is null && Item.Why == DaysCut && step.Worker.When.Schedule is { } schedule
             && Conditions.LastFiring(schedule, DateTimeOffset.UtcNow) is { } fired
-            && StatusMark.LastAt(await Repo.Statuses(ct: ct), Markers.CutContext(p)) is { } tried && tried >= fired)
+            && await Repo.Statuses(ct: ct) is var round
+            && StatusMark.LastAt(round, Markers.CutContext(p)) is { } tried && tried >= fired && !ReleaseIssues.Asked(round, p))
         {
             return new JobOutcome($"{p}'s cut of this round was already tried — nothing to do", Idle: true);
         }
+        if (ByIssue && await ReadAsked(p, dir, Item.Story!.Value, ct) is { } unasked) return unasked;
+        // A red taken on from another job may be a release issue's: the cut that ends it is that release.
+        if (Item.Story is { } hung && !ByIssue) await Rejoin(p, hung, dir, ct);
         // What the cut needs is read before anything is claimed or marked: a cut that only waited
         // leaves the day due.
         string? at = null;
         // A rehearsal ships nothing, and a red's carry goes to a branch opened where the check stood green: neither asks it.
-        if (step.Worker.Needs is { } needs && !rehearsal && Item.Story is null)
+        if (step.Worker.Needs is { } needs && !rehearsal && (Item.Story is null || ByIssue))
         {
-            var said = StatusMark.Newest(await Repo.Statuses(ct: ct), Markers.SuiteContext(needs.ToLowerInvariant()));
+            var check = needs.ToLowerInvariant();
+            var statuses = await Repo.Statuses(ct: ct);
+            var said = StatusMark.Newest(statuses, Markers.SuiteContext(check));
+            // A release issue's cut holds its whole scope: a verdict on an older commit says nothing of it.
+            if (_asked is { } release && (said is null || said.Sha != head && !await HoldsScope(release, dir, said.Sha, ct)))
+            {
+                if (!ReleaseIssues.Asked(statuses, check)) await Repo.SetStatus(head, Markers.AskedContext(check), "success", $"release #{release.Issue.Number} asks for {needs}'s suite", ct);
+                return new JobOutcome($"{needs}'s suite has no verdict on a commit that holds release #{release.Issue.Number}'s scope: asked for at {head[..8]} — {p}'s cut waits for its green", Idle: true);
+            }
             if (said is not { Ok: true })
             {
                 return new JobOutcome($"{needs}'s suite {(said is null ? "has no verdict yet" : $"is red at {said.Sha[..8]}")} — {p}'s cut waits for its green", Idle: true);
@@ -151,9 +164,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         JobOutcome outcome;
         try
         {
-            outcome = Item.Story is { } left ? await Mend(p, product, left, step, slot, w, logPath, null, ct)
+            outcome = ByIssue ? await Cut(p, product, step, dir, at ?? head, slot, w, logPath, ct)
+                : Item.Story is { } left ? await Mend(p, product, left, step, slot, w, logPath, null, ct)
                 : rehearsal ? await Rehearse(p, product, step, dir, head, slot, w, logPath, ct)
                 : await Cut(p, product, step, dir, at ?? head, slot, w, logPath, ct);
+            if (_red is { } mended) await Mirror(mended, ct);
         }
         catch
         {
@@ -218,15 +233,17 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         {
             var pathsFile = step.Worker.Paths ?? throw new InvalidOperationException($"release {p} names no Paths");
             if (!File.Exists(Path.Combine(dir, pathsFile))) return new JobOutcome($"no {pathsFile}", Idle: true);
-            if (last is not null)
+            // A release issue that names its version is cut whatever reached the product since the last one.
+            if (last is not null && _asked is not { Version: not null })
             {
                 var news = await Shell.Git(ct, dir, ["log", "--format=%h", $"{last}..HEAD", "--", .. await Paths(dir, step, ct)]);
-                if (news.Trim().Length == 0) return new JobOutcome($"nothing new for {p} since {last}", Idle: true);
+                if (news.Trim().Length == 0) return _asked is { } preview ? await NothingNew(preview, p, product, last, ct) : new JobOutcome($"nothing new for {p} since {last}", Idle: true);
             }
         }
 
         var unpublished = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry);
-        var version = check || unpublished is not null ? null : await NextVersion(p, dir, step, w, ct);
+        var version = check || unpublished is not null ? null : _asked?.Version ?? await NextVersion(p, dir, step, w, ct);
+        await Started(head, dir, ct);
 
         var judged = false;
         var stood = HasSuite(step) ? StatusMark.Newest(marks, Markers.SuiteContext(p)) : null;
@@ -249,8 +266,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             {
                 var red = await ReportRed(product, head, where, why, result.Output, logPath, dir: dir, timedOut: result.TimedOut);
                 var said = $"suite {why} at {head[..8]}";
+                await Hang(red, head, ct);
                 // A cut no workflow takes up has no last green to send: what it ships next is a green head.
-                if (!check && step.Worker.Workflow is not null) said = (await CutLastGreen(p, dir, last, StatusMark.Newest(marks, Markers.SuiteContext(p), ok: true)?.Sha, said, ct)).Summary;
+                // Nor has a release issue's: what it publishes is its scope, on a green head.
+                if (!check && step.Worker.Workflow is not null && _asked is null) said = (await CutLastGreen(p, dir, last, StatusMark.Newest(marks, Markers.SuiteContext(p), ok: true)?.Sha, said, ct)).Summary;
                 return await Mend(p, product, red, step, slot, w, logPath, said, ct);
             }
             if (check && step.Worker.Publish is { } publish && await PublishOutput(publish, dir, head, w, ct) is { } notPublished)
@@ -270,7 +289,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         if (version is not null) return await Publish(p, product, version, head, dir, step, w, $"suite green at {head[..8]}", ct);
         if (step.Worker.Workflow is null) return new JobOutcome($"suite green at {head[..8]} — this machine cannot ship it and no workflow does: {unpublished}", Failed: true);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {unpublished}");
-        await Repo.Dispatch(Item.Workflow!, new { tested_sha = head }, ct);
+        await Repo.Dispatch(Item.Workflow!, Inputs(head), ct);
+        await Published(null, Item.Workflow, head, dir, ct);
         return new JobOutcome($"suite green at {head[..8]} — {Item.Workflow} dispatched");
     }
 
@@ -340,13 +360,20 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             await Unpublished(tag, failed);
             return new JobOutcome($"{summary} — {tag} not published: {failed}", Failed: true);
         }
+        await Published(tag, null, sha, dir, ct);
         return new JobOutcome($"{summary} — {tag} published");
     }
 
     // A red's cut green on its tests whose publication failed is said on the red, which wears `hand`:
     // its cut is not planned again until a hand lifts it (SnapshotReader.ReadRedFixes). The day's cut has no red.
+    // A release issue's is said on the issue, which waits for a hand the same way.
     async Task Unpublished(string what, string step)
     {
+        if (_asked is { } release)
+        {
+            await ctx.Board.Comment(release.Issue.Number, $"{HarnessTexts.Fill(ctx.Texts.ReleaseUnpublished, ("what", what), ("step", step))} {ctx.Texts.Signature}");
+            await ctx.Board.AddLabels(release.Issue.Number, Labels.Hand);
+        }
         if (_red is not { } red) return;
         await ctx.Board.Comment(red, $"{HarnessTexts.Fill(ctx.Texts.CutUnpublished, ("what", what), ("step", step))} {ctx.Texts.Signature}");
         await ctx.Board.AddLabels(red, Labels.Hand);

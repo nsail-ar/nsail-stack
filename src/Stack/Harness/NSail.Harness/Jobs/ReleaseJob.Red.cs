@@ -518,7 +518,7 @@ public sealed partial class ReleaseJob
     {
         var what = $"the fix of #{r.Story}";
         var unpublished = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry);
-        var version = unpublished is null ? await NextVersion(p, dir, step, w, ct) : null;
+        var version = unpublished is null ? _asked?.Version ?? await NextVersion(p, dir, step, w, ct) : null;
         ShellResult? result = null;
         if (r.Failed is { } failed)
         {
@@ -548,7 +548,8 @@ public sealed partial class ReleaseJob
         _cut = true;
         if (version is not null) return await Publish(p, product, version, tip, dir, step, w, summary, ct);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry)}");
-        await Repo.Dispatch(Item.Workflow!, new { tested_sha = tip }, ct);
+        await Repo.Dispatch(Item.Workflow!, Inputs(tip), ct);
+        await Published(null, Item.Workflow, tip, dir, ct);
         return new JobOutcome($"{summary} — {Item.Workflow} dispatched");
     }
 

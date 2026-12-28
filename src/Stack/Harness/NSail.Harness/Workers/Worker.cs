@@ -186,7 +186,8 @@ public sealed class Worker
         if (f.Title is { } title && !ValidRegex(title)) yield return $"{where}: Filter Title is not a regular expression";
         foreach (var u in w.When.Use.Where(u => !o.Conditions.ContainsKey(u))) yield return $"{where}: When uses {u}, not in Harness:Conditions";
         foreach (var p in Conditions.Problems($"{where}:When", w.When)) yield return p;
-        if (type.Name == "Release" && w.When.Schedule is null) yield return $"{where}: a Release needs When.Schedule (its day's cut)";
+        if (type.Name == "Release" && w.When.Schedule is null && string.IsNullOrWhiteSpace(o.Board.ReleaseLabel))
+            yield return $"{where}: a Release needs When.Schedule (its day's cut) or Harness:Board:ReleaseLabel (the cut a release issue asks for)";
         if (type.Name != "Release" && w.Rehearse is not null) yield return $"{where}: Rehearse is a Release's — a {type.Name} has no suite to rehearse";
         if (type.Name == "Watch" && string.IsNullOrWhiteSpace(w.Source)) yield return $"{where}: a Watch needs a Source (a log source provider's name)";
         if (type.Name == "Watch" && w.Every is <= 0) yield return $"{where}: Every is minutes, more than zero";

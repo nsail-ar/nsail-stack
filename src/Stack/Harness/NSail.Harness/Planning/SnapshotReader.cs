@@ -85,7 +85,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     async Task<HashSet<int>> ReadMerged(List<Issue> issues, List<StoryPr> prs, Flight flight, CancellationToken ct)
     {
         var merged = new HashSet<int>();
-        foreach (var i in issues.Where(i => Stages.Building(i.Stage) && i.SubIssues == 0 && prs.All(p => p.Story != i.Number) && !flight.DevStories.Contains(i.Number)))
+        foreach (var i in issues.Where(i => Stages.Building(i.Stage) && i.SubIssues == 0 && prs.All(p => p.Story != i.Number) && !flight.DevStories.Contains(i.Number) && !ReleaseIssues.Is(i, options.Board.ReleaseLabel)))
         {
             foreach (var repo in repos.All)
             {

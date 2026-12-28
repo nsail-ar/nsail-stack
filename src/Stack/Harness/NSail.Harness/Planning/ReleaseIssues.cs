@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using NSail.Harness.Board;
+using NSail.Harness.Jobs;
+using NSail.Harness.Repositories;
+using NSail.Harness.Workers;
+
+namespace NSail.Harness.Planning;
+
+// A release asked by an issue: an open issue wearing the release label (BoardOptions.ReleaseLabel) and
+// the label of exactly one product (Harness:Products). It is no story but the epic of its stories: its
+// analysis takes it in Analyze and nothing else does but its product's release job, once it is armed —
+// it stands in Ready under no hold — and its scope is resolved. The job moves it to In-Progress when its
+// cut starts, where it is still that job's alone while the release runs: until it publishes and closes,
+// or is held.
+// The scope is every story that hangs from it, however deep, and every story that blocks it. A story is
+// resolved when it is closed or has landed (Stages.Landed; in a pinned repository, once a release of it
+// holds the merge), one with stories of its own when each of them is, a sub-issue the board does not
+// read (another repository's) when it closes, and another release when it publishes. The reds its own
+// cut files hang from it too and are no scope.
+// The version is what the board's version field says on it (`X.Y.Z`, `X.Y` for its `.0`); with none it
+// is a preview, numbered as a day's cut is. Among a product's issues the lower version publishes first,
+// and of two previews the older issue.
+public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IReadOnlyDictionary<string, IReadOnlyCollection<string>> products, IReadOnlySet<int> awaitingRelease, Func<Issue, bool> red)
+{
+    readonly Dictionary<int, Issue> _byNumber = issues.ToDictionary(i => i.Number);
+    readonly ILookup<int, Issue> _children = issues.Where(i => i.Parent != 0).ToLookup(i => i.Parent);
+
+    public static bool Is(Issue issue, string? label)
+    {
+        return label is not null && issue.Has(label);
+    }
+
+    public static bool Armed(Issue issue)
+    {
+        return issue.Stage is Stages.Ready or Stages.InProgress && !Labels.Held.Any(issue.Has);
+    }
+
+    // The product whose label the issue wears; null when it wears none, or those of several.
+    public static string? ProductOf(IReadOnlySet<string> labels, IReadOnlyDictionary<string, IReadOnlyCollection<string>> products)
+    {
+        var named = products.Where(p => p.Value.Any(labels.Contains)).Select(p => p.Key).ToList();
+        return named.Count == 1 ? named[0] : null;
+    }
+
+    public static IReadOnlyDictionary<string, IReadOnlyCollection<string>> Products(HarnessOptions options)
+    {
+        return options.Products.ToDictionary(p => string.IsNullOrWhiteSpace(p.Value.Name) ? p.Key : p.Value.Name, p => (IReadOnlyCollection<string>)p.Value.Labels, StringComparer.OrdinalIgnoreCase);
+    }
+
+    // The worker that cuts the product: a Release of its name that is no check.
+    public static bool Cuts(Worker worker, string product)
+    {
+        return worker.Kind == WorkKind.Release && string.Equals(worker.Options.Product, product, StringComparison.OrdinalIgnoreCase) && (worker.Options.Workflow is not null || worker.Options.Ships);
+    }
+
+    // A check a release asked for (Markers.AskedContext) and has not answered: its newest verdict
+    // stands on an older commit than the one it was asked at. The marks come newest commit first.
+    public static bool Asked(IReadOnlyList<StatusMark> marks, string product)
+    {
+        if (StatusMark.NewestOrPending(marks, Markers.AskedContext(product)) is not { } asked) return false;
+        foreach (var mark in marks)
+        {
+            if (mark.Sha == asked.Sha) break;
+            if (!mark.Pending && mark.Context == Markers.SuiteContext(product)) return false;
+        }
+        return !marks.Any(m => m.Sha == asked.Sha && !m.Pending && m.Context == Markers.SuiteContext(product));
+    }
+
+    bool IsRelease(Issue issue)
+    {
+        return Is(issue, label);
+    }
+
+    // The nearest release the story hangs from, through whatever stands between them.
+    public Issue? ReleaseOf(Issue story)
+    {
+        if (label is null) return null;
+        var seen = new HashSet<int> { story.Number };
+        for (var at = story; at.Parent != 0 && _byNumber.TryGetValue(at.Parent, out var above) && seen.Add(above.Number); at = above)
+        {
+            if (IsRelease(above)) return above;
+        }
+        return null;
+    }
+
+    bool Resolved(Issue story, HashSet<int> seen)
+    {
+        if (!seen.Add(story.Number)) return true;
+        if (IsRelease(story)) return false;
+        if (story.SubIssues > 0) return story.OpenSubIssues <= _children[story.Number].Count() && _children[story.Number].All(c => Resolved(c, seen));
+        return Stages.Landed.Contains(story.Stage) && !awaitingRelease.Contains(story.Number);
+    }
+
+    // What the release's cut still waits for: the stories of its scope not yet resolved.
+    public IReadOnlyList<string> Waits(Issue release)
+    {
+        var hung = _children[release.Number].ToList();
+        var waits = hung.Where(c => !red(c) && !Resolved(c, [])).Select(c => $"#{c.Number}").ToList();
+        if (release.OpenSubIssues > hung.Count) waits.Add("a sub-issue the board does not read");
+        waits.AddRange(release.OpenBlockers.Where(b => b != release.Number).Distinct().Order()
+            .Where(b => !_byNumber.TryGetValue(b, out var blocker) || !Resolved(blocker, [])).Select(b => $"#{b}"));
+        return waits.Distinct().ToList();
+    }
+
+    // Per release key, the armed issue its worker cuts now, and what the plan says of the armed ones
+    // that wait. `holds`: the keys whose cut waits for the check it needs, and why.
+    public (IReadOnlyDictionary<string, Issue> Due, IReadOnlyList<string> Notes) Plan(IReadOnlyList<Worker> workers, IReadOnlyDictionary<string, string> holds)
+    {
+        var due = new Dictionary<string, Issue>();
+        var notes = new List<string>();
+        if (label is null) return (due, notes);
+        var releases = issues.Where(IsRelease).OrderBy(i => i.Number).Select(i => (Issue: i, Product: ProductOf(i.Labels, products))).ToList();
+        foreach (var (issue, product) in releases.Where(r => Armed(r.Issue)))
+        {
+            var name = $"release #{issue.Number} ({Titled(issue.Title)})";
+            if (product is null)
+            {
+                notes.Add($"{name} wears the label of no product, or of several — no release job takes it");
+                continue;
+            }
+            if (workers.FirstOrDefault(w => Cuts(w, product)) is not { Options.ReleaseKey: { } key } worker) continue;
+            if (Waits(issue) is { Count: > 0 } waits)
+            {
+                notes.Add($"{name} waits for {string.Join(", ", waits)}");
+                continue;
+            }
+            var others = releases.Where(r => r.Issue.Number != issue.Number && string.Equals(r.Product, product, StringComparison.OrdinalIgnoreCase)).Select(r => r.Issue);
+            if (ReleaseVersion.Read(issue.Version) is { } version && Before(others, version) is { } earlier)
+            {
+                notes.Add($"release #{issue.Number} waits for #{earlier.Issue.Number} ({earlier.Version}) to publish");
+                continue;
+            }
+            if (holds.TryGetValue(key, out var why))
+            {
+                notes.Add($"{name} waits for its {worker.Options.Needs} check: {why}");
+                continue;
+            }
+            due.TryAdd(key, issue);
+        }
+        return (due, notes);
+    }
+
+    // The release of the lowest version under this one, among these.
+    static (Issue Issue, string Version)? Before(IEnumerable<Issue> releases, string version)
+    {
+        (Issue Issue, string Version)? first = null;
+        foreach (var other in releases)
+        {
+            if (ReleaseVersion.Read(other.Version) is not { } named || ReleaseVersion.Compare(named, version) >= 0) continue;
+            if (first is { } lowest && ReleaseVersion.Compare(named, lowest.Version) >= 0) continue;
+            first = (other, named);
+        }
+        return first;
+    }
+
+    // A title is the board's text, whoever wrote it: one line of it, and no more than a note carries.
+    static string Titled(string title)
+    {
+        var line = title.ReplaceLineEndings(" ").Trim();
+        return line.Length > 60 ? $"{line[..60]}…" : line;
+    }
+}

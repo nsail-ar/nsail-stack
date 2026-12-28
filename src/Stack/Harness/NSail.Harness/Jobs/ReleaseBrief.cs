@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using NSail.Harness.Board;
+using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+
+namespace NSail.Harness.Jobs;
+
+// A release issue (ReleaseIssues) as its cut and its analysis read it: its product and the worker that
+// cuts it, the open stories of the board, what hangs from it (open or closed, its own reds among them)
+// and every blocker linked to it.
+internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions Worker, IReadOnlyList<Issue> Stories, IReadOnlyList<FamilyStory> Children, IReadOnlyList<int> Blockers, string Label, HarnessOptions Options)
+{
+    // The most stories a list names; past it the list says how many more there are.
+    public const int Most = 30;
+
+    public string Prefix => Worker.TagPrefixOf(Product.ToLowerInvariant());
+
+    // The version its field names; null for a preview, and for a field that reads as none.
+    public string? Version => ReleaseVersion.Read(Issue.Version);
+
+    public string? Tag => Version is { } version ? ReleaseVersion.TagOf(Prefix, version) : null;
+
+    public ReleaseIssues Tree => new(Stories, Label, ReleaseIssues.Products(Options), new HashSet<int>(), i => IsRed(i.Title));
+
+    // The stories that hang from it but the reds its own cut filed.
+    public IReadOnlyList<FamilyStory> Hung => [.. Children.Where(c => !IsRed(c.Title))];
+
+    public bool IsRed(string title)
+    {
+        return ReleaseJob.IsSuiteRed(Options, title);
+    }
+
+    // Null when the story is no open release issue, wears the label of no one product, or no Release
+    // worker cuts that product.
+    public static async Task<ReleaseBrief?> Read(JobContext ctx, int n, CancellationToken ct)
+    {
+        if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
+        var stories = await ctx.Board.Stories(ct);
+        if (stories.FirstOrDefault(i => i.Number == n) is not { } issue || !issue.Has(label)) return null;
+        if (ReleaseIssues.ProductOf(issue.Labels, ReleaseIssues.Products(ctx.Options)) is not { } product) return null;
+        var cuts = ctx.Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(w.Product, product, StringComparison.OrdinalIgnoreCase) && (w.Workflow is not null || w.Ships)).ToList();
+        if ((cuts.FirstOrDefault(w => w.Enabled) ?? cuts.FirstOrDefault()) is not { } worker) return null;
+        return new ReleaseBrief(issue, product, worker, stories, await ctx.Board.SubIssues(n, ct), await ctx.Board.BlockedBy(n, ct), label, ctx.Options);
+    }
+
+    // The open stories under this one, however deep.
+    public IReadOnlyList<Issue> Under(int story)
+    {
+        var under = new List<Issue>();
+        var seen = new HashSet<int> { story };
+        for (var at = 0; at <= under.Count; at++)
+        {
+            var parent = at == 0 ? story : under[at - 1].Number;
+            under.AddRange(Stories.Where(s => s.Parent == parent && seen.Add(s.Number)));
+        }
+        return under;
+    }
+
+    // Every story the release names: what hangs from it, however deep, and what blocks it.
+    public IReadOnlySet<int> Scope()
+    {
+        var scope = Children.Select(c => c.Number).Concat(Under(Issue.Number).Select(s => s.Number)).Concat(Blockers).ToHashSet();
+        scope.Remove(Issue.Number);
+        return scope;
+    }
+
+    // The stories the commits that reach the product name since `last` up to `sha`, out of the release's
+    // scope: what the default branch carries beyond it. None with no release before it.
+    public async Task<IReadOnlyList<int>> Beyond(string dir, string? last, string sha, string key, CancellationToken ct)
+    {
+        if (last is null) return [];
+        var file = Path.Combine(dir, Worker.Paths ?? "");
+        string[] paths = File.Exists(file) ? [.. (await File.ReadAllLinesAsync(file, ct)).Select(l => l.Trim()).Where(l => l.Length > 0)] : [];
+        var scope = Scope();
+        return (await Named(dir, last, sha, key, paths, ct)).Where(n => n != Issue.Number && !scope.Contains(n)).ToList();
+    }
+
+    // The stories the commits of `last..sha` name, those that touch the paths when any is given.
+    public static async Task<IReadOnlyList<int>> Named(string dir, string last, string sha, string key, string[] paths, CancellationToken ct)
+    {
+        var log = await Shell.Run("git", ["log", "--format=%B", $"{last}..{sha}", "--", .. paths], dir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(1), ct: ct, stdoutOnly: true);
+        return log.ExitCode == 0 ? ShipJob.Named(log.Output, key) : [];
+    }
+
+    // The open epics of the product, out of the release's scope, some of whose children have landed and some have not.
+    public IReadOnlyList<Issue> HalfEpics()
+    {
+        var labels = ReleaseIssues.Products(Options).GetValueOrDefault(Product) ?? [];
+        var scope = Scope();
+        var half = new List<Issue>();
+        foreach (var epic in Stories.Where(s => s.SubIssues > 0 && !s.Has(Label) && !scope.Contains(s.Number)))
+        {
+            var children = Stories.Where(s => s.Parent == epic.Number).ToList();
+            if (!labels.Any(epic.Has) && !children.Any(c => labels.Any(c.Has))) continue;
+            var landed = epic.OwnPercent > 0 || children.Any(c => Stages.Landed.Contains(c.Stage));
+            if (landed && children.Any(c => !Stages.Landed.Contains(c.Stage))) half.Add(epic);
+        }
+        return half;
+    }
+
+    // Each of these that is a story, with its title: an open one's from the read, a closed one's asked
+    // for. A number that names no story (a pull request, a typo) is left out.
+    public async Task<IReadOnlyList<(int Number, string Title)>> Titled(IBoard board, IEnumerable<int> numbers, CancellationToken ct)
+    {
+        var titled = new List<(int, string)>();
+        foreach (var n in numbers)
+        {
+            if (Stories.FirstOrDefault(s => s.Number == n) is { } open)
+            {
+                titled.Add((n, open.Title));
+                continue;
+            }
+            try
+            {
+                titled.Add((n, (await board.Story(n, ct)).Title));
+            }
+            catch (ProviderException)
+            {
+            }
+        }
+        return titled;
+    }
+
+    // The titles under their references, fenced: a title is the board's text, whoever wrote it.
+    public static string Titles(StoryNames names, IEnumerable<(int Number, string Title)> stories)
+    {
+        return Untrusted.Fence(string.Join('\n', stories.Select(s => $"{names.Ref(s.Number)} — {s.Title.ReplaceLineEndings(" ")}")));
+    }
+
+    public static string Refs(IEnumerable<int> stories)
+    {
+        return string.Join(", ", stories.Select(n => $"#{n}"));
+    }
+}

@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using NSail.Harness.Board;
+using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+
+namespace NSail.Harness.Jobs;
+
+// The cut a release issue asks for (ReleaseIssues), which is the product's cut but for what the issue
+// decides: its version is the one its field names (a preview's, the next one), it is cut with nothing
+// new under the product's paths when it names a version, and a red sends no last green. The issue
+// stands In-Progress from the cut's start and is its log: what is cut and where, the red it found, the
+// hold that red waits under, the tag and what it carries — and it closes on publishing, never to be cut
+// again. The red hangs from it, and the job that takes that red on from another's finds the issue by
+// what was said there.
+// A cut that needs a check (WorkerOptions.Needs) is cut where the check's newest verdict stands, when
+// that commit holds what every story of the issue's scope landed; when it does not, the job asks for
+// the check on main's head (Markers.AskedContext) and waits for its green.
+public sealed partial class ReleaseJob
+{
+    // What the cut a release issue asks for says of itself (its Why): the issue is its story.
+    public static string AskedBy(int issue)
+    {
+        return $"asked by #{issue}";
+    }
+
+    bool ByIssue => Item.Story is { } n && Item.Why == AskedBy(n);
+
+    // The release issue this job cuts for, once read under its lock.
+    ReleaseBrief? _asked;
+
+    // The product's newest published release when the issue was read: what this one carries is what follows it.
+    string? _before;
+
+    // The issue, read again under its lock before anything is claimed. Null: its cut goes on.
+    async Task<JobOutcome?> ReadAsked(string p, string dir, int n, CancellationToken ct)
+    {
+        if (await ReleaseBrief.Read(ctx, n, ct) is not { } brief || brief.Product.ToLowerInvariant() != p) return new JobOutcome($"#{n} is no open release of {p}", Idle: true);
+        if (!ReleaseIssues.Armed(brief.Issue)) return new JobOutcome($"release #{n} is no longer armed", Idle: true);
+        var login = await Repo.Login(ct);
+        var comments = await ctx.Board.Comments(n, ct);
+        if (comments.Any(c => ctx.Markers.Says(c, Markers.ReleasePublished, login)))
+        {
+            return await Refused(brief, "it published already, and a release is cut once: what follows it is a new issue's", comments, login);
+        }
+        if (await Unfit(brief, dir, ct) is { } why) return await Refused(brief, why, comments, login);
+        if (brief.Tree.Waits(brief.Issue) is { Count: > 0 } waits)
+        {
+            return new JobOutcome($"release #{n} waits for {string.Join(", ", waits)}", Idle: true);
+        }
+        _asked = brief;
+        _before = (await Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag;
+        return null;
+    }
+
+    // The release issue a red hangs from, for the job that takes the red on: the one of the product that
+    // names the red and has not published, under the hold it took from that red or none. One whose version
+    // cannot be cut is held, and the red goes on as any other.
+    async Task Rejoin(string p, int red, string dir, CancellationToken ct)
+    {
+        if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return;
+        var login = await Repo.Login(ct);
+        foreach (var issue in (await ctx.Board.Stories(ct)).Where(i => i.Has(label) && i.Stage is Stages.Ready or Stages.InProgress).OrderBy(i => i.Number))
+        {
+            var comments = await ctx.Board.Comments(issue.Number, ct);
+            if (!comments.Any(c => ctx.Markers.Says(c, Markers.ReleaseRed(red), login)) || comments.Any(c => ctx.Markers.Says(c, Markers.ReleasePublished, login))) continue;
+            if (await ReleaseBrief.Read(ctx, issue.Number, ct) is not { } brief || brief.Product.ToLowerInvariant() != p) continue;
+            if (!await ctx.Take(Item, issue.Number)) return;
+            if (await Unfit(brief, dir, ct) is { } why)
+            {
+                await Refused(brief, why, comments, login);
+                return;
+            }
+            _asked = brief;
+            _before = (await Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag;
+            return;
+        }
+    }
+
+    // Why the release cannot be cut as the issue asks for it; null for one that can.
+    async Task<string?> Unfit(ReleaseBrief brief, string dir, CancellationToken ct)
+    {
+        if (brief.Issue.Version is not { } written) return null;
+        if (brief.Version is not { } version) return $"its version {Quoted(written)} does not read as one (`1.3`, `1.3.0`)";
+        var products = ReleaseIssues.Products(ctx.Options);
+        if (brief.Stories.FirstOrDefault(i => i.Number < brief.Issue.Number && i.Has(brief.Label) && ReleaseVersion.Read(i.Version) == version
+            && ReleaseIssues.ProductOf(i.Labels, products) == brief.Product) is { } older)
+        {
+            return $"#{older.Number} asks for {brief.Product} {version} too, and is the older";
+        }
+        var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{brief.Prefix}v*")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tags.Contains(brief.Tag)) return $"`{brief.Tag}` is tagged already";
+        var start = $"{brief.Prefix}v";
+        if (ReleaseVersion.Last(brief.Prefix, tags) is { } newest && ReleaseVersion.Read(newest[start.Length..]) is { } last && ReleaseVersion.Compare(last, version) > 0)
+        {
+            return $"`{brief.Tag}` is under {brief.Product}'s newest version, `{newest}`";
+        }
+        if (brief.Hung.Count == 0 && brief.Issue.SubIssues <= brief.Children.Count && brief.Blockers.Count == 0)
+        {
+            return $"it names a version ({version}) and no story hangs from it nor blocks it: a release of whatever the default branch holds is a preview, an issue with no version";
+        }
+        if (!ReleaseVersion.OpensLine(version) && await Ahead(brief, version, dir, ct) is { Count: > 0 } ahead)
+        {
+            return $"this fix must be cut from {version[..version.LastIndexOf('.')]}'s branch, which the Harness does not do yet: the default branch already carries {ReleaseBrief.Refs(ahead)}, of a later version of {brief.Product}";
+        }
+        return null;
+    }
+
+    // The stories the default branch carries since the product's last release that hang from a release of
+    // a later version of the same product: a fix cut from the default branch would ship them.
+    async Task<IReadOnlyList<int>> Ahead(ReleaseBrief brief, string version, string dir, CancellationToken ct)
+    {
+        if ((await Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag is not { } last) return [];
+        var products = ReleaseIssues.Products(ctx.Options);
+        var tree = brief.Tree;
+        var ahead = new List<int>();
+        foreach (var story in (await ReleaseBrief.Named(dir, last, "HEAD", ctx.Names.Key, [], ct)).Where(s => s != brief.Issue.Number).Take(ReleaseBrief.Most * 4))
+        {
+            // A story closed since it merged is out of the read: the board says what it hangs from.
+            var at = brief.Stories.FirstOrDefault(s => s.Number == story) ?? (await Above(story, ct) is { } above ? brief.Stories.FirstOrDefault(s => s.Number == above) : null);
+            var release = at is null ? null : at.Has(brief.Label) ? at : tree.ReleaseOf(at);
+            if (release is not null && release.Number != brief.Issue.Number && ReleaseIssues.ProductOf(release.Labels, products) == brief.Product
+                && ReleaseVersion.Read(release.Version) is { } later && ReleaseVersion.Compare(later, version) > 0)
+            {
+                ahead.Add(story);
+            }
+        }
+        return ahead;
+    }
+
+    async Task<int?> Above(int story, CancellationToken ct)
+    {
+        try
+        {
+            return (await ctx.Board.Parent(story, ct))?.Number;
+        }
+        catch (ProviderException)
+        {
+            return null;
+        }
+    }
+
+    // A version's name as a comment quotes it: one line, with no backtick to close the quote.
+    static string Quoted(string name)
+    {
+        var line = name.ReplaceLineEndings(" ").Replace("`", "", StringComparison.Ordinal).Trim();
+        return $"`{(line.Length > 80 ? line[..80] : line)}`";
+    }
+
+    // A release that cannot be cut waits for a hand, and says why once.
+    async Task<JobOutcome> Refused(ReleaseBrief brief, string why, IReadOnlyList<StoryComment> comments, string login)
+    {
+        var n = brief.Issue.Number;
+        var marker = Markers.ReleaseRefused(why);
+        // The label first: the word with no `hand` beside it would read as lifted.
+        await ctx.Board.AddLabels(n, Labels.Hand);
+        if (!comments.Any(c => ctx.Markers.Says(c, marker, login)))
+        {
+            await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseRefused, ("why", why))} {ctx.Texts.Signature}\n{marker}");
+        }
+        return new JobOutcome($"release #{n} is not cut: {why} — a hand's", Failed: true);
+    }
+
+    // Whether the commit holds what each story of the release's scope landed on the default branch.
+    async Task<bool> HoldsScope(ReleaseBrief release, string dir, string sha, CancellationToken ct)
+    {
+        foreach (var story in release.Scope())
+        {
+            if (await ctx.LandingOf(story, ct) is { } landing && !await Holds(dir, sha, landing.Sha)) return false;
+        }
+        return true;
+    }
+
+    // What a cut's workflow is pressed with: the sha its suite passed and, for a release issue that names
+    // one, the version to publish it as.
+    object Inputs(string sha)
+    {
+        return _asked?.Version is { } version ? new { tested_sha = sha, version } : new { tested_sha = sha };
+    }
+
+    string VersionSaid(ReleaseBrief release)
+    {
+        return release.Tag is { } tag ? $"`{tag}`" : ctx.Texts.ReleasePreview;
+    }
+
+    async Task<bool> SaidOnIssue(int n, string marker, CancellationToken ct)
+    {
+        var login = await Repo.Login(ct);
+        return (await ctx.Board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, marker, login));
+    }
+
+    // The cut starts: the issue stands In-Progress while its release runs, and says once per commit what
+    // is cut and where, what the default branch carries beyond the release's scope since the product's last
+    // release, and the epics half merged. It informs; it holds nothing.
+    async Task Started(string sha, string dir, CancellationToken ct)
+    {
+        if (_asked is not { } release) return;
+        var n = release.Issue.Number;
+        if (await ctx.Board.StageOf(n, ct) != Stages.InProgress) await ctx.Board.SetStage(n, Stages.InProgress, ct);
+        var marker = Markers.ReleaseStarted(sha);
+        if (await SaidOnIssue(n, marker, ct)) return;
+        var beyond = await release.Beyond(dir, _before, sha, ctx.Names.Key, ct);
+        var titled = await release.Titled(ctx.Board, beyond.Take(ReleaseBrief.Most), ct);
+        var half = release.HalfEpics();
+        var said = HarnessTexts.Fill(ctx.Texts.ReleaseStarted, ("version", VersionSaid(release)), ("sha", sha[..Math.Min(8, sha.Length)]),
+            ("beyond", titled.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseBeyond, ("last", $"`{_before}`"), ("stories", ReleaseBrief.Refs(titled.Select(t => t.Number))),
+                ("more", More(beyond.Count)), ("titles", ReleaseBrief.Titles(ctx.Names, titled)))),
+            ("epics", half.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseHalfEpics, ("epics", ReleaseBrief.Refs(half.Select(e => e.Number))))));
+        await ctx.Board.Comment(n, $"{said}\n\n{ctx.Texts.Signature}\n{marker}");
+    }
+
+    string More(int count)
+    {
+        return count > ReleaseBrief.Most ? HarnessTexts.Fill(ctx.Texts.ReleaseMore, ("count", count - ReleaseBrief.Most)) : "";
+    }
+
+    // The red a release's cut found hangs from its issue where the board keeps such a tree, and is named
+    // on it once either way.
+    async Task Hang(int red, string sha, CancellationToken ct)
+    {
+        if (_asked is not { } release) return;
+        var n = release.Issue.Number;
+        try
+        {
+            await ctx.Board.AddChild(n, red, ct);
+        }
+        catch (ProviderException)
+        {
+            // The comment names it.
+        }
+        var marker = Markers.ReleaseRed(red);
+        if (await SaidOnIssue(n, marker, ct)) return;
+        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseRed, ("sha", sha[..Math.Min(8, sha.Length)]), ("red", red))} {ctx.Texts.Signature}\n{marker}");
+    }
+
+    // A red left waiting under `hand` or `stalled` holds its release the same way, said once per hold.
+    async Task Mirror(int red, CancellationToken ct)
+    {
+        if (_asked is not { } release || ctx.Lost(Item)) return;
+        if (!(await ctx.Board.Story(red, ct)).Open) return;
+        var worn = await ctx.Board.Labels(red, ct);
+        if (new[] { Labels.Hand, Labels.Stalled }.FirstOrDefault(worn.Contains) is not { } hold) return;
+        var n = release.Issue.Number;
+        var marker = Markers.ReleaseHeld(red, hold);
+        await ctx.Board.AddLabels(n, hold);
+        if (await SaidOnIssue(n, marker, ct)) return;
+        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseHeld, ("red", red), ("hold", hold))} {ctx.Texts.Signature}\n{marker}");
+    }
+
+    // A preview with nothing new under the product's paths has nothing to cut: said, and closed unpublished,
+    // so the issue can be armed again.
+    async Task<JobOutcome> NothingNew(ReleaseBrief release, string p, string product, string last, CancellationToken ct)
+    {
+        var n = release.Issue.Number;
+        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseNothingNew, ("product", product), ("last", last))} {ctx.Texts.Signature}");
+        await CloseAsked(n, ct);
+        return new JobOutcome($"nothing new for {p} since {last} — release #{n} closed with nothing published");
+    }
+
+    // The release's cut published (`tag`), or its workflow pressed (`workflow`): what was hung from it
+    // since and is not in the cut leaves it, the issue says what was cut and what it carries, and closes.
+    async Task Published(string? tag, string? workflow, string sha, string dir, CancellationToken ct)
+    {
+        if (_asked is not { } release) return;
+        var n = release.Issue.Number;
+        var left = await Unshipped(n, sha, dir, ct);
+        IReadOnlyList<int> carried = _before is { } last ? [.. (await ReleaseBrief.Named(dir, last, sha, ctx.Names.Key, [], ct)).Where(s => s != n)] : [];
+        var short8 = sha[..Math.Min(8, sha.Length)];
+        var blocks = new (string, object?)[]
+        {
+            ("carried", carried.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseCarried, ("stories", ReleaseBrief.Refs(carried.Take(ReleaseBrief.Most))), ("more", More(carried.Count)))),
+            ("left", left.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.ReleaseLeft, ("stories", ReleaseBrief.Refs(left)))),
+        };
+        var said = workflow is null
+            ? HarnessTexts.Fill(ctx.Texts.ReleasePublished, [("tag", tag), ("sha", short8), .. blocks])
+            : HarnessTexts.Fill(ctx.Texts.ReleaseDispatched, [("workflow", workflow), ("sha", short8), ("version", VersionSaid(release)), .. blocks]);
+        await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleasePublished}");
+        await CloseAsked(n, ct);
+    }
+
+    async Task CloseAsked(int n, CancellationToken ct)
+    {
+        if (await ctx.Board.StageOf(n, ct) != Stages.Closed) await ctx.Board.SetStage(n, Stages.Closed, ct);
+        await ctx.Board.Close(n, ct);
+    }
+
+    // The open stories that hang from the release and whose work the cut does not hold (one hung after
+    // the cut began): each is taken off it, so a closed release keeps no open story it did not ship. One
+    // with stories of its own leaves when any open one under it is not in the cut.
+    async Task<IReadOnlyList<int>> Unshipped(int n, string sha, string dir, CancellationToken ct)
+    {
+        if (await ReleaseBrief.Read(ctx, n, ct) is not { } now) return [];
+        var left = new List<int>();
+        foreach (var child in now.Hung.Where(c => c.Open))
+        {
+            var under = now.Under(child.Number);
+            var leaves = under.Count == 0 ? [child.Number] : under.Where(s => s.SubIssues == 0).Select(s => s.Number).ToList();
+            var shipped = true;
+            foreach (var leaf in leaves)
+            {
+                shipped &= await ctx.LandingOf(leaf, ct) is { } landing && await Holds(dir, sha, landing.Sha);
+            }
+            if (shipped) continue;
+            await ctx.Board.RemoveChild(n, child.Number, ct);
+            left.Add(child.Number);
+        }
+        return left;
+    }
+}

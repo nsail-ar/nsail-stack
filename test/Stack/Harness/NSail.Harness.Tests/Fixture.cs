@@ -26,6 +26,8 @@ sealed class Fixture
     readonly HashSet<int> _shippedFixes = [];
     readonly List<PinBump> _bumps = [];
     readonly Dictionary<string, string> _unshipped = [];
+    readonly Dictionary<string, string> _releaseHolds = [];
+    readonly List<Repositories.Release> _published = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
     public Fixture Story(int n, string stage = "Ready", string labels = "", string? title = null,
@@ -38,6 +40,36 @@ sealed class Fixture
         {
             TouchedAt = _now - quiet,
         });
+        return this;
+    }
+
+    // What the board's version field says on the story.
+    public Fixture Version(int story, string version)
+    {
+        var at = _issues.FindIndex(i => i.Number == story);
+        _issues[at] = _issues[at] with { Version = version };
+        return this;
+    }
+
+    // How many of the story's sub-issues are open, the ones the board does not read among them.
+    public Fixture OpenSubIssues(int story, int open)
+    {
+        var at = _issues.FindIndex(i => i.Number == story);
+        _issues[at] = _issues[at] with { OpenSubIssues = open };
+        return this;
+    }
+
+    // A release the code host published, by its tag.
+    public Fixture Tagged(string tag)
+    {
+        _published.Add(new Repositories.Release(tag, _now.AddDays(-1)));
+        return this;
+    }
+
+    // A release key whose issue's cut waits for the check its worker needs.
+    public Fixture CheckHolds(string workflow, string why)
+    {
+        _releaseHolds[workflow] = why;
         return this;
     }
 
@@ -144,6 +176,8 @@ sealed class Fixture
             AwaitingRelease = _awaitingRelease,
             Unshipped = _unshipped,
             ShippedFixes = _shippedFixes,
+            ReleaseHolds = _releaseHolds,
+            Published = _published,
         };
     }
 }
