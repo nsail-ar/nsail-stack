@@ -54,8 +54,9 @@ jobs:
         run: |
           VERSION="$ASKED"
           if [ -z "$VERSION" ]; then
-            TAG=$(gh api "repos/nsail-ar/nsail/releases?per_page=20" -q '[.[] | select(.draft | not)][0].tag_name // empty')
-            [ -n "$TAG" ] || { echo "::error::the monorepo has no release"; exit 1; }
+            # The latest, not the last published: a fix of an older line is published as not the latest,
+            # and pins an older Stack.
+            TAG=$(gh api repos/nsail-ar/nsail/releases/latest -q .tag_name) || { echo "::error::the monorepo has no release"; exit 1; }
             VERSION=$(gh api "repos/nsail-ar/nsail/contents/Directory.Build.props?ref=$TAG" -H "Accept: application/vnd.github.raw" \
               | sed -n 's:.*<NSailStackVersion>\(.*\)</NSailStackVersion>.*:\1:p')
             echo "$TAG runs on the Stack at $VERSION"
