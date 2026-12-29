@@ -78,6 +78,7 @@ public sealed partial class ReleaseJob
         await w.WriteLineAsync($"== release {p}: {build.Tag} is walked, and {release.Tag} is published at its commit, {at}, on {ctx.Options.Machine}");
         await Shell.Git(ct, dir, "checkout", "-q", "--detach", build.Sha);
         if (await Unproved(release, build, p, dir, ct) is { } unproved) return unproved;
+        if (await OutOfTurn(release, ct) is { } behind) return new JobOutcome(behind, Idle: true);
         if (ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry) is not { } cannot) return await Publish(p, product, release.Version!, build.Sha, dir, step, w, $"{build.Tag} walked", ct);
         if (step.Worker.Workflow is null) return new JobOutcome($"{build.Tag} is walked — this machine cannot ship {release.Tag} and no workflow does: {cannot}", Failed: true);
         await Press(build.Sha, ct);

@@ -706,16 +706,23 @@ public sealed partial class ReleaseJob
             var stories = await ctx.Board.Stories(ct);
             if (stories.FirstOrDefault(i => i.Number == n) is not { } mine) return $"release #{n} is no open issue";
             var login = await Repo.Login(ct);
-            var unsettled = new HashSet<int>();
+            var products = ReleaseIssues.Products(ctx.Options);
+            var (unsettled, elsewhere, runs) = (new HashSet<int>(), new HashSet<int>(), new Dictionary<int, ReleaseRun>());
             foreach (var other in stories.Where(i => i.Number != n && i.Has(release.Label) && i.Stage == Stages.InProgress))
             {
-                if (await ReleaseIssues.SaysPublished(ctx.Board, other.Number, ctx.Markers, login, ct)) unsettled.Add(other.Number);
+                var said = await ctx.Board.Comments(other.Number, ct);
+                if (said.Any(c => ctx.Markers.Says(c, Markers.ReleasePublished, login))) unsettled.Add(other.Number);
+                else if (ReleaseIssues.ProductOf(other.Labels, products) is not { } product) continue;
+                else if (ctx.Options.RingOf(product) is not null) runs[other.Number] = ReleaseRun.Read(said, ctx.Markers, login).For(other.Number, other.Milestone, product, ctx.Options);
+                else if (ReleaseRun.Walked(said, ctx.Markers, login)) elsewhere.Add(other.Number);
             }
             var now = DateTimeOffset.UtcNow;
             var held = ctx.Locks is { } fleet ? await fleet.Holders(ct) : new Dictionary<int, LockHolder>();
-            var turn = new ReleaseIssues(stories, release.Label, ReleaseIssues.Products(ctx.Options), new HashSet<int>(), i => IsSuiteRed(ctx.Options, i.Title))
+            var turn = new ReleaseIssues(stories, release.Label, products, new HashSet<int>(), i => IsSuiteRed(ctx.Options, i.Title))
             {
                 Unsettled = unsettled,
+                Runs = runs,
+                WalkedElsewhere = elsewhere,
                 Live = held.Where(h => now - h.Value.At < Markers.ClaimLapse).Select(h => h.Key).ToHashSet(),
                 Now = now,
                 Prefixes = ReleaseIssues.PrefixesOf(ctx.Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),

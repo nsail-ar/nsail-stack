@@ -187,6 +187,9 @@ sealed class RingLocks : IStoryLock
     // The refusal of whatever is asked of the named ones, a story's apart.
     public Exception? NamedThrow { get; set; }
 
+    // Called once the named lock was let go, before whoever let it go goes on.
+    public Func<string, Task>? LetGo { get; set; }
+
     static string Name(int story)
     {
         return story.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -223,9 +226,12 @@ sealed class RingLocks : IStoryLock
         lock (_gate) return Task.FromResult(Held.TryAdd(name, holder));
     }
 
-    public Task<bool> Release(string name, LockHolder owner, CancellationToken ct = default)
+    public async Task<bool> Release(string name, LockHolder owner, CancellationToken ct = default)
     {
-        lock (_gate) return Task.FromResult(Held.TryGetValue(name, out var h) && h.Is(owner) && Held.Remove(name));
+        bool gone;
+        lock (_gate) gone = Held.TryGetValue(name, out var h) && h.Is(owner) && Held.Remove(name);
+        if (gone && LetGo is { } told) await told(name);
+        return gone;
     }
 
     public Task<bool> Renew(string name, LockHolder owner, CancellationToken ct = default)

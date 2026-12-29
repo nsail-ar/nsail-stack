@@ -723,10 +723,11 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 
     // The stories that joined the release's scope after its analysis read it (`read`, null where it recorded
     // none: nothing joined). Not one that already shipped — the walk's stamp placed it —, nor one a story
-    // the analysis read leaves under it, a split's part: neither is new to the release.
+    // the analysis read leaves under it, a split's part: neither is new to the release. None joins one whose build is
+    // out: what lands after it is walked with its next build.
     public IReadOnlyList<int> Joined(Issue release, IReadOnlySet<int>? read)
     {
-        if (read is null) return [];
+        if (read is null || Walking(release) is not null) return [];
         return [.. Scope(release).Where(s => !read.Contains(s.Number) && s.Stage is not (Stages.Released or Stages.Qa) && !(Versioned(s.Milestone) is null && Hangs(s, read))).Select(s => s.Number)];
     }
 
@@ -871,7 +872,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // take and leave without end would hold the turn for good.
     bool Holds(Issue release)
     {
-        return Live.Contains(release.Number) || Walking(release) is null && Recent(release.TouchedAt);
+        return Live.Contains(release.Number) || !BuildOut(release) && Recent(release.TouchedAt);
+    }
+
+    // Whether a build of it is out, and what is left is its walk — here, or where its product's Ring is configured.
+    bool BuildOut(Issue release)
+    {
+        return Walking(release) is not null || WalkedElsewhere.Contains(release.Number);
     }
 
     bool Recent(DateTimeOffset? touched)
@@ -1063,9 +1070,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             if (turn is null || turn.Number == issue.Number) due.TryAdd(key, issue);
             else notes.Add($"{name} {AwaitsTurn(turn)}");
         }
-        foreach (var (_, name) in passed.Where(p => InItsCut(p.Issue) && !Holds(p.Issue)))
+        foreach (var (issue, name) in passed.Where(p => InItsCut(p.Issue) && !Holds(p.Issue)))
         {
-            notes.Add($"{name} gives the turn up: no job runs it, and the board did not move it in {Markers.ClaimLapse.TotalMinutes:0} min");
+            notes.Add($"{name} gives the turn up: no job runs it, and {(BuildOut(issue) ? "its build is out" : $"the board did not move it in {Markers.ClaimLapse.TotalMinutes:0} min")}");
         }
         return (due, notes);
     }

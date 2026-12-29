@@ -28,7 +28,8 @@ public partial class ReleaseIssueTests
     {
         public RedRig Rig => rig;
         public RingOps Ops { get; } = new();
-        public RingLocks Locks { get; } = new();
+        // The ones the rig's jobs take, where it was given any.
+        public RingLocks Locks { get; } = rig.Locks as RingLocks ?? new();
         public HandClock Clock { get; } = new(DateTimeOffset.UtcNow);
         public MemoryBoard.Card Release => rig.Board.Cards[7];
 
@@ -141,9 +142,9 @@ public partial class ReleaseIssueTests
         return new RingRig(rig);
     }
 
-    internal static async Task<RingRig> RingedRig(RingOptions? ring = null)
+    internal static async Task<RingRig> RingedRig(RingOptions? ring = null, RingLocks? locks = null)
     {
-        var rig = Ringing(new RedRig(), ring);
+        var rig = Ringing(new RedRig { Locks = locks }, ring);
         await rig.Rig.Start();
         return rig;
     }
@@ -932,6 +933,10 @@ public partial class ReleaseIssueTests
         var issue = rig.Release;
         if (deleted) rig.Rig.Board.Cards.Remove(7);
         else issue.ClosedAt = DateTimeOffset.UtcNow;
+        // It published nothing: its milestone stays open for the next one, and the ring goes all the same.
+        await ReleasePairs.Keep(rig.Rig.Board, rig.Locks, new LockHolder("box", "milestones", "Milestones", DateTimeOffset.UtcNow, "box"), (await rig.Tree()).Unfiled(), [], "release", new HashSet<int>(), NullLogger.Instance, CancellationToken.None,
+            published: (_, _) => Task.FromResult(false));
+        Assert.All(await rig.Rig.Board.Milestones(), m => Assert.True(m.Open));
 
         // What is still being made is removed once it ended.
         await rig.Pass();
@@ -1216,6 +1221,200 @@ public partial class ReleaseIssueTests
 
         Assert.DoesNotContain(SampleWorkers.Plan(snapshot, ringed).Items, i => i.Kind == WorkKind.Release);
         Assert.Equal(ReleaseJob.AskedBy(7), Assert.Single(SampleWorkers.Plan(walking, ringed).Items, i => i.Kind == WorkKind.Release).Why);
+    }
+
+    // A story that joins a release whose build is out goes in the next one, and sends it back to no analysis: not even
+    // where a job that broke left it in Ready.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStoryThatJoinsAReleaseWithABuildSendsItBackToNoAnalysis(bool built)
+    {
+        var ringed = Asking with { Rings = new Dictionary<string, RingOptions>(StringComparer.OrdinalIgnoreCase) { ["shop"] = new() } };
+        var board = new Fixture().Story(3, "Merged", "area:shop").Wears(3, M13).Story(4, "Merged", "area:shop").Wears(4, M13).Story(7, "Ready", Release).Wears(7, M13).Analyzed(7, 3);
+        var run = new ReleaseRun { Builds = built ? [new ReleaseBuild(Rc1, "abcdef1234567890", DateTimeOffset.UtcNow) { Shipped = [3] }] : [] };
+        var snapshot = board.Build() with { Runs = new Dictionary<int, ReleaseRun> { [7] = run } };
+
+        Assert.Equal(built, SampleWorkers.Plan(snapshot, ringed).Items.Any(i => i.Kind == WorkKind.Release && i.Why == ReleaseJob.AskedBy(7)));
+        Assert.Equal(built ? [] : [7], WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, ringed).Regrown().Select(r => r.Release));
+    }
+
+    // A release that is walked gives the fleet's turn up, and takes it in order for its next build and for its version,
+    // however lately its walk touched it: of two that are walked and both ready one goes on, then the other. One whose
+    // job runs keeps it.
+    [Theory]
+    [InlineData("walked", "first cut", 9, null)]
+    [InlineData("walked", "ready", 9, null)]
+    [InlineData("next build", "first cut", 9, 7)]
+    [InlineData("version", "first cut", 9, 7)]
+    [InlineData("next build", "ready", 7, 9)]
+    [InlineData("next build", "next build", 7, 9)]
+    [InlineData("version", "next build", 7, 9)]
+    [InlineData("next build", "ready, due first", 9, 7)]
+    [InlineData("next build", "runs", null, 7)]
+    [InlineData("version", "runs", null, 7)]
+    [InlineData("runs", "next build", null, 9)]
+    [InlineData("walked", "next build", 9, null)]
+    [InlineData("red runs", "ready", 9, null)]
+    public void AReleaseThatIsWalkedGivesItsTurnUpAndTakesItInOrderForItsNextBuildAndItsVersion(string shop, string clinic, int? cuts, int? waits)
+    {
+        var ringed = Asking with { Rings = new Dictionary<string, RingOptions>(StringComparer.OrdinalIgnoreCase) { ["shop"] = new(), ["clinic"] = new() } };
+        var now = DateTimeOffset.UtcNow;
+        var board = new Fixture().At(now);
+        var runs = new Dictionary<int, ReleaseRun>();
+        void Release(int n, int story, string product, string milestone, string stands)
+        {
+            var ready = stands.StartsWith("ready", StringComparison.Ordinal);
+            if (stands.EndsWith("due first", StringComparison.Ordinal)) board.Planned(milestone, now);
+            if (stands == "runs") board.HeldBy(n, "box2", at: now);
+            board.Story(n, ready ? "Ready" : "In-Progress", $"release,area:{product}", title: product, subs: stands == "red runs" ? 1 : 0, quiet: TimeSpan.FromMinutes(5)).Wears(n, milestone);
+            if (stands == "red runs") board.OpenSubIssues(n, 1).Story(5, "Analyze", $"area:{product}", title: "Regression red on main (Shop)", parent: n, quiet: TimeSpan.FromHours(72)).HeldBy(5, "box2", at: now);
+            if (stands != "version") board.Story(story, stands == "walked" ? "QA" : "Merged", $"area:{product}").Wears(story, milestone);
+            if (!ready && stands != "first cut") runs[n] = new() { Builds = [new ReleaseBuild($"{milestone}.0-rc.1", "abcdef1234567890", now) { Shipped = [story] }] };
+        }
+        Release(7, 3, "shop", M13, shop);
+        Release(9, 4, "clinic", "clinic/v2.0", clinic);
+
+        var plan = SampleWorkers.Plan(board.Build() with { Runs = runs }, ringed);
+
+        Assert.Equal(cuts is { } one ? [one] : [], plan.Items.Where(i => i.Kind == WorkKind.Release && i.Why == ReleaseJob.AskedBy(i.Story ?? 0)).Select(i => i.Story!.Value));
+        Assert.Equal(waits is null ? [] : [waits == 7 ? "release #7 (shop) waits its turn behind release #9 (clinic): one release cuts at a time" : "release #9 (clinic) waits its turn behind release #7 (shop): one release cuts at a time"],
+            plan.Notes.Where(n => n.Contains("waits its turn", StringComparison.Ordinal)));
+    }
+
+    // The same, taken by the job off the board as it stands: the release cuts while another product's is walked, and its
+    // next build and its version wait while that one's are cut. The walk moved that one a moment ago, and its product's
+    // Ring may be configured on another machine alone.
+    [TheoryOn("linux")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABuildAndAVersionWaitForTheCutOfAnotherReleaseAndNotForItsWalk(bool here)
+    {
+        using var rig = await RingedRig(locks: new RingLocks());
+        if (here) rig.Rig.Options.Products["clinic"].Ring = new RingOptions { Domain = "clinic.test" };
+        var board = rig.Rig.Board;
+        var other = board.Add(9, "Clinic 2.0", stage: Stages.InProgress, labels: ["release", "area:clinic"]);
+        other.Milestone = board.Titled("clinic/v2.0").Number;
+        other.TouchedAt = DateTimeOffset.UtcNow;
+        await board.Comment(9, $"Built.\n{Markers.ReleaseBuilt("clinic/v2.0.0-rc.1", "abcdef1234567890")}");
+        await Lands(rig.Rig, 41);
+        Issue(rig.Rig, M13, scope: 41);
+        await rig.Builds(Rc1);
+        board.Cards[41].Stage = Stages.Ready;
+        await FixedOnTheLine(rig.Rig, 41, line: Line13);
+        const string behind = "release #7 waits its turn behind release #9 (Clinic 2.0): one release cuts at a time";
+
+        rig.Locks.Held["9"] = new LockHolder("box2", "release-9", nameof(WorkKind.Release), DateTimeOffset.UtcNow);
+        var build = await rig.Rig.Run(Asked());
+        Assert.Equal((behind, true, 1), (build.Summary, build.Idle, rig.Rig.Repo.Dispatched.Count));
+        await board.Comment(9, $"Built.\n{Markers.ReleaseBuilt("clinic/v2.0.0-rc.2", "bbcdef1234567890")}");
+        rig.Locks.Held.Remove("9");
+        await rig.Rig.Run(Asked());
+        await Out(rig.Rig, Rc2);
+        await rig.Ship(Rc2);
+        board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
+
+        rig.Locks.Held["9"] = new LockHolder("box2", "release-9", nameof(WorkKind.Release), DateTimeOffset.UtcNow);
+        var version = await rig.Rig.Run(Asked());
+        Assert.Equal((behind, true, 2), (version.Summary, version.Idle, rig.Rig.Repo.Dispatched.Count));
+        rig.Locks.Held.Remove("9");
+        await rig.Rig.Run(Asked());
+        Assert.EndsWith("version = 1.3.0 }", rig.Rig.Repo.Dispatched[^1].Inputs);
+    }
+
+    // A story left open under a closed red of the milestone is the release's: its build carries it, and the version waits
+    // for its walk as for any other's.
+    [FactOn("linux")]
+    public async Task TheVersionWaitsForTheWalkOfAStoryLeftUnderAClosedRedOfTheMilestone()
+    {
+        using var rig = await RingedRig();
+        var board = rig.Rig.Board;
+        await Lands(rig.Rig, 41);
+        var issue = Issue(rig.Rig, M13, scope: 41);
+        await Lands(rig.Rig, 21);
+        var red = board.Add(30, RedRig.ShopRed, stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: ["p1"]);
+        red.Milestone = issue.Milestone;
+        red.Children.Add(21);
+
+        await rig.Builds(Rc1);
+        var both = await rig.Rig.Run(Asked());
+        board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
+        var left = await rig.Rig.Run(Asked());
+
+        Assert.Equal([21, 41], issue.Comments.Select(c => Markers.BuildShippedOf(c.Body)).Single(s => s is not null)!.Value.Stories.Order());
+        Assert.EndsWith($"its build `{Rc1}` waits for the walk of #21, #41", both.Summary);
+        Assert.EndsWith($"its build `{Rc1}` waits for the walk of #21", left.Summary);
+        Assert.Single(rig.Rig.Repo.Dispatched);
+        board.Cards[21].ClosedAt = DateTimeOffset.UtcNow;
+        await rig.Rig.Run(Asked());
+        Assert.EndsWith("version = 1.3.0 }", rig.Rig.Repo.Dispatched[^1].Inputs);
+    }
+
+    // Between the turn taken and the word that its cut started, or was pressed, nothing on the issue tells a next build
+    // or a version from a release that is walked: its job's lock does, and another's job that asks right then waits.
+    [TheoryOn("linux")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReleaseWhoseJobTookTheTurnKeepsItBeforeItSaysAnything(bool version)
+    {
+        using var rig = await RingedRig(locks: new RingLocks());
+        var board = rig.Rig.Board;
+        await Lands(rig.Rig, 41);
+        var issue = Issue(rig.Rig, M13, scope: 41);
+        await rig.Builds(Rc1);
+        if (version) board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
+        else await FixedOnTheLine(rig.Rig, 41, line: Line13);
+        var other = Issue(rig.Rig, n: 12);
+        rig.Locks.Held["7"] = new LockHolder("box", "release-7", nameof(WorkKind.Release), DateTimeOffset.UtcNow);
+        var said = issue.Comments.Count;
+        (JobOutcome Outcome, int Said, int Pressed)? asked = null;
+        rig.Locks.LetGo = async name =>
+        {
+            if (name != ReleaseJob.TurnLock) return;
+            rig.Locks.LetGo = null;
+            var outcome = await new ReleaseJob(Asked(12), rig.Rig.Ctx, new JobHistory(Path.Combine(rig.Rig.Root, "other"))).Run(2, rig.Rig.Log, CancellationToken.None);
+            asked = (outcome, issue.Comments.Count, rig.Rig.Repo.Dispatched.Count);
+        };
+
+        await rig.Rig.Run(Asked());
+
+        Assert.Equal((said, 1), (asked?.Said, asked?.Pressed));
+        Assert.Equal($"release #12 waits its turn behind release #7 ({(await board.Stories()).Single(i => i.Number == 7).Title}): one release cuts at a time", asked?.Outcome.Summary);
+        Assert.Equal(Stages.Ready, other.Stage);
+        Assert.Equal(2, rig.Rig.Repo.Dispatched.Count);
+        Assert.EndsWith(version ? "version = 1.3.0 }" : "version = 1.3.0-rc.2 }", rig.Rig.Repo.Dispatched[^1].Inputs);
+    }
+
+    // The version of a release issue that was closed unpublished after a build is asked for again by another: its builds
+    // are numbered on from the first one's, and the line's branch, which stands where the first one left it, is a
+    // person's to bring up before a build is cut from it.
+    [TheoryOn("linux")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AVersionAskedForAgainAfterItsReleaseWasClosedUnpublishedIsBuiltAnew(bool returned)
+    {
+        using var rig = await RingedRig();
+        var board = rig.Rig.Board;
+        await Lands(rig.Rig, 41);
+        var first = Issue(rig.Rig, M13, scope: 41);
+        await rig.Builds(Rc1);
+        first.ClosedAt = DateTimeOffset.UtcNow;
+        board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
+        await Lands(rig.Rig, 42);
+        var issue = Issue(rig.Rig, M13, n: 12, scope: 42);
+
+        await rig.Rig.Run(Asked(12));
+        await Out(rig.Rig, Rc2, 12);
+        await rig.Ship(Rc2);
+        if (returned) await FixedOnTheLine(rig.Rig, 42, line: Line13);
+        else board.Cards[42].ClosedAt = DateTimeOffset.UtcNow;
+        var next = await rig.Rig.Run(Asked(12));
+
+        Assert.Contains(Rc2, Said(issue));
+        Assert.Equal(returned ? 2 : 3, rig.Rig.Repo.Dispatched.Count);
+        if (returned) Assert.Contains($"does not hold `{Rc2}`", next.Summary);
+        else Assert.EndsWith("version = 1.3.0 }", rig.Rig.Repo.Dispatched[^1].Inputs);
+        Assert.Equal(returned, issue.Labels.Contains(Labels.Hand));
     }
 
     // The ring goes to the next build under no one's walk, and no walk starts on it until it runs that build.

@@ -1391,7 +1391,9 @@ the files it leaves.
     it is (`release #N (title) waits its turn behind release #M (title): one release cuts at a time`), in the
     plan's notes and in the standup. One a person holds (`ruling`, `blocked`, `stalled`, `hand`,
     `unwalkable`) holds no turn, and stands in that order once lifted; one that wears no one
-    product's label is nobody's to cut and holds none. Two machines read the plan
+    product's label is nobody's to cut and holds none. Where the product has a `Ring`, one whose build is
+    out holds it only while a live job runs the release itself, however lately its walk touched it, and
+    stands in that order for its next build and for its version. Two machines read the plan
     apart and may choose two releases, so the job takes the turn itself before its cut starts: under the fleet's one lock
     (`releases-turn`) it reads the board and the locks again and moves its issue to In-Progress unless
     another release has the turn; else it cuts nothing and says which. The
@@ -1569,7 +1571,10 @@ the files it leaves.
     cut and the last green run their suite and publish nothing, and one whose Release worker cuts packages, or
     another repository, is refused at the start. `Ring.Needs` (`Repository`, `Version`) is the least a build
     carries of a pinned repository to be put on a ring: a commit that pins less is refused before anything is
-    published, with `hand`.
+    published, with `hand`. A story that joins a release whose build is out goes in its next build and sends it back to no
+    analysis. An issue closed unpublished leaves its milestone open and its ring goes; another one asked for the same version numbers its
+    builds on from there, cut from the default branch, and once a build after that is owed it says, with `hand`, that the line's branch the
+    first issue left has to be brought up to its build.
     - **The rule**: a version is published only at a build in which every open story of the product, read from the commits it
       carries since the last version the product published under it and whatever milestone each wears or none, was walked and closed.
       The build's ship and the version's own job read it the same way (`BuildCarries`), by the prefix of the product's tags: a merged PR of the story the build
