@@ -873,21 +873,29 @@ public class AnalyzeJobRunTests : IDisposable
 
     // A fix is cut from its line's branch: `done` ends a story of it only where that branch holds the commit the
     // analysis named. On main alone, the version would publish without it.
+    // The commit may be one the line alone holds: it is what the fix publishes.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ADoneOnAStoryOfAFixIsTakenOnlyWhereItsLineHoldsTheCommitItNames(bool held)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ADoneOnAStoryOfAFixIsTakenOnlyWhereItsLineHoldsTheCommitItNames(bool held, bool onTheLineAlone)
     {
         _lined = true;
         _releaseLabel = "release";
 
-        var (board, outcome) = await Run(Done(clone => Head(clone) + "\n"), "a story", b =>
+        var (board, outcome) = await Run(Done(clone => (onTheLineAlone ? Shell.Git(clone, "rev-parse", "origin/release/shop/1.3").GetAwaiter().GetResult().Trim() : Head(clone)) + "\n"), "a story", b =>
         {
             var seed = Path.Combine(_root, "seed");
             Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/shop/1.3").GetAwaiter().GetResult();
             Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "the fix, on main").GetAwaiter().GetResult();
             Shell.Git(seed, "push", "-q", "origin", "main").GetAwaiter().GetResult();
             if (held) Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/shop/1.3").GetAwaiter().GetResult();
+            if (onTheLineAlone)
+            {
+                Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "the fix, on the line").GetAwaiter().GetResult();
+                Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/shop/1.3").GetAwaiter().GetResult();
+                Shell.Git(seed, "reset", "-q", "--hard", "HEAD~1").GetAwaiter().GetResult();
+            }
             b.Cards[1].Milestone = b.Titled("shop/v1.3.1").Number;
             b.Add(7, "Shop 1.3.1", stage: Stages.Backlog, labels: ["release", "area:shop"]).Milestone = b.Cards[1].Milestone;
         }, "area:shop");

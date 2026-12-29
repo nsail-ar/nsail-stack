@@ -495,14 +495,18 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         return HarnessTexts.Fill(ctx.Texts.DoneOffItsLine, ("version", patch.Version), ("branch", patch.Branch), ("what", what), ("default", ctx.Repos.Default.DefaultBranch));
     }
 
+    // A commit named for a story of a fix may be one its line's branch alone holds: the fix is cut from there.
     async Task<(IReadOnlyList<string> Shas, string? Refused)> NamedFix(int n, string title, string dir, string named, CancellationToken ct)
     {
         var shas = new List<string>();
+        var line = ctx.Repos.Lined && await ReleaseIssues.PatchOf(ctx.Board, ctx.Repo, ctx.Options, n, ct) is { } patch
+            ? (await ReleaseJob.LineAt(ctx.Options, patch.Product, patch.Version, await ctx.Workspace.Tags(), ct))?.Sha : null;
         foreach (var name in named.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct())
         {
             if (!ShaName().IsMatch(name)) return ([], HarnessTexts.Fill(ctx.Texts.DoneFixNotThere, ("sha", "a line that is no sha")));
             var whole = await Shell.Run("git", ["rev-parse", "--verify", "--quiet", $"{name}^{{commit}}"], dir);
-            if (whole.ExitCode != 0 || (await Shell.Run("git", ["merge-base", "--is-ancestor", whole.Output.Trim(), $"origin/{ctx.Repo.DefaultBranch}"], dir)).ExitCode != 0)
+            if (whole.ExitCode != 0 || (await Shell.Run("git", ["merge-base", "--is-ancestor", whole.Output.Trim(), $"origin/{ctx.Repo.DefaultBranch}"], dir)).ExitCode != 0
+                && (line is null || (await Shell.Run("git", ["merge-base", "--is-ancestor", whole.Output.Trim(), line], dir)).ExitCode != 0))
             {
                 return ([], HarnessTexts.Fill(ctx.Texts.DoneFixNotThere, ("sha", $"`{name}`")));
             }
