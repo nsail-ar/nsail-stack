@@ -2083,6 +2083,7 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains("Product: Shop\nVersion: `shop/v1.3.0` — its tag is free.\nMilestone: `shop/v1.3`, worn by 3 issue(s), this one among them, due 2027-01-15.\nLast published: none\n", laid);
         Assert.Contains("The milestone's issues, the release's scope:\n- app#3 (Merged, merged)\n- app#4 (Backlog, not merged)\n  - app#5 (Ready, not merged)\n\n"
             + "What hangs from it (the reds of its cut; its scope is its milestone's issues):\n- app#8 (Backlog, not merged) — it does not wear the release's milestone: no scope\n\nBlockers:\n- app#6 (Review, not merged)\n", laid);
+        Assert.DoesNotContain("Earlier analysis", laid);
         Assert.Contains(Untrusted.Line, laid);
         Assert.Contains("app#5 — a story `under` the epic", laid);
         // A story's outputs mean nothing on a release: its body stands, no screen holds it, and the log says so.
@@ -2092,6 +2093,27 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Equal("", board.Cards[1].Body);
         Assert.DoesNotContain(Labels.Screened, board.Cards[1].Labels);
         Assert.Contains("app#1: protected.txt, body.md are a story's outputs, a release has none — ignored", await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
+    }
+
+    // A release that came back to its analysis: its seat is told an earlier one stands on the issue, and
+    // what the scope took and lost since that one read it — or that it recorded none.
+    [Theory]
+    [InlineData(true, "Joined the scope since it read it: app#4. Left it: app#7.")]
+    [InlineData(false, "It recorded no scope: what joined since is not known.")]
+    public async Task TheSeatOfAReleaseThatCameBackIsToldOfItsEarlierAnalysisAndWhatJoinedSince(bool recorded, string told)
+    {
+        _releaseLabel = "release";
+        var laid = "";
+        var seat = new Analyst(null) { Reading = dir => laid = File.ReadAllText(Path.Combine(dir, "release.md")) };
+
+        var (_, outcome) = await Run(seat, "Shop, the next one", b =>
+        {
+            AsRelease(b);
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}{(recorded ? $"\n{Markers.ReleaseScope([3, 7])}" : "")}", b.Actor));
+        }, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains($"Last published: none\nEarlier analysis: this release was analyzed before and came back — its last analysis is a comment on the issue; read it, and say what changes. {told}\n", laid);
     }
 
     // A release issue closed with nothing published gave its version back: the one created next reads its

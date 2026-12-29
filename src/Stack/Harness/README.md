@@ -566,11 +566,13 @@ the files it leaves.
     past it, how it runs against its time (`50% del tiempo, 5% mergeado: atrasado`: the two shares new work is
     ordered by; ten points apart is behind or ahead), its release issue and stage, where that release stands — on course while its cut waits only
     for stories of its own scope, in its turn behind an earlier version of its product, ready with nothing to
-    wait for, ready and waiting its turn behind the release that cuts, still to arm in Backlog, on its way out (`saliendo`) while its cut runs (In-Progress), in test
+    wait for, ready and waiting its turn behind the release that cuts, still to arm in Backlog or Analyze, on its way out (`saliendo`) while its cut runs (In-Progress), in test
     (`en test`) once published and being walked, whatever came back from the walk, or held, by its
     own hold and who can lift it, by what its cut waits for beyond its scope, by the plan's other notes about it, or by a story still to land that is itself held
     (one blocked only inside the scope is not) — and the stories still open, each with its stage and its
-    hold; a version
+    hold; a version with no release issue is open and still being filled
+    (`abierta, se sigue llenando`), with how many are done and left, its turn among its product's versions
+    and what holds its stories, and is never said held: nobody sent it; a version
     already published that places nothing open is left out; an open release issue that is no version's (a
     preview, or one whose milestone reads as none) has one line under its product, and a milestone whose
     title is no version one line with its count and its date — and a release issue is counted in neither
@@ -1069,7 +1071,20 @@ the files it leaves.
   Its red is the product's one red story, born and taken as a cut's is (above), and commented when open. Its
   fix ships by a carry only when a release branch holds the commit it was found at; else it closes on main's green.
   A cut on a head a rehearsal found green runs no suite again and ships it.
-- **The release issue** (`ReleaseIssues`, `ReleasePairs`, `ReleaseJob.Asked.cs`). Beside the day's cut, a release is asked
+- **The release issue** (`ReleaseIssues`, `ReleasePairs`, `ReleaseJob.Asked.cs`). A person does three
+  things, and the rest happens by itself:
+  1. Creates the version's milestone (`shop/v1.3`), with its date. It is open, and being filled.
+  2. Adds stories to it. They are planned, built and merged as any story, first where the milestone asks
+     the highest pace; nothing is cut.
+  3. Creates the release issue — any issue wearing `Board:ReleaseLabel` and that milestone — which sends it.
+
+  From there the harness gives the issue its product's label, puts it in Analyze and analyzes it; armed in
+  Ready, it waits for its stories to land, goes back to its analysis by itself when a story joins after
+  it, takes its turn among the releases of every product, cuts, mends its own reds, publishes, is walked in
+  QA and closes with its milestone. A hold (`hand`, `ruling`) or Backlog is how a person stops it; closing the issue before it
+  published gives the version back to being filled.
+
+  Beside the day's cut, then, a release is asked
   for by an issue: an open issue wearing `Board:ReleaseLabel` and the label of exactly one product
   (`Products[*].Labels`). The milestone is the plan and the membership, the release issue is the act and its
   state: a person creates it to send the milestone — the harness files none — and the harness keeps the pair
@@ -1211,7 +1226,8 @@ the files it leaves.
     how many issues wear it, the last published version, the milestone's issues with each one's stage, whether
     it merged and what hangs from it, what hangs from the release, its blockers, what the default branch
     carries beyond both — which ships in the cut too, and is walked too —, and the epics the cut would ship
-    half done; titles fenced) and ends `ready`, which arms it, or `ruling`
+    half done; titles fenced; for one that came back, that an earlier analysis stands on the issue and
+    which stories joined its scope and left it since that one read it, or that it recorded none) and ends `ready`, which arms it, or `ruling`
     (`hand` as ever). Its comment records what the issue asked for as the seat read it
     (`harness:release-analyzed`: the version, or a preview): a cut whose issue asks for something else by
     then — its milestone changed, or taken off — is not made, and the issue goes back to Analyze, said once

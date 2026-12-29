@@ -335,7 +335,7 @@ public class StandupTests
                     #41 story 41 [In-Progress]
                     #43 story 43 [Merged]
                 1.4.0 · 0 de 1 · sin fecha
-                  sin issue de release · después de 1.3.0
+                  abierta, se sigue llenando · 0 hechas, falta 1 · después de 1.3.0
                   Falta: 1
                     #46 story 46 [Backlog]
                 preview #9 Shop <as it is> [Ready] · lista para salir
@@ -371,7 +371,7 @@ public class StandupTests
         Assert.Contains("<a href=\"https://board.example/42\"", section, StringComparison.Ordinal);
         Assert.Contains("a &lt;price&gt; &amp; its tax", section, StringComparison.Ordinal);
         Assert.Contains(">Ready · espera un ruling</span>", section, StringComparison.Ordinal);
-        Assert.Contains("<span style=\"color:#5c6470\">sin issue de release · después de 1.3.0</span>", section, StringComparison.Ordinal);
+        Assert.Contains("<span style=\"color:#5c6470\">abierta, se sigue llenando · 0 hechas, falta 1 · después de 1.3.0</span>", section, StringComparison.Ordinal);
         Assert.Contains("preview <a href=\"https://board.example/9\"", section, StringComparison.Ordinal);
         Assert.Contains("Shop &lt;as it is&gt;", section, StringComparison.Ordinal);
         Assert.Contains("<span style=\"color:#1f9d55\">· lista para salir</span>", section, StringComparison.Ordinal);
@@ -441,6 +441,21 @@ public class StandupTests
 
         Assert.Contains($"      {said}\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains($"<span style=\"color:{color}\">· {said[(said.IndexOf('·') + 2)..]}</span>", mail.Html, StringComparison.Ordinal);
+    }
+
+    // Nobody created its release issue: the version is open and still being filled, and the mail says what
+    // is done, what is left and what holds its stories — never that a release nobody asked for is braked.
+    [Fact]
+    public void AVersionWithNoReleaseIssueIsOpenAndStillBeingFilledAndNeverBraked()
+    {
+        var board = new Fixture().Story(41, "Merged", "area:shop").Wears(41, "shop/v1.3").Story(42, "Ready", "area:shop,ruling").Wears(42, "shop/v1.3");
+
+        var mail = StandupJob.Render(Facts() with { Milestones = Milestones(Planned(board, ("shop/v1.3", null, 3))) }, Art, "dev1", logo: false);
+
+        Assert.Contains("    1.3.0 · 1 de 3 · sin fecha\n      abierta, se sigue llenando · 1 hecha, faltan 2 · #42 espera un ruling\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains(">abierta, se sigue llenando · 1 hecha, faltan 2 · #42 espera un ruling</span>", mail.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("frenada:", mail.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("frenada:", mail.Html, StringComparison.Ordinal);
     }
 
     // A version names the first stories it still holds and counts the rest, as every list of the mail.

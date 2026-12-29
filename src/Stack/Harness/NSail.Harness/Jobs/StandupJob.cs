@@ -330,10 +330,17 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         return held.Count == 0 ? course : $"frenada: {string.Join("; ", held)}";
     }
 
-    // What a version says in place of a release issue it has none of.
+    // What a version says in place of a release issue it has none of: nobody sent it yet, so it is open
+    // and still being filled — what is done and what is left, its turn among its product's versions, and
+    // what holds its stories, which is no brake on a release nobody asked for.
     static string Bare(StandupMilestone v)
     {
-        return v.Published ? "versión ya publicada" : v.Held.Count == 0 && v.Course.Length == 0 ? "sin issue de release" : $"sin issue de release · {Brake(v.Held, v.Course)}";
+        if (v.Published) return "versión ya publicada";
+        var left = v.Total - v.Closed;
+        var said = new List<string> { "abierta, se sigue llenando", $"{v.Closed} {(v.Closed == 1 ? "hecha" : "hechas")}, {(left == 1 ? "falta" : "faltan")} {left}" };
+        if (v.Course.Length > 0) said.Add(v.Course);
+        said.AddRange(v.Held);
+        return string.Join(" · ", said);
     }
 
     // The held stories by who can free them: the people they are assigned to (by name where People

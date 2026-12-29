@@ -45,6 +45,20 @@ public sealed partial class AnalyzeJob
     // branch carries beyond both since the last release, which ships and is walked with the rest, and the
     // epics the cut would ship half done, each with its stories that go in this cut and the ones still
     // open out of this release. Titles are the board's text: laid fenced, a line each under its reference.
+    // What the seat is told of a release that comes back to its analysis: that an earlier one stands on
+    // the issue, and what the scope took or lost since that one read it. Null on a first analysis.
+    async Task<string?> Earlier(int n, CancellationToken ct)
+    {
+        var comments = await ctx.Board.Comments(n, ct);
+        var login = await ctx.Repo.Login(ct);
+        if (!comments.Any(c => ctx.Markers.Wrote(c, login) && Markers.ReleaseAnalyzedOf(c.Body) is not null)) return null;
+        const string again = "Earlier analysis: this release was analyzed before and came back — its last analysis is a comment on the issue; read it, and say what changes.";
+        if (ReleaseIssues.Analysis(comments, ctx.Markers, login) is not { } read) return $"{again} It recorded no scope: what joined since is not known.";
+        var joined = _scope!.Except(read).Order().Select(ctx.Names.Ref).ToList();
+        var left = read.Except(_scope!).Order().Select(ctx.Names.Ref).ToList();
+        return $"{again} Joined the scope since it read it: {(joined.Count == 0 ? "nothing" : string.Join(", ", joined))}. Left it: {(left.Count == 0 ? "nothing" : string.Join(", ", left))}.";
+    }
+
     async Task<string> ReleaseDossier(int n, string dir, CancellationToken ct)
     {
         if (await ReleaseBrief.Read(ctx, n, ct) is not { } brief)
@@ -76,6 +90,7 @@ public sealed partial class AnalyzeJob
             lines.Add($"Milestone: {(brief.Tag is null ? "the one below" : $"`{plan.Title.Trim()}`")}, worn by {plan.Issues} issue(s), this one among them{due}{(plan.Open ? "" : ", closed")}.");
         }
         lines.Add($"Last published: {(last is null ? "none" : $"`{last}`")}");
+        if (await Earlier(n, ct) is { } earlier) lines.Add(earlier);
 
         async Task Hang(FamilyStory story, int depth, string strays = "")
         {
