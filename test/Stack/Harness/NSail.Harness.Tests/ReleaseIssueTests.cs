@@ -880,6 +880,41 @@ public partial class ReleaseIssueTests
         Assert.Single((await Shell.GitOut(rig.Seed, "ls-remote", "--tags", rig.Remote)).Split('\n'), l => l.EndsWith("^{}", StringComparison.Ordinal) && !l.Contains("shop/v1.0.0", StringComparison.Ordinal));
     }
 
+    // The job that takes it up runs where the registry's token is not: it refuses nothing — the tag is the
+    // issue's own — and says what the machine lacks; one that has the token finishes it.
+    [TheoryOn("linux")]
+    [InlineData(M13, "shop/v1.3.0")]
+    [InlineData(null, "shop/v1.0.1")]
+    public async Task ACutThatStoppedAfterItsTagIsLeftByAMachineThatCannotPublishToOneThatCan(string? milestone, string tag)
+    {
+        using var rig = await Publisher();
+        var head = await Lands(rig, 41);
+        var issue = milestone is null ? Issue(rig) : Issue(rig, milestone, scope: 41);
+        var feed = new Feed();
+        await Publishes(rig, feed);
+        issue.Comments.RemoveAll(c => c.Body.Contains(Markers.ReleasePublished, StringComparison.Ordinal));
+        issue.Stage = Stages.InProgress;
+        var said = issue.Comments.Count;
+        var token = rig.Options.Registry.TokenFile!;
+        File.Move(token, token + ".away");
+
+        var left = await Publishes(rig, feed);
+
+        Assert.True(left.Idle);
+        Assert.False(left.Failed);
+        Assert.Equal($"release #7: {tag} stands at {head[..8]} with nothing said — its page and its word are left to a machine that publishes Shop's cut, which this one does not: no registry token at {token}", left.Summary);
+        Assert.Equal(said, issue.Comments.Count);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+        Assert.Equal(Stages.InProgress, issue.Stage);
+        Assert.Empty(rig.Repo.Dispatched);
+
+        File.Move(token + ".away", token);
+        var outcome = await Publishes(rig, feed);
+
+        Assert.Equal($"release #7 published: {tag} stood at {head[..8]} with nothing said — its page, its word and its move are done", outcome.Summary);
+        Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
     // A cut that died left the product's tag on the commit a preview is cut at, with no release: the
     // preview publishes as that tag, and no second number is taken for the same commit.
     [FactOn("linux")]

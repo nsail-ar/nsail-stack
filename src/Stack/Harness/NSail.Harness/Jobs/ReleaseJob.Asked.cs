@@ -261,10 +261,21 @@ public sealed partial class ReleaseJob
     // its version, on that commit or on one grown from it, as a branch that carried a fix is; a preview's,
     // the product's newest on that very commit. What is missing is done — the release's page, the word,
     // the issue's move — and nothing is cut or numbered again. Null with no such tag, and where a workflow
-    // publishes.
+    // publishes. A machine of a worker that ships and that cannot publish here leaves it to one that can: it
+    // refuses nothing, and its outcome says what this machine lacks.
     async Task<JobOutcome?> Unsaid(ReleaseBrief brief, IReadOnlyList<StoryComment> comments, string login, string dir, CancellationToken ct)
     {
-        if (ReleaseImages.Unpublished(ctx.StepOf(Item).Worker, ctx.Options.Registry) is not null) return null;
+        var worker = ctx.StepOf(Item).Worker;
+        var cannot = ReleaseImages.Unpublished(worker, ctx.Options.Registry);
+        if (cannot is not null && !worker.Ships) return null;
+        if (await Stopped(brief, comments, login, dir, ct) is not { } stopped) return null;
+        if (cannot is null) return await Finish(brief, stopped.Tag, stopped.Sha, dir, ct);
+        return new JobOutcome($"release #{brief.Issue.Number}: {stopped.Tag} stands at {stopped.Sha[..Math.Min(8, stopped.Sha.Length)]} with nothing said — its page and its word are left to a machine that publishes {brief.Product}'s cut, which this one does not: {cannot}", Idle: true);
+    }
+
+    // The tag such a cut left, and the commit it stands on.
+    async Task<(string Tag, string Sha)?> Stopped(ReleaseBrief brief, IReadOnlyList<StoryComment> comments, string login, string dir, CancellationToken ct)
+    {
         var started = new List<string>();
         foreach (var c in comments.Where(c => ctx.Markers.Wrote(c, login)))
         {
@@ -274,14 +285,14 @@ public sealed partial class ReleaseJob
         started.Reverse();
         foreach (var sha in started)
         {
-            if (await Standing(brief.Prefix, brief.Tag, sha, dir, ct) is { } tag) return await Finish(brief, tag, sha, dir, ct);
+            if (await Standing(brief.Prefix, brief.Tag, sha, dir, ct) is { } tag) return (tag, sha);
         }
         if (brief.Tag is not { } named) return null;
         var tip = await Shell.Run("git", ["rev-parse", "--verify", "-q", $"{named}^{{commit}}"], dir, ct: ct, stdoutOnly: true);
         if (tip.ExitCode != 0 || tip.Output.Trim() is not { Length: > 0 } stood) return null;
         foreach (var sha in started)
         {
-            if (await Holds(dir, stood, sha)) return await Finish(brief, named, stood, dir, ct);
+            if (await Holds(dir, stood, sha)) return (named, stood);
         }
         return null;
     }
