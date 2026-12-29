@@ -1138,7 +1138,11 @@ the files it leaves.
   - **A fix's stories.** A story a fix's milestone places (*The release of a story*) is built on its line's branch: its voyage starts from that
     branch's tip and its PR merges into it, gated and read against that branch (no merge queue; its red is its
     own even where main's gate found the same red: neither the gate, nor the builder's guards, nor a round that
-    pushed nothing takes it for main's, and nothing of it waits for main to move). While the repository has neither that branch nor a tag of
+    pushed nothing takes it for main's, and nothing of it waits for main to move). A story's branch the remote
+    holds from before it took the milestone, born on main, is not continued — its PR would bring into the line
+    commits that line never took: the voyage starts from the line's tip and its push replaces the branch, the
+    earlier work kept at `rescue/<key>-<n>` and said once on the story (`BornOffItsLine`,
+    `harness:born-off-line:<head>`). While the repository has neither that branch nor a tag of
     the line no builder takes
     the story, said once on it (`LineMissing`, `harness:line-missing`). A story routed to another repository is
     built there as ever.

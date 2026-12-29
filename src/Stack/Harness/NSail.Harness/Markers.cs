@@ -389,6 +389,12 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:release-red:{red} -->";
     }
 
+    // On a story built on a line: its branch, at that head, was born on the default branch and is not continued.
+    public static string BornOffItsLine(string head)
+    {
+        return $"<!-- harness:born-off-line:{head} -->";
+    }
+
     // On a release issue that opens a line: nothing was published from its cut, for the story whose fix entered an
     // earlier line since the cut began. Said once per story.
     public static string ReleaseOvertaken(int story)

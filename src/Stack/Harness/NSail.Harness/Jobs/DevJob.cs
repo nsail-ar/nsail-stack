@@ -158,7 +158,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var branch = pr?.HeadRef ?? (owed.Count > 0 ? ctx.Names.CarryBranch(ctx.Repos.OptionsOf(repo).BranchPrefix, n) : ctx.Names.Branch(ctx.Repos.OptionsOf(repo).BranchPrefix, n));
         _onto = pr is not null ? (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch ? null : pr.Base)
             : home ? await PinBumps.RedBranch(ctx, title, ct) ?? patch?.Branch : null;
-        var (startedAt, from) = await Checkout(work, branch, _onto is null ? ctx.WorkspaceOf(repo).Tip : $"origin/{_onto}");
+        var fresh = pr is null && _onto is not null && ReleaseJob.IsLineBranch(_onto) && await BornOffItsLine(n, repo, work, branch, _onto, log, ct);
+        var (startedAt, from) = await Checkout(work, branch, _onto is null ? ctx.WorkspaceOf(repo).Tip : $"origin/{_onto}", fresh);
         await Exclude(work, Voyage);
         var voyage = Path.Combine(work, Voyage);
         await ctx.Remove(voyage, ct);
@@ -430,12 +431,34 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // not hold it: the story's lock already says only one job builds it at a time. Returns the remote head the
     // voyage starts from, null for a new branch: what its push expects to replace. `From` is the commit it starts
     // from, resolved before the seat runs: the seat can move the ref it was read from, never this.
-    static async Task<(string? StartedAt, string From)> Checkout(string dir, string branch, string tip)
+    // `fresh`: the remote's branch is not continued — the voyage starts from `tip`, and its push replaces that branch.
+    static async Task<(string? StartedAt, string From)> Checkout(string dir, string branch, string tip, bool fresh = false)
     {
         var remote = await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], dir);
-        var from = (await Shell.GitOut(dir, "rev-parse", $"{(remote.ExitCode == 0 ? remote.Output.Trim() : tip)}^{{commit}}")).Trim();
+        var from = (await Shell.GitOut(dir, "rev-parse", $"{(remote.ExitCode == 0 && !fresh ? remote.Output.Trim() : tip)}^{{commit}}")).Trim();
         await Shell.Git(dir, "checkout", "-q", "--ignore-other-worktrees", "-B", branch, from);
-        return (remote.ExitCode == 0 ? from : null, from);
+        return (remote.ExitCode == 0 ? (await Shell.GitOut(dir, "rev-parse", $"{remote.Output.Trim()}^{{commit}}")).Trim() : null, from);
+    }
+
+    // Whether the story's branch on the remote was born on the default branch and not on the line the story is now
+    // built on: where it left the default branch is a commit the line does not hold, and continued, its PR would
+    // bring into the line what that line never took. Its work is kept on a ref of its own (Rescue) and said once
+    // on the story, for the builder to pick from.
+    async Task<bool> BornOffItsLine(int n, IRepository repo, string dir, string branch, string line, ILogger log, CancellationToken ct)
+    {
+        var remote = await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}^{{commit}}"], dir, ct: ct);
+        if (remote.ExitCode != 0) return false;
+        var old = remote.Output.Trim();
+        var born = await Shell.Run("git", ["merge-base", old, ctx.WorkspaceOf(repo).Tip], dir, ct: ct);
+        if (born.ExitCode != 0 || (await Shell.Run("git", ["merge-base", "--is-ancestor", born.Output.Trim(), $"origin/{line}"], dir, ct: ct)).ExitCode == 0) return false;
+        var marker = Markers.BornOffItsLine(old);
+        var login = await repo.Login(ct);
+        if ((await ctx.Board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, marker, login))) return true;
+        await Shell.Git(ct, dir, "checkout", "-q", "--detach", old);
+        var kept = await RescueRef(repo, dir, $"origin/{line}", $"rescue/{ctx.Names.Key}-{n}", [], "");
+        log.LogWarning("#{Story}: {Branch} was born off {Line}; its work is kept at {Ref}", n, branch, line, kept);
+        await ctx.Board.Comment(n, $"{Said(HarnessTexts.Fill(ctx.Texts.BornOffItsLine, ("branch", branch), ("line", line), ("default", repo.DefaultBranch), ("kept", kept)))}\n{marker}");
+        return true;
     }
 
     // Where a refused voyage's work waits: a ref and a folder in the machine's own git directory, never

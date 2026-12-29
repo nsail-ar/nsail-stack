@@ -598,6 +598,30 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal(line, await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^"));
     }
 
+    // A story built on main that then takes a fix's milestone has a branch born on main: continued on the line, its PR
+    // would bring main's commits into the line. The voyage starts from the line's tip, and the old work is kept.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStoryBranchBornOnMainIsNotContinuedOnTheLineAndItsWorkIsKept(bool onMain)
+    {
+        var (board, line) = await UnderARelease("1.3.1");
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "-b", "story/app-1", onMain ? "main" : line);
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "earlier work");
+        await Shell.Git(seed, "push", "-q", "origin", "story/app-1");
+        var old = (await Shell.Git(seed, "rev-parse", "HEAD")).Trim();
+        await Shell.Git(seed, "checkout", "-q", "main");
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(onMain ? line : old, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^")).Trim());
+        Assert.Equal(onMain ? old : null, await RemoteHead("rescue/app-1"));
+        Assert.Equal(onMain, board.Cards[1].Comments.Any(c => c.Body.Contains("was born on `main`, not on `release/acme/1.3`", StringComparison.Ordinal) && c.Body.Contains("kept at `rescue/app-1`", StringComparison.Ordinal)));
+    }
+
     // What belongs to a fix is what wears its milestone. A story hung from the fix's release issue — the red its cut
     // filed, what QA found in it — is built on the line where it wears that milestone, and on the default branch
     // where it wears none: hanging there places nothing.
