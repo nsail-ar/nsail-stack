@@ -1432,7 +1432,7 @@ public sealed class HarnessLoop(
 
     readonly HashSet<(int Story, string Sha)> _stuckSaid = [];
 
-    // The open milestones found to be the stamp of a cut already made, with no release issue: not asked again (ReleasePairs).
+    // The open milestones no open release issue wears, asked about with nothing to close: not asked again (ReleasePairs).
     readonly HashSet<int> _stamps = [];
 
     // What this harness already asked of the pinned repositories for their pins' PRs (PinOffers.Keep).
@@ -1769,8 +1769,8 @@ public sealed class HarnessLoop(
                     await ReleasePairs.Refuse(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Refusals(), o.Texts, log, stop);
                     await ReleasePairs.Tell(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Words(o.Texts), o.Texts, _told, log, stop);
                     await ReleasePairs.Keep(board, locks, new LockHolder(o.Machine, "milestones", "Milestones", DateTimeOffset.UtcNow, _instance), pairs.Unfiled(),
-                        pairs.MilestonesOf(plan.Chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story)), releases, asking.Products, o.Texts, _stamps, log, stop,
-                        columnless: pairs.Columnless(), asked: (milestone, product, ct) => ReleasePairs.Published(jobs.Repo, asking.ReleasePrefixes, milestone, product, ct));
+                        pairs.MilestonesOf(plan.Chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story)), releases, _stamps, log, stop,
+                        columnless: pairs.Columnless(), unlabelled: pairs.Unlabelled(), published: async (release, ct) => await ReleaseIssues.SaysPublished(board, release, jobs.Markers, await jobs.Repo.Login(ct), ct));
                 }
                 call = PassCall.Start;
                 if (open)

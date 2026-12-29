@@ -238,9 +238,8 @@ public sealed class HarnessTexts
 
     // What the release job says on the issue that asked for its cut (ReleaseIssues): `{version}` is the tag
     // in backticks or ReleasePreview; `{beyond}`, `{epics}` and `{carried}` are the blocks under it, each
-    // empty with nothing to say. ReleaseLeft is a comment of its own, after the published one. ReleaseFiled
-    // is the body of the issue filed for a version's milestone that had none, ReleaseFiledTitle its title;
-    // ReleaseStamped what the walk of the published tag says, `{kept}` empty or ReleaseKept, and
+    // empty with nothing to say. ReleaseLeft is a comment of its own, after the published one.
+    // ReleaseStamped is what the walk of the published tag says, `{kept}` empty or ReleaseKept, and
     // ReleasePreviewStamped what it says on a preview. ReleaseDispatched is said before the workflow is
     // pressed, ReleaseOverdue once when the press brought no version out in the worker's PublishMinutes
     // (`{minutes}`), ReleaseNotPressed when the code host refused the press (`{error}`).
@@ -263,8 +262,6 @@ public sealed class HarnessTexts
     public string ReleaseOverdue { get; set; } = "`{workflow}` was pressed at `{sha}` for {version} and no such version is out after {minutes} min: its run failed or never ran, and it is read on the code host.\n\n`hand`: taking it off presses the workflow again. If the version comes out meanwhile, this issue goes on by itself.";
     public string ReleaseNotPressed { get; set; } = "`{workflow}` was not pressed at `{sha}`: {error}.\n\n`hand`: taking it off presses the workflow again.";
     public string ReleaseWalked { get; set; } = "Every story of this release is closed: the version is walked.";
-    public string ReleaseFiledTitle { get; set; } = "Release {milestone}";
-    public string ReleaseFiled { get; set; } = "The release of {product} `{milestone}`: the act of sending that milestone to test. Its scope is the open issues that wear the milestone; Ready arms its cut.";
     public string ReleaseStamped { get; set; } = "The walk of `{tag}` is done: what shipped in it wears this release's milestone.{kept}";
     public string ReleasePreviewStamped { get; set; } = "The walk of `{tag}`, this preview's cut, is done: what shipped in it and wore no milestone wears `{tag}`'s.";
     // What a release that opens a line says once when a fix entered an earlier line (`{line}`) after its cut began.

@@ -22,8 +22,8 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
     // the one the cut recorded (Markers.ReleaseMilestone).
     public int? Worn { get; init; }
 
-    // The issues that wear the release's milestone, open or closed, but itself, another open release issue
-    // and the reds: none for a preview, which wears no milestone.
+    // The issues that wear the release's milestone, open or closed, but itself, another release issue —
+    // an open one, or one closed with nothing published — and the reds: none for a preview, which wears no milestone.
     public IReadOnlyList<FamilyStory> Members { get; init; } = [];
 
     // Each of those and everything that hangs from it, however deep, open or closed, with what it hangs
@@ -71,8 +71,9 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
         if ((cuts.FirstOrDefault(w => w.Enabled) ?? cuts.FirstOrDefault()) is not { } worker) return null;
         var children = await ctx.Board.SubIssues(n, ct);
         var worn = recorded ?? issue.Milestone?.Number;
+        var asking = worn is null ? [] : (await ctx.Board.Wearing(worn.Value, label, ct)).Select(r => r.Number).ToHashSet();
         IReadOnlyList<FamilyStory> members = worn is null ? []
-            : [.. (await ctx.Board.Wearing(worn.Value, null, ct)).Where(m => m.Number != n && !ReleaseJob.IsSuiteRed(ctx.Options, m.Title) && !stories.Any(s => s.Number == m.Number && s.Has(label)))];
+            : [.. (await ctx.Board.Wearing(worn.Value, null, ct)).Where(m => m.Number != n && !ReleaseJob.IsSuiteRed(ctx.Options, m.Title) && !asking.Contains(m.Number))];
         return new ReleaseBrief(issue, product, worker, stories, children, await ctx.Board.BlockedBy(n, ct), label, ctx.Options)
         {
             Worn = worn,

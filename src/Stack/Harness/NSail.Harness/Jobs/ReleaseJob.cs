@@ -453,8 +453,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     }
 
     // The lowest version an open milestone of the product asks for past its newest tag — one whose release
-    // issue published aside, and this job's own — with who asks: its release issue, or the milestone while
-    // none is filed.
+    // issue published aside, and this job's own — with who asks: its release issue, or the milestone that
+    // has none.
     async Task<(string By, string Version)?> LowestAsked(string p, JobStep step, string prefix, string? newest, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label || step.Worker.Repository is not null) return null;

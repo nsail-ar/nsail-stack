@@ -192,11 +192,11 @@ public partial class ReleaseIssueTests
         Assert.True(Built(plan, 81));
     }
 
-    // The milestone alone is the plan: the later line waits for the earlier one though nobody filed its
-    // release issue yet, and though its own has none either.
+    // The milestone alone is the plan: the later line waits for the earlier one though nobody created its
+    // release issue, which the note says, and though its own has none either.
     [Theory]
-    [InlineData(true, "#81 waits: its release #8 is blocked by the milestone `shop/v1.3` (1.3.0 has not cut its branch)")]
-    [InlineData(false, "#81 waits: its milestone `shop/v2.0` is blocked by the milestone `shop/v1.3` (1.3.0 has not cut its branch)")]
+    [InlineData(true, "#81 waits: its release #8 is blocked by the milestone `shop/v1.3` (1.3.0 has not cut its branch: nobody has created its release issue)")]
+    [InlineData(false, "#81 waits: its milestone `shop/v2.0` is blocked by the milestone `shop/v1.3` (1.3.0 has not cut its branch: nobody has created its release issue)")]
     public void AStoryOfALaterMinorWaitsWhereOnlyTheEarlierMilestoneExists(bool filed, string note)
     {
         var board = new Fixture().Planned(M13).Planned("clinic/v1.0").Planned("Sprint 12").Story(81, "Ready").Wears(81, M20);
@@ -258,12 +258,16 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(plan.Notes, n => n.Contains("#81 waits", StringComparison.Ordinal) || n.Contains("#82 waits", StringComparison.Ordinal));
     }
 
-    // A release's stories go with the epics' from its first one, the ones a level down too.
-    [Fact]
-    public void AReleasesStoriesLeadFromTheFirstOne()
+    // A release's stories go with the epics' from its first one, the ones a level down too — those of a
+    // version's open milestone, whether anybody created its release issue yet or not.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReleasesStoriesLeadFromTheFirstOne(bool sent)
     {
-        var plan = Plan(new Fixture().Story(1, "Ready").Story(2, "Ready", parentPercent: 0, parent: 50).Story(50, "Backlog", subs: 1)
-            .Story(8, "Backlog", Release).Wears(8, M20).Story(80, "Backlog", subs: 1).Wears(80, M20).Story(81, "Ready", parentPercent: 0, parent: 80).Story(82, "Ready").Wears(82, M20));
+        var board = new Fixture().Story(1, "Ready").Story(2, "Ready", parentPercent: 0, parent: 50).Story(50, "Backlog", subs: 1)
+            .Story(80, "Backlog", subs: 1).Wears(80, M20).Story(81, "Ready", parentPercent: 0, parent: 80).Story(82, "Ready").Wears(82, M20);
+        var plan = Plan(sent ? board.Story(8, "Backlog", Release).Wears(8, M20) : board);
 
         var built = plan.Items.Where(i => i.Kind == WorkKind.Dev).ToList();
         Assert.Equal([81, 82, 1, 2], built.Select(i => i.Story!.Value));

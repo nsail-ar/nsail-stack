@@ -204,7 +204,7 @@ public static class WorkerPlanner
                     taken.Add(i.Number);
                     if (w.TakesNew) sea.UnionWith(Areas(i));
                     chores.AddRange(ChoresOf(w, "Starting", i));
-                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options, released.ReleaseOf(i) is not null);
+                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options, released.OfARelease(i));
                     items.Add(owned ? item with { Tier = ReleaseAndon.Tier } : item);
                 }
             }
@@ -274,7 +274,7 @@ public static class WorkerPlanner
         var red = issues.OrderBy(i => Red(i, options) ? 0 : 1);
         if (pace is not null && (w.TakesNew || w.Kind == WorkKind.Analyze)) red = red.ThenBy(pace.Rank);
         return w.TakesNew
-            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, released.ReleaseOf(i) is null ? 0 : double.Epsilon)).ThenBy(i => i.Number).ToList()
+            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, released.OfARelease(i) ? double.Epsilon : 0)).ThenBy(i => i.Number).ToList()
             : red.ThenBy(i => i.Number).ToList();
     }
 

@@ -2093,6 +2093,26 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains("app#1: protected.txt, body.md are a story's outputs, a release has none — ignored", await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
     }
 
+    // A release issue closed with nothing published gave its version back: the one created next reads its
+    // milestone's stories, and the closed one is none of them.
+    [Fact]
+    public async Task AReleaseIssueClosedWithNothingPublishedIsNoStoryOfTheNextOnesScope()
+    {
+        _releaseLabel = "release";
+        var laid = "";
+        var seat = new Analyst(null) { Reading = dir => laid = File.ReadAllText(Path.Combine(dir, "release.md")) };
+
+        var (_, outcome) = await Run(seat, "Shop, sent again", b =>
+        {
+            AsRelease(b);
+            b.Add(11, "Shop, sent once and closed", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: ["release", "area:shop"]).Milestone = b.Cards[1].Milestone;
+        }, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains("The milestone's issues, the release's scope:\n- app#3 (Merged, merged)\n- app#4 (Backlog, not merged)\n  - app#5 (Ready, not merged)\n\nWhat hangs from it", laid);
+        Assert.DoesNotContain("app#11", laid);
+    }
+
     [Fact]
     public async Task AReleasesAnalysisLinksItsBlockersAndGivesItsMilestoneToItsScopeAndSaysWhatItDidNotTake()
     {

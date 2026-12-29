@@ -36,7 +36,7 @@ namespace NSail.Harness.Planning;
 // another release issue, which holds the building of its milestone's stories too until that release has
 // cut its branch. And a story standing in a version's milestone waits for every open milestone of the
 // same product that opens an earlier line (`X.Y.0`) and whose release has not started its cut nor
-// published, the one with no issue yet included. The `blocked` label says nothing here: only the links
+// published, the one nobody created a release issue for included. The `blocked` label says nothing here: only the links
 // do. What is held is a story's start: a round on its open PR goes on, and so does a red's fix, whatever
 // it hangs from.
 public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IReadOnlyDictionary<string, IReadOnlyCollection<string>> products, IReadOnlySet<int> awaitingRelease, Func<Issue, bool> red)
@@ -235,16 +235,17 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return Passed(product, version) && !NewestOfLine.ContainsKey($"{product}/{ReleaseVersion.LineOf(version)}");
     }
 
-    // Whether Harness:Products names the product with a label: the one a release issue filed for it wears.
+    // Whether Harness:Products names the product with a label: the one a release issue of it wears.
     bool Labelled(string product)
     {
         return products.TryGetValue(product, out var labels) && labels.Count > 0;
     }
 
     // The open milestones that read as a version of a product a Release worker cuts and that no open
-    // release issue wears, nor recorded at its cut: each is owed its release issue, unless a closed one wears it (ReleasePairs).
-    // `Published`: the product has published that version or one past it, and no issue is filed for it.
-    // One of a product Harness:Products names with no label is owed none: the plan says it (Plan).
+    // release issue wears, nor recorded at its cut: each is still being filled, until a person creates its
+    // release issue — the harness files none.
+    // `Published`: the product has published that version or one past it, and no issue asks for it.
+    // One of a product Harness:Products names with no label is none of them: the plan says it (Plan).
     public IReadOnlyList<(Milestone Milestone, string Product, bool Published)> Unfiled()
     {
         var unfiled = new List<(Milestone, string, bool)>();
@@ -267,11 +268,23 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             .Select(i => (i.Number, Why: Mispaired(i))).Where(r => r.Why is not null).Select(r => (r.Number, r.Why!))];
     }
 
-    // The open release issues of a version's milestone that stand in no column: one a pass filed whose
-    // column write failed is put in the board's first stage by the next (ReleasePairs).
+    // The open release issues that stand in no column, of a version's milestone or a preview of one
+    // product: creating one sends it, so the pass puts it where its analysis takes it (ReleasePairs).
     public IReadOnlyList<int> Columnless()
     {
-        return label is null ? [] : [.. issues.Where(i => IsRelease(i) && Stages.None(i.Stage) && VersionOf(i.Milestone) is not null).Select(i => i.Number).Order()];
+        return label is null ? [] : [.. issues.Where(i => IsRelease(i) && Stages.None(i.Stage) && (i.Milestone is null ? ProductOf(i.Labels, products) is not null : VersionOf(i.Milestone) is not null))
+            .Select(i => i.Number).Order()];
+    }
+
+    // The open release issues that wear a version's milestone and no product's label, each with the first
+    // label of the product its milestone names: the pass adds it (ReleasePairs). One that wears another
+    // product's label, or those of several, is a person's to fix (Mispaired).
+    public IReadOnlyList<(int Release, string Label)> Unlabelled()
+    {
+        if (label is null) return [];
+        return [.. issues.Where(i => IsRelease(i) && !products.Values.Any(named => named.Any(i.Has))).OrderBy(i => i.Number)
+            .Select(i => (i.Number, Label: VersionOf(i.Milestone) is { } named && products.TryGetValue(named.Product, out var labels) ? labels.FirstOrDefault() : null))
+            .Where(u => u.Label is not null).Select(u => (u.Number, u.Label!))];
     }
 
     // The open milestone of each of these release issues — the one its walk stamped, else the one its cut
@@ -363,6 +376,14 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return Placed(story).Milestone;
     }
 
+    // Whether the story is a release's: of a milestone an open release issue wears, or of an open one that
+    // reads as a version still to publish, whether anybody created its release issue yet or not.
+    public bool OfARelease(Issue story)
+    {
+        var (worn, release) = Placed(story);
+        return release is not null || worn is { Open: true } && VersionOf(worn) is { } named && !Passed(named.Product, named.Version);
+    }
+
     // The version whose branch what this milestone places waits for (Earlier), or null.
     public string? Ahead(Milestone worn)
     {
@@ -414,7 +435,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 
     // The fix the story belongs to: the version of the open milestone that places it (Placed), where that is
     // past its line's first (third number above 0) and still to be published, with the open release issue of
-    // that milestone when one is filed. Its stories are built on that line's branch. Null for any other story:
+    // that milestone when there is one. Its stories are built on that line's branch. Null for any other story:
     // a closed milestone, and an open one of a version already out, is the stamp of a cut made — an automatic
     // cut's number is a patch too —, and a story that wears it is built on the default branch.
     public PatchRelease? PatchOf(Issue story)
@@ -548,7 +569,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         {
             var its = release is null ? $"milestone {Quoted(worn.Title)}" : $"release #{release.Number}";
             var other = earlier.Issue is null ? $"the milestone {Quoted(earlier.Milestone.Title)}" : $"#{earlier.Issue.Number}";
-            return $"#{story.Number} waits: its {its} is blocked by {other} ({earlier.Version} has not cut its branch)";
+            var unsent = earlier.Issue is null ? ": nobody has created its release issue" : "";
+            return $"#{story.Number} waits: its {its} is blocked by {other} ({earlier.Version} has not cut its branch{unsent})";
         }
         return null;
     }
@@ -573,7 +595,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     }
 
     // The open milestone of the same product that opens the earliest line before this one's and whose
-    // release issue has neither started its cut nor published — or is not filed yet. A version the product
+    // release issue has neither started its cut nor published — or that nobody created one for. A version the product
     // has published or passed is a cut already made: it holds nothing, and nothing holds what wears it.
     (Milestone Milestone, Issue? Issue, string Version)? Earlier(Milestone worn)
     {
@@ -617,11 +639,11 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         {
             if (VersionOf(milestone) is { } named && !Labelled(named.Product) && !Wearing[milestone.Number].Any(IsRelease) && !Passed(named.Product, named.Version))
             {
-                notes.Add($"milestone {Quoted(milestone.Title)} reads as {named.Product} {named.Version}, and Harness:Products names no label of {named.Product} — no release issue is filed for it");
+                notes.Add($"milestone {Quoted(milestone.Title)} reads as {named.Product} {named.Version}, and Harness:Products names no label of {named.Product} — a release issue of it would be no product's");
             }
             if (VersionOf(milestone) is { } past && Lineless(past.Product, past.Version) && !Wearing[milestone.Number].Any(IsRelease))
             {
-                notes.Add($"milestone {Quoted(milestone.Title)} reads as {past.Product} {past.Version}, under {past.Product}'s newest version {Newest.GetValueOrDefault(past.Product)}, and {past.Product} never had the line {ReleaseVersion.LineOf(past.Version)} (no `{ReleaseJob.LineBranch(past.Product.ToLowerInvariant(), past.Version)}`, no version of it): it is not cut — no release issue is filed for it");
+                notes.Add($"milestone {Quoted(milestone.Title)} reads as {past.Product} {past.Version}, under {past.Product}'s newest version {Newest.GetValueOrDefault(past.Product)}, and {past.Product} never had the line {ReleaseVersion.LineOf(past.Version)} (no `{ReleaseJob.LineBranch(past.Product.ToLowerInvariant(), past.Version)}`, no version of it): it is not cut");
             }
         }
         var releases = issues.Where(i => IsRelease(i) && !Published.Contains(i.Number)).OrderBy(i => i.Number).Select(i => (Issue: i, Product: ProductOf(i.Labels, products))).ToList();
@@ -756,7 +778,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     }
 }
 
-// A fix release as its stories read it: its issue where one is filed and open, its product by name and its
+// A fix release as its stories read it: its issue where there is an open one, its product by name and its
 // version (`X.Y.Z`).
 public sealed record PatchRelease(int? Release, string Product, string Version)
 {
