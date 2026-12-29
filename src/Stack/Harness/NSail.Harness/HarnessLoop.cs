@@ -1441,6 +1441,10 @@ public sealed class HarnessLoop(
     // The words a pass owed a release issue and found said (ReleasePairs.Tell).
     readonly HashSet<string> _told = [];
 
+    // Per release issue in Ready, the stories its scope took since its analysis as this harness last read
+    // them, and since when (ReleasePairs.Return).
+    readonly Dictionary<int, (string Joined, DateTimeOffset Since)> _joined = [];
+
     // A stuck story is said once in the log for each head it sticks at; every pass's plan notes it.
     List<StuckStory> NoteStuck(Plan plan)
     {
@@ -1768,6 +1772,7 @@ public sealed class HarnessLoop(
                     var pairs = WorkerPlanner.Released(snapshot, snapshot.Issues, workers, asking);
                     await ReleasePairs.Refuse(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Refusals(), o.Texts, log, stop);
                     await ReleasePairs.Tell(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Words(o.Texts), o.Texts, _told, log, stop);
+                    await ReleasePairs.Return(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Regrown(), o.Texts, _joined, DateTimeOffset.UtcNow, log, stop);
                     await ReleasePairs.Keep(board, locks, new LockHolder(o.Machine, "milestones", "Milestones", DateTimeOffset.UtcNow, _instance), pairs.Unfiled(),
                         pairs.MilestonesOf(plan.Chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story)), releases, _stamps, log, stop,
                         columnless: pairs.Columnless(), unlabelled: pairs.Unlabelled(), published: async (release, ct) => await ReleaseIssues.SaysPublished(board, release, jobs.Markers, await jobs.Repo.Login(ct), ct));

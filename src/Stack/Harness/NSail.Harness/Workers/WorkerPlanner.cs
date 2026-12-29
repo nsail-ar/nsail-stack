@@ -400,6 +400,7 @@ public static class WorkerPlanner
             StampedIn = board.StampedMilestones,
             Recorded = board.RecordedMilestones,
             Dispatched = board.Dispatched,
+            Analyzed = board.AnalyzedScopes,
             Unsettled = board.UnsettledReleases,
             Now = board.ReadAt,
         };

@@ -12,7 +12,9 @@ namespace NSail.Harness.Jobs;
 // The analysis of a release issue (ReleaseIssues): the same seat and prompt read `release.md` — what the
 // release would cut — and end `ready`, which arms it, or `ruling`. Beside its comment and labels the seat
 // may name blockers (`blockers.txt`) and stories to give the release's milestone (`scope.txt`), one issue
-// a line (`#123`, `{key}#123`); a story's outputs mean nothing here and are left where they lie.
+// a line (`#123`, `{key}#123`); a story's outputs mean nothing here and are left where they lie. Its word
+// records what the issue asked for and the scope it read, with what its own `scope.txt` added: a story that
+// joins the scope of a release in Ready after that sends it back here (ReleasePairs.Return).
 public sealed partial class AnalyzeJob
 {
     // What a story's analysis writes and a release's does not use.
@@ -26,6 +28,10 @@ public sealed partial class AnalyzeJob
 
     // What the release asked for when its seat's `release.md` was laid (ReleaseBrief.Asks).
     string? _asks;
+
+    // The stories of the release's scope when its seat's `release.md` was laid, and the ones its
+    // `scope.txt` gave the milestone since (Markers.ReleaseScope).
+    HashSet<int>? _scope;
 
     bool IsRelease(IReadOnlySet<string> labels)
     {
@@ -46,6 +52,7 @@ public sealed partial class AnalyzeJob
             return "Product: none — it wears the label of no one product, or no release worker cuts the one it names. Nothing cuts it until it wears exactly one product's label.\n";
         }
         _asks = brief.Asks;
+        _scope = [.. brief.Tree.InScope(brief.Issue)];
         var last = (await ctx.Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag;
         var lines = new List<string> { $"Product: {brief.Product}" };
         var fenced = new List<string>();
@@ -209,11 +216,13 @@ public sealed partial class AnalyzeJob
                 if (story.Milestone is { } worn)
                 {
                     if (worn.Number != milestone.Number) throw new ProviderException("it wears another", 422);
+                    _scope?.Add(number);
                     continue;
                 }
                 var its = products.Where(p => p.Value.Any(story.Has)).Select(p => p.Key).ToList();
                 if (its.Count > 0 && (product is null || !its.Contains(product, StringComparer.OrdinalIgnoreCase))) throw new ProviderException("it is another product's", 422);
                 await ctx.Board.SetMilestone(number, milestone.Number, ct);
+                _scope?.Add(number);
             }
             catch (ProviderException)
             {
@@ -252,6 +261,6 @@ public sealed partial class AnalyzeJob
         }
         var left = StoryOutputs.Where(o => File.Exists(Path.Combine(outDir, o)) || Directory.Exists(Path.Combine(outDir, o))).ToList();
         if (left.Count > 0) await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: {string.Join(", ", left)} are a story's outputs, a release has none — ignored\n", ct);
-        return _asks is null ? comment : $"{comment.TrimEnd()}\n\n{Markers.ReleaseAnalyzed(_asks)}";
+        return _asks is null ? comment : $"{comment.TrimEnd()}\n\n{Markers.ReleaseAnalyzed(_asks)}{(_scope is null ? "" : $"\n{Markers.ReleaseScope(_scope)}")}";
     }
 }

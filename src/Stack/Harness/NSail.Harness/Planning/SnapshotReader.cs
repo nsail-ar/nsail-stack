@@ -64,6 +64,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             StampedTags = StampedAs(StampedBefore(stamped)),
             StampedMilestones = StampedIn(StampedBefore(stamped)),
             Dispatched = await ReadDispatched(issues, releases, ct),
+            AnalyzedScopes = await ReadAnalyzed(issues, ct),
             RecordedMilestones = Recorded(issues),
             UnsettledReleases = Unsettled(issues),
             Milestones = milestones,
@@ -203,6 +204,31 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             dispatched[i.Number] = pressed with { Tag = tag };
         }
         return dispatched;
+    }
+
+    // The scope each release issue's analysis last recorded, by when the issue was last touched: its thread
+    // is read again only once something touches it.
+    readonly Dictionary<int, (DateTimeOffset? Touched, IReadOnlySet<int>? Scope)> _analyzed = [];
+
+    // The scope each armed release issue in Ready was last analyzed with (Markers.ReleaseScope): what its
+    // milestone holds beyond it joined after (ReleaseIssues.Joined). One an analysis recorded none for is
+    // not here, and nothing is asked of it.
+    internal async Task<IReadOnlyDictionary<int, IReadOnlySet<int>>> ReadAnalyzed(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var analyzed = new Dictionary<int, IReadOnlySet<int>>();
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return analyzed;
+        foreach (var i in issues.Where(i => i.Stage == Stages.Ready && i.Has(label) && i.Milestone is not null && ReleaseIssues.Armed(i)))
+        {
+            if (!_analyzed.TryGetValue(i.Number, out var known) || i.TouchedAt is null || known.Touched != i.TouchedAt)
+            {
+                var said = await board.Comments(i.Number, ct);
+                var login = await repos.Default.Login(ct);
+                known = (i.TouchedAt, ReleaseIssues.Analysis(said, _markers, login));
+                _analyzed[i.Number] = known;
+            }
+            if (known.Scope is { } scope) analyzed[i.Number] = scope;
+        }
+        return analyzed;
     }
 
     // The milestone a release issue's cut recorded (Markers.ReleaseMilestone), by its newest word that names one: it

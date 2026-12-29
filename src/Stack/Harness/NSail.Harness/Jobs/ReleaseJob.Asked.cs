@@ -100,6 +100,7 @@ public sealed partial class ReleaseJob
         if (word is not null) return await Refused(brief, "it published already, and a release is cut once: what follows it is a new issue's", comments, login);
         if (await Unsaid(brief, comments, login, dir, ct) is { } finished) return finished;
         if (await Changed(brief, comments, login, ct) is { } changed) return changed;
+        if (Joined(brief, comments, login) is { } joined) return new JobOutcome(joined, Idle: true);
         if (await Unfit(brief, dir, ct) is { } why) return await Refused(brief, why, comments, login);
         if (brief.Tree.Waits(brief.Issue) is { Count: > 0 } waits)
         {
@@ -215,6 +216,11 @@ public sealed partial class ReleaseJob
                 _uncut = $"release #{issue.Number} asks for something else than its analysis read, and went back to {Stages.Analyze}: nothing is cut";
                 return null;
             }
+            if (Joined(brief, comments, login) is { } joined)
+            {
+                _uncut = joined;
+                return null;
+            }
             if (await Unfit(brief, dir, ct) is { } why)
             {
                 await Refused(brief, why, comments, login);
@@ -284,6 +290,17 @@ public sealed partial class ReleaseJob
         }
         await ctx.Board.SetStage(n, Stages.Analyze, ct);
         return new JobOutcome($"release #{n} was analyzed as {read} and asks for {brief.Asks} now: not cut — back to {Stages.Analyze}");
+    }
+
+    // Stories joined the scope of an issue in Ready after its analysis read it (Markers.ReleaseScope):
+    // nothing is cut, and the pass sends it back to Analyze once its scope stands still
+    // (ReleasePairs.Return). Null with none, for an issue whose analysis recorded no scope, and for one
+    // whose cut began: what joins then is not read again.
+    string? Joined(ReleaseBrief brief, IReadOnlyList<StoryComment> comments, string login)
+    {
+        if (brief.Issue.Stage != Stages.Ready) return null;
+        if (brief.Tree.Joined(brief.Issue, ReleaseIssues.Analysis(comments, ctx.Markers, login)) is not { Count: > 0 } joined) return null;
+        return $"release #{brief.Issue.Number} is not cut: {string.Join(", ", joined.Select(j => $"#{j}"))} joined its scope after its analysis — back to {Stages.Analyze} once its scope stands still";
     }
 
     string AsksFor(string asks, string prefix)

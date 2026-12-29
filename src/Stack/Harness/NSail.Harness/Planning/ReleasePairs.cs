@@ -88,6 +88,56 @@ public static class ReleasePairs
         }
     }
 
+    // How long a release's scope stands the same before the stories that joined it send it back to its
+    // analysis: a few added in a row cost one.
+    public static readonly TimeSpan Still = TimeSpan.FromMinutes(10);
+
+    // An armed release in Ready whose scope took stories its analysis did not read (ReleaseIssues.Regrown)
+    // goes back to Analyze, said once with their numbers, once this harness has read that same set for
+    // Still (`seen`: per release, the set last read and since when). Under the lock named for the issue,
+    // the board asked again: one a person moved meanwhile, or whose cut began, is left where it stands.
+    public static async Task Return(IBoard board, IStoryLock locks, LockHolder holder, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<(int Release, IReadOnlyList<int> Joined)> grown,
+        HarnessTexts texts, IDictionary<int, (string Joined, DateTimeOffset Since)> seen, DateTimeOffset now, ILogger log, CancellationToken ct)
+    {
+        foreach (var gone in seen.Keys.Where(k => !grown.Any(g => g.Release == k)).ToList()) seen.Remove(gone);
+        foreach (var (release, joined) in grown)
+        {
+            var set = string.Join(", ", joined.Select(j => $"#{j}"));
+            if (!seen.TryGetValue(release, out var read) || read.Joined != set)
+            {
+                seen[release] = (set, now);
+                continue;
+            }
+            if (now - read.Since < Still) continue;
+            var name = $"release-{release}";
+            try
+            {
+                if (!await locks.TryAcquire(name, holder, ct)) continue;
+                try
+                {
+                    seen.Remove(release);
+                    if (await board.StageOf(release, ct) != Stages.Ready) continue;
+                    var marker = Markers.ReleaseJoined(joined);
+                    var me = await login(ct);
+                    if (!(await board.Comments(release, ct)).Any(c => markers.Says(c, marker, me)))
+                    {
+                        await board.Comment(release, $"{HarnessTexts.Fill(texts.ReleaseJoined, ("stories", set))} {texts.Signature}\n{marker}");
+                    }
+                    await board.SetStage(release, Stages.Analyze, ct);
+                    log.LogInformation("release #{Release}: {Joined} joined its scope after its analysis — back to {Stage}", release, set, Stages.Analyze);
+                }
+                finally
+                {
+                    await locks.Release(name, holder, ct);
+                }
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("release #{Release} took stories its analysis did not read and was not sent back to it: {Error}", release, e.Message);
+            }
+        }
+    }
+
     public static async Task Keep(IBoard board, IStoryLock locks, LockHolder holder, IReadOnlyList<(Milestone Milestone, string Product, bool Published)> unfiled, IReadOnlyList<Milestone> closed, string label,
         ISet<int> settled, ILogger log, CancellationToken ct, IReadOnlyList<int>? columnless = null, IReadOnlyList<(int Release, string Label)>? unlabelled = null,
         Func<int, CancellationToken, Task<bool>>? published = null)

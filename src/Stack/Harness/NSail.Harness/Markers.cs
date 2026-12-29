@@ -530,6 +530,28 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return ReleaseAnalyzedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
     }
 
+    // Beside a release's analysis: the stories of its scope as the seat read them (ReleaseIssues.InScope),
+    // with the ones its own `scope.txt` gave the milestone. A story the scope holds later and this lacks
+    // joined after the analysis (ReleaseIssues.Joined).
+    public static string ReleaseScope(IEnumerable<int> stories)
+    {
+        return $"<!-- harness:release-scope:{string.Join(',', stories.Distinct().Order())} -->";
+    }
+
+    static readonly Regex ReleaseScopeLine = new(@"^<!-- harness:release-scope:([0-9,]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IReadOnlySet<int>? ReleaseScopeOf(string body)
+    {
+        return ReleaseScopeLine.Match(body) is { Success: true } m ? m.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToHashSet() : null;
+    }
+
+    // On a release issue, once per set: these stories joined its scope after its analysis read it, so it is
+    // analyzed again.
+    public static string ReleaseJoined(IEnumerable<int> stories)
+    {
+        return $"<!-- harness:release-joined:{string.Join(',', stories.Distinct().Order())} -->";
+    }
+
     // On a release issue, once: its analysis read one thing and the issue asks for another, so it is
     // analyzed again.
     public static string ReleaseChanged(string read, string asks)

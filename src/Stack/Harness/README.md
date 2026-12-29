@@ -1215,7 +1215,20 @@ the files it leaves.
     (`hand` as ever). Its comment records what the issue asked for as the seat read it
     (`harness:release-analyzed`: the version, or a preview): a cut whose issue asks for something else by
     then — its milestone changed, or taken off — is not made, and the issue goes back to Analyze, said once
-    (`HarnessTexts.ReleaseChanged`). The cut is of the default branch whole, so an epic of the product is half done when
+    (`HarnessTexts.ReleaseChanged`). It records the scope it read too (`harness:release-scope`: the stories
+    of the milestone as the seat read them, with the ones its own `scope.txt` gave the milestone). While
+    the issue waits armed in Ready, a story its scope holds and that record lacks joined after the analysis:
+    nothing is cut (`release #N (title) waits: #a, #b joined its scope after its analysis ...`), whichever
+    job reads the issue, and once this harness has read that same set for `ReleasePairs.Still` — a few
+    stories added in a row cost one analysis — the pass says it once with their numbers
+    (`HarnessTexts.ReleaseJoined`, `harness:release-joined:<stories>`) and puts the issue back in Analyze,
+    under the issue's lock, the board asked again. No reason to analyze again: a story that left the
+    milestone, a suite's red, a story that shipped already (Released or QA: the walk's stamp placed it),
+    the part a story the analysis read leaves under it, and what the analysis itself added — its own word
+    never sends it back. An issue whose last analysis recorded no scope is left as it is, and so is one a
+    person holds. Once its cut began (In-Progress) nothing is read again: a story that joins then
+    holds no red's job, and on publishing one the cut does not hold leaves the milestone
+    (*The issue is the release's log*). The cut is of the default branch whole, so an epic of the product is half done when
     some of its stories merged and no release holds them yet — they go in this cut — while others are still
     to merge and are not this release's, whether or not the epic wears the release's milestone
     (`ReleaseBrief.HalfEpics`; one whose merged stories all shipped before is not). `release.md` lists each

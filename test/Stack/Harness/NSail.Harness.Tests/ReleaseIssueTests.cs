@@ -882,10 +882,11 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
-    // The release the red is of cannot be cut — it asks for something else than was read, or for a version that is
-    // out — so the job that takes its red on mends it and cuts nothing: what main holds is not published under an
-    // automatic number in its place.
+    // The release the red is of cannot be cut — it asks for something else than was read, for a version that is
+    // out, or it stands in Ready with a story its analysis did not read — so the job that takes its red on mends it
+    // and cuts nothing: what main holds is not published under an automatic number in its place.
     [TheoryOn("linux")]
+    [InlineData("joined", "release #7 is not cut: #42 joined its scope after its analysis — back to Analyze once its scope stands still")]
     [InlineData("changed", "release #7 asks for something else than its analysis read, and went back to Analyze: nothing is cut")]
     [InlineData("unfit", "release #7 cannot be cut as it asks, and waits for a hand: nothing is cut")]
     public async Task TheJobThatTakesOnTheRedOfAReleaseThatCannotBeCutPublishesNothing(string how, string why)
@@ -895,7 +896,12 @@ public partial class ReleaseIssueTests
         var broken = await rig.Break();
         await rig.Push(broken, "release/shop/20261222");
         rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
-        var issue = Issue(rig, how == "changed" ? M14 : "shop/v1.0.0", stage: Stages.InProgress, scope: 41);
+        var issue = Issue(rig, how switch { "changed" => M14, "joined" => M13, _ => "shop/v1.0.0" }, stage: how == "joined" ? Stages.Ready : Stages.InProgress, scope: 41);
+        if (how == "joined")
+        {
+            rig.Board.Add(42, "added after the analysis", stage: Stages.Merged).Milestone = issue.Milestone;
+            issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}\n{Markers.ReleaseScope([41])}", "harness"));
+        }
         issue.Children.Add(5);
         issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
         if (how == "changed") issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}", "harness"));
@@ -906,7 +912,7 @@ public partial class ReleaseIssueTests
 
         Assert.Empty(rig.Repo.Dispatched);
         Assert.Contains(why, outcome.Summary);
-        Assert.Equal(how == "changed" ? Stages.Analyze : Stages.InProgress, issue.Stage);
+        Assert.Equal(how switch { "changed" => Stages.Analyze, "joined" => Stages.Ready, _ => Stages.InProgress }, issue.Stage);
         Assert.Equal(how == "unfit", issue.Labels.Contains(Labels.Hand));
         Assert.DoesNotContain(Markers.ReleasePublished, Said(issue));
     }
@@ -970,6 +976,30 @@ public partial class ReleaseIssueTests
         Assert.StartsWith($"release #7 was analyzed as {read} and asks for ", outcome.Summary);
         Assert.Single(issue.Comments, c => c.Body.StartsWith(said, StringComparison.Ordinal));
         Assert.Empty(rig.Suites);
+    }
+
+    // The analysis recorded the scope it read; a story joins it before the cut: nothing is cut around the
+    // analysis, and the issue stays in Ready for the pass to send it back. An analysis that read the story,
+    // or that recorded no scope, is cut as ever.
+    [TheoryOn("linux")]
+    [InlineData("41", false)]
+    [InlineData("41,42", true)]
+    [InlineData(null, true)]
+    public async Task ACutWhoseScopeTookAStoryItsAnalysisDidNotReadIsNotMade(string? read, bool cut)
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+        await Lands(rig, 42);
+        rig.Board.Cards[42].Milestone = issue.Milestone;
+        await rig.Board.Comment(7, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}{(read is null ? "" : $"\n{Markers.ReleaseScope(read.Split(',').Select(int.Parse))}")}");
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal(cut ? 1 : 0, rig.Repo.Dispatched.Count);
+        Assert.Equal(cut ? Stages.InProgress : Stages.Ready, issue.Stage);
+        Assert.Equal(!cut, outcome.Idle);
+        if (!cut) Assert.Equal("release #7 is not cut: #42 joined its scope after its analysis — back to Analyze once its scope stands still", outcome.Summary);
     }
 
     // A rig whose release worker publishes from this machine: its packages go to a feed.

@@ -2088,6 +2088,7 @@ public class AnalyzeJobRunTests : IDisposable
         // A story's outputs mean nothing on a release: its body stands, no screen holds it, and the log says so.
         Assert.StartsWith("Claim, Done, Readers.", Assert.Single(board.Cards[1].Comments).Body);
         Assert.Equal("1.3.0", Markers.ReleaseAnalyzedOf(board.Cards[1].Comments[0].Body));
+        Assert.Equal([3, 4], Markers.ReleaseScopeOf(board.Cards[1].Comments[0].Body)!.Order());
         Assert.Equal("", board.Cards[1].Body);
         Assert.DoesNotContain(Labels.Screened, board.Cards[1].Labels);
         Assert.Contains("app#1: protected.txt, body.md are a story's outputs, a release has none — ignored", await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
@@ -2133,6 +2134,24 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains("Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: `nope`, `#7`, `#99`.", said);
         Assert.Contains("Not linked as blockers of this release (`blockers.txt`), they are in its milestone and hold it as its scope already: `#8`, `#5`.", said);
         Assert.Contains("Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: `#1`, `#10`, `#7`.", said);
+
+        // Its word records the scope it read with what it added itself: the release it armed is not sent
+        // back by its own analysis, and is by the story that joins after.
+        var read = ReleaseIssues.Analysis(board.Cards[1].Comments, new Markers("review"), board.Actor);
+        Assert.Equal([3, 4, 5, 8], read!.Order());
+        board.Cards[1].Stage = Stages.Ready;
+        async Task<IReadOnlyList<(int Release, IReadOnlyList<int> Joined)>> Regrown()
+        {
+            var snapshot = new BoardSnapshot(await board.Stories(), [], Flight.Empty, [], null, null, new Dictionary<(int, string), TimeSpan>(), DateTimeOffset.UtcNow, Fixture.Repo)
+            {
+                Milestones = await board.Milestones(),
+                AnalyzedScopes = new Dictionary<int, IReadOnlySet<int>> { [1] = read },
+            };
+            return WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, new PlannerOptions { ReleaseLabel = "release", Products = ReleaseIssues.Products(SampleWorkers.Options) }).Regrown();
+        }
+        Assert.Empty(await Regrown());
+        board.Cards[9].Milestone = milestone;
+        Assert.Equal([9], Assert.Single(await Regrown()).Joined);
     }
 
     // Another product's story never takes this release's milestone; one of both products does, and so does

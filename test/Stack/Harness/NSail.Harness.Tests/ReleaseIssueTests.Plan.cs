@@ -763,4 +763,54 @@ public partial class ReleaseIssueTests
         // A red behind main's head says nothing of the head: the release is planned, and asks again there.
         Assert.Empty(HarnessLoop.ReleaseHolds(workers, red, "dddddddddddd"));
     }
+
+    // A release in Ready whose scope holds a story its analysis did not read is not cut, and the plan names
+    // the story. No reason: a story that left, one that shipped already (the walk's stamp placed it), a
+    // suite's red, the part a story the analysis read left under it, an analysis that recorded no scope,
+    // and a release whose cut began.
+    [Theory]
+    [InlineData("joined", false)]
+    [InlineData("left", true)]
+    [InlineData("shipped", true)]
+    [InlineData("red", true)]
+    [InlineData("part", true)]
+    [InlineData("unrecorded", true)]
+    [InlineData("cutting", true)]
+    public void AStoryThatJoinsAReadyReleaseAfterItsAnalysisHoldsItsCut(string how, bool cut)
+    {
+        var board = new Fixture().Story(3, "Merged", "area:shop").Wears(3, M13).Story(7, how == "cutting" ? "In-Progress" : "Ready", Release, title: "Shop 1.3").Wears(7, M13);
+        board = how switch
+        {
+            "left" => board.Analyzed(7, 3, 5),
+            "shipped" => board.Story(4, "QA", "area:shop").Wears(4, M13).Analyzed(7, 3),
+            "red" => board.Story(4, "Merged", "area:shop", title: "Regression red on main (Shop)").Wears(4, M13).Analyzed(7, 3),
+            "part" => board.Story(4, "Merged", "area:shop", parent: 6).ClosedWears(6, M13).Analyzed(7, 3, 6),
+            "unrecorded" => board.Story(4, "Merged", "area:shop").Wears(4, M13),
+            _ => board.Story(4, "Merged", "area:shop").Wears(4, M13).Analyzed(7, 3),
+        };
+
+        var plan = Plan(board);
+
+        Assert.Equal(cut, plan.Items.Any(i => i.Kind == WorkKind.Release && i.Story == 7));
+        Assert.Equal(how == "joined", plan.Notes.Contains("release #7 (Shop 1.3) waits: #4 joined its scope after its analysis — it goes back to Analyze once its scope stands still, and nothing is cut meanwhile"));
+        var snapshot = board.Build();
+        Assert.Equal(how == "joined" ? [(7, "4")] : [], WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Regrown().Select(r => (r.Release, string.Join(",", r.Joined))));
+    }
+
+    // A story still to land that joins a release in Ready is said as joined, not only waited for: the
+    // release is analyzed again before its cut waits on it. A held release is a person's, and is left.
+    [Theory]
+    [InlineData(Release, true)]
+    [InlineData(Release + ",ruling", false)]
+    public void AStoryStillToLandThatJoinsAReadyReleaseSendsItBackWhereNobodyHoldsIt(string labels, bool regrown)
+    {
+        var board = new Fixture().Story(3, "Merged", "area:shop").Wears(3, M13).Story(4, "Ready", "area:shop").Wears(4, M13).Story(5, "Backlog", "area:shop", subs: 1).Wears(5, M13)
+            .Story(51, "Ready", "area:shop", parent: 5).Story(7, "Ready", labels, title: "Shop 1.3").Wears(7, M13).Analyzed(7, 3).Build();
+
+        var plan = SampleWorkers.Plan(board, Asking);
+
+        Assert.Equal(regrown ? [(7, "4,5")] : [], WorkerPlanner.Released(board, board.Issues, SampleWorkers.Workers, Asking).Regrown().Select(r => (r.Release, string.Join(",", r.Joined))));
+        Assert.Equal(regrown, plan.Notes.Any(n => n.StartsWith("release #7 (Shop 1.3) waits: #4, #5 joined its scope after its analysis", StringComparison.Ordinal)));
+        Assert.DoesNotContain(plan.Items, i => i.Kind == WorkKind.Release);
+    }
 }

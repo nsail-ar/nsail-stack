@@ -70,6 +70,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // (SnapshotReader.ReadPublished): each counts as published wherever a closed one did.
     public IReadOnlySet<int> Published { get; init; } = new HashSet<int>();
 
+    // The scope each armed release issue in Ready was last analyzed with (SnapshotReader.ReadAnalyzed).
+    public IReadOnlyDictionary<int, IReadOnlySet<int>> Analyzed { get; init; } = new Dictionary<int, IReadOnlySet<int>>();
+
     // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched), read at `Now`.
     public IReadOnlyDictionary<int, ReleaseDispatch> Dispatched { get; init; } = new Dictionary<int, ReleaseDispatch>();
 
@@ -83,6 +86,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     public static async Task<bool> SaysPublished(IBoard board, int issue, Markers markers, string login, CancellationToken ct)
     {
         return (await board.Comments(issue, ct)).Any(c => markers.Says(c, Markers.ReleasePublished, login));
+    }
+
+    // The scope the issue's last analysis recorded (Markers.ReleaseScope); null where that analysis
+    // recorded none, as one by a harness that keeps no such record: an earlier one's is not read past it.
+    public static IReadOnlySet<int>? Analysis(IReadOnlyList<StoryComment> comments, Markers markers, string login)
+    {
+        return comments.LastOrDefault(c => markers.Wrote(c, login) && Markers.ReleaseAnalyzedOf(c.Body) is not null) is { } last ? Markers.ReleaseScopeOf(last.Body) : null;
     }
 
     // The products a Release worker of the fleet cuts from the default repository, on this machine or
@@ -536,6 +546,41 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return issues.Where(i => i.Number != release.Number && !IsRelease(i) && !red(i) && (Versioned(i.Milestone) ?? Through(i))?.Number == worn.Number).OrderBy(i => i.Number);
     }
 
+    // The release's scope by number, as its analysis records it (Markers.ReleaseScope).
+    public IReadOnlyList<int> InScope(Issue release)
+    {
+        return [.. Scope(release).Select(i => i.Number)];
+    }
+
+    // The stories that joined the release's scope after its analysis read it (`read`, null where it recorded
+    // none: nothing joined). Not one that already shipped — the walk's stamp placed it —, nor one a story
+    // the analysis read leaves under it, a split's part: neither is new to the release.
+    public IReadOnlyList<int> Joined(Issue release, IReadOnlySet<int>? read)
+    {
+        if (read is null) return [];
+        return [.. Scope(release).Where(s => !read.Contains(s.Number) && s.Stage is not (Stages.Released or Stages.Qa) && !(Versioned(s.Milestone) is null && Hangs(s, read))).Select(s => s.Number)];
+    }
+
+    // Whether the story hangs, however deep and through closed issues too, from one of these.
+    bool Hangs(Issue story, IReadOnlySet<int> from)
+    {
+        var seen = new HashSet<int> { story.Number };
+        for (var at = story.Parent; at != 0 && seen.Add(at); at = _byNumber.TryGetValue(at, out var open) ? open.Parent : Above.GetValueOrDefault(at))
+        {
+            if (from.Contains(at)) return true;
+        }
+        return false;
+    }
+
+    // The armed release issues in Ready whose scope took stories their analysis did not read, each with
+    // those: it goes back to Analyze once the set stands still (ReleasePairs.Return), and is not cut meanwhile.
+    public IReadOnlyList<(int Release, IReadOnlyList<int> Joined)> Regrown()
+    {
+        if (label is null) return [];
+        return [.. issues.Where(i => IsRelease(i) && i.Stage == Stages.Ready && Armed(i)).OrderBy(i => i.Number)
+            .Select(i => (i.Number, Joined: Joined(i, Analyzed.GetValueOrDefault(i.Number)))).Where(r => r.Joined.Count > 0)];
+    }
+
     // What the release's cut still waits for: the stories of its scope not yet resolved.
     public IReadOnlyList<string> Waits(Issue release)
     {
@@ -683,6 +728,11 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             if (worker.Options.Repository is { } elsewhere)
             {
                 notes.Add($"{name} is {product}'s, released from {elsewhere}: a release issue cuts only a product of the default repository — no release job takes it");
+                continue;
+            }
+            if (issue.Stage == Stages.Ready && Joined(issue, Analyzed.GetValueOrDefault(issue.Number)) is { Count: > 0 } joined)
+            {
+                notes.Add($"{name} waits: {string.Join(", ", joined.Select(j => $"#{j}"))} joined its scope after its analysis — it goes back to {Stages.Analyze} once its scope stands still, and nothing is cut meanwhile");
                 continue;
             }
             // A workflow it pressed cuts it: its job publishes it once the version is out, whatever holds
