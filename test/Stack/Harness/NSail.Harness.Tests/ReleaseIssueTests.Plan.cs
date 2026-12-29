@@ -316,6 +316,8 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(plan.Notes, n => n.Contains("#7", StringComparison.Ordinal));
     }
 
+    // It is closed before it is moved to Closed: a pass that dies between the two leaves a closed issue the sweep
+    // of the closed moves, not an open one in Closed no keeper reads.
     // The keeper that closes an epic whose children are all closed closes a published release, and says the
     // version is walked: once the walk of its tag stamped it, no open issue wears its milestone and nothing
     // open hangs from it. One that has not published closes by its cut alone.
@@ -335,7 +337,7 @@ public partial class ReleaseIssueTests
         var plan = WorkerPlanner.Make(board.Build(), ClosingEpics, Asking);
 
         var chores = plan.Chores.Where(c => c.Story == 7).Select(c => (c.Kind, c.Value)).ToList();
-        if (closes) Assert.Equal([(ChoreKind.MoveStage, "Closed"), (ChoreKind.Close, ""), (ChoreKind.Comment, "Every story of this release is closed: the version is walked.")], chores);
+        if (closes) Assert.Equal([(ChoreKind.Close, ""), (ChoreKind.MoveStage, "Closed"), (ChoreKind.Comment, "Every story of this release is closed: the version is walked.")], chores);
         else Assert.Empty(chores);
     }
 

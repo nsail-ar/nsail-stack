@@ -503,6 +503,25 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.InProgress, next.Stage);
     }
 
+    // The board refuses the close: the issue is not moved to Closed first, so it stays armed and the next job closes it.
+    [FactOn("linux")]
+    public async Task AReleaseTheBoardRefusedToCloseStaysArmedAndIsClosedByTheNextJob()
+    {
+        using var rig = await Rig();
+        var issue = Issue(rig);
+        rig.Board.NextCloseThrows = new ProviderException("the board refused the close", 502);
+
+        var refused = await Record.ExceptionAsync(() => rig.Run(Asked()));
+        var left = (issue.Stage, issue.ClosedAt);
+        var outcome = await rig.Run(Asked());
+
+        Assert.IsType<ProviderException>(refused);
+        Assert.Equal((Stages.Ready, null), left);
+        Assert.Equal("nothing new for shop since shop/v1.0.0 — release #7 closed with nothing published", outcome.Summary);
+        Assert.NotNull(issue.ClosedAt);
+        Assert.Equal(Stages.Closed, issue.Stage);
+    }
+
     [FactOn("linux")]
     public async Task APreviewWithNothingNewIsClosedUnpublishedAndCanBeArmedAgain()
     {

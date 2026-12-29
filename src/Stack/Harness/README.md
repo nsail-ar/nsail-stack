@@ -1112,7 +1112,9 @@ the files it leaves.
     pair and lifts the label. A milestone that reads as a version of a product `Harness:Products` names
     with no label is said in the plan's notes and owed no issue. The harness opens no milestone a person plans with and removes
     none. It closes a milestone when its release issue closes — in the pass whose keeper closes the issue,
-    or the next one for an issue a hand closed — and never before.
+    or the next one for an issue a hand closed — and never before. An issue is closed before it is moved to
+    Closed, by the release job and by a keeper's chores alike: one closed and left in its column is moved by
+    the sweep of the closed, so a pass that dies between the two is finished by the next.
   - **Its analysis** takes it in Analyze, whatever
     hangs from it, with the same seat and prompt: the seat reads `release.md` (the product, the version its
     milestone names and whether its tag is free — or that it is a preview —, the milestone with its due date and

@@ -730,10 +730,12 @@ public sealed partial class ReleaseJob
         else if (await ctx.Board.StageOf(n, ct) != Stages.Qa) await ctx.Board.SetStage(n, Stages.Qa, ct);
     }
 
+    // Closed before it is moved: a closed issue left in its column is moved by the sweep of the closed
+    // (HarnessLoop.SweepClosed), and an open one in Closed is nobody's.
     async Task CloseAsked(int n, CancellationToken ct)
     {
-        if (await ctx.Board.StageOf(n, ct) != Stages.Closed) await ctx.Board.SetStage(n, Stages.Closed, ct);
         await ctx.Board.Close(n, ct);
+        if (await ctx.Board.StageOf(n, ct) != Stages.Closed) await ctx.Board.SetStage(n, Stages.Closed, ct);
     }
 
     // Why a fix cannot be cut at its line's tip: a story of the release's scope has its work merged, and none

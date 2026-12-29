@@ -599,6 +599,9 @@ public static class WorkerPlanner
     {
         if (!w.On.TryGetValue(evt, out var actions)) yield break;
         var why = $"{w.Name}: {evt}";
+        // Closed before it is moved: a closed story left in its column is moved by the sweep of the closed
+        // (HarnessLoop.SweepClosed), and an open one in Closed is no keeper's.
+        if (actions.Any(a => a.Close is true)) yield return new Chore(ChoreKind.Close, i.Number, "", why);
         foreach (var a in actions)
         {
             if (a.MoveTo is { } stage && stage != i.Stage) yield return new Chore(ChoreKind.MoveStage, i.Number, stage, why);
@@ -611,7 +614,6 @@ public static class WorkerPlanner
                 foreach (var l in ActionOptions.Names(add).Where(l => !i.Has(l))) yield return new Chore(ChoreKind.AddLabel, i.Number, l, why);
             }
             if (a.Comment is { } comment) yield return new Chore(ChoreKind.Comment, i.Number, comment, why);
-            if (a.Close is true) yield return new Chore(ChoreKind.Close, i.Number, "", why);
         }
     }
 }
