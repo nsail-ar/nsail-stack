@@ -281,6 +281,20 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return CarryPrLine.Matches(text) is { Count: > 0 } found ? int.Parse(found[^1].Groups[1].Value, CultureInfo.InvariantCulture) : null;
     }
 
+    // On the story, the PR that merged into its line's branch, as the review that merged it said so: a list of merged
+    // PRs that does not show it yet is behind the merge.
+    public static string LineMerged(int pr)
+    {
+        return $"<!-- harness:line-merged:{pr.ToString(CultureInfo.InvariantCulture)} -->";
+    }
+
+    public static IReadOnlyList<int> LineMergedIn(string text)
+    {
+        return [.. LineMergedLine.Matches(text).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))];
+    }
+
+    static readonly Regex LineMergedLine = new(@"^<!-- harness:line-merged:([0-9]{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
     static readonly Regex CarryPrLine = new(@"^<!-- harness:carry-pr:([0-9]{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
 
     public static string CarryShut(int pr)

@@ -61,6 +61,17 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             return new Ending($"PR #{prNumber} closed: {ctx.Names.Ref(waived)} wears {Labels.NoCarry}", "Clean").Outcome(null);
         }
 
+        // The carry's PR is on its story for the day a hand closes it (DevJob.CarryShut): said here where the job that
+        // opened it died before its word.
+        if (n is { } carried && ctx.Names.IsCarry(head) && ctx.Repos.IsDefault(Repo.Name) && (pr.Base.Length == 0 || pr.Base == Repo.DefaultBranch))
+        {
+            var login = await Repo.Login(ct);
+            if (!(await board.Comments(carried, ct)).Any(c => ctx.Markers.Wrote(c, login) && Markers.CarryPrIn(c.Body) == prNumber))
+            {
+                await board.Comment(carried, $"{HarnessTexts.Fill(ctx.Texts.CarryOpened, ("default", Repo.DefaultBranch), ("pr", prNumber))} {ctx.Texts.Signature}\n{Markers.CarryPr(prNumber)}");
+            }
+        }
+
         // A head already read clean, whose green lapsed under it: it lands with no second read once
         // gated again.
         if (Step.Worker.Merge && n is { } approved
@@ -380,7 +391,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
         if (ctx.Repos.IsDefault(Repo.Name) && ReleaseJob.IsLineBranch(read.Base) && !(await board.Labels(story, ct)).Contains(Labels.NoCarry))
         {
-            await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.LineLanded, ("branch", read.Base), ("pr", pr), ("title", read.Title), ("default", Repo.DefaultBranch)), Seat));
+            await board.Comment(story, $"{JobContext.Signed(HarnessTexts.Fill(ctx.Texts.LineLanded, ("branch", read.Base), ("pr", pr), ("title", read.Title), ("default", Repo.DefaultBranch)), Seat)}\n{Markers.LineMerged(pr)}");
             return new Ending($"merged into {read.Base} — Ready, for its carry to {Repo.DefaultBranch}", "Carry");
         }
 

@@ -210,6 +210,21 @@ public sealed class UnreadLandingTests
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Merged with no read: PR #7", StringComparison.Ordinal) && c.Body.Contains("carried from its line's branch", StringComparison.Ordinal));
     }
 
+    // The carry's PR is on its story for the day a hand closes it: the job that opened it may have died before its
+    // word, and the review that reads the carry says it then, once.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheReviewOfACarrySaysItsPrOnTheStoryWhereNothingSaidIt(bool said)
+    {
+        var (job, repo, board) = Arrange(said ? [$"Picked.\n{Markers.Carry(Tip)}", $"The carry is PR #7.\n{Markers.CarryPr(7)}"] : [$"Picked.\n{Markers.Carry(Tip)}"]);
+        repo.Head = "story/app-1-carry";
+
+        await job.Run(1, Path.GetTempFileName(), CancellationToken.None);
+
+        Assert.Single(board.Cards[1].Comments, c => Markers.CarryPrIn(c.Body) == 7);
+    }
+
     // `no-carry` put on the story while its carry was open: the carry is closed with the reason and never landed, picked
     // clean or not, and the merge into the line is the story's landing.
     [Theory]

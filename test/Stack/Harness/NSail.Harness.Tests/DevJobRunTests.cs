@@ -930,6 +930,80 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
     }
 
+    // Back in Ready for its carry, the story's merge into the line is on its thread before the code host lists it:
+    // a builder seated then would build again what merged. The job waits for the list, and carries once it shows.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStoryBackForItsCarryWaitsWhileTheCodeHostDoesNotListItsMergeIntoTheLine(bool listed)
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        if (listed) await MergedOnTheLine();
+        board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Merged into `release/acme/1.3`: PR #8. — Bob\n{Markers.LineMerged(8)}", "harness"));
+        var seat = new Seat("src/other.txt", null, "fix: again\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal(0, seat.Runs);
+        Assert.Equal(listed ? "Opened" : null, outcome.Event);
+        Assert.Equal(listed ? ["story/app-1-carry"] : [], Repo.Opened.Select(pr => pr.Branch));
+        if (!listed) Assert.Equal("waits for the code host to list PR #8, merged into its line: its carry is made then", outcome.Summary);
+        if (!listed) Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+    }
+
+    // A hand's rebase merge leaves the PR's commits on the line, and the merge the code host names is the last one:
+    // picked with no seat, main would take that commit alone. The carry is a builder's, told why, and is read.
+    [Fact]
+    public async Task AMergeIntoTheLineThatIsNoSquashOfItsPrIsCarriedByABuilderAndNotLandedUnread()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "-B", "line", "origin/release/acme/1.3");
+        foreach (var part in new[] { "one", "two" })
+        {
+            Directory.CreateDirectory(Path.Combine(seed, "src"));
+            await File.WriteAllTextAsync(Path.Combine(seed, "src", $"{part}.txt"), part);
+            await Shell.Git(seed, "add", "src");
+            await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", $"fix: part {part}");
+        }
+        await Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/acme/1.3");
+        Repo.Merged.Add(new PrRef(8, "app#1: fix: the price", Story, DateTimeOffset.UtcNow.AddHours(-1), "acme/app", (await Shell.Git(seed, "rev-parse", "HEAD")).Trim(), "release/acme/1.3"));
+        await Shell.Git(seed, "checkout", "-q", "main");
+        var seat = new Seat("src/one.txt", null, "fix: the price, carried\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(1, seat.Runs);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("#8 did not merge into `release/acme/1.3` as one squash commit that names its PR", StringComparison.Ordinal));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("harness:carry:", StringComparison.Ordinal));
+    }
+
+    // What an earlier carry of the story left on the remote under the carry's name holds nothing of a merge made
+    // after it: the new carry does not go on from it, and its push replaces it.
+    [Fact]
+    public async Task ACarryBranchLeftByAnEarlierCarryIsNotGoneOnWith()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "-b", "story/app-1-carry", "main");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "an earlier carry");
+        await Shell.Git(seed, "push", "-q", "origin", "story/app-1-carry");
+        var left = (await Shell.Git(seed, "rev-parse", "HEAD")).Trim();
+        await Shell.Git(seed, "checkout", "-q", "main");
+        Repo.Merged[0] = Repo.Merged[0] with { MergedAt = DateTimeOffset.UtcNow.AddMinutes(5) };
+        var seat = new Seat("src/checked.txt", null, "fix: the price, carried\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: CarryRead("**/fix.txt"));
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(1, seat.Runs);
+        Assert.Contains("(cherry picked from commit ", await Shell.Git(Remote, "log", "-1", "--format=%B", $"{seat.Committed.Trim()}^"));
+        Assert.Equal((await RemoteHead("main"))!, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed.Trim()}^^")).Trim());
+        Assert.NotEqual(0, (await Shell.Run("git", ["merge-base", "--is-ancestor", left, (await RemoteHead("story/app-1-carry"))!], Remote)).ExitCode);
+    }
+
     // The label put on while the carry is open and red: the round asked for the red mends nothing — the carry is
     // closed as it stands, and the merge into the line is the story's landing.
     [Fact]
@@ -2485,6 +2559,25 @@ public partial class DevJobRunTests : IDisposable
         Assert.Contains("a workflow edit", pr.Title);
         Assert.Contains("The first builder's words.", pr.Body);
         Assert.Equal("Opened", outcome.Event);
+    }
+
+    // A carry a builder made and the screen refused is kept as any work: delivered once the screen lifts, its PR names
+    // the merges it settles, as the carry of any other voyage does.
+    [Fact]
+    public async Task ACarrysKeptWorkIsDeliveredNamingTheMergesItSettles()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        await Run(new Seat(Workflow, null, "fix: the price, carried\n\nWords."), board, new Lines(), configure: CarryRead("**/fix.txt"));
+        Allow(board);
+
+        var outcome = await Run(new NoSeat(), board, new Lines(), configure: CarryRead("**/fix.txt"));
+
+        Assert.Equal("Opened", outcome.Event);
+        var pr = Assert.Single(Repo.Opened);
+        Assert.Equal("story/app-1-carry", pr.Branch);
+        Assert.Contains(Markers.Carried([8]), pr.Body);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(Markers.CarryPr(101), StringComparison.Ordinal));
     }
 
     [Fact]

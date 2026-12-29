@@ -1147,13 +1147,23 @@ the files it leaves.
     the story, said once on it (`LineMissing`, `harness:line-missing`). A story routed to another repository is
     built there as ever.
     The fix is one story with two PRs. Its PR into the line merged (the reviewer's `Carry` event, said with
-    `LineLanded`), the story is back in Ready and owes main the same change: its next voyage is the carry. The
+    `LineLanded`, which names the PR as `harness:line-merged:<pr>`), the story is back in Ready and owes main the
+    same change: its next voyage is the carry. While the code host's list of merged PRs does not show that PR
+    yet, the builder's job waits and seats no one: read so, nothing would be owed and the merged work built again. The
     harness cherry-picks (`-x`) the story's merges into the line onto main's tip, on `{prefix}/{key}-{n}-carry`,
-    and opens that branch's PR onto the default branch with no seat (`CarryBody`, `harness:carry:<sha>`): gated
+    and opens that branch's PR onto the default branch with no seat (`CarryBody`, `harness:carry:<sha>`, said once
+    the pick is on the remote under its PR; the PR's number is on the story as `harness:carry-pr:<pr>`, said by
+    the carry's review where the job that opened it died before its word): gated
     as any PR, it lands on its green with no read while its head is the one the harness picked (`CarryMerged`),
     and is read as any other once a hand moves it. A pick that does not apply seats the builder on that branch,
     from main, told the files in conflict (`CarryConflict`); a main that already holds the change lands the
-    story with nothing opened, and settles those merges (`CarryHeld`). A carry's PR says whose fix it is, from which merge into which line
+    story with nothing opened, and settles those merges (`CarryHeld`). A merge that is not the one squash commit
+    a PR merges as — a merge commit, or a commit whose subject does not end with the PR's number, as the last of
+    a hand's rebase merge — is never landed unread either: the pick holds that one commit, and the builder is
+    seated to bring the PR's whole change (`CarryNotSquashed`). A carry's branch the remote holds from an
+    earlier carry of the story, its head committed before the merge now carried, is not gone on with: the push
+    replaces it. A carry's PR says whose fix it is, from which merge into which line and which merges it settles
+    — kept work delivered once the screen lifts says it too —
     (`CarryOf`), and its reviewer's prompt names that merge beside the story (`__AGAINST__`).
     `CarryRead` (a repository's `Build`; none by default) lists path globs of files that must reach main as the
     line holds them, where a pick that applies in text proves nothing (a generated file git merges at another

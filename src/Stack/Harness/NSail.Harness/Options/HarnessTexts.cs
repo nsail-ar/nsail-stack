@@ -276,6 +276,7 @@ public sealed class HarnessTexts
     public string CarryOf { get; set; } = "Carry of the fix of {story} as it merged into `{branch}` ({picked}; {prs}), onto `{default}`.";
     public string CarryBody { get; set; } = "Picked with no hand in it. Its gate is its proof: green, it lands with no read.";
     public string CarryRead { get; set; } = "The fix merged into `{branch}` ({picked}) picks onto `{default}`, and it touches files a carry is always read for. A builder carries it on `{carry}`, and its PR is read as any other.";
+    public string CarryNotSquashed { get; set; } = "{prs} did not merge into `{branch}` as one squash commit that names its PR: the pick holds the last commit of each, which may not be its whole change. The carry brings every commit of it.";
     public string CarryListed { get; set; } = "These files are carried under the same names as on `{branch}`, never re-created: {files}.{note}";
     public string CarryListedNote { get; set; } = "";
     public string CarryMerged { get; set; } = "Merged with no read: PR #{pr} — {title}, the fix carried from its line's branch as it merged there.";
