@@ -550,6 +550,8 @@ public partial class ReleaseIssueTests
     [InlineData("reds", "it names a version (1.3.0) and no issue wears its milestone nor blocks it")]
     [InlineData("twice", "#6 asks for Shop 1.3.0 too, and is the older")]
     [InlineData("twin", "#6 is a release of the milestone `shop/v1.3` too, and a milestone has one release issue")]
+    [InlineData("closed shop/v1.3", "its milestone `shop/v1.3` is closed, as the milestone of a version already cut is")]
+    [InlineData("closed shop/v1.3.0", "its milestone `shop/v1.3.0` is closed, as the milestone of a version already cut is")]
     public async Task AVersionThatCannotBeCutIsSaidOnceAndWaitsForAHand(string milestone, string why)
     {
         using var rig = await Rig();
@@ -557,8 +559,10 @@ public partial class ReleaseIssueTests
         if (milestone == "twice") Issue(rig, "shop/v1.3.0", n: 6, stage: Stages.Backlog);
         if (milestone == "twin") Issue(rig, M13, n: 6, stage: Stages.Backlog);
         if (milestone == "reds") rig.Board.Add(9, ShopRed, stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
-        var issue = Issue(rig, milestone is "empty" or "reds" or "twice" or "twin" ? M13 : milestone, scope: milestone switch { "empty" => [], "reds" => [9], _ => [41] });
+        var closed = milestone.StartsWith("closed ", StringComparison.Ordinal);
+        var issue = Issue(rig, milestone is "empty" or "reds" or "twice" or "twin" ? M13 : closed ? milestone["closed ".Length..] : milestone, scope: milestone switch { "empty" => [], "reds" => [9], _ => [41] });
         if (milestone == "reds") issue.Children.Add(9);
+        if (closed) await rig.Board.CloseMilestone(issue.Milestone!.Value);
 
         var outcome = await rig.Run(Asked());
         await rig.Board.RemoveLabel(7, Labels.Hand);
