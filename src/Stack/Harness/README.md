@@ -176,7 +176,14 @@ the files it leaves.
     with no `blocked`, `ruling` or `stalled` and no open blocker, or a PR is open onto the pin's branch; and, over
     any open one, the version that holds a lit andon's fix the open one lacks, its PR naming that story. A PR open
     onto the branch of a pin PR that is gone would land where nothing lands from: a pass moves it onto the newest
-    open pin's (`PinOffers.Keep`), so the next round, review and gate of it are of that pin. A pass offers a version once: one that ever had a
+    open pin's (`PinOffers.Keep`), so the next round, review and gate of it are of that pin. What a
+    story's PR merged into a pin's branch goes with the pin that supersedes it: an older PR that holds more than its
+    own pin commit hands its branch on — the new one is cut at its head, the newest such one's when several are
+    open, with the pin's commit on top, and its PR says where it starts (`Texts:PinCarries`) — while one that holds
+    its pin commit alone is superseded from the default branch. An older pin whose merged work the new one does
+    not carry, another's having been chosen or its branch having moved meanwhile, is not closed: it stays open and
+    is told (`Texts:PinKept`); and where the pin cannot be read off the older branch's file, nothing is opened or
+    closed. A pass offers a version once: one that ever had a
     PR, whatever became of it — landed, closed red on its build, closed by a person — is not offered again and
     the pin waits for the next release. The newest version is asked for once when the last pin PR is gone, on
     every pass while a held pin waits with nobody on its story, and never while that story is being built. A pin's `Lands` (a Start and an End, read like a worker's `Schedule`) is the window its PR is gated
