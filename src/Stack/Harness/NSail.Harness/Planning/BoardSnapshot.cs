@@ -96,6 +96,13 @@ public sealed record BoardSnapshot(
     // release cut from that branch they have not landed (SnapshotReader.ReadAwaitingPin).
     public IReadOnlySet<int> AwaitingPin { get; init; } = new HashSet<int>();
 
+    // Whether the read of what the default branch is owed failed on this pass (SnapshotReader.ReadOwes): OwesMain is
+    // the last answer, and no release that opens a line is cut on it.
+    public bool OwesUnread { get; init; }
+
+    // The reads the code host failed on this pass that hold something, as the plan notes them.
+    public IReadOnlyList<string> Unread { get; init; } = [];
+
     // The red-main stories in Ready whose newest merge no finished gate of main has judged yet: the
     // red that sent them back may be from a head older than the fix (SnapshotReader.ReadUnjudged).
     public IReadOnlySet<int> UnjudgedFixes { get; init; } = new HashSet<int>();

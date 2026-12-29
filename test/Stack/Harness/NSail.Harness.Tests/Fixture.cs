@@ -24,6 +24,7 @@ sealed class Fixture
     readonly HashSet<int> _merged = [];
     readonly HashSet<int> _awaitingRelease = [];
     readonly HashSet<int> _awaitingPin = [];
+    readonly List<string> _unread = [];
     readonly HashSet<int> _shippedFixes = [];
     readonly List<PinBump> _bumps = [];
     readonly Dictionary<string, string> _unshipped = [];
@@ -218,6 +219,13 @@ sealed class Fixture
         return this;
     }
 
+    // The pass could not read what main is owed, and says so.
+    public Fixture OwesUnread(string note)
+    {
+        _unread.Add(note);
+        return this;
+    }
+
     // A story whose fix merged into this line's branch and is still owed to main.
     public Fixture OwesMain(int story, string line)
     {
@@ -299,6 +307,8 @@ sealed class Fixture
             Milestones = _milestones,
             Published = _published,
             OwesMain = _owesMain,
+            OwesUnread = _unread.Count > 0,
+            Unread = _unread,
             Waived = _waived,
             WalksGivenUp = _givenUp,
         };

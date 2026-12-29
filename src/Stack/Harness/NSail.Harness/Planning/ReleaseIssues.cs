@@ -103,6 +103,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // branch (BoardSnapshot.OwesMain).
     public IReadOnlyDictionary<int, string> OwesMain { get; init; } = new Dictionary<int, string>();
 
+    // Whether this pass could not read what the default branch is owed (BoardSnapshot.OwesUnread).
+    public bool OwesUnread { get; init; }
+
     // The story that owes the default branch a fix made on an earlier line of the product, and that line: a
     // release that opens a later line is cut from that branch, and would publish without the fix.
     (int Story, string Line)? Lacks(Issue release, string product)
@@ -690,6 +693,11 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             if (Waits(issue) is { Count: > 0 } waits)
             {
                 notes.Add($"{name} waits for {string.Join(", ", waits)}");
+                continue;
+            }
+            if (OwesUnread && VersionOf(issue) is { } opens && ReleaseVersion.OpensLine(opens))
+            {
+                notes.Add($"release #{issue.Number} waits: what the default branch is owed of the earlier lines' fixes could not be read");
                 continue;
             }
             if (Lacks(issue, product) is { } lacks)

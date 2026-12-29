@@ -133,6 +133,7 @@ public static class WorkerPlanner
         Sweep(i => i.Has(Labels.Bug), bug: true);
         notes.AddRange(board.RehearsalNotes);
         notes.AddRange(board.ReleaseNotes);
+        notes.AddRange(board.Unread);
         var (asked, askedNotes) = released.Plan(workers, board.ReleaseHolds);
         notes.AddRange(askedNotes);
         items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w))
@@ -373,6 +374,7 @@ public static class WorkerPlanner
             NewestOfLine = NewestOfLines(board, prefixes),
             LineBranches = board.LineBranches,
             OwesMain = board.OwesMain,
+            OwesUnread = board.OwesUnread,
             Above = board.Above,
             Worn = board.WornAbove,
             Published = board.PublishedReleases,

@@ -36,8 +36,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var lit = new Dictionary<int, DateTimeOffset>();
         var awaited = new Dictionary<int, string>();
         var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited);
-        var lineBranches = await ReadLineBranches(ct);
-        var owes = await ReadOwesMain(issues, lineBranches, ct);
+        var unread = new List<string>();
+        var (lineBranches, owes, owesUnread) = await ReadOwes(issues, unread, ct);
         var givenUp = new List<string>();
         var published = await ReadPublished(issues, ct);
         var stamped = await ReadStamped(issues, published, ct);
@@ -50,9 +50,11 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             MainSha = main,
             Bumps = bumps,
             Unlinked = unlinked,
-            MergedStories = await ReadMerged(issues, prs, flight, owes, ct),
+            MergedStories = owesUnread ? new HashSet<int>() : await ReadMerged(issues, prs, flight, owes, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
-            AwaitingPin = await ReadAwaitingPin(issues, ct),
+            AwaitingPin = await ReadAwaitingPin(issues, ct, unread),
+            OwesUnread = owesUnread,
+            Unread = unread,
             Above = above,
             WornAbove = ReadWorn(issues, above),
             PublishedReleases = published,
@@ -526,11 +528,33 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return false;
     }
 
-    // The newest page of releases answers first; a product idle past it is asked for by its prefix.
+    // The newest page of releases answers first; a product idle past it is asked for by its prefix. In the default
+    // repository, whose page that is, the answer is kept, none included, until a release of the prefix shows on the
+    // page. A read the code host fails fails no pass: it reads as none, and is asked again once that is old.
     async Task<Release?> Newest(IReadOnlyList<Release> releases, string prefix, IRepository repo, CancellationToken ct)
     {
-        return releases.FirstOrDefault(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)) ?? await repo.LatestRelease(prefix, ct);
+        if (releases.FirstOrDefault(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)) is { } shown)
+        {
+            _idle.TryRemove(prefix, out _);
+            return shown;
+        }
+        var kept = repo == repos.Default;
+        if (!kept || !_idle.TryGetValue(prefix, out var known) || known.Failed && DateTimeOffset.UtcNow - known.At > AboveFresh)
+        {
+            try
+            {
+                known = (await repo.LatestRelease(prefix, ct), false, DateTimeOffset.UtcNow);
+            }
+            catch (ProviderException)
+            {
+                known = (null, true, DateTimeOffset.UtcNow);
+            }
+            if (kept) _idle[prefix] = known;
+        }
+        return known.Last;
     }
+
+    readonly ConcurrentDictionary<string, (Release? Last, bool Failed, DateTimeOffset At)> _idle = new();
 
     // `walking`: the tags whose walk is under way, never given up meanwhile. `givenUp` takes each one that is.
     // `issues` and `stamped`: the open issues and the release issues a walk stamped, by which a tag reads as walked
@@ -545,7 +569,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var product = worker.Product!.ToLowerInvariant();
             var prefix = $"{worker.TagPrefixOf(product)}v";
             var own = releases.Where(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)).ToList();
-            if (own.Count == 0 && await repos.Default.LatestRelease(prefix, ct) is { } idle) own.Add(idle);
+            if (own.Count == 0 && await Newest(releases, prefix, repos.Default, ct) is { } idle) own.Add(idle);
             var unshipped = new List<string>();
             var floor = false;
             foreach (var release in own)
@@ -571,6 +595,25 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         }
         return result;
     }
+
+    // The lines' branches and what the default branch is owed for them (ReadOwesMain). A read the code host fails
+    // fails no pass, and is not read as nothing owed: `unread` takes its note, the last answer stands, and what
+    // depends on it is held (BoardSnapshot.OwesUnread).
+    internal async Task<(IReadOnlyList<string> Lines, IReadOnlyDictionary<int, string> Owes, bool Unread)> ReadOwes(IReadOnlyList<Issue> issues, List<string> unread, CancellationToken ct = default)
+    {
+        try
+        {
+            var lines = await ReadLineBranches(ct);
+            return (lines, _owes = await ReadOwesMain(issues, lines, ct), false);
+        }
+        catch (ProviderException e)
+        {
+            unread.Add($"what the default branch is owed of the lines' fixes could not be read ({e.Message.Split('\n')[0]}): no release that opens a line is cut, and no story is read as merged, until it is");
+            return (_lineBranches?.Names ?? [], _owes, true);
+        }
+    }
+
+    IReadOnlyDictionary<int, string> _owes = new Dictionary<int, string>();
 
     // The stories whose merge into a line's branch the default branch is still owed (Carries.Debts), each with
     // that branch, whatever became of the story: the debt is the merge's, and a story closed, split or landed
@@ -680,8 +723,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
 
     // A release is cut from the default branch: a story of its scope merged in a pinned repository is in it once
     // that branch's pin holds the merge, not once a release of that repository does. Asked while a release issue
-    // is open, of the Merged stories routed to a pinned repository — a call or two each, and there are few.
-    internal async Task<HashSet<int>> ReadAwaitingPin(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    // is open, of the Merged stories routed to a pinned repository — a call or two each, and there are few. A story
+    // the code host does not answer for awaits its pin on this pass, and `unread` takes its note.
+    internal async Task<HashSet<int>> ReadAwaitingPin(IReadOnlyList<Issue> issues, CancellationToken ct = default, List<string>? unread = null)
     {
         var awaiting = new HashSet<int>();
         if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) || !issues.Any(i => ReleaseIssues.Is(i, options.Board.ReleaseLabel))) return awaiting;
@@ -689,8 +733,16 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         _pinned.IntersectWith(merged);
         foreach (var story in merged.Where(s => !_pinned.Contains(s)).Order())
         {
-            if (await repos.AwaitsPin(story, ct)) awaiting.Add(story);
-            else _pinned.Add(story);
+            try
+            {
+                if (await repos.AwaitsPin(story, ct)) awaiting.Add(story);
+                else _pinned.Add(story);
+            }
+            catch (ProviderException e)
+            {
+                awaiting.Add(story);
+                unread?.Add($"#{story}: whether the default branch's pin holds its merge could not be read ({e.Message.Split('\n')[0]}): the releases that wait for it are held");
+            }
         }
         return awaiting;
     }

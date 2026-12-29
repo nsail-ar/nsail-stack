@@ -544,6 +544,24 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(plan.Notes, n => n.Contains("to publish", StringComparison.Ordinal));
     }
 
+    // A pass that could not read what main is owed does not read it as nothing: a version that opens a line is not
+    // cut on it, and the plan says so.
+    [Fact]
+    public void AReleaseThatOpensALineIsHeldOnAPassThatCouldNotReadWhatMainIsOwed()
+    {
+        var board = new Fixture().Story(3, "Merged", "area:shop").Wears(3, M14).Story(7, "Ready", Release, title: "Shop 1.4").Wears(7, M14)
+            .Story(4, "Merged", "area:shop").Wears(4, "shop/v1.3.1").Story(8, "Ready", Release, title: "Shop 1.3.1").Wears(8, "shop/v1.3.1").Branch("release/shop/1.3")
+            .OwesUnread("what the default branch is owed of the lines' fixes could not be read (the read failed)");
+
+        var plan = Plan(board);
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+        Assert.Contains("release #7 waits: what the default branch is owed of the earlier lines' fixes could not be read", plan.Notes);
+        Assert.Contains("what the default branch is owed of the lines' fixes could not be read (the read failed)", plan.Notes);
+        // A fix is cut from its line's branch, and waits for nothing main is owed.
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("release #8 waits: what the default branch", StringComparison.Ordinal));
+    }
+
     // Cut from main, a version that opens a later line would publish without a fix its earlier line holds and main does not.
     [Fact]
     public void AReleaseThatOpensALineWaitsWhileMainLacksAFixOfAnEarlierLineOfItsProduct()

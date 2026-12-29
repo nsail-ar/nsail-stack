@@ -18,7 +18,7 @@ public class PinnedBlockerTests
         public int Merges;
     }
 
-    static (RepositorySet Repos, HarnessOptions Options) Repos(bool released, Calls? calls = null, bool pinned = false, bool down = false)
+    static (RepositorySet Repos, HarnessOptions Options) Repos(bool released, Calls? calls = null, bool pinned = false, bool down = false, bool pinDown = false)
     {
         var lib = new RepositoryOptions { Name = "acme/lib", Label = "area:lib", Pin = new PinOptions { File = "pin.props", Pattern = "<V>([^<]+)</V>", Ref = "v{version}" } };
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }, lib] };
@@ -26,7 +26,8 @@ public class PinnedBlockerTests
         {
             ["get_Name"] = _ => "acme/app",
             ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
-            ["Changes"] = _ => Task.FromResult<IReadOnlyList<Merge>>(pinned ? [new Merge("bump", MergedAt.AddHours(1))] : []),
+            ["Changes"] = _ => pinDown ? Task.FromException<IReadOnlyList<Merge>>(new ProviderException("the read failed", 502))
+                : Task.FromResult<IReadOnlyList<Merge>>(pinned ? [new Merge("bump", MergedAt.AddHours(1))] : []),
             ["FileAt"] = _ => Task.FromResult<string?>("<V>1.0.1</V>"),
         });
         var libRepo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
@@ -86,6 +87,21 @@ public class PinnedBlockerTests
         var read = await new SnapshotReader(new MemoryBoard(), repos, null!, options).ReadAwaitingPin(board.Build().Issues);
 
         Assert.Equal(awaits, string.Join(",", read));
+    }
+
+    // The code host does not answer for a story's pin: the story awaits it on this pass, and the pass says so.
+    [Fact]
+    public async Task AMergedStoryWhosePinCouldNotBeReadAwaitsItAndThePassSaysSo()
+    {
+        var (repos, options) = Repos(released: true, pinDown: true);
+        options.Board.ReleaseLabel = "release";
+        var board = new Fixture().Story(2, "Merged", "area:lib").Story(7, "Ready", "release,area:shop");
+        var unread = new List<string>();
+
+        var read = await new SnapshotReader(new MemoryBoard(), repos, null!, options).ReadAwaitingPin(board.Build().Issues, CancellationToken.None, unread);
+
+        Assert.Equal([2], read);
+        Assert.Equal("#2: whether the default branch's pin holds its merge could not be read (the read failed): the releases that wait for it are held", Assert.Single(unread));
     }
 
     [Fact]
