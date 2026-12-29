@@ -636,6 +636,10 @@ keeps `As="Title"`, which is a role and not a scale.
   a printout and a colour-blind reader both lose.
 - The dot is **`flex: 0 0 auto`**, so a title sharing its row ellipsizes against its own
   `min-width: 0` instead of squeezing the dot out of the block.
+- **Every small mark of fixed size declares the same** — the place's dot, a chart's legend mark:
+  a row takes the width a long text lacks from whatever may shrink, and a squeezed mark loses the
+  colour it is there to show. `HouseMarkTests` sweeps `ns-mud.css` and names the class that does
+  not hold its size.
 
 Which channel a screen is in — state versus condition — is the core doc's
 [semaphore rule](../intentional-ui.md); the grid's own side of it is [hosts.md](hosts.md).

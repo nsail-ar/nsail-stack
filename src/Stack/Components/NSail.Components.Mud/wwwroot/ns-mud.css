@@ -4318,6 +4318,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 /* A place's color shown beside its name — legends and management lists alike, never color
    alone (agenda blocks carry the same rule through their own leading-edge accent above). */
 .ns-place-swatch {
+    flex: 0 0 auto;
     display: inline-block;
     width: 0.75rem;
     height: 0.75rem;
@@ -6502,6 +6503,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 .ns-bar-chart-swatch {
+    flex: 0 0 auto;
     display: inline-block;
     width: 10px;
     height: 10px;
