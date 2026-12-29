@@ -1098,7 +1098,9 @@ the files it leaves.
     product has published or passed (at or under its newest tag) is the stamp of a cut already made: open or
     not, it gets no issue, holds no later line and keeps no number — a pass lists the milestones before it
     reads the releases, and asks the code host for the product's newest release again under the lock before
-    it files. A fix is measured within its own line where the line is there — its branch, or a version of it —:
+    it files. A product the newest releases do not name is asked for by its prefix once, and the answer is kept,
+    none included, until a release of it shows among the newest; a read the code host fails fails no pass — the
+    product reads as having no release, and is asked for again once that is old. A fix is measured within its own line where the line is there — its branch, or a version of it —:
     at or under that line's newest tag, so the milestone of `1.3.2` gets its issue while `1.4.0` is out; a line
     the newest releases do not name is asked of the code host by its tags, then by its branch, and an answer
     that the line is there is kept. A version under the product's newest, of a line it never had, is one no cut

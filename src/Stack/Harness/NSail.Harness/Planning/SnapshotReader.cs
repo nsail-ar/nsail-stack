@@ -342,19 +342,41 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
 
     // The newest published version of each product an open milestone reads as a version of and the newest
     // page of releases names nowhere: a product idle past that page is asked for by its prefix, so the
-    // milestone of a cut it already made is never read as one still to make.
+    // milestone of a cut it already made is never read as one still to make. The answer is kept, none included,
+    // until a release of the product shows among the newest: a product with no release costs one read. A read the
+    // code host fails fails no pass: the product reads as having none, and is asked for again once that is old.
     internal async Task<IReadOnlyDictionary<string, string>> ReadNewest(IReadOnlyList<Release> releases, IReadOnlyList<Milestone> milestones, CancellationToken ct = default)
     {
         var newest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (milestones.Count == 0) return newest;
         foreach (var (product, prefix) in Prefixes())
         {
             var start = $"{prefix}v";
-            if (releases.Any(r => r.Tag.StartsWith(start, StringComparison.Ordinal)) || !milestones.Any(m => Jobs.ReleaseVersion.Titled(prefix, m.Title) is not null)) continue;
-            if (await repos.Default.LatestRelease(start, ct) is { } last && Jobs.ReleaseVersion.Read(last.Tag[start.Length..]) is { } version) newest[product] = version;
+            if (releases.Any(r => r.Tag.StartsWith(start, StringComparison.Ordinal)))
+            {
+                _newest.TryRemove(product, out _);
+                continue;
+            }
+            if (!milestones.Any(m => Jobs.ReleaseVersion.Titled(prefix, m.Title) is not null)) continue;
+            if (!_newest.TryGetValue(product, out var known) || known.Failed && DateTimeOffset.UtcNow - known.At > AboveFresh)
+            {
+                try
+                {
+                    known = (await repos.Default.LatestRelease(start, ct) is { } last ? Jobs.ReleaseVersion.Read(last.Tag[start.Length..]) : null, false, DateTimeOffset.UtcNow);
+                }
+                catch (ProviderException)
+                {
+                    known = (null, true, DateTimeOffset.UtcNow);
+                }
+                _newest[product] = known;
+            }
+            if (known.Version is not null) newest[product] = known.Version;
         }
         return newest;
     }
+
+    // What the code host answered as the newest version of each product asked for by its prefix; `Failed`: it
+    // did not answer.
+    readonly ConcurrentDictionary<string, (string? Version, bool Failed, DateTimeOffset At)> _newest = new(StringComparer.OrdinalIgnoreCase);
 
     // What the code host said of a line (`{product}/{X.Y}`): its newest version, empty for one with its branch and
     // no version, null for one the repository has neither of — which is asked again once the answer is old.

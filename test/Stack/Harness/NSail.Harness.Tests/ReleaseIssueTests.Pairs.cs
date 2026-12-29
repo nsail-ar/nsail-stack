@@ -864,6 +864,42 @@ public partial class ReleaseIssueTests
         Assert.True(touched[8].Said);
     }
 
+    // The code host's answer for a product is kept, none included, until a release of the product shows among the
+    // newest; one it fails to give fails no pass.
+    [Theory]
+    [InlineData("shop/v1.5.0", "1.5.0")]
+    [InlineData(null, null)]
+    [InlineData("fails", null)]
+    public async Task TheNewestVersionOfAProductIsAskedForOnceUntilAReleaseOfItShows(string? answer, string? version)
+    {
+        var asked = 0;
+        var options = Scheduleless(label: true, check: true);
+        var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["get_Name"] = _ => "acme/app",
+            ["LatestRelease"] = _ =>
+            {
+                asked++;
+                if (answer == "fails") throw new ProviderException("repos/acme/app/releases: more than 30 pages; refusing to answer with a prefix");
+                return Task.FromResult(answer is null ? null : new Release(answer, DateTimeOffset.UtcNow.AddDays(-40)));
+            },
+        }), options.Repositories[0])]);
+        var reader = new SnapshotReader(new MemoryBoard(), repos, null!, options);
+        IReadOnlyList<Milestone> milestones = [new Milestone(1, "shop/v0.15.2")];
+        IReadOnlyList<Release> others = [new Release("clinic/v2.0.0", DateTimeOffset.UtcNow)];
+
+        var first = await reader.ReadNewest(others, milestones);
+        var second = await reader.ReadNewest(others, milestones);
+        var once = asked;
+        await reader.ReadNewest([new Release("shop/v1.6.0", DateTimeOffset.UtcNow)], milestones);
+        await reader.ReadNewest(others, milestones);
+
+        Assert.Equal(version, first.GetValueOrDefault("Shop"));
+        Assert.Equal(first, second);
+        Assert.Equal(1, once);
+        Assert.Equal(2, asked);
+    }
+
     // A product idle past the newest page of releases is asked for by its prefix where an open milestone
     // reads as a version of it, so the stamp of its last cut is not read as a version still to come.
     [Fact]
