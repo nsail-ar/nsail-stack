@@ -1269,7 +1269,12 @@ the files it leaves.
     red #R`): the red's job takes it to its cut, and the suite is not run again beside a red that waits.
     A red left under `hand` or `stalled` puts the same hold on the issue, said once, and the issue keeps its
     stage. While the issue wears `hand` or `ruling` its red is still mended to the default branch's green, but
-    nothing is cut, said once; with the hold lifted the release is cut again from the default branch. A red
+    nothing is cut, said once; with the hold lifted the release is cut again from the default branch. The same
+    where the red's job finds the issue cannot be cut as it asks — a pair it refuses, or one that asks for
+    something else than its analysis read, which goes back to Analyze —: the red is mended and nothing is cut,
+    so what the default branch holds is never published under an automatic number in the release's place. A
+    story that joins the release while its red is being mended is not waited for: the red's job cuts the
+    release once its red is green. A red
     whose release another job holds waits for it, and so does one whose release pressed its workflow and
     still waits for the version: nothing is pressed beside a press.
     A fix's red is found on its line's branch: it is no red of main's and the release job mends nothing. The job

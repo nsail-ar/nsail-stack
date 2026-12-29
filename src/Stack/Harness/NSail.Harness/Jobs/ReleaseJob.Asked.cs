@@ -147,8 +147,9 @@ public sealed partial class ReleaseJob
     }
 
     // The release issue a red hangs from, for the job that takes the red on: the one of the product that
-    // names the red and has not published. One whose version cannot be cut is held, and the red goes on
-    // as any other. One that wears `hand` or `ruling` — a person's, or the `hand` it took from that red —
+    // names the red and has not published. One whose version cannot be cut is held, and so is one that asks
+    // for something else than its analysis read: the red is mended to the default branch's green and nothing is
+    // cut — its release is the issue's, never an automatic number's (Uncut). One that wears `hand` or `ruling` — a person's, or the `hand` it took from that red —
     // is not published: the red is mended to the default branch's green and nothing is cut (Waiting). An
     // outcome: the issue is another job's, and so is its red — or it pressed its workflow and waits for the
     // version, and nothing is pressed beside that.
@@ -180,10 +181,15 @@ public sealed partial class ReleaseJob
                 return null;
             }
             if (await Unsaid(brief, comments, login, dir, ct) is { } finished) return finished;
-            if (await Changed(brief, comments, login, ct) is not null) return null;
+            if (await Changed(brief, comments, login, ct) is not null)
+            {
+                _uncut = $"release #{issue.Number} asks for something else than its analysis read, and went back to {Stages.Analyze}: nothing is cut";
+                return null;
+            }
             if (await Unfit(brief, dir, ct) is { } why)
             {
                 await Refused(brief, why, comments, login);
+                _uncut = $"release #{issue.Number} cannot be cut as it asks, and waits for a hand: nothing is cut";
                 return null;
             }
             _asked = brief;
@@ -361,8 +367,11 @@ public sealed partial class ReleaseJob
 
     string Waiting => _waiting is { } held ? $"release #{held.Issue} waits under `{held.Hold}`: nothing is cut" : "";
 
+    // Why the release this red is of is not cut by the red's job, where no hold says it.
+    string? _uncut;
+
     // Why a red's mend ends at the default branch's green with nothing cut; null where its release is cut.
-    string? Withheld => _waiting is not null ? Waiting : _unasked;
+    string? Withheld => _waiting is not null ? Waiting : _uncut ?? _unasked;
 
     // Why the release cannot be cut as the issue asks for it; null for one that can.
     async Task<string?> Unfit(ReleaseBrief brief, string dir, CancellationToken ct)
