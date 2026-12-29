@@ -400,15 +400,21 @@ public class StandupTests
     [InlineData("earlier", "release #9 [Ready] · después de 1.3.0", "#00a5ff")]
     [InlineData("earlier and building", "release #9 [Ready] · después de 1.3.0", "#00a5ff")]
     [InlineData("earlier and held", "release #9 [Ready] · frenada: #46 espera un ruling", "#c27c0e")]
+    [InlineData("cutting", "release #7 [In-Progress] · saliendo", "#00a5ff")]
+    [InlineData("published", "release #7 [QA] · en test", "#00a5ff")]
+    [InlineData("published and returned", "release #7 [QA] · en test", "#00a5ff")]
     public void AReleaseIsOnCourseWhileItWaitsOnlyForItsOwnStoriesAndHeldByWhatIsBeyondThem(string state, string said, string color)
     {
-        var board = new Fixture().Story(7, state.StartsWith("unarmed", StringComparison.Ordinal) ? "Backlog" : "Ready", "release,area:shop", title: "Release shop/v1.3",
+        var stage = state.StartsWith("unarmed", StringComparison.Ordinal) ? "Backlog" : state == "cutting" ? "In-Progress" : state.StartsWith("published", StringComparison.Ordinal) ? "QA" : "Ready";
+        var board = new Fixture().Story(7, stage, "release,area:shop", title: "Release shop/v1.3",
             blockers: state == "release blocked outside" ? [99] : null).Wears(7, "shop/v1.3");
         _ = state switch
         {
             "building" or "unarmed and building" or "release blocked outside" => board.Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3"),
             "blocked inside" => board.Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3").Story(42, "Ready", "area:shop,blocked", blockers: [41]).Wears(42, "shop/v1.3"),
-            "landed" or "unarmed" => board.Story(41, "Merged", "area:shop").Wears(41, "shop/v1.3"),
+            "landed" or "unarmed" or "cutting" => board.Story(41, "Merged", "area:shop").Wears(41, "shop/v1.3"),
+            "published" => board.Story(41, "QA", "area:shop").Wears(41, "shop/v1.3").ReleasePublished(7),
+            "published and returned" => board.Story(41, "Ready", "area:shop").Wears(41, "shop/v1.3").ReleasePublished(7),
             "landed and held" => board.Story(41, "QA", "area:shop,unwalkable").Wears(41, "shop/v1.3"),
             "story blocked outside" => board.Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3").Story(42, "Ready", "area:shop,blocked", blockers: [41, 99]).Wears(42, "shop/v1.3"),
             "three held" => board.Story(41, "Ready", "area:shop,ruling").Wears(41, "shop/v1.3").Story(42, "Ready", "area:shop,hand").Wears(42, "shop/v1.3")
