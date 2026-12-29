@@ -1145,7 +1145,8 @@ the files it leaves.
     `harness:born-off-line:<head>`). While the repository has neither that branch nor a tag of
     the line no builder takes
     the story, said once on it (`LineMissing`, `harness:line-missing`). A story routed to another repository is
-    built there as ever.
+    built there as ever. Until a patch has a ring of its own, a patch of an older line cannot be walked on a
+    test tenant that follows the newest version: its stories wait for a hand.
     The fix is one story with two PRs. Its PR into the line merged (the reviewer's `Carry` event, said with
     `LineLanded`, which names the PR as `harness:line-merged:<pr>`), the story is back in Ready and owes main the
     same change: its next voyage is the carry. While the code host's list of merged PRs does not show that PR
