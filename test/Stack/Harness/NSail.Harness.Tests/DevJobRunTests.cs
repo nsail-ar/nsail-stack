@@ -269,8 +269,12 @@ public partial class DevJobRunTests : IDisposable
 
         public List<(string Branch, string Path, string Content)> Committed { get; } = [];
 
-        public Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default)
+        // The commit each branch was cut at, when not the default branch's head.
+        public Dictionary<string, string> CutAt { get; } = [];
+
+        public Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default, string? from = null)
         {
+            if (from is not null) CutAt[branch] = from;
             Committed.Add((branch, path, content));
             return Task.FromResult($"{Committed.Count:x40}");
         }

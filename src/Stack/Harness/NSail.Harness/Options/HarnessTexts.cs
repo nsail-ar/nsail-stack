@@ -173,6 +173,8 @@ public sealed class HarnessTexts
     public string PinPr { get; set; } = "{repo} `{ref}` is released: this moves the pin from `{from}` to `{version}`. The gate judges the default branch at it, every product's browser suite included; green lands it, a red test `main` does not have without it holds it open for the story built on its branch.";
     public string PinStory { get; set; } = "Story: {story}.";
     public string PinSuperseded { get; set; } = "Superseded by the pin to `{ref}` (#{pr}).";
+    public string PinCarries { get; set; } = "It starts at `{branch}` (#{pr}) and carries what was merged there.";
+    public string PinKept { get; set; } = "The pin to `{ref}` (#{pr}) does not carry what was merged here: this PR stays open.";
     public string BumpBehind { get; set; } = "`{file}` on `main` pins `{at}` already, at or past `{version}`: nothing to move.";
     public string BumpConflict { get; set; } = "The pin does not merge with `main`: closed. The next release of {repo} opens it again.";
 

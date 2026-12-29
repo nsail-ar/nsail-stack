@@ -20,7 +20,8 @@ namespace NSail.Harness.Jobs;
 // that carries a failed release's fix it lacks. A pass offers a version once: one that ever had a PR, whatever
 // became of it, is not offered again, so a red closed on its build, or one a person closed, stays closed. A PR
 // open onto the branch of a pin that is gone would land where nothing lands from: the pass moves it onto the
-// newest open pin's.
+// newest open pin's. What was merged into a superseded pin's branch beyond its own pin commit goes with the pin
+// that supersedes it, whose branch starts there; a pin whose merged work the new one does not carry stays open.
 public static class PinOffers
 {
     // The fleet-wide lock a pin PR's whole run holds (HarnessLoop.CutOf).
@@ -46,6 +47,10 @@ public static class PinOffers
     // there is one (the story PinBumps sends a red pin's adaptation from, and a failed release's fix by which it
     // goes at once). Nothing is opened where the pin stands at or past the version, a PR at or past it is open,
     // an older one stays (`stays` says why, null when it gives way), or — `once` — the version ever had a PR.
+    // An older one whose branch holds more than its pin commit — a story's PR merged there — hands that on: the
+    // new branch is cut at its head, the newest such one's, and the pin's commit goes on top. One whose merged
+    // work is not carried — another's branch was chosen, or its own moved while this was sent — is not closed,
+    // and is told.
     internal static async Task<Offer> Open(RepositorySet repos, IRepository pinned, string version, int? story, Func<OpenPr, Task<string?>> stays, HarnessTexts texts, string key, CancellationToken ct,
         bool once = false)
     {
@@ -73,16 +78,37 @@ public static class PinOffers
             if ((await home.Branches(branch, ct)).Contains(branch)) return new Offer(null, $"the branch {branch} is there with no PR: {version} is not offered", Failed: true);
         }
         var reference = pin.Ref.Replace("{version}", version, StringComparison.Ordinal);
-        var moved = text[..m.Groups[1].Index] + version + text[(m.Groups[1].Index + m.Groups[1].Length)..];
-        await home.Commit(branch, pin.File, moved, $"{options.BranchPrefix}: {reference}", ct);
+        var olders = new List<(OpenPr Pr, string Version, PullRequest Read)>();
+        foreach (var (older, its) in open) olders.Add((older, its, await home.Pr(older.Number, ct)));
+        var worked = olders.Where(o => o.Read.Commits > 1).OrderByDescending(o => Version.TryParse(o.Version, out var v) ? v : new Version()).Select(o => (PullRequest?)o.Read).FirstOrDefault();
+        var basis = worked is null ? (Text: text, At: m) : await PinAt(worked.HeadSha);
+        if (basis is not { } on) return new Offer(null, $"{pin.File} on {worked!.HeadRef} (#{worked.Number}) holds no pin matching {pin.Pattern}: its merged work is not carried, no PR for {version}", Failed: true);
+        var moved = on.Text[..on.At.Groups[1].Index] + version + on.Text[(on.At.Groups[1].Index + on.At.Groups[1].Length)..];
+        await home.Commit(branch, pin.File, moved, $"{options.BranchPrefix}: {reference}", ct, worked?.HeadSha);
         var body = HarnessTexts.Fill(texts.PinPr, ("repo", pinned.Name), ("ref", reference), ("from", at), ("version", version));
+        if (worked is not null) body += " " + HarnessTexts.Fill(texts.PinCarries, ("branch", worked.HeadRef), ("pr", worked.Number));
         if (story is { } s) body += "\n\n" + HarnessTexts.Fill(texts.PinStory, ("story", $"{key}#{s}"));
         var pr = await home.CreatePr(branch, $"{options.BranchPrefix}: {reference}", $"{body}\n\n{texts.Signature}", ct);
-        foreach (var (older, _) in open)
+        var kept = new List<int>();
+        foreach (var (older, _, read) in olders)
         {
+            // A merge into its branch since the read, or work another's branch was chosen over, is not in the new pin.
+            if ((await home.Pr(older.Number, ct)).HeadSha != read.HeadSha || read.Commits > 1 && read.Number != worked!.Number)
+            {
+                kept.Add(older.Number);
+                await home.Comment(older.Number, $"{HarnessTexts.Fill(texts.PinKept, ("ref", reference), ("pr", pr.ToString(CultureInfo.InvariantCulture)))} {texts.Signature}");
+                continue;
+            }
             await home.ClosePr(older.Number, $"{HarnessTexts.Fill(texts.PinSuperseded, ("ref", reference), ("pr", pr.ToString(CultureInfo.InvariantCulture)))} {texts.Signature}", ct);
         }
-        return new Offer(pr, $"opened PR #{pr}: the pin from {at} to {version}");
+        return new Offer(pr, $"opened PR #{pr}: the pin from {at} to {version}"
+            + (worked is null ? "" : $", on what was merged into {worked.HeadRef} (#{worked.Number})")
+            + (kept.Count == 0 ? "" : $"; {string.Join(", ", kept.Select(k => $"#{k}"))} stays open, its merged work not carried"));
+
+        async Task<(string Text, Match At)?> PinAt(string sha)
+        {
+            return await home.FileAt(pin.File, sha, ct) is { } there && Regex.Match(there, pin.Pattern) is { Success: true } found ? (there, found) : null;
+        }
     }
 
     // Once a pass, by whichever harness of the fleet gets there first (Lock). `open`: the pin PRs the pass read.

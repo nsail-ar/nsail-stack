@@ -91,6 +91,44 @@ public class GitHubMergeTests
         }
     }
 
+    // A PR tells how many commits its head holds over its base.
+    [Fact]
+    public async Task APrTellsItsCommits()
+    {
+        var handler = new Listing("""{"title":"stack: v1","state":"open","head":{"ref":"stack/v1","sha":"abc","repo":{"full_name":"o/r"}},"commits":2}""");
+        var gh = new GitHubClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") });
+        var repo = new GitHubRepository(gh, new RepositoryOptions { Name = "o/r" }, new StoryNames("app", ["story"]), "t");
+
+        Assert.Equal(2, (await repo.Pr(7)).Commits);
+    }
+
+    // A branch cut at a commit is created there, the default branch's head never asked for.
+    [Fact]
+    public async Task ABranchCutAtACommitStartsThere()
+    {
+        var handler = new Cuts();
+        var gh = new GitHubClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") });
+        var repo = new GitHubRepository(gh, new RepositoryOptions { Name = "o/r" }, new StoryNames("app", ["story"]), "t");
+
+        var sha = await repo.Commit("stack/v2", "Directory.Build.props", "<Project />", "stack: v2", from: "abc123");
+
+        Assert.Equal("c1", sha);
+        Assert.Equal(("POST /repos/o/r/git/refs", """{"ref":"refs/heads/stack/v2","sha":"abc123"}"""), handler.Seen[0]);
+        Assert.DoesNotContain(handler.Seen, c => c.Call.Contains("/commits/", StringComparison.Ordinal));
+    }
+
+    sealed class Cuts : HttpMessageHandler
+    {
+        public List<(string Call, string Body)> Seen { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Seen.Add(($"{request.Method} {request.RequestUri!.AbsolutePath}", request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct)));
+            var body = request.Method == HttpMethod.Put ? """{"commit":{"sha":"c1"}}""" : """{"sha":"f1"}""";
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        }
+    }
+
     sealed class Listing(string body) : HttpMessageHandler
     {
         public List<string> Asked { get; } = [];

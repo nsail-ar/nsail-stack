@@ -9,9 +9,10 @@ using NSail.Components.Tests.Fixtures;
 
 namespace NSail.Components.Tests;
 
-/// <summary>An unbroken string (a pasted link) must wrap inside the text or cell that holds it.
-/// bUnit paints nothing, so the promise is the class NsText carries and the one declaration the
-/// stylesheet gives it and a table cell.</summary>
+/// <summary>An unbroken string (a pasted link) must wrap inside the text or cell that holds it, and
+/// a table's cell keeps a word its row has room for. bUnit paints nothing, so the promise here is
+/// the class NsText carries and the declarations the stylesheet gives it and a table cell; what a
+/// drawn table does with them is NsTableWordsBrowserTests'.</summary>
 public sealed class NsTextWrapTests : BunitContext, IAsyncLifetime
 {
     public NsTextWrapTests()
@@ -39,7 +40,7 @@ public sealed class NsTextWrapTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
-    public void TheStylesheetWrapsTheTextAndTheTableCellAnywhere()
+    public void TheStylesheetWrapsTheTextAnywhere_AndATableCellUntilItsColumnsAreSettled()
     {
         var css = HouseStylesheet.Read();
         var rule = Regex.Match(css, @"\.ns-text,\s*\.ns-table td\.mud-table-cell:not\(([^)]*)\)\s*\{([^}]*)\}");
@@ -49,6 +50,20 @@ public sealed class NsTextWrapTests : BunitContext, IAsyncLifetime
         Assert.Contains(".ns-col-numeric", rule.Groups[1].Value, StringComparison.Ordinal);
         Assert.Contains(".ns-col-money", rule.Groups[1].Value, StringComparison.Ordinal);
         Assert.Contains(".ns-col-whole", rule.Groups[1].Value, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheStylesheetKeepsTheWordsOfASettledTableWhole_SaveInAColumnMarkedWide()
+    {
+        var css = HouseStylesheet.Read();
+        var rule = Regex.Match(css, @"\.ns-table\[data-ns-words\][^{]*td\.mud-table-cell:not\(([^)]*)\)\s*\{([^}]*)\}");
+        var text = Regex.Match(css, @"\.ns-table\[data-ns-words\][^{]*td\.mud-table-cell:not\(([^)]*)\) \.ns-text\s*\{([^}]*)\}");
+
+        Assert.True(rule.Success && text.Success);
+        Assert.Contains("overflow-wrap: break-word;", rule.Groups[2].Value, StringComparison.Ordinal);
+        Assert.Contains("overflow-wrap: inherit;", text.Groups[2].Value, StringComparison.Ordinal);
+        Assert.Contains("[data-ns-wide]", rule.Groups[1].Value, StringComparison.Ordinal);
+        Assert.Contains("[data-ns-wide]", text.Groups[1].Value, StringComparison.Ordinal);
     }
 
     [Fact]
