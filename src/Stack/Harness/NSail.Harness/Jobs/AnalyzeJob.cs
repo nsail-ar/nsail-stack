@@ -151,7 +151,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         {
             var stage = await board.StageOf(story.Number, ct);
             titles.Add($"{names.Ref(story.Number)} — {story.Title.ReplaceLineEndings(" ")}");
-            return $"{names.Ref(story.Number)} ({(stage.Length > 0 ? stage : "no stage")}{state})";
+            return $"{names.Ref(story.Number)} ({(Stages.None(stage) ? "no stage" : stage)}{state})";
         }
         var lines = new List<string>();
         if (parent is not null) lines.Add($"Parent: {await Line(parent, "")}");

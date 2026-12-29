@@ -631,7 +631,7 @@ public sealed partial class ReleaseJob
             red = release.Worn is { } milestone ? await ctx.Board.CreateStory(title, body, labels, milestone, ct) : await ctx.Board.CreateStory(title, body, labels, ct);
         }
         // Staged before it is hung: with no stage it would wait for no worker, and the release for it.
-        if (release.Stories.FirstOrDefault(s => s.Number == red) is not { Stage.Length: > 0 }) await ctx.Board.SetStage(red, Stages.Analyze);
+        if (release.Stories.FirstOrDefault(s => s.Number == red) is not { } staged || Stages.None(staged.Stage)) await ctx.Board.SetStage(red, Stages.Analyze);
         try
         {
             await ctx.Board.AddChild(n, red, ct);

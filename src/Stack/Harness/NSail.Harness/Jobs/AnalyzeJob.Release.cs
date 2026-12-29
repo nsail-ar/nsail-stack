@@ -73,7 +73,7 @@ public sealed partial class AnalyzeJob
         {
             fenced.Add($"{ctx.Names.Ref(story.Number)} — {story.Title.ReplaceLineEndings(" ")}");
             var open = brief.Stories.FirstOrDefault(s => s.Number == story.Number);
-            var stood = !story.Open || open is null ? "closed" : $"{(open.Stage.Length > 0 ? open.Stage : "no stage")}, {(Stages.Landed.Contains(open.Stage) ? "merged" : "not merged")}";
+            var stood = !story.Open || open is null ? "closed" : $"{(Stages.None(open.Stage) ? "no stage" : open.Stage)}, {(Stages.Landed.Contains(open.Stage) ? "merged" : "not merged")}";
             lines.Add($"{new string(' ', depth * 2)}- {ctx.Names.Ref(story.Number)} ({stood}){(brief.IsRed(story.Title) ? " — a red of this release's cut, no scope" : strays)}");
             if (depth >= TreeDepth) return;
             var below = brief.Below.Where(b => b.Parent == story.Number).Select(b => b.Story).ToList();
@@ -121,7 +121,7 @@ public sealed partial class AnalyzeJob
             : "Epics half done — the cut is of the default branch whole, so each ships the stories of it that merged while others of it are still open and are not this release's; a release that must not ship one so waits for it as a blocker (`blockers.txt`):");
         foreach (var (epic, merged, outside) in half)
         {
-            lines.Add($"- {ctx.Names.Ref(epic.Number)}: in this cut (merged, in no release yet) {string.Join(", ", merged.Select(s => ctx.Names.Ref(s.Number)))}; open, out of this release {string.Join(", ", outside.Select(s => $"{ctx.Names.Ref(s.Number)} ({(s.Stage.Length > 0 ? s.Stage : "no stage")}{(s.Milestone is null ? "" : ", wears another milestone")})"))}");
+            lines.Add($"- {ctx.Names.Ref(epic.Number)}: in this cut (merged, in no release yet) {string.Join(", ", merged.Select(s => ctx.Names.Ref(s.Number)))}; open, out of this release {string.Join(", ", outside.Select(s => $"{ctx.Names.Ref(s.Number)} ({(Stages.None(s.Stage) ? "no stage" : s.Stage)}{(s.Milestone is null ? "" : ", wears another milestone")})"))}");
         }
 
         fenced.AddRange((await brief.Titled(ctx.Board, beyond.Concat(half.SelectMany(e => e.Merged.Concat(e.Outside).Select(s => s.Number).Prepend(e.Epic.Number))).Distinct(), ct)).Select(t => $"{ctx.Names.Ref(t.Number)} — {t.Title.ReplaceLineEndings(" ")}"));

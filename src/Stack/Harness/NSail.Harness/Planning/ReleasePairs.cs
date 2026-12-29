@@ -137,7 +137,7 @@ public static class ReleasePairs
         {
             try
             {
-                if ((await board.StageOf(release, ct)).Length > 0) continue;
+                if (!Stages.None(await board.StageOf(release, ct))) continue;
                 await board.SetStage(release, Stages.Backlog, ct);
                 log.LogInformation("release #{Release} stood in no column — put in {Stage}", release, Stages.Backlog);
             }

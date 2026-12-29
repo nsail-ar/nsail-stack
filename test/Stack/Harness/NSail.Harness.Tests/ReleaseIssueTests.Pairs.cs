@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSail.Harness.GitHub;
 using NSail.Harness.Planning;
 using NSail.Harness.Workers;
 
@@ -252,11 +254,14 @@ public partial class ReleaseIssueTests
 
     // The issue is filed and its column write fails: the next pass puts it in Backlog, unless a person
     // placed it meanwhile; a release issue of no version's milestone is not the keeper's to place.
+    // `dash`: the board answers "no column" as the code host's does.
     [Theory]
-    [InlineData(false, Stages.Backlog)]
-    [InlineData(true, Stages.Analyze)]
-    public async Task AFiledReleaseIssueLeftInNoColumnIsPutInBacklogByTheNextPass(bool placed, string stage)
+    [InlineData(false, Stages.Backlog, false)]
+    [InlineData(true, Stages.Analyze, false)]
+    [InlineData(false, Stages.Backlog, true)]
+    public async Task AFiledReleaseIssueLeftInNoColumnIsPutInBacklogByTheNextPass(bool placed, string stage, bool dash)
     {
+        var none = dash ? GitHubBoard.StageIn(JsonDocument.Parse("""{"projectItems":null}""").RootElement, 1) : "";
         var board = new MemoryBoard();
         board.Plan(M13);
         board.Add(9, "a release of no milestone, by hand", stage: "", labels: ["release", "area:shop"]);
@@ -264,6 +269,8 @@ public partial class ReleaseIssueTests
         await Keep(board, new PairLocks(), "box1", await Unfiled(board));
         var (number, filed) = Assert.Single(board.Cards, c => c.Key != 9);
         var left = filed.Stage;
+        filed.Stage = none;
+        board.Cards[9].Stage = none;
 
         var columnless = await Columnless(board);
         if (placed) filed.Stage = Stages.Analyze;
@@ -272,7 +279,7 @@ public partial class ReleaseIssueTests
         Assert.Equal("", left);
         Assert.Equal([number], columnless);
         Assert.Equal(stage, filed.Stage);
-        Assert.Equal("", board.Cards[9].Stage);
+        Assert.Equal(none, board.Cards[9].Stage);
         Assert.Equal(2, board.Cards.Count);
     }
 

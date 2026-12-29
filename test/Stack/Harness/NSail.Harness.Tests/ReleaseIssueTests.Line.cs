@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.Json;
+using NSail.Harness.GitHub;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
@@ -186,6 +188,23 @@ public partial class ReleaseIssueTests
         Assert.Contains($"#{red.Key} fixes it there, and release #7 waits for it", outcome.Summary);
         Assert.Equal($"release #7 waits for #{red.Key}", same.Summary);
         Assert.DoesNotContain(Labels.Hand, issue.Labels);
+    }
+
+    // The red's story stood open already, in no column, which the code host's board answers with a dash: it is staged
+    // as one just filed is.
+    [FactOn("linux")]
+    public async Task AnOpenRedOfTheLineThatStandsInNoColumnIsStaged()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var broken = await FixedOnTheLine(rig, 41, $"tests/{Price}", "red\n");
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
+        var red = rig.Board.Add(90, $"fix: Shop 1.0.1 is red at {broken[..8]} on {Line}", stage: GitHubBoard.StageIn(JsonDocument.Parse("""{"projectItems":null}""").RootElement, 1), labels: ["bug", "area:shop"]);
+
+        await rig.Run(Asked());
+
+        Assert.Equal(issue.Milestone, red.Milestone);
+        Assert.Equal(Stages.Analyze, red.Stage);
     }
 
     // A closed story is in no read of the open ones: it is the fix's by the milestone it wears, as an open one is,
