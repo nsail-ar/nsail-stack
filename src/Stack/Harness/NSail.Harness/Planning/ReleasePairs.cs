@@ -26,13 +26,29 @@ namespace NSail.Harness.Planning;
 // The harness opens no milestone a person plans with and removes none.
 public static class ReleasePairs
 {
-    // Whether the product's newest release, as the code host says it now, is the milestone's version or one past it.
+    // Whether the product's newest release, as the code host says it now, is the milestone's version or one past
+    // it. A fix (`X.Y.Z`, Z above 0) under it is measured within its line where the line is there: against its
+    // newest tag, and still to be made where the line has its branch and no version (ReleaseIssues.Passed).
     public static async Task<bool> Published(IRepository repo, IReadOnlyDictionary<string, string> prefixes, Milestone milestone, string product, CancellationToken ct)
     {
         if (prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)).Value is not { } prefix) return false;
         if (Jobs.ReleaseVersion.Titled(prefix, milestone.Title) is not { } version) return false;
         var start = $"{prefix}v";
-        return await repo.LatestRelease(start, ct) is { } last && Jobs.ReleaseVersion.Read(last.Tag[start.Length..]) is { } newest && Jobs.ReleaseVersion.Compare(newest, version) >= 0;
+        if (await repo.LatestRelease(start, ct) is not { } last || Jobs.ReleaseVersion.Read(last.Tag[start.Length..]) is not { } newest || Jobs.ReleaseVersion.Compare(newest, version) < 0) return false;
+        if (Jobs.ReleaseVersion.OpensLine(version)) return true;
+        if (await repo.NewestTag($"{start}{Jobs.ReleaseVersion.LineOf(version)}.", ct) is { } tag && Jobs.ReleaseVersion.Read(tag[start.Length..]) is { } ofLine)
+        {
+            return Jobs.ReleaseVersion.Compare(ofLine, version) >= 0;
+        }
+        try
+        {
+            await repo.Head(Jobs.ReleaseJob.LineBranch(product.ToLowerInvariant(), version), ct);
+            return false;
+        }
+        catch (ProviderException e) when (e.Status == 404)
+        {
+            return true;
+        }
     }
 
     // A pair no release job can cut is said once on its armed issue, as a release job's refusal is — `hand`
@@ -68,6 +84,39 @@ public static class ReleasePairs
         }
     }
 
+    // A word the pass owes a release issue, said once: under a lock named for the issue, the issue's comments
+    // read before it is written. `told` keeps the ones this harness found said, each with its issue, so no later pass reads for them.
+    public static async Task Tell(IBoard board, IStoryLock locks, LockHolder holder, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<(int Release, string Marker, string Text)> words,
+        HarnessTexts texts, ISet<string> told, ILogger log, CancellationToken ct)
+    {
+        foreach (var (release, marker, text) in words.Where(w => !told.Contains($"{w.Release} {w.Marker}")))
+        {
+            var name = $"release-{release}";
+            try
+            {
+                if (!await locks.TryAcquire(name, holder, ct)) continue;
+                try
+                {
+                    var me = await login(ct);
+                    if (!(await board.Comments(release, ct)).Any(c => markers.Says(c, marker, me)))
+                    {
+                        await board.Comment(release, $"{text} {texts.Signature}\n{marker}");
+                        log.LogInformation("release #{Release} was told: {Text}", release, text);
+                    }
+                    told.Add($"{release} {marker}");
+                }
+                finally
+                {
+                    await locks.Release(name, holder, ct);
+                }
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("release #{Release} was not told what the pass owes it: {Error}", release, e.Message);
+            }
+        }
+    }
+
     // How many times the milestone's list is asked for an issue just filed before its lock is let go.
     public const int ShownAsks = 5;
 
@@ -88,7 +137,7 @@ public static class ReleasePairs
         {
             try
             {
-                if ((await board.StageOf(release, ct)).Length > 0) continue;
+                if (!Stages.None(await board.StageOf(release, ct))) continue;
                 await board.SetStage(release, Stages.Backlog, ct);
                 log.LogInformation("release #{Release} stood in no column — put in {Stage}", release, Stages.Backlog);
             }

@@ -26,9 +26,11 @@ public sealed class UnreadLandingTests
 
         public string Onto { get; set; } = "main";
 
+        public string Head { get; set; } = "story/app-1";
+
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
-            return Task.FromResult(new PullRequest(number, "app#1: the key cap test asks for none", true, "story/app-1", Tip, false, Base: Onto));
+            return Task.FromResult(new PullRequest(number, "app#1: the key cap test asks for none", true, Head, Tip, false, Base: Onto));
         }
 
         public List<PrNote> Notes { get; } = [];
@@ -61,7 +63,7 @@ public sealed class UnreadLandingTests
     }
 
     // gate: the harness's own gate judges the PR, its verdict read off the PR's thread.
-    static (ReviewJob Job, Repo Repo, MemoryBoard Board) Arrange(bool gate, string[] said)
+    static (ReviewJob Job, Repo Repo, MemoryBoard Board) Arrange(bool gate, string[] said, bool lined = false)
     {
         var options = new HarnessOptions
         {
@@ -75,7 +77,9 @@ public sealed class UnreadLandingTests
         var card = board.Add(1, title: Red, stage: Stages.Review, labels: ["p1", "area:shop"]);
         card.Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-30), $"Shop's suite went red.\n<!-- harness:failed {Test} -->", "harness"));
         foreach (var body in said) card.Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-10), body, "harness"));
-        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace>(),
+        var repos = new RepositorySet([(repo, options.Repositories[0])]);
+        if (lined) repos.Lines();
+        var ctx = new JobContext(board, repos, new Dictionary<string, Workspace>(),
             new DevJobRunTests.NoSeat(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
         return (new ReviewJob(new WorkItem(WorkKind.Review, 1, 7, "andon", "rest", Worker: "review"), ctx, new JobHistory(Path.Combine(Path.GetTempPath(), "unread-" + Guid.NewGuid().ToString("N")))), repo, board);
     }
@@ -189,6 +193,75 @@ public sealed class UnreadLandingTests
 
         Assert.Equal([7], repo.Merges);
         Assert.Single(board.Cards);
+    }
+
+    // The carry of a fix from its line's branch, as the harness picked it: its gate is its proof.
+    [Fact]
+    public async Task TheCarryTheHarnessPickedLandsWithNoReadWhileItIsTheHead()
+    {
+        var (job, repo, board) = Arrange($"Picked.\n{Markers.Carry(Tip)}");
+        repo.Head = "story/app-1-carry";
+
+        var outcome = await job.Run(1, Path.GetTempFileName(), CancellationToken.None);
+
+        Assert.Equal([7], repo.Merges);
+        Assert.Equal("Clean", outcome.Event);
+        Assert.Single(board.Cards);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Merged with no read: PR #7", StringComparison.Ordinal) && c.Body.Contains("carried from its line's branch", StringComparison.Ordinal));
+    }
+
+    // The carry's PR is on its story for the day a hand closes it: the job that opened it may have died before its
+    // word, and the review that reads the carry says it then, once.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheReviewOfACarrySaysItsPrOnTheStoryWhereNothingSaidIt(bool said)
+    {
+        var (job, repo, board) = Arrange(said ? [$"Picked.\n{Markers.Carry(Tip)}", $"The carry is PR #7.\n{Markers.CarryPr(7)}"] : [$"Picked.\n{Markers.Carry(Tip)}"]);
+        repo.Head = "story/app-1-carry";
+
+        await job.Run(1, Path.GetTempFileName(), CancellationToken.None);
+
+        Assert.Single(board.Cards[1].Comments, c => Markers.CarryPrIn(c.Body) == 7);
+    }
+
+    // `no-carry` put on the story while its carry was open: the carry is closed with the reason and never landed, picked
+    // clean or not, and the merge into the line is the story's landing.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheOpenCarryOfAStoryThatTookNoCarryIsClosedAndNeverLanded(bool picked)
+    {
+        var (job, repo, board) = Arrange(gate: false, picked ? [$"Picked.\n{Markers.Carry(Tip)}"] : [], lined: true);
+        repo.Head = "story/app-1-carry";
+        repo.Merged.Add(new PrRef(5, "app#1: fix", "story/app-1", DateTimeOffset.UtcNow.AddHours(-2), "acme/app", Culprit, "release/shop/1.3"));
+        board.Cards[1].Labels.Add(Labels.NoCarry);
+
+        var outcome = await job.Run(1, Path.GetTempFileName(), CancellationToken.None);
+
+        Assert.Empty(repo.Merges);
+        Assert.Equal("Clean", outcome.Event);
+        var closed = Assert.Single(repo.Closed);
+        Assert.Equal(7, closed.Pr);
+        Assert.Contains("wears `no-carry`", closed.Why);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("its merge into `release/shop/1.3` (#5) is its landing", StringComparison.Ordinal) && c.Body.EndsWith(Markers.Carried([5]), StringComparison.Ordinal));
+    }
+
+    // A builder's push on the carry, the same marker on the story's own branch, or a carry no pick opened.
+    [Theory]
+    [InlineData("story/app-1-carry", Culprit)]
+    [InlineData("story/app-1", Tip)]
+    [InlineData("story/app-1-carry", null)]
+    public async Task ACarryAHandMovedOrABranchThatIsNoCarryIsRead(string head, string? picked)
+    {
+        var (job, repo, board) = picked is null ? Arrange() : Arrange($"Picked.\n{Markers.Carry(picked)}");
+        repo.Head = head;
+
+        // The read itself needs a workspace this test has none of: only the landing is asserted.
+        await Record.ExceptionAsync(() => job.Run(1, Path.GetTempFileName(), CancellationToken.None));
+
+        Assert.Empty(repo.Merges);
+        Assert.Contains(Labels.Review, board.Cards[1].Labels);
     }
 
     [Fact]

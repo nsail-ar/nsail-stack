@@ -221,6 +221,7 @@ public partial class PinBumpTests
             var bumps = new List<PinBump>();
             await new SnapshotReader(new MemoryBoard(), repos, null!, options).ReadPrs(repo, Main, CancellationToken.None, bumps);
             var bump = Assert.Single(bumps);
+            Assert.Equal("acme/stack", bump.Repository);
             var board = new Fixture().Bump(pr, Version, bump.Gate).Build();
             return (bump.Gate, SampleWorkers.Plan(board, HarnessLoop.PlannerOptionsOf(options)));
         }

@@ -173,7 +173,13 @@ public class ReleaseAndonTests
         return await RedFixes(mergedAt, enabled, "", 0, releases);
     }
 
-    static async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> RedFixes(DateTimeOffset mergedAt, bool enabled, string labels, int runs, params Release[] releases)
+    static Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> RedFixes(DateTimeOffset mergedAt, bool enabled, string labels, int runs, params Release[] releases)
+    {
+        return RedFixes(mergedAt, enabled, labels, runs, releases, null);
+    }
+
+    // `holding`: the repository has a line's work, and these are the tags that hold the fix.
+    static async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> RedFixes(DateTimeOffset mergedAt, bool enabled, string labels, int runs, Release[] releases, string[]? holding)
     {
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
         options.Workers["release-shop"] = new WorkerOptions { Type = "Release", Enabled = enabled, Product = "Shop", Workflow = "release-shop.yml" };
@@ -183,8 +189,11 @@ public class ReleaseAndonTests
             ["RunsSince"] = _ => Task.FromResult(runs),
             ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
             ["Login"] = _ => Task.FromResult("harness"),
+            ["Holds"] = a => Task.FromResult(holding!.Contains((string)a[0]!) && (string)a[1]! == "fixsha"),
         });
-        var reader = new SnapshotReader(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), null!, options);
+        var repos = new RepositorySet([(repo, options.Repositories[0])]);
+        if (holding is not null) repos.Lines();
+        var reader = new SnapshotReader(new MemoryBoard(), repos, null!, options);
         var issues = new Fixture().Story(1, "Merged", labels, title: ShopRed).Build().Issues.ToList();
         return await reader.ReadRedFixes(issues, Flight.Empty, releases, CancellationToken.None);
     }
@@ -215,6 +224,31 @@ public class ReleaseAndonTests
         var reader = new SnapshotReader(new MemoryBoard(), new RepositorySet([(app, options.Repositories[0]), (libRepo, lib)]), null!, options);
         var issues = new Fixture().Story(1, "Merged", title: ShopRed).Build().Issues.ToList();
         return (await reader.ReadRedFixes(issues, Flight.Empty, [], CancellationToken.None)).Candidates;
+    }
+
+    // Whether the product published since the fix merged could not be read: the red is neither shipped nor cut
+    // again on that pass, which says so.
+    [Fact]
+    public async Task AMergedFixWhoseProductsNewestReleaseCouldNotBeReadStaysAsItStands()
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Workers["release-shop"] = new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Workflow = "release-shop.yml" };
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["MergeOf"] = _ => Task.FromResult<Merge?>(new Merge("fixsha", DateTimeOffset.UtcNow.AddHours(-3))),
+            ["RunsSince"] = _ => Task.FromResult(0),
+            ["LatestRelease"] = _ => Task.FromException<Release?>(new ProviderException("the read failed", 502)),
+            ["Login"] = _ => Task.FromResult("harness"),
+        });
+        var reader = new SnapshotReader(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), null!, options);
+        var issues = new Fixture().Story(1, "Merged", title: ShopRed).Build().Issues.ToList();
+        var unread = new List<string>();
+
+        var (candidates, shipped) = await reader.ReadRedFixes(issues, Flight.Empty, [], CancellationToken.None, unread: unread);
+
+        Assert.Empty(candidates);
+        Assert.Empty(shipped);
+        Assert.Equal("#1: whether Shop published since its fix merged could not be read: it stays as it stands until it is", Assert.Single(unread));
     }
 
     [Fact]
@@ -269,6 +303,24 @@ public class ReleaseAndonTests
 
         Assert.Equal([1], shipped);
         Assert.Empty(candidates);
+    }
+
+    // A fix of a line is cut from the line's branch: published after the red's fix merged on main, it ships that fix only
+    // if its tag holds it. A version cut from main since ships it, whatever fix of a line came later.
+    [Theory]
+    [InlineData("shop/v1.3.1", "", false)]
+    [InlineData("shop/v1.3.1", "shop/v1.3.1", true)]
+    [InlineData("shop/v1.3.1 shop/v1.4.0", "", true)]
+    [InlineData("shop/v1.3.2 shop/v1.3.1", "shop/v1.3.1", true)]
+    public async Task AFixOfALinePublishedAfterTheMergeShipsTheRedsFixOnlyIfItsTagHoldsIt(string published, string holding, bool ships)
+    {
+        var merged = DateTimeOffset.UtcNow.AddHours(-3);
+        var releases = published.Split(' ').Select((tag, older) => new Release(tag, merged.AddHours(2).AddMinutes(-older))).ToArray();
+
+        var (candidates, shipped) = await RedFixes(merged, true, "", 0, releases, holding.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+        Assert.Equal(ships ? [1] : [], shipped);
+        Assert.Equal(ships, candidates.Count == 0);
     }
 
     [Fact]

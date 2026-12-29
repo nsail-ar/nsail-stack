@@ -958,7 +958,7 @@ public sealed class HarnessLoop(
     internal static string? CutOf(WorkItem item)
     {
         return item.Kind == WorkKind.Release && item.Product is { } product ? $"release-{product}"
-            : item is { Kind: WorkKind.Gate, Story: null, Suites: true, Pr: { } pin } ? $"pin-{pin}"
+            : item is { Kind: WorkKind.Gate, Story: null, Suites: true, Pr: { } pin } ? PinOffers.LockOf(pin)
             : IsScheduled(item.Kind) && item.Worker is { } worker ? $"{item.Kind.ToString().ToLowerInvariant()}-{worker}" : null;
     }
 
@@ -1435,6 +1435,12 @@ public sealed class HarnessLoop(
     // The open milestones found to be the stamp of a cut already made, with no release issue: not asked again (ReleasePairs).
     readonly HashSet<int> _stamps = [];
 
+    // What this harness already asked of the pinned repositories for their pins' PRs (PinOffers.Keep).
+    readonly HashSet<string> _pinsAsked = [];
+
+    // The words a pass owed a release issue and found said (ReleasePairs.Tell).
+    readonly HashSet<string> _told = [];
+
     // A stuck story is said once in the log for each head it sticks at; every pass's plan notes it.
     List<StuckStory> NoteStuck(Plan plan)
     {
@@ -1752,10 +1758,16 @@ public sealed class HarnessLoop(
                 _stuckSaid.ExceptWith((await WakeStuck(board, jobs.Markers, jobs.Repo.Login, stuck, o.Texts, log, stop)).Select(w => (w.Story, w.Sha)));
                 await SayUnlinked(jobs.Repos, locks, jobs.Markers, new LockHolder(o.Machine, "unlinked", "Unlinked", DateTimeOffset.UtcNow, _instance), snapshot.Unlinked,
                     $"{HarnessTexts.Fill(o.Texts.UnlinkedPr, ("links", LinksOf(o)))} {o.Texts.Signature}", log, stop);
+                if (o.Gate)
+                {
+                    await PinOffers.Keep(jobs.Repos, locks, new LockHolder(o.Machine, PinOffers.Lock, "Pins", DateTimeOffset.UtcNow, _instance), snapshot.Bumps, snapshot.PinOrphans, snapshot.Issues,
+                        ReleaseAndon.Stories(snapshot.Issues, plan.Andon, PlannerOptionsOf(o)), _pinsAsked, o.Texts, jobs.Names.Key, log, stop);
+                }
                 if (PlannerOptionsOf(o) is { ReleaseLabel: { } releases } asking)
                 {
                     var pairs = WorkerPlanner.Released(snapshot, snapshot.Issues, workers, asking);
                     await ReleasePairs.Refuse(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Refusals(), o.Texts, log, stop);
+                    await ReleasePairs.Tell(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Words(o.Texts), o.Texts, _told, log, stop);
                     await ReleasePairs.Keep(board, locks, new LockHolder(o.Machine, "milestones", "Milestones", DateTimeOffset.UtcNow, _instance), pairs.Unfiled(),
                         pairs.MilestonesOf(plan.Chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story)), releases, asking.Products, o.Texts, _stamps, log, stop,
                         columnless: pairs.Columnless(), asked: (milestone, product, ct) => ReleasePairs.Published(jobs.Repo, asking.ReleasePrefixes, milestone, product, ct));

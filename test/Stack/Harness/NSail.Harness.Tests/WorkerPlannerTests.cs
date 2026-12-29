@@ -261,6 +261,20 @@ public class OrphanTests
         Assert.Contains(plan.Chores, c => c is { Kind: ChoreKind.Comment, Story: 1 });
     }
 
+    // A pass that could not read what main is owed knows of no story whether its PR merged: an orphan is moved
+    // neither way until a pass reads it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOrphanIsMovedNeitherWayOnAPassThatCouldNotReadWhetherItMerged(bool merged)
+    {
+        var f = new Fixture().Story(1, "In-Progress").OwesUnread("what main is owed could not be read");
+
+        var plan = Plan(merged ? f.MergedPr(1) : f);
+
+        Assert.DoesNotContain(plan.Chores, c => c is { Kind: ChoreKind.MoveStage, Story: 1 });
+    }
+
     [Fact]
     public void AnOrphanWithAMergedPrGoesToTheAnalyst()
     {

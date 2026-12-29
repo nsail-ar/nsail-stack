@@ -20,6 +20,12 @@ public static class Stages
     // The stages a story is open in, in the pipeline's order.
     public static readonly string[] Open = [Backlog, Analyze, Ready, InProgress, Review, Merged, Released, Qa];
 
+    // A story in no column, as a board answers it: with nothing, or with a dash.
+    public static bool None(string stage)
+    {
+        return stage.Length == 0 || stage == "-";
+    }
+
     // A story being built: by a builder, or on its open PR.
     public static bool Building(string stage)
     {

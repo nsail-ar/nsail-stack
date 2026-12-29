@@ -27,6 +27,9 @@ public class AnalyzeJobRunTests : IDisposable
     DevJobRunTests.FileRepository? _repo;
     Verbs? _verbs;
 
+    // A line's branch was seen in the repository (RepositorySet.Lines).
+    bool _lined;
+
     // The routed repository (area:framework) a run also holds, and whether the harness gates its PRs.
     DevJobRunTests.FileRepository? _routed;
     bool _routedGated;
@@ -36,6 +39,7 @@ public class AnalyzeJobRunTests : IDisposable
 
     // The label that makes an issue a release, when a test sets one: Shop is then a product a workflow cuts.
     string? _releaseLabel;
+    bool _clinic;
 
     public void Dispose()
     {
@@ -185,6 +189,7 @@ public class AnalyzeJobRunTests : IDisposable
         {
             options.Board.ReleaseLabel = _releaseLabel;
             options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+            if (_clinic) options.Products["clinic"] = new ProductOptions { Name = "Clinic", Labels = ["area:clinic"] };
             options.Workers["release-shop"].Workflow = "release-shop.yml";
             _repo ??= new Unreleased(Remote);
         }
@@ -198,7 +203,9 @@ public class AnalyzeJobRunTests : IDisposable
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Timo", "timo@example.com");
         options.Repositories[1].Gated = _routedGated;
         IReadOnlyList<(IRepository, RepositoryOptions)> repos = _routed is null ? [(repo, options.Repositories[0])] : [(repo, options.Repositories[0]), (_routed, options.Repositories[1])];
-        var ctx = new JobContext(board, new RepositorySet(repos), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+        var set = new RepositorySet(repos);
+        if (_lined) set.Lines();
+        var ctx = new JobContext(board, set, new Dictionary<string, Workspace> { [repo.Name] = workspace },
             seat, options, [], new DevJobRunTests.Lines(), new BuildLeases(1)) { Verbs = _verbs };
         _ctx = ctx;
         var job = new AnalyzeJob(Analysis, ctx, new JobHistory(Path.Combine(_root, "history")));
@@ -822,6 +829,82 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Claim, Done, Readers.", StringComparison.Ordinal));
         Assert.Contains(WorkerTypes.All["Analyze"].Defaults["Closed"], a => a.Close is true);
         Assert.Contains(WorkerTypes.All["Analyze"].Defaults["Closed"], a => a.MoveTo == Stages.Closed);
+    }
+
+    // Its line holds the fix and main lacks the carry: `done` would land the story short of it. With `no-carry`, or the
+    // merge settled, nothing is owed and `done` ends it.
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("no-carry", true)]
+    [InlineData("settled", true)]
+    public async Task ADoneVerdictOnAStoryWhoseFixMainIsStillOwedIsRefused(string how, bool ends)
+    {
+        _lined = true;
+        _repo = new DevJobRunTests.FileRepository(Remote);
+        _repo.Merged.Add(new PrRef(8, "app#1: fix: the price", "story/app-1", DateTimeOffset.UtcNow.AddHours(-1), "acme/app", "abc", "release/shop/1.3"));
+
+        var (board, outcome) = await Run(new Analyst(null, "done"), "a story", b =>
+        {
+            if (how == "no-carry") b.Cards[1].Labels.Add(Labels.NoCarry);
+            if (how == "settled") b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Nothing to carry.\n{Markers.Carried([8])}", "harness"));
+        });
+
+        Assert.Equal(ends, outcome.Event == "Done");
+        Assert.Equal(!ends, outcome.Failed);
+        Assert.Equal(!ends, board.Cards[1].Comments.Any(c => c.Body.Contains("merged into `release/shop/1.3` (#8) and `main` does not hold it yet", StringComparison.Ordinal) && c.Body.Contains(Markers.AnalysisDied, StringComparison.Ordinal)));
+    }
+
+    // Closed, or hidden under its parts, the story would leave its merge into the line owed to no one: neither verdict
+    // ends it while main lacks the carry.
+    [Theory]
+    [InlineData("closed")]
+    [InlineData("split")]
+    public async Task AVerdictThatEndsAStoryWhoseFixMainIsStillOwedIsRefused(string verdict)
+    {
+        _lined = true;
+        _repo = new DevJobRunTests.FileRepository(Remote);
+        _repo.Merged.Add(new PrRef(8, "app#1: fix: the price", "story/app-1", DateTimeOffset.UtcNow.AddHours(-1), "acme/app", "abc", "release/shop/1.3"));
+
+        var (board, outcome) = await Run(verdict == "split" ? Splitter() : new Analyst(null, "closed"), "a story", b => b.Cards[1].Labels.Add(Labels.Telemetry));
+
+        Assert.True(outcome.Failed);
+        Assert.Null(board.Cards[1].ClosedAt);
+        Assert.Equal(2, board.Cards.Count);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains($"`main` does not hold it yet: `{verdict}` would end the story short of its carry", StringComparison.Ordinal));
+    }
+
+    // A fix is cut from its line's branch: `done` ends a story of it only where that branch holds the commit the
+    // analysis named. On main alone, the version would publish without it.
+    // The commit may be one the line alone holds: it is what the fix publishes.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ADoneOnAStoryOfAFixIsTakenOnlyWhereItsLineHoldsTheCommitItNames(bool held, bool onTheLineAlone)
+    {
+        _lined = true;
+        _releaseLabel = "release";
+
+        var (board, outcome) = await Run(Done(clone => (onTheLineAlone ? Shell.Git(clone, "rev-parse", "origin/release/shop/1.3").GetAwaiter().GetResult().Trim() : Head(clone)) + "\n"), "a story", b =>
+        {
+            var seed = Path.Combine(_root, "seed");
+            Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/shop/1.3").GetAwaiter().GetResult();
+            Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "the fix, on main").GetAwaiter().GetResult();
+            Shell.Git(seed, "push", "-q", "origin", "main").GetAwaiter().GetResult();
+            if (held) Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/shop/1.3").GetAwaiter().GetResult();
+            if (onTheLineAlone)
+            {
+                Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "the fix, on the line").GetAwaiter().GetResult();
+                Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/shop/1.3").GetAwaiter().GetResult();
+                Shell.Git(seed, "reset", "-q", "--hard", "HEAD~1").GetAwaiter().GetResult();
+            }
+            b.Cards[1].Milestone = b.Titled("shop/v1.3.1").Number;
+            b.Add(7, "Shop 1.3.1", stage: Stages.Backlog, labels: ["release", "area:shop"]).Milestone = b.Cards[1].Milestone;
+        }, "area:shop");
+
+        Assert.Equal(held, outcome.Event == "Done");
+        Assert.Equal(!held, board.Cards[1].Comments.Any(c => c.Body.Contains("is cut from `release/shop/1.3`, and that branch does not hold", StringComparison.Ordinal)
+            && c.Body.Contains("`main` already holds it, so no carry is owed", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -2030,6 +2113,30 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains("Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: `nope`, `#7`, `#99`.", said);
         Assert.Contains("Not linked as blockers of this release (`blockers.txt`), they are in its milestone and hold it as its scope already: `#8`, `#5`.", said);
         Assert.Contains("Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: `#1`, `#10`, `#7`.", said);
+    }
+
+    // Another product's story never takes this release's milestone; one of both products does, and so does
+    // one of none.
+    [Fact]
+    public async Task AReleasesScopeTakesNoStoryOfAnotherProduct()
+    {
+        _releaseLabel = "release";
+        _clinic = true;
+        var seat = new Analyst(null) { Reading = Leaves(("scope.txt", "#20\n#21\n#22\n")) };
+
+        var (board, outcome) = await Run(seat, "Shop, the next one", b =>
+        {
+            AsRelease(b);
+            b.Add(20, "the clinic's", stage: Stages.Backlog, labels: ["area:clinic"]);
+            b.Add(21, "of both", stage: Stages.Backlog, labels: ["area:clinic", "area:shop"]);
+            b.Add(22, "of a kit", stage: Stages.Backlog, labels: ["area:kits"]);
+        }, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Null(board.Cards[20].Milestone);
+        Assert.Equal(board.Cards[1].Milestone, board.Cards[21].Milestone);
+        Assert.Equal(board.Cards[1].Milestone, board.Cards[22].Milestone);
+        Assert.Contains("each line is one open story that wears no other: `#20`.", Assert.Single(board.Cards[1].Comments).Body);
     }
 
     // The cut is of the default branch whole: the seat reads each epic of the product it would ship half

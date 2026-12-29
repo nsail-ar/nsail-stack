@@ -23,6 +23,13 @@ public static partial class ReleaseVersion
         return $"{prefix}v{version}";
     }
 
+    // Whether the tag names a pre-release, `vX.Y.Z-suffix`: a build published beside the versions, which is no
+    // release of its product — not its last one, not a line's newest, and nothing is walked for it.
+    public static bool PreRelease(string tag)
+    {
+        return Suffixed().IsMatch(tag);
+    }
+
     // The newest tag `{prefix}vX.Y.Z` by its numbers (v0.10.0 is newer than v0.9.0); null with none.
     public static string? Last(string prefix, IEnumerable<string> tags)
     {
@@ -102,6 +109,13 @@ public static partial class ReleaseVersion
         return NumbersOf("", $"v{version}") is { Patch: 0 };
     }
 
+    // The line of a version: its first two numbers (`X.Y`).
+    public static string LineOf(string version)
+    {
+        var n = NumbersOf("", $"v{version}") ?? throw new ArgumentException($"{version} is not a version (x.y.z)", nameof(version));
+        return string.Create(CultureInfo.InvariantCulture, $"{n.Major}.{n.Minor}");
+    }
+
     public static bool LineBefore(string a, string b)
     {
         var (x, y) = (NumbersOf("", $"v{a}"), NumbersOf("", $"v{b}"));
@@ -134,5 +148,6 @@ public static partial class ReleaseVersion
 
     [GeneratedRegex(@"^([0-9]+)\.([0-9]+)\.([0-9]+)$")] private static partial Regex Numbers();
     [GeneratedRegex(@"^[0-9]+\.[0-9]+$")] private static partial Regex Short();
+    [GeneratedRegex(@"(^|/)v[0-9]+\.[0-9]+\.[0-9]+-")] private static partial Regex Suffixed();
     [GeneratedRegex(@"^feat(\(|!|:)")] private static partial Regex Feature();
 }

@@ -32,8 +32,15 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // host's stop gives its running jobs to end (HarnessLoop.StopAsync).
     static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(45);
 
-    // The branch the story's PR merges into when it is not the default one: a red pin's.
+    // The branch the story's PR merges into when it is not the default one: a red pin's, or the line's of the
+    // fix release the story belongs to. A fix already merged there is carried to the default branch instead.
     string? _onto;
+
+    // What a carry's PR says it is: the fix of which story, from which merge into which line.
+    string? _carry;
+
+    // The merges into the line that carry brings, as its PR's description names them (Markers.Carried).
+    string _carried = "";
     // The story's open PRs when the voyage claimed it: one opened since is another job's (ParallelBuild).
     IReadOnlySet<(string Repo, int Number)> _openAtClaim = new HashSet<(string, int)>();
     // Whether this voyage's one `Markers.Sailed` comment is settled: said, or owed by no voyage.
@@ -104,6 +111,41 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new JobOutcome("two dead voyages — stalled", Idle: true);
         }
 
+        // `no-carry` put on a story whose merge into its line waited for its carry is honoured then: that merge is
+        // its landing, settled as it is said, and no seat runs. A QA bug since the merge is new work, built as any.
+        // An open carry is closed with it, as it stands: a round asked for its red or its conflict mends nothing.
+        if (ctx.Repos.Lined && labels.Contains(Labels.NoCarry) && await Waived(n, log, ct) is { } waived) return waived;
+
+        // The story came back to Ready for its carry, and the code host's list of merged PRs does not show yet the
+        // merge into the line the review said: read so, nothing is owed and a builder would be seated on work
+        // already merged. The next pass asks again.
+        if (Item.Pr is null && ctx.Repos.Lined && await Unlisted(n, ct) is { } unlisted)
+        {
+            await board.RemoveLabel(n, Labels.Claimed);
+            return new JobOutcome($"waits for the code host to list PR #{unlisted}, merged into its line: its carry is made then", Idle: true);
+        }
+
+        // A fix of a line is built on the line's branch, made at the line's newest tag where a line cut before
+        // has none: with neither on the remote there is nowhere to build it.
+        var patch = await PatchOf(n, labels, ct);
+        // The line's branch is made only for a fix that has its release issue: the pass files it for the milestone.
+        // A line with no tag to make it at has no release issue coming: it is said below.
+        if (patch is { Release: null } && await ReleaseJob.LineAt(ctx.Options, patch.Product, patch.Version, await ctx.Workspace.Tags(), ct) is { There: false })
+        {
+            await board.RemoveLabel(n, Labels.Claimed);
+            return new JobOutcome($"waits for the release issue of {patch.Version}: {patch.Branch} is made once its milestone has it", Idle: true);
+        }
+        if (patch is not null && await ReleaseJob.LineOn(ctx.Workspace, ctx.Options, patch.Product, patch.Version, await ctx.Workspace.Tags(), ct) is null)
+        {
+            await board.RemoveLabel(n, Labels.Claimed);
+            var login = await ctx.Repo.Login(ct);
+            if (!(await board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, Markers.LineMissing, login)))
+            {
+                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.LineMissing, ("version", patch.Version), ("branch", patch.Branch))} {ctx.Texts.Signature}\n{Markers.LineMissing}");
+            }
+            return new JobOutcome($"waits for {patch.Branch}: the line of {patch.Version} has no branch, and no tag to make it at", Idle: true);
+        }
+
         // The stage first, the lock after: a board that guards moves refuses one under a lock.
         await board.RemoveLabel(n, Labels.Review);
         await ctx.Fire(Item, "Started", n, log, ct);
@@ -122,14 +164,26 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var home = repo == ctx.Repo;
         var work = home ? dir : await ctx.WorkspaceOf(repo).Prepare(slot);
         var pr = Item.Pr is { } round ? await repo.Pr(round, ct) : null;
-        var branch = pr?.HeadRef ?? ctx.Names.Branch(ctx.Repos.OptionsOf(repo).BranchPrefix, n);
+        await ReleaseJob.Sight(ctx.Repos, dir);
+        var owed = pr is null && home ? await CarryOwed(n, labels, ct) : [];
+        var branch = pr?.HeadRef ?? (owed.Count > 0 ? ctx.Names.CarryBranch(ctx.Repos.OptionsOf(repo).BranchPrefix, n) : ctx.Names.Branch(ctx.Repos.OptionsOf(repo).BranchPrefix, n));
         _onto = pr is not null ? (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch ? null : pr.Base)
-            : home ? await PinBumps.RedBranch(ctx, title, ct) : null;
-        var (startedAt, from) = await Checkout(work, branch, _onto is null ? ctx.WorkspaceOf(repo).Tip : $"origin/{_onto}");
+            : home ? await PinBumps.RedBranch(ctx, title, ct) ?? patch?.Branch : null;
+        var fresh = pr is null && (owed.Count > 0 ? await Leftover(work, branch, owed[^1])
+            : _onto is not null && ReleaseJob.IsLineBranch(_onto) && await BornOffItsLine(n, repo, work, branch, _onto, log, ct));
+        var (startedAt, from) = await Checkout(work, branch, _onto is null ? ctx.WorkspaceOf(repo).Tip : $"origin/{_onto}", fresh);
         await Exclude(work, Voyage);
         var voyage = Path.Combine(work, Voyage);
         await ctx.Remove(voyage, ct);
         Directory.CreateDirectory(Path.Combine(voyage, "out"));
+
+        // What a carry's PR says of the merges it settles, whichever voyage delivers it: kept work goes up with it too.
+        if (owed.Count > 0)
+        {
+            _carry = HarnessTexts.Fill(ctx.Texts.CarryOf, ("story", ctx.Names.Ref(n)), ("branch", owed[^1].Base), ("picked", string.Join(", ", owed.Select(p => $"`{p.MergeSha![..8]}`"))),
+                ("prs", string.Join(", ", owed.Select(p => $"#{p.Number}"))), ("default", repo.DefaultBranch));
+            _carried = Markers.Carried(owed.Select(p => p.Number));
+        }
 
         // A voyage the screen refused left its work and its ending on this machine: once a hand lifts the
         // screen, that work goes up as its builder left it, while the branch is still where it was built from.
@@ -140,6 +194,55 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             _sailed = true;
             var delivered = await Deliver(n, title, repo, work, branch, startedAt, from, claimedAt, new AgentResult(0, false, null, false, null), log, ct);
             return delivered.Outcome(null);
+        }
+
+        // A fix merged into its line's branch goes to the default one as it merged there: picked, it needs no
+        // seat, and its PR is the harness's. One that does not apply is a builder's, told why, and so is one
+        // that touches a file the repository always has a carry read for (BuildOptions.CarryRead): the builder
+        // goes on from the pick, or from what an earlier voyage left on the branch. The pick is onto the
+        // default branch's tip, whatever that branch holds.
+        if (owed.Count > 0)
+        {
+            var line = owed[^1].Base;
+            var picks = string.Join(", ", owed.Select(p => $"`{p.MergeSha![..8]}`"));
+            if (await CarryShut(n, repo, line, log, ct) is { } shut) return shut;
+            var listed = await Listed(work, owed, ctx.Repos.OptionsOf(repo).Build?.CarryRead ?? []);
+            var unsure = await NotSquashed(work, owed);
+            var main = (await Shell.GitOut(work, "rev-parse", $"{ctx.Workspace.Tip}^{{commit}}")).Trim();
+            var (head, refused) = await Pick(work, main, from, owed, ct);
+            if (head == main)
+            {
+                // Said with each merge it settles: owed no more, a later merge into the line is carried on its own.
+                await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.CarryHeld, ("default", repo.DefaultBranch), ("branch", line), ("picked", picks))} {ctx.Texts.Signature}\n{_carried}");
+                await board.RemoveLabel(n, Labels.Claimed);
+                await ctx.Fire(Item, "Landed", n, log, ct);
+                return new JobOutcome($"nothing to carry: {repo.DefaultBranch} already holds {picks}");
+            }
+            if (head is not null && listed.Count == 0 && unsure.Count == 0)
+            {
+                await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)} {title} — {picks} of {line} picked onto {repo.DefaultBranch}: no seat runs{Environment.NewLine}", ct);
+                await File.WriteAllTextAsync(Path.Combine(voyage, "out", "pr.md"), $"{ctx.Names.Untitled(owed[^1].Title)}\n\n{ctx.Texts.CarryBody}", ct);
+                _sailed = true;
+                var carried = await Deliver(n, title, repo, work, branch, startedAt, main, claimedAt, new AgentResult(0, false, null, false, null), log, ct);
+                // Said once the pick is on the remote under its PR: a push or a PR the code host refused says nothing,
+                // and a head never read as the harness's pick is read as any PR.
+                if (carried.Event is "Opened" or "Pushed") await board.Comment(n, $"{_carry} {ctx.Texts.CarryBody} {ctx.Texts.Signature}\n{Markers.Carry(head)}");
+                return carried.Outcome(null);
+            }
+            // The branch an earlier voyage pushed holds that builder's carry: the pick does not replace it.
+            if (head is not null && startedAt is not null && !fresh) await Shell.Git(ct, work, "reset", "-q", "--hard", from);
+            var newest = owed[^1].MergeSha!;
+            var marker = head is null ? Markers.CarryConflict(newest) : Markers.CarryRead(newest);
+            var login = await ctx.Repo.Login(ct);
+            if (!(await board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, marker, login)))
+            {
+                var why = head is null
+                    ? HarnessTexts.Fill(ctx.Texts.CarryConflict, ("branch", line), ("default", repo.DefaultBranch), ("why", refused!), ("carry", branch))
+                    : HarnessTexts.Fill(ctx.Texts.CarryRead, ("branch", line), ("default", repo.DefaultBranch), ("picked", picks), ("carry", branch));
+                var whole = unsure.Count == 0 ? "" : $" {HarnessTexts.Fill(ctx.Texts.CarryNotSquashed, ("branch", line), ("prs", string.Join(", ", unsure.Select(p => $"#{p.Number}"))))}";
+                var files = listed.Count == 0 ? "" : $" {HarnessTexts.Fill(ctx.Texts.CarryListed, ("branch", line), ("files", string.Join(", ", listed.Select(f => $"`{f}`"))), ("note", ctx.Texts.CarryListedNote.Length > 0 ? $" {ctx.Texts.CarryListedNote}" : ""))}";
+                await board.Comment(n, $"{why}{whole}{files} {ctx.Texts.Signature}\n{marker}");
+            }
         }
 
         var dossier = new StoryDossier(ctx, history);
@@ -233,6 +336,104 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         return $"{text} {ctx.Texts.Signature}\n{Markers.Voyage}{(from is { } at ? $"\n{Markers.VoyageFrom(at)}" : "")}";
     }
 
+    // The fix release a new voyage builds the story for (ReleaseIssues.PatchOf), in the default repository: the
+    // voyage starts from its line's branch and its PR merges into it. Null for any other story, while a
+    // merge of the story into a line's branch is owed to the default branch (that voyage is the carry), and
+    // with no line's work known in the repository (RepositorySet.Lined): the board is not read for it.
+    async Task<PatchRelease?> PatchOf(int n, IReadOnlySet<string> labels, CancellationToken ct)
+    {
+        if (Item.Pr is not null || !ctx.Repos.Lined || await ReleaseIssues.PatchOf(ctx.Board, ctx.Repo, ctx.Options, n, ct) is not { } patch) return null;
+        if (await RepositoryOf(n, labels, ct) != ctx.Repo) return null;
+        return (await CarryOwed(n, labels, ct)).Count > 0 ? null : patch;
+    }
+
+    // The story's newest carry, closed by a hand with no merge: the harness does not open it again. The story takes
+    // `hand`, said once per PR; a hand that lifts the label asks for the carry again.
+    async Task<JobOutcome?> CarryShut(int n, IRepository repo, string line, ILogger log, CancellationToken ct)
+    {
+        var login = await ctx.Repo.Login(ct);
+        var comments = (await ctx.Board.Comments(n, ct)).Where(c => ctx.Markers.Wrote(c, login)).ToList();
+        if (comments.Select(c => Markers.CarryPrIn(c.Body)).LastOrDefault(pr => pr is not null) is not { } number) return null;
+        if (comments.Any(c => c.Body.Contains(Markers.CarryShut(number), StringComparison.Ordinal))) return null;
+        var carry = await repo.Pr(number, ct);
+        if (carry.Open || carry.Merged) return null;
+        await ctx.Board.AddLabels(n, Labels.Hand);
+        await ctx.Board.RemoveLabel(n, Labels.Claimed);
+        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.CarryShut, ("default", repo.DefaultBranch), ("pr", number), ("branch", line))} {ctx.Texts.Signature}\n{Markers.CarryShut(number)}");
+        await ctx.Fire(Item, "Unfinished", n, log, ct);
+        return new JobOutcome($"the carry, PR #{number}, was closed with no merge — held for a hand", Idle: true);
+    }
+
+    // The PR the harness said merged into the story's line (Markers.LineMerged) that the code host's merged PRs of
+    // the story do not list yet; null where they list every one.
+    async Task<int?> Unlisted(int n, CancellationToken ct)
+    {
+        var login = await ctx.Repo.Login(ct);
+        var said = (await ctx.Board.Comments(n, ct)).Where(c => ctx.Markers.Wrote(c, login)).SelectMany(c => Markers.LineMergedIn(c.Body)).ToList();
+        if (said.Count == 0) return null;
+        var listed = (await ctx.Repo.PrsOf(n, "merged", ct)).Select(pr => pr.Number).ToHashSet();
+        return said.Where(pr => !listed.Contains(pr)).Select(pr => (int?)pr).FirstOrDefault();
+    }
+
+    async Task<JobOutcome?> Waived(int n, ILogger log, CancellationToken ct)
+    {
+        // An open PR that is no carry is the story's own work, built as any.
+        var open = await ctx.Repos.PrsOf(n, "open", ct);
+        if (open.Any(pr => pr.Repo != ctx.Repo.Name || !ctx.Names.IsCarry(pr.Head) || !pr.OntoDefault(ctx.Repo.DefaultBranch))) return null;
+        if (Item.Pr is { } round && open.All(pr => pr.Number != round)) return null;
+        var owed = await Carries.Owed(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, n, ct);
+        if (owed.Count == 0) return null;
+        var login = await ctx.Repo.Login(ct);
+        var comments = (await ctx.Board.Comments(n, ct)).Where(c => ctx.Markers.Says(c, WorkerTypes.QaBugMarker, login) || !c.Body.Contains(WorkerTypes.QaBugMarker, StringComparison.Ordinal)).ToList();
+        if (Landing.Evidence([], [owed[^1]], 0, comments, WorkerTypes.QaBugMarker) is null || await Carries.Waived(ctx, n, ct) is not { } settled) return null;
+        foreach (var carry in open)
+        {
+            await ctx.Repo.ClosePr(carry.Number, $"{HarnessTexts.Fill(ctx.Texts.CarryClosed, ("story", ctx.Names.Ref(n)), ("default", ctx.Repo.DefaultBranch))} {ctx.Texts.Signature}", ct);
+        }
+        await ctx.Board.Comment(n, settled);
+        await ctx.Board.RemoveLabel(n, Labels.Claimed);
+        await ctx.Fire(Item, "Landed", n, log, ct);
+        return new JobOutcome($"{Labels.NoCarry}: its merge into {owed[^1].Base} is its landing");
+    }
+
+    // The story's merges into a line's branch that the default branch is still owed (Carries): what its next
+    // voyage carries there. None for a story that wears `no-carry`.
+    async Task<IReadOnlyList<PrRef>> CarryOwed(int n, IReadOnlySet<string> labels, CancellationToken ct)
+    {
+        return labels.Contains(Labels.NoCarry) ? [] : await Carries.Owed(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, n, ct);
+    }
+
+    // The files the merges change that match one of the globs, as the line holds them.
+    static async Task<IReadOnlyList<string>> Listed(string work, IReadOnlyList<PrRef> owed, IReadOnlyList<string> globs)
+    {
+        if (globs.Count == 0) return [];
+        var files = new List<string>();
+        foreach (var sha in owed.Select(p => p.MergeSha!))
+        {
+            files.AddRange((await Shell.GitOut(work, "diff", "--name-only", "-z", "--no-renames", $"{sha}^", sha)).Split('\0'));
+        }
+        return [.. SeatOutput.Protected(files, globs).Distinct(StringComparer.Ordinal)];
+    }
+
+    // The merges picked onto `main` on the checkout: the head they leave — `main` itself when it already holds
+    // every change — or why one does not apply, the checkout back at `left`, where it stood.
+    static async Task<(string? Head, string? Refused)> Pick(string work, string main, string left, IReadOnlyList<PrRef> owed, CancellationToken ct)
+    {
+        await Shell.Git(ct, work, "reset", "-q", "--hard", main);
+        foreach (var sha in owed.Select(p => p.MergeSha!))
+        {
+            var pick = await Shell.Run("git", ["cherry-pick", "-x", sha], work, ct: ct);
+            if (pick.ExitCode == 0) continue;
+            var unmerged = await Shell.GitOut(work, "-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U");
+            if (unmerged.Trim().Length == 0 && (await Shell.Git(ct, work, "status", "--porcelain", "--untracked-files=no")).Trim().Length == 0
+                && (await Shell.Run("git", ["cherry-pick", "--skip"], work)).ExitCode == 0) continue;
+            await Shell.Run("git", ["cherry-pick", "--abort"], work);
+            await Shell.Git(ct, work, "reset", "-q", "--hard", left);
+            return (null, $"`{sha[..8]}`: {CulpritRevert.Conflicts(unmerged, pick.Output)}");
+        }
+        return ((await Shell.Git(ct, work, "rev-parse", "HEAD")).Trim(), null);
+    }
+
     // A round of a PR builds where the PR lives. A story with open PRs all in one repository builds
     // there; a new one where its area labels route it (RepositorySet.RoutedBy), a two-half story's
     // routed half first.
@@ -270,12 +471,71 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // not hold it: the story's lock already says only one job builds it at a time. Returns the remote head the
     // voyage starts from, null for a new branch: what its push expects to replace. `From` is the commit it starts
     // from, resolved before the seat runs: the seat can move the ref it was read from, never this.
-    static async Task<(string? StartedAt, string From)> Checkout(string dir, string branch, string tip)
+    // `fresh`: the remote's branch is not continued — the voyage starts from `tip`, and its push replaces that branch.
+    static async Task<(string? StartedAt, string From)> Checkout(string dir, string branch, string tip, bool fresh = false)
     {
         var remote = await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], dir);
-        var from = (await Shell.GitOut(dir, "rev-parse", $"{(remote.ExitCode == 0 ? remote.Output.Trim() : tip)}^{{commit}}")).Trim();
+        var from = (await Shell.GitOut(dir, "rev-parse", $"{(remote.ExitCode == 0 && !fresh ? remote.Output.Trim() : tip)}^{{commit}}")).Trim();
         await Shell.Git(dir, "checkout", "-q", "--ignore-other-worktrees", "-B", branch, from);
-        return (remote.ExitCode == 0 ? from : null, from);
+        return (remote.ExitCode == 0 ? (await Shell.GitOut(dir, "rev-parse", $"{remote.Output.Trim()}^{{commit}}")).Trim() : null, from);
+    }
+
+    // Whether the carry's branch on the remote is what an earlier carry of the story left there: its head was
+    // committed before the merge this carry is of, so it holds nothing of it. It is not gone on with; the push
+    // replaces it.
+    static async Task<bool> Leftover(string dir, string branch, PrRef newest)
+    {
+        var head = await Shell.Run("git", ["log", "-1", "--format=%ct", $"refs/remotes/origin/{branch}"], dir, stdoutOnly: true);
+        return head.ExitCode == 0 && newest.MergedAt is { } merged && long.TryParse(head.Output.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var at)
+            && DateTimeOffset.FromUnixTimeSeconds(at) < merged;
+    }
+
+    // The merges that are not the one squash commit a PR merges into its line as — a merge commit, or a commit
+    // whose subject does not end with the PR's number, as the last of a rebase merge: picked, the carry would hold
+    // that one commit and not the PR's whole change.
+    static async Task<IReadOnlyList<PrRef>> NotSquashed(string work, IReadOnlyList<PrRef> owed)
+    {
+        var unsure = new List<PrRef>();
+        foreach (var merge in owed)
+        {
+            var read = await Shell.Run("git", ["log", "-1", "--format=%P%n%s", merge.MergeSha!], work, stdoutOnly: true);
+            var lines = read.Output.Split('\n');
+            if (read.ExitCode != 0 || lines.Length < 2 || lines[0].Contains(' ') || !lines[1].TrimEnd().EndsWith($"(#{merge.Number.ToString(CultureInfo.InvariantCulture)})", StringComparison.Ordinal)) unsure.Add(merge);
+        }
+        return unsure;
+    }
+
+    // Whether the story's branch on the remote was born on the default branch and not on the line the story is now
+    // built on: where it left the default branch is a commit the line does not hold, and continued, its PR would
+    // bring into the line what that line never took. Its work is kept on a ref of its own (Rescue) and said once
+    // on the story, for the builder to pick from. The work a refused voyage left on this machine (Keep) is judged
+    // the same way once the screen is lifted, and is not delivered: it waits at that ref alone.
+    async Task<bool> BornOffItsLine(int n, IRepository repo, string dir, string branch, string line, ILogger log, CancellationToken ct)
+    {
+        var local = (await KeptOf(dir, branch)).Ref;
+        var lifted = (await ScreenOf(ctx.Options, ctx.Board, n)).Count == 0;
+        var off = false;
+        foreach (var at in lifted ? new[] { $"refs/remotes/origin/{branch}", local } : [$"refs/remotes/origin/{branch}"])
+        {
+            var work = await Shell.Run("git", ["rev-parse", "-q", "--verify", $"{at}^{{commit}}"], dir, ct: ct);
+            if (work.ExitCode != 0) continue;
+            var old = work.Output.Trim();
+            var born = await Shell.Run("git", ["merge-base", old, ctx.WorkspaceOf(repo).Tip], dir, ct: ct);
+            if (born.ExitCode != 0 || (await Shell.Run("git", ["merge-base", "--is-ancestor", born.Output.Trim(), $"origin/{line}"], dir, ct: ct)).ExitCode == 0) continue;
+            off = true;
+            var marker = Markers.BornOffItsLine(old);
+            var login = await repo.Login(ct);
+            if (!(await ctx.Board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, marker, login)))
+            {
+                await Shell.Git(ct, dir, "checkout", "-q", "--detach", old);
+                var kept = await RescueRef(repo, dir, $"origin/{line}", $"rescue/{ctx.Names.Key}-{n}", [], "");
+                log.LogWarning("#{Story}: {Branch} was born off {Line}; its work is kept at {Ref}", n, branch, line, kept);
+                // No voyage ended here: the notice carries no voyage marker.
+                await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.BornOffItsLine, ("branch", branch), ("line", line), ("default", repo.DefaultBranch), ("kept", kept))} {ctx.Texts.Signature}\n{marker}");
+            }
+            if (at == local) await Shell.Run("git", ["update-ref", "-d", local], dir, ct: ct);
+        }
+        return off;
     }
 
     // Where a refused voyage's work waits: a ref and a folder in the machine's own git directory, never
@@ -670,10 +930,11 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
     // The main a red of the guards is all of, when it is: every failed test is one main's gate found red at the
     // commit of its base branch the voyage's branch stands on, as the gate reads a PR's red (GateJob.AllMains).
-    // The red-main story's own red is its work, and so is a red whose main no gate is known to have found red.
+    // The red-main story's own red is its work, and so is a red whose main no gate is known to have found red, and
+    // one on a line's branch: that base moves by no fix of main's, though it may stand on a commit main's gate found red.
     async Task<string?> MainsOwn(string title, IRepository repo, string dir, IReadOnlySet<string> failed, TextWriter w, CancellationToken ct)
     {
-        if (failed.Count == 0 || !ctx.Repos.IsDefault(repo.Name) || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
+        if (failed.Count == 0 || !ctx.Repos.IsDefault(repo.Name) || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal) || ReleaseJob.IsLineBranch(_onto ?? "")) return null;
         try
         {
             var main = (await Shell.GitOut(dir, "merge-base", "HEAD", await ctx.WorkspaceOf(repo).RemoteTip(dir, _onto))).Trim();
@@ -793,10 +1054,11 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
         // A builder that adds nothing to a story whose merge is already on main has nothing to build, whatever
         // else it says: its words go up, the harness says what it read, and the story lands instead of
-        // going round again (a hand-off sends it to Ready, a ruling to the analyst, who sends it back).
+        // going round again (a hand-off sends it to Ready, a ruling to the analyst, who sends it back). A merge
+        // into a line's branch still owed to the default one is no such merge.
         async Task<Ending?> NothingToBuild(string words)
         {
-            if (pushed) return null;
+            if (pushed || ctx.Repos.Lined && (await CarryOwed(n, await board.Labels(n, ct), ct)).Count > 0) return null;
             var evidence = await Landing.NothingToBuild(ctx.Repos, board, n, await board.Labels(n, ct), WorkerTypes.QaBugMarker, ct, ctx.Markers, await ctx.Repo.Login(ct));
             if (evidence is null) return null;
             await Say(Words(words));
@@ -834,10 +1096,10 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         // A round that pushed nothing on a PR whose head's red is all main's own at the main its gate merged
         // (the gate judged it before main's red was known to it) is no voyage: the harness takes the red
         // back and the head waits for main to move, as one the gate found so. The red-main story's own red
-        // is its work, never main's.
+        // is its work, never main's; nor is the red of a PR into a line's branch, which waits for no move of main.
         async Task<(int Pr, string Head, string Main)?> OnMainsRed(int? pr)
         {
-            if (pushed || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
+            if (pushed || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal) || ReleaseJob.IsLineBranch(_onto ?? "")) return null;
             var number = pr ?? (await repo.PrsOf(n, "open", ct)).FirstOrDefault(p => p.Head == branch)?.Number;
             if (number is not { } open) return null;
             var head = (await repo.Pr(open, ct)).HeadSha;
@@ -1005,7 +1267,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new Ending("handed off, nothing pushed", "HandedOff");
         }
 
-        if (Out("pr.md") is { Length: > 0 } words && (pushed || remote.ExitCode == 0))
+        // A branch on the remote this voyage did not go on from is not its work: no PR is opened from it.
+        if (Out("pr.md") is { Length: > 0 } words && (pushed || remote.ExitCode == 0 && (await Shell.Run("git", ["merge-base", "--is-ancestor", remote.Output.Trim(), "HEAD"], dir, ct: ct)).ExitCode == 0))
         {
             var open = (await repo.PrsOf(n, "open", ct)).FirstOrDefault(p => p.Head == branch);
             if (open is null)
@@ -1014,7 +1277,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 var prTitle = ctx.Names.Untitled(lines[0]);
                 var story = HarnessTexts.Fill(ctx.Texts.PrStory, ("story", $"{ctx.Repo.Name}#{n}"));
                 var number = await repo.CreatePr(branch, ctx.Names.PrTitle(n, prTitle.Length > 0 ? prTitle : title),
-                    $"{(lines.Length > 1 ? lines[1].Trim() : "")}\n\n{story}\n{Markers.TurnFrom(claimedAt)}".TrimStart(), ct, _onto);
+                    $"{(lines.Length > 1 ? lines[1].Trim() : "")}\n\n{(_carry is null ? "" : $"{_carry}\n{_carried}\n\n")}{story}\n{Markers.TurnFrom(claimedAt)}".TrimStart(), ct, _onto);
+                if (_carry is not null) await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.CarryOpened, ("default", repo.DefaultBranch), ("pr", number))} {ctx.Texts.Signature}\n{Markers.CarryPr(number)}");
                 return new Ending($"PR #{number} opened; the gate decides", "Opened");
             }
             if (!pushed)
@@ -1086,6 +1350,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     async Task<bool> Landed(int n, DateTimeOffset? since, CancellationToken ct)
     {
         if ((await ctx.Repos.PrsOf(n, "open", ct)).Count > 0) return false;
+        // A merge into a line's branch is no landing while the default branch is owed it.
+        if (ctx.Repos.Lined && (await CarryOwed(n, await ctx.Board.Labels(n, ct), ct)).Count > 0) return false;
         var repo = await ctx.Repos.RoutedBy(n, await ctx.Board.Labels(n, ct), ct);
         return (await repo.PrsOf(n, "merged", ct)).Any(p => since is null || p.MergedAt >= since);
     }

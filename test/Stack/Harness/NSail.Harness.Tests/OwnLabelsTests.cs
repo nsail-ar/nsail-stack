@@ -45,8 +45,8 @@ public sealed class OwnLabelsTests : IDisposable
     [Fact]
     public void TheHarnessesOwnLabelsAreItsWholeNamesAndNoPrefix()
     {
-        Assert.Equal(16, Labels.All.Count);
-        Assert.Superset(new HashSet<string>([.. Labels.SeatForbidden, Labels.NoWalk, Labels.Bug, Labels.Telemetry]), Labels.All.ToHashSet());
+        Assert.Equal(17, Labels.All.Count);
+        Assert.Superset(new HashSet<string>([.. Labels.SeatForbidden, Labels.NoWalk, Labels.NoCarry, Labels.Bug, Labels.Telemetry]), Labels.All.ToHashSet());
         Assert.DoesNotContain(Labels.AreaPrefix, Labels.All);
     }
 

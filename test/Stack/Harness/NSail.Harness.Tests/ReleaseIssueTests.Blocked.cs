@@ -26,6 +26,19 @@ public partial class ReleaseIssueTests
         Assert.Equal(!built, plan.Notes.Contains("#6 waits: its epic #5 is blocked by #2"));
     }
 
+    // A blocker merged where a pin has not brought it holds a release's cut, never the building under the epic it
+    // blocks: the story that adapts the product to the pin's bump may be one of them.
+    [Fact]
+    public void AStoryUnderAnEpicWhoseBlockerOnlyAwaitsThePinIsBuilt()
+    {
+        var plan = Plan(new Fixture().Story(2, "Merged", "area:stack").AwaitingPin(2).Story(5, "Backlog", subs: 1, blockers: [2]).Story(6, "Ready", parent: 5)
+            .Story(7, "Ready", Release, title: "Shop 1.3", blockers: [2]).Wears(7, M13));
+
+        Assert.True(Built(plan, 6));
+        Assert.DoesNotContain("#6 waits: its epic #5 is blocked by #2", plan.Notes);
+        Assert.Contains("release #7 (Shop 1.3) waits for #2", plan.Notes);
+    }
+
     [Fact]
     public void AStoryTwoLevelsUnderABlockedEpicIsHeldToo()
     {
@@ -61,6 +74,17 @@ public partial class ReleaseIssueTests
         Assert.False(Built(plan, 43));
         Assert.True(Built(plan, 44));
         Assert.Contains("#43 waits: its epic #4 is blocked by #2", plan.Notes);
+    }
+
+    // A fix its line already holds started before the blocker held: its carry to main goes on.
+    [Fact]
+    public void TheCarryOfAFixItsLineHoldsGoesOnUnderABlockedEpic()
+    {
+        var plan = Plan(new Fixture().Story(2, "Ready").Story(5, "Backlog", subs: 2, blockers: [2]).Story(6, "Ready", parent: 5).Story(9, "Ready", parent: 5).OwesMain(6, "release/shop/1.3"));
+
+        Assert.True(Built(plan, 6));
+        Assert.False(Built(plan, 9));
+        Assert.Equal(["#9 waits: its epic #5 is blocked by #2"], plan.Notes.Where(n => n.Contains("is blocked by", StringComparison.Ordinal)));
     }
 
     // A PR already open finishes: only a story's start waits for the blocker.
@@ -205,7 +229,7 @@ public partial class ReleaseIssueTests
     [Fact]
     public void AnOpenMilestoneOfAPublishedVersionHoldsNothing()
     {
-        var plan = Plan(new Fixture().Planned("shop/v1.3").Planned("shop/v1.4.2").Tagged("shop/v1.5.0").Story(80, "Ready").Wears(80, "shop/v1.3").Story(81, "Ready").Wears(81, M20)
+        var plan = Plan(new Fixture().Planned("shop/v1.3").Planned("shop/v1.4.2").Tagged("shop/v1.5.0").Line("shop/1.3", "1.3.0").Line("shop/1.4", "1.4.2").Story(80, "Ready").Wears(80, "shop/v1.3").Story(81, "Ready").Wears(81, M20)
             .Story(9, "Ready", Release).Wears(9, "shop/v2.1").Story(82, "Merged").Wears(82, "shop/v2.1"));
 
         Assert.True(Built(plan, 80));

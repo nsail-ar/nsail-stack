@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using NSail.Harness.Board;
 using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
 
 namespace NSail.Harness.Jobs;
 
@@ -73,7 +74,7 @@ public sealed partial class AnalyzeJob
         {
             fenced.Add($"{ctx.Names.Ref(story.Number)} — {story.Title.ReplaceLineEndings(" ")}");
             var open = brief.Stories.FirstOrDefault(s => s.Number == story.Number);
-            var stood = !story.Open || open is null ? "closed" : $"{(open.Stage.Length > 0 ? open.Stage : "no stage")}, {(Stages.Landed.Contains(open.Stage) ? "merged" : "not merged")}";
+            var stood = !story.Open || open is null ? "closed" : $"{(Stages.None(open.Stage) ? "no stage" : open.Stage)}, {(Stages.Landed.Contains(open.Stage) ? "merged" : "not merged")}";
             lines.Add($"{new string(' ', depth * 2)}- {ctx.Names.Ref(story.Number)} ({stood}){(brief.IsRed(story.Title) ? " — a red of this release's cut, no scope" : strays)}");
             if (depth >= TreeDepth) return;
             var below = brief.Below.Where(b => b.Parent == story.Number).Select(b => b.Story).ToList();
@@ -121,7 +122,7 @@ public sealed partial class AnalyzeJob
             : "Epics half done — the cut is of the default branch whole, so each ships the stories of it that merged while others of it are still open and are not this release's; a release that must not ship one so waits for it as a blocker (`blockers.txt`):");
         foreach (var (epic, merged, outside) in half)
         {
-            lines.Add($"- {ctx.Names.Ref(epic.Number)}: in this cut (merged, in no release yet) {string.Join(", ", merged.Select(s => ctx.Names.Ref(s.Number)))}; open, out of this release {string.Join(", ", outside.Select(s => $"{ctx.Names.Ref(s.Number)} ({(s.Stage.Length > 0 ? s.Stage : "no stage")}{(s.Milestone is null ? "" : ", wears another milestone")})"))}");
+            lines.Add($"- {ctx.Names.Ref(epic.Number)}: in this cut (merged, in no release yet) {string.Join(", ", merged.Select(s => ctx.Names.Ref(s.Number)))}; open, out of this release {string.Join(", ", outside.Select(s => $"{ctx.Names.Ref(s.Number)} ({(Stages.None(s.Stage) ? "no stage" : s.Stage)}{(s.Milestone is null ? "" : ", wears another milestone")})"))}");
         }
 
         fenced.AddRange((await brief.Titled(ctx.Board, beyond.Concat(half.SelectMany(e => e.Merged.Concat(e.Outside).Select(s => s.Number).Prepend(e.Epic.Number))).Distinct(), ct)).Select(t => $"{ctx.Names.Ref(t.Number)} — {t.Title.ReplaceLineEndings(" ")}"));
@@ -187,15 +188,19 @@ public sealed partial class AnalyzeJob
     }
 
     // `scope.txt`: each open story that wears no milestone takes the release's, and keeps what it hangs
-    // from. One that wears another is that milestone's: the release waits for it only as a blocker. A
-    // preview wears no milestone, and has none to give.
+    // from. One that wears another is that milestone's: the release waits for it only as a blocker. One
+    // that wears only other products' labels ships with theirs (ShipJob leaves it to that product's tag);
+    // one of no product goes with whoever takes it. A preview wears no milestone, and has none to give.
     async Task<string?> GiveScope(int n, string written, CancellationToken ct)
     {
         var (numbers, unread) = Numbered(written, ctx.Names.Key);
         if (numbers.Count == 0 && unread.Count == 0) return null;
         var refused = unread.ToList();
         var stories = await ctx.Board.Stories(ct);
-        var milestone = stories.FirstOrDefault(s => s.Number == n)?.Milestone;
+        var release = stories.FirstOrDefault(s => s.Number == n);
+        var milestone = release?.Milestone;
+        var products = ReleaseIssues.Products(ctx.Options);
+        var product = release is null ? null : ReleaseIssues.ProductOf(release.Labels, products);
         foreach (var number in numbers)
         {
             try
@@ -206,6 +211,8 @@ public sealed partial class AnalyzeJob
                     if (worn.Number != milestone.Number) throw new ProviderException("it wears another", 422);
                     continue;
                 }
+                var its = products.Where(p => p.Value.Any(story.Has)).Select(p => p.Key).ToList();
+                if (its.Count > 0 && (product is null || !its.Contains(product, StringComparer.OrdinalIgnoreCase))) throw new ProviderException("it is another product's", 422);
                 await ctx.Board.SetMilestone(number, milestone.Number, ct);
             }
             catch (ProviderException)

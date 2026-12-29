@@ -135,9 +135,12 @@ public class PackagesReleaseTests
     // The Stack's cut from its own checkout: `0.1.N` past the newest `v` tag whatever the commits, the
     // NuGet packages pushed, `v{version}` tagged on the remote, the page carrying every package, the
     // pin's PR opened in the default repository over an older one, naming the released story — and a
-    // line in the log for each.
-    [Fact]
-    public async Task TheStacksCutShipsItsLineAndMovesThePin()
+    // line in the log for each. With the older pin's whole run under way everything ships the same, and the
+    // pin's PR alone is not opened: that run is left to its verdict.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheStacksCutShipsItsLineAndMovesThePin(bool tested)
     {
         var root = Directory.CreateTempSubdirectory("stack-cut-").FullName;
         try
@@ -202,7 +205,10 @@ public class PackagesReleaseTests
                 ["acme/stack"] = new(Path.Combine(root, "ws-stack"), remote, null, 1, "Gru", "gru@example.com"),
             };
             var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(home, options.Repositories[0]), (stack, options.Repositories[1])]), workspaces,
-                new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+                new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1))
+            {
+                Locks = tested ? new PinBumpTests.PinLocks(PinOffers.LockOf(7)) : null,
+            };
             var feed = new Feed(HttpStatusCode.Created);
             var job = new ReleaseJob(new WorkItem(WorkKind.Release, null, null, "stack", ReleaseJob.DaysCut, null, Worker: "stack", ProductName: "stack"), ctx)
             {
@@ -226,18 +232,28 @@ public class PackagesReleaseTests
             Assert.Contains($"{sha}\trefs/tags/v0.1.1776^{{}}", await Shell.GitOut(dir, "ls-remote", "--tags", remote));
             Assert.Equal(["v0.1.1776"], stack.Released);
             Assert.Equal([.. packed.Concat(tarballs).Select(f => ("v0.1.1776", f))], stack.Attached.OrderBy(a => a.File, StringComparer.Ordinal));
-            var opened = Assert.Single(home.Opened);
-            Assert.Equal("stack/v0.1.1776", opened.Branch);
-            Assert.Contains("Story: app#12.", opened.Body);
-            Assert.Equal(12, PinBumps.StoryOf(opened.Body, "app"));
-            Assert.Equal(("stack/v0.1.1776", "Directory.Build.props", "<Project><StackVersion>0.1.1776</StackVersion></Project>"), Assert.Single(home.Committed));
-            Assert.Equal(7, Assert.Single(home.Closed).Pr);
             var lines = log.ToString();
+            if (tested)
+            {
+                Assert.Empty(home.Opened);
+                Assert.Empty(home.Committed);
+                Assert.Empty(home.Closed);
+                Assert.Contains("pin PR #7 (to 0.1.1775) is under test: no PR for 0.1.1776", lines);
+            }
+            else
+            {
+                var opened = Assert.Single(home.Opened);
+                Assert.Equal("stack/v0.1.1776", opened.Branch);
+                Assert.Contains("Story: app#12.", opened.Body);
+                Assert.Equal(12, PinBumps.StoryOf(opened.Body, "app"));
+                Assert.Equal(("stack/v0.1.1776", "Directory.Build.props", "<Project><StackVersion>0.1.1776</StackVersion></Project>"), Assert.Single(home.Committed));
+                Assert.Equal(7, Assert.Single(home.Closed).Pr);
+                Assert.Contains("opened PR #101: the pin from 0.1.1775 to 0.1.1776", lines);
+            }
             Assert.Contains("version 0.1.1776 (v0.1.1776): after v0.1.1775", lines);
             Assert.Contains("pushed 2 package(s) to https://feed.example/index.json", lines);
             Assert.Contains($"tagged v0.1.1776 at {sha[..8]}", lines);
             Assert.Contains($"published v0.1.1776 at {sha[..8]}: 6 file(s) on its page", lines);
-            Assert.Contains("opened PR #101: the pin from 0.1.1775 to 0.1.1776", lines);
         }
         finally
         {
@@ -370,7 +386,7 @@ public class PackagesReleaseTests
             return Task.FromResult<IReadOnlyList<Release>>(Published);
         }
 
-        public new Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default)
+        public new Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default, bool latest = true)
         {
             Released.Add(tag);
             Attached.AddRange(files.Select(f => (tag, Path.GetFileName(f))));

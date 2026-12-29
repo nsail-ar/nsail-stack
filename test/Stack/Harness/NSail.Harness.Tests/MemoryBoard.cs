@@ -38,8 +38,14 @@ sealed class MemoryBoard : IBoard
         return card;
     }
 
+    // How many times the whole board, and a story's labels, were read.
+    public int StoriesReads { get; private set; }
+
+    public int LabelReads { get; private set; }
+
     public Task<IReadOnlyList<Issue>> Stories(CancellationToken ct = default)
     {
+        StoriesReads++;
         IReadOnlyList<Issue> open = Cards.Where(c => c.Value.ClosedAt is null)
             .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, c.Value.Children.Count, c.Value.OpenBlockers.ToList(), -1, false,
                 Cards.Where(p => p.Value.Children.Contains(c.Key)).Select(p => p.Key).FirstOrDefault(), 0)
@@ -97,6 +103,7 @@ sealed class MemoryBoard : IBoard
 
     public Task<IReadOnlySet<string>> Labels(int story, CancellationToken ct = default)
     {
+        LabelReads++;
         if (LabelsDown) throw new HttpRequestException("the board is down");
         if (NextLabels is { } stale)
         {
@@ -299,8 +306,13 @@ sealed class MemoryBoard : IBoard
         return Task.FromResult(Cards[story].Children.Count);
     }
 
+    public Exception? NextAddChildThrows { get; set; }
+
     public Task AddChild(int story, int child, CancellationToken ct = default)
     {
+        var refused = NextAddChildThrows;
+        NextAddChildThrows = null;
+        if (refused is not null) throw refused;
         Cards[story].Children.Add(child);
         return Task.CompletedTask;
     }
@@ -448,6 +460,9 @@ sealed class MemoryBoard : IBoard
     {
         return CloseMilestone(Titled(version).Number, ct);
     }
+
+    // The versions closed.
+    public IEnumerable<string> ClosedVersions => Plans.Values.Where(m => !m.Open).Select(m => m.Title);
 
     public Task<IReadOnlyList<FiledStory>> Labelled(string label, CancellationToken ct = default)
     {

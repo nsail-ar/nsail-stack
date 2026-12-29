@@ -40,6 +40,12 @@ public interface IRepository
 
     Task ClosePr(int pr, string why, CancellationToken ct = default);
 
+    // Makes an open PR merge into another branch.
+    Task Retarget(int pr, string onto, CancellationToken ct = default);
+
+    // The number of every PR ever opened from this branch of the repository, whatever became of it.
+    Task<IReadOnlyList<int>> PrsFrom(string branch, CancellationToken ct = default);
+
     // Pushes the checked-out work to this branch of the remote, as the harness (never as a seat),
     // replacing the head it started from (null: the branch is new) and refused if the remote moved
     // past it: a rewritten branch goes up, work the voyage never saw is never overwritten. A refusal is the
@@ -89,7 +95,8 @@ public interface IRepository
 
     Task Dispatch(string workflow, object inputs, CancellationToken ct = default);
 
-    // The published releases, newest first: a tag pushed by a cut that died before publishing is not one.
+    // The published releases, newest first: a tag pushed by a cut that died before publishing is not one, nor is
+    // a pre-release (ReleaseVersion.PreRelease).
     Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default);
 
     // The newest published release whose tag starts with the prefix, however far back it was published:
@@ -100,19 +107,27 @@ public interface IRepository
     }
 
     // Publishes the release of a tag the remote already holds, named as the tag, its notes written
-    // by the code host. One already published is left as it is.
-    Task CreateRelease(string tag, CancellationToken ct = default);
+    // by the code host: since the release it picks or, given `previous`, since that tag (a fix follows its
+    // line's last version, which need not be the newest release). One already published is left as it is.
+    // `latest` off: the code host is told not to show it as the repository's latest release.
+    Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null, bool latest = true);
 
     // Publishes the release of a tag the remote already holds with every file attached, by file name,
     // or leaves no published page: a failure partway publishes nothing. One already published takes
-    // the files it lacks.
-    Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default);
+    // the files it lacks. `latest` as for CreateRelease.
+    Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default, bool latest = true);
 
     // One file written as a new branch cut at the default branch's head, as the harness: the commit's
     // sha back. A branch of that name already there is refused, never moved.
     Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default);
 
-    // The newest tag whose name starts with the prefix, by its commit's date; null with none.
+    // The merged PRs that name a story and whose base branch starts with the prefix, each with its story.
+    Task<IReadOnlyList<(int Story, PrRef Pr)>> MergedInto(string prefix, CancellationToken ct = default);
+
+    // The branches whose name starts with the prefix.
+    Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default);
+
+    // The newest tag whose name starts with the prefix, by its commit's date, a pre-release's aside; null with none.
     Task<string?> NewestTag(string prefix, CancellationToken ct = default);
 
     // Whether the history of the reference (a tag, a branch, a commit) holds the commit.
